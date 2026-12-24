@@ -27,6 +27,7 @@
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
 #include "platform/Confine.h"
+#include "platform/UserFolders.h"
 #include "platform/Memory.h"
 #include "platform/MemoryWatch.h"
 #include "platform/Notifier.h"
@@ -1977,19 +1978,13 @@ std::int64_t unix_seconds_now()
     return duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
 }
 
-// The user's Downloads folder, when the OS has the convention and it exists.
+// Where the window saves downloads unless it is told otherwise: the folder
+// the system names for them (platform/UserFolders.h). The window makes the
+// folder when it is not there yet, so a fresh home folder can still be
+// downloaded to.
 std::string default_downloads_directory()
 {
-#ifdef _WIN32
-    char const* const home = std::getenv("USERPROFILE");
-#else
-    char const* const home = std::getenv("HOME");
-#endif
-    if (!home || !*home)
-        return {};
-    std::error_code error;
-    std::filesystem::path const downloads = std::filesystem::path(home) / "Downloads";
-    return std::filesystem::is_directory(downloads, error) ? downloads.string() : std::string();
+    return platform::downloads_folder();
 }
 
 // themes/default.json beside the executable, or beside its parent directory
@@ -2411,8 +2406,31 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // own, which wakes the loop when it has answered.
     browser.set_file_chooser([waker](platform::FileChoice choice) { return platform::open_file_chooser(std::move(choice), [waker] { waker->wake(); }); });
     // A download the reader asks to open, or to see in its folder, is the
-    // desktop's to open: asked on a thread of its own.
-    browser.set_file_opener([](std::string const& path, platform::OpenAs how) { platform::open_with_desktop(path, how); });
+    // desktop's to open: asked on a thread of its own, which wakes the
+    // window with the answer — if the window is still there by then.
+    struct DesktopWaker {
+        std::mutex mutex;
+        platform::Window* window = nullptr;
+    };
+    std::shared_ptr<DesktopWaker> const desktop_waker = std::make_shared<DesktopWaker>();
+    desktop_waker->window = waker;
+    struct DesktopWakerLet {
+        std::shared_ptr<DesktopWaker> held;
+        ~DesktopWakerLet()
+        {
+            std::lock_guard<std::mutex> const lock(held->mutex);
+            held->window = nullptr;
+        }
+    } const desktop_waker_let { desktop_waker };
+    browser.set_file_opener([desktop_waker](std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done) {
+        platform::open_with_desktop(path, how, [desktop_waker, done = std::move(done)](bool taken) {
+            if (done)
+                done(taken);
+            std::lock_guard<std::mutex> const lock(desktop_waker->mutex);
+            if (desktop_waker->window)
+                desktop_waker->window->wake();
+        });
+    });
     // The PDF viewer's print button: the system's print dialog, on a thread of its own.
     ui::set_pdf_printer([waker](platform::PrintJob job) { return platform::print_document(std::move(job), [waker] { waker->wake(); }); });
     struct PrinterLet {

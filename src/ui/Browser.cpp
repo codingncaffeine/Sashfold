@@ -814,6 +814,10 @@ struct Browser::Impl {
         int tree_scroll = 0; // devtools: the first tree line shown
         bool images_owed = false; // pictures left for a later pass, taken on the next tick
         std::optional<Navigating> navigating; // a load on its way, the tab showing what it showed
+        // How often the list of downloads had changed when this tab's
+        // downloads page was last drawn: the page is drawn again when the
+        // list has changed since.
+        std::uint64_t downloads_drawn = 0;
         // The page's pictures that were asked for ahead and have not all been
         // taken up yet, and when the last pass over them was: the passes
         // take what has come, a batch at a time, and wait for none.
@@ -1284,6 +1288,13 @@ struct Browser::Impl {
         std::mutex turn;
     };
 
+    // What the desktop did not take of what it was asked to open: told by
+    // whichever thread asked it, and said by the window at its next step.
+    struct DesktopAnswers {
+        std::mutex mutex;
+        std::vector<std::string> refused; // what to say of each
+    };
+
     // What an engine with a thread of its own is made from, on that thread.
     struct EngineSetup {
         Loader* loader = nullptr;
@@ -1317,7 +1328,8 @@ struct Browser::Impl {
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
         std::shared_ptr<DownloadList> download_list;
-        std::function<void(std::string const& path, platform::OpenAs how)> file_opener;
+        std::shared_ptr<DesktopAnswers> desktop_answers;
+        std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> file_opener;
         bool window_active = true;
         bool window_visible = true;
         bool caret_blinks = false;
@@ -2207,8 +2219,10 @@ struct Browser::Impl {
     // the tab stays on the page it shows.
     std::shared_ptr<DownloadList> download_list = std::make_shared<DownloadList>();
     std::uint64_t downloads_seen = 0;
+    std::uint64_t downloads_refreshed = 0; // the list's changes when its open pages were last looked over
     std::string downloads_notice; // what the downloads page says once of a file that has just arrived
-    std::function<void(std::string const& path, platform::OpenAs how)> file_opener;
+    std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> file_opener;
+    std::shared_ptr<DesktopAnswers> desktop_answers = std::make_shared<DesktopAnswers>();
     bool download_taken = false;
 
     Bitmap frame;
@@ -2734,6 +2748,7 @@ struct Browser::Impl {
             page.local_clock = setup->local_clock;
             page.history_store = setup->history_store;
             page.download_list = setup->download_list;
+            page.desktop_answers = setup->desktop_answers;
             page.file_opener = setup->file_opener;
             page.window_active = setup->window_active;
             page.window_visible = setup->window_visible;
@@ -8992,14 +9007,11 @@ struct Browser::Impl {
             // reader was on stays where it is.
             download_taken = false;
             tab.status = download_status;
-            // The downloads page, if that is the page, is drawn again with
-            // the file on it: the same search as the reader had.
+            // The downloads page, if that is the page, says so when it is
+            // drawn again with the file on it (refresh_downloads_pages).
             HistoryEntry const* const from = tab.current();
-            if (from && from->url.scheme == "about" && from->url.serialize_path() == "downloads") {
+            if (from && from->url.scheme == "about" && from->url.serialize_path() == "downloads")
                 downloads_notice = download_status + ".";
-                if (std::optional<net::Url> const again = net::parse_url(downloads_view_address(downloads_request_of(from->url.query))))
-                    queue(load.tab, *again, Mode::Replace);
-            }
             refresh_hover();
             dirty.mark();
             return false;
@@ -9990,6 +10002,7 @@ struct Browser::Impl {
         if (index != active)
             opened_beside = 0; // what another tab opens stands beside that tab
         active = index;
+        see_downloads_in_front();
         tell_shown();
         ensure_loaded(index); // a restored tab fetches its page now
         ensure_fresh(tabs[index]); // its scripts may have run while another tab showed
@@ -10286,9 +10299,44 @@ struct Browser::Impl {
             return entry.file_name + " was not saved, so there is nothing to open.";
         if (!file_opener)
             return "There is no desktop here to open " + entry.file_name + " with.";
-        file_opener(entry.path, how);
+        // (The desktop answers on a thread of its own, or not at all.)
+        file_opener(entry.path, how, [answers = desktop_answers, name = entry.file_name, how](bool taken) {
+            if (taken)
+                return;
+            std::lock_guard<std::mutex> const lock(answers->mutex);
+            answers->refused.push_back(how == platform::OpenAs::File ? "Your desktop did not open " + name + "."
+                                                                     : "Your desktop did not show " + name + " in its folder.");
+        });
         return how == platform::OpenAs::File ? "Asked your desktop to open " + entry.file_name + "."
                                               : "Asked your desktop to show " + entry.file_name + " in its folder.";
+    }
+
+    // A request the desktop did not take is said in the status line of the
+    // tab in front: the reader asked for something and nothing came of it.
+    // True when there was one.
+    bool hear_desktop()
+    {
+        if (engine_self)
+            return false;
+        std::vector<std::string> refused;
+        {
+            std::lock_guard<std::mutex> const lock(desktop_answers->mutex);
+            refused.swap(desktop_answers->refused);
+        }
+        if (refused.empty())
+            return false;
+        if (Tab* const tab = active_tab())
+            say_status(*tab, refused.back());
+        dirty.mark();
+        return true;
+    }
+
+    bool desktop_answers_waiting() const
+    {
+        if (engine_self)
+            return false;
+        std::lock_guard<std::mutex> const lock(desktop_answers->mutex);
+        return !desktop_answers->refused.empty();
     }
 
     // When a download arrived, as its row says it: today and yesterday by
@@ -10344,14 +10392,19 @@ struct Browser::Impl {
         if (content.notice.empty())
             content.notice = std::exchange(downloads_notice, std::string());
         // The list looked at is its news seen — by the window, which keeps
-        // what the button says.
+        // what the button says. A list drawn in a tab behind the one in
+        // front has not been looked at.
         if (engine_self)
-            ask_shell([](Impl& shell, std::size_t) {
+            ask_shell([](Impl& shell, std::size_t tab) {
+                if (tab != shell.active)
+                    return;
                 shell.downloads_seen = shell.download_list->additions();
                 shell.dirty.mark();
             });
-        else
+        else if (tab_index == active)
             downloads_seen = download_list->additions();
+        if (tab_index < tabs.size())
+            tabs[tab_index].downloads_drawn = download_list->changes();
         std::int64_t const now = unix_now();
         content.view = request;
         content.kept = download_list->size();
@@ -10365,6 +10418,47 @@ struct Browser::Impl {
         refresh_hover();
         dirty.mark();
         return downloads_page(content);
+    }
+
+    // A downloads page that is open is drawn again when the list has changed
+    // under it — a file that arrived in another tab, a picture saved — with
+    // the search the reader had. Not the page that changed the list itself,
+    // which shows it already, nor one with a load on its way, which will.
+    void refresh_downloads_pages()
+    {
+        std::uint64_t const changes = download_list->changes();
+        if (changes == downloads_refreshed)
+            return;
+        downloads_refreshed = changes;
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            Tab& tab = tabs[i];
+            HistoryEntry const* const entry = tab.current();
+            if (!entry || entry->url.scheme != "about" || entry->url.serialize_path() != "downloads")
+                continue;
+            if (pages_in_engines) {
+                if (tab.engine)
+                    ask(tab, [](Browser& page) { page.m_impl->refresh_downloads_pages(); });
+                continue;
+            }
+            if (tab.downloads_drawn == changes || tab.navigating
+                || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
+                continue;
+            if (std::optional<net::Url> const view = net::parse_url(downloads_view_address(downloads_request_of(entry->url.query))))
+                queue(i, *view, Mode::Replace);
+        }
+    }
+
+    // Whether the list has changed since its open pages were looked over:
+    // a step for the window to take.
+    bool downloads_pages_stale() const { return !engine_self && download_list->changes() != downloads_refreshed; }
+
+    // The list of downloads come to the front is its news seen.
+    void see_downloads_in_front()
+    {
+        HistoryEntry const* const entry = active < tabs.size() ? tabs[active].current() : nullptr;
+        if (engine_self || !entry || entry->url.scheme != "about" || entry->url.serialize_path() != "downloads")
+            return;
+        downloads_seen = download_list->additions();
     }
 
     // The toolbar's downloads button: the files downloaded last, each
@@ -21896,6 +21990,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->local_clock = local_clock;
         setup->history_store = history_store;
         setup->download_list = download_list;
+        setup->desktop_answers = desktop_answers;
         setup->file_opener = file_opener;
         setup->window_active = window_active;
         setup->window_visible = window_visible;
@@ -21948,6 +22043,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.local_clock = local_clock;
     page.history_store = history_store;
     page.download_list = download_list;
+    page.desktop_answers = desktop_answers;
     page.file_opener = file_opener;
     page.window_active = window_active;
     page.window_visible = window_visible;
@@ -22590,7 +22686,7 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
     return 0;
 }
 
-void Browser::set_file_opener(std::function<void(std::string const& path, platform::OpenAs how)> opener)
+void Browser::set_file_opener(std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> opener)
 {
     m_impl->file_opener = std::move(opener);
     m_impl->tell_pages([told = m_impl->file_opener](Browser& page) { page.set_file_opener(told); });
@@ -22625,6 +22721,8 @@ void Browser::duplicate_tab(std::size_t index) { m_impl->duplicate_tab(index); }
 
 bool Browser::has_pending_load() const
 {
+    if (m_impl->downloads_pages_stale() || m_impl->desktop_answers_waiting())
+        return true;
     if (m_impl->page_threads) {
         // As the pages last said.
         return m_impl->page_requests_waiting()
@@ -22655,6 +22753,8 @@ bool Browser::navigating() const
 
 bool Browser::load_ready() const
 {
+    if (m_impl->downloads_pages_stale() || m_impl->desktop_answers_waiting())
+        return true;
     // (With the pages on threads of their own, their loading is theirs: the
     // shell's step is what a page has asked of it.)
     if (m_impl->page_threads)
@@ -22678,12 +22778,15 @@ bool Browser::tick()
     bool const clipboard_heard = m_impl->hear_clipboard();
     bool const keys_heard = m_impl->hear_security_keys();
     bool const chooser_heard = m_impl->hear_chooser() || clipboard_heard || keys_heard;
-    bool const notices_heard = m_impl->hear_notifier() || chooser_heard;
+    bool const desktop_heard = m_impl->hear_desktop();
+    bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
     if (m_impl->page_threads) {
         m_impl->hear_pages();
         m_impl->tell_shown();
+        m_impl->refresh_downloads_pages();
         return m_impl->do_page_request() || notices_heard;
     }
+    m_impl->refresh_downloads_pages();
     if (m_impl->pages_in_engines) {
         // What a page asked of the shell first, as a window a page asks for
         // always came first; then a step of the first page that has one to

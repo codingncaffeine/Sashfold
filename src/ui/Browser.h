@@ -814,9 +814,11 @@ public:
     // (Ctrl+J), where each can be opened, shown in its folder, downloaded
     // again or taken off the list. The profile keeps the list as
     // downloads.json. A file is opened only at the reader's asking, by the
-    // desktop: `opener` hands it over (platform/OpenFile.h); without one
-    // nothing can be opened.
-    void set_file_opener(std::function<void(std::string const& path, platform::OpenAs how)> opener);
+    // desktop: `opener` hands it over (platform/OpenFile.h) and tells `done`,
+    // from any thread, whether the desktop took the request; without one
+    // nothing can be opened. A request the desktop did not take is said in
+    // the status line at the next tick.
+    void set_file_opener(std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> opener);
     // The list, latest first, by name, joined by " | "; one that failed in
     // (parentheses). For scripts.
     std::string downloads() const;

@@ -243,6 +243,8 @@ struct Runner {
     // What the browser last asked the desktop to open or show: "open" or
     // "show", a space, and the file's path. A script's desktop opens nothing.
     std::shared_ptr<std::string> opened = std::make_shared<std::string>();
+    // Whether that desktop takes what it is asked (`desktop-refuses`: it no longer does).
+    std::shared_ptr<bool> desktop_refuses = std::make_shared<bool>(false);
 
     void fail(std::string const& what)
     {
@@ -916,6 +918,10 @@ struct Runner {
                 if (!asked.starts_with(how + " ") || !asked.ends_with(end))
                     fail("assert-opened: expected \"" + how + " â¦" + end + "\", got \"" + asked + "\"");
             }
+        } else if (command == "desktop-refuses") {
+            // `desktop-refuses`: from here on the desktop does not take what
+            // it is asked to open or show, as one with no service for it.
+            *desktop_refuses = true;
         } else if (command == "assert-offers") {
             // `assert-offers <rows>`: what the address bar's list shows, each
             // row "kind: title — detail", the chosen one in [brackets],
@@ -1779,8 +1785,11 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
     browser.set_wall_clock([] { return WallTime { 2026, 1, 5, 1, 9, 41, 20 }; });
     browser.set_preconnects(false); // a script opens no connection the reader did not ask for
     // And hands no file to the desktop: what was asked is kept, for assert-opened.
-    browser.set_file_opener([opened = runner.opened](std::string const& asked_path, platform::OpenAs how) {
+    browser.set_file_opener([opened = runner.opened, refuses = runner.desktop_refuses](std::string const& asked_path, platform::OpenAs how,
+                                std::function<void(bool taken)> const& done) {
         *opened = std::string(how == platform::OpenAs::File ? "open " : "show ") + asked_path;
+        if (done)
+            done(!*refuses);
     });
     // The time in the world begins at that same Monday morning and moves
     // with the script's clock; a moment's calendar day and time of day are

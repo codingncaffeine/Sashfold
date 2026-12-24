@@ -114,3 +114,26 @@ assert-profile-file-lacks downloads.json downloads-ledger.bin
 profile-restore downloads.json
 assert-downloads downloads-ledger.bin | downloads-report.bin
 assert-downloads-button plain
+
+# A list that is open in another tab is drawn again when a file arrives while
+# the reader is elsewhere, and the button keeps its mark until that list is
+# in front again.
+select-tab 0
+assert-title Reading
+advance 60000
+open downloads-report.bin
+assert-title Reading
+assert-downloads downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-downloads-button news
+select-tab 1
+assert-title Downloads
+assert-downloads-button plain
+assert-text Today, 9:44 AM
+page-script console.log('behind: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console behind: downloads-report (2).bin > downloads-ledger.bin > downloads-report.bin
+
+# A desktop that does not take the request is not passed over in silence.
+desktop-refuses
+click-text-nth 1 Open
+assert-opened open downloads-report (2).bin
+assert-status Your desktop did not open downloads-report (2).bin.

@@ -1,0 +1,57 @@
+# Planted-fault controls for tests/shell/downloads.script: a download leaves the tab on its page, the toolbar's button is there only once something is listed and loses its mark when its menu or the list is looked at, only the downloads page may ask for its acts, showing a file in its folder is not opening it, an open list is drawn again when the list changes under it, in front or behind, and a request the desktop does not take is said.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/downloads.script
+
+# The tab goes to an empty page for every file that arrives. The copy asked for from the list takes the list's tab with it, so nothing there can be read or pressed afterward and the copy stays listed to the end.
+control stays
+file src/ui/Browser.cpp
+fails 27 33 80 81 82 84 85 88 89 90 102 111 115 122 125 126 133
+plant s~        download_taken = true;\n        return note_download\(saved, name, url, type, response\.body\.size\(\)\);~        return note_download(saved, name, url, type, response.body.size());~
+
+control seen
+file src/ui/Browser.cpp
+fails 40
+plant s~        ChromeLayout const c = layout_chrome\(\);\n        downloads_seen = download_list->additions\(\);\n        std::vector<MenuItem> items;~        ChromeLayout const c = layout_chrome();\n        std::vector<MenuItem> items;~
+
+control empty
+file src/ui/Browser.cpp
+fails 15 112
+plant s~        if \(download_list->size\(\) > 0\) \{\n            c\.downloads_button~        if (true) {\n            c.downloads_button~
+
+# The trap page's first link opens a file and its second clears the list, so everything after that finds the list empty.
+control anypage
+file src/ui/Browser.cpp
+fails 98 102 106 109 111 115 116 126 133
+plant s~        DownloadsPageContent content;\n        if \(asked && own_page\) \{~        DownloadsPageContent content;\n        if (asked \&\& (own_page || !own_page)) {~
+
+control show
+file src/ui/Browser.cpp
+fails 64 65
+plant s~open_download\(\*shown, platform::OpenAs::InFolder\)~open_download(*shown, platform::OpenAs::File)~
+
+# An open list is never drawn again by itself, so it stays as it was before the copy arrived and the first row's Remove takes the wrong file off; the list behind the reader still shows what it showed when it was cleared, with no file on it to open.
+control redrawn
+file src/ui/Browser.cpp
+fails 81 82 84 85 89 90 102 106 115 126 131 133 137 138 139
+plant s~                queue\(i, \*view, Mode::Replace\);\n        \}\n    \}~                dirty.mark();\n        }\n    }~
+
+# A list drawn again behind the tab in front counts as looked at: by a shell that is whole, then by one whose pages are in engines.
+control unlooked
+file src/ui/Browser.cpp
+fails 127
+plant s~        else if \(tab_index == active\)\n            downloads_seen = download_list->additions\(\);~        else\n            downloads_seen = download_list->additions();~
+
+control unlookedpages
+file src/ui/Browser.cpp
+fails 127
+plant s~                if \(tab != shell\.active\)\n                    return;\n                shell\.downloads_seen~                if (tab > shell.tabs.size())\n                    return;\n                shell.downloads_seen~
+
+control front
+file src/ui/Browser.cpp
+fails 130
+plant s~        active = index;\n        see_downloads_in_front\(\);~        active = index;~
+
+control refused
+file src/ui/Browser.cpp
+fails 139
+plant s~            say_status\(\*tab, refused\.back\(\)\);~            dirty.mark();~

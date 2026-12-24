@@ -1,8 +1,10 @@
 #include "Test.h"
 
 #include "net/Url.h"
+#include "platform/UserFolders.h"
 #include "ui/Downloads.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -135,6 +137,66 @@ int main()
         source, "");
     CHECK(!nowhere.error.empty());
     CHECK(nowhere.path.empty());
+
+    // --- Where downloads go ---------------------------------------------------------
+    // The desktop's user-dirs.dirs file names the folder: under the home
+    // folder or by a whole path, whatever the folder is called in the
+    // user's language.
+    using platform::xdg_user_folder;
+    std::string const dirs = "# This file is written by xdg-user-dirs-update\n"
+                             "XDG_DESKTOP_DIR=\"$HOME/Bureau\"\n"
+                             "XDG_DOWNLOAD_DIR=\"$HOME/T\xC3\xA9l\xC3\xA9" "chargements\"\n"
+                             "XDG_MUSIC_DIR=\"/srv/music/\"\n";
+    CHECK_EQ(xdg_user_folder(dirs, "XDG_DOWNLOAD_DIR", "/home/reader"), "/home/reader/T\xC3\xA9l\xC3\xA9" "chargements");
+    CHECK_EQ(xdg_user_folder(dirs, "XDG_DESKTOP_DIR", "/home/reader/"), "/home/reader/Bureau");
+    CHECK_EQ(xdg_user_folder(dirs, "XDG_MUSIC_DIR", "/home/reader"), "/srv/music");
+    CHECK_EQ(xdg_user_folder(dirs, "XDG_VIDEOS_DIR", "/home/reader"), "");
+    // Spaces around the name and the sign, a backslash before a character
+    // that would mean something to a shell, and the last line wins.
+    CHECK_EQ(xdg_user_folder("  XDG_DOWNLOAD_DIR = \"$HOME/My \\\"own\\\" files\"\n", "XDG_DOWNLOAD_DIR", "/home/reader"),
+        "/home/reader/My \"own\" files");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=\"$HOME/First\"\nXDG_DOWNLOAD_DIR=\"$HOME/Second\"", "XDG_DOWNLOAD_DIR", "/home/reader"),
+        "/home/reader/Second");
+    // The home folder itself is the file's way of saying there is none; a
+    // line that is not a folder's is passed over.
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=\"$HOME/\"\n", "XDG_DOWNLOAD_DIR", "/home/reader"), "");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=\"/home/reader\"\n", "XDG_DOWNLOAD_DIR", "/home/reader/"), "");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=\"Downloads\"\n", "XDG_DOWNLOAD_DIR", "/home/reader"), "");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=$HOME/Downloads\n", "XDG_DOWNLOAD_DIR", "/home/reader"), "");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=\"$HOME/Unclosed\n", "XDG_DOWNLOAD_DIR", "/home/reader"), "");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIRECTORY=\"$HOME/Other\"\n", "XDG_DOWNLOAD_DIR", "/home/reader"), "");
+    CHECK_EQ(xdg_user_folder("#XDG_DOWNLOAD_DIR=\"$HOME/Commented\"\n", "XDG_DOWNLOAD_DIR", "/home/reader"), "");
+    CHECK_EQ(xdg_user_folder("XDG_DOWNLOAD_DIR=\"$HOME/Files\"\n", "XDG_DOWNLOAD_DIR", ""), "");
+#ifndef _WIN32
+    // The system's answer, with a home folder of this test's own: the
+    // folder the file names, and Downloads in the home folder when there
+    // is no file, when it names none, and when it names the home folder.
+    // The folder need not be there yet.
+    {
+        std::filesystem::path const home = folder / "home";
+        std::filesystem::create_directories(home / ".config", error);
+        setenv("HOME", home.string().c_str(), 1);
+        unsetenv("XDG_CONFIG_HOME");
+        CHECK_EQ(platform::downloads_folder(), (home / "Downloads").string());
+        std::ofstream(home / ".config" / "user-dirs.dirs") << "XDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\n";
+        CHECK_EQ(platform::downloads_folder(), (home / "Descargas").string());
+        CHECK(!std::filesystem::exists(home / "Descargas"));
+        std::ofstream(home / ".config" / "user-dirs.dirs") << "XDG_DOWNLOAD_DIR=\"$HOME/\"\n";
+        CHECK_EQ(platform::downloads_folder(), (home / "Downloads").string());
+        std::ofstream(home / ".config" / "user-dirs.dirs") << "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\n";
+        CHECK_EQ(platform::downloads_folder(), (home / "Downloads").string());
+        // The configuration folder is where the system says it is.
+        std::filesystem::create_directories(home / "elsewhere", error);
+        std::ofstream(home / "elsewhere" / "user-dirs.dirs") << "XDG_DOWNLOAD_DIR=\"/mnt/files\"\n";
+        setenv("XDG_CONFIG_HOME", (home / "elsewhere").string().c_str(), 1);
+        CHECK_EQ(platform::downloads_folder(), "/mnt/files");
+        unsetenv("HOME");
+        CHECK_EQ(platform::downloads_folder(), "");
+    }
+#else
+    // The Downloads known folder is there for every user.
+    CHECK(!platform::downloads_folder().empty());
+#endif
 
     std::filesystem::remove_all(folder, error); // only this test's own folder
     return sashfold::test::report("downloads");

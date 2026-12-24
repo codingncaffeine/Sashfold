@@ -98,7 +98,7 @@ std::string downloads_page(DownloadsPageContent const& content)
     body += "<div class=\"panes\">\n<div class=\"side\"><div class=\"card places\">\n";
     body += "<a class=\"place here\" href=\"about:downloads\">" + std::string(tray_icon)
         + "<span class=\"label\">Downloads</span><span class=\"count\">" + std::to_string(content.kept) + "</span></a>\n</div>\n";
-    body += "<div class=\"card pad\"><h3>Where files go</h3><p class=\"hint\" style=\"margin: 0; word-break: break-all\">";
+    body += "<div class=\"card pad\"><h3>Where files go</h3><p class=\"hint\" style=\"margin: 0; overflow-wrap: anywhere\">";
     body += content.folder.empty() ? std::string("No downloads folder is set, so nothing is saved.") : escaped(content.folder);
     body += "</p><p class=\"hint\">Ctrl+J opens this page. A file is opened only when you ask, by the program your desktop has for it. "
             "Taking a download off this list leaves its file where it is.</p></div>\n</div>\n";
