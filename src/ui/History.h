@@ -89,6 +89,10 @@ private:
     struct Page {
         std::string url;
         std::string title;
+        // Both in lower case, kept beside them: what is searched, at every
+        // letter the reader types, without being made again each time.
+        std::string lower_url;
+        std::string lower_title;
         std::uint32_t visits = 0;
         std::uint32_t typed = 0;
         std::int64_t last = 0;

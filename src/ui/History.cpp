@@ -115,6 +115,7 @@ std::uint32_t History::page_of(std::string_view url)
     auto const index = static_cast<std::uint32_t>(m_pages.size());
     Page page;
     page.url = key;
+    page.lower_url = lowered(key);
     m_pages.push_back(std::move(page));
     m_index.emplace(std::move(key), index);
     return index;
@@ -127,8 +128,10 @@ void History::visit(std::string_view url, std::string_view title, std::int64_t t
     std::lock_guard<std::mutex> const lock(m_mutex);
     std::uint32_t const index = page_of(url);
     Page& page = m_pages[index];
-    if (!title.empty())
+    if (!title.empty() && page.title != title) {
         page.title = std::string(title);
+        page.lower_title = lowered(title);
+    }
     ++page.visits;
     if (typed)
         ++page.typed;
@@ -149,6 +152,7 @@ void History::set_title(std::string_view url, std::string_view title)
     if (found == m_index.end() || title.empty() || m_pages[found->second].title == title)
         return;
     m_pages[found->second].title = std::string(title);
+    m_pages[found->second].lower_title = lowered(title);
     ++m_changes;
 }
 
@@ -161,8 +165,10 @@ std::vector<HistoryVisit> History::visits(std::string_view words, std::size_t li
     if (!wanted.empty()) {
         answers.resize(m_pages.size(), 0);
         for (std::size_t i = 0; i < m_pages.size(); ++i) {
-            std::string const text = lowered(m_pages[i].url) + '\n' + lowered(m_pages[i].title);
-            answers[i] = std::all_of(wanted.begin(), wanted.end(), [&text](std::string const& word) { return text.find(word) != std::string::npos; });
+            Page const& page = m_pages[i];
+            answers[i] = std::all_of(wanted.begin(), wanted.end(), [&page](std::string const& word) {
+                return page.lower_url.find(word) != std::string::npos || page.lower_title.find(word) != std::string::npos;
+            });
         }
     }
     std::vector<HistoryVisit> out;
@@ -300,7 +306,7 @@ std::vector<HistorySuggestion> History::suggest(std::string_view typed, std::int
     for (Page const& page : m_pages) {
         if (page.visits == 0)
             continue;
-        std::string const url = lowered(page.url);
+        std::string const& url = page.lower_url;
         std::string_view const address = without_prefix(url);
         // How well it answers: the address begins with what was typed; a
         // part of its host does; every word is somewhere in the address or
@@ -327,8 +333,9 @@ std::vector<HistorySuggestion> History::suggest(std::string_view typed, std::int
             if (label_begins) {
                 answers = 2;
             } else {
-                std::string const text = url + '\n' + lowered(page.title);
-                if (std::all_of(wanted.begin(), wanted.end(), [&text](std::string const& word) { return text.find(word) != std::string::npos; }))
+                if (std::all_of(wanted.begin(), wanted.end(), [&page](std::string const& word) {
+                        return page.lower_url.find(word) != std::string::npos || page.lower_title.find(word) != std::string::npos;
+                    }))
                     answers = 1;
             }
         }
@@ -410,11 +417,14 @@ bool History::restore(std::string_view json)
         if (known == read_index.end()) {
             Page page;
             page.url = url->as_string();
+            page.lower_url = lowered(page.url);
             read_pages.push_back(std::move(page));
             read_index.emplace(url->as_string(), index);
         }
-        if (JsonValue const* const title = entry.get("title"); title && title->is_string() && !title->as_string().empty())
+        if (JsonValue const* const title = entry.get("title"); title && title->is_string() && !title->as_string().empty()) {
             read_pages[index].title = title->as_string();
+            read_pages[index].lower_title = lowered(title->as_string());
+        }
         for (JsonValue const& time : times->as_array()) {
             if (!time.is_number())
                 continue;
