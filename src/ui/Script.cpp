@@ -865,9 +865,15 @@ struct Runner {
         } else if (command == "assert-suggestions") {
             // `assert-suggestions <typed> => <url> | <url>`: what history
             // would suggest for what has been typed, best first.
-            std::size_t const arrow = argument.find(" => ");
+            // (Nothing after the arrow, for no suggestion: the line's end is
+            // trimmed, so the arrow may be the last thing on it.)
+            std::size_t const arrow = argument.find(" =>");
+            if (arrow == std::string::npos)
+                return fail("assert-suggestions <typed> => <url> | <url>");
             std::string const typed = argument.substr(0, arrow);
-            std::string const wanted = arrow == std::string::npos ? std::string() : argument.substr(arrow + 4);
+            std::string wanted = argument.substr(arrow + 3);
+            if (wanted.starts_with(" "))
+                wanted.erase(0, 1);
             expect_equal("assert-suggestions", browser.history_suggestions(typed), wanted);
         } else if (command == "assert-offers") {
             // `assert-offers <rows>`: what the address bar's list shows, each
