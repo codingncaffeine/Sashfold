@@ -219,7 +219,7 @@ outer().then(function (v) { log.push(v); });
 // −0, NaN, the infinities — and of the other kinds, as values and as
 // conditions; `walks.js`, for-of loops and array patterns over plain arrays
 // (walked in place) and over everything else, with the iteration protocol
-// left alone, replaced, and changed in the middle of a loop; and the five
+// left alone, replaced, and changed in the middle of a loop; and the six
 // in `more_fixtures`, each a kind of hot site the code answers itself, run
 // while what the site found changes under it. Each `.txt` is the answer its
 // script must give.
@@ -230,6 +230,7 @@ constexpr std::string_view more_fixtures[] = {
     "equality", // strings and the other kinds compared
     "loops", // plain arrays walked in place, and what is not one
     "callbacks", // every, some, forEach, map, filter and the finds
+    "functions", // calls between script functions, in every shape a call takes
 };
 
 std::string fixture(std::string const& name)
@@ -325,8 +326,8 @@ void check_lexical_shadow(js::jit::Mode mode)
 #if defined(_WIN32)
 // Win64 unwinds a frame of the code by the data written beside it: from an
 // address in the body, over a frame laid out as the prologue lays it out —
-// the shadow space and `next` under the five pushes, then rbp and the
-// return address — the system finds the caller's return address and stack
+// the shadow space and the code's three words under the five pushes, then
+// rbp and the return address — the system finds the caller's return address and stack
 // pointer and every register the prologue saved. (The code is never run:
 // its layout of the engine is left at zero.)
 void check_unwind_data()
@@ -345,14 +346,14 @@ void check_unwind_data()
     CHECK(function != nullptr);
     if (function == nullptr)
         return;
-    DWORD64 stack[16] = {};
-    stack[5] = 0x1515; // r15
-    stack[6] = 0x1414; // r14
-    stack[7] = 0x1313; // r13
-    stack[8] = 0x1212; // r12
-    stack[9] = 0xb0b0; // rbx
-    stack[10] = 0xbbbb; // rbp
-    stack[11] = 0x401234; // the return address
+    DWORD64 stack[18] = {};
+    stack[7] = 0x1515; // r15
+    stack[8] = 0x1414; // r14
+    stack[9] = 0x1313; // r13
+    stack[10] = 0x1212; // r12
+    stack[11] = 0xb0b0; // rbx
+    stack[12] = 0xbbbb; // rbp
+    stack[13] = 0x401234; // the return address
     CONTEXT context = {};
     context.Rip = body;
     context.Rsp = reinterpret_cast<DWORD64>(&stack[0]);
@@ -360,7 +361,7 @@ void check_unwind_data()
     DWORD64 establisher = 0;
     RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, body, function, &context, &handler_data, &establisher, nullptr);
     CHECK_EQ(static_cast<std::uint64_t>(context.Rip), std::uint64_t { 0x401234 });
-    CHECK_EQ(static_cast<std::uint64_t>(context.Rsp), static_cast<std::uint64_t>(reinterpret_cast<DWORD64>(&stack[12])));
+    CHECK_EQ(static_cast<std::uint64_t>(context.Rsp), static_cast<std::uint64_t>(reinterpret_cast<DWORD64>(&stack[14])));
     CHECK_EQ(static_cast<std::uint64_t>(context.R15), std::uint64_t { 0x1515 });
     CHECK_EQ(static_cast<std::uint64_t>(context.R14), std::uint64_t { 0x1414 });
     CHECK_EQ(static_cast<std::uint64_t>(context.R13), std::uint64_t { 0x1313 });

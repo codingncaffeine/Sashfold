@@ -29,9 +29,16 @@ constexpr Reg frame_reg = Reg::r12;
 constexpr Reg tag_reg = Reg::r13;
 constexpr Reg registers_reg = Reg::r14;
 constexpr Reg top_reg = Reg::r15;
-// Where the next frame goes (Frame**): the prologue's alignment slot, under
-// rbp and the five registers it saves.
+// Where the next frame goes (Frame**): the first of the three words the
+// prologue makes under rbp and the five registers it saves. The second is
+// this run's token (the code's own calls, Frame::native_token); the third
+// keeps the stack aligned.
 constexpr std::int32_t next_slot = -48;
+constexpr std::int32_t token_slot = -56;
+constexpr std::int32_t frame_words = 24;
+// What the five saved registers take under rbp: where the stack pointer
+// stands before they are popped.
+constexpr std::int32_t saved_under_rbp = 40;
 
 // The calling convention: where the first four arguments go, and the room
 // a callee may use above its return address (Win64's shadow space, under
@@ -95,6 +102,9 @@ public:
         m_ret = a.label();
         m_left = a.label();
         m_step_stub = a.label();
+        m_enter = a.label();
+        m_leave = a.label();
+        m_native_entry = a.label();
         m_named_lookup = a.label();
         m_global_lookup = a.label();
         m_own_dictionary = a.label();
@@ -237,6 +247,9 @@ private:
     Label m_ret;
     Label m_left; // a step's status other than Stepped: a switch made here, or out
     Label m_step_stub;
+    Label m_enter;
+    Label m_leave;
+    Label m_native_entry;
     Label m_named_lookup;
     Label m_global_lookup;
     Label m_own_dictionary; // inside the named routine: rax the object, rdx its shape, r9 the answer, r8 the name
@@ -244,6 +257,9 @@ private:
     Label m_lookup_hit;
     Label m_lookup_fail;
     bool m_uses_lookups = false;
+    // The code's own calls (Code::native_entry): the engine's layout and
+    // both helpers given.
+    bool native_calls() const { return m_layout.native_calls && m_layout.activation_serial != nullptr && m_helpers.enter != nullptr && m_helpers.leave != nullptr; }
     std::uint32_t m_stub_prologue = 0;
     std::uint32_t m_inline = 0;
 };
@@ -1465,8 +1481,53 @@ bool Writer::instruction(std::uint32_t pc)
         if (m_helpers.call == nullptr || pc + 1 >= m_count)
             return false;
         auto const through_helper = [this, pc, &ins] {
+            Label const done = a.label();
             a.mov32(Mem::at(frame_reg, m_layout.frame_pc), pc + 1);
             a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
+            if (native_calls()) {
+                // The code's own call: the callee's frame pushed by the
+                // helper, then its block called with the processor's call
+                // instruction, so that its Return comes back here by a
+                // return the processor predicts. Whatever the helper does
+                // not enter, the call helper below.
+                Label const other = a.label();
+                Label const no_code = a.label();
+                auto const operands = static_cast<std::int32_t>(ins.a + 2);
+                a.mov(arg0, interpreter_reg);
+                a.mov(arg1, frame_reg);
+                a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(&ins));
+                a.call(m_enter);
+                a.test(Reg::rax, Reg::rax);
+                a.j(Cond::Equal, other);
+                a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.frame_code));
+                a.mov(Reg::rdx, Mem::at(Reg::rdx, m_layout.block_code));
+                a.test(Reg::rdx, Reg::rdx);
+                a.j(Cond::Equal, no_code);
+                a.mov(Reg::rdx, Mem::at(Reg::rdx, static_cast<std::int32_t>(offsetof(Code, native_entry))));
+                a.test(Reg::rdx, Reg::rdx);
+                a.j(Cond::Equal, no_code);
+                a.mov(Reg::rcx, Mem::at(Reg::rbp, token_slot));
+                a.mov(Mem::at(Reg::rax, m_layout.frame_native_token), Reg::rcx);
+                a.mov(frame_reg, Reg::rax);
+                a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+                a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+                a.call(Reg::rdx);
+                // Back: the frame and its registers this one's again (the
+                // callee's Return saw to that), the result in rax, which
+                // takes the place of the call's operands.
+                a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+                a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
+                a.sub(top_reg, 8 * (operands - 1));
+                a.jmp(done);
+                // A callee whose block has no machine code: its frame is
+                // pushed, and the run loop takes it up as after any switch.
+                a.bind(no_code);
+                a.mov(Reg::rcx, Mem::at(Reg::rbp, next_slot));
+                a.mov(Mem::at(Reg::rcx), Reg::rax);
+                a.mov32(Reg::rax, static_cast<std::uint32_t>(RunStatus::Switched));
+                a.jmp(m_exit);
+                a.bind(other);
+            }
             a.mov(arg0, interpreter_reg);
             a.mov(arg1, frame_reg);
             a.mov(arg2, Mem::at(Reg::rbp, next_slot));
@@ -1477,6 +1538,7 @@ bool Writer::instruction(std::uint32_t pc)
             a.j(Cond::NotEqual, m_left); // the callee's frame, or out
             a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
             a.j(Cond::NotEqual, m_dispatch); // a handler caught the call's throw
+            a.bind(done);
         };
         // A function of numbers the site has called, written out here; the
         // call itself out of line, for when it is not that.
@@ -1496,6 +1558,26 @@ bool Writer::instruction(std::uint32_t pc)
     case Opcode::Return:
         if (m_helpers.ret == nullptr)
             return false;
+        if (native_calls()) {
+            // A frame this run of the code called itself: popped by the
+            // helper, and back to the call by the processor's return, the
+            // result in rax (read where the callee left it: the pop leaves
+            // its storage as it is) and the caller's frame and registers
+            // taken up again. Any other frame the long way.
+            Label const other = a.label();
+            a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_native_token));
+            a.cmp(Reg::rax, Mem::at(Reg::rbp, token_slot));
+            a.j(Cond::NotEqual, other);
+            a.mov(arg0, interpreter_reg);
+            a.mov(arg1, frame_reg);
+            a.call(m_leave);
+            a.mov(frame_reg, Reg::rax);
+            a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+            a.mov(Reg::rax, operand(0));
+            a.add(Reg::rsp, 8 + shadow_space);
+            a.ret();
+            a.bind(other);
+        }
         a.mov32(Mem::at(frame_reg, m_layout.frame_pc), pc + 1);
         a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
         a.mov(arg0, interpreter_reg);
@@ -1700,11 +1782,19 @@ std::unique_ptr<Code> Writer::write()
         a.push(saved[i]);
         pushed_at[i] = static_cast<std::uint32_t>(a.size());
     }
-    a.sub(Reg::rsp, 8 + shadow_space);
+    a.sub(Reg::rsp, frame_words + shadow_space);
     auto const prologue_end = static_cast<std::uint32_t>(a.size());
     a.mov(interpreter_reg, arg0);
     a.mov(frame_reg, arg1);
     a.mov(Mem::at(Reg::rbp, next_slot), arg2);
+    if (native_calls()) {
+        // This run's token: the next number, never zero.
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(m_layout.activation_serial));
+        a.mov(Reg::rcx, Mem::at(Reg::rax));
+        a.add(Reg::rcx, 1);
+        a.mov(Mem::at(Reg::rax), Reg::rcx);
+        a.mov(Mem::at(Reg::rbp, token_slot), Reg::rcx);
+    }
     a.mov_imm64(tag_reg, Value::NumberTag);
     a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
     a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
@@ -1748,7 +1838,22 @@ std::unique_ptr<Code> Writer::write()
     // Out. (A switch made here was to the frame the step wrote into `next`,
     // so `next` names the frame the code was running, as the entry says.)
     a.bind(m_exit);
-    a.add(Reg::rsp, 8 + shadow_space);
+    if (native_calls()) {
+        // The code's own calls and returns change the frame with no word
+        // to `next`: it names the frame running now, unless the status
+        // says it names the one to switch to. And whatever calls of its
+        // own this run still had open are let go of with it: the stack
+        // pointer is put back from rbp.
+        Label const named = a.label();
+        a.cmp32(Reg::rax, static_cast<std::int32_t>(RunStatus::Switched));
+        a.j(Cond::Equal, named);
+        a.mov(Reg::rcx, Mem::at(Reg::rbp, next_slot));
+        a.mov(Mem::at(Reg::rcx), frame_reg);
+        a.bind(named);
+        a.lea(Reg::rsp, Mem::at(Reg::rbp, -saved_under_rbp));
+    } else {
+        a.add(Reg::rsp, frame_words + shadow_space);
+    }
     a.pop(top_reg);
     a.pop(registers_reg);
     a.pop(tag_reg);
@@ -1793,6 +1898,13 @@ std::unique_ptr<Code> Writer::write()
     }
     if (m_uses_lookups)
         lookup_routines();
+    // Where the code's own calls enter the block (Code::native_entry).
+    bool const has_native_entry = native_calls() && m_count != 0;
+    if (has_native_entry) {
+        a.bind(m_native_entry);
+        a.sub(Reg::rsp, 8 + shadow_space);
+        a.jmp(m_at[0]);
+    }
     auto const stub_start = static_cast<std::uint32_t>(a.size());
     step_stub();
     auto const stub_end = static_cast<std::uint32_t>(a.size());
@@ -1815,6 +1927,10 @@ std::unique_ptr<Code> Writer::write()
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.call));
     a.bind(m_ret);
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.ret));
+    a.bind(m_enter);
+    a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.enter));
+    a.bind(m_leave);
+    a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.leave));
     a.bind(m_table);
     for (std::uint32_t pc = 0; pc < m_count; ++pc)
         a.emit_u64(0);
@@ -1836,7 +1952,7 @@ std::unique_ptr<Code> Writer::write()
         a.emit_u8(codes);
         a.emit_u8(0); // no frame register
         a.emit_u8(static_cast<std::uint8_t>(prologue_end));
-        a.emit_u8(static_cast<std::uint8_t>(allocate_small | (((8 + shadow_space) / 8 - 1) << 4)));
+        a.emit_u8(static_cast<std::uint8_t>(allocate_small | (((frame_words + shadow_space) / 8 - 1) << 4)));
         for (std::size_t i = std::size(saved); i-- > 0;) {
             a.emit_u8(static_cast<std::uint8_t>(pushed_at[i]));
             a.emit_u8(static_cast<std::uint8_t>(push_nonvolatile | (static_cast<std::uint8_t>(saved[i]) << 4)));
@@ -1888,6 +2004,8 @@ std::unique_ptr<Code> Writer::write()
         return nullptr;
     auto code = std::make_unique<Code>();
     code->step_stub = base + stub_start;
+    if (has_native_entry)
+        code->native_entry = base + a.offset_of(m_native_entry);
     code->start = base;
     code->size = a.size();
     code->entry = reinterpret_cast<Code::Entry>(base);

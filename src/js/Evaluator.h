@@ -134,6 +134,10 @@ struct Interpreter::Impl {
 
     // ---- limits
     bool stack_ok();
+    // Whether less than half of the C++ stack's budget is used, asked with
+    // nothing thrown: machine code's own calls stop deepening the native
+    // stack there and are made the other way.
+    bool stack_half_free() const;
     // The C++ stack measured from here on: what a call from outside every
     // other call does before it counts its depth (Interpreter::call).
     void stack_base_here();
@@ -410,6 +414,8 @@ struct Interpreter::Impl {
     // and its operand area empty: null, with the stack's RangeError pending,
     // when the stacks are full. The frame popped must be the top one.
     Frame* push_frame(CodeBlock const& code, Context const& cx);
+    // The same with nothing thrown: null when the stacks are full.
+    Frame* try_push_frame(CodeBlock const& code, Context const& cx);
     void pop_frame(Frame& frame);
     // Copy on suspend: a frame copied out into a saved frame (a new one when
     // `into` is null) and popped; a saved frame put back on the stacks to
@@ -427,6 +433,15 @@ struct Interpreter::Impl {
     // Its end, by a return or a throw: the frame popped and the caller's
     // realm, context and call depth back; the caller's frame.
     Frame* leave_call(Frame& frame);
+    // The call machine code makes itself (js/jit, `call` the Call at hand,
+    // its operands on the caller's stack): enter_call for a function it has
+    // entered before — so a plain one, compiled — whose `this` needs no
+    // wrapper, with depth, budget and room to spare. Null with nothing
+    // done and nothing thrown for any other call, which goes the long way.
+    Frame* enter_plain_call(Frame& caller, Instruction const& call);
+    // Counts the runs of machine code: each takes the next number as its
+    // token (Frame::native_token).
+    std::uint64_t activation_serial = 0;
     // The run loop's inline call and its return, shared by T0's Call and
     // Return and the machine code's (Vm.cpp).
     enum class InlineCall : std::uint8_t { Entered, Threw, Declined };

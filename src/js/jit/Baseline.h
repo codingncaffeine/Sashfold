@@ -87,6 +87,14 @@ struct Helpers {
     // kind given a Number, an own writable data property the stub cache
     // knows. 1 when it was made, 0 for the step to make it.
     std::uint32_t (*keyed_store)(void* interpreter, ElementSite* site, Value* operands) = nullptr;
+    // The code's own call (`call` the Call at hand, the frame's pc past it
+    // and its top written back): the callee's frame pushed and entered as
+    // the interpreter enters a plain script function it has entered
+    // before, or null with nothing done, for the call helper to make the
+    // call. And that call's end: the frame popped, the caller's frame
+    // answered. Neither throws.
+    Frame* (*enter)(void* interpreter, Frame* frame, Instruction const* call) = nullptr;
+    Frame* (*leave)(void* interpreter, Frame* frame) = nullptr;
 };
 
 // A status no RunStatus has: the code was entered at, or jumped to, a pc
@@ -104,6 +112,11 @@ struct Layout {
     std::int32_t frame_stack_top = 0; // the operand stack's top (Value*)
     std::int32_t frame_registers = 0; // the registers' base (Value*)
     std::int32_t frame_this = 0; // a plain function's `this` (a Value)
+    // The code's own calls: a frame's token (uint64), and where the
+    // interpreter counts the runs of machine code, each run's token.
+    bool native_calls = false;
+    std::int32_t frame_native_token = 0;
+    std::uint64_t* activation_serial = nullptr;
     std::int32_t frame_function_env = 0; // the function's own environment, when made (a pointer)
     std::int32_t frame_envs_base = 0; // the environments (Environment**)
     std::int32_t frame_envs_size = 0; // how many (uint32)
@@ -198,6 +211,13 @@ struct Code {
     // The block's one copy of the step: a function of its own to Win64's
     // unwinder (its frame is the return address and one allocation).
     std::byte const* step_stub = nullptr;
+    // Where other code calls this block with the processor's own call
+    // instruction, a frame of it at pc 0 already the one running: room
+    // made under the return address as the step stub makes it (so the
+    // stack stays aligned, and on Win64 a callee's shadow space is not the
+    // return address), then the first instruction. A Return of such a
+    // frame gives the room back and returns. Null when the block has none.
+    std::byte const* native_entry = nullptr;
 };
 
 // Where machine code is written: chunks of executable memory an interpreter

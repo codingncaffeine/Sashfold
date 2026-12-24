@@ -212,6 +212,11 @@ public:
     bool inlined = false;
     RealmRecord* caller_realm = nullptr;
     RealmRecord* caller_script_realm = nullptr;
+    // A call machine code made with the processor's own call instruction
+    // (js/jit): the token of the run of machine code that made it, whose
+    // native stack holds the address the frame's Return goes back to. Zero
+    // for every other frame; a token is never zero.
+    std::uint64_t native_token = 0;
 
     Value& top() { return stack.back(); }
     Value& peek(std::size_t below) { return stack[stack.size() - 1 - below]; }

@@ -184,6 +184,15 @@ bool Interpreter::Impl::stack_ok()
 }
 
 
+bool Interpreter::Impl::stack_half_free() const
+{
+    if (self.m_stack_base == nullptr)
+        return true;
+    char const* here = stack_position();
+    std::ptrdiff_t const used = self.m_stack_base > here ? self.m_stack_base - here : here - self.m_stack_base;
+    return static_cast<std::size_t>(used) <= self.m_stack_budget / 2;
+}
+
 bool Interpreter::stack_ok()
 {
     return m_impl->stack_ok();

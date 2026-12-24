@@ -1,0 +1,16 @@
+-878512762
+global/object,undefined/undefined,global/object,global/object,null/object,global/object,obj:[object Number]/object,5/number,global/object,obj:[object String]/object,str/string,global/object,obj:[object Boolean]/object,true/boolean,global/object,obj:[object BigInt]/object,10/bigint,global/object,obj:[object Symbol]/object,sym/symbol,global/object,obj:[object Object]/object,obj:[object Object]/object,global/object,obj:[object Array]/object,obj:[object Array]/object,global/object,function sloppy() { return show(this) + '/' + typeof this; }/function,function sloppy() { return show(this) + '/' + typeof this; }/function,global/object,global/object,undefined/undefined,global/object,true,true,global/object,true
+:::0 29:::1 29:30:31:4 undefined| 29|1+2 29,30,60 29,30,7 undefined,NaN,NaN
+undefined,1.5even2,even2,4.5,null,7.5even6,even6,NaN,undefined,13.5even10,even10,16.5
+2000,false,true
+RangeError,100
+ok54![f1f3] TypeError:t55[f1f3] caught-in-callee![f1f3] ok57![f1f3] TypeError:t58[f1f3] caught-in-callee![f1f3]
+undefined,1.5,even2,4.5,null,7.5,even6,overridden,undefined
+370
+13579
+12S2S2
+undefined.1.5even2.even2.4.5.null.7.5even6
+undefined,1.5even2,2,late3,-4,5,6
+1.5,TypeError,TypeError,TypeError,TypeError,TypeError,1.5
+2340
+TypeError

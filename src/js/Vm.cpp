@@ -914,6 +914,14 @@ Interpreter::Impl::VmStacks::~VmStacks()
 
 Frame* Interpreter::Impl::push_frame(CodeBlock const& code, Context const& cx)
 {
+    Frame* const frame = try_push_frame(code, cx);
+    if (frame == nullptr)
+        self.throw_range_error("Maximum call stack size exceeded");
+    return frame;
+}
+
+Frame* Interpreter::Impl::try_push_frame(CodeBlock const& code, Context const& cx)
+{
     VmStacks& stacks = vm_stacks;
     if (stacks.values == nullptr) {
         stacks.values = static_cast<Value*>(platform::reserve_zeroed(value_stack_slots * sizeof(Value)));
@@ -941,10 +949,8 @@ Frame* Interpreter::Impl::push_frame(CodeBlock const& code, Context const& cx)
     // for the value a resumed body is handed) and its first environment.
     std::size_t const operand_area = std::size_t { code.max_stack } + 1;
     std::size_t const slots = std::size_t { code.register_count } + operand_area;
-    if (static_cast<std::size_t>(value_end - value_base) < slots || env_base >= env_end) {
-        self.throw_range_error("Maximum call stack size exceeded");
+    if (static_cast<std::size_t>(value_end - value_base) < slots || env_base >= env_end)
         return nullptr;
-    }
     if (stacks.depth == stacks.frames.size())
         stacks.frames.push_back(new Frame());
     Frame& frame = *stacks.frames[stacks.depth];
@@ -979,6 +985,7 @@ Frame* Interpreter::Impl::push_frame(CodeBlock const& code, Context const& cx)
     frame.refs.clear();
     frame.builders.clear();
     frame.inlined = false;
+    frame.native_token = 0;
     return &frame;
 }
 
@@ -1139,6 +1146,56 @@ Frame* Interpreter::Impl::enter_call(Value const& callee, Value const& this_argu
         }
         frame->this_value = this_value;
     }
+    ++self.m_call_depth;
+    return frame;
+}
+
+Frame* Interpreter::Impl::enter_plain_call(Frame& caller, Instruction const& call)
+{
+    std::uint32_t const argc = call.a;
+    Value const* const operands = caller.stack.data() + caller.stack.size() - argc - 2;
+    Value const callee = operands[0];
+    if (!callee.is_object())
+        return nullptr;
+    Object* const object = callee.as_object();
+    if (object->class_id() != Object::Class::Function || !static_cast<Function*>(object)->is_script())
+        return nullptr;
+    auto& function = *static_cast<ScriptFunction*>(object);
+    // Its body compiled is enter_call's doing, after its tests: no class
+    // constructor, generator or async body, no names found by name.
+    CodeBlock const* const code = function.compiled();
+    if (code == nullptr)
+        return nullptr;
+    FunctionNode const& node = function.node();
+    // OrdinaryCallBindThis (§10.2.1.2), but a primitive's wrapper.
+    Value this_value;
+    bool global_this = false;
+    if (!node.is_arrow) {
+        this_value = operands[1];
+        if (!node.is_strict && !this_value.is_object()) {
+            if (!this_value.is_nullish())
+                return nullptr;
+            global_this = true;
+        }
+    }
+    // enter_call's limits, each with one to spare (the long way reports
+    // the one that is reached), and the native stack's.
+    if (self.m_call_depth >= self.m_call_depth_limit || self.m_budget <= 1 || !stack_half_free())
+        return nullptr;
+    Context const cx { function.scope(), function.scope(), node.program, &function, node.is_strict, function.private_environment() };
+    Frame* const frame = try_push_frame(*code, cx);
+    if (frame == nullptr)
+        return nullptr;
+    --self.m_budget;
+    frame->inlined = true;
+    frame->caller_realm = self.m_realm;
+    frame->caller_script_realm = self.m_script_realm;
+    if (RealmRecord* const realm = function.realm())
+        self.m_realm = realm;
+    self.m_script_realm = self.m_realm;
+    frame->incoming = Args(operands + 2, argc);
+    if (!node.is_arrow)
+        frame->this_value = global_this ? Value::object(self.global_this()) : this_value;
     ++self.m_call_depth;
     return frame;
 }
@@ -3455,6 +3512,21 @@ std::uint32_t machine_call(void* interpreter, Frame* frame, Frame** next, Instru
     return static_cast<std::uint32_t>(RunStatus::Stepped);
 }
 
+// Its own call and that call's return (jit::Helpers::enter and leave).
+Frame* machine_enter(void* interpreter, Frame* frame, Instruction const* call)
+{
+    auto& impl = *static_cast<Interpreter::Impl*>(interpreter);
+    Frame* const callee = impl.enter_plain_call(*frame, *call);
+    if (callee != nullptr && call->site != no_site)
+        note_call(impl.feedback_for(*frame->code)->call(call->site), frame->stack[frame->stack.size() - call->a - 2]);
+    return callee;
+}
+
+Frame* machine_leave(void* interpreter, Frame* frame)
+{
+    return static_cast<Interpreter::Impl*>(interpreter)->leave_call(*frame);
+}
+
 std::uint32_t machine_return(void* interpreter, Frame* frame, Frame** next)
 {
     return static_cast<std::uint32_t>(static_cast<Interpreter::Impl*>(interpreter)->frame_return(*frame, *next));
@@ -3502,6 +3574,7 @@ struct MachineLayout {
         layout.frame_stack_top = within(&probe.stack) + static_cast<std::int32_t>(offsetof(OperandStack, m_top));
         layout.frame_registers = within(&probe.registers) + static_cast<std::int32_t>(offsetof(RegisterFile, m_base));
         layout.frame_this = within(&probe.this_value);
+        layout.frame_native_token = within(&probe.native_token);
         layout.frame_function_env = within(&probe.function_env);
         layout.frame_envs_base = within(&probe.envs) + static_cast<std::int32_t>(offsetof(EnvStack, m_base));
         layout.frame_envs_size = within(&probe.envs) + static_cast<std::int32_t>(offsetof(EnvStack, m_size));
@@ -3637,6 +3710,8 @@ jit::Layout const& Interpreter::Impl::machine_layout()
         layout.interpreter_ic_hits = static_cast<std::int32_t>(reinterpret_cast<std::byte const*>(&ic_hits) - reinterpret_cast<std::byte const*>(this));
         layout.budget = &self.m_budget;
         layout.prototype_epoch = heap().prototype_epoch_place();
+        layout.activation_serial = &activation_serial;
+        layout.native_calls = layout.switches;
         layout.realm = &self.m_realm;
         measured_layout = layout;
     }
@@ -3668,7 +3743,8 @@ jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
         break;
     }
     auto const started = std::chrono::steady_clock::now();
-    static constexpr jit::Helpers helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed, &machine_keyed_store };
+    static constexpr jit::Helpers helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed, &machine_keyed_store,
+        &machine_enter, &machine_leave };
     code.jit = jit::compile(code, feedback_for(code), machine_layout(), helpers, code_space);
     code.jit_refused = code.jit == nullptr;
     if (code.jit)
