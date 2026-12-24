@@ -564,7 +564,9 @@ bool WriterA64::instruction(std::uint32_t pc)
     }
     case Opcode::GetScoped:
     case Opcode::SetScoped: {
-        if (!m_layout.scopes || ins.a > 16 || ins.b >= (1u << 20))
+        // (A module's import, flagged by the compiler, has its value in
+        // another module's environment: the step's.)
+        if (!m_layout.scopes || ins.a > 16 || ins.b >= (1u << 20) || (ins.op == Opcode::GetScoped && ins.flags != 0))
             return false;
         ALabel const miss = cold(pc);
         scoped_binding(ins.a, ins.b, miss);

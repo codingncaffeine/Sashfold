@@ -170,7 +170,9 @@ sashfold_test(test_js_ic)
 sashfold_test(test_js_keyed)
 sashfold_test(test_assembler)
 sashfold_test(test_assembler_a64)
-sashfold_test(test_js_jit)
+add_executable(test_js_jit test_js_jit.cpp)
+target_link_libraries(test_js_jit PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_js_jit COMMAND test_js_jit ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/jit)
 # The check on a cell value's address, turned on in every build: linked to
 # nothing of the engine's, whose files have the check as their build has it.
 add_executable(test_js_value_checks test_js_value_checks.cpp)

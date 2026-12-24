@@ -570,6 +570,7 @@ void install_iterators(Interpreter& in)
     NativeFunction* values = define_method(in, array_prototype, "values", 0, [](Interpreter& interp, Value const& this_value, Args) {
         return make_array_iterator(interp, this_value, ArrayIteratorObject::Kind::Values);
     });
+    values->set_builtin(Function::Builtin::ArrayValues);
     array_prototype.put(PropertyKey::symbol(atoms.symbol_iterator), Value::object(values), builtin_attributes);
     i.array_prototype_values = values;
 

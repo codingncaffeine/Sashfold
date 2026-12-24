@@ -1181,6 +1181,46 @@ bool Interpreter::Impl::call_out(Frame& frame, Instruction const& call)
     std::size_t const argc = call.a;
     std::size_t const size = frame.stack.size();
     Value const& callee = frame.stack[size - argc - 2];
+    if (callee.is_object() && callee.as_object()->class_id() == Object::Class::Function) [[likely]] {
+        auto& function = *static_cast<Function*>(callee.as_object());
+        Value const* const arguments = frame.stack.data() + size - argc;
+        // A function of numbers alone called with numbers (Interpreter::call
+        // says why nothing more is owed): its answer, at once.
+        if (Function::NumberUnary const unary = function.number_unary(); unary != nullptr && argc != 0 && arguments[0].is_number()) {
+            Value const result = Value::number(unary(arguments[0].as_number()));
+            frame.stack.resize(size - argc - 2);
+            frame.push(result);
+            return true;
+        }
+        if (Function::NumberBinary const binary = function.number_binary();
+            binary != nullptr && argc == 2 && arguments[0].is_number() && arguments[1].is_number()) {
+            Value const result = Value::number(binary(arguments[0].as_number(), arguments[1].as_number()));
+            frame.stack.resize(size - argc - 2);
+            frame.push(result);
+            return true;
+        }
+        // A native: Interpreter::call's limits, and none of its rooting —
+        // the callee, `this` and the arguments stay on this frame's stack
+        // for the call, which is traced to its depth.
+        if (!function.is_script()) {
+            if (self.m_call_depth == 0)
+                stack_base_here();
+            if (self.m_call_depth >= self.m_call_depth_limit) {
+                self.throw_range_error("Maximum call stack size exceeded");
+                return false;
+            }
+            if (!tick() || !stack_ok())
+                return false;
+            ++self.m_call_depth;
+            std::optional<Value> const result = function.call(self, frame.stack[size - argc - 1], Args(arguments, argc));
+            --self.m_call_depth;
+            if (!result)
+                return false;
+            frame.stack.resize(size - argc - 2);
+            frame.push(*result);
+            return true;
+        }
+    }
     if (!Interpreter::is_callable(callee)) {
         self.throw_type_error(expression_text(frame.code->nodes[call.b], frame_context(frame)) + " is not a function");
         return false;
@@ -1853,6 +1893,15 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             if (binding == nullptr) {
                 VM_FAIL;
             }
+            if (binding->import_module != nullptr) [[unlikely]] {
+                // A module's import: the exporting module's binding, live.
+                JsString* const name = binding->name;
+                binding = imported_binding(*binding);
+                if (binding == nullptr) {
+                    dead_zone(name);
+                    VM_FAIL;
+                }
+            }
             if (!binding->initialized) {
                 dead_zone(binding->name);
                 VM_FAIL;
@@ -2324,6 +2373,14 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             auto const op = static_cast<BinaryOp>(ins->a);
             Value const& left = frame.peek(1);
             Value const& right = frame.peek(0);
+#ifdef SASHFOLD_VM_COUNTS
+            if (executed != nullptr) [[unlikely]] {
+                std::vector<std::uint64_t>& kinds = self.account_for_update().binary_kinds;
+                if (kinds.size() < 32 * 3)
+                    kinds.resize(32 * 3);
+                ++kinds[ins->a % 32 * 3 + (left.is_int32() && right.is_int32() ? 0 : left.is_number() && right.is_number() ? 1 : 2)];
+            }
+#endif
             // Two numbers, which most operands are: answered here without
             // the conversions and the rooting the general path needs —
             // in int32 arithmetic when both are int32s and the answer is
@@ -2362,6 +2419,14 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
         }
         VM_CASE(Unary): {
             Value& operand = frame.top();
+#ifdef SASHFOLD_VM_COUNTS
+            if (executed != nullptr) [[unlikely]] {
+                std::vector<std::uint64_t>& ops = self.account_for_update().unary_ops;
+                if (ops.size() < 8)
+                    ops.resize(8);
+                ++ops[ins->a % 8];
+            }
+#endif
             switch (static_cast<UnaryOp>(ins->a)) {
             case UnaryOp::Not:
                 operand = Value::boolean(!to_boolean(operand));
@@ -2904,6 +2969,13 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
         // ---- iteration
         VM_CASE(GetIterator):
         VM_CASE(GetAsyncIterator): {
+            // A plain array a for-of or a pattern is about to walk stays as
+            // it is: no iterator is made, and Empty in the next method's
+            // place says so to the steps and the close that follow.
+            if ((ins->flags & 1) != 0 && iterates_as_plain_array(frame.top())) {
+                frame.push(Value::empty());
+                VM_NEXT;
+            }
             std::optional<IteratorRecord> const record
                 = ins->op == Opcode::GetIterator ? self.get_iterator(frame.top()) : self.get_async_iterator(frame.top());
             if (!record) {
@@ -2968,6 +3040,50 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             frame.push(*result);
             VM_NEXT;
         }
+        VM_CASE(ForOfNext): {
+            // A for-of's step in one: next() called, its answer checked and
+            // read — done first, then the value — or, for a plain array
+            // walked in place, its next element.
+            std::uint32_t const reg = ins->b;
+            if (frame.registers[reg + 1].is_empty()) {
+                Value out;
+                std::optional<bool> const stepped = array_walk_step(frame, reg, out);
+                if (!stepped) {
+                    VM_FAIL;
+                }
+                if (*stepped)
+                    frame.push(out);
+                else
+                    frame.pc = ins->a;
+                VM_NEXT;
+            }
+            std::optional<Value> const result = self.call(frame.registers[reg + 1], frame.registers[reg], {});
+            if (!result) {
+                VM_FAIL;
+            }
+            if (!result->is_object()) {
+                self.throw_type_error("Iterator result " + self.describe(*result) + " is not an object");
+                VM_FAIL;
+            }
+            // On the stack while its two fields are read, as the separate
+            // instructions kept it: a getter may collect.
+            frame.push(*result);
+            std::optional<Value> const done = iter_result_field(frame.top(), well_known.done);
+            if (!done) {
+                VM_FAIL;
+            }
+            if (to_boolean(*done)) {
+                frame.stack.pop_back();
+                frame.pc = ins->a;
+                VM_NEXT;
+            }
+            std::optional<Value> const value = iter_result_field(frame.top(), well_known.value);
+            if (!value) {
+                VM_FAIL;
+            }
+            frame.top() = *value;
+            VM_NEXT;
+        }
         VM_CASE(IteratorResultDone): {
             std::optional<Value> const done = iter_result_field(frame.top(), well_known.done);
             if (!done) {
@@ -2991,8 +3107,17 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
                 frame.push(Value::undefined());
                 VM_NEXT;
             }
-            IteratorRecord record = iterator_record(ins->a);
             Value out;
+            if (frame.registers[ins->a + 1].is_empty()) {
+                // A plain array walked in place (GetIterator's flag).
+                std::optional<bool> const stepped = array_walk_step(frame, ins->a, out);
+                if (!stepped) {
+                    VM_FAIL;
+                }
+                frame.push(*stepped ? out : Value::undefined());
+                VM_NEXT;
+            }
+            IteratorRecord record = iterator_record(ins->a);
             std::optional<bool> const stepped = self.iterator_step(record, out);
             if (!stepped) {
                 frame.registers[ins->a + 2] = Value::boolean(true);
@@ -3011,17 +3136,21 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             Roots const roots(self);
             self.root(Value::object(rest));
             while (!iterator_done(ins->a)) {
-                IteratorRecord record = iterator_record(ins->a);
                 Value out;
-                std::optional<bool> const stepped = self.iterator_step(record, out);
+                std::optional<bool> stepped;
+                if (frame.registers[ins->a + 1].is_empty()) {
+                    stepped = array_walk_step(frame, ins->a, out);
+                } else {
+                    IteratorRecord record = iterator_record(ins->a);
+                    stepped = self.iterator_step(record, out);
+                    if (!stepped || !*stepped)
+                        frame.registers[ins->a + 2] = Value::boolean(true);
+                }
                 if (!stepped) {
-                    frame.registers[ins->a + 2] = Value::boolean(true);
                     VM_FAIL;
                 }
-                if (!*stepped) {
-                    frame.registers[ins->a + 2] = Value::boolean(true);
+                if (!*stepped)
                     break;
-                }
                 rest->push(out);
             }
             frame.push(Value::object(rest));
@@ -3031,6 +3160,11 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             // IteratorClose on a normal exit: return() runs, and its own
             // failure is the outcome.
             if (iterator_done(ins->a)) {
+                VM_NEXT;
+            }
+            if (frame.registers[ins->a + 1].is_empty()) {
+                if (!array_walk_close(frame, ins->a, false))
+                    VM_FAIL;
                 VM_NEXT;
             }
             IteratorRecord const record = iterator_record(ins->a);
@@ -3043,6 +3177,16 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             // stack for the Throw that follows; it stays the outcome whatever
             // return() does.
             if (iterator_done(ins->a)) {
+                VM_NEXT;
+            }
+            if (frame.registers[ins->a + 1].is_empty()) {
+                // A plain array walked in place has nothing to close while
+                // array iteration is as it was born.
+                if (!array_iteration_pristine(realm())) {
+                    self.throw_value(frame.top());
+                    array_walk_close(frame, ins->a, true);
+                    self.throw_value(frame.top());
+                }
                 VM_NEXT;
             }
             self.throw_value(frame.top());
@@ -3137,8 +3281,142 @@ RunStatus Interpreter::Impl::vm_run_frame(Frame& frame, Frame*& next, std::uint6
     return vm_run_frame_impl<false>(frame, next, executed);
 }
 
+// ---- a plain array walked in place (Evaluator.h) ---------------------------
+
+bool Interpreter::Impl::array_iteration_pristine(RealmRecord& in_realm)
+{
+    RealmRecord::ArrayIteration& state = in_realm.array_iteration;
+    Intrinsics const& i = in_realm.intrinsics;
+    Heap& h = heap();
+    if (state.known && state.epoch == h.prototype_epoch()) {
+        return state.pristine && i.array_prototype->slot_value(state.values_slot) == Value::object(state.values)
+            && i.array_iterator_prototype->slot_value(state.next_slot) == Value::object(state.next);
+    }
+    state.known = true;
+    state.pristine = false;
+    Object* const array_prototype = i.array_prototype;
+    Object* const iterator_prototype = i.array_iterator_prototype;
+    if (array_prototype != nullptr && iterator_prototype != nullptr) {
+        PropertyKey const iterator_key = PropertyKey::symbol(self.atoms().symbol_iterator);
+        PropertyKey const next_key = PropertyKey::atom(self.atoms().next);
+        PropertyKey const return_key = self.key("return");
+        // From here on a prototype that gains, loses or reconfigures one of
+        // the three moves the epoch — each object asked here being marked
+        // as the prototype it is.
+        h.note_cached_key(iterator_key);
+        h.note_cached_key(next_key);
+        h.note_cached_key(return_key);
+        array_prototype->become_prototype();
+        // An array iterator's chain, up which a `return` is looked for when
+        // a walk ends early: ordinary objects, none with one.
+        bool plain_chain = true;
+        int links = 0;
+        for (Object* link = iterator_prototype; link != nullptr && plain_chain; link = link->prototype()) {
+            link->become_prototype();
+            plain_chain = ++links <= 8 && link->class_id() == Object::Class::Object && !link->find_own(return_key);
+        }
+        auto const built_in = [](PropertyRef const& property, Function::Builtin which) {
+            return property && !property->accessor && property->value.is_object()
+                && property->value.as_object()->class_id() == Object::Class::Function
+                && static_cast<Function const*>(property->value.as_object())->builtin() == which;
+        };
+        PropertyRef const values = array_prototype->find_own(iterator_key);
+        PropertyRef const next = iterator_prototype->find_own(next_key);
+        ShapeEntry const* const values_entry = array_prototype->shape()->find(iterator_key);
+        ShapeEntry const* const next_entry = iterator_prototype->shape()->find(next_key);
+        if (plain_chain && values_entry != nullptr && next_entry != nullptr && built_in(values, Function::Builtin::ArrayValues)
+            && built_in(next, Function::Builtin::ArrayIteratorNext)) {
+            state.pristine = true;
+            state.values_slot = values_entry->slot;
+            state.next_slot = next_entry->slot;
+            state.values = values->value.as_object();
+            state.next = next->value.as_object();
+        }
+    }
+    // Taken last: asking may itself have moved it (a native made at its
+    // first look, an object marked as a prototype).
+    state.epoch = h.prototype_epoch();
+    return state.pristine;
+}
+
+bool Interpreter::Impl::iterates_as_plain_array(Value const& value)
+{
+    if (!value.is_object())
+        return false;
+    Object const& object = *value.as_object();
+    if (object.class_id() != Object::Class::Array)
+        return false;
+    RealmRecord& current = realm();
+    Shape const* const shape = object.shape();
+    if (shape->is_dictionary() || shape->count() != 0 || shape->prototype() != current.intrinsics.array_prototype)
+        return false;
+    return array_iteration_pristine(current);
+}
+
+std::optional<bool> Interpreter::Impl::array_walk_step(Frame& frame, std::uint32_t reg, Value& out)
+{
+    // %ArrayIteratorPrototype%.next's own step (§23.1.5.2.1) for a values
+    // walk of an array: its length read now, then the element.
+    Value& place = frame.registers[reg + 2];
+    auto& array = static_cast<ArrayObject&>(*frame.registers[reg].as_object());
+    std::uint32_t const index = place.is_int32() ? static_cast<std::uint32_t>(place.as_int32())
+        : place.is_number()                      ? static_cast<std::uint32_t>(place.as_number())
+                                                 : 0;
+    if (index >= array.length()) {
+        place = Value::boolean(true);
+        return false;
+    }
+    place = Value::number(static_cast<double>(index) + 1);
+    Value const element = array.element(index);
+    if (!element.is_empty()) [[likely]] {
+        out = element;
+        return true;
+    }
+    // A hole, or an element that is an accessor: read as Get reads it, up
+    // the chain, which may run a getter. Its throw is the iterator's own,
+    // which leaves the walk over and unclosed.
+    std::optional<Value> const read = array.get(self, PropertyKey::index(index), frame.registers[reg]);
+    if (!read) {
+        place = Value::boolean(true);
+        return std::nullopt;
+    }
+    out = *read;
+    return true;
+}
+
+bool Interpreter::Impl::array_walk_close(Frame& frame, std::uint32_t reg, bool throwing)
+{
+    if (array_iteration_pristine(realm()))
+        return true;
+    // Something changed while the walk ran: the iterator it stood for, at
+    // the walk's place, closed the long way.
+    Value const& place = frame.registers[reg + 2];
+    double const index = place.is_number() ? place.as_number() : 0;
+    Roots const roots(self);
+    auto* const iterator = heap().allocate<ArrayIteratorObject>(realm().intrinsics.array_iterator_prototype, frame.registers[reg].as_object(),
+        ArrayIteratorObject::Kind::Values);
+    iterator->set_next_index(index);
+    IteratorRecord record;
+    record.iterator = Value::object(iterator);
+    record.next_method = Value::undefined();
+    record.done = false;
+    self.root(record.iterator);
+    return self.iterator_close(record, throwing);
+}
+
 RunStatus Interpreter::Impl::vm_step(Frame& frame, Frame*& next)
 {
+#ifdef SASHFOLD_VM_COUNTS
+    // In the counting build an instruction the machine code hands to the
+    // step is counted like one the loop ran, so a profile taken with the
+    // machine code on lists what the code has no template for.
+    if (self.vm_profiling()) {
+        std::vector<std::uint64_t>& counts = self.account_for_update().executed;
+        if (counts.size() < opcode_count)
+            counts.resize(opcode_count);
+        return vm_run_frame_impl<true>(frame, next, counts.data());
+    }
+#endif
     return vm_run_frame_impl<true>(frame, next, nullptr);
 }
 
@@ -3258,6 +3536,7 @@ struct MachineLayout {
         layout.object_shape = static_cast<std::int32_t>(offsetof(Object, m_shape));
         layout.object_slots = static_cast<std::int32_t>(offsetof(Object, m_slots));
         layout.object_class = static_cast<std::int32_t>(offsetof(Object, m_class));
+        layout.object_html_dda = static_cast<std::int32_t>(offsetof(Object, m_is_html_dda));
         layout.shape_flags = static_cast<std::int32_t>(offsetof(Shape, m_flags));
         auto const elements = static_cast<std::int32_t>(offsetof(ArrayObject, m_elements));
         auto const bindings = static_cast<std::int32_t>(offsetof(Environment, m_bindings));

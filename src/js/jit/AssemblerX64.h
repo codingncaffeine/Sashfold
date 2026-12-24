@@ -16,6 +16,9 @@
 namespace sashfold::js::jit {
 
 enum class Reg : std::uint8_t { rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8, r9, r10, r11, r12, r13, r14, r15 };
+// The SSE registers, for doubles (their low 64 bits; SSE2, which every
+// x86-64 processor has).
+enum class Xmm : std::uint8_t { xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15 };
 
 // The condition codes, in their encoding order (the low nibble of Jcc).
 enum class Cond : std::uint8_t {
@@ -125,6 +128,8 @@ public:
     void imul32(Reg destination, Reg source);
     void shl32_cl(Reg); // by cl
     void sar32_cl(Reg); // by cl
+    void shr32_cl(Reg); // by cl, zeros shifted in
+    void neg32(Reg);
     void cdq(); // edx from eax's sign
     void idiv32(Reg); // edx:eax by the register: eax the quotient, edx the remainder
     // A byte of memory against an immediate.
@@ -132,6 +137,26 @@ public:
     void test8(Mem, std::uint8_t value);
     void or8(Mem, std::uint8_t value);
     void set(Cond, Reg); // the register's low byte, 1 when the condition holds
+    // Doubles. A double's bits to and from a general register, an int32 to
+    // a double and a double truncated to an int32 (0x80000000 for one out
+    // of range or a NaN), arithmetic on two registers with the first the
+    // destination, and the unordered compare: the flags as an unsigned
+    // compare of the first with the second sets them, all of zero, parity
+    // and carry set when either is a NaN.
+    void movq(Xmm destination, Reg source);
+    void movq(Reg destination, Xmm source);
+    void movsd(Xmm destination, Xmm source);
+    void cvtsi2sd(Xmm destination, Reg source32);
+    void cvtsi2sd64(Xmm destination, Reg source64);
+    void cvttsd2si(Reg destination32, Xmm source);
+    void addsd(Xmm, Xmm);
+    void subsd(Xmm, Xmm);
+    void mulsd(Xmm, Xmm);
+    void divsd(Xmm, Xmm);
+    void sqrtsd(Xmm, Xmm);
+    void ucomisd(Xmm, Xmm);
+    void xorpd(Xmm, Xmm);
+    void andpd(Xmm, Xmm);
     void call(Reg);
     void call(Label); // through a 64-bit address at the label, rip-relative
     void call_to(Label); // to the label itself, rel32
@@ -164,6 +189,9 @@ private:
     // A register-to-register instruction `opcode /r` with the destination
     // in r/m: add 01, or 09, and 21, sub 29, xor 31, cmp 39, test 85, mov 89.
     void alu(std::uint8_t opcode, bool wide, Reg destination, Reg source);
+    // An SSE instruction `prefix [REX] 0F opcode /r` on two registers, the
+    // one in the ModRM reg field first.
+    void sse(std::uint8_t prefix, bool wide, std::uint8_t opcode, std::uint8_t reg, std::uint8_t rm);
     // An instruction on a byte register: spl, bpl, sil and dil need a REX
     // prefix, even an empty one, or they would read as ah, ch, dh and bh.
     void rex_byte(std::uint8_t reg, std::uint8_t base);

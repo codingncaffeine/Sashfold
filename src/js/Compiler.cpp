@@ -310,7 +310,8 @@ private:
         if (was_unreachable)
             return;
         // A plain Jump pops nothing; the conditional ones already adjusted.
-        int const depth_at_target = op == Opcode::Jump ? depth_before : m_depth;
+        // A for-of's step pushes its value only when it goes on.
+        int const depth_at_target = op == Opcode::Jump || op == Opcode::ForOfNext ? depth_before : m_depth;
         if (label.depth == -1)
             label.depth = depth_at_target;
         else if (label.depth != depth_at_target)
@@ -464,6 +465,7 @@ private:
         std::uint32_t b = 0; // the slot
         bool immutable = false; // a register holding a const or a class's own name
         bool global = false; // a Name that can only be the global environment's (Identifier::global)
+        bool import = false; // a module's import binding: a read follows it into the exporting module
     };
 
     static bool is_immutable(ScopeInfo const& scope, ScopeInfo::Binding const& binding)
@@ -480,8 +482,16 @@ private:
         if (identifier.resolution == Resolution::Local && identifier.slot < m_register_immutable.size())
             return Slot { Slot::Kind::Local, identifier.slot, 0, m_register_immutable[identifier.slot] };
         if (identifier.resolution == Resolution::Scoped)
-            return Slot { Slot::Kind::Scoped, identifier.hops, identifier.slot, false };
+            return Slot { Slot::Kind::Scoped, identifier.hops, identifier.slot, false, false, is_import(identifier.scope, identifier.slot) };
         return Slot { Slot::Kind::Name, 0, 0, false, identifier.global };
+    }
+
+    // A module scope's bindings are all captured, so a slot there is the
+    // binding's index.
+    static bool is_import(ScopeInfo const* scope, std::uint32_t slot)
+    {
+        return scope != nullptr && scope->kind == ScopeInfo::Kind::Module && slot < scope->bindings.size()
+            && scope->bindings[slot].kind == ScopeInfo::Binding::Kind::Import;
     }
 
     // A name a declaration binds, found in the scopes this code stands in:
@@ -504,7 +514,7 @@ private:
     static Slot slot_in(ScopeInfo const& scope, ScopeInfo::Binding const& binding, std::uint32_t hops)
     {
         if (binding.captured)
-            return Slot { Slot::Kind::Scoped, hops, binding.slot, false };
+            return Slot { Slot::Kind::Scoped, hops, binding.slot, false, false, is_import(&scope, binding.slot) };
         return Slot { Slot::Kind::Local, binding.slot, 0, is_immutable(scope, binding) };
     }
 
@@ -539,7 +549,9 @@ private:
             emit(Opcode::GetLocal, slot.a);
             return;
         case Slot::Kind::Scoped:
-            emit(Opcode::GetScoped, slot.a, slot.b);
+            // Flag 1: the binding is an import, whose value is not in the
+            // slot (the machine code leaves such a read to the step).
+            emit(Opcode::GetScoped, slot.a, slot.b, slot.import ? 1 : 0);
             return;
         case Slot::Kind::Name:
             emit(Opcode::GetName, name(binding_name), 0, slot.global ? 1 : 0);
@@ -744,6 +756,11 @@ private:
         ScopeInfo const* const function_scope = fn.scope;
         ScopeInfo const* const body_scope = fn.body_scope ? fn.body_scope : fn.scope;
         m_chain.push_back(function_scope);
+        // A module's body runs in the environment its linking made, with
+        // the functions instantiated and the lexicals in their dead zone
+        // already: the body has nothing to set up.
+        if (fn.is_module_body)
+            return;
         if (function_scope->materializes) {
             emit(Opcode::PushEnv, environment_shape(function_scope), 0, 1);
             ++m_base_envs;
@@ -976,7 +993,10 @@ private:
                 return;
             }
             compile_named_value(declaration.expression, m_heap.atom(u"default"));
-            emit(Opcode::InitializeBinding, name(m_heap.atom(u"*default*")));
+            {
+                JsString* const binding_name = m_heap.atom(u"*default*");
+                emit_initialize(slot_named(binding_name), binding_name);
+            }
             return;
         case ExportDeclaration::Kind::Named:
         case ExportDeclaration::Kind::Star:
@@ -1539,10 +1559,19 @@ private:
         leave_loop_head(dead_zone);
         std::uint32_t const iterator = new_register();
         new_register(); // the next method
-        new_register(); // done — a for-of never steps past exhaustion, so it stays unset
-        emit(async_loop ? Opcode::GetAsyncIterator : Opcode::GetIterator);
+        new_register(); // done — a for-of never steps past exhaustion — and a plain array's place (GetIterator's flag)
+        if (async_loop) {
+            emit(Opcode::GetAsyncIterator);
+        } else {
+            emit(Opcode::GetIterator, 0, 0, 1);
+        }
         emit(Opcode::StoreReg, iterator + 1);
         emit(Opcode::StoreReg, iterator);
+        if (!async_loop) {
+            // The place starts over each time the loop is reached.
+            emit(Opcode::PushFalse);
+            emit(Opcode::StoreReg, iterator + 2);
+        }
         Label top;
         Label end;
         Label end_pop;
@@ -1553,13 +1582,15 @@ private:
             emit(Opcode::Await);
             compile_resume_dispatch(false);
             emit(Opcode::RequireIterResult);
+            emit(Opcode::Dup);
+            emit(Opcode::IteratorResultDone);
+            jump(Opcode::JumpIfTrue, end_pop);
+            emit(Opcode::IteratorResultValue);
         } else {
-            emit(Opcode::IteratorNext, iterator);
+            // The step whole: the value pushed, or on at the loop's end.
+            jump(Opcode::ForOfNext, end);
+            m_code->code.back().b = iterator;
         }
-        emit(Opcode::Dup);
-        emit(Opcode::IteratorResultDone);
-        jump(Opcode::JumpIfTrue, end_pop);
-        emit(Opcode::IteratorResultValue);
         // The head binding and the body are protected: a throw closes the
         // iterator, and the throw stays the outcome.
         std::uint32_t const protected_start = here();
@@ -1593,8 +1624,10 @@ private:
         }
         emit(Opcode::Throw);
         add_handler(protected_start, protected_end, handler, depth_at_start, refs_at_start, envs_at_start);
-        bind(end_pop);
-        emit(Opcode::Pop);
+        if (async_loop) {
+            bind(end_pop);
+            emit(Opcode::Pop);
+        }
         bind(end);
     }
 
@@ -3062,8 +3095,8 @@ private:
         // any throw that is not the iterator's own.
         std::uint32_t const iterator = new_register();
         new_register(); // next
-        new_register(); // done
-        emit(Opcode::GetIterator);
+        new_register(); // done, and a plain array's place (GetIterator's flag)
+        emit(Opcode::GetIterator, 0, 0, 1);
         emit(Opcode::StoreReg, iterator + 1);
         emit(Opcode::StoreReg, iterator);
         emit(Opcode::PushFalse);
@@ -3272,6 +3305,9 @@ std::string disassemble(CodeBlock const& code)
         case Opcode::JumpIfResumeNormal:
         case Opcode::JumpIfResumeReturn:
             out += " ->" + std::to_string(ins.a);
+            break;
+        case Opcode::ForOfNext:
+            out += " " + std::to_string(ins.b) + " ->" + std::to_string(ins.a);
             break;
         case Opcode::Binary:
         case Opcode::Unary:

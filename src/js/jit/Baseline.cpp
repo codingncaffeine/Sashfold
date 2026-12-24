@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <type_traits>
 #include <vector>
 
@@ -134,7 +135,28 @@ private:
     // The template for the instruction at `pc`; false when it has none.
     bool instruction(std::uint32_t pc);
     bool binary(std::uint32_t pc, Instruction const&);
+    bool unary(std::uint32_t pc, Instruction const&);
     bool truth_jump(std::uint32_t pc, Instruction const&, bool jump_if_true, bool pop);
+    // ToBoolean of a `value` that is neither a boolean nor an int32: to
+    // `falsy` for null, undefined, a zero and a NaN, to `truthy` for any
+    // other double and for an object (but the one that stands for
+    // undefined), to `miss` for the rest. rdx and two xmm registers are used.
+    void other_truth(Reg value, Label truthy, Label falsy, Label miss);
+    // A Binary whose operands are not two int32s, from `entry`: both read
+    // again from the stack, arithmetic and comparisons done in doubles when
+    // both are numbers, an equality answered for the plain kinds of other
+    // operands, anything else to `miss`. It ends by going on at the next
+    // instruction (falling into it when written `in_line`), or where a
+    // conditional jump that follows the comparison goes.
+    void numbers_path(std::uint32_t pc, Instruction const&, Label entry, Label miss, std::uint8_t const* seen, bool in_line);
+    // `value` (kept) as a double in `into`: an int32 converted, a double's
+    // bits decoded, anything else to `miss`; the kind met recorded in the
+    // site's operand feedback (`seen`, when the site has any). rdx is used.
+    void load_number(Reg value, Xmm into, std::uint8_t const* seen, Label miss);
+    // The double in `value` as a value in rax, as Value::number makes one:
+    // an int32 when it is integral, in range and not −0, else the double,
+    // its NaN the canonical one. `scratch` and rdx are used.
+    void box_number(Xmm value, Xmm scratch);
     // `object` (a value) an object of the one shape its site has seen, the
     // property an own data property of a shared shape — T0's hit test —
     // else to `miss`; on a hit the interpreter's count of them moved, rdx
@@ -160,6 +182,10 @@ private:
     std::uint32_t m_count;
     std::vector<Label> m_at;
     std::vector<Cold> m_cold;
+    // A template's second path, written after every instruction's first:
+    // kept out of the way of the code that runs when operands are the
+    // common kind, and far cheaper than the step when they are not.
+    std::vector<std::function<void()>> m_warm;
     Label m_dispatch;
     Label m_exit;
     Label m_outside;
@@ -272,10 +298,234 @@ void Writer::property_hit(Reg object, PropertySite const& site, Label miss)
     a.mov(object, Mem::at(object, m_layout.object_slots));
 }
 
+void Writer::load_number(Reg value, Xmm into, std::uint8_t const* seen, Label miss)
+{
+    Label const is_int = a.label();
+    Label const done = a.label();
+    a.cmp(value, tag_reg);
+    a.j(Cond::AboveOrEqual, is_int);
+    a.test(value, tag_reg);
+    a.j(Cond::Equal, miss);
+    if (seen != nullptr)
+        record(seen, OperandDouble);
+    // A double's bits are the value's less the encoding's offset, which is
+    // the number tag added (the tag is −2^49).
+    a.lea(Reg::rdx, Mem::at_index(value, tag_reg, 1));
+    a.movq(into, Reg::rdx);
+    a.jmp(done);
+    a.bind(is_int);
+    if (seen != nullptr)
+        record(seen, OperandInt32);
+    a.xorpd(into, into);
+    a.cvtsi2sd(into, value);
+    a.bind(done);
+}
+
+void Writer::box_number(Xmm value, Xmm scratch)
+{
+    Label const as_double = a.label();
+    Label const as_int = a.label();
+    Label const nan = a.label();
+    Label const done = a.label();
+    // Truncated and converted back, an integral double in the int32s'
+    // range compares equal with itself (out of range and a NaN truncate
+    // to the least int32, which only −2^31 itself equals).
+    a.cvttsd2si(Reg::rax, value);
+    a.xorpd(scratch, scratch);
+    a.cvtsi2sd(scratch, Reg::rax);
+    a.ucomisd(value, scratch);
+    a.j(Cond::Parity, nan);
+    a.j(Cond::NotEqual, as_double);
+    a.test32(Reg::rax, Reg::rax);
+    a.j(Cond::NotEqual, as_int);
+    a.movq(Reg::rdx, value);
+    a.test(Reg::rdx, Reg::rdx);
+    a.j(Cond::NotEqual, as_double); // −0: zero with its sign bit
+    a.bind(as_int);
+    a.or_(Reg::rax, tag_reg);
+    a.jmp(done);
+    a.bind(nan);
+    a.mov_imm64(Reg::rax, Value::CanonicalNaN + Value::DoubleEncodeOffset);
+    a.jmp(done);
+    a.bind(as_double);
+    a.movq(Reg::rax, value);
+    a.sub(Reg::rax, tag_reg);
+    a.bind(done);
+}
+
+void Writer::numbers_path(std::uint32_t pc, Instruction const& ins, Label entry, Label miss, std::uint8_t const* seen, bool in_line)
+{
+    auto const op = static_cast<BinaryOp>(ins.a);
+    bool const strict = op == BinaryOp::StrictEqual || op == BinaryOp::StrictNotEqual;
+    bool const equality = strict || op == BinaryOp::Equal || op == BinaryOp::NotEqual;
+    // An equality has an answer for operands that are not numbers too.
+    Label const others = equality ? a.label() : miss;
+    a.bind(entry);
+    a.mov(Reg::rax, operand(1));
+    a.mov(Reg::rcx, operand(0));
+    load_number(Reg::rax, Xmm::xmm0, seen, others);
+    load_number(Reg::rcx, Xmm::xmm1, seen, others);
+    bool arithmetic = true;
+    switch (op) {
+    case BinaryOp::Add:
+        a.addsd(Xmm::xmm0, Xmm::xmm1);
+        break;
+    case BinaryOp::Subtract:
+        a.subsd(Xmm::xmm0, Xmm::xmm1);
+        break;
+    case BinaryOp::Multiply:
+        a.mulsd(Xmm::xmm0, Xmm::xmm1);
+        break;
+    case BinaryOp::Divide:
+        a.divsd(Xmm::xmm0, Xmm::xmm1);
+        break;
+    default:
+        arithmetic = false;
+        break;
+    }
+    if (arithmetic) {
+        box_number(Xmm::xmm0, Xmm::xmm2);
+        a.mov(operand(1), Reg::rax);
+        a.sub(top_reg, 8);
+        if (!in_line)
+            a.jmp(m_at[pc + 1]);
+        return;
+    }
+    // A comparison: to `yes` or to `no`. The unordered compare sets the
+    // flags of an unsigned one, with the carry set too when either operand
+    // is a NaN — so "above" and "above or equal" are false for a NaN, and
+    // the two that read "less" compare the other way round.
+    Label const yes = a.label();
+    Label const no = a.label();
+    switch (op) {
+    case BinaryOp::Less:
+        a.ucomisd(Xmm::xmm1, Xmm::xmm0);
+        a.j(Cond::Above, yes);
+        a.jmp(no);
+        break;
+    case BinaryOp::LessEqual:
+        a.ucomisd(Xmm::xmm1, Xmm::xmm0);
+        a.j(Cond::AboveOrEqual, yes);
+        a.jmp(no);
+        break;
+    case BinaryOp::Greater:
+        a.ucomisd(Xmm::xmm0, Xmm::xmm1);
+        a.j(Cond::Above, yes);
+        a.jmp(no);
+        break;
+    case BinaryOp::GreaterEqual:
+        a.ucomisd(Xmm::xmm0, Xmm::xmm1);
+        a.j(Cond::AboveOrEqual, yes);
+        a.jmp(no);
+        break;
+    case BinaryOp::Equal:
+    case BinaryOp::StrictEqual:
+        a.ucomisd(Xmm::xmm0, Xmm::xmm1);
+        a.j(Cond::Parity, no);
+        a.j(Cond::Equal, yes);
+        a.jmp(no);
+        break;
+    default: // NotEqual, StrictNotEqual
+        a.ucomisd(Xmm::xmm0, Xmm::xmm1);
+        a.j(Cond::Parity, yes);
+        a.j(Cond::NotEqual, yes);
+        a.jmp(no);
+        break;
+    }
+    if (equality) {
+        // At least one operand is not a number (rax and rcx still hold
+        // them). Answered here when each is a number, an object, or one of
+        // undefined, null, true and false: such a pair is equal when it is
+        // the same value, and a strict comparison of two that differ is
+        // false. A string, a symbol or a BigInt, which compare by content
+        // or convert, is the step's; so is a loose comparison of two that
+        // differ, but for the two cases a page writes all day: null with
+        // undefined, and either with something that is neither (false,
+        // unless it is the one object that stands for undefined).
+        bool const negated = op == BinaryOp::NotEqual || op == BinaryOp::StrictNotEqual;
+        Label const equal = negated ? no : yes;
+        Label const unequal = negated ? yes : no;
+        a.bind(others);
+        auto const simple = [&](Reg value) {
+            Label const fine = a.label();
+            a.lea(Reg::rdx, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
+            a.test(value, Reg::rdx);
+            a.j(Cond::NotEqual, fine); // not a cell
+            a.test(value, value);
+            a.j(Cond::Equal, miss);
+            a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_object);
+            a.j(Cond::NotEqual, miss);
+            a.bind(fine);
+        };
+        simple(Reg::rax);
+        simple(Reg::rcx);
+        if (seen != nullptr)
+            record(seen, OperandOther);
+        a.cmp(Reg::rax, Reg::rcx);
+        a.j(Cond::Equal, equal);
+        if (strict) {
+            a.jmp(unequal);
+        } else {
+            // null and undefined differ in the undefined tag alone.
+            auto const nullish = [&](Reg value, Label is) {
+                a.mov(Reg::rdx, value);
+                a.and_(Reg::rdx, ~static_cast<std::int32_t>(Value::UndefinedTag));
+                a.cmp(Reg::rdx, static_cast<std::int32_t>(Value::ValueNull));
+                a.j(Cond::Equal, is);
+            };
+            // `other` beside a null or an undefined: equal when it is one
+            // too, unequal when it is a number or a boolean, and an object
+            // unequal unless it stands for undefined.
+            auto const beside_nullish = [&](Reg other) {
+                nullish(other, equal);
+                a.lea(Reg::rdx, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
+                a.test(other, Reg::rdx);
+                a.j(Cond::NotEqual, unequal);
+                a.cmp8(Mem::at(other, m_layout.object_html_dda), 0);
+                a.j(Cond::NotEqual, miss);
+                a.jmp(unequal);
+            };
+            Label const left_nullish = a.label();
+            Label const right_nullish = a.label();
+            nullish(Reg::rax, left_nullish);
+            nullish(Reg::rcx, right_nullish);
+            a.jmp(miss);
+            a.bind(left_nullish);
+            beside_nullish(Reg::rcx);
+            a.bind(right_nullish);
+            beside_nullish(Reg::rax);
+        }
+    }
+    // The answer: taken at once by a conditional jump that follows (as the
+    // int32 comparison's is), else a boolean.
+    Instruction const* const next = pc + 2 < m_count ? &m_block.code[pc + 1] : nullptr;
+    if (next != nullptr && (next->op == Opcode::JumpIfFalse || next->op == Opcode::JumpIfTrue) && next->a < m_count) {
+        bool const jump_if_true = next->op == Opcode::JumpIfTrue;
+        a.bind(yes);
+        a.sub(top_reg, 16);
+        a.jmp(jump_if_true ? m_at[next->a] : m_at[pc + 2]);
+        a.bind(no);
+        a.sub(top_reg, 16);
+        a.jmp(jump_if_true ? m_at[pc + 2] : m_at[next->a]);
+        return;
+    }
+    Label const store = a.label();
+    a.bind(yes);
+    a.mov32(Reg::rax, static_cast<std::uint32_t>(Value::ValueTrue));
+    a.jmp(store);
+    a.bind(no);
+    a.mov32(Reg::rax, static_cast<std::uint32_t>(Value::ValueFalse));
+    a.bind(store);
+    a.mov(operand(1), Reg::rax);
+    a.sub(top_reg, 8);
+    a.jmp(m_at[pc + 1]);
+}
+
 bool Writer::binary(std::uint32_t pc, Instruction const& ins)
 {
     auto const op = static_cast<BinaryOp>(ins.a);
     bool compare = true;
+    bool integers_only = false;
     Cond condition = Cond::Equal;
     switch (op) {
     case BinaryOp::Less:
@@ -301,26 +551,44 @@ bool Writer::binary(std::uint32_t pc, Instruction const& ins)
     case BinaryOp::Add:
     case BinaryOp::Subtract:
     case BinaryOp::Multiply:
+    case BinaryOp::Divide:
+        compare = false;
+        break;
     case BinaryOp::Remainder:
     case BinaryOp::BitwiseAnd:
     case BinaryOp::BitwiseOr:
     case BinaryOp::BitwiseXor:
     case BinaryOp::LeftShift:
     case BinaryOp::RightShift:
+    case BinaryOp::UnsignedRightShift:
         compare = false;
+        integers_only = true;
         break;
     default:
         return false;
     }
+    if (pc + 1 >= m_count)
+        return false;
     Label const miss = cold(pc);
+    std::uint8_t const* const seen = ins.site != no_site && m_feedback != nullptr ? &m_feedback->operands(ins.site) : nullptr;
+    // Operands that are not two int32s, and int32 arithmetic whose answer
+    // is not one: the same operation on doubles, out of line (a division's
+    // answer is seldom an int32, so it has that path alone, in line).
+    Label const numbers = integers_only ? miss : a.label();
+    if (op == BinaryOp::Divide) {
+        numbers_path(pc, ins, numbers, miss, seen, true);
+        return true;
+    }
+    if (!integers_only)
+        m_warm.push_back([this, pc, &ins, numbers, miss, seen] { numbers_path(pc, ins, numbers, miss, seen, false); });
     a.mov(Reg::rax, operand(1));
     a.mov(Reg::rcx, operand(0));
     a.cmp(Reg::rax, tag_reg);
-    a.j(Cond::Below, miss);
+    a.j(Cond::Below, numbers);
     a.cmp(Reg::rcx, tag_reg);
-    a.j(Cond::Below, miss);
-    if (ins.site != no_site && m_feedback != nullptr)
-        record(&m_feedback->operands(ins.site), OperandInt32);
+    a.j(Cond::Below, numbers);
+    if (seen != nullptr)
+        record(seen, OperandInt32);
     if (compare) {
         // A comparison a conditional jump takes at once: the jump made
         // here, with no boolean between them (the operands popped first,
@@ -343,26 +611,27 @@ bool Writer::binary(std::uint32_t pc, Instruction const& ins)
         return true;
     }
     // int32 arithmetic as Interpreter::Impl::int32_binary does it: what is
-    // not exactly an int32 (an overflow, a −0) leaves for the step.
+    // not exactly an int32 (an overflow, a −0) is worked out in doubles,
+    // from the operands as they still stand on the stack.
     switch (op) {
     case BinaryOp::Add:
         a.add32(Reg::rax, Reg::rcx);
-        a.j(Cond::Overflow, miss);
+        a.j(Cond::Overflow, numbers);
         break;
     case BinaryOp::Subtract:
         a.sub32(Reg::rax, Reg::rcx);
-        a.j(Cond::Overflow, miss);
+        a.j(Cond::Overflow, numbers);
         break;
     case BinaryOp::Multiply: {
         // A zero product with a negative factor is −0, a double.
         Label const done = a.label();
         a.mov32(Reg::rdx, Reg::rax);
         a.imul32(Reg::rax, Reg::rcx);
-        a.j(Cond::Overflow, miss);
+        a.j(Cond::Overflow, numbers);
         a.test32(Reg::rax, Reg::rax);
         a.j(Cond::NotEqual, done);
         a.or32(Reg::rdx, Reg::rcx);
-        a.j(Cond::Sign, miss);
+        a.j(Cond::Sign, numbers);
         a.bind(done);
         break;
     }
@@ -392,6 +661,26 @@ bool Writer::binary(std::uint32_t pc, Instruction const& ins)
     case BinaryOp::RightShift:
         a.sar32_cl(Reg::rax);
         break;
+    case BinaryOp::UnsignedRightShift: {
+        // The answer is a uint32: one past the int32s (a negative number
+        // shifted by nothing, as `x >>> 0` does) is a double, never an
+        // int32 and never a NaN, so it is boxed as it is.
+        Label const big = a.label();
+        a.shr32_cl(Reg::rax);
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Sign, big);
+        m_warm.push_back([this, pc, big] {
+            a.bind(big);
+            a.xorpd(Xmm::xmm0, Xmm::xmm0);
+            a.cvtsi2sd64(Xmm::xmm0, Reg::rax);
+            a.movq(Reg::rax, Xmm::xmm0);
+            a.sub(Reg::rax, tag_reg);
+            a.mov(operand(1), Reg::rax);
+            a.sub(top_reg, 8);
+            a.jmp(m_at[pc + 1]);
+        });
+        break;
+    }
     default:
         break;
     }
@@ -403,11 +692,104 @@ bool Writer::binary(std::uint32_t pc, Instruction const& ins)
     return true;
 }
 
+void Writer::other_truth(Reg value, Label truthy, Label falsy, Label miss)
+{
+    // null and undefined, which differ in the undefined tag alone.
+    a.mov(Reg::rdx, value);
+    a.and_(Reg::rdx, ~static_cast<std::int32_t>(Value::UndefinedTag));
+    a.cmp(Reg::rdx, static_cast<std::int32_t>(Value::ValueNull));
+    a.j(Cond::Equal, falsy);
+    // A double: false when it is zero (of either sign) or a NaN.
+    Label const not_a_number = a.label();
+    a.test(value, tag_reg);
+    a.j(Cond::Equal, not_a_number);
+    a.lea(Reg::rdx, Mem::at_index(value, tag_reg, 1));
+    a.movq(Xmm::xmm0, Reg::rdx);
+    a.xorpd(Xmm::xmm1, Xmm::xmm1);
+    a.ucomisd(Xmm::xmm0, Xmm::xmm1);
+    a.j(Cond::Parity, falsy);
+    a.j(Cond::Equal, falsy);
+    a.jmp(truthy);
+    a.bind(not_a_number);
+    // An object: true, but for the one that stands for undefined.
+    require_object(value, Reg::rdx, miss);
+    a.cmp8(Mem::at(value, m_layout.object_html_dda), 0);
+    a.j(Cond::NotEqual, miss);
+    a.jmp(truthy);
+}
+
+bool Writer::unary(std::uint32_t pc, Instruction const& ins)
+{
+    if (pc + 1 >= m_count)
+        return false;
+    switch (static_cast<UnaryOp>(ins.a)) {
+    case UnaryOp::Not: {
+        // ToBoolean as a conditional jump takes it, the answer turned round.
+        Label const miss = cold(pc);
+        Label const truthy = a.label();
+        Label const falsy = a.label();
+        Label const other = a.label();
+        Label const done = a.label();
+        a.mov(Reg::rax, operand(0));
+        a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueTrue));
+        a.j(Cond::Equal, truthy);
+        a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueFalse));
+        a.j(Cond::Equal, falsy);
+        a.cmp(Reg::rax, tag_reg);
+        a.j(Cond::Below, other);
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, falsy);
+        a.bind(truthy);
+        a.mov(operand(0), static_cast<std::int32_t>(Value::ValueFalse));
+        a.jmp(done);
+        a.bind(falsy);
+        a.mov(operand(0), static_cast<std::int32_t>(Value::ValueTrue));
+        a.bind(done);
+        m_warm.push_back([this, other, truthy, falsy, miss] {
+            a.bind(other);
+            other_truth(Reg::rax, truthy, falsy, miss);
+        });
+        return true;
+    }
+    case UnaryOp::Minus: {
+        // An int32 negated in place; zero (whose negative is −0), the least
+        // int32 (whose negative is no int32) and a double through doubles;
+        // a BigInt and anything to convert by the step.
+        Label const miss = cold(pc);
+        Label const doubles = a.label();
+        a.mov(Reg::rax, operand(0));
+        a.cmp(Reg::rax, tag_reg);
+        a.j(Cond::Below, doubles);
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, doubles);
+        a.neg32(Reg::rax);
+        a.j(Cond::Overflow, doubles);
+        a.or_(Reg::rax, tag_reg);
+        a.mov(operand(0), Reg::rax);
+        m_warm.push_back([this, pc, doubles, miss] {
+            a.bind(doubles);
+            a.mov(Reg::rax, operand(0));
+            load_number(Reg::rax, Xmm::xmm0, nullptr, miss);
+            a.mov_imm64(Reg::rdx, 0x8000000000000000ull);
+            a.movq(Xmm::xmm1, Reg::rdx);
+            a.xorpd(Xmm::xmm0, Xmm::xmm1);
+            box_number(Xmm::xmm0, Xmm::xmm2);
+            a.mov(operand(0), Reg::rax);
+            a.jmp(m_at[pc + 1]);
+        });
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
 bool Writer::truth_jump(std::uint32_t pc, Instruction const& ins, bool jump_if_true, bool pop)
 {
     if (ins.a >= m_count || pc + 1 >= m_count)
         return false;
-    // ToBoolean of a boolean or an int32; anything else by the step.
+    // ToBoolean of a boolean or an int32 here; of null, undefined, a double
+    // and an object out of line; a string's and anything else's by the step.
     Label const miss = cold(pc);
     Label const truthy = a.label();
     Label const falsy = a.label();
@@ -416,11 +798,16 @@ bool Writer::truth_jump(std::uint32_t pc, Instruction const& ins, bool jump_if_t
     a.j(Cond::Equal, truthy);
     a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueFalse));
     a.j(Cond::Equal, falsy);
+    Label const other = a.label();
     a.cmp(Reg::rax, tag_reg);
-    a.j(Cond::Below, miss);
+    a.j(Cond::Below, other);
     a.test32(Reg::rax, Reg::rax);
     a.j(Cond::Equal, falsy);
     a.jmp(truthy);
+    m_warm.push_back([this, other, truthy, falsy, miss] {
+        a.bind(other);
+        other_truth(Reg::rax, truthy, falsy, miss);
+    });
     // The side that jumps, then the side that goes on into the next
     // instruction's code.
     a.bind(jump_if_true ? truthy : falsy);
@@ -547,7 +934,9 @@ bool Writer::instruction(std::uint32_t pc)
     case Opcode::SetScoped: {
         // A binding of an environment out from this one (a closure's): its
         // dead zone, and a const's or a function name's refusal, by the step.
-        if (!m_layout.scopes || ins.a > 16 || ins.b >= (1u << 20))
+        // (A module's import, flagged by the compiler, has its value in
+        // another module's environment: the step's.)
+        if (!m_layout.scopes || ins.a > 16 || ins.b >= (1u << 20) || (ins.op == Opcode::GetScoped && ins.flags != 0))
             return false;
         Label const miss = cold(pc);
         scoped_binding(ins.a, ins.b, miss);
@@ -597,6 +986,8 @@ bool Writer::instruction(std::uint32_t pc)
     // ---- operators
     case Opcode::Binary:
         return binary(pc, ins);
+    case Opcode::Unary:
+        return unary(pc, ins);
     case Opcode::Inc:
     case Opcode::Dec: {
         Label const miss = cold(pc);
@@ -936,9 +1327,14 @@ std::unique_ptr<Code> Writer::write()
     }
     // Nothing runs past the last instruction: the table says so.
     a.jmp(m_dispatch);
+    // The templates' second paths (one may itself add a path to the step,
+    // so they come before those).
+    for (std::size_t i = 0; i < m_warm.size(); ++i)
+        m_warm[i]();
     // The paths out of line, each back at the next instruction's code or
     // through the table.
-    for (Cold const& path : m_cold) {
+    for (std::size_t i = 0; i < m_cold.size(); ++i) {
+        Cold const path = m_cold[i];
         a.bind(path.label);
         call_step(path.pc);
         if (path.pc + 1 < m_count) {

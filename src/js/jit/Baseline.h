@@ -116,6 +116,7 @@ struct Layout {
     std::int32_t object_slots = 0; // Value*
     std::int32_t object_class = 0; // the class byte
     std::uint8_t class_array = 0;
+    std::int32_t object_html_dda = 0; // the [[IsHTMLDDA]] byte: an object that is falsy and loosely equal to null
     std::int32_t shape_flags = 0; // the flags byte
     std::uint8_t shape_dictionary = 0;
     bool arrays = false;

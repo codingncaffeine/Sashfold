@@ -271,6 +271,44 @@ bool ModuleRecord::initialize_environment(Interpreter& in)
     // A module environment binds `this` as undefined (§9.1.1.5.4).
     env->set_this(Value::undefined());
     m_environment = env;
+    // Code resolved by the parser reaches a top-level binding by its index
+    // in the module's scope, so the environment is laid out in that order
+    // first — every binding as nothing yet, in its dead zone — and each
+    // declaration below then fills its own. A name the scope lists and no
+    // declaration fills would stay that way, which is the engine's fault
+    // and is said rather than left for a read to find.
+    std::size_t laid = 0;
+    if (m_program->resolved && m_program->scope != nullptr) {
+        std::vector<Environment::Binding> layout;
+        layout.reserve(m_program->scope->bindings.size());
+        for (ScopeInfo::Binding const& listed : m_program->scope->bindings) {
+            if (listed.name == nullptr || !listed.captured || listed.slot != layout.size()) {
+                in.throw_type_error("internal: a module scope that is not its environment's layout");
+                return false;
+            }
+            Environment::Binding binding {};
+            binding.name = listed.name;
+            binding.value = Value::undefined();
+            binding.mutable_ = false;
+            binding.initialized = false;
+            layout.push_back(binding);
+        }
+        env->assign_bindings(layout);
+        laid = layout.size();
+    }
+    std::vector<bool> filled(laid, false);
+    // CreateMutableBinding / CreateImmutableBinding with its first state: a
+    // binding laid out above is set, any other is declared.
+    auto const bind = [&](JsString* name, Value const& value, bool mutable_, bool initialized) -> Environment::Binding& {
+        std::size_t const place = env->place_of(name);
+        if (place < laid)
+            filled[place] = true;
+        Environment::Binding& binding = env->declare(name, value, mutable_, initialized);
+        binding.value = value;
+        binding.mutable_ = mutable_;
+        binding.initialized = initialized;
+        return binding;
+    };
     for (ImportEntryRecord const& entry : m_program->import_entries) {
         ModuleRecord* imported = imported_module(entry.module_request);
         if (imported == nullptr) {
@@ -278,22 +316,25 @@ bool ModuleRecord::initialize_environment(Interpreter& in)
             return false;
         }
         if (is_star(entry.import_name)) {
-            env->declare(entry.local_name, Value::object(imported->get_namespace(in)), false, true);
+            bind(entry.local_name, Value::object(imported->get_namespace(in)), false, true);
             continue;
         }
         std::vector<std::pair<ModuleRecord*, JsString*>> resolve_set;
         ExportResolution const resolution = imported->resolve_export(entry.import_name, resolve_set);
         if (!resolution.found())
             return unresolvable(entry.import_name, resolution);
-        if (resolution.binding_name == nullptr)
-            env->declare(entry.local_name, Value::object(resolution.module->get_namespace(in)), false, true);
-        else
-            env->declare_import(entry.local_name, resolution.module, resolution.binding_name);
+        if (resolution.binding_name == nullptr) {
+            bind(entry.local_name, Value::object(resolution.module->get_namespace(in)), false, true);
+        } else {
+            Environment::Binding& binding = bind(entry.local_name, Value::undefined(), false, true);
+            binding.import_module = resolution.module;
+            binding.import_name = resolution.binding_name;
+        }
     }
     for (JsString* name : m_program->declarations.vars)
-        env->declare(name, Value::undefined(), true, true);
+        bind(name, Value::undefined(), true, true);
     for (auto const& [name, is_const] : m_program->declarations.lexicals)
-        env->declare(name, Value::undefined(), !is_const, false);
+        bind(name, Value::undefined(), !is_const, false);
     for (FunctionDeclaration const* declaration : m_program->declarations.functions) {
         FunctionNode const& node = *declaration->function;
         // An anonymous `export default function` binds `*default*` and is
@@ -302,9 +343,13 @@ bool ModuleRecord::initialize_environment(Interpreter& in)
         ScriptFunction* closure = in.new_script_function(node, env, nullptr);
         if (node.name == nullptr)
             closure->put(PropertyKey::atom(in.atoms().name), Value::string(in.atom("default")), Configurable);
-        Environment::Binding& binding = env->declare(name, Value::object(closure), true, true);
-        binding.value = Value::object(closure);
-        binding.initialized = true;
+        bind(name, Value::object(closure), true, true);
+    }
+    for (std::size_t i = 0; i < laid; ++i) {
+        if (!filled[i]) {
+            in.throw_type_error("internal: the module scope lists '" + env->binding_at(i).name->to_utf8() + "', which no declaration made");
+            return false;
+        }
     }
     return true;
 }
@@ -444,6 +489,15 @@ FunctionNode const& ModuleRecord::synthetic_body(bool is_async)
         body->is_constructable = false;
         body->body = m_program->body;
         body->declarations = m_program->declarations;
+        if (m_program->resolved) {
+            // The module's scope is the body's function scope, and the
+            // module's environment, laid out by it, the body's own.
+            body->is_module_body = true;
+            body->scope = m_program->scope;
+            body->body_scope = m_program->scope;
+            body->register_count = m_program->register_count;
+            body->scopes = m_program->frame_scopes;
+        }
         slot = body;
     }
     return *slot;

@@ -74,9 +74,20 @@ void print_profile(js::Interpreter& in)
             ranked.emplace_back(account.executed[op], op);
     }
     std::sort(ranked.rbegin(), ranked.rend());
-    for (std::size_t i = 0; i < ranked.size() && i < 25; ++i) {
+    for (std::size_t i = 0; i < ranked.size() && i < 40; ++i) {
         std::printf("  %-26s %12llu  %5.1f%%\n", js::opcode_name(static_cast<js::Opcode>(ranked[i].second)),
             static_cast<unsigned long long>(ranked[i].first), total ? 100.0 * static_cast<double>(ranked[i].first) / static_cast<double>(total) : 0.0);
+    }
+    static char const* const binary_names[] = { "+", "-", "*", "/", "%", "**", "<<", ">>", ">>>", "&", "|", "^", "==", "!=", "===", "!==", "<", "<=", ">", ">=", "in", "instanceof" };
+    static char const* const kind_names[] = { "int32s", "numbers", "other" };
+    for (std::size_t i = 0; i < account.binary_kinds.size(); ++i) {
+        if (account.binary_kinds[i] != 0 && i / 3 < std::size(binary_names))
+            std::printf("  Binary %-10s %-8s %12llu\n", binary_names[i / 3], kind_names[i % 3], static_cast<unsigned long long>(account.binary_kinds[i]));
+    }
+    static char const* const unary_names[] = { "-", "+", "!", "~", "typeof", "void", "delete" };
+    for (std::size_t i = 0; i < account.unary_ops.size() && i < std::size(unary_names); ++i) {
+        if (account.unary_ops[i] != 0)
+            std::printf("  Unary %-10s %12llu\n", unary_names[i], static_cast<unsigned long long>(account.unary_ops[i]));
     }
     in.set_vm_profiling(false); // said here; not again when the interpreter ends
 }
@@ -181,6 +192,8 @@ int main(int argc, char** argv)
         auto const* state = static_cast<js::PromiseObject const*>(promise->as_object());
         bool const ok = state->state() == js::PromiseObject::State::Fulfilled;
         std::printf("%s %s\n", ok ? "ok" : "threw", ok ? "undefined" : in.describe(state->result()).c_str());
+        if (want_profile)
+            print_profile(in);
         if (want_bytecode) {
             for (auto const& [node, code] : in.impl().code_blocks) {
                 std::printf("--- %s ---\n", node->name ? node->name->to_utf8().c_str() : "(anonymous)");

@@ -530,6 +530,11 @@ struct FunctionNode {
     // statement list, so the bytecode machine can run it as a body: the
     // compiler tracks its completion value, which is what the run returns.
     bool is_program_body = false;
+    // The synthetic node of a module's statement list when the module's
+    // code is resolved (Program::resolved): its function scope is the
+    // module's, whose environment exists before the body runs — made, and
+    // its functions instantiated, when the module was linked.
+    bool is_module_body = false;
     ClassNode const* class_node = nullptr; // for a class constructor, the class whose fields it initialises
     // `function*` / `async function` / `async function*` (§15.5, §15.8,
     // §15.6): a body that can suspend — at a `yield`, at an `await` —
@@ -1215,6 +1220,12 @@ public:
     // own code needs for the uncaptured bindings of its blocks.
     ScopeInfo* scope = nullptr;
     std::uint32_t register_count = 0;
+    // A module whose own code is resolved to registers and slots as a
+    // function's is (one with no direct eval at its top level): `scope`
+    // lays its environment out, each top-level binding at its index, and
+    // `frame_scopes` are the scopes its body's frame runs, in source order.
+    bool resolved = false;
+    std::vector<ScopeInfo const*> frame_scopes;
     // A direct eval or a with written at the program's own top level: a name
     // that leaves the program's scope unresolved may then be found by name
     // there first, so it is not certainly the global's.

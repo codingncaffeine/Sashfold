@@ -454,6 +454,20 @@ void AssemblerX64::sar32_cl(Reg reg)
     modrm_reg(7, number(reg));
 }
 
+void AssemblerX64::shr32_cl(Reg reg)
+{
+    rex(false, 0, 0, number(reg));
+    byte(0xD3);
+    modrm_reg(5, number(reg));
+}
+
+void AssemblerX64::neg32(Reg reg)
+{
+    rex(false, 0, 0, number(reg));
+    byte(0xF7);
+    modrm_reg(3, number(reg));
+}
+
 void AssemblerX64::cdq()
 {
     byte(0x99);
@@ -496,6 +510,87 @@ void AssemblerX64::set(Cond condition, Reg reg)
     byte(0x0F);
     byte(static_cast<std::uint8_t>(0x90 + static_cast<std::uint8_t>(condition)));
     modrm_reg(0, number(reg));
+}
+
+// The mandatory prefix comes before the REX prefix, which comes before the
+// opcode's 0F.
+void AssemblerX64::sse(std::uint8_t prefix, bool wide, std::uint8_t opcode, std::uint8_t reg, std::uint8_t rm)
+{
+    byte(prefix);
+    rex(wide, reg, 0, rm);
+    byte(0x0F);
+    byte(opcode);
+    modrm_reg(reg, rm);
+}
+
+void AssemblerX64::movq(Xmm destination, Reg source)
+{
+    sse(0x66, true, 0x6E, static_cast<std::uint8_t>(destination), number(source));
+}
+
+void AssemblerX64::movq(Reg destination, Xmm source)
+{
+    sse(0x66, true, 0x7E, static_cast<std::uint8_t>(source), number(destination));
+}
+
+void AssemblerX64::movsd(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x10, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::cvtsi2sd(Xmm destination, Reg source32)
+{
+    sse(0xF2, false, 0x2A, static_cast<std::uint8_t>(destination), number(source32));
+}
+
+void AssemblerX64::cvtsi2sd64(Xmm destination, Reg source64)
+{
+    sse(0xF2, true, 0x2A, static_cast<std::uint8_t>(destination), number(source64));
+}
+
+void AssemblerX64::cvttsd2si(Reg destination32, Xmm source)
+{
+    sse(0xF2, false, 0x2C, number(destination32), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::addsd(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x58, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::subsd(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x5C, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::mulsd(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x59, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::divsd(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x5E, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::sqrtsd(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x51, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::ucomisd(Xmm first, Xmm second)
+{
+    sse(0x66, false, 0x2E, static_cast<std::uint8_t>(first), static_cast<std::uint8_t>(second));
+}
+
+void AssemblerX64::xorpd(Xmm destination, Xmm source)
+{
+    sse(0x66, false, 0x57, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::andpd(Xmm destination, Xmm source)
+{
+    sse(0x66, false, 0x54, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
 }
 
 void AssemblerX64::call(Label label)

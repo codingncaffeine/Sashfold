@@ -9,6 +9,7 @@
 #include "js/Module.h"
 #include "js/Object.h"
 #include "js/Strings.h"
+#include "js/jit/Baseline.h"
 
 #include <map>
 #include <memory>
@@ -153,6 +154,57 @@ void test_live_bindings()
                           "globalThis.out = seen.join() + '|' + failures;";
     CHECK_EQ(realm.run("main"), "");
     CHECK_JS_STRING(realm.interpreter, "out", "0,0,2,2,9|3");
+}
+
+// A module's top-level names are places in its environment, which its own
+// code and every function in it reach without a search: read, written,
+// read too early, and an import followed, from any depth; the namespace
+// and an eval inside still find them by name.
+void test_bindings_reached_by_place()
+{
+    ModuleRealm realm;
+    realm.files["dep"] = "export let live = 1; export function bump() { live += 1; return live; } export const fixed = 'f';\n"
+                         "export default class Tool { static tag = 'tool'; }";
+    realm.files["main"] = "import Tool, { live, bump, fixed } from 'dep'; import * as dep from 'dep';\n"
+                          "var out = [];\n"
+                          "var v = 1; let l = 2; const c = 3; class K { m() { return () => v + l + c + live; } static s = () => K.name + Tool.tag; }\n"
+                          "function f() { v += 10; l += 20; return [v, l, c, live, fixed].join(); }\n"
+                          "out.push(f(), new K().m()(), K.s());\n"
+                          "bump(); out.push(live, (() => live)(), dep.live, typeof Tool, (function () { return typeof live; })());\n"
+                          "function early() { return late; } var e1; try { early(); } catch (e) { e1 = e.name; } let late = 'now'; out.push(e1, early());\n"
+                          "function writes() { var n = 0; try { c = 4; } catch (e) { n += e instanceof TypeError; } try { live = 4; } catch (e) { n += e instanceof TypeError; }\n"
+                          "  try { fixed++; } catch (e) { n += e instanceof TypeError; } try { Tool = null; } catch (e) { n += e instanceof TypeError; } return n; }\n"
+                          "out.push(writes(), c, live);\n"
+                          "{ let inner = 'in'; var reach = () => inner + l; function nested() { return inner + v; } out.push(nested()); }\n"
+                          "out.push(reach());\n"
+                          "for (let i = 0; i < 2; i++) { var last = () => i + c; } out.push(last());\n"
+                          "function byName() { return eval('v + l + c + live'); } out.push(byName());\n"
+                          "var counter = 0; function count() { return counter++; } count(); count(); out.push(counter, count.name, f.name);\n"
+                          "globalThis.out = out.join('|');";
+    CHECK_EQ(realm.run("main"), "");
+    CHECK_JS_STRING(realm.interpreter, "out", "11,22,3,1,f|37|Ktool|2|2|2|function|number|ReferenceError|now|4|3|2|in11|in22|4|38|2|count|f");
+
+    // An import read before the module it comes from has run its
+    // declaration (a cycle): the dead zone, from a function too.
+    ModuleRealm cycle;
+    cycle.files["a"] = "import { fromB, readA } from 'b'; export let a = 'A'; globalThis.out = [globalThis.tooEarly, readA(), fromB].join('|');";
+    cycle.files["b"] = "import { a } from 'a'; export function readA() { return a; } export let fromB = 'B';\n"
+                       "try { readA(); globalThis.tooEarly = 'read'; } catch (e) { globalThis.tooEarly = e.name; }";
+    CHECK_EQ(cycle.run("a"), "");
+    CHECK_JS_STRING(cycle.interpreter, "out", "ReferenceError|A|B");
+
+    // A body that awaits, and one with a direct eval at its top level
+    // (which keeps every name by name).
+    ModuleRealm waits;
+    waits.files["dep"] = "export let ready = false; await null; ready = true; export function get() { return ready; }";
+    waits.files["main"] = "import { ready, get } from 'dep'; let mine = 1; function grow() { mine *= 2; return mine; }\n"
+                          "await null; grow(); var late = await Promise.resolve(grow()); globalThis.out = [ready, get(), mine, late].join();";
+    CHECK_EQ(waits.run("main"), "");
+    CHECK_JS_STRING(waits.interpreter, "out", "true,true,4,4");
+    ModuleRealm evals;
+    evals.files["main"] = "let a = 1; const b = 2; function f() { return a + b; } eval('a = 5'); globalThis.out = [f(), eval('typeof f'), a].join();";
+    CHECK_EQ(evals.run("main"), "");
+    CHECK_JS_STRING(evals.interpreter, "out", "7,function,5");
 }
 
 void test_namespace_object()
@@ -804,6 +856,16 @@ int main()
 {
     test_exports_and_imports();
     test_live_bindings();
+    test_bindings_reached_by_place();
+    // And with every body in machine code from its first run, where there
+    // is any: a place is read by the code itself, an import by the
+    // interpreter's step.
+    if constexpr (js::jit::available) {
+        js::jit::Mode const mode = js::jit::mode();
+        js::jit::set_mode(js::jit::Mode::Eager);
+        test_bindings_reached_by_place();
+        js::jit::set_mode(mode);
+    }
     test_namespace_object();
     test_indirect_and_star_exports();
     test_link_errors();

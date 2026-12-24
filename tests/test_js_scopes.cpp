@@ -109,8 +109,17 @@ int check_invariants(js::Program const& program, std::string const& where)
         }
         if (environment != info.environment_size)
             fault("environment_size is not the captured count");
-        if (info.materializes != (info.dynamic || environment > 0))
+        // (A resolved module's own scope is its environment, made when the
+        // module is linked, whatever it holds.)
+        bool const module_top = program.resolved && &info == program.scope;
+        if (info.materializes != (info.dynamic || environment > 0 || module_top))
             fault("materializes disagrees with dynamic and the captures");
+        if (module_top) {
+            for (js::ScopeInfo::Binding const& binding : info.bindings) {
+                if (!binding.captured)
+                    fault("a module's top-level binding outside its environment");
+            }
+        }
         for (js::Expression const* node : info.references) {
             Resolved const resolved = resolution_of(*node);
             if (resolved.resolution == js::Resolution::Unresolved) {
@@ -124,8 +133,8 @@ int check_invariants(js::Program const& program, std::string const& where)
                 continue;
             }
             js::ScopeInfo::Kind const declaring = resolved.scope->kind;
-            if (declaring == js::ScopeInfo::Kind::Program || declaring == js::ScopeInfo::Kind::Module
-                || declaring == js::ScopeInfo::Kind::Eval)
+            if (declaring == js::ScopeInfo::Kind::Program || declaring == js::ScopeInfo::Kind::Eval
+                || (declaring == js::ScopeInfo::Kind::Module && !program.resolved))
                 fault("a program binding resolved statically");
             bool found = false;
             for (js::ScopeInfo::Binding const& binding : resolved.scope->bindings) {
@@ -597,17 +606,44 @@ void test_program_names()
         "  reference c dynamic\n"
         "  reference d dynamic\n"
         "  function c\n");
-    // So are a module's, imports included.
+    // A module's are its own, each at a place in its environment, imports
+    // included, and reached there from any depth; a name it does not
+    // declare is the global environment's.
     CHECK_EQ(module_scopes("import { q } from './m.js'; var a; let b; export function c() { return a + b + q; }"),
-        "module dynamic materializes env 4\n"
+        "module materializes env 4\n"
         "  var a captured slot 0\n"
         "  function c captured slot 1\n"
         "  import q captured slot 2\n"
         "  let b captured slot 3\n"
         "  function c\n"
-        "    reference a dynamic\n"
-        "    reference b dynamic\n"
-        "    reference q dynamic\n");
+        "    reference a scoped hops 0 slot 0\n"
+        "    reference b scoped hops 0 slot 3\n"
+        "    reference q scoped hops 0 slot 2\n");
+    CHECK_EQ(module_scopes("const k = 1; class A { m() { return () => k + Math.PI; } } { let inner = k; var f = () => inner; } k;"),
+        "module materializes env 3\n"
+        "  var f captured slot 0\n"
+        "  const k captured slot 1\n"
+        "  class A captured slot 2\n"
+        "  reference k scoped hops 1 slot 1\n"
+        "  reference k scoped hops 0 slot 1\n"
+        "  class-name\n"
+        "    class A slot 0\n"
+        "    function m\n"
+        "      arrow\n"
+        "        reference k scoped hops 0 slot 1\n"
+        "        reference Math dynamic\n"
+        "  block materializes env 1\n"
+        "    let inner captured slot 0\n"
+        "    arrow\n"
+        "      reference inner scoped hops 0 slot 0\n");
+    // One with a direct eval at its top level keeps every name by name.
+    CHECK_EQ(module_scopes("let a; eval('a'); function f() { return a; }"),
+        "module dynamic materializes env 2\n"
+        "  function f captured slot 0\n"
+        "  let a captured slot 1\n"
+        "  reference eval dynamic\n"
+        "  function f\n"
+        "    reference a dynamic\n");
     // typeof of an undeclared name inside a function.
     CHECK_EQ(scopes("function f() { return typeof nothing; }"),
         "program dynamic materializes env 1\n"

@@ -210,6 +210,24 @@ public:
     // may define another, and must not move under itself. Its captures are
     // not traced, as they never were.
     std::deque<NativeFunction::Callback> native_closures;
+    // Whether iterating one of this realm's plain arrays by the language's
+    // protocol is nothing but reading its elements in order: Array.prototype
+    // [@@iterator] and %ArrayIteratorPrototype%.next are the built-ins they
+    // were born as, and no link of an array iterator's chain has a `return`.
+    // Worked out under one prototype epoch of the heap (which a prototype's
+    // gaining, losing or reconfiguring any of those keys moves) and good for
+    // it; a plain write over either function moves no epoch, so the two
+    // slots are read again at every asking.
+    struct ArrayIteration {
+        bool known = false;
+        bool pristine = false;
+        std::uint32_t epoch = 0;
+        std::uint32_t values_slot = 0; // Array.prototype's slot for @@iterator
+        std::uint32_t next_slot = 0; // %ArrayIteratorPrototype%'s slot for next
+        Object* values = nullptr; // what each held when asked (the realm's own built-ins, which its intrinsics keep alive)
+        Object* next = nullptr;
+    };
+    ArrayIteration array_iteration;
 
     void trace(Tracer&) override;
     std::size_t size_in_bytes() const override
@@ -801,6 +819,12 @@ public:
         double natives_ms = 0;
         std::size_t native_calls = 0;
         std::vector<std::uint64_t> executed;
+        // The counting build's finer view of the two operator instructions:
+        // each Binary by its operator and what its operands were (index
+        // operator × 3 + 0 two int32s, 1 two numbers, 2 anything else), and
+        // each Unary by its operator.
+        std::vector<std::uint64_t> binary_kinds;
+        std::vector<std::uint64_t> unary_ops;
         // Each native's own share (net of the script it calls back), by the
         // function, with the name it had when first called.
         struct NativeTally {

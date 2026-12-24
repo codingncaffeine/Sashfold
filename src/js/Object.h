@@ -555,6 +555,7 @@ public:
     enum class Builtin : std::uint8_t {
         None,
         ArrayIteratorNext, // %ArrayIteratorPrototype%.next
+        ArrayValues, // Array.prototype.values, which is Array.prototype[@@iterator] too
     };
     Builtin builtin() const { return m_builtin; }
     void set_builtin(Builtin which) { m_builtin = which; }

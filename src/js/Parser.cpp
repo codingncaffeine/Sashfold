@@ -1581,6 +1581,13 @@ void Parser::Impl::settle_function(FunctionContext& fn)
 {
     FunctionNode* const node = fn.node;
     bool const capture_all = fn.has_direct_eval || fn.contains_with;
+    // A module's own code is resolved as a function's is: its environment
+    // is made once, when the module is linked, with every top-level binding
+    // at the place given here (all of them captured: the namespace object
+    // and other modules' imports read them there by name), and nothing can
+    // add a name to it afterwards, since module code is strict. Its blocks
+    // and class scopes then keep registers and slots like a function's.
+    bool const module_code = node == nullptr && m_options.module && !m_options.eval && !capture_all;
     bool const mapped_arguments = node && !node->is_strict && node->has_simple_parameter_list
         && std::any_of(fn.info->bindings.begin(), fn.info->bindings.end(),
             [](ScopeInfo::Binding const& binding) { return binding.kind == BindingKind::Arguments; });
@@ -1595,24 +1602,29 @@ void Parser::Impl::settle_function(FunctionContext& fn)
     for (auto it = infos_begin; it != m_infos.end(); ++it) {
         ScopeInfo* const info = *it;
         // A function with a direct eval or a with keeps its prologue by
-        // name and looks every name up by name, and so does program code
-        // (a script's, a module's, an eval's), whose environments are made
-        // by name: nothing resolves into or through their scopes.
-        info->dynamic = capture_all || node == nullptr || info->kind == ScopeInfo::Kind::With;
+        // name and looks every name up by name, and so does a script's or
+        // an eval's own code, whose environments are made by name: nothing
+        // resolves into or through their scopes.
+        info->dynamic = capture_all || (node == nullptr && !module_code) || info->kind == ScopeInfo::Kind::With;
+        bool const module_top = module_code && info == fn.info;
         std::uint32_t environment = 0;
         for (ScopeInfo::Binding& binding : info->bindings) {
-            if (capture_all || info->dynamic || info->eval_reaches || (mapped_arguments && info == fn.info && binding.kind == BindingKind::Parameter))
+            if (capture_all || info->dynamic || info->eval_reaches || module_top
+                || (mapped_arguments && info == fn.info && binding.kind == BindingKind::Parameter))
                 binding.captured = true;
             binding.slot = binding.captured ? environment++ : registers++;
         }
         info->environment_size = environment;
-        info->materializes = info->dynamic || environment > 0;
+        info->materializes = info->dynamic || module_top || environment > 0;
     }
     if (node) {
         node->register_count = registers;
         node->scopes.assign(infos_begin, m_infos.end());
     } else {
         m_program->register_count = registers;
+        m_program->resolved = module_code;
+        if (module_code)
+            m_program->frame_scopes.assign(infos_begin, m_infos.end());
     }
     m_infos.resize(fn.infos_start);
     for (std::size_t i = fn.bound_start; i < m_bound.size(); ++i)

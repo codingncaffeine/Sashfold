@@ -165,6 +165,11 @@ bool contains(std::vector<JsString*> const& names, JsString* name)
 // ---- limits
 // The C++ stack against the budget, measured from where script was
 // entered: a deep recursion is a RangeError before it is a crash.
+void Interpreter::Impl::stack_base_here()
+{
+    self.m_stack_base = stack_position();
+}
+
 bool Interpreter::Impl::stack_ok()
 {
     char const* here = stack_position();
@@ -315,6 +320,18 @@ std::string Interpreter::Impl::reference_key_text(Reference const& reference)
 }
 
 
+Environment::Binding const* Interpreter::Impl::imported_binding(Environment::Binding const& import)
+{
+    Environment::Binding const* binding = &import;
+    for (int hops = 0; binding->import_module != nullptr && hops < 64; ++hops) {
+        Environment* target = binding->import_module->environment();
+        binding = target != nullptr ? target->find(binding->import_name) : nullptr;
+        if (binding == nullptr)
+            return nullptr;
+    }
+    return binding;
+}
+
 // GetValue (§6.2.5.5).
 std::optional<Value> Interpreter::Impl::get_value(Reference& reference, bool strict)
 {
@@ -329,10 +346,13 @@ std::optional<Value> Interpreter::Impl::get_value(Reference& reference, bool str
             return std::nullopt;
         return self.throw_reference_error(reference.name->to_utf8() + " is not defined");
     case Reference::Kind::Scoped: {
-        Environment::Binding const& binding = reference.environment->binding_at(reference.slot);
-        if (!binding.initialized)
-            return self.throw_reference_error("Cannot access '" + (binding.name ? binding.name->to_utf8() : std::string()) + "' before initialization");
-        return binding.value;
+        Environment::Binding const* binding = &reference.environment->binding_at(reference.slot);
+        JsString* const name = binding->name;
+        if (binding->import_module != nullptr)
+            binding = imported_binding(*binding);
+        if (binding == nullptr || !binding->initialized)
+            return self.throw_reference_error("Cannot access '" + (name ? name->to_utf8() : std::string()) + "' before initialization");
+        return binding->value;
     }
     case Reference::Kind::Local:
         // A register is the running frame's: the machine reads it itself.
@@ -344,14 +364,9 @@ std::optional<Value> Interpreter::Impl::get_value(Reference& reference, bool str
         // An import binding reads the exporting module's binding, live
         // (§9.1.1.5.1 GetBindingValue): its dead zone crosses the import,
         // and a module whose environment does not exist yet is one too.
-        for (int hops = 0; binding->import_module != nullptr && hops < 64; ++hops) {
-            Environment* target = binding->import_module->environment();
-            Environment::Binding const* target_binding = target != nullptr ? target->find(binding->import_name) : nullptr;
-            if (target_binding == nullptr)
-                return self.throw_reference_error("Cannot access '" + reference.name->to_utf8() + "' before initialization");
-            binding = target_binding;
-        }
-        if (!binding->initialized)
+        if (binding->import_module != nullptr)
+            binding = imported_binding(*binding);
+        if (binding == nullptr || !binding->initialized)
             return self.throw_reference_error("Cannot access '" + reference.name->to_utf8() + "' before initialization");
         return binding->value;
     }
@@ -2395,6 +2410,9 @@ void RealmRecord::trace(Tracer& tracer)
     Intrinsics const& i = intrinsics;
     tracer.visit(global_this);
     tracer.visit(host_kept);
+    // Kept alive so that neither address can come to name another object.
+    tracer.visit(array_iteration.values);
+    tracer.visit(array_iteration.next);
     tracer.visit(i.global);
     tracer.visit(i.global_environment);
     tracer.visit(i.object_prototype);

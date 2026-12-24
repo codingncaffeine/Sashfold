@@ -86,7 +86,10 @@ namespace sashfold::js {
     X(ClassFinish, 1)                                                                                              \
     X(AppendToReg, -1) /* a: register holding an array */                                                          \
     /* iteration */                                                                                                \
-    X(GetIterator, 1) X(IteratorNext, 1) /* a: register */ X(IteratorResultDone, 0) X(IteratorResultValue, 0)       \
+    X(GetIterator, 1) /* flags 1: a for-of's or an array pattern's, which walk a plain array in place: the */     \
+    /* array itself is left as the iterator and Empty as its next method; the place is in the third register */    \
+    X(IteratorNext, 1) /* a: register */ X(IteratorResultDone, 0) X(IteratorResultValue, 0)                         \
+    X(ForOfNext, 1) /* a for-of's whole step: the next value pushed, or on at `a` when done; b: register */        \
     X(IteratorStep, 1) /* a: register */ X(IteratorRestArray, 1) /* a: register */                                  \
     X(IteratorClose, 0) /* a: register */ X(IteratorCloseThrowing, 0) /* a: register */                             \
     X(ForInStart, 0) X(ForInNext, 1) /* a: register */                                                              \

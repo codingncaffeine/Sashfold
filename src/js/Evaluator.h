@@ -134,6 +134,9 @@ struct Interpreter::Impl {
 
     // ---- limits
     bool stack_ok();
+    // The C++ stack measured from here on: what a call from outside every
+    // other call does before it counts its depth (Interpreter::call).
+    void stack_base_here();
     // At each loop back-edge and call: one decrement and a test (V8's
     // interrupt budget); a spent budget brings interrupt(), which looks at
     // the heap and asks should_stop.
@@ -157,6 +160,30 @@ struct Interpreter::Impl {
     std::string reference_key_text(Reference const& reference);
     // GetValue reads nothing of the running context but its strictness (a
     // name a `with` object lost), so the run loop passes only that.
+    // The binding a module's import binding stands for: the exporting
+    // module's own, found through as many imports as lie between; null
+    // while that module has no environment or no such binding yet, which
+    // to a read is the dead zone.
+    static Environment::Binding const* imported_binding(Environment::Binding const& binding);
+    // Whether GetIterator of `value` and every step after it would do
+    // nothing a script can tell from reading an array's elements in order:
+    // a plain array of this realm (Array.prototype its prototype, no
+    // property of its own beside its elements and length) while the
+    // realm's array iteration is as it was born (RealmRecord::ArrayIteration).
+    // A for-of loop and an array pattern then walk the array in place,
+    // with no iterator object and no result objects.
+    bool iterates_as_plain_array(Value const& value);
+    bool array_iteration_pristine(RealmRecord&);
+    // One step of such a walk over the array in register `reg`, its place
+    // kept in register `reg + 2` (a number; `true` once the walk is over,
+    // as an iterator record's done flag has it): the element in `out` and
+    // true, false at the end, nothing for a throw (a hole is read the long
+    // way, through the chain, which may run a getter).
+    std::optional<bool> array_walk_step(Frame& frame, std::uint32_t reg, Value& out);
+    // What IteratorClose owes a walk that ends early: nothing while no
+    // `return` can be found from an array iterator; otherwise the iterator
+    // the walk stood for is made, at the walk's place, and closed.
+    bool array_walk_close(Frame& frame, std::uint32_t reg, bool throwing);
     std::optional<Value> get_value(Reference& reference, bool strict);
     std::optional<Value> get_value(Reference& reference, Context const& cx) { return get_value(reference, cx.strict); }
     bool put_value(Reference& reference, Value const& value, Context const& cx);

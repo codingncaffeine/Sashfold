@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -212,9 +213,40 @@ outer().then(function (v) { log.push(v); });
 )JS";
 
 
+// The scripts kept as files beside their answers (tests/fixtures/jit, the
+// folder named on the command line): `numbers.js`, every operator over
+// every pairing of numbers at their edges — int32s that overflow, doubles,
+// −0, NaN, the infinities — and of the other kinds, as values and as
+// conditions; `walks.js`, for-of loops and array patterns over plain arrays
+// (walked in place) and over everything else, with the iteration protocol
+// left alone, replaced, and changed in the middle of a loop. Each `.txt` is
+// the answer its script must give.
+std::string fixtures;
+
+std::string fixture(std::string const& name)
+{
+    std::string text;
+    if (std::FILE* const file = std::fopen((fixtures + "/" + name).c_str(), "rb")) {
+        char buffer[4096];
+        for (std::size_t got; (got = std::fread(buffer, 1, sizeof buffer, file)) > 0;)
+            text.append(buffer, got);
+        std::fclose(file);
+    } else {
+        test::fail("cannot read the fixture " + name, __FILE__, __LINE__);
+    }
+    // A checkout may have turned the line ends; the last one is not part of
+    // an answer.
+    std::erase(text, '\r');
+    while (!text.empty() && text.back() == '\n')
+        text.pop_back();
+    return text;
+}
+
 struct Run {
     std::string main;
     std::string edges;
+    std::string numbers;
+    std::string walks;
     std::size_t blocks = 0;
 };
 
@@ -232,6 +264,17 @@ Run run(js::jit::Mode mode)
     ran.main += "|" + test::eval_string(in, "log.join(',')");
     ran.edges = test::eval_string(in, edges_script);
     ran.blocks = in.account().blocks_compiled_to_machine;
+    // (A realm of its own each: the second script changes the built-ins.)
+    {
+        js::Interpreter numbers;
+        numbers.heap().set_stress(true);
+        ran.numbers = test::eval_string(numbers, fixture("numbers.js"));
+    }
+    {
+        js::Interpreter walks;
+        walks.heap().set_stress(true);
+        ran.walks = test::eval_string(walks, fixture("walks.js"));
+    }
     return ran;
 }
 
@@ -317,12 +360,16 @@ void check_interrupt(js::jit::Mode mode)
 
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    CHECK(argc > 1); // the fixtures' folder
+    fixtures = argc > 1 ? argv[1] : ".";
     Run const t0 = run(js::jit::Mode::Off);
     CHECK_EQ(t0.blocks, std::size_t { 0 });
     CHECK_EQ(t0.main, std::string("3998000,6765,RangeError:deep,finally,caught TypeError,0126789done,6,3-2-1,21,ac1x2y9,true,1000|2,4,no,ok"));
     CHECK_EQ("\n" + t0.edges + "\n", std::string(edges_expected));
+    CHECK_EQ(t0.numbers, fixture("numbers.txt"));
+    CHECK_EQ(t0.walks, fixture("walks.txt"));
     check_interrupt(js::jit::Mode::Off);
     if constexpr (js::jit::available) {
         // Every block compiled at its first run; then compiled once hot,
@@ -330,11 +377,15 @@ int main()
         Run const eager = run(js::jit::Mode::Eager);
         CHECK_EQ(eager.main, t0.main);
         CHECK_EQ(eager.edges, t0.edges);
+        CHECK_EQ(eager.numbers, t0.numbers);
+        CHECK_EQ(eager.walks, t0.walks);
         CHECK(eager.blocks > 10); // the path is reached
         js::jit::set_threshold(2);
         Run const tiered = run(js::jit::Mode::Tiered);
         CHECK_EQ(tiered.main, t0.main);
         CHECK_EQ(tiered.edges, t0.edges);
+        CHECK_EQ(tiered.numbers, t0.numbers);
+        CHECK_EQ(tiered.walks, t0.walks);
         CHECK(tiered.blocks > 10);
         CHECK(tiered.blocks < eager.blocks); // a block run once is never compiled
         check_interrupt(js::jit::Mode::Tiered);

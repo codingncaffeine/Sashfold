@@ -279,6 +279,25 @@ double imul_of(double a, double b)
     std::uint32_t const product = static_cast<std::uint32_t>(Interpreter::double_to_int32(a)) * static_cast<std::uint32_t>(Interpreter::double_to_int32(b));
     return static_cast<double>(static_cast<std::int32_t>(product));
 }
+// Math.hypot of two numbers, step for step what the general form below
+// does with two: an infinity wins over a NaN, and the sum is scaled by the
+// larger so that it cannot overflow early.
+double hypot_of(double a, double b)
+{
+    if (std::isinf(a) || std::isinf(b))
+        return std::numeric_limits<double>::infinity();
+    if (std::isnan(a) || std::isnan(b))
+        return std::numeric_limits<double>::quiet_NaN();
+    double const largest = std::max(std::max(0.0, std::abs(a)), std::abs(b));
+    if (largest == 0)
+        return 0;
+    double const first = a / largest;
+    double const second = b / largest;
+    double sum = 0;
+    sum += first * first;
+    sum += second * second;
+    return std::sqrt(sum) * largest;
+}
 double max_of(double a, double b)
 {
     if (std::isnan(a) || std::isnan(b))
@@ -503,7 +522,7 @@ void install_math_library(Interpreter& in)
         double const result = std::ldexp(static_cast<double>(mantissa), static_cast<int>(lowest) - 1074);
         return Value::number(negative ? -result : result);
     });
-    define_method(in, *math, "hypot", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+    define_number_method(in, *math, "hypot", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         // §21.3.2.18: every argument coerces first; an infinity wins over
         // a NaN; the sum is scaled so it cannot overflow prematurely.
         std::vector<double> values;
@@ -532,7 +551,7 @@ void install_math_library(Interpreter& in)
             sum += scaled * scaled;
         }
         return Value::number(std::sqrt(sum) * largest);
-    });
+    }, nullptr, hypot_of);
     define_number_method(in, *math, "imul", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<std::int32_t> const a = interp.to_int32(argument(args, 0));
         if (!a)
