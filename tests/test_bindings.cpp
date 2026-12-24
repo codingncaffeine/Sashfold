@@ -4002,6 +4002,30 @@ var u = document.createElement('iframe'); u.id = 'u'; u.src = 'javascript:parent
 // its intrinsics go on under the new document. The about:blank document stays
 // alive, with no window; its timers are cleared as it unloads. A later
 // navigation, or one to another origin or domain, makes a new window.
+// The document a reused window comes to is given what a window gives its
+// document: a transition begun in it wants frames, without a script ever
+// asking after its animations.
+void test_a_reused_frame_windows_document_animates()
+{
+    std::map<std::string, std::string> documents;
+    documents["https://example.test/sub/moves.html"]
+        = "<style>#b { opacity: 1; transition: opacity 200ms linear } #b.dim { opacity: 0.4 }</style><p id=b class=dim>x</p>"
+          "<script>getComputedStyle(document.getElementById('b')).opacity;"
+          " setTimeout(function () { var b = document.getElementById('b'); b.className = ''; window.atStart = getComputedStyle(b).opacity; }, 100);</script>";
+    auto page = std::make_unique<Page>("<!DOCTYPE html><p>page</p>", "https://example.test/dir/page.html", hooks_serving(documents));
+    page->load();
+    page->eval("var a = document.createElement('iframe'); a.id = 'a'; a.src = '/sub/moves.html'; document.body.appendChild(a); var aWindow = a.contentWindow;");
+    page->realm->run_pending();
+    CHECK(page->boolean("a.contentWindow === aWindow && a.contentDocument.getElementById('b') !== null"));
+    page->clock = 2000;
+    page->realm->run_pending();
+    // The class is gone and the transition has begun: a frame is wanted for
+    // it, with no timer left to wake anything.
+    CHECK(page->boolean("aWindow.atStart !== undefined"));
+    CHECK(page->realm->next_timer_due().has_value());
+    page.reset();
+}
+
 void test_a_frame_reuses_the_initial_about_blank_window()
 {
     std::map<std::string, std::string> documents;
@@ -7976,6 +8000,7 @@ int main()
     test_objects_and_embeds_have_windows();
     test_javascript_urls_in_frames();
     test_a_frame_reuses_the_initial_about_blank_window();
+    test_a_reused_frame_windows_document_animates();
     test_the_sandbox_attribute();
     test_structured_clone_values();
     test_structured_clone_across_realms();

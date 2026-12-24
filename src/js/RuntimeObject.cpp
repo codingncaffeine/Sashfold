@@ -1378,6 +1378,13 @@ void install_console(Interpreter& in)
         state->depth = 0;
         return Value::undefined();
     });
+    // timeStamp, profile and profileEnd are a developer tool's to act on
+    // (a mark on its timeline, a profile begun and ended). Every browser
+    // has them whether or not such a tool is open, and scripts call them
+    // without asking: here they are there and do nothing.
+    for (std::string_view name : { "timeStamp", "profile", "profileEnd" }) {
+        define_method(in, *console, name, 0, [](Interpreter&, Value const&, Args) -> std::optional<Value> { return Value::undefined(); });
+    }
     // time / timeLog / timeEnd: milliseconds since the label's time(), the
     // timer kept until timeEnd; a label already timing, or not timing, is a
     // warning.

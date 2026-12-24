@@ -3545,6 +3545,10 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     // History, storages, name — stays. The domain is set before the parse,
     // which may set it.
     window.document = frame.document.get();
+    // (What a window gives its document — the live states selectors read,
+    // word of its first animation, which is what has its transitions and
+    // animations run — it gives the new one too.)
+    window.give_document_states();
     window.url = answer.url;
     window.origin_url = answer.origin;
     window.opaque_origin_id = 0;
