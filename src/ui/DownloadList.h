@@ -1,10 +1,12 @@
 #pragma once
 
 // The reader's downloads: what was saved, from where, when, and where it
-// landed — or why it could not be saved — kept in the profile as
-// downloads.json. It is what the downloads button lists and about:downloads
-// manages. The files themselves are the reader's: taking an entry off the
-// list never touches its file.
+// landed — or why it could not be saved — and what is still on its way,
+// held up, or was given up, with what picking it up again needs. Kept in
+// the profile as downloads.json. It is what the downloads button lists and
+// about:downloads manages; ui/DownloadManager.h does the downloading. The
+// files themselves are the reader's: taking an entry off the list never
+// touches a file that arrived whole.
 //
 // One list serves the window and every page's engine — a page's engine
 // notes a download on its own thread, the window reads the list on its own —
@@ -13,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -21,15 +24,36 @@
 
 namespace sashfold::ui {
 
+// Where a download stands.
+enum class DownloadState : std::uint8_t {
+    Done, // the file is whole and where `path` says
+    Downloading,
+    Paused, // by the reader; what has arrived is kept
+    Failed, // `error` says why; what had arrived is kept when it can be gone on from
+    Canceled, // by the reader; nothing of it is kept
+};
+
 struct DownloadEntry {
     std::uint64_t id = 0; // the entry's own, given by the list
-    std::string file_name; // as it was saved
-    std::string path; // where it is; empty for one that failed
+    std::string file_name; // as it was saved, or will be
+    std::string path; // where it is; empty for one that is not whole
     std::string url; // where it came from
     std::string content_type;
-    std::uint64_t bytes = 0;
-    std::int64_t time = 0; // seconds since the epoch, when it finished
-    std::string error; // why it failed; empty for one that was saved
+    std::uint64_t bytes = 0; // how much has arrived: all of it, for one that is done
+    std::int64_t time = 0; // seconds since the epoch, when it finished, or began
+    std::string error; // why it failed; empty for one that did not
+    DownloadState state = DownloadState::Done;
+    std::uint64_t total = 0; // how large the server says it is; 0 when it did not say
+    std::string partial; // the file what has arrived is in, until it is whole
+    // What going on from the middle needs: whether the server serves
+    // ranges of it, and what it called this version of it (its ETag, else
+    // its Last-Modified), which the range is asked for against.
+    bool ranges = false;
+    std::string validator;
+    std::string referrer;
+    std::string container;
+
+    bool unfinished() const { return state == DownloadState::Downloading || state == DownloadState::Paused; }
 };
 
 class DownloadList {
@@ -46,13 +70,25 @@ public:
     std::size_t size() const;
 
     bool remove(std::uint64_t id);
+    // One entry changed in place, as a change to the list; false for an id
+    // that is not there.
+    bool update(std::uint64_t id, std::function<void(DownloadEntry&)> const& change);
+    // How much of one has arrived, which is told often: it moves progress()
+    // and not changes(), so nothing is written to the profile for it.
+    void note_progress(std::uint64_t id, std::uint64_t bytes);
+    std::uint64_t progress() const;
+    // How many are on their way now.
+    std::size_t downloading() const;
     // The entries from one moment up to (not including) another; how many
     // went. clear(0, max) is everything.
     std::size_t clear(std::int64_t from, std::int64_t until);
 
     // As the profile keeps it (downloads.json), and read back in place of
     // what is held: false, nothing changed, for a text that is not that
-    // file. A count that moves with every change, for whoever writes it.
+    // file. One that was on its way when the file was written is read back
+    // as failed, to be gone on with: nothing is downloading after a start
+    // until the reader says so. A count that moves with every change, for
+    // whoever writes it.
     std::string json() const;
     bool restore(std::string_view json);
     std::uint64_t changes() const;
@@ -66,6 +102,7 @@ private:
     std::uint64_t m_next_id = 1;
     std::uint64_t m_changes = 0;
     std::uint64_t m_additions = 0;
+    std::uint64_t m_progress = 0;
 };
 
 // A size in words, as a list of files says it: "512 bytes", "1.5 KB",

@@ -28,11 +28,14 @@ struct DownloadsRequest {
     std::optional<std::uint64_t> show; // in its folder
     std::optional<std::uint64_t> again; // downloaded once more, from where it came
     std::optional<std::uint64_t> remove; // off the list; its file stays
+    std::optional<std::uint64_t> pause; // one on its way, held up
+    std::optional<std::uint64_t> resume; // one held up, failed or canceled, gone on with
+    std::optional<std::uint64_t> cancel; // one that is not whole, given up
     bool clear = false; // the whole list
 
     // Whether it does anything: such an address is not one to come back
     // to, and the entry keeps the view's.
-    bool acts() const { return open || show || again || remove || clear; }
+    bool acts() const { return open || show || again || remove || pause || resume || cancel || clear; }
 };
 
 DownloadsRequest downloads_request_of(std::optional<std::string> const& url_query);
@@ -45,7 +48,12 @@ struct DownloadRow {
     DownloadEntry entry;
     std::string when;
     bool there = true;
+    double speed = 0; // bytes a second, for one on its way
 };
+
+// How long is left, in words, at a speed: "8 s left", "3 min left",
+// "2 h 5 min left"; nothing when it cannot be told.
+std::string download_time_left(std::uint64_t bytes_left, double bytes_per_second);
 
 struct DownloadsPageContent {
     DownloadsRequest view;

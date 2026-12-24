@@ -2,6 +2,8 @@
 
 #include "ui/InternalPages.h"
 
+#include <algorithm>
+
 namespace sashfold::ui {
 
 namespace {
@@ -72,6 +74,12 @@ DownloadsRequest downloads_request_of(std::optional<std::string> const& url_quer
             request.again = number_of(value);
         else if (name == "remove")
             request.remove = number_of(value);
+        else if (name == "pause")
+            request.pause = number_of(value);
+        else if (name == "resume")
+            request.resume = number_of(value);
+        else if (name == "cancel")
+            request.cancel = number_of(value);
         else if (name == "clear")
             request.clear = true;
     }
@@ -82,6 +90,22 @@ std::string downloads_view_address(DownloadsRequest const& view)
 {
     std::string const query = view_query(view);
     return query.empty() ? "about:downloads" : "about:downloads?" + query;
+}
+
+std::string download_time_left(std::uint64_t bytes_left, double bytes_per_second)
+{
+    if (bytes_per_second < 1)
+        return {};
+    double const seconds = static_cast<double>(bytes_left) / bytes_per_second;
+    if (seconds > 99.0 * 3600)
+        return {};
+    auto const whole = static_cast<std::uint64_t>(seconds + 0.999);
+    if (whole < 60)
+        return std::to_string(std::max<std::uint64_t>(whole, 1)) + " s left";
+    if (whole < 3600)
+        return std::to_string((whole + 59) / 60) + " min left";
+    std::uint64_t const minutes = (whole % 3600) / 60;
+    return std::to_string(whole / 3600) + " h" + (minutes == 0 ? std::string() : " " + std::to_string(minutes) + " min") + " left";
 }
 
 std::string downloads_page(DownloadsPageContent const& content)
@@ -121,6 +145,58 @@ std::string downloads_page(DownloadsPageContent const& content)
     for (DownloadRow const& row : content.rows) {
         DownloadEntry const& entry = row.entry;
         std::string const id = std::to_string(entry.id);
+        if (entry.state != DownloadState::Done) {
+            // One that is not whole: on its way, held up, failed or given up.
+            bool const coming = entry.state == DownloadState::Downloading;
+            std::string const amount = entry.total != 0
+                ? download_size_words(entry.bytes) + " of " + download_size_words(entry.total)
+                : download_size_words(entry.bytes);
+            int const percent = entry.total != 0 ? static_cast<int>(std::min<std::uint64_t>(100, entry.bytes * 100 / entry.total)) : 0;
+            body += "<div class=\"item\">" + std::string(file_icon) + "<div class=\"what\"><span class=\"name" + std::string(coming ? "" : " gone")
+                + "\">" + escaped(entry.file_name) + "</span><div class=\"sub\">" + escaped(entry.url) + "</div><div class=\"sub path\">";
+            if (coming) {
+                body += escaped(amount);
+                if (entry.total != 0)
+                    body += " \xC2\xB7 " + std::to_string(percent) + "%";
+                if (row.speed >= 1) {
+                    body += " \xC2\xB7 " + escaped(download_size_words(static_cast<std::uint64_t>(row.speed))) + "/s";
+                    std::string const left
+                        = entry.total > entry.bytes ? download_time_left(entry.total - entry.bytes, row.speed) : std::string();
+                    if (!left.empty())
+                        body += " \xC2\xB7 " + left;
+                }
+                if (!entry.error.empty())
+                    body += " \xC2\xB7 <span class=\"sure\">" + escaped(entry.error) + "</span>";
+            } else if (entry.state == DownloadState::Paused) {
+                body += "Paused \xC2\xB7 " + escaped(amount);
+            } else if (entry.state == DownloadState::Canceled) {
+                body += "Canceled";
+            } else {
+                body += "<span class=\"sure\">Failed: " + escaped(entry.error) + "</span>";
+                if (entry.bytes != 0 && !entry.partial.empty())
+                    body += " \xC2\xB7 " + escaped(amount) + " kept";
+            }
+            body += "</div>";
+            if (entry.state == DownloadState::Downloading || entry.state == DownloadState::Paused) {
+                body += "<div class=\"bar\"><div class=\"" + std::string(entry.total != 0 ? "done" : "done unknown") + "\" style=\"width: "
+                    + std::to_string(entry.total != 0 ? percent : 100) + "%\"></div></div>";
+            }
+            body += "</div><div class=\"do\">";
+            if (coming) {
+                body += "<a href=\"" + escaped(asking(view, "pause=" + id)) + "\">Pause</a><a class=\"danger\" href=\""
+                    + escaped(asking(view, "cancel=" + id)) + "\">Cancel</a>";
+            } else {
+                if (!entry.url.empty()) {
+                    body += "<a href=\"" + escaped(asking(view, "resume=" + id)) + "\">"
+                        + (entry.state == DownloadState::Paused ? "Resume" : entry.state == DownloadState::Failed ? "Retry" : "Download again") + "</a>";
+                }
+                if (entry.state == DownloadState::Paused)
+                    body += "<a class=\"danger\" href=\"" + escaped(asking(view, "cancel=" + id)) + "\">Cancel</a>";
+                body += "<a class=\"danger\" href=\"" + escaped(asking(view, "remove=" + id)) + "\">Remove from list</a>";
+            }
+            body += "</div></div>\n";
+            continue;
+        }
         bool const failed = !entry.error.empty();
         bool const usable = !failed && row.there;
         body += "<div class=\"item\">" + std::string(file_icon) + "<div class=\"what\">";
@@ -148,6 +224,9 @@ std::string downloads_page(DownloadsPageContent const& content)
     static constexpr std::string_view more_style = R"(<style>
 .name.gone { color: #5d6470 }
 .sub.path .sure { font-size: 13px }
+.bar { height: 6px; margin-top: 8px; max-width: 420px; border-radius: 3px; background: #e3e7ee; overflow: hidden }
+.bar .done { height: 6px; border-radius: 3px; background: #3b6fd4 }
+.bar .done.unknown { background: #b9c6e2 }
 </style>)";
     return internal_page("Downloads", body, std::string(manager_page_style()) + std::string(more_style));
 }

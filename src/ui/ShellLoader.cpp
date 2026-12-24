@@ -542,7 +542,8 @@ Loader::Cleared ShellLoader::clear_data(std::int64_t since, bool cookies, bool c
 }
 
 net::FetchResult ShellLoader::load_document(net::Url const& url, std::string const& referrer,
-    bool bypass_cache, std::string_view container, std::shared_ptr<net::BodyTap> const& tap)
+    bool bypass_cache, std::string_view container, std::shared_ptr<net::BodyTap> const& tap, std::shared_ptr<net::BodySink> const& sink,
+    std::vector<net::Header> const* download_headers)
 {
     net::RequestGuard const none;
     if (std::optional<std::string> refused = refusal(url, nullptr, net::ResourceKind::Document, none, false))
@@ -559,6 +560,15 @@ net::FetchResult ShellLoader::load_document(net::Url const& url, std::string con
     // A navigation redirected onto a listed site is refused where it lands.
     options.hop_refusal = hop_refusal(nullptr, net::ResourceKind::Document, none);
     options.tap = tap;
+    options.sink = sink;
+    if (download_headers) {
+        // A download of the manager's own asking: the file as the server
+        // stores it, so that a range of it is a range of the file; and a
+        // server that goes silent is given up on, to be asked again.
+        options.identity = true;
+        options.receive_timeout_ms = 30000;
+        options.headers = *download_headers;
+    }
     std::optional<net::Url> const initiator = referrer.empty() ? std::nullopt : net::parse_url(referrer);
     add_fetch_metadata(options.headers, "document", "navigate", fetch_site(initiator ? &*initiator : nullptr, url), true);
     net::FetchResult result = noted(net::ResourceKind::Document, net::fetch(url, options));
@@ -841,6 +851,25 @@ std::shared_ptr<net::FetchTicket> ShellLoader::load_ahead(net::Url const& url, s
     return m_fetches.submit([this, url, referrer, bypass_cache, held = std::string(container), tap = std::move(tap)] {
         return load_document(url, referrer, bypass_cache, held, tap);
     });
+}
+
+std::shared_ptr<net::FetchTicket> ShellLoader::load_ahead_into(net::Url const& url, std::string const& referrer, bool bypass_cache,
+    std::string_view container, std::shared_ptr<net::BodyTap> tap, std::shared_ptr<net::BodySink> sink)
+{
+    if (url.scheme != "http" && url.scheme != "https")
+        return nullptr;
+    return m_fetches.submit([this, url, referrer, bypass_cache, held = std::string(container), tap = std::move(tap), sink = std::move(sink)] {
+        return load_document(url, referrer, bypass_cache, held, tap, sink);
+    });
+}
+
+net::FetchResult ShellLoader::download(net::Url const& url, std::string const& referrer, std::vector<net::Header> const& headers,
+    std::shared_ptr<net::BodySink> const& sink, std::string_view container)
+{
+    // What is not of the web comes whole, as the loader hands it over.
+    if (url.scheme != "http" && url.scheme != "https")
+        return Loader::download(url, referrer, headers, sink, container);
+    return load_document(url, referrer, true, container, nullptr, sink, &headers);
 }
 
 net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url const& first_party,

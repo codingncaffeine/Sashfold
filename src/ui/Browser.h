@@ -25,6 +25,7 @@
 #include "platform/Window.h"
 #include "platform/Notifier.h"
 #include "platform/OpenFile.h"
+#include "ui/DownloadManager.h"
 #include "ui/Theme.h"
 
 #include <cstddef>
@@ -224,6 +225,39 @@ public:
         (void)container;
         (void)tap;
         return nullptr;
+    }
+    // load_ahead(), with the document's body offered to a sink
+    // (net::BodySink): a navigation that turns out to be a download is
+    // written to its file as it arrives, and its ticket answers with a
+    // response whose body was taken. A loader that knows no sinks loads as
+    // it always did.
+    virtual std::shared_ptr<net::FetchTicket> load_ahead_into(net::Url const& url, std::string const& referrer, bool bypass_cache,
+        std::string_view container, std::shared_ptr<net::BodyTap> tap, std::shared_ptr<net::BodySink> sink)
+    {
+        (void)sink;
+        return load_ahead(url, referrer, bypass_cache, container, std::move(tap));
+    }
+    // A download's bytes, asked for where it is called: a navigation's
+    // request with the caller's headers beside it (the range of a file gone
+    // on with) and the body handed to the sink. A loader that knows no
+    // sinks fetches the file whole and hands that over.
+    virtual net::FetchResult download(net::Url const& url, std::string const& referrer, std::vector<net::Header> const& headers,
+        std::shared_ptr<net::BodySink> const& sink, std::string_view container = {})
+    {
+        (void)headers;
+        net::FetchResult result = load(url, referrer, true, container);
+        if (!result.response || !sink)
+            return result;
+        sink->request(result.response->final_url);
+        if (!sink->accepts(result.response->status, result.response->headers))
+            return result;
+        bool const written = sink->write(result.response->body.data(), result.response->body.size());
+        sink->end(written);
+        if (!written)
+            return { std::nullopt, "the body was not taken to its end" };
+        result.response->body.clear();
+        result.response->body_taken = true;
+        return result;
     }
     // A request a page's script makes — fetch(), XMLHttpRequest — carried
     // out on the page's behalf through the same session: the method, the
@@ -819,8 +853,24 @@ public:
     // nothing can be opened. A request the desktop did not take is said in
     // the status line at the next tick.
     void set_file_opener(std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> opener);
+    // Called, on whichever thread, when a download has begun, ended or
+    // moved on: a window whose loop sleeps wakes it. And whether a download
+    // is on its way or waiting to be tried again, for a script to wait out.
+    void set_downloads_wake(std::function<void()> wake);
+    bool downloads_busy() const;
+    bool downloads_stopping() const; // one of them was told to stop and has not yet
+    // For a script, which stands between the downloads and the loader to
+    // hold a file up partway or lose its connection: the way downloads are
+    // fetched, and the one it is by itself; how often a lost one is tried
+    // again; and how long the list waits before it is drawn again for the
+    // bytes that have arrived.
+    void set_download_fetch(DownloadManager::Fetch fetch);
+    DownloadManager::Fetch download_fetch();
+    void set_download_retries(int count, int first_wait_ms);
+    static void set_downloads_refresh_ms(int milliseconds);
     // The list, latest first, by name, joined by " | "; one that failed in
-    // (parentheses). For scripts.
+    // (parentheses), one that is not whole with its state in [brackets].
+    // For scripts.
     std::string downloads() const;
     // Whether a download has arrived that the reader has not looked at:
     // what the toolbar's button says in the accent.

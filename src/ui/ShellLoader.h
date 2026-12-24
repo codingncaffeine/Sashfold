@@ -46,6 +46,10 @@ public:
         std::function<void(net::FetchResult const&)> done) override;
     std::shared_ptr<net::FetchTicket> load_ahead(net::Url const& url, std::string const& referrer,
         bool bypass_cache, std::string_view container = {}, std::shared_ptr<net::BodyTap> tap = nullptr) override;
+    std::shared_ptr<net::FetchTicket> load_ahead_into(net::Url const& url, std::string const& referrer, bool bypass_cache,
+        std::string_view container, std::shared_ptr<net::BodyTap> tap, std::shared_ptr<net::BodySink> sink) override;
+    net::FetchResult download(net::Url const& url, std::string const& referrer, std::vector<net::Header> const& headers,
+        std::shared_ptr<net::BodySink> const& sink, std::string_view container = {}) override;
     bool ahead_pending(net::Url const& url, net::ResourceKind kind, std::string_view container = {}) override;
     bool requires_https(std::string_view host) const override
     {
@@ -136,9 +140,11 @@ public:
 
 private:
     static net::FetchResult checked_response(net::FetchResult result, net::RequestGuard const& guard);
-    // load(), with the body told to `tap` as it arrives when one is given.
+    // load(), with the body told to `tap` as it arrives when one is given,
+    // and offered to `sink`, with a download's own headers, when one is.
     net::FetchResult load_document(net::Url const& url, std::string const& referrer, bool bypass_cache,
-        std::string_view container, std::shared_ptr<net::BodyTap> const& tap);
+        std::string_view container, std::shared_ptr<net::BodyTap> const& tap, std::shared_ptr<net::BodySink> const& sink = nullptr,
+        std::vector<net::Header> const* download_headers = nullptr);
     // The refusal for a request — the lists', then the page's guard's —
     // or nullopt when it may go. Asked of the URL requested and of every
     // redirect hop alike.

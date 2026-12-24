@@ -1,11 +1,11 @@
-# Planted-fault controls for tests/shell/downloads.script: a download leaves the tab on its page, the toolbar's button is there only once something is listed and loses its mark when its menu or the list is looked at, only the downloads page may ask for its acts, showing a file in its folder is not opening it, an open list is drawn again when the list changes under it, in front or behind, and a request the desktop does not take is said.
+# Planted-fault controls for tests/shell/downloads.script: a download leaves the tab on its page, the toolbar's button is there only once something is listed and loses its mark when its menu or the list is looked at, only the downloads page may ask for its acts, showing a file in its folder is not opening it, an open list is drawn again when the list changes under it, in front or behind, a request the desktop does not take is said, and a file on its way can be held up, gone on with from what has arrived, and tried again after a lost connection with what had arrived kept.
 # Run by tools/shell-controls.sh, which says what each line means.
 script tests/shell/downloads.script
 
-# The tab goes to an empty page for every file that arrives. The copy asked for from the list takes the list's tab with it, so nothing there can be read or pressed afterward and the copy stays listed to the end.
+# The tab goes to an empty page for every file it is sent to. (A copy asked for from the list is the manager's and navigates nothing.)
 control stays
 file src/ui/Browser.cpp
-fails 27 33 80 81 82 84 85 88 89 90 102 111 115 122 125 126 133
+fails 27 33 122 125
 plant s~        download_taken = true;\n        return note_download\(saved, name, url, type, response\.body\.size\(\)\);~        return note_download(saved, name, url, type, response.body.size());~
 
 control seen
@@ -21,18 +21,18 @@ plant s~        if \(download_list->size\(\) > 0\) \{\n            c\.downloads_
 # The trap page's first link opens a file and its second clears the list, so everything after that finds the list empty.
 control anypage
 file src/ui/Browser.cpp
-fails 98 102 106 109 111 115 116 126 133
-plant s~        DownloadsPageContent content;\n        if \(asked && own_page\) \{~        DownloadsPageContent content;\n        if (asked \&\& (own_page || !own_page)) {~
+fails 98 102 106 109 111 115 116 126 133 144 145 146 147 148 149 150 151 153 154 155 161 162 163 164 166 170 171 172 174 175 176
+plant s~        bool lasting = false;\n        if \(asked && own_page\) \{~        bool lasting = false;\n        if (asked \&\& (own_page || !own_page)) {~
 
 control show
 file src/ui/Browser.cpp
 fails 64 65
 plant s~open_download\(\*shown, platform::OpenAs::InFolder\)~open_download(*shown, platform::OpenAs::File)~
 
-# An open list is never drawn again by itself, so it stays as it was before the copy arrived and the first row's Remove takes the wrong file off; the list behind the reader still shows what it showed when it was cleared, with no file on it to open.
+# An open list is never drawn again by itself, so it stays as it was before the copy arrived and the first row's Remove takes the wrong file off; the list behind the reader still shows what it showed when it was cleared, with no file on it to open, to download again or to hold up.
 control redrawn
 file src/ui/Browser.cpp
-fails 81 82 84 85 89 90 102 106 115 126 131 133 137 138 139
+fails 81 82 84 89 90 102 106 115 126 131 133 137 138 139 144 145 146 147 148 149 150 151 153 154 155 160 161 162 163 164 165 166 169 170 171 172 174 175 176
 plant s~                queue\(i, \*view, Mode::Replace\);\n        \}\n    \}~                dirty.mark();\n        }\n    }~
 
 # A list drawn again behind the tab in front counts as looked at: by a shell that is whole, then by one whose pages are in engines.
@@ -55,3 +55,27 @@ control refused
 file src/ui/Browser.cpp
 fails 139
 plant s~            say_status\(\*tab, refused\.back\(\)\);~            dirty.mark();~
+
+# Pause does nothing: the file stays on its way, with nothing to resume.
+control pause
+file src/ui/Browser.cpp
+fails 148 150 151
+plant s~content\.notice = download_manager->pause\(held->id\) \?~content.notice = held->id != 0 ?~
+
+# A download gone on with starts over: the list shows the first bytes arriving again.
+control kept
+file src/ui/DownloadManager.cpp
+fails 151
+plant s~    if \(!listed->partial\.empty\(\) && listed->ranges\) \{~    if (!listed->partial.empty() \&\& !listed->ranges) {~
+
+# A download that failed is listed with nothing of it kept.
+control lostkept
+file src/ui/DownloadManager.cpp
+fails 172
+plant s~            entry\.error = error\.empty\(\) \? std::string\("It could not be downloaded\."\) : error;\n            entry\.bytes = received;~            entry.error = error.empty() ? std::string("It could not be downloaded.") : error;\n            entry.bytes = 0;~
+
+# The list forgets what it said when it draws itself again a moment later.
+control said
+file src/ui/Browser.cpp
+fails 164
+plant s~            if \(downloads_notice\.empty\(\) && !downloads_said\.empty\(\)\n~            if (downloads_notice.empty() \&\& downloads_said.empty()\n~

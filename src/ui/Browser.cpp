@@ -52,6 +52,7 @@
 #include "ui/Downloads.h"
 #include "platform/OpenFile.h"
 #include "ui/DownloadList.h"
+#include "ui/DownloadManager.h"
 #include "ui/DownloadsPage.h"
 #include "ui/History.h"
 #include "ui/HistoryPage.h"
@@ -596,6 +597,10 @@ struct Browser::Impl {
         std::shared_ptr<net::BodyTap> tap;
         std::future<std::optional<ArrivingScan>> scanning;
         std::size_t scanned_bytes = 0;
+        // Set, by the thread that fetches the document, to the download it
+        // turned out to be (ui/DownloadManager.h): the file is the
+        // manager's from then on, and the tab stays on the page it shows.
+        std::shared_ptr<std::atomic<std::uint64_t>> taken;
     };
 
     // Where a picture's bytes came from: the URL its redirects ended at and
@@ -818,6 +823,7 @@ struct Browser::Impl {
         // downloads page was last drawn: the page is drawn again when the
         // list has changed since.
         std::uint64_t downloads_drawn = 0;
+        std::uint64_t downloads_progress_drawn = 0; // and how much had arrived of what is on its way
         // The page's pictures that were asked for ahead and have not all been
         // taken up yet, and when the last pass over them was: the passes
         // take what has come, a batch at a time, and wait for none.
@@ -1328,6 +1334,7 @@ struct Browser::Impl {
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
         std::shared_ptr<DownloadList> download_list;
+        std::shared_ptr<DownloadManager> download_manager;
         std::shared_ptr<DesktopAnswers> desktop_answers;
         std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> file_opener;
         bool window_active = true;
@@ -2218,6 +2225,22 @@ struct Browser::Impl {
     // was asked). And a download that has just been taken, as a theme is:
     // the tab stays on the page it shows.
     std::shared_ptr<DownloadList> download_list = std::make_shared<DownloadList>();
+    // What does the downloading (ui/DownloadManager.h): the window's, which
+    // every page's engine shares. The download the downloads page last
+    // asked for, whose end it says once; and when the list's open pages
+    // were last drawn for the bytes that had arrived.
+    std::shared_ptr<DownloadManager> download_manager = std::make_shared<DownloadManager>(download_list);
+    std::uint64_t download_asked = 0;
+    std::uint64_t downloads_progress_refreshed = 0;
+    std::chrono::steady_clock::time_point downloads_progress_at {};
+    // What the downloads page said last, and when: a list that draws itself
+    // again a moment later, for what the download did next, says it still.
+    std::string downloads_said;
+    std::chrono::steady_clock::time_point downloads_said_at {};
+    // How long the list in front waits before it is drawn again for bytes
+    // that have arrived, in milliseconds: one setting for the window and
+    // its pages' engines (a script has it drawn at once).
+    static inline std::atomic<int> downloads_refresh_ms { 900 };
     std::uint64_t downloads_seen = 0;
     std::uint64_t downloads_refreshed = 0; // the list's changes when its open pages were last looked over
     std::string downloads_notice; // what the downloads page says once of a file that has just arrived
@@ -2748,6 +2771,7 @@ struct Browser::Impl {
             page.local_clock = setup->local_clock;
             page.history_store = setup->history_store;
             page.download_list = setup->download_list;
+            page.download_manager = setup->download_manager;
             page.desktop_answers = setup->desktop_answers;
             page.file_opener = setup->file_opener;
             page.window_active = setup->window_active;
@@ -8917,10 +8941,15 @@ struct Browser::Impl {
             // this is let go of.
             if (load.url.scheme == "http" || load.url.scheme == "https") {
                 std::shared_ptr<net::BodyTap> tap = load.post ? nullptr : std::make_shared<net::BodyTap>();
+                // (What comes may be a file and no page: the download
+                // manager takes that as it arrives, and says so.)
+                std::shared_ptr<std::atomic<std::uint64_t>> const taken = std::make_shared<std::atomic<std::uint64_t>>(0);
                 if (std::shared_ptr<net::FetchTicket> ticket = load.post
                         ? loader.submit_ahead(load.url, referrer, *load.post, tab.container)
-                        : loader.load_ahead(load.url, referrer, load.mode == Mode::Reload, tab.container, tap)) {
+                        : loader.load_ahead_into(load.url, referrer, load.mode == Mode::Reload, tab.container, tap,
+                              download_sink(referrer, tab.container, taken))) {
                     Navigating navigating;
+                    navigating.taken = taken;
                     navigating.load = load;
                     navigating.referrer = referrer;
                     navigating.document = std::move(ticket);
@@ -9104,8 +9133,31 @@ struct Browser::Impl {
 
     bool any_navigation_ready() const
     {
-        return std::any_of(tabs.begin(), tabs.end(),
-            [](Tab const& tab) { return tab.navigating && navigation_ready(*tab.navigating); });
+        return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) {
+            return tab.navigating && ((tab.navigating->taken && tab.navigating->taken->load() != 0) || navigation_ready(*tab.navigating));
+        });
+    }
+
+    // The sink a navigation's document is offered to: the download
+    // manager's, which takes a response that is a file and tells `taken`
+    // which download it has become — on the thread that fetches it.
+    std::shared_ptr<net::BodySink> download_sink(std::string const& referrer, std::string const& container,
+        std::shared_ptr<std::atomic<std::uint64_t>> const& taken)
+    {
+        if (downloads_directory.empty() || !taken)
+            return nullptr;
+        return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) { taken->store(id); });
+    }
+
+    // A navigation that turned out to be a download: the file is the
+    // manager's from here, and the tab stays on the page it shows.
+    void download_began(Tab& tab, std::uint64_t id)
+    {
+        std::optional<DownloadEntry> const listed = download_list->find(id);
+        tab.navigating.reset();
+        tab.status = listed ? "Downloading " + listed->file_name : std::string("Downloading");
+        refresh_hover();
+        dirty.mark();
     }
 
     bool any_navigating() const
@@ -9124,6 +9176,10 @@ struct Browser::Impl {
     {
         for (std::size_t index = 0; index < tabs.size(); ++index) {
             Tab& tab = tabs[index];
+            if (tab.navigating && tab.navigating->taken && tab.navigating->taken->load() != 0) {
+                download_began(tab, tab.navigating->taken->load());
+                return true;
+            }
             if (tab.navigating)
                 scan_arriving(tab, *tab.navigating);
             if (!tab.navigating || !navigation_ready(*tab.navigating))
@@ -9139,8 +9195,8 @@ struct Browser::Impl {
                     // plain-HTTP try, and the address bar says so.
                     net::Url http = load.url;
                     http.scheme = "http";
-                    if (std::shared_ptr<net::FetchTicket> retry
-                        = loader.load_ahead(http, navigating.referrer, load.mode == Mode::Reload, tab.container)) {
+                    if (std::shared_ptr<net::FetchTicket> retry = loader.load_ahead_into(http, navigating.referrer, load.mode == Mode::Reload,
+                            tab.container, nullptr, download_sink(navigating.referrer, tab.container, navigating.taken))) {
                         navigating.first_error = result.error;
                         navigating.fell_back_to_http = true;
                         navigating.document = std::move(retry);
@@ -10361,6 +10417,10 @@ struct Browser::Impl {
         DownloadsRequest request = downloads_request_of(url.query);
         bool const asked = request.acts();
         DownloadsPageContent content;
+        // What is said of a download that will go on changing by itself —
+        // held up, gone on with, given up, asked for again — is said still
+        // when the list draws itself again a moment later for that.
+        bool lasting = false;
         if (asked && own_page) {
             auto const found = [this](std::optional<std::uint64_t> const& id) { return id ? download_list->find(*id) : std::nullopt; };
             if (std::optional<DownloadEntry> const one = found(request.open)) {
@@ -10368,13 +10428,33 @@ struct Browser::Impl {
             } else if (std::optional<DownloadEntry> const shown = found(request.show)) {
                 content.notice = open_download(*shown, platform::OpenAs::InFolder);
             } else if (std::optional<DownloadEntry> const again = found(request.again)) {
-                if (std::optional<net::Url> const where = net::parse_url(again->url)) {
-                    queue(tab_index, *where, Mode::Push);
-                    content.notice = "Downloading " + again->file_name + " again.";
+                // A second copy, the manager's to fetch: the tab stays here.
+                std::optional<net::Url> const where = net::parse_url(again->url);
+                std::string const container = tab_index < tabs.size() ? tabs[tab_index].container : std::string();
+                download_asked = where ? download_manager->start(*where, again->referrer, container) : 0;
+                lasting = true;
+                content.notice = download_asked != 0 ? "Downloading " + again->file_name + " again."
+                                                     : again->file_name + " cannot be downloaded again from here.";
+            } else if (std::optional<DownloadEntry> const held = found(request.pause)) {
+                lasting = true;
+                content.notice = download_manager->pause(held->id) ? "Paused " + held->file_name + "." : held->file_name + " is not on its way.";
+            } else if (std::optional<DownloadEntry> const on = found(request.resume)) {
+                lasting = true;
+                if (download_manager->resume(on->id)) {
+                    download_asked = on->id;
+                    content.notice = (on->state == DownloadState::Paused ? "Going on with " : "Trying ") + on->file_name
+                        + (on->state == DownloadState::Paused ? "." : " again.");
+                } else {
+                    content.notice = on->file_name + " cannot be gone on with.";
                 }
+            } else if (std::optional<DownloadEntry> const given_up = found(request.cancel)) {
+                lasting = true;
+                content.notice = download_manager->cancel(given_up->id) ? "Canceled " + given_up->file_name + ". What had arrived of it was deleted."
+                                                                        : given_up->file_name + " is not on its way.";
             } else if (std::optional<DownloadEntry> const gone = found(request.remove)) {
-                download_list->remove(gone->id);
-                content.notice = "Took " + gone->file_name + " off the list. Its file was left where it is.";
+                download_manager->remove(gone->id);
+                content.notice = gone->state == DownloadState::Done ? "Took " + gone->file_name + " off the list. Its file was left where it is."
+                                                                    : "Took " + gone->file_name + " off the list.";
             } else if (request.clear) {
                 std::size_t const cleared = download_list->clear(0, std::numeric_limits<std::int64_t>::max());
                 content.notice = "Cleared the list: " + std::to_string(cleared) + (cleared == 1 ? " download" : " downloads")
@@ -10389,8 +10469,35 @@ struct Browser::Impl {
                 entry.final_url = *view;
             }
         }
-        if (content.notice.empty())
+        // The download this page asked for last has ended: said once, and
+        // before anything it is only saying again.
+        if (content.notice.empty() && download_asked != 0) {
+            std::optional<DownloadEntry> const asked_for = download_list->find(download_asked);
+            if (!asked_for || asked_for->state == DownloadState::Canceled) {
+                download_asked = 0;
+            } else if (asked_for->state == DownloadState::Done) {
+                content.notice = "Downloaded " + asked_for->file_name + " (" + download_size_words(asked_for->bytes) + ").";
+                download_asked = 0;
+                downloads_notice.clear();
+                lasting = true;
+            } else if (asked_for->state == DownloadState::Failed) {
+                content.notice = asked_for->file_name + " could not be downloaded: " + asked_for->error;
+                download_asked = 0;
+                downloads_notice.clear();
+                lasting = true;
+            }
+        }
+        if (content.notice.empty()) {
             content.notice = std::exchange(downloads_notice, std::string());
+            lasting = lasting || !content.notice.empty();
+        }
+        downloads_notice.clear();
+        if (!content.notice.empty() && lasting) {
+            downloads_said = content.notice;
+            downloads_said_at = std::chrono::steady_clock::now();
+        } else {
+            downloads_said.clear();
+        }
         // The list looked at is its news seen — by the window, which keeps
         // what the button says. A list drawn in a tab behind the one in
         // front has not been looked at.
@@ -10412,9 +10519,13 @@ struct Browser::Impl {
         for (DownloadEntry& listed : download_list->entries(request.search)) {
             std::error_code probe;
             bool const there = !listed.path.empty() && std::filesystem::exists(listed.path, probe);
-            content.rows.push_back(DownloadRow { std::move(listed), {}, there });
+            content.rows.push_back(DownloadRow { std::move(listed), {}, there, 0 });
             content.rows.back().when = download_when(content.rows.back().entry.time, now);
+            if (content.rows.back().entry.state == DownloadState::Downloading)
+                content.rows.back().speed = download_manager->speed(content.rows.back().entry.id);
         }
+        if (tab_index < tabs.size())
+            tabs[tab_index].downloads_progress_drawn = download_list->progress();
         refresh_hover();
         dirty.mark();
         return downloads_page(content);
@@ -10424,33 +10535,87 @@ struct Browser::Impl {
     // under it — a file that arrived in another tab, a picture saved — with
     // the search the reader had. Not the page that changed the list itself,
     // which shows it already, nor one with a load on its way, which will.
+    // And the list in front is drawn again about once a second while a
+    // file is on its way, for how much of it has arrived.
+    bool downloads_progress_due() const
+    {
+        return download_list->progress() != downloads_progress_refreshed
+            && std::chrono::steady_clock::now() - downloads_progress_at >= std::chrono::milliseconds(downloads_refresh_ms.load());
+    }
+    static bool shows_downloads(Tab const& tab)
+    {
+        HistoryEntry const* const entry = tab.current();
+        return entry && entry->url.scheme == "about" && entry->url.serialize_path() == "downloads";
+    }
+
     void refresh_downloads_pages()
     {
         std::uint64_t const changes = download_list->changes();
-        if (changes == downloads_refreshed)
+        std::uint64_t const progress = download_list->progress();
+        bool const changed = changes != downloads_refreshed;
+        bool const moved = downloads_progress_due();
+        if (!changed && !moved)
             return;
         downloads_refreshed = changes;
+        if (moved) {
+            downloads_progress_refreshed = progress;
+            downloads_progress_at = std::chrono::steady_clock::now();
+        }
         for (std::size_t i = 0; i < tabs.size(); ++i) {
             Tab& tab = tabs[i];
-            HistoryEntry const* const entry = tab.current();
-            if (!entry || entry->url.scheme != "about" || entry->url.serialize_path() != "downloads")
-                continue;
             if (pages_in_engines) {
-                if (tab.engine)
+                // The page's engine draws its own list again; and one whose
+                // navigation may just have become a download is woken to
+                // see that it has.
+                if (tab.engine && shows_downloads(tab))
                     ask(tab, [](Browser& page) { page.m_impl->refresh_downloads_pages(); });
+                else if (tab.engine && changed && tab.navigating)
+                    ask(tab, [](Browser& page) { page.m_impl->dirty.mark(); });
                 continue;
             }
-            if (tab.downloads_drawn == changes || tab.navigating
-                || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
+            if (!shows_downloads(tab))
                 continue;
-            if (std::optional<net::Url> const view = net::parse_url(downloads_view_address(downloads_request_of(entry->url.query))))
+            bool const in_front = engine_self ? page_shown : i == active;
+            bool const stale = tab.downloads_drawn != changes || (in_front && tab.downloads_progress_drawn != progress);
+            if (!stale || tab.navigating || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
+                continue;
+            // (What it said a moment ago, it says still.)
+            if (downloads_notice.empty() && !downloads_said.empty()
+                && std::chrono::steady_clock::now() - downloads_said_at < std::chrono::seconds(6))
+                downloads_notice = downloads_said;
+            if (std::optional<net::Url> const view = net::parse_url(downloads_view_address(downloads_request_of(tab.current()->url.query))))
                 queue(i, *view, Mode::Replace);
         }
     }
 
     // Whether the list has changed since its open pages were looked over:
     // a step for the window to take.
-    bool downloads_pages_stale() const { return !engine_self && download_list->changes() != downloads_refreshed; }
+    bool downloads_pages_stale() const
+    {
+        if (engine_self)
+            return false;
+        if (download_list->changes() != downloads_refreshed)
+            return true;
+        return active < tabs.size() && shows_downloads(tabs[active]) && downloads_progress_due();
+    }
+
+    // How much of what is on its way has arrived, in sixteenths: what the
+    // toolbar's button draws, and is drawn again for. -1 when a file on
+    // its way has not said how large it is.
+    int downloads_fraction_drawn() const
+    {
+        std::uint64_t arrived = 0;
+        std::uint64_t total = 0;
+        for (DownloadEntry const& one : download_list->entries()) {
+            if (one.state != DownloadState::Downloading)
+                continue;
+            if (one.total == 0)
+                return -1;
+            arrived += std::min(one.bytes, one.total);
+            total += one.total;
+        }
+        return total == 0 ? -1 : static_cast<int>(arrived * 16 / total);
+    }
 
     // The list of downloads come to the front is its news seen.
     void see_downloads_in_front()
@@ -10499,7 +10664,12 @@ struct Browser::Impl {
     {
         std::string out;
         for (DownloadEntry const& one : download_list->entries())
-            out += (out.empty() ? "" : " | ") + (one.error.empty() ? one.file_name : "(" + one.file_name + ")");
+            out += (out.empty() ? "" : " | ")
+                + (one.state == DownloadState::Downloading ? one.file_name + " [downloading]"
+                        : one.state == DownloadState::Paused ? one.file_name + " [paused]"
+                        : one.state == DownloadState::Canceled ? one.file_name + " [canceled]"
+                        : one.error.empty() ? one.file_name
+                                            : "(" + one.file_name + ")");
         return out;
     }
 
@@ -11844,7 +12014,8 @@ struct Browser::Impl {
             signature += static_cast<char>('a' + spinner_phase());
         // (And the downloads button: there or not, with news or without.)
         if (!engine_self)
-            signature += " d" + std::to_string(download_list->size()) + (download_list->additions() != downloads_seen ? "!" : "");
+            signature += " d" + std::to_string(download_list->size()) + (download_list->additions() != downloads_seen ? "!" : "")
+                + (download_list->downloading() > 0 ? " a" + std::to_string(downloads_fraction_drawn()) : std::string());
         return signature;
     }
 
@@ -19802,6 +19973,18 @@ struct Browser::Impl {
                 frame.fill_round_rect(c.downloads_button, t.button_corner_radius,
                     pressed == Hover::Downloads ? t.button_active_background : t.button_hover_background);
             draw_icon(frame, Icon::Download, c.downloads_button, icon_size(), news ? t.toolbar_icon_attention : t.toolbar_icon);
+            // While a file is on its way, a line along the button's foot
+            // fills as it arrives — the whole line, dimmer, when the server
+            // has not said how large the file is.
+            if (download_list->downloading() > 0) {
+                int const line = std::max(2, static_cast<int>(std::lround(2 * scale)));
+                int const inset = t.padding / 2;
+                Rect const track { c.downloads_button.x + inset, c.downloads_button.bottom() - line - 1, std::max(1, c.downloads_button.width - 2 * inset), line };
+                frame.fill_rect(track, t.chrome_border);
+                int const sixteenths = downloads_fraction_drawn();
+                Rect const filled { track.x, track.y, sixteenths < 0 ? track.width : track.width * sixteenths / 16, track.height };
+                frame.fill_rect(filled, sixteenths < 0 ? t.toolbar_icon : t.toolbar_icon_attention);
+            }
         }
 
         // The bookmarks bar: each bookmark its icon — the page's own, a
@@ -21904,6 +22087,8 @@ struct Browser::Impl {
 Browser::Browser(Loader& loader, Theme theme, int width, int height)
     : m_impl(std::make_unique<Impl>(loader, std::move(theme), width, height))
 {
+    // Downloads are fetched through the session's own loader.
+    m_impl->download_manager->set_fetch(download_fetch());
 }
 
 // What an engine's shell is made with: the loader and the theme of the shell
@@ -21990,6 +22175,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->local_clock = local_clock;
         setup->history_store = history_store;
         setup->download_list = download_list;
+        setup->download_manager = download_manager;
         setup->desktop_answers = desktop_answers;
         setup->file_opener = file_opener;
         setup->window_active = window_active;
@@ -22043,6 +22229,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.local_clock = local_clock;
     page.history_store = history_store;
     page.download_list = download_list;
+    page.download_manager = download_manager;
     page.desktop_answers = desktop_answers;
     page.file_opener = file_opener;
     page.window_active = window_active;
@@ -22202,9 +22389,32 @@ void Browser::set_scale(float scale)
 
 float Browser::scale() const { return m_impl->scale; }
 
+void Browser::set_downloads_wake(std::function<void()> wake)
+{
+    if (!m_impl->engine_self)
+        m_impl->download_manager->set_on_change(std::move(wake));
+}
+bool Browser::downloads_busy() const { return m_impl->download_manager->busy(); }
+bool Browser::downloads_stopping() const { return m_impl->download_manager->stopping(); }
+void Browser::set_download_fetch(DownloadManager::Fetch fetch)
+{
+    if (!m_impl->engine_self)
+        m_impl->download_manager->set_fetch(std::move(fetch));
+}
+DownloadManager::Fetch Browser::download_fetch()
+{
+    return [loader = &m_impl->loader](DownloadManager::Request const& request, std::shared_ptr<net::BodySink> const& sink) {
+        return loader->download(request.url, request.referrer, request.headers, sink, request.container);
+    };
+}
+void Browser::set_download_retries(int count, int first_wait_ms) { m_impl->download_manager->set_retries(count, first_wait_ms); }
+void Browser::set_downloads_refresh_ms(int milliseconds) { Impl::downloads_refresh_ms.store(std::max(0, milliseconds)); }
+
 void Browser::set_downloads_directory(std::string directory)
 {
     m_impl->downloads_directory = std::move(directory);
+    if (!m_impl->engine_self)
+        m_impl->download_manager->set_directory(m_impl->downloads_directory);
     m_impl->tell_pages([told = m_impl->downloads_directory](Browser& page) { page.set_downloads_directory(told); });
 }
 
@@ -22702,6 +22912,8 @@ void Browser::set_time_source(std::function<std::int64_t()> unix_now, std::funct
 {
     m_impl->unix_clock = std::move(unix_now);
     m_impl->local_clock = std::move(local_time);
+    if (!m_impl->engine_self)
+        m_impl->download_manager->set_clock(m_impl->unix_clock);
     m_impl->tell_pages([now = m_impl->unix_clock, local = m_impl->local_clock](Browser& page) { page.set_time_source(now, local); });
 }
 void Browser::open_history() { m_impl->open_own_page("about:history"); }

@@ -201,6 +201,70 @@ std::string download_file_name(std::string const* content_disposition, net::Url 
     return "download";
 }
 
+std::string fresh_download_name(std::string const& directory, std::string const& file_name)
+{
+    std::error_code error;
+    std::filesystem::path const folder(directory);
+    std::filesystem::create_directories(folder, error);
+    if (!std::filesystem::is_directory(folder, error))
+        return {};
+    std::filesystem::path const wanted(file_name);
+    std::string const stem = wanted.stem().string();
+    std::string const extension = wanted.extension().string();
+    for (int attempt = 0; attempt < 1000; ++attempt) {
+        std::string candidate = attempt == 0 ? stem : stem + " (" + std::to_string(attempt) + ")";
+        candidate += extension;
+        if (!std::filesystem::exists(folder / candidate, error) && !std::filesystem::exists(folder / (candidate + ".part"), error))
+            return candidate;
+    }
+    return {};
+}
+
+bool mark_download(std::string const& path, net::Url const& source, std::string const& referrer)
+{
+#ifdef _WIN32
+    // The mark of the web: NTFS's Zone.Identifier alternate data stream, the
+    // same one every browser writes, so Explorer and SmartScreen treat the
+    // file as downloaded from the Internet zone.
+    std::ofstream zone(path + ":Zone.Identifier", std::ios::binary);
+    if (!zone)
+        return false;
+    std::string record = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    if (!referrer.empty())
+        record += "ReferrerUrl=" + referrer + "\r\n";
+    record += "HostUrl=" + source.serialize() + "\r\n";
+    zone.write(record.data(), static_cast<std::streamsize>(record.size()));
+    return static_cast<bool>(zone);
+#else
+    (void)path;
+    (void)source;
+    (void)referrer;
+    // Linux (user.xdg.origin.url) and macOS (com.apple.quarantine) marks arrive
+    // with their shells.
+    return false;
+#endif
+}
+
+bool is_download_response(std::string const& content_type, std::string const* content_disposition)
+{
+    auto const lower = [](std::string_view text) {
+        std::string out;
+        for (char const c : text) {
+            if (c == ';')
+                break;
+            if (c != ' ' && c != '\t')
+                out += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+        return out;
+    };
+    if (content_disposition && lower(*content_disposition) == "attachment")
+        return true;
+    std::string const type = lower(content_type);
+    if (type == "application/pdf" || type == "application/x-pdf")
+        return false;
+    return !is_renderable_content_type(content_type);
+}
+
 DownloadResult save_download(std::string const& directory, std::string const& file_name,
     std::vector<std::uint8_t> const& bytes, net::Url const& source, std::string const& referrer)
 {
@@ -212,22 +276,12 @@ DownloadResult save_download(std::string const& directory, std::string const& fi
         result.error = "no downloads folder at " + directory;
         return result;
     }
-
-    std::filesystem::path const wanted(file_name);
-    std::string const stem = wanted.stem().string();
-    std::string const extension = wanted.extension().string();
-    std::filesystem::path target;
-    for (int attempt = 0; attempt < 1000; ++attempt) {
-        std::string candidate = attempt == 0 ? stem : stem + " (" + std::to_string(attempt) + ")";
-        candidate += extension;
-        target = folder / candidate;
-        if (!std::filesystem::exists(target, error))
-            break;
-    }
-    if (std::filesystem::exists(target, error)) {
+    std::string const fresh = fresh_download_name(directory, file_name);
+    if (fresh.empty()) {
         result.error = "too many files named " + file_name + " in " + directory;
         return result;
     }
+    std::filesystem::path const target = folder / fresh;
 
     {
         std::ofstream file(target, std::ios::binary);
@@ -243,26 +297,7 @@ DownloadResult save_download(std::string const& directory, std::string const& fi
     }
     result.path = target.string();
     result.file_name = target.filename().string();
-
-#ifdef _WIN32
-    // The mark of the web: NTFS's Zone.Identifier alternate data stream, the
-    // same one every browser writes, so Explorer and SmartScreen treat the
-    // file as downloaded from the Internet zone.
-    std::ofstream zone(target.string() + ":Zone.Identifier", std::ios::binary);
-    if (zone) {
-        std::string record = "[ZoneTransfer]\r\nZoneId=3\r\n";
-        if (!referrer.empty())
-            record += "ReferrerUrl=" + referrer + "\r\n";
-        record += "HostUrl=" + source.serialize() + "\r\n";
-        zone.write(record.data(), static_cast<std::streamsize>(record.size()));
-        result.marked = static_cast<bool>(zone);
-    }
-#else
-    (void)source;
-    (void)referrer;
-    // Linux (user.xdg.origin.url) and macOS (com.apple.quarantine) marks arrive
-    // with their shells.
-#endif
+    result.marked = mark_download(result.path, source, referrer);
     return result;
 }
 

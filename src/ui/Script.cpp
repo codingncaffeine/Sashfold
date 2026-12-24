@@ -199,6 +199,121 @@ private:
     std::vector<Event> m_events;
 };
 
+// Downloads as a script has them: fetched whole by the browser's own way,
+// then handed on as a server would send them — held up after so many bytes
+// until the script lets them go, or lost there — with ranges of the file
+// served, so that one held up or lost can be gone on with.
+struct ScriptedDownloads {
+    std::mutex mutex;
+    std::size_t hold = 0; // a fetch waits once this many of its bytes have gone; 0: none waits
+    int lose = 0; // the next so many fetches lose their connection where they would have waited
+    std::atomic<int> held { 0 }; // fetches waiting now
+
+    net::FetchResult fetch(DownloadManager::Fetch const& real, DownloadManager::Request const& request,
+        std::shared_ptr<net::BodySink> const& sink)
+    {
+        struct Keep final : net::BodySink {
+            std::vector<std::uint8_t> bytes;
+            int status = 0;
+            std::vector<net::Header> headers;
+            bool taken = false;
+            bool accepts(int the_status, std::vector<net::Header> const& the_headers) override
+            {
+                status = the_status;
+                headers = the_headers;
+                taken = true;
+                return true;
+            }
+            bool write(std::uint8_t const* data, std::size_t size) override
+            {
+                bytes.insert(bytes.end(), data, data + size);
+                return true;
+            }
+            void end(bool) override { }
+        };
+        auto const keep = std::make_shared<Keep>();
+        DownloadManager::Request plain = request;
+        plain.headers.clear();
+        net::FetchResult result = real(plain, keep);
+        if (!result.response || !keep->taken)
+            return result;
+        std::vector<std::uint8_t> const& all = keep->bytes;
+        // The version of the file is its length: enough for a script.
+        std::string const etag = "\"" + std::to_string(all.size()) + "\"";
+        std::size_t first = 0;
+        std::string const* const range = net::find_header(request.headers, "range");
+        std::string const* const if_range = net::find_header(request.headers, "if-range");
+        if (range && range->starts_with("bytes=") && (!if_range || *if_range == etag))
+            first = static_cast<std::size_t>(std::strtoull(range->c_str() + 6, nullptr, 10));
+        if (first == 0 || first > all.size())
+            first = 0;
+        net::FetchResponse& response = *result.response;
+        std::erase_if(response.headers, [](net::Header const& header) {
+            std::string name = header.name;
+            for (char& c : name)
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            return name == "content-length" || name == "accept-ranges" || name == "etag" || name == "content-range";
+        });
+        response.headers = keep->headers.empty() ? response.headers : keep->headers;
+        response.headers.push_back({ "Content-Length", std::to_string(all.size() - first) });
+        response.headers.push_back({ "Accept-Ranges", "bytes" });
+        response.headers.push_back({ "ETag", etag });
+        if (first > 0)
+            response.headers.push_back({ "Content-Range", "bytes " + std::to_string(first) + "-" + std::to_string(all.size() - 1) + "/" + std::to_string(all.size()) });
+        response.status = first > 0 ? 206 : keep->status;
+        response.body_taken = false;
+        sink->request(request.url);
+        if (!sink->accepts(response.status, response.headers)) {
+            response.body = all;
+            return result;
+        }
+        std::size_t const remaining = all.size() - first;
+        std::size_t stop_at = remaining;
+        bool lost = false;
+        {
+            std::lock_guard<std::mutex> const lock(mutex);
+            if (hold != 0 && hold < remaining) {
+                stop_at = hold;
+                if (lose > 0) {
+                    --lose;
+                    lost = true;
+                }
+            }
+        }
+        auto const stopped = [&](char const* why) {
+            sink->end(false);
+            return net::FetchResult { std::nullopt, why };
+        };
+        if (!sink->write(all.data() + first, stop_at))
+            return stopped("the body was not taken to its end");
+        if (stop_at < remaining) {
+            if (lost)
+                return stopped("the connection was lost");
+            // Waiting to be let go: the sink is asked now and then whether
+            // it still wants the rest.
+            ++held;
+            for (;;) {
+                {
+                    std::lock_guard<std::mutex> const lock(mutex);
+                    if (hold == 0)
+                        break;
+                }
+                if (!sink->write(all.data(), 0)) {
+                    --held;
+                    return stopped("the body was not taken to its end");
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            --held;
+            if (!sink->write(all.data() + first + stop_at, remaining - stop_at))
+                return stopped("the body was not taken to its end");
+        }
+        sink->end(true);
+        response.body_taken = true;
+        return result;
+    }
+};
+
 // The desktop's file chooser as a script has it: it opens when a page asks,
 // and answers what `choose-files` says (no paths: cancelled).
 struct ChooserAnswer {
@@ -245,6 +360,8 @@ struct Runner {
     std::shared_ptr<std::string> opened = std::make_shared<std::string>();
     // Whether that desktop takes what it is asked (`desktop-refuses`: it no longer does).
     std::shared_ptr<bool> desktop_refuses = std::make_shared<bool>(false);
+    // The downloads' way to their files, which the script can hold up.
+    std::shared_ptr<ScriptedDownloads> downloads = std::make_shared<ScriptedDownloads>();
 
     void fail(std::string const& what)
     {
@@ -350,6 +467,18 @@ struct Runner {
             while (browser.has_pending_load())
                 browser.tick();
             browser.run_scripts();
+            // A download is fetched on a thread of the manager's: waited for
+            // (a few seconds at most), and what it changed taken up.
+            // (One the script holds up is not waited for, unless it was
+            // told to stop: then, until it has.)
+            for (int waited = 0; waited < 2500 && browser.downloads_busy() && (downloads->held.load() == 0 || browser.downloads_stopping());
+                 ++waited) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                browser.tick();
+                browser.run_scripts();
+            }
+            while (browser.has_pending_load())
+                browser.tick();
             // The window's own chooser reads folders on a thread: waited for.
             for (int waited = 0; waited < 2500 && browser.builtin_chooser_reading(); ++waited) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -918,6 +1047,40 @@ struct Runner {
                 if (!asked.starts_with(how + " ") || !asked.ends_with(end))
                     fail("assert-opened: expected \"" + how + " â¦" + end + "\", got \"" + asked + "\"");
             }
+        } else if (command == "downloads-hold") {
+            // `downloads-hold <bytes>`: from here on a download waits once
+            // that many of its bytes have arrived, until `downloads-release`
+            // lets every download go on to its end (and none waits after).
+            auto const bytes = int_arg(0);
+            if (!bytes || *bytes <= 0)
+                return fail("downloads-hold: needs a number of bytes");
+            std::lock_guard<std::mutex> const lock(downloads->mutex);
+            downloads->hold = static_cast<std::size_t>(*bytes);
+        } else if (command == "downloads-release") {
+            {
+                std::lock_guard<std::mutex> const lock(downloads->mutex);
+                downloads->hold = 0;
+            }
+            for (int waited = 0; waited < 2500 && downloads->held.load() != 0; ++waited)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            settle();
+        } else if (command == "downloads-lose") {
+            // `downloads-lose <n>`: the next n askings for a download's
+            // bytes lose their connection where `downloads-hold` would have
+            // made them wait.
+            auto const count = int_arg(0);
+            if (!count || *count < 0)
+                return fail("downloads-lose: needs a count");
+            std::lock_guard<std::mutex> const lock(downloads->mutex);
+            downloads->lose = static_cast<int>(*count);
+        } else if (command == "download-retries") {
+            // `download-retries <n>`: how often a download that lost its
+            // connection is tried again by itself (a script's wait between
+            // tries is a millisecond).
+            auto const count = int_arg(0);
+            if (!count || *count < 0)
+                return fail("download-retries: needs a count");
+            browser.set_download_retries(static_cast<int>(*count), 1);
         } else if (command == "desktop-refuses") {
             // `desktop-refuses`: from here on the desktop does not take what
             // it is asked to open or show, as one with no service for it.
@@ -1785,6 +1948,12 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
     browser.set_wall_clock([] { return WallTime { 2026, 1, 5, 1, 9, 41, 20 }; });
     browser.set_preconnects(false); // a script opens no connection the reader did not ask for
     // And hands no file to the desktop: what was asked is kept, for assert-opened.
+    // Downloads go through the script's hands; a lost one is tried again at
+    // once, and the list is drawn again for every piece that arrives.
+    browser.set_download_fetch([real = browser.download_fetch(), held = runner.downloads](DownloadManager::Request const& request,
+                                   std::shared_ptr<net::BodySink> const& sink) { return held->fetch(real, request, sink); });
+    browser.set_download_retries(3, 1);
+    Browser::set_downloads_refresh_ms(0);
     browser.set_file_opener([opened = runner.opened, refuses = runner.desktop_refuses](std::string const& asked_path, platform::OpenAs how,
                                 std::function<void(bool taken)> const& done) {
         *opened = std::string(how == platform::OpenAs::File ? "open " : "show ") + asked_path;

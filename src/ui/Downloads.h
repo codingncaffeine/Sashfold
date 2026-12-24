@@ -47,4 +47,17 @@ struct DownloadResult {
 DownloadResult save_download(std::string const& directory, std::string const& file_name,
     std::vector<std::uint8_t> const& bytes, net::Url const& source, std::string const& referrer);
 
+// The pieces of that, for a download written as it arrives: a name no file
+// in the directory has — nor a file still arriving under it, which is kept
+// beside it with ".part" after its name — and the mark of the web on a
+// file that has arrived. The name is empty when the directory cannot be
+// made or a thousand files have the name already.
+std::string fresh_download_name(std::string const& directory, std::string const& file_name);
+bool mark_download(std::string const& path, net::Url const& source, std::string const& referrer);
+
+// Whether a response is one to download and not to show, by its headers
+// alone: sent as an attachment, or of a type the shell shows no page for.
+// A PDF that is not an attachment opens in the viewer and is not one.
+bool is_download_response(std::string const& content_type, std::string const* content_disposition);
+
 }

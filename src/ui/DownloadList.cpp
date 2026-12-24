@@ -71,6 +71,9 @@ std::uint64_t DownloadList::add(DownloadEntry entry)
     std::lock_guard<std::mutex> const lock(m_mutex);
     entry.id = m_next_id++;
     std::uint64_t const id = entry.id;
+    // (One that is handed over with an error has failed, whatever else it says.)
+    if (!entry.error.empty() && entry.state == DownloadState::Done)
+        entry.state = DownloadState::Failed;
     m_entries.push_back(std::move(entry));
     if (m_entries.size() > kept)
         m_entries.erase(m_entries.begin(), m_entries.begin() + static_cast<std::ptrdiff_t>(m_entries.size() - kept));
@@ -122,10 +125,51 @@ bool DownloadList::remove(std::uint64_t id)
     return true;
 }
 
+bool DownloadList::update(std::uint64_t id, std::function<void(DownloadEntry&)> const& change)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    for (DownloadEntry& entry : m_entries) {
+        if (entry.id != id)
+            continue;
+        change(entry);
+        entry.id = id;
+        ++m_changes;
+        return true;
+    }
+    return false;
+}
+
+void DownloadList::note_progress(std::uint64_t id, std::uint64_t bytes)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    for (DownloadEntry& entry : m_entries) {
+        if (entry.id == id) {
+            entry.bytes = bytes;
+            ++m_progress;
+            return;
+        }
+    }
+}
+
+std::uint64_t DownloadList::progress() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_progress;
+}
+
+std::size_t DownloadList::downloading() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return static_cast<std::size_t>(
+        std::count_if(m_entries.begin(), m_entries.end(), [](DownloadEntry const& entry) { return entry.state == DownloadState::Downloading; }));
+}
+
 std::size_t DownloadList::clear(std::int64_t from, std::int64_t until)
 {
     std::lock_guard<std::mutex> const lock(m_mutex);
-    std::size_t const gone = std::erase_if(m_entries, [from, until](DownloadEntry const& entry) { return entry.time >= from && entry.time < until; });
+    // (What is on its way or held up is not history to be cleared.)
+    std::size_t const gone = std::erase_if(m_entries,
+        [from, until](DownloadEntry const& entry) { return !entry.unfinished() && entry.time >= from && entry.time < until; });
     if (gone > 0)
         ++m_changes;
     return gone;
@@ -144,6 +188,26 @@ std::string DownloadList::json() const
             + std::to_string(entry.time);
         if (!entry.error.empty())
             out += ", \"error\": " + quoted(entry.error);
+        // What only a download that is not whole has to say.
+        if (entry.state != DownloadState::Done) {
+            out += std::string(", \"state\": ")
+                + (entry.state == DownloadState::Downloading ? "\"downloading\""
+                        : entry.state == DownloadState::Paused ? "\"paused\""
+                        : entry.state == DownloadState::Canceled ? "\"canceled\""
+                                                                 : "\"failed\"");
+            if (entry.total != 0)
+                out += ", \"total\": " + std::to_string(entry.total);
+            if (!entry.partial.empty())
+                out += ", \"partial\": " + quoted(entry.partial);
+            if (entry.ranges)
+                out += ", \"ranges\": true";
+            if (!entry.validator.empty())
+                out += ", \"validator\": " + quoted(entry.validator);
+            if (!entry.referrer.empty())
+                out += ", \"referrer\": " + quoted(entry.referrer);
+            if (!entry.container.empty())
+                out += ", \"container\": " + quoted(entry.container);
+        }
         out += " }";
     }
     out += first ? "]\n}\n" : "\n  ]\n}\n";
@@ -178,6 +242,23 @@ bool DownloadList::restore(std::string_view json)
         entry.error = text_of(value, "error");
         if (entry.file_name.empty())
             continue;
+        std::string const state = text_of(value, "state");
+        if (state.empty()) {
+            // (A file written before downloads had states: one with an
+            // error had failed.)
+            entry.state = entry.error.empty() ? DownloadState::Done : DownloadState::Failed;
+        } else {
+            entry.state = state == "paused" ? DownloadState::Paused : state == "canceled" ? DownloadState::Canceled : DownloadState::Failed;
+            if (state == "downloading" && entry.error.empty())
+                entry.error = "It was still on its way when the browser was closed.";
+            entry.total = static_cast<std::uint64_t>(number_of(value, "total"));
+            entry.partial = text_of(value, "partial");
+            JsonValue const* const ranges = value.get("ranges");
+            entry.ranges = ranges && ranges->is_bool() && ranges->as_bool();
+            entry.validator = text_of(value, "validator");
+            entry.referrer = text_of(value, "referrer");
+            entry.container = text_of(value, "container");
+        }
         read.push_back(std::move(entry));
     }
     if (read.size() > kept)

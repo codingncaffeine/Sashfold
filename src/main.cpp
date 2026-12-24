@@ -2422,6 +2422,12 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             held->window = nullptr;
         }
     } const desktop_waker_let { desktop_waker };
+    // A download that has begun, moved on or ended wakes the window too.
+    browser.set_downloads_wake([desktop_waker] {
+        std::lock_guard<std::mutex> const lock(desktop_waker->mutex);
+        if (desktop_waker->window)
+            desktop_waker->window->wake();
+    });
     browser.set_file_opener([desktop_waker](std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done) {
         platform::open_with_desktop(path, how, [desktop_waker, done = std::move(done)](bool taken) {
             if (done)

@@ -137,3 +137,40 @@ desktop-refuses
 click-text-nth 1 Open
 assert-opened open downloads-report (2).bin
 assert-status Your desktop did not open downloads-report (2).bin.
+
+# A file on its way: the list says how much of it has arrived, and it can be
+# held up and gone on with from where it stopped.
+downloads-hold 1000
+click-text-nth 2 again
+assert-downloads downloads-ledger (1).bin [downloading] | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-text 1.0 KB of 2.5 KB
+click-text Pause
+assert-downloads downloads-ledger (1).bin [paused] | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-text Paused
+click-text Resume
+assert-text 2.0 KB of 2.5 KB
+downloads-release
+assert-downloads downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-download "downloads-ledger (1).bin" 2500
+assert-text Downloaded downloads-ledger (1).bin (2.5 KB).
+
+# Given up, nothing of it is kept. And a connection lost for good leaves
+# what had arrived, for Retry to go on from.
+downloads-hold 1000
+click-text-nth 1 again
+click-text Cancel
+assert-downloads downloads-ledger (2).bin [canceled] | downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-text Canceled
+assert-text What had arrived of it was deleted.
+click-text-nth 1 Remove
+assert-downloads downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+download-retries 0
+downloads-lose 1
+click-text-nth 1 again
+assert-downloads (downloads-ledger (2).bin) | downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-text Failed: The connection was lost.
+assert-text 1.0 KB of 2.5 KB kept
+downloads-release
+click-text Retry
+assert-downloads downloads-ledger (2).bin | downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-download "downloads-ledger (2).bin" 2500
