@@ -130,6 +130,7 @@ private:
     void place(std::uint32_t position);
     void rebuild_index();
 
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
     std::vector<ShapeEntry> m_entries;
     std::vector<std::uint32_t> m_index; // empty, or a power of two in size
     std::uint32_t m_index_used = 0; // live and gone spots

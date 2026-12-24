@@ -564,6 +564,7 @@ protected:
     void mark_script() { m_script = true; }
 
 private:
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
     RealmRecord* m_realm = nullptr;
     NumberUnary m_number_unary = nullptr;
     NumberBinary m_number_binary = nullptr;

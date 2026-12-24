@@ -342,7 +342,17 @@ std::optional<Value> visit_elements(Interpreter& in, Value const& this_value, Ar
     double filtered = 0;
     for (double step = 0; step < length; ++step) {
         double const k = backwards ? length - 1 - step : step;
-        if (skip_holes) {
+        // An array's element in its dense storage is its own data property:
+        // present, and read with nothing run. (Asked again at every step:
+        // the callback may have changed the array.)
+        std::optional<Value> element;
+        if (object.class_id() == Object::Class::Array && k < 4294967295.0) {
+            ElementBlock const& dense = static_cast<ArrayObject const&>(object).dense();
+            auto const index = static_cast<std::uint32_t>(k);
+            if (index < dense.size() && !dense[index].is_empty())
+                element = dense[index];
+        }
+        if (!element && skip_holes) {
             std::optional<bool> const present = has_at(in, object, k);
             if (!present)
                 return std::nullopt;
@@ -350,9 +360,11 @@ std::optional<Value> visit_elements(Interpreter& in, Value const& this_value, Ar
                 continue;
         }
         Interpreter::Roots const element_roots(in);
-        std::optional<Value> const element = get_at(in, object, k);
-        if (!element)
-            return std::nullopt;
+        if (!element) {
+            element = get_at(in, object, k);
+            if (!element)
+                return std::nullopt;
+        }
         in.root(*element);
         Value const arguments[3] = { *element, Value::number(k), Value::object(&object) };
         std::optional<Value> const outcome = in.call(*callback, this_argument, arguments);

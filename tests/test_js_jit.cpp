@@ -219,9 +219,18 @@ outer().then(function (v) { log.push(v); });
 // −0, NaN, the infinities — and of the other kinds, as values and as
 // conditions; `walks.js`, for-of loops and array patterns over plain arrays
 // (walked in place) and over everything else, with the iteration protocol
-// left alone, replaced, and changed in the middle of a loop. Each `.txt` is
-// the answer its script must give.
+// left alone, replaced, and changed in the middle of a loop; and the five
+// in `more_fixtures`, each a kind of hot site the code answers itself, run
+// while what the site found changes under it. Each `.txt` is the answer its
+// script must give.
 std::string fixtures;
+constexpr std::string_view more_fixtures[] = {
+    "calls", // Math functions called with numbers, and with everything else
+    "lookups", // inherited, dictionary, absent and global names; an array's length
+    "equality", // strings and the other kinds compared
+    "loops", // plain arrays walked in place, and what is not one
+    "callbacks", // every, some, forEach, map, filter and the finds
+};
 
 std::string fixture(std::string const& name)
 {
@@ -247,6 +256,7 @@ struct Run {
     std::string edges;
     std::string numbers;
     std::string walks;
+    std::string more[std::size(more_fixtures)];
     std::size_t blocks = 0;
 };
 
@@ -275,7 +285,26 @@ Run run(js::jit::Mode mode)
         walks.heap().set_stress(true);
         ran.walks = test::eval_string(walks, fixture("walks.js"));
     }
+    for (std::size_t i = 0; i < std::size(more_fixtures); ++i) {
+        js::Interpreter in_its_own;
+        in_its_own.heap().set_stress(true);
+        ran.more[i] = test::eval_string(in_its_own, fixture(std::string(more_fixtures[i]) + ".js"));
+    }
     return ran;
+}
+
+// A global name a hot site has read as the global object's property, then
+// declared by a later script as a let: the site reads the let from then on
+// (the answer it kept is good for one generation of the realm's scripts).
+void check_lexical_shadow(js::jit::Mode mode)
+{
+    js::jit::set_mode(mode);
+    js::Interpreter in;
+    test::run_js(in, "globalThis.shadowed = 'property'; function readShadowed() { return shadowed; }"
+                     " var seenBefore = ''; for (var i = 0; i < 50; i++) seenBefore = readShadowed();");
+    test::run_js(in, "let shadowed = 'lexical';");
+    CHECK_EQ(test::eval_string(in, "var seenAfter = ''; for (var j = 0; j < 50; j++) seenAfter = readShadowed(); seenBefore + ',' + seenAfter"),
+        "property,lexical");
 }
 
 // A block past the baseline compiler's size stays in T0, even in eager mode:
@@ -370,7 +399,10 @@ int main(int argc, char** argv)
     CHECK_EQ("\n" + t0.edges + "\n", std::string(edges_expected));
     CHECK_EQ(t0.numbers, fixture("numbers.txt"));
     CHECK_EQ(t0.walks, fixture("walks.txt"));
+    for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
+        CHECK_EQ(t0.more[i], fixture(std::string(more_fixtures[i]) + ".txt"));
     check_interrupt(js::jit::Mode::Off);
+    check_lexical_shadow(js::jit::Mode::Off);
     if constexpr (js::jit::available) {
         // Every block compiled at its first run; then compiled once hot,
         // at a threshold low enough that loops are taken in mid-run.
@@ -379,6 +411,8 @@ int main(int argc, char** argv)
         CHECK_EQ(eager.edges, t0.edges);
         CHECK_EQ(eager.numbers, t0.numbers);
         CHECK_EQ(eager.walks, t0.walks);
+        for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
+            CHECK_EQ(eager.more[i], t0.more[i]);
         CHECK(eager.blocks > 10); // the path is reached
         js::jit::set_threshold(2);
         Run const tiered = run(js::jit::Mode::Tiered);
@@ -386,11 +420,15 @@ int main(int argc, char** argv)
         CHECK_EQ(tiered.edges, t0.edges);
         CHECK_EQ(tiered.numbers, t0.numbers);
         CHECK_EQ(tiered.walks, t0.walks);
+        for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
+            CHECK_EQ(tiered.more[i], t0.more[i]);
         CHECK(tiered.blocks > 10);
         CHECK(tiered.blocks < eager.blocks); // a block run once is never compiled
         check_interrupt(js::jit::Mode::Tiered);
+        check_lexical_shadow(js::jit::Mode::Tiered);
         js::jit::set_threshold(0);
         check_interrupt(js::jit::Mode::Eager);
+        check_lexical_shadow(js::jit::Mode::Eager);
         check_size_cap();
 #if defined(_WIN32)
         check_unwind_data();

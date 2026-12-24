@@ -3542,11 +3542,31 @@ struct MachineLayout {
         auto const bindings = static_cast<std::int32_t>(offsetof(Environment, m_bindings));
         auto const block_code = static_cast<std::int32_t>(offsetof(CodeBlock, jit));
         layout.env_outer = static_cast<std::int32_t>(offsetof(Environment, m_outer));
+        auto const table_entries = static_cast<std::int32_t>(offsetof(ShapeTable, m_entries));
+        layout.shape_table = static_cast<std::int32_t>(offsetof(Shape, m_table));
+        layout.entry_slot = static_cast<std::int32_t>(offsetof(ShapeEntry, slot));
+        layout.entry_accessor = static_cast<std::int32_t>(offsetof(ShapeEntry, accessor));
+        auto const entry_key = static_cast<std::int32_t>(offsetof(ShapeEntry, key));
+        layout.array_length = static_cast<std::int32_t>(offsetof(ArrayObject, m_length));
+        layout.realm_global = static_cast<std::int32_t>(offsetof(RealmRecord, intrinsics) + offsetof(Intrinsics, global));
+        layout.realm_global_lexical = static_cast<std::int32_t>(offsetof(RealmRecord, global_lexical));
+        layout.realm_lexical_generation = static_cast<std::int32_t>(offsetof(RealmRecord, lexical_generation));
+        static_assert(sizeof(JsString::m_atom) == 1 && sizeof(JsString::m_length) == 8, "the machine code reads these as a byte and a 64-bit word");
+        layout.string_atom = static_cast<std::int32_t>(offsetof(JsString, m_atom));
+        layout.string_length = static_cast<std::int32_t>(offsetof(JsString, m_length));
+        layout.function_number_unary = static_cast<std::int32_t>(offsetof(Function, m_number_unary));
+        layout.function_number_binary = static_cast<std::int32_t>(offsetof(Function, m_number_binary));
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
         layout.kind_object = static_cast<std::uint8_t>(CellKind::Object);
+        layout.kind_string = static_cast<std::uint8_t>(CellKind::String);
+        layout.kind_symbol = static_cast<std::uint8_t>(CellKind::Symbol);
         layout.class_array = static_cast<std::uint8_t>(Object::Class::Array);
+        layout.class_function = static_cast<std::uint8_t>(Object::Class::Function);
+        layout.kernels = true;
+        layout.kernel_sqrt = &math_sqrt_of;
+        layout.kernel_imul = &math_imul_of;
         layout.shape_dictionary = Shape::Dictionary;
         layout.arrays = true;
         layout.array_data = elements + static_cast<std::int32_t>(offsetof(ElementBlock, m_data));
@@ -3569,6 +3589,43 @@ struct MachineLayout {
         layout.binding_value = static_cast<std::int32_t>(offsetof(Environment::Binding, value));
         layout.binding_mutable = static_cast<std::int32_t>(offsetof(Environment::Binding, mutable_));
         layout.binding_initialized = static_cast<std::int32_t>(offsetof(Environment::Binding, initialized));
+        layout.binding_import = static_cast<std::int32_t>(offsetof(Environment::Binding, import_module));
+        // A dictionary's entries and a key in one, read off instances: a
+        // vector's first two words its begin and end, a key's kind in its
+        // first byte and its cell in its second word.
+        {
+            static_assert(sizeof(ShapeEntry::accessor) == 1 && sizeof(ShapeEntry::slot) == 4 && sizeof(ArrayObject::m_length) == 4
+                    && sizeof(RealmRecord::lexical_generation) == 4 && sizeof(PropertyEntry::slot) == 4,
+                "the machine code reads these as bytes and 32-bit words");
+            std::vector<ShapeEntry> const entries(3);
+            std::uintptr_t words[2] = {};
+            if constexpr (sizeof entries >= sizeof words)
+                std::memcpy(words, &entries, sizeof words);
+            bool const vector_as_expected = words[0] == reinterpret_cast<std::uintptr_t>(entries.data())
+                && words[1] == reinterpret_cast<std::uintptr_t>(entries.data() + 3);
+            alignas(8) static constinit char cell_stand_in[8] = {};
+            auto* const name = reinterpret_cast<JsString*>(&cell_stand_in[0]);
+            PropertyKey const atom = PropertyKey::atom(name);
+            PropertyKey const symbol = PropertyKey::symbol(reinterpret_cast<Symbol*>(&cell_stand_in[0]));
+            std::uintptr_t key_words[2] = {};
+            std::uint8_t atom_kind = 0;
+            std::uint8_t symbol_kind = 0;
+            if constexpr (sizeof atom == sizeof key_words) {
+                std::memcpy(key_words, &atom, sizeof key_words);
+                std::memcpy(&atom_kind, &atom, 1);
+                std::memcpy(&symbol_kind, &symbol, 1);
+            }
+            bool const key_as_expected = key_words[1] == reinterpret_cast<std::uintptr_t>(name) && atom_kind != symbol_kind
+                && atom_kind == static_cast<std::uint8_t>(PropertyKey::Kind::Atom);
+            layout.table_entries_begin = table_entries;
+            layout.table_entries_end = table_entries + 8;
+            layout.entry_size = static_cast<std::int32_t>(sizeof(ShapeEntry));
+            layout.entry_key_kind = entry_key;
+            layout.key_kind_atom = atom_kind;
+            layout.entry_key_cell = entry_key + 8;
+            // (The routines multiply a place by the entry's size as 3 x 8.)
+            layout.lookups = vector_as_expected && key_as_expected && layout.scopes && sizeof(ShapeEntry) == 24;
+        }
         return layout;
     }
 };
@@ -3579,6 +3636,8 @@ jit::Layout const& Interpreter::Impl::machine_layout()
         jit::Layout layout = MachineLayout::measure();
         layout.interpreter_ic_hits = static_cast<std::int32_t>(reinterpret_cast<std::byte const*>(&ic_hits) - reinterpret_cast<std::byte const*>(this));
         layout.budget = &self.m_budget;
+        layout.prototype_epoch = heap().prototype_epoch_place();
+        layout.realm = &self.m_realm;
         measured_layout = layout;
     }
     return *measured_layout;

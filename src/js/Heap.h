@@ -132,6 +132,7 @@ private:
     mutable std::u16string m_data;
     mutable JsString* m_left = nullptr; // a rope's halves; null once it is flat
     mutable JsString* m_right = nullptr;
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
     std::size_t m_length = 0;
     bool m_atom = false;
     JsString* m_atom_of = nullptr; // the atom with these contents, once one was asked for (a string of a heap only)
@@ -300,6 +301,8 @@ public:
     // (js/Shape.h): what a cached lookup up a prototype chain was made
     // under, and is good for while it stands.
     std::uint32_t prototype_epoch() const { return m_prototype_epoch; }
+    // Where it is kept, for the machine code, which reads it there (js/jit).
+    std::uint32_t const* prototype_epoch_place() const { return &m_prototype_epoch; }
     void bump_prototype_epoch() { ++m_prototype_epoch; }
     // The keys a cached lookup up a prototype chain has been made for, as
     // a filter (a key may be in it that no lookup was made for, never the

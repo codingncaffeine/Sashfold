@@ -41,6 +41,19 @@ double number_exponentiate(double base, double exponent)
     return std::pow(base, exponent);
 }
 
+double math_sqrt_of(double x)
+{
+    return std::sqrt(x);
+}
+
+// Math.imul of two numbers (Function::number_binary): what it answers when
+// both arguments are numbers already and there are just the two.
+double math_imul_of(double a, double b)
+{
+    std::uint32_t const product = static_cast<std::uint32_t>(Interpreter::double_to_int32(a)) * static_cast<std::uint32_t>(Interpreter::double_to_int32(b));
+    return static_cast<double>(static_cast<std::int32_t>(product));
+}
+
 namespace {
 
 constexpr double max_safe_integer = 9007199254740991.0;
@@ -271,14 +284,6 @@ void define_unary(Interpreter& in, Object& math, std::string_view name, Unary fu
     }, function, nullptr);
 }
 
-// Math.imul, max and min of two numbers, as functions of numbers alone
-// (Function::number_binary): what each answers when both arguments are
-// numbers already and there are just the two.
-double imul_of(double a, double b)
-{
-    std::uint32_t const product = static_cast<std::uint32_t>(Interpreter::double_to_int32(a)) * static_cast<std::uint32_t>(Interpreter::double_to_int32(b));
-    return static_cast<double>(static_cast<std::int32_t>(product));
-}
 // Math.hypot of two numbers, step for step what the general form below
 // does with two: an infinity wins over a NaN, and the sum is scaled by the
 // larger so that it cannot overflow early.
@@ -298,6 +303,7 @@ double hypot_of(double a, double b)
     sum += second * second;
     return std::sqrt(sum) * largest;
 }
+// Math.max and min of two numbers, the same way.
 double max_of(double a, double b)
 {
     if (std::isnan(a) || std::isnan(b))
@@ -398,7 +404,7 @@ void install_math_library(Interpreter& in)
     define_unary(in, *math, "sign", math_sign);
     define_unary(in, *math, "sin", [](double x) { return std::sin(x); });
     define_unary(in, *math, "sinh", [](double x) { return std::sinh(x); });
-    define_unary(in, *math, "sqrt", [](double x) { return std::sqrt(x); });
+    define_unary(in, *math, "sqrt", math_sqrt_of);
     define_unary(in, *math, "tan", [](double x) { return std::tan(x); });
     define_unary(in, *math, "tanh", [](double x) { return std::tanh(x); });
     define_unary(in, *math, "trunc", [](double x) { return std::trunc(x); });
@@ -561,7 +567,7 @@ void install_math_library(Interpreter& in)
             return std::nullopt;
         std::uint32_t const product = static_cast<std::uint32_t>(*a) * static_cast<std::uint32_t>(*b);
         return Value::number(static_cast<double>(static_cast<std::int32_t>(product)));
-    }, nullptr, imul_of);
+    }, nullptr, math_imul_of);
     for (bool const is_max : { true, false }) {
         define_number_method(in, *math, is_max ? "max" : "min", 2, [is_max](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
             // §21.3.2.24–25: all arguments coerce before any NaN wins,

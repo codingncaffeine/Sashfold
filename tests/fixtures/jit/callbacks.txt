@@ -1,0 +1,18 @@
+false,false,1/3,10/21/32/43,undefined,-1,4,0|0:1 1:2 2:3 3:4|0123
+false,false,1/3/5,10//32//54,undefined,1,5,0|0:1 2:3 4:5|024
+false,true,,,undefined,-1,undefined,-1||
+true,true,/stop,undefined0/null1/stop2/93,undefined,0,9,-1|0:undefined 1:null 2:stop|0123
+false,true,,////,undefined,0,undefined,-1||
+false,true,0.5/NaN,0.50/01/NaN2,undefined,-1,undefined,-1|0:0.5 1:0 2:NaN|012
+false,false,1/3,10/proto1/32,undefined,-1,3,0|0:1 1:proto 2:3|012
+false,false,1/3,10/got1/32,undefined,-1,3,0|0:1 1:got 2:3|012
+a/c
+true
+x0y1z2
+1,changed,3
+1,2,3
+1,2,4
+2796
+2.5
+true
+3

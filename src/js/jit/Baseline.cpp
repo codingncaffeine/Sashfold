@@ -2,6 +2,7 @@
 
 #include "js/Bytecode.h"
 #include "js/Feedback.h"
+#include "js/Object.h"
 #include "js/jit/AssemblerX64.h"
 
 #include <atomic>
@@ -94,6 +95,12 @@ public:
         m_ret = a.label();
         m_left = a.label();
         m_step_stub = a.label();
+        m_named_lookup = a.label();
+        m_global_lookup = a.label();
+        m_own_dictionary = a.label();
+        m_own_shared = a.label();
+        m_lookup_hit = a.label();
+        m_lookup_fail = a.label();
         // A block's code is some tens of bytes an instruction, and three
         // labels or fewer: room for that, taken once.
         a.reserve(static_cast<std::size_t>(m_count) * 64 + 512, static_cast<std::size_t>(m_count) * 3 + 16);
@@ -169,6 +176,37 @@ private:
     // the environment's bindings on the way on, a missing environment or
     // slot to `miss` (the step reports the engine's fault).
     void scoped_binding(std::uint32_t hops, std::uint32_t slot, Label miss);
+    // A Call whose site has called one function of numbers alone (Math.floor,
+    // Math.imul: Function::number_unary, number_binary), written out: the
+    // callee still such a function with the same kernel and the arguments
+    // numbers, the kernel called (or, for a square root and an integer
+    // product, computed here) and its answer put in place of the call's
+    // operands — what Interpreter::Impl::call_out does for such a call.
+    // Anything else to `other`. False, with nothing written, when the site
+    // has seen no such callee or the call is not of the kernel's shape.
+    bool number_call(Instruction const&, Label other);
+    // The block's two lookup routines, written once after its instructions
+    // when one of them uses them; each is called with a plain call and
+    // calls nothing itself. They answer what T0's data_hit and global_hit
+    // answer, by the same tests, for the sites they take: rax the value's
+    // bits, or zero when the site's answer is not one they read (the
+    // helper, then the step, decide then). rdx and r9 to r11 are used.
+    //
+    // The named one — rax the base, rcx the site, r8 the name: a site of
+    // one shape or of several, whose answer for the object's shape is its
+    // own data property (in a dictionary too: the place the answer names
+    // still holding the key, the slot and a data property), a property of
+    // a prototype or one no link has (the heap's prototype epoch standing
+    // where the answer was made, the object no dictionary), or an array's
+    // length.
+    // The global one — rcx the site, r8 the name: a site of one answer, a
+    // script's let or const (initialized, no import) or the global
+    // object's own data property (the realm's scripts having declared
+    // nothing since).
+    void lookup_routines();
+    // rax a value that is no description waiting to be made (a lazy
+    // property's mark), else to `fail`; r10 is used.
+    void require_made(Label fail);
     // A bit of a site's feedback set as T0 sets it, unless it already was
     // when the code was written (bits are only ever added).
     void record(std::uint8_t const* byte, std::uint8_t bit);
@@ -199,6 +237,13 @@ private:
     Label m_ret;
     Label m_left; // a step's status other than Stepped: a switch made here, or out
     Label m_step_stub;
+    Label m_named_lookup;
+    Label m_global_lookup;
+    Label m_own_dictionary; // inside the named routine: rax the object, rdx its shape, r9 the answer, r8 the name
+    Label m_own_shared; // … of a shared shape
+    Label m_lookup_hit;
+    Label m_lookup_fail;
+    bool m_uses_lookups = false;
     std::uint32_t m_stub_prologue = 0;
     std::uint32_t m_inline = 0;
 };
@@ -265,6 +310,259 @@ void Writer::scoped_binding(std::uint32_t hops, std::uint32_t slot, Label miss)
     a.sub(Reg::rdx, Reg::rcx);
     a.cmp(Reg::rdx, static_cast<std::int32_t>((slot + 1) * static_cast<std::uint32_t>(m_layout.binding_size)));
     a.j(Cond::Below, miss);
+}
+
+bool Writer::number_call(Instruction const& ins, Label other)
+{
+    if (!m_layout.kernels || ins.site == no_site || m_feedback == nullptr)
+        return false;
+    CallSite const& site = m_feedback->call(ins.site);
+    if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
+        return false;
+    auto const& function = *static_cast<Function const*>(site.target);
+    // The shapes call_out answers: one argument for a function of one
+    // number, two for a function of two that is not also one of one.
+    std::uint32_t const argc = ins.a;
+    Function::NumberUnary const of_one = argc == 1 ? function.number_unary() : nullptr;
+    Function::NumberBinary const of_two = argc == 2 && function.number_unary() == nullptr ? function.number_binary() : nullptr;
+    if (of_one == nullptr && of_two == nullptr)
+        return false;
+    Mem const callee = operand(argc + 1);
+    a.mov(Reg::rax, callee);
+    require_object(Reg::rax, Reg::rcx, other);
+    a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_function);
+    a.j(Cond::NotEqual, other);
+    Label const store = a.label();
+    if (of_one != nullptr) {
+        a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(of_one));
+        a.cmp(Reg::rcx, Mem::at(Reg::rax, m_layout.function_number_unary));
+        a.j(Cond::NotEqual, other);
+        a.mov(Reg::rax, operand(0));
+        load_number(Reg::rax, Xmm::xmm0, nullptr, other);
+        if (of_one == m_layout.kernel_sqrt) {
+            a.sqrtsd(Xmm::xmm0, Xmm::xmm0);
+        } else {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(of_one));
+            a.call(Reg::rax);
+        }
+    } else {
+        a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(of_two));
+        a.cmp(Reg::rcx, Mem::at(Reg::rax, m_layout.function_number_binary));
+        a.j(Cond::NotEqual, other);
+        a.mov(Reg::rcx, Mem::at(Reg::rax, m_layout.function_number_unary));
+        a.test(Reg::rcx, Reg::rcx);
+        a.j(Cond::NotEqual, other);
+        Label const doubles = a.label();
+        a.mov(Reg::rax, operand(1));
+        a.mov(Reg::rcx, operand(0));
+        if (of_two == m_layout.kernel_imul) {
+            // Two int32s: the product's low 32 bits, an int32 whatever they are.
+            a.cmp(Reg::rax, tag_reg);
+            a.j(Cond::Below, doubles);
+            a.cmp(Reg::rcx, tag_reg);
+            a.j(Cond::Below, doubles);
+            a.imul32(Reg::rax, Reg::rcx);
+            a.or_(Reg::rax, tag_reg);
+            a.jmp(store);
+        }
+        a.bind(doubles);
+        load_number(Reg::rax, Xmm::xmm0, nullptr, other);
+        load_number(Reg::rcx, Xmm::xmm1, nullptr, other);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(of_two));
+        a.call(Reg::rax);
+    }
+    box_number(Xmm::xmm0, Xmm::xmm1);
+    a.bind(store);
+    a.mov(callee, Reg::rax);
+    a.sub(top_reg, 8 * static_cast<std::int32_t>(argc + 1));
+    return true;
+}
+
+void Writer::require_made(Label fail)
+{
+    // A mark has neither a number's tag nor the low bit, has the other
+    // tag, and is above the few plain values that have it too.
+    Label const made = a.label();
+    a.lea(Reg::r10, Mem::at(tag_reg, 1));
+    a.test(Reg::rax, Reg::r10);
+    a.j(Cond::NotEqual, made);
+    a.mov(Reg::r10, Reg::rax);
+    a.and_(Reg::r10, static_cast<std::int32_t>(Value::OtherTag));
+    a.j(Cond::Equal, made);
+    a.cmp(Reg::rax, 0xf);
+    a.j(Cond::Above, fail);
+    a.bind(made);
+}
+
+void Writer::lookup_routines()
+{
+    constexpr auto entry_shape = static_cast<std::int32_t>(offsetof(PropertyEntry, shape));
+    constexpr auto entry_other = static_cast<std::int32_t>(offsetof(PropertyEntry, other));
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_stamp = static_cast<std::int32_t>(offsetof(PropertyEntry, stamp));
+    constexpr auto entry_version = static_cast<std::int32_t>(offsetof(PropertyEntry, version));
+    constexpr auto entry_kind = static_cast<std::int32_t>(offsetof(PropertyEntry, kind));
+    constexpr auto site_more = static_cast<std::int32_t>(offsetof(PropertySite, more));
+    constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
+    constexpr auto site_count = static_cast<std::int32_t>(offsetof(PropertySite, count));
+    static_assert(offsetof(PropertySite, first) == 0, "a site's one answer is read at the site's own address");
+    auto const kind_is = [&](CacheKind kind, Label then) {
+        a.cmp8(Mem::at(Reg::r9, entry_kind), static_cast<std::uint8_t>(kind));
+        a.j(Cond::Equal, then);
+    };
+    // The heap's prototype epoch still the one the answer (r9) was made
+    // under, else to the failure.
+    auto const require_epoch = [&] {
+        a.mov_imm64(Reg::r10, reinterpret_cast<std::uint64_t>(m_layout.prototype_epoch));
+        a.mov32(Reg::r10, Mem::at(Reg::r10));
+        a.mov32(Reg::r11, Mem::at(Reg::r9, entry_stamp));
+        a.cmp32(Reg::r10, Reg::r11);
+        a.j(Cond::NotEqual, m_lookup_fail);
+    };
+    Label const found = a.label();
+    Label const several = a.label();
+    Label const from_prototype = a.label();
+    Label const absent = a.label();
+    Label const length = a.label();
+    Label const made = a.label();
+
+    // ---- the named lookup
+    a.bind(m_named_lookup);
+    require_object(Reg::rax, Reg::rdx, m_lookup_fail);
+    a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.object_shape));
+    a.cmp8(Mem::at(Reg::rcx, site_state), PropertySite::Monomorphic);
+    a.j(Cond::NotEqual, several);
+    a.mov(Reg::r9, Reg::rcx);
+    a.cmp(Reg::rdx, Mem::at(Reg::r9, entry_shape));
+    a.j(Cond::Equal, found);
+    a.jmp(m_lookup_fail);
+    a.bind(several);
+    a.cmp8(Mem::at(Reg::rcx, site_state), PropertySite::Polymorphic);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov(Reg::r10, Mem::at(Reg::rcx, site_more));
+    for (std::uint8_t i = 0; i < PropertySite::width; ++i) {
+        // Only the answers the site counts are answers: what lies past
+        // them is whatever an earlier one left.
+        a.cmp8(Mem::at(Reg::rcx, site_count), i);
+        a.j(Cond::BelowOrEqual, m_lookup_fail);
+        a.lea(Reg::r9, Mem::at(Reg::r10, static_cast<std::int32_t>(i * sizeof(PropertyEntry))));
+        a.cmp(Reg::rdx, Mem::at(Reg::r9, entry_shape));
+        a.j(Cond::Equal, found);
+    }
+    a.jmp(m_lookup_fail);
+
+    a.bind(found);
+    kind_is(CacheKind::ProtoData, from_prototype);
+    kind_is(CacheKind::ArrayLength, length);
+    kind_is(CacheKind::Absent, absent);
+    a.cmp8(Mem::at(Reg::r9, entry_kind), static_cast<std::uint8_t>(CacheKind::OwnData));
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.test8(Mem::at(Reg::rdx, m_layout.shape_flags), m_layout.shape_dictionary);
+    a.j(Cond::Equal, m_own_shared);
+    // A dictionary's own property (T0's own_holds): the place the answer
+    // found it at still inside the table and still holding the key, the
+    // slot and a data property.
+    a.bind(m_own_dictionary);
+    a.mov(Reg::r10, Mem::at(Reg::rdx, m_layout.shape_table));
+    a.mov32(Reg::r11, Mem::at(Reg::r9, entry_version));
+    a.lea(Reg::r11, Mem::at_index(Reg::r11, Reg::r11, 2));
+    a.mov(Reg::rdx, Mem::at(Reg::r10, m_layout.table_entries_begin));
+    a.lea(Reg::rdx, Mem::at_index(Reg::rdx, Reg::r11, 8));
+    a.cmp(Reg::rdx, Mem::at(Reg::r10, m_layout.table_entries_end));
+    a.j(Cond::AboveOrEqual, m_lookup_fail);
+    a.cmp8(Mem::at(Reg::rdx, m_layout.entry_key_kind), m_layout.key_kind_atom);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.cmp(Reg::r8, Mem::at(Reg::rdx, m_layout.entry_key_cell));
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.cmp8(Mem::at(Reg::rdx, m_layout.entry_accessor), 0);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov32(Reg::r10, Mem::at(Reg::rdx, m_layout.entry_slot));
+    a.mov32(Reg::r11, Mem::at(Reg::r9, entry_slot));
+    a.cmp32(Reg::r10, Reg::r11);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.bind(m_own_shared);
+    a.mov32(Reg::r11, Mem::at(Reg::r9, entry_slot));
+    a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.object_slots));
+    a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::r11, 8));
+    a.bind(made);
+    require_made(m_lookup_fail);
+    a.bind(m_lookup_hit);
+    a.add(Mem::at(interpreter_reg, m_layout.interpreter_ic_hits), 1);
+    a.ret();
+    a.bind(m_lookup_fail);
+    a.mov32(Reg::rax, 0u);
+    a.ret();
+
+    // A prototype's property, and a property no link has: good while the
+    // epoch stands; a dictionary receiver may have come by the key itself,
+    // which the helper looks for.
+    a.bind(from_prototype);
+    a.test8(Mem::at(Reg::rdx, m_layout.shape_flags), m_layout.shape_dictionary);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    require_epoch();
+    a.mov(Reg::rax, Mem::at(Reg::r9, entry_other));
+    a.mov32(Reg::r11, Mem::at(Reg::r9, entry_slot));
+    a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.object_slots));
+    a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::r11, 8));
+    a.jmp(made);
+    a.bind(absent);
+    a.test8(Mem::at(Reg::rdx, m_layout.shape_flags), m_layout.shape_dictionary);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    require_epoch();
+    a.mov32(Reg::rax, static_cast<std::uint32_t>(Value::ValueUndefined));
+    a.jmp(m_lookup_hit);
+    // An array's length, an int32 while it is in their range.
+    a.bind(length);
+    a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_array);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov32(Reg::rax, Mem::at(Reg::rax, m_layout.array_length));
+    a.test32(Reg::rax, Reg::rax);
+    a.j(Cond::Sign, m_lookup_fail);
+    a.or_(Reg::rax, tag_reg);
+    a.jmp(m_lookup_hit);
+
+    // ---- the global lookup
+    Label const lexical = a.label();
+    a.bind(m_global_lookup);
+    a.cmp8(Mem::at(Reg::rcx, site_state), PropertySite::Monomorphic);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov_imm64(Reg::r10, reinterpret_cast<std::uint64_t>(m_layout.realm));
+    a.mov(Reg::r10, Mem::at(Reg::r10));
+    a.mov(Reg::rax, Mem::at(Reg::r10, m_layout.realm_global));
+    a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.object_shape));
+    a.mov(Reg::r9, Reg::rcx);
+    a.cmp(Reg::rdx, Mem::at(Reg::r9, entry_shape));
+    a.j(Cond::NotEqual, m_lookup_fail);
+    kind_is(CacheKind::GlobalLexical, lexical);
+    a.cmp8(Mem::at(Reg::r9, entry_kind), static_cast<std::uint8_t>(CacheKind::GlobalData));
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov32(Reg::r10, Mem::at(Reg::r10, m_layout.realm_lexical_generation));
+    a.mov32(Reg::r11, Mem::at(Reg::r9, entry_stamp));
+    a.cmp32(Reg::r10, Reg::r11);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.test8(Mem::at(Reg::rdx, m_layout.shape_flags), m_layout.shape_dictionary);
+    a.j(Cond::NotEqual, m_own_dictionary);
+    a.jmp(m_own_shared);
+    a.bind(lexical);
+    a.mov(Reg::rax, Mem::at(Reg::r10, m_layout.realm_global_lexical));
+    a.cmp(Reg::rax, Mem::at(Reg::r9, entry_other));
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov32(Reg::r11, Mem::at(Reg::r9, entry_slot));
+    a.mov32(Reg::r10, static_cast<std::uint32_t>(m_layout.binding_size));
+    a.imul32(Reg::r11, Reg::r10);
+    a.mov(Reg::r10, Mem::at(Reg::rax, m_layout.env_bindings_begin));
+    a.lea(Reg::r10, Mem::at_index(Reg::r10, Reg::r11, 1));
+    a.cmp(Reg::r10, Mem::at(Reg::rax, m_layout.env_bindings_end));
+    a.j(Cond::AboveOrEqual, m_lookup_fail);
+    a.cmp8(Mem::at(Reg::r10, m_layout.binding_initialized), 0);
+    a.j(Cond::Equal, m_lookup_fail);
+    a.mov(Reg::rax, Mem::at(Reg::r10, m_layout.binding_import));
+    a.test(Reg::rax, Reg::rax);
+    a.j(Cond::NotEqual, m_lookup_fail);
+    a.mov(Reg::rax, Mem::at(Reg::r10, m_layout.binding_value));
+    a.test(Reg::rax, Reg::rax);
+    a.j(Cond::NotEqual, m_lookup_hit);
+    a.ret();
 }
 
 void Writer::require_object(Reg value, Reg scratch, Label miss)
@@ -446,6 +744,40 @@ void Writer::numbers_path(std::uint32_t pc, Instruction const& ins, Label entry,
         Label const equal = negated ? no : yes;
         Label const unequal = negated ? yes : no;
         a.bind(others);
+        // Two strings: equal when they are one string; unequal when both
+        // are atoms (an atom is the one string of its contents) or their
+        // lengths differ; what is left is compared by the step.
+        Label const not_strings = a.label();
+        auto const string = [&](Reg value) {
+            a.lea(Reg::rdx, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
+            a.test(value, Reg::rdx);
+            a.j(Cond::NotEqual, not_strings);
+            a.test(value, value);
+            a.j(Cond::Equal, not_strings);
+            a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_string);
+            a.j(Cond::NotEqual, not_strings);
+        };
+        string(Reg::rax);
+        string(Reg::rcx);
+        if (seen != nullptr)
+            record(seen, OperandString);
+        {
+            Label const by_length = a.label();
+            a.cmp(Reg::rax, Reg::rcx);
+            a.j(Cond::Equal, equal);
+            a.cmp8(Mem::at(Reg::rax, m_layout.string_atom), 0);
+            a.j(Cond::Equal, by_length);
+            a.cmp8(Mem::at(Reg::rcx, m_layout.string_atom), 0);
+            a.j(Cond::NotEqual, unequal);
+            a.bind(by_length);
+            a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.string_length));
+            a.cmp(Reg::rdx, Mem::at(Reg::rcx, m_layout.string_length));
+            a.j(Cond::NotEqual, unequal);
+            a.jmp(miss);
+        }
+        a.bind(not_strings);
+        // A strict comparison of two that are not both strings is one of
+        // identity for a string and a symbol as well as for an object.
         auto const simple = [&](Reg value) {
             Label const fine = a.label();
             a.lea(Reg::rdx, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
@@ -454,6 +786,12 @@ void Writer::numbers_path(std::uint32_t pc, Instruction const& ins, Label entry,
             a.test(value, value);
             a.j(Cond::Equal, miss);
             a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_object);
+            if (strict) {
+                a.j(Cond::Equal, fine);
+                a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_string);
+                a.j(Cond::Equal, fine);
+                a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_symbol);
+            }
             a.j(Cond::NotEqual, miss);
             a.bind(fine);
         };
@@ -1061,6 +1399,64 @@ bool Writer::instruction(std::uint32_t pc)
         return true;
     }
 
+    // ---- a plain array walked in place (GetIterator's flag: Empty where
+    // the next method would be): its next element, an int32 place inside
+    // its dense storage, not a hole. The walk's end, a hole, a real
+    // iterator and a pattern's finished one by the step.
+    case Opcode::ForOfNext:
+    case Opcode::IteratorStep: {
+        std::uint32_t const base = ins.op == Opcode::ForOfNext ? ins.b : ins.a;
+        if (!m_layout.arrays || !m_layout.lookups || m_block.register_count < 3 || base > m_block.register_count - 3)
+            return false;
+        Label const miss = cold(pc);
+        a.mov(Reg::rax, reg(base + 1));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::NotEqual, miss);
+        a.mov(Reg::rcx, reg(base + 2));
+        a.cmp(Reg::rcx, tag_reg);
+        a.j(Cond::Below, miss);
+        a.mov32(Reg::rcx, Reg::rcx);
+        a.mov(Reg::rax, reg(base));
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_length));
+        a.cmp32(Reg::rcx, Reg::rdx);
+        a.j(Cond::AboveOrEqual, miss);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_size));
+        a.cmp32(Reg::rcx, Reg::rdx);
+        a.j(Cond::AboveOrEqual, miss);
+        a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.array_data));
+        a.mov(Reg::rax, Mem::at_index(Reg::rdx, Reg::rcx, 8));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        a.add32(Reg::rcx, 1);
+        a.j(Cond::Sign, miss);
+        a.or_(Reg::rcx, tag_reg);
+        a.mov(reg(base + 2), Reg::rcx);
+        push(Reg::rax);
+        return true;
+    }
+
+    case Opcode::IteratorClose: {
+        // Nothing to close once the iterator is done (true in its third
+        // register); any other close by the step.
+        if (m_block.register_count < 3 || ins.a > m_block.register_count - 3)
+            return false;
+        Label const miss = cold(pc);
+        a.mov(Reg::rax, reg(ins.a + 2));
+        a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueTrue));
+        a.j(Cond::NotEqual, miss);
+        return true;
+    }
+    case Opcode::RequireObjectCoercible: {
+        // Anything but null and undefined (which differ in the undefined
+        // tag alone) passes; their TypeError by the step.
+        Label const miss = cold(pc);
+        a.mov(Reg::rax, operand(0));
+        a.and_(Reg::rax, ~static_cast<std::int32_t>(Value::UndefinedTag));
+        a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueNull));
+        a.j(Cond::Equal, miss);
+        return true;
+    }
+
     // ---- a call and a return, through the interpreter's own functions for
     // them (the step's way to them is long): a script callee's frame
     // switched to from here, any other callee called the C++ way, a throw
@@ -1068,18 +1464,33 @@ bool Writer::instruction(std::uint32_t pc)
     case Opcode::Call: {
         if (m_helpers.call == nullptr || pc + 1 >= m_count)
             return false;
-        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), pc + 1);
-        a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
-        a.mov(arg0, interpreter_reg);
-        a.mov(arg1, frame_reg);
-        a.mov(arg2, Mem::at(Reg::rbp, next_slot));
-        a.mov_imm64(arg3, reinterpret_cast<std::uint64_t>(&ins));
-        a.call(m_call);
-        a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
-        a.cmp32(Reg::rax, static_cast<std::int32_t>(RunStatus::Stepped));
-        a.j(Cond::NotEqual, m_left); // the callee's frame, or out
-        a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
-        a.j(Cond::NotEqual, m_dispatch); // a handler caught the call's throw
+        auto const through_helper = [this, pc, &ins] {
+            a.mov32(Mem::at(frame_reg, m_layout.frame_pc), pc + 1);
+            a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
+            a.mov(arg0, interpreter_reg);
+            a.mov(arg1, frame_reg);
+            a.mov(arg2, Mem::at(Reg::rbp, next_slot));
+            a.mov_imm64(arg3, reinterpret_cast<std::uint64_t>(&ins));
+            a.call(m_call);
+            a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+            a.cmp32(Reg::rax, static_cast<std::int32_t>(RunStatus::Stepped));
+            a.j(Cond::NotEqual, m_left); // the callee's frame, or out
+            a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
+            a.j(Cond::NotEqual, m_dispatch); // a handler caught the call's throw
+        };
+        // A function of numbers the site has called, written out here; the
+        // call itself out of line, for when it is not that.
+        Label const other = a.label();
+        if (number_call(ins, other)) {
+            m_warm.push_back([this, pc, other, through_helper] {
+                a.bind(other);
+                through_helper();
+                a.jmp(m_at[pc + 1]);
+            });
+            return true;
+        }
+        a.bind(other);
+        through_helper();
         return true;
     }
     case Opcode::Return:
@@ -1102,12 +1513,36 @@ bool Writer::instruction(std::uint32_t pc)
         if (ins.site == no_site || m_feedback == nullptr || m_helpers.global == nullptr || ins.a >= m_block.names.size())
             return false;
         Label const miss = cold(pc);
-        a.mov(arg0, interpreter_reg);
-        a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_feedback->property(ins.site)));
-        a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(m_block.names[ins.a]));
-        a.call(m_global);
-        a.test(Reg::rax, Reg::rax);
-        a.j(Cond::Equal, miss);
+        PropertySite* const site = &m_feedback->property(ins.site);
+        JsString* const name = m_block.names[ins.a];
+        auto const through_helper = [this, site, name, miss] {
+            a.mov(arg0, interpreter_reg);
+            a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(site));
+            a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(name));
+            a.call(m_global);
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, miss);
+        };
+        if (m_layout.lookups) {
+            // The block's own lookup first; what it does not read, the helper.
+            m_uses_lookups = true;
+            Label const other = a.label();
+            Label const have = a.label();
+            a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(site));
+            a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(name));
+            a.call_to(m_global_lookup);
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, other);
+            a.bind(have);
+            push(Reg::rax);
+            m_warm.push_back([this, other, have, through_helper] {
+                a.bind(other);
+                through_helper();
+                a.jmp(have);
+            });
+            return true;
+        }
+        through_helper();
         push(Reg::rax);
         return true;
     }
@@ -1120,28 +1555,41 @@ bool Writer::instruction(std::uint32_t pc)
         if (ins.site == no_site || m_feedback == nullptr || ins.a >= m_block.names.size())
             return false;
         PropertySite& site = m_feedback->property(ins.site);
+        JsString* const name = m_block.names[ins.a];
         Label const miss = cold(pc);
         Label const other = a.label();
-        Label const done = a.label();
+        Label const store = a.label();
         a.mov(Reg::rax, operand(0));
         property_hit(Reg::rax, site, other);
         a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8));
+        a.bind(store);
         a.mov(operand(0), Reg::rax);
-        a.jmp(done);
-        a.bind(other);
-        if (m_helpers.named != nullptr) {
-            a.mov(arg0, interpreter_reg);
-            a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&site));
-            a.lea(arg2, operand(0));
-            a.mov_imm64(arg3, reinterpret_cast<std::uint64_t>(m_block.names[ins.a]));
-            a.call(m_named);
-            a.test(Reg::rax, Reg::rax);
-            a.j(Cond::Equal, miss);
-            a.mov(operand(0), Reg::rax);
-        } else {
+        // Any other answer, out of line: the block's own lookup (inherited,
+        // a dictionary's, absent, a length, a site of several shapes), then
+        // the helper for what that does not read.
+        if (m_layout.lookups)
+            m_uses_lookups = true;
+        m_warm.push_back([this, &site, name, miss, other, store] {
+            a.bind(other);
+            if (m_layout.lookups) {
+                a.mov(Reg::rax, operand(0));
+                a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(&site));
+                a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(name));
+                a.call_to(m_named_lookup);
+                a.test(Reg::rax, Reg::rax);
+                a.j(Cond::NotEqual, store);
+            }
+            if (m_helpers.named != nullptr) {
+                a.mov(arg0, interpreter_reg);
+                a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&site));
+                a.lea(arg2, operand(0));
+                a.mov_imm64(arg3, reinterpret_cast<std::uint64_t>(name));
+                a.call(m_named);
+                a.test(Reg::rax, Reg::rax);
+                a.j(Cond::NotEqual, store);
+            }
             a.jmp(miss);
-        }
-        a.bind(done);
+        });
         return true;
     }
     case Opcode::PutMemberNamed:
@@ -1343,6 +1791,8 @@ std::unique_ptr<Code> Writer::write()
         }
         a.jmp(m_dispatch);
     }
+    if (m_uses_lookups)
+        lookup_routines();
     auto const stub_start = static_cast<std::uint32_t>(a.size());
     step_stub();
     auto const stub_end = static_cast<std::uint32_t>(a.size());

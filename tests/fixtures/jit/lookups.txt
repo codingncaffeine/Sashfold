@@ -1,0 +1,8 @@
+-261892676 1098
+m110undefined110 m111undefined111 m211undefined111 m212undefined111 m211undefined111 m211now111 m211undefined111 m211far111 m211undefined111 m2gotundefined1got m213undefined113 m314undefined113 m314undefined113
+7,150,undefined seven,150,undefined seven,undefined,undefined seven,back,undefined undefined,back,undefined again,back,undefined again,back,own now getter,back,own now data,back,own now -192,-49,undefined/-192,-49,undefined
+50:hi:undefined changed:hi:undefined undefined:hi:undefined undefined:hi:yes own:hi:yes
+v0Tundefined v0Tundefined v2Tundefined v0Tundefined v4Tundefined v2Tundefined v2Tundefined v4Tundefined v8Tundefined
+1502,4294967295,4,x,2,7
+1,function,3.14,undefined 2,function,3.14,undefined 2,number,3.00,undefined 2,function,3.14,undefined 2,undefined,3.14,undefined 2,function,3.14,undefined 2,function,3.14,fn 2,function,3.14,undefined G,function,3.14,undefined 9,function,3.14,undefined RefErr declared RefErr
+falsefunction,falsefunction,falsefunction,falsefunction,falsefunction,falsefunction,falsefunction,TypeError,TypeError,falsefunction,falsefunction,trueundefined

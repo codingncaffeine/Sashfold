@@ -128,6 +128,11 @@ DefinedMethod define_number_method(Interpreter&, Object& target, std::string_vie
     Function::NumberUnary, Function::NumberBinary);
 DefinedMethod define_marked_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Entry,
     Function::Builtin);
+// Math.sqrt's and Math.imul's functions of numbers, which the machine code
+// knows by address: a call of either with numbers is computed where it
+// stands (js/jit).
+double math_sqrt_of(double);
+double math_imul_of(double, double);
 // A getter (and optional setter) pair, non-enumerable, configurable; or
 // with the attributes given.
 void define_accessor(Interpreter&, Object& target, std::string_view name, NativeFunction::Callback getter,

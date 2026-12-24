@@ -112,6 +112,10 @@ struct Layout {
     std::int32_t frame_incoming_size = 0; // size_t
     std::int32_t cell_kind = 0; // the kind byte
     std::uint8_t kind_object = 0;
+    std::uint8_t kind_string = 0;
+    std::uint8_t kind_symbol = 0;
+    std::int32_t string_atom = 0; // a string's being an atom (a bool): two atoms are equal only when they are one
+    std::int32_t string_length = 0; // its length in code units (size_t)
     std::int32_t object_shape = 0;
     std::int32_t object_slots = 0; // Value*
     std::int32_t object_class = 0; // the class byte
@@ -119,9 +123,42 @@ struct Layout {
     std::int32_t object_html_dda = 0; // the [[IsHTMLDDA]] byte: an object that is falsy and loosely equal to null
     std::int32_t shape_flags = 0; // the flags byte
     std::uint8_t shape_dictionary = 0;
+    // A function of numbers alone (Function::number_unary, number_binary):
+    // where a function keeps the two, and the two the code computes itself
+    // (Math.sqrt's and Math.imul's) rather than call.
+    bool kernels = false;
+    std::uint8_t class_function = 0;
+    std::int32_t function_number_unary = 0;
+    std::int32_t function_number_binary = 0;
+    double (*kernel_sqrt)(double) = nullptr;
+    double (*kernel_imul)(double, double) = nullptr;
     bool arrays = false;
     std::int32_t array_data = 0; // the dense storage (Value*)
     std::int32_t array_size = 0; // its length (uint32)
+    // What the code's own lookups read (a site's answer over a dictionary,
+    // up a prototype chain, of an array's length; a global name's): a
+    // dictionary's table and its entries (a vector as this library lays
+    // it out, a key as the engine does), an array's length, where the
+    // heap keeps its prototype epoch and the interpreter its current
+    // realm, and the realm's global object, its scripts' environment and
+    // their generation. False leaves those lookups to the helpers.
+    bool lookups = false;
+    std::int32_t shape_table = 0; // ShapeTable*
+    std::int32_t table_entries_begin = 0; // ShapeEntry*
+    std::int32_t table_entries_end = 0;
+    std::int32_t entry_size = 0;
+    std::int32_t entry_key_kind = 0; // a byte
+    std::uint8_t key_kind_atom = 0;
+    std::int32_t entry_key_cell = 0; // a pointer
+    std::int32_t entry_slot = 0; // uint32
+    std::int32_t entry_accessor = 0; // a bool
+    std::int32_t array_length = 0; // uint32
+    std::uint32_t const* prototype_epoch = nullptr;
+    void const* realm = nullptr; // RealmRecord* const*
+    std::int32_t realm_global = 0; // Object*
+    std::int32_t realm_global_lexical = 0; // Environment*
+    std::int32_t realm_lexical_generation = 0; // uint32
+    std::int32_t binding_import = 0; // a pointer: the module an import binding reads from
     bool scopes = false; // an environment's bindings, a vector as this library lays it out:
     std::int32_t env_outer = 0; // Environment*
     std::int32_t env_bindings_begin = 0; // Binding*
