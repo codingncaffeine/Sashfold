@@ -11144,6 +11144,10 @@ struct Browser::Impl {
                 entry.final_url = *view;
             }
         }
+        // How far the list had changed when this drawing began to read it:
+        // anything that changes it from here on, on another thread, asks
+        // for the page to be drawn again.
+        std::uint64_t const list_read_at = download_list->changes();
         // The download this page asked for last has ended: said once, and
         // before anything it is only saying again.
         if (content.notice.empty() && download_asked != 0) {
@@ -11185,8 +11189,18 @@ struct Browser::Impl {
             });
         else if (tab_index == active)
             downloads_seen = download_list->additions();
-        if (tab_index < tabs.size())
-            tabs[tab_index].downloads_drawn = download_list->changes();
+        if (tab_index < tabs.size()) {
+            tabs[tab_index].downloads_drawn = list_read_at;
+            // A download this page asked for that had ended before the page
+            // could say so (a small file is whole before the list is drawn):
+            // the page counts as not drawn yet, and its next drawing says it.
+            if (download_asked != 0) {
+                std::optional<DownloadEntry> const asked_for = download_list->find(download_asked);
+                if (!asked_for || asked_for->state == DownloadState::Done || asked_for->state == DownloadState::Failed
+                    || asked_for->state == DownloadState::Canceled)
+                    tabs[tab_index].downloads_drawn = list_read_at - 1;
+            }
+        }
         std::int64_t const now = unix_now();
         content.view = request;
         content.kept = download_list->size();
