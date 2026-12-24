@@ -1396,6 +1396,11 @@ struct FloatContext {
 struct BlockOptions {
     std::optional<float> content_width; // the used content width, whatever the style says
     std::optional<float> content_height; // the used content height, likewise
+    // That height is the box's size and yet not a definite one: an item
+    // flexed down a column whose own height is only bounded (min-height or
+    // max-height, css-flexbox-1 §9.8). What is inside reads a percentage
+    // height as it would had the box not been flexed.
+    bool content_height_is_indefinite = false;
     // A table cell: CSS 2.1 §17.5.3 makes its written height a floor for the
     // row, not a size for the box — the row settles first and the cell's
     // content is then aligned inside it. The box is laid out to its content
@@ -10944,7 +10949,7 @@ struct Layouter {
         // its formatting context, written as a length, or a percentage of a
         // definite containing height: the base for its children's percentages.
         float const vertical_edges = padding_top + padding_bottom + border_top + border_bottom;
-        std::optional<float> const written_height = options.content_height
+        std::optional<float> const written_height = options.content_height && !options.content_height_is_indefinite
             ? options.content_height
             : definite_height_of(style, options.containing_height, vertical_edges);
         // aspect-ratio (css-sizing-4 §5): a box with no height of its own —
@@ -10976,7 +10981,7 @@ struct Layouter {
                 content_y, content_width, own_height, fragment, list_depth, containing_block, !orthogonal_width.has_value());
         } else if (flex) {
             content_height = layout_flex(element, style, content_x, content_y, content_width, fragment,
-                list_depth, children_base);
+                list_depth, children_base, options.containing_height, vertical_edges);
         } else if (grid) {
             content_height = layout_grid(element, style, content_x, content_y, content_width, fragment,
                 list_depth, children_base);
@@ -14196,7 +14201,7 @@ struct Layouter {
     // below the breaks (css-flexbox-1 §12: a flex item's fragments are as
     // tall as their content needs, the breaks included).
     float place_flex_item(FlexItem const& item, bool horizontal, float x, float y,
-        float containing_width, int list_depth, Box& parent, bool cb_rtl) const
+        float containing_width, int list_depth, Box& parent, bool cb_rtl, bool indefinite_height = false) const
     {
         float const content_w = horizontal ? item.main : item.cross;
         float const content_h = horizontal ? item.cross : item.main;
@@ -14228,6 +14233,7 @@ struct Layouter {
         BlockOptions options;
         options.content_width = content_w;
         options.content_height = content_h;
+        options.content_height_is_indefinite = indefinite_height;
         options.zero_auto_margins = true;
         options.own_context = true;
         inside_item_marker(*item.style, options);
@@ -17815,7 +17821,8 @@ struct Layouter {
     // Returns the content height.
     float layout_flex(dom::Element const& container, ComputedStyle const& style, float content_x,
         float content_y, float content_width, Box& fragment, int list_depth,
-        std::optional<float> own_height = std::nullopt) const
+        std::optional<float> own_height = std::nullopt, std::optional<float> containing_height = std::nullopt,
+        std::optional<float> own_vertical_edges = std::nullopt) const
     {
         using css::AlignContent;
         using css::AlignItems;
@@ -17853,6 +17860,19 @@ struct Layouter {
         float const row_gap = resolve(style.row_gap, definite_height.value_or(0.0f));
         float const main_gap = horizontal ? column_gap : row_gap;
         float const cross_gap = horizontal ? row_gap : column_gap;
+        // A container of no definite height is still held within its own
+        // min-height and max-height (css-flexbox-1 §9.2 step 2, §9.4 step 15):
+        // that is the size its lines and items are flexed and aligned in.
+        auto const height_is_bounded = [&](LengthPercent const& bound) {
+            return !bound.is_auto() && (bound.kind == LengthPercent::Kind::Px || containing_height.has_value());
+        };
+        // (Not a fieldset's: its content box is the container and takes the
+        // display, not the bounds, HTML §15.3.13.)
+        bool const bounded_height = !definite_height && !container.is_html("fieldset")
+            && (height_is_bounded(style.min_height) || height_is_bounded(style.max_height));
+        auto const within_own_bounds = [&](float height) {
+            return clamp_height(style, height, containing_height, own_vertical_edges);
+        };
 
         // 1. The items: element children in order, and the container's own
         // text wrapped in anonymous items; a ::before or ::after box is an
@@ -18112,6 +18132,11 @@ struct Layouter {
 
         // 3. Lines: everything on one, or as many as fit when wrapping.
         std::vector<std::vector<std::size_t>> lines;
+        // (A wrapping column of no definite height has its max-height to
+        // break at.)
+        std::optional<float> break_at = main_size;
+        if (!horizontal && !main_size && height_is_bounded(style.max_height))
+            break_at = within_own_bounds(std::numeric_limits<float>::max());
         {
             std::vector<std::size_t> line;
             float used = 0;
@@ -18119,7 +18144,7 @@ struct Layouter {
                 FlexItem const& item = items[i];
                 float const outer
                     = item.margin_start + item.edges_main + item.hypothetical + item.margin_end;
-                if (wrap && main_size && !line.empty() && used + main_gap + outer > *main_size + 0.01f) {
+                if (wrap && break_at && !line.empty() && used + main_gap + outer > *break_at + 0.01f) {
                     lines.push_back(std::move(line));
                     line.clear();
                     used = 0;
@@ -18128,6 +18153,18 @@ struct Layouter {
                 line.push_back(i);
             }
             lines.push_back(std::move(line));
+        }
+        // The main size the lines are flexed and justified in: the definite
+        // one, else for a bounded column what its items take one under the
+        // other (its max-content size, §9.9.1), held within the bounds. (Not
+        // a definite size: a percentage in an item still has nothing to be a
+        // percentage of.)
+        std::optional<float> flex_main = main_size;
+        if (!horizontal && bounded_height) {
+            float taken = main_gap * static_cast<float>(items.size() - 1);
+            for (FlexItem const& item : items)
+                taken += item.margin_start + item.edges_main + item.hypothetical + item.margin_end;
+            flex_main = within_own_bounds(taken);
         }
 
         // 4. Flexible lengths: items grow into a line's free space or shrink
@@ -18139,9 +18176,9 @@ struct Layouter {
                 items[i].main = items[i].hypothetical;
                 items[i].frozen = false;
             }
-            if (!main_size)
+            if (!flex_main)
                 continue;
-            float const available = *main_size - main_gap * static_cast<float>(line.size() - 1);
+            float const available = *flex_main - main_gap * static_cast<float>(line.size() - 1);
             float sum_hypothetical = 0;
             for (std::size_t const i : line) {
                 FlexItem const& item = items[i];
@@ -18284,7 +18321,7 @@ struct Layouter {
         // and maximum (css-flexbox-1 §9.4 step 8), and what stretches across
         // the line stops where the container does.
         else if (!wrap && horizontal)
-            line_cross[0] = clamp_height(style, line_cross[0]);
+            line_cross[0] = within_own_bounds(line_cross[0]);
 
         // 6. The lines across the container: align-content shares the free
         // cross space among them.
@@ -18294,7 +18331,11 @@ struct Layouter {
             float total = cross_gap * static_cast<float>(lines.size() - 1);
             for (float const size : line_cross)
                 total += size;
-            float const free = cross_size ? *cross_size - total : 0.0f;
+            // (A wrapping row of no definite height shares out what its
+            // bounds leave beyond its lines.)
+            float const free = cross_size ? *cross_size - total
+                : horizontal && wrap && bounded_height ? within_own_bounds(total) - total
+                                                       : 0.0f;
             auto const n = static_cast<float>(lines.size());
             AlignContent align = style.align_content;
             // The lines are laid out from the low coordinate either way, so
@@ -18445,7 +18486,7 @@ struct Layouter {
             for (std::size_t const i : line)
                 used += items[i].outer_main();
             extent_main = std::max(extent_main, used);
-            float free = main_size ? *main_size - used : 0.0f;
+            float free = flex_main ? *flex_main - used : 0.0f;
             // An auto margin along the main axis takes the room the line
             // has left over, shared equally among however many say auto,
             // and justify-content then has nothing left to share out.
@@ -18526,7 +18567,7 @@ struct Layouter {
             auto const place_fragmented_item = [&](FlexItem const& item, float at_x, float at_y, float across) {
                 if (!fragmented) {
                     place_flex_item(item, horizontal, at_x, at_y, content_width, list_depth, fragment,
-                        style.direction == css::Direction::Rtl);
+                        style.direction == css::Direction::Rtl, !horizontal && bounded_height);
                     return;
                 }
                 float unpushed_y = at_y; // (a column item's top before a break pushed it)
@@ -18577,7 +18618,7 @@ struct Layouter {
                     }
                 }
                 float const grown = place_flex_item(item, horizontal, at_x, at_y, content_width, list_depth, fragment,
-                    style.direction == css::Direction::Rtl);
+                    style.direction == css::Direction::Rtl, !horizontal && bounded_height);
                 if (horizontal) {
                     // (What overflowed the row before the breaks is not
                     // growth: only what they added past its end.)
@@ -18713,6 +18754,8 @@ struct Layouter {
                 total += size;
             return total + rows_moved;
         }
+        if (bounded_height)
+            return *flex_main + column_moved_most;
         return extent_main + column_moved_most;
     }
 

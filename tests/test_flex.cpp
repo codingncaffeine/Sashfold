@@ -448,5 +448,76 @@ int main()
         }
     }
 
+    // --- A container sized only by min-height or max-height ------------------------
+    {
+        // With no height of its own a container is still as tall as its
+        // min-height says, and that is the room its items are centered in,
+        // grow into and stretch across (css-flexbox-1 §9.2, §9.4): a column
+        // centers and grows in it, a row's one line is that tall, a wrapping
+        // row shares it among its lines, and a percentage bound counts where
+        // the block around it has a height.
+        Page const page = lay_out(page_with(R"(
+<div id="a" style="display:flex; flex-direction:column; justify-content:center; min-height:300px"><div id="a1" style="height:50px"></div></div>
+<div id="b" style="display:flex; flex-direction:column; min-height:300px"><div id="b1" style="height:40px"></div><div id="b2" style="flex:1"><div id="b4" style="height:100%"></div></div><div id="b3" style="height:20px"></div></div>
+<div style="height:400px"><div id="c" style="display:flex; flex-direction:column; justify-content:flex-end; min-height:50%"><div id="c1" style="height:40px"></div></div></div>
+<div style="height:400px"><div id="d" style="display:flex; min-height:50%"><div id="d1" style="width:40px"></div></div></div>
+<div id="e" style="display:flex; flex-direction:column; max-height:100px"><div id="e1" style="height:80px; min-height:0"></div><div id="e2" style="height:80px; min-height:0"></div></div>
+<div id="f" style="display:flex; flex-wrap:wrap; width:100px; min-height:200px"><div id="f1" style="width:100px"></div><div id="f2" style="width:100px"></div></div>
+<div id="g" style="display:flex; flex-direction:column; flex-wrap:wrap; width:300px; max-height:100px"><div id="g1" style="width:50px; height:60px"></div><div id="g2" style="width:50px; height:60px"></div></div>)"));
+        auto const box = [&](std::string_view id) { return find_box(page.result.root, id); };
+        layout::Fragment const* const a = box("a");
+        layout::Fragment const* const b = box("b");
+        layout::Fragment const* const c = box("c");
+        layout::Fragment const* const d = box("d");
+        layout::Fragment const* const e = box("e");
+        layout::Fragment const* const f = box("f");
+        layout::Fragment const* const g = box("g");
+        if (CHECK(a && b && c && d && e && f && g && box("a1") && box("b2") && box("b3") && box("c1") && box("d1")
+                && box("e1") && box("e2") && box("f1") && box("f2") && box("g1") && box("g2"))) {
+            CHECK_EQ(a->height, 300.0f);
+            CHECK(near(box("a1")->y - a->y, 125.0f)); // centered in the 300
+            CHECK(near(box("b2")->height, 240.0f)); // grows into what the others leave
+            CHECK(near(box("b3")->y - b->y, 280.0f));
+            // (The 240 is the item's size and still not a definite height:
+            // a percentage inside it has nothing to be a percentage of.)
+            CHECK(box("b4") && near(box("b4")->height, 0.0f));
+            CHECK_EQ(c->height, 200.0f); // half of the 400 around it
+            CHECK(near(box("c1")->y - c->y, 160.0f));
+            CHECK(near(box("d1")->height, 200.0f)); // stretched across the one line
+            CHECK_EQ(e->height, 100.0f);
+            CHECK(near(box("e1")->height, 50.0f)); // the two shrink into the 100
+            CHECK(near(box("e2")->y - e->y, 50.0f));
+            CHECK_EQ(f->height, 200.0f);
+            CHECK(near(box("f1")->height, 100.0f)); // two lines stretched over the 200
+            CHECK(near(box("f2")->y - f->y, 100.0f));
+            CHECK_EQ(g->height, 100.0f);
+            CHECK(near(box("g2")->x - g->x, 150.0f)); // the second does not fit under the first: two lines share the 300
+            CHECK(near(box("g2")->y - g->y, 0.0f));
+        }
+    }
+
+    // --- A page whose root and body are containers as tall as the window ------------
+    {
+        // min-height: 100% on the root is the window's height; the body
+        // stretches across the root's one line and so has a height, and so
+        // does the column in it, which centers its card down the window.
+        Page page;
+        page.document = html::parse_document(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0 }
+  html, body, #p { display: flex; justify-content: center; min-height: 100%; width: 100% }
+  #p { flex-direction: column; align-items: stretch }
+  #card { height: 100px }
+</style></head><body><div id="p"><div id="card"></div></div></body></html>)HTML");
+        page.styles = css::resolve_styles(*page.document);
+        page.result = layout::layout_document(*page.document, page.styles, 800, nullptr, nullptr, 600);
+        layout::Fragment const* const p = find_box(page.result.root, "p");
+        layout::Fragment const* const card = find_box(page.result.root, "card");
+        if (CHECK(p && card)) {
+            CHECK_EQ(p->height, 600.0f);
+            CHECK(near(card->y, 250.0f));
+            CHECK_EQ(card->width, 800.0f);
+        }
+    }
+
     return sashfold::test::report("flex");
 }
