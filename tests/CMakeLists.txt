@@ -641,6 +641,9 @@ add_test(NAME shell_pointer_events
 add_test(NAME shell_tabs
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/tabs.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_loading
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/loading.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # An option only a windowless run reads, with no such run named, opens
 # nothing. Were it to, the window would be on a profile of the test's own
 # and would close itself at once.

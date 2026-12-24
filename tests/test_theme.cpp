@@ -131,13 +131,15 @@ int main(int argc, char** argv)
         CHECK(split.address_background_focus == Color::rgb(0xee, 0xee, 0xee));
         CHECK(split.address_text_focus == Color::rgb(0x22, 0x22, 0x22));
         CHECK(split.address_border_focus == Color::rgb(0x0a, 0x84, 0xff));
+        CHECK(split.tab_loading == Color::rgb(0x0a, 0x84, 0xff)); // a loading tab's ring: the accent
         CHECK(split.address_selection == Color::rgba(0x0a, 0x84, 0xff, 0x55));
         CHECK_EQ(static_cast<int>(split.tab_line.a), 0);
         Theme const apart = Theme::from_json(
             "{ \"colors\": { \"tab-active-background\": \"#ffffff\", \"toolbar-background\": \"#f0f0f4cc\","
-            "  \"toolbar-icon\": \"#5b5b66\", \"tab-line\": \"#0a84ff\" } }",
+            "  \"toolbar-icon\": \"#5b5b66\", \"tab-line\": \"#0a84ff\", \"tab-loading\": \"#ff8000\" } }",
             &problems);
         CHECK_EQ(problems.size(), std::size_t { 0 });
+        CHECK(apart.tab_loading == Color::rgb(0xff, 0x80, 0x00));
         CHECK(apart.toolbar_background == Color::rgba(0xf0, 0xf0, 0xf4, 0xcc));
         CHECK(apart.tab_active_background == Color::rgb(0xff, 0xff, 0xff));
         CHECK(apart.toolbar_icon == Color::rgb(0x5b, 0x5b, 0x66));

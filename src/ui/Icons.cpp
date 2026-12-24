@@ -155,14 +155,41 @@ bool within(Stroke const& stroke, int size, Unit reach, Unit px, Unit py)
     return from_a * length - along * along <= reach * reach * length;
 }
 
-std::vector<std::uint8_t> const& mask_of(Icon icon, int size)
+// The spinner's ring at each of its phases: the directions a sixteenth of a
+// turn apart, clockwise from three o'clock with y growing downwards, as
+// whole numbers (29 to 70 is the tangent of a sixteenth of a turn to four
+// places), and the ring open for the quarter that begins at the phase's.
+std::vector<Stroke> const& spinner_strokes(int phase)
+{
+    static std::vector<std::vector<Stroke>> const rings = [] {
+        static constexpr Unit directions[spinner_phases][2] = {
+            { 1, 0 }, { 70, 29 }, { 1, 1 }, { 29, 70 }, { 0, 1 }, { -29, 70 }, { -1, 1 }, { -70, 29 },
+            { -1, 0 }, { -70, -29 }, { -1, -1 }, { -29, -70 }, { 0, -1 }, { 29, -70 }, { 1, -1 }, { 70, -29 },
+        };
+        std::vector<std::vector<Stroke>> made;
+        for (int at = 0; at < spinner_phases; ++at) {
+            Unit const* const from = directions[at];
+            Unit const* const to = directions[(at + spinner_phases / 4) % spinner_phases];
+            made.push_back({ Stroke { u(8), u(8), 0, 0, u(5), from[0], from[1], to[0], to[1] } });
+        }
+        return made;
+    }();
+    return rings[static_cast<std::size_t>(((phase % spinner_phases) + spinner_phases) % spinner_phases)];
+}
+
+// A drawing's coverage at a size, made once: `drawing` is an icon's number,
+// or past the icons the spinner's phase.
+constexpr int spinner_drawings = 1000;
+
+std::vector<std::uint8_t> const& mask_of(int drawing, int size)
 {
     static std::map<std::pair<int, int>, std::vector<std::uint8_t>> cache;
-    auto const key = std::make_pair(static_cast<int>(icon), size);
+    auto const key = std::make_pair(drawing, size);
     if (auto const found = cache.find(key); found != cache.end())
         return found->second;
     std::vector<std::uint8_t> mask(static_cast<std::size_t>(size) * static_cast<std::size_t>(size), 0);
-    std::vector<Stroke> const& strokes = strokes_of(icon);
+    std::vector<Stroke> const& strokes
+        = drawing >= spinner_drawings ? spinner_strokes(drawing - spinner_drawings) : strokes_of(static_cast<Icon>(drawing));
     Unit const reach = std::max(scaled(half_stroke, size), thinnest);
     Unit const step = per_pixel / samples;
     for (int y = 0; y < size; ++y) {
@@ -189,18 +216,10 @@ std::vector<std::uint8_t> const& mask_of(Icon icon, int size)
 
 }
 
-std::uint8_t icon_coverage(Icon icon, int size, int x, int y)
-{
-    if (size <= 0 || size > 256 || x < 0 || y < 0 || x >= size || y >= size)
-        return 0;
-    return mask_of(icon, size)[static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)];
-}
+namespace {
 
-void draw_icon(Bitmap& target, Icon icon, Rect const& box, int size, Color color)
+void draw_mask(Bitmap& target, std::vector<std::uint8_t> const& mask, Rect const& box, int size, Color color)
 {
-    if (size <= 0 || size > 256 || color.a == 0)
-        return;
-    std::vector<std::uint8_t> const& mask = mask_of(icon, size);
     int const left = box.x + (box.width - size) / 2;
     int const top = box.y + (box.height - size) / 2;
     for (int y = 0; y < size; ++y) {
@@ -213,6 +232,38 @@ void draw_icon(Bitmap& target, Icon icon, Rect const& box, int size, Color color
             target.blend_pixel(left + x, top + y, shaded);
         }
     }
+}
+
+int spinner_drawing(int phase) { return spinner_drawings + ((phase % spinner_phases) + spinner_phases) % spinner_phases; }
+
+}
+
+std::uint8_t icon_coverage(Icon icon, int size, int x, int y)
+{
+    if (size <= 0 || size > 256 || x < 0 || y < 0 || x >= size || y >= size)
+        return 0;
+    return mask_of(static_cast<int>(icon), size)[static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)];
+}
+
+void draw_icon(Bitmap& target, Icon icon, Rect const& box, int size, Color color)
+{
+    if (size <= 0 || size > 256 || color.a == 0)
+        return;
+    draw_mask(target, mask_of(static_cast<int>(icon), size), box, size, color);
+}
+
+std::uint8_t spinner_coverage(int phase, int size, int x, int y)
+{
+    if (size <= 0 || size > 256 || x < 0 || y < 0 || x >= size || y >= size)
+        return 0;
+    return mask_of(spinner_drawing(phase), size)[static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)];
+}
+
+void draw_spinner(Bitmap& target, Rect const& box, int size, Color color, int phase)
+{
+    if (size <= 0 || size > 256 || color.a == 0)
+        return;
+    draw_mask(target, mask_of(spinner_drawing(phase), size), box, size, color);
 }
 
 }

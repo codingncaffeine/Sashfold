@@ -2010,6 +2010,9 @@ struct Browser::Impl {
     // A theme's picture moved on a frame and nothing else changed: the
     // header is painted again, the page is not (advance_theme_pictures).
     bool header_dirty = false;
+    // The tabs whose pages were loading when the strip was last drawn, and
+    // the step its rings stood at (loading_signature).
+    std::string loading_drawn;
     // Whether any of the window can be seen (Browser::set_window_visible).
     bool window_visible = true;
     // The reader's bookmarks, what the page about them says at its top the
@@ -10383,8 +10386,111 @@ struct Browser::Impl {
         return moved;
     }
 
-    // Milliseconds until a theme's picture is next due a frame; nullopt when
-    // none moves.
+    // --- Loading, shown and stopped ---------------------------------------------------
+
+    // Whether a tab's page is still coming: a load asked for and not begun,
+    // a document on its way, or — the page there and shown — the pictures
+    // and fonts it waits for. A page in an engine says so itself.
+    bool tab_loading(Tab const& tab) const
+    {
+        if (tab.navigating)
+            return true;
+        if (pages_in_engines) {
+            if (!tab.engine)
+                return false;
+            return tab.engine->threaded ? tab.page_loading : tab.engine->browser->has_pending_load();
+        }
+        std::size_t const index = index_of(tab);
+        if (std::any_of(pending.begin(), pending.end(), [index](Pending const& load) { return load.tab == index; }))
+            return true;
+        return &tab == shown_tab() && (tab.images_owed || tab.fonts_owed);
+    }
+
+    bool front_loading() const
+    {
+        Tab const* const tab = active_tab();
+        return tab && tab_loading(*tab);
+    }
+
+    // A loading tab's ring turns once in four fifths of a second.
+    static constexpr double spinner_step_ms = 50;
+    int spinner_phase() const
+    {
+        return static_cast<int>(static_cast<long long>(std::max(0.0, script_now()) / spinner_step_ms) % spinner_phases);
+    }
+
+    // Which tabs are loading, and — while any is and the window can be seen
+    // — the step their rings are at: what the strip and the Reload button
+    // are drawn from, so that they are drawn again when it has changed.
+    std::string loading_signature() const
+    {
+        std::string signature;
+        bool any = false;
+        for (Tab const& tab : tabs) {
+            bool const loading = tab_loading(tab);
+            signature += loading ? '1' : '0';
+            any = any || loading;
+        }
+        if (any && window_visible)
+            signature += static_cast<char>('a' + spinner_phase());
+        return signature;
+    }
+
+    bool advance_loading()
+    {
+        if (engine_self || loading_signature() == loading_drawn)
+            return false;
+        header_dirty = true;
+        return true;
+    }
+
+    std::optional<double> next_loading_ms() const
+    {
+        if (engine_self || !window_visible)
+            return std::nullopt;
+        if (std::none_of(tabs.begin(), tabs.end(), [this](Tab const& tab) { return tab_loading(tab); }))
+            return std::nullopt;
+        double const now = std::max(0.0, script_now());
+        return spinner_step_ms - std::fmod(now, spinner_step_ms) + 0.5;
+    }
+
+    // The reader's Stop: what is on its way to the tab is let go of — a load
+    // asked for, a document coming, the pictures and fonts a page still
+    // waits for — and the tab stays on what it shows.
+    void stop_loading(std::size_t tab_index)
+    {
+        if (tab_index >= tabs.size())
+            return;
+        Tab& tab = tabs[tab_index];
+        if (pages_in_engines) {
+            if (tab.engine)
+                ask(tab, [](Browser& shell) { shell.m_impl->stop_loading(0); });
+            return;
+        }
+        if (!tab_loading(tab))
+            return;
+        std::erase_if(pending, [tab_index](Pending const& load) { return load.tab == tab_index; });
+        tab.navigating.reset();
+        tab.images_owed = false;
+        tab.pictures_coming.clear();
+        tab.fonts_owed = false;
+        tab.fonts_coming.clear();
+        tab.status = "Stopped";
+        if (&tab == active_tab())
+            sync_address();
+        refresh_hover();
+        dirty.mark();
+    }
+
+    // The Reload button is the Stop button while the page in front loads.
+    void reload_or_stop()
+    {
+        if (front_loading())
+            stop_loading(active);
+        else
+            reload();
+    }
+
     // --- The caret's blink ------------------------------------------------------------
 
     // A key or a button: the caret shows, steady, from now.
@@ -10497,7 +10603,8 @@ struct Browser::Impl {
         bool const caret_ran = advance_caret();
         bool const glided = advance_glide();
         bool const planes_ran = advance_planes();
-        return theme_ran || caret_ran || glided || planes_ran;
+        bool const loading_ran = advance_loading();
+        return theme_ran || caret_ran || glided || planes_ran || loading_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -10509,6 +10616,8 @@ struct Browser::Impl {
             due = due ? std::min(*due, 8.0) : 8.0; // the planes', while the page may be kept
         if (std::optional<double> const flip = next_caret_flip_ms(); flip && (!due || *flip < *due))
             due = flip;
+        if (std::optional<double> const turn = next_loading_ms(); turn && (!due || *turn < *due))
+            due = turn;
         return due;
     }
 
@@ -16427,7 +16536,7 @@ struct Browser::Impl {
             switch (stop) {
             case ChromeStop::Back: go(-1); break;
             case ChromeStop::Forward: go(+1); break;
-            case ChromeStop::Reload: reload(); break;
+            case ChromeStop::Reload: reload_or_stop(); break;
             case ChromeStop::Star: bookmark_page(); break;
             case ChromeStop::Reader: toggle_reader(); break;
             case ChromeStop::Menu: open_main_menu(); break;
@@ -16814,7 +16923,7 @@ struct Browser::Impl {
             case Hover::DragHandle: window_request = Browser::WindowRequest::Move; break;
             case Hover::Back: go(-1); break;
             case Hover::Forward: go(+1); break;
-            case Hover::Reload: reload(); break;
+            case Hover::Reload: reload_or_stop(); break;
             case Hover::Reader: toggle_reader(); break;
             case Hover::Star: bookmark_page(); break;
             case Hover::Bookmark:
@@ -17306,6 +17415,11 @@ struct Browser::Impl {
         } else {
             question_focus.reset();
         }
+        // Escape stops the page in front where it is still loading, as its
+        // button does; the key goes on to whoever else hears it.
+        if (key.key == Key::Escape && !key.ctrl && !key.alt && !key.shift && !address_focus && !find_focus && !engine_self
+            && front_loading())
+            stop_loading(active);
         // A toolbar button with the keyboard takes its keys.
         if (chrome_key(key))
             return;
@@ -17964,6 +18078,9 @@ struct Browser::Impl {
         Rect const header { 0, 0, width, c.bookmarks_bar.is_empty() ? c.toolbar.bottom() : c.bookmarks_bar.bottom() };
         frame.fill_rect(header, window_active ? t.chrome_background : t.chrome_background_inactive);
         paint_pictures(frame_pictures, header, { header });
+        // The tabs that are loading, and the step their rings are drawn at.
+        loading_drawn = loading_signature();
+        int const ring_phase = spinner_phase();
 
         // Tab strip.
         for (std::size_t i = 0; i < c.tabs.size(); ++i) {
@@ -18027,7 +18144,9 @@ struct Browser::Impl {
                 // own, or a sheet of paper for a page that has none. No
                 // title, and nothing to close it by.
                 int const size = t.tab_icon_size;
-                if (tabs[i].favicon) {
+                if (tab_loading(tabs[i])) {
+                    draw_spinner(frame, rect, size, t.tab_loading, ring_phase);
+                } else if (tabs[i].favicon) {
                     frame.draw_scaled(*tabs[i].favicon,
                         Rect { rect.x + (rect.width - size) / 2, rect.y + (rect.height - size) / 2, size, size });
                 } else {
@@ -18043,6 +18162,12 @@ struct Browser::Impl {
                 // the tab in front.
                 int const size = t.tab_icon_size;
                 draw_icon(frame, Icon::Key, Rect { rect.x + t.padding + 2, rect.y + (rect.height - size) / 2, size, size }, size, t.accent);
+                text_x += static_cast<float>(size + t.padding);
+            } else if (tab_loading(tabs[i])) {
+                // A page on its way: a ring that turns, where its icon goes.
+                int const size = t.tab_icon_size;
+                draw_spinner(frame, Rect { rect.x + t.padding + 2, rect.y + (rect.height - size) / 2, size, size }, size, t.tab_loading,
+                    ring_phase);
                 text_x += static_cast<float>(size + t.padding);
             } else if (tabs[i].favicon) {
                 // The icon before the title, which moves over only when one
@@ -18099,7 +18224,8 @@ struct Browser::Impl {
         }
         paint_button(c.back_button, Icon::Back, can_go(-1), hover == Hover::Back, pressed == Hover::Back);
         paint_button(c.forward_button, Icon::Forward, can_go(+1), hover == Hover::Forward, pressed == Hover::Forward);
-        paint_button(c.reload_button, Icon::Reload, tab && tab->current() != nullptr,
+        // Reload is Stop while the page in front is loading: a cross.
+        paint_button(c.reload_button, tab && tab_loading(*tab) ? Icon::Close : Icon::Reload, tab && tab->current() != nullptr,
             hover == Hover::Reload, pressed == Hover::Reload);
         paint_button(c.reader_button, Icon::Reader, reader_available(), hover == Hover::Reader, pressed == Hover::Reader);
         paint_button(c.star_button, page_bookmarked() ? Icon::StarFilled : Icon::Star, can_bookmark_page(), hover == Hover::Star,
@@ -20812,6 +20938,8 @@ void Browser::open_in_new_tab(net::Url const& url) { m_impl->open_in_new_tab(url
 void Browser::back() { m_impl->go(-1); }
 void Browser::forward() { m_impl->go(+1); }
 void Browser::reload() { m_impl->reload(); }
+void Browser::stop() { m_impl->stop_loading(m_impl->active); }
+bool Browser::tab_loading(std::size_t index) const { return index < m_impl->tabs.size() && m_impl->tab_loading(m_impl->tabs[index]); }
 void Browser::new_tab() { m_impl->new_tab(); }
 void Browser::close_tab(std::size_t index) { m_impl->close_tab(index); }
 void Browser::select_tab(std::size_t index) { m_impl->select_tab(index); }

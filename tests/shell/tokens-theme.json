@@ -5,6 +5,7 @@
     "toolbar-icon": "#ffff00",
     "tab-text": "#00ff00",
     "tab-line": "#ff00ff",
+    "tab-loading": "#12fe34",
     "address-background-focus": "#203040",
     "address-text-focus": "#ffffff",
     "address-border-focus": "#ff8000",

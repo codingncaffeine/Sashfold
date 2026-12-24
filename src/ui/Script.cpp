@@ -841,6 +841,34 @@ struct Runner {
         } else if (command == "reload") {
             browser.reload();
             settle();
+        } else if (command == "begin") {
+            // `begin <url|path>`: open without waiting for the load, which
+            // is then under way until `settle`, or `stop` lets go of it.
+            std::optional<net::Url> const url = url_from(argument);
+            if (!url)
+                return fail("begin: not a URL: " + argument);
+            browser.open(*url);
+        } else if (command == "settle") {
+            settle();
+        } else if (command == "stop") {
+            browser.stop();
+            settle();
+        } else if (command == "pass") {
+            // `pass <ms>`: the clock moves and the window's own clockwork
+            // runs; no step of loading is taken.
+            auto const ms = int_arg(0);
+            if (!ms || *ms < 0)
+                return fail("pass: needs a number of milliseconds");
+            clock_ms += *ms;
+            browser.run_scripts();
+        } else if (command == "assert-loading") {
+            // `assert-loading yes|no [<tab>]`: the tab in front, or the one numbered.
+            if (args.empty() || (args[0] != "yes" && args[0] != "no"))
+                return fail("assert-loading yes|no [<tab>]");
+            auto const tab = args.size() > 1 ? int_arg(1) : std::optional<int> { static_cast<int>(browser.active_tab()) };
+            if (!tab || *tab < 0)
+                return fail("assert-loading: the tab is a number from 0");
+            expect_equal("assert-loading", browser.tab_loading(static_cast<std::size_t>(*tab)) ? "yes" : "no", args[0]);
         } else if (command == "new-tab") {
             browser.new_tab_in(argument); // in the container named, the default when none
         } else if (command == "assert-container") {

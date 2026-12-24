@@ -22,6 +22,11 @@
 //   type <text>          type into whatever has focus
 //   key <chord>          e.g. Enter, Escape, ctrl+l, alt+left, ctrl+shift+tab
 //   back | forward | reload | new-tab [<container>] | close-tab [n] | select-tab <n>
+//   begin <url|path>     open without waiting for the load: it is under
+//                        way until `settle`, or `stop` lets go of it
+//   stop                 the Stop button's doing        settle
+//   pass <ms>            the clock moves, no step of loading is taken
+//   assert-loading yes|no [<tab>]   whether the tab's page is still coming
 //   assert-container <name>   the active tab's container ("" = the default)
 //   resize <w> <h>
 //   screenshot <path>    write the frame as PNG

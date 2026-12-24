@@ -127,6 +127,9 @@ struct Theme {
     // unless a file names it, and a container's stripe goes over it.
     Color tab_text = Color::rgb(0xe6, 0xe8, 0xec); // chrome-text
     Color tab_line = Color::rgba(0, 0, 0, 0);
+    // The ring a tab wears in its icon's place while its page is loading:
+    // tab_loading.
+    Color tab_loading = Color::rgb(0x5b, 0x9c, 0xf6); // accent
     // A field with the focus — the address bar, the find box, the
     // palette's: toolbar_field_focus, toolbar_field_text_focus,
     // toolbar_field_border_focus — and the band over its selected text,

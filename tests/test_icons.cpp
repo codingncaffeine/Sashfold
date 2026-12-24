@@ -169,5 +169,53 @@ int main()
     CHECK_EQ(static_cast<int>(icon_coverage(Icon::Folder, 16, 11, 3)), 0);
     CHECK_EQ(static_cast<int>(icon_coverage(Icon::Folder, 16, 8, 9)), 0);
 
+    // --- The ring a loading tab wears ---------------------------------------------
+    // At 16 px the ring's spine is 5 px from (8, 8) and its stroke covers
+    // 4.25 to 5.75 from there. At phase 0 the quarter from three o'clock
+    // round to six is open: at the right the row above y = 8 is inked and
+    // the row below is not, at the foot the column left of x = 8 is and the
+    // column right of it is not; the top and the left are whole.
+    CHECK(spinner_coverage(0, 16, 12, 7) > 0);
+    CHECK_EQ(static_cast<int>(spinner_coverage(0, 16, 12, 8)), 0);
+    CHECK_EQ(static_cast<int>(spinner_coverage(0, 16, 13, 8)), 0);
+    CHECK(spinner_coverage(0, 16, 7, 12) > 0);
+    CHECK_EQ(static_cast<int>(spinner_coverage(0, 16, 8, 12)), 0);
+    CHECK_EQ(static_cast<int>(spinner_coverage(0, 16, 11, 11)), 0); // the middle of the open quarter
+    CHECK(spinner_coverage(0, 16, 8, 3) > 0);
+    CHECK(spinner_coverage(0, 16, 3, 8) > 0);
+    CHECK(spinner_coverage(0, 16, 4, 4) > 0);
+    CHECK_EQ(static_cast<int>(spinner_coverage(0, 16, 8, 8)), 0); // a ring: nothing in its middle
+    // Half a turn on, the open quarter is the one opposite.
+    CHECK_EQ(static_cast<int>(spinner_coverage(8, 16, 4, 4)), 0);
+    CHECK(spinner_coverage(8, 16, 11, 11) > 0);
+    // Four phases on is a quarter turn clockwise, to the sample: the pixel
+    // (x, y) lands on (15 - y, x). And each phase is another picture than
+    // the one before it.
+    for (int const size : { 16, 20, 32 }) {
+        for (int phase = 0; phase < spinner_phases; ++phase) {
+            int differing = 0;
+            int moved = 0;
+            int inked = 0;
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    differing += spinner_coverage(phase + 4, size, size - 1 - y, x) != spinner_coverage(phase, size, x, y);
+                    moved += spinner_coverage(phase + 1, size, x, y) != spinner_coverage(phase, size, x, y);
+                    inked += spinner_coverage(phase, size, x, y) != 0;
+                }
+            }
+            CHECK_EQ(differing, 0);
+            CHECK(moved > 0);
+            CHECK(inked > size);
+        }
+    }
+    // The phases go round: sixteen on is where it began, and one before the
+    // first is the last.
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            CHECK_EQ(static_cast<int>(spinner_coverage(spinner_phases + 3, 16, x, y)), static_cast<int>(spinner_coverage(3, 16, x, y)));
+            CHECK_EQ(static_cast<int>(spinner_coverage(-1, 16, x, y)), static_cast<int>(spinner_coverage(spinner_phases - 1, 16, x, y)));
+        }
+    }
+
     return sashfold::test::report("icons");
 }

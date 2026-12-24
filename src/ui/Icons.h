@@ -44,4 +44,11 @@ void draw_icon(Bitmap& target, Icon icon, Rect const& box, int size, Color color
 // strokes cover, 0 to 255: what draw_icon composites through. For tests.
 std::uint8_t icon_coverage(Icon icon, int size, int x, int y);
 
+// What a tab wears while its page is loading: a ring three quarters round,
+// its open quarter beginning at step `phase` of spinner_phases around the
+// clock from three, so that drawing the phases in turn turns the ring.
+inline constexpr int spinner_phases = 16;
+void draw_spinner(Bitmap& target, Rect const& box, int size, Color color, int phase);
+std::uint8_t spinner_coverage(int phase, int size, int x, int y);
+
 }

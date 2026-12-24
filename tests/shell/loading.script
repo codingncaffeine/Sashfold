@@ -1,0 +1,94 @@
+# Loading feedback: while a tab's page is still coming the tab wears a ring
+# that turns in its icon's place, the Reload button is a Stop button, and
+# Stop — the button or Escape — lets go of what was on its way and leaves
+# the tab on the page it shows.
+# (`begin` opens without waiting for the load; `pass` moves the clock without
+# taking a step of loading; `settle` waits the load out.)
+resize 800 500
+open data:text/html,<title>One</title><p>first page</p>
+
+# At rest: no ring in the tab, and the Reload button's arrow, which leaves
+# the button's middle empty.
+assert-loading no
+assert-ink #5b9cf6 14 12 16 16 0 0
+assert-pixel 88 55 #2c313a
+
+# A load begun: the tab still shows the page it had, under a ring in the
+# theme's accent, and the button is a cross, which fills its middle.
+begin data:text/html,<title>Two</title><p>second page</p>
+assert-loading yes
+assert-title One
+assert-text first page
+assert-ink #5b9cf6 14 12 16 16 20
+assert-pixel 88 55 #e6e8ec
+# The ring is open for a quarter: at first from three o'clock round to six,
+# so its lower left is drawn and its lower right is not.
+assert-pixel 17 23 #5b9cf6
+assert-pixel 26 23 #2c313a
+
+# It turns with the clock, a sixteenth of a turn every 50 ms, and turning it
+# paints the header alone: the page under it is not painted again. A quarter
+# turn on, the open quarter is the lower left.
+mark
+pass 50
+assert-ink #5b9cf6 14 12 16 16 20
+assert-header-paints 1
+pass 10
+assert-ink #5b9cf6 14 12 16 16 20
+assert-header-paints 1
+pass 140
+assert-pixel 26 23 #5b9cf6
+assert-pixel 17 23 #2c313a
+assert-header-paints 2
+
+# Escape stops it: the page that was there stays, the ring is gone, the
+# button is Reload again and the address is the shown page's.
+key Escape
+assert-loading no
+assert-title One
+assert-text first page
+assert-status Stopped
+assert-ink #5b9cf6 14 12 16 16 0 0
+assert-pixel 88 55 #2c313a
+assert-address-ends first page</p>
+
+# The button stops it too.
+begin data:text/html,<title>Two</title><p>second page</p>
+assert-loading yes
+click 88 55
+assert-loading no
+assert-title One
+assert-status Stopped
+
+# Stop with nothing on its way does nothing, and a press of the button then
+# is a reload.
+stop
+assert-title One
+assert-text first page
+
+# Left alone, the load arrives and the ring goes.
+begin data:text/html,<title>Two</title><p>second page</p>
+assert-loading yes
+settle
+assert-loading no
+assert-title Two
+assert-text second page
+assert-ink #5b9cf6 14 12 16 16 0 0
+# Back is still the page that was stopped on.
+back
+assert-title One
+
+# A pinned tab, which is its icon alone, wears the ring where its icon is.
+right-click-tab 0
+menu Pin tab
+begin data:text/html,<title>Three</title><p>third page</p>
+assert-loading yes
+assert-ink #5b9cf6 14 12 16 16 20
+settle
+assert-loading no
+assert-ink #5b9cf6 14 12 16 16 0 0
+
+# A tab behind is asked about by its number.
+new-tab
+assert-loading no 0
+assert-loading no 1

@@ -1,0 +1,38 @@
+# Planted-fault controls for tests/shell/loading.script: a loading tab's ring turns, the Reload button is Stop while the page in front loads, and Stop — the button or Escape — lets go of what was on its way.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/loading.script
+
+control turn
+file src/ui/Browser.cpp
+fails 35 38 40 41 42
+plant s~return static_cast<int>\(static_cast<long long>\(std::max\(0\.0, script_now\(\)\) / spinner_step_ms\) % spinner_phases\);~return 0;~
+
+control escape
+file src/ui/Browser.cpp
+fails 48 49 50 53 60 66 67 79
+plant s~            && front_loading\(\)\)\n            stop_loading\(active\);~            \&\& front_loading())\n            dirty.mark();~
+
+control button
+file src/ui/Browser.cpp
+fails 61
+plant s~case Hover::Reload: reload_or_stop\(\); break;~case Hover::Reload: reload(); break;~
+
+control asked
+file src/ui/Browser.cpp
+fails 48 49 50 53 60 61 66 67 79
+plant s~        std::erase_if\(pending, \[tab_index\]\(Pending const& load\) \{ return load\.tab == tab_index; \}\);\n        tab\.navigating\.reset\(\);~        tab.navigating.reset();~
+
+control begun
+file src/ui/Browser.cpp
+fails 19 22 23 26 34 35 37 38 40 42 48 49 50 53 57 60 61 66 67 71 79 85 86
+plant s~        if \(std::any_of\(pending\.begin\(\), pending\.end\(\), \[index\]\(Pending const& load\) \{ return load\.tab == index; \}\)\)\n            return true;\n        return &tab == shown_tab\(\)~        (void)index;\n        return \&tab == shown_tab()~
+
+control cross
+file src/ui/Browser.cpp
+fails 23
+plant s~tab && tab_loading\(\*tab\) \? Icon::Close : Icon::Reload~Icon::Reload~
+
+control pinned
+file src/ui/Browser.cpp
+fails 86
+plant s~                if \(tab_loading\(tabs\[i\]\)\) \{\n                    draw_spinner\(frame, rect, size, t\.tab_loading, ring_phase\);\n                \} else if \(tabs\[i\]\.favicon\) \{~                if (tabs[i].favicon) {~

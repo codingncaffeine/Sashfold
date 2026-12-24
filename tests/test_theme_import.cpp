@@ -249,6 +249,21 @@ int main(int argc, char** argv)
         std::optional<ImportedTheme> const told = import_browser_theme(
             R"({ "name": "E", "theme": { "colors": { "frame": [1, 2, 3] } } })", none, BrowserThemeKind::Chrome);
         CHECK(told && told->kind == BrowserThemeKind::Chrome);
+        // The ring a loading tab wears is that browser's tab_loading; a
+        // theme that does not name it gets its accent, as a theme of ours does.
+        std::optional<ImportedTheme> const ringed = import_browser_theme(
+            R"({ "name": "F", "theme": { "colors": { "frame": "#fff", "tab_background_text": "#000", "tab_loading": "#12fe34" } } })",
+            none, std::nullopt);
+        CHECK(ringed.has_value());
+        if (ringed) {
+            CHECK(Theme::from_json(ringed->json).tab_loading == Color::rgb(0x12, 0xfe, 0x34));
+            CHECK(std::none_of(ringed->notes.begin(), ringed->notes.end(),
+                [](std::string const& note) { return note.find("tab_loading") != std::string::npos; }));
+        }
+        if (strings) {
+            Theme const unringed = Theme::from_json(strings->json);
+            CHECK(unringed.tab_loading == unringed.accent);
+        }
         // A light Firefox theme — dark words — takes the light palette.
         if (strings) {
             Theme const theme = Theme::from_json(strings->json);

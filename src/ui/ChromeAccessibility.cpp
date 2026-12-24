@@ -131,8 +131,14 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
         browser.can_go_forward() ? 0 : bit(State::Disabled))
         .key_shortcuts
         = "Alt+ArrowRight";
-    add("reload", toolbar, Role::Button, "Reload", c.reload_button, [](Browser& b, platform::WindowAction const&) { b.reload(); })
-        .key_shortcuts = "F5";
+    // Reload is Stop while the page in front is loading.
+    if (browser.tab_loading(browser.active_tab())) {
+        add("reload", toolbar, Role::Button, "Stop", c.reload_button, [](Browser& b, platform::WindowAction const&) { b.stop(); })
+            .key_shortcuts = "Escape";
+    } else {
+        add("reload", toolbar, Role::Button, "Reload", c.reload_button, [](Browser& b, platform::WindowAction const&) { b.reload(); })
+            .key_shortcuts = "F5";
+    }
     {
         std::string const& text = browser.address_text();
         auto const [from, to] = browser.address_selection();

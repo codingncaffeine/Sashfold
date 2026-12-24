@@ -16,6 +16,11 @@ assert-pixel 780 55 #c3c70c
 assert-pixel 50 6 #ff00ff
 assert-pixel 16 16 #00ff00
 
+# The ring a loading tab wears in its icon's place.
+begin data:text/html,<title>Tokens</title><p>y</p>
+assert-pixel 17 23 #12fe34
+stop
+
 # The address bar at rest wears the field's colors; with the focus, its own.
 assert-pixel 118 56 #14161b
 assert-pixel 114 56 #3a404b

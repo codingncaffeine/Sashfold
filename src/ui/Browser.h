@@ -739,6 +739,14 @@ public:
     void back();
     void forward();
     void reload();
+    // Stop: what is on its way to the tab in front is let go of — a load
+    // asked for, a document coming, the pictures and fonts its page still
+    // waits for — and the tab stays on what it shows. The Reload button is
+    // this while that tab is loading, and so is Escape.
+    void stop();
+    // Whether a tab's page is still coming: its tab wears a ring that turns
+    // in its icon's place meanwhile.
+    bool tab_loading(std::size_t index) const;
     void new_tab();
     void close_tab(std::size_t index);
     void select_tab(std::size_t index);
