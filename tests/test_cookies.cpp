@@ -166,5 +166,45 @@ int main()
         CHECK_EQ(copy.size(), std::size_t { 3 });
     }
 
+    // When a cookie was first set is kept — through being set again, and
+    // through the file — and cookies are dropped by it: those first set at
+    // or after a moment, or all of them.
+    {
+        CookieJar jar;
+        Url const site = url_of("https://example.com/");
+        Url const other = url_of("https://other.example/");
+        jar.store(site, nullptr, set_cookie({ "early=1; Path=/" }), now);
+        jar.store(other, nullptr, set_cookie({ "middle=1; Path=/" }), now + 3600);
+        jar.store(site, nullptr, set_cookie({ "late=1; Path=/" }), now + 7200);
+        jar.store(site, nullptr, set_cookie({ "early=2; Path=/" }), now + 7300); // set again: as old as it was
+        std::string const text = jar.serialize();
+        CHECK(text.find("example.com\tFALSE\t/\tFALSE\t0\tearly\t2\n#Stored\t" + std::to_string(now) + "\texample.com\t/\tearly\n") != std::string::npos);
+        CHECK(text.find("#Stored\t" + std::to_string(now + 7200) + "\texample.com\t/\tlate\n") != std::string::npos);
+        // The file read back clears the same way.
+        CookieJar copy;
+        copy.load(text, now + 7400);
+        CHECK_EQ(copy.serialize(), text);
+        for (CookieJar* const one : { &jar, &copy }) {
+            std::uint64_t const before = one->changes();
+            CHECK_EQ(one->clear_since(now + 9000), std::size_t { 0 }); // nothing that late
+            CHECK_EQ(one->changes(), before);
+            CHECK_EQ(one->clear_since(now + 7200), std::size_t { 1 }); // the moment itself is included
+            CHECK(one->changes() > before);
+            CHECK_EQ(one->cookie_header(site, nullptr, now + 7400), std::string("early=2"));
+            CHECK_EQ(one->clear_since(now + 1), std::size_t { 1 });
+            CHECK_EQ(one->cookie_header(other, nullptr, now + 7400), std::string(""));
+            CHECK_EQ(one->size(), std::size_t { 1 });
+            CHECK_EQ(one->clear_since(0), std::size_t { 1 }); // all of them
+            CHECK_EQ(one->size(), std::size_t { 0 });
+        }
+        // A cookie another program's file brought, with no word of when it
+        // was set, is old: only "all" takes it.
+        CookieJar foreign;
+        foreign.load("example.com\tFALSE\t/\tFALSE\t0\tplain\t1\n#Stored\tnot-a-number\texample.com\t/\tplain\n#Stored\t5\n", now);
+        CHECK_EQ(foreign.size(), std::size_t { 1 });
+        CHECK_EQ(foreign.clear_since(1), std::size_t { 0 });
+        CHECK_EQ(foreign.clear_since(0), std::size_t { 1 });
+    }
+
     return sashfold::test::report("cookies");
 }

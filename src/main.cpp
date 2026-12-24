@@ -1841,7 +1841,18 @@ public:
     {
         {
             std::lock_guard<std::mutex> const lock(m_mutex);
-            m_owed[path.string()] = std::move(text);
+            m_owed[path.string()] = Owed { std::move(text), nullptr };
+        }
+        m_wake.notify_one();
+    }
+    // The same for a text that is made here, on the writer's thread, by
+    // something that may be called from any: a long file — the history —
+    // then costs the window's thread nothing.
+    void write(std::filesystem::path const& path, std::function<std::string()> make)
+    {
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            m_owed[path.string()] = Owed { {}, std::move(make) };
         }
         m_wake.notify_one();
     }
@@ -1850,7 +1861,7 @@ private:
     void run()
     {
         for (;;) {
-            std::map<std::string, std::string> batch;
+            std::map<std::string, Owed> batch;
             {
                 std::unique_lock<std::mutex> lock(m_mutex);
                 m_wake.wait(lock, [this] { return m_ending || !m_owed.empty(); });
@@ -1858,15 +1869,19 @@ private:
                     return; // ending, with nothing owed
                 batch.swap(m_owed);
             }
-            for (auto const& [path, text] : batch) {
-                if (!write_text_file_atomically(path, text))
+            for (auto const& [path, owed] : batch) {
+                if (!write_text_file_atomically(path, owed.make ? owed.make() : owed.text))
                     std::cerr << "sashfold: could not write " << path << "\n";
             }
         }
     }
+    struct Owed {
+        std::string text;
+        std::function<std::string()> make; // or the text is what this gives
+    };
     std::mutex m_mutex;
     std::condition_variable m_wake;
-    std::map<std::string, std::string> m_owed;
+    std::map<std::string, Owed> m_owed;
     bool m_ending = false;
     std::thread m_thread;
 };
@@ -2688,7 +2703,10 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             if (throttled) {
                 owed = true;
             } else {
-                writer.write(profile_path / name, browser.profile_file(name));
+                if (std::function<std::string()> make = browser.profile_file_maker(name))
+                    writer.write(profile_path / name, std::move(make));
+                else
+                    writer.write(profile_path / name, browser.profile_file(name));
                 saved_files[name] = changes;
                 last_profile_write = now;
             }

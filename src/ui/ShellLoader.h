@@ -61,6 +61,7 @@ public:
     std::string cookies_for(net::Url const& url, std::string_view container = {}) override;
     void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {}) override;
     std::size_t blocked_requests() const override { return m_blocked.load(); }
+    Cleared clear_data(std::int64_t since, bool cookies, bool cache) override;
     net::Blocklists const* content_lists() const override { return &m_blocklists; }
 
     // The lists every request is judged by. A navigation a list refuses

@@ -369,6 +369,8 @@ add_library(sashfold_core STATIC
   src/ui/Cosmetic.cpp
   src/ui/Downloads.cpp
   src/ui/Forms.cpp
+  src/ui/History.cpp
+  src/ui/HistoryPage.cpp
   src/ui/Icons.cpp
   src/ui/InternalPages.cpp
   src/ui/KeySettings.cpp

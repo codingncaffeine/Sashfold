@@ -545,6 +545,26 @@ int main()
             CHECK_EQ(small.disk_bytes(), std::size_t { 0 });
             CHECK_EQ(files_in(), std::size_t { 0 });
         }
+        {
+            // What was stored at or after a moment is forgotten, its files
+            // with it, and what is older stays; 0 forgets everything.
+            HttpCache timed;
+            timed.set_directory(dir.string());
+            Url const early = url_of("http://example.com/early");
+            Url const late = url_of("http://example.com/late");
+            CHECK(timed.store(early, ok({ { "Cache-Control", "max-age=9000" } }, "early body"), now));
+            CHECK(timed.store(late, ok({ { "Cache-Control", "max-age=9000" } }, "late body"), now + 3600));
+            CHECK_EQ(files_in(), std::size_t { 4 });
+            CHECK_EQ(timed.clear_since(now + 3601), std::size_t { 0 });
+            CHECK_EQ(timed.clear_since(now + 3600), std::size_t { 1 }); // the moment itself is included
+            CHECK(fresh_hit(timed, early, now + 3700) != nullptr);
+            CHECK(fresh_hit(timed, late, now + 3700) == nullptr);
+            CHECK_EQ(files_in(), std::size_t { 2 });
+            CHECK_EQ(timed.clear_since(0), std::size_t { 1 });
+            CHECK_EQ(timed.size(), std::size_t { 0 });
+            CHECK_EQ(files_in(), std::size_t { 0 });
+            CHECK_EQ(timed.disk_bytes(), std::size_t { 0 });
+        }
         std::filesystem::remove_all(dir, error);
     }
 

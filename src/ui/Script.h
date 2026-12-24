@@ -27,6 +27,8 @@
 //   stop                 the Stop button's doing        settle
 //   pass <ms>            the clock moves, no step of loading is taken
 //   assert-loading yes|no [<tab>]   whether the tab's page is still coming
+//   assert-suggestions <typed> => <url> | <url>   what history would
+//                        suggest for what has been typed, best first
 //   assert-zoom <percent>   the level the page in front is at
 //   ctrl-wheel-at <x> <y> <notches>   the wheel with Ctrl held
 //   profile-save <name> | profile-restore <name>   one of the profile's

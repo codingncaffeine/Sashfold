@@ -271,6 +271,21 @@ public:
         (void)set_cookie_line;
         (void)container;
     }
+    // What "clear browsing data" takes away of the session's: the cookies
+    // first set and the cached responses stored at or after a moment, in
+    // seconds since the epoch — all of them for 0 — in every container.
+    // How many of each went. A loader that keeps neither clears nothing.
+    struct Cleared {
+        std::size_t cookies = 0;
+        std::size_t cached = 0;
+    };
+    virtual Cleared clear_data(std::int64_t since, bool cookies, bool cache)
+    {
+        (void)since;
+        (void)cookies;
+        (void)cache;
+        return {};
+    }
     // How many requests the session's blocklists have refused so far.
     virtual std::size_t blocked_requests() const { return 0; }
     // The session's lists, for their element-hiding rules; null for a
@@ -785,14 +800,33 @@ public:
     // site back at the level every site begins at.
     void step_zoom(int direction);
 
+    // --- History ------------------------------------------------------------
+    // Every page gone to is kept, with when and what it is called, for
+    // ninety days (ui/History.h): about:history lists and searches the
+    // visits and clears browsing data by how far back it goes — Ctrl+H,
+    // Ctrl+Shift+Delete, the main menu — and the address bar suggests from
+    // them. The profile keeps it as history.json.
+    void open_history();
+    // The addresses history would suggest for what has been typed, best
+    // first, joined by " | " (for scripts).
+    std::string history_suggestions(std::string const& typed, std::size_t limit = 5) const;
+    // The time in the world: seconds since the epoch, and what a moment of
+    // it is on the reader's own calendar and clock. The system's unless
+    // set; a script gives its own, so that its visits are when it says.
+    void set_time_source(std::function<std::int64_t()> unix_now, std::function<WallTime(std::int64_t)> local_time);
+
     // --- The profile's files ------------------------------------------------
     // What the shell keeps between runs beside the session, the bookmarks
     // and the pages' storage, each a file of the profile by its name
-    // ("zoom.json"): the text it holds now, read back at the next start —
+    // ("zoom.json", "history.json"): the text it holds now, read back at the next start —
     // false, nothing changed, for a text that is not that file — and a count
     // that moves when it has changed and is to be written.
     static std::vector<std::string> profile_files();
     std::string profile_file(std::string_view name) const;
+    // For a file that may be long, what makes its text and may be called
+    // on any thread, for as long as whoever holds it likes: the profile's
+    // writer then makes the text itself. Null for the others.
+    std::function<std::string()> profile_file_maker(std::string_view name) const;
     bool restore_profile_file(std::string_view name, std::string_view text);
     std::uint64_t profile_file_changes(std::string_view name) const;
 

@@ -1,0 +1,197 @@
+# History: every page gone to is kept with when and what it is called; the
+# history page lists the visits a day at a time, the latest first, searches
+# them and takes them away; browsing data is cleared by how far back it
+# goes; the main menu offers the pages visited last; and the profile keeps
+# it all between runs.
+# (The script's clock begins on Monday, January 5, 2026 at 9:41:20 in the
+# morning and moves only with `advance`. `assert-console` reads what
+# `page-script` printed — here, the rows of the history page in order.)
+resize 1200 820
+
+# A visit is a page gone to: a page loaded again, or gone back and forward
+# to, is not another.
+open data:text/html,<title>Alpha</title>alpha
+advance 60000
+open data:text/html,<title>Beta</title>beta <a href="%23part">partlink</a>
+reload
+back
+forward
+assert-title Beta
+
+# Ctrl+H opens the history page in a tab of its own: today's visits under
+# the day, each with its time, the latest first.
+key ctrl+h
+assert-tabs 2
+assert-title History
+assert-url about:history
+assert-text Monday, January 5, 2026
+assert-text 9:42 AM
+assert-text 9:41 AM
+page-script console.log('first list: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console first list: Beta > Alpha
+
+# Another address is another visit, the same page's part included; and a
+# page that renames itself is listed by its new name. Ctrl+H again goes to
+# the tab that has the page, and draws it anew.
+select-tab 0
+click-text partlink
+advance 60000
+open data:text/html,<title>Early name</title>gamma<script>setTimeout(function () { document.title = 'Late name' }, 100)</script>
+advance 200
+assert-title Late name
+key ctrl+h
+assert-tabs 2
+page-script console.log('second list: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console second list: Late name > Beta > Beta > Alpha
+
+# A search: every word, in the title or the address, whatever its case.
+focus q
+type LATE name
+key Enter
+assert-url about:history?q=LATE+name
+assert-text 1 visit found
+assert-no-text Alpha
+click-text-nth 3 Clear
+assert-url about:history
+assert-text Alpha
+
+# One visit taken away, from its own row: the page says so, and its address
+# is the list's again, not the asking's.
+click-text Remove
+assert-url about:history
+assert-text Removed that visit from history.
+page-script console.log('third list: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console third list: Beta > Beta > Alpha
+
+select-tab 0
+
+# An address the reader typed is marked as typed in the profile's file: it
+# counts for more when addresses are suggested.
+assert-profile-file-lacks history.json "typed"
+navigate data:text/html,<title>Typed</title>typed
+assert-title Typed
+assert-profile-file history.json "typed": [
+# Suggestions come from history: what begins with what was typed, the
+# address the reader typed ahead of the ones links led to.
+assert-suggestions data:text/html,<title> => data:text/html,<title>Typed</title>typed | data:text/html,<title>Beta</title>beta <a href="%23part">partlink</a> | data:text/html,<title>Beta</title>beta <a href="%23part">partlink</a>#part | data:text/html,<title>Alpha</title>alpha
+assert-suggestions alpha => data:text/html,<title>Alpha</title>alpha
+assert-suggestions nothing-of-the-kind => 
+
+# The main menu's History: the page, clearing, the tab closed last, and the
+# pages visited last, each once. Choosing one goes to it.
+main-menu
+menu History
+assert-menu Show all history | Clear browsing data… | - | (Reopen closed tab) | - | Typed | Beta | Beta | Alpha
+menu Alpha
+assert-title Alpha
+assert-tabs 2
+
+# Clear browsing data, by how far back it goes. Two hours on, a page stores
+# something and two more pages are visited; clearing the last hour takes
+# those visits and what was stored within it, and leaves what is older.
+open history-store.html
+page-script localStorage.setItem('early', '1')
+advance 7200000
+open data:text/html,<title>Recent</title>recent
+key ctrl+shift+delete
+assert-tabs 2
+assert-url about:history?view=clear
+assert-text Clear browsing data
+assert-text Time range
+focus go
+key Enter
+assert-url about:history?view=clear
+assert-text Cleared from the last hour: 1 visit, 0 cookies, the stored data of 0 sites, 0 cached files.
+key ctrl+h
+assert-no-text Recent
+assert-text Store
+assert-text Alpha
+select-tab 0
+back
+assert-title Store
+page-script console.log('kept: ' + localStorage.length + ' ' + localStorage.getItem('early'))
+assert-console kept: 1 1
+# Stored now, it is within the hour, and goes; with history unmarked the
+# visits stay.
+page-script localStorage.setItem('late', '2')
+key ctrl+shift+delete
+focus history
+key Space
+focus go
+key Enter
+assert-text Cleared from the last hour: 0 cookies, the stored data of 1 site, 0 cached files.
+select-tab 0
+page-script console.log('after: ' + localStorage.length)
+assert-console after: 0
+key ctrl+h
+assert-text Store
+assert-text Alpha
+
+# With nothing marked, nothing is cleared, and the page says so.
+key ctrl+shift+delete
+focus history
+key Space
+focus cookies
+key Space
+focus cache
+key Space
+focus go
+key Enter
+assert-text Nothing was marked to clear.
+
+# All time: every visit goes.
+focus history
+key Space
+focus range
+key Down
+key Down
+key Down
+key Down
+focus go
+key Enter
+assert-text Cleared from all time:
+key ctrl+h
+assert-text Nothing has been visited yet.
+assert-profile-file-lacks history.json "url"
+
+# The profile keeps it: the file read back is the history again.
+select-tab 0
+open data:text/html,<title>Kept one</title>kept
+advance 60000
+open data:text/html,<title>Kept two</title>kept
+assert-profile-file history.json "title": "Kept one"
+profile-save history.json
+key ctrl+shift+delete
+focus range
+key Down
+key Down
+key Down
+key Down
+focus go
+key Enter
+key ctrl+h
+assert-text Nothing has been visited yet.
+profile-restore history.json
+key ctrl+h
+page-script console.log('restored: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console restored: Kept two > Kept one
+
+# Only the history page itself may ask for a visit to be taken away or for
+# data to be cleared. A page of the web that links to such an address gets
+# the page, and nothing is done.
+select-tab 0
+open history-trap.html
+click-text traplink
+assert-title History
+assert-url about:history
+assert-no-text Removed
+assert-text Kept one
+back
+click-text sweeplink
+assert-title History
+assert-url about:history
+assert-no-text Cleared
+assert-text Kept one
+assert-text Kept two
+back
+assert-title Trap

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sashfold::ui {
@@ -24,6 +25,18 @@ std::string html_escape(std::string_view text);
 // and `more_style` (a <style> element) after it for a page with a look of
 // its own.
 std::string internal_page(std::string_view title, std::string_view body, std::string_view more_style = {});
+
+// The look the pages that manage something share — the bookmarks, the
+// history, the downloads, the settings: a title with a search beside it,
+// places down the left, and on the right a card that lists what is kept,
+// each row with what can be done to it. A <style> element for internal_page.
+std::string_view manager_page_style();
+
+// What an internal page's own address asks, read from its query: each
+// name with its value, in order, as a form sends them (+ a space, %xx a
+// byte). And a value written into such a query.
+std::vector<std::pair<std::string, std::string>> query_fields(std::string_view query);
+std::string encode_query_value(std::string_view value);
 
 // What the new-tab page is drawn from: the local time it opens at and the
 // milliseconds until the next minute (its clock ticks from there on the

@@ -380,6 +380,20 @@ void HttpCache::clear()
     m_disk_bytes = 0;
 }
 
+std::size_t HttpCache::clear_since(std::int64_t since)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::size_t gone = 0;
+    for (auto it = m_entries.begin(); it != m_entries.end();) {
+        auto const here = it++;
+        if (since <= 0 || here->second.stored_at >= since) {
+            drop(here, true);
+            ++gone;
+        }
+    }
+    return gone;
+}
+
 // Removes an entry — from memory, and from the directory when asked.
 void HttpCache::drop(std::unordered_map<std::string, Entry>::iterator it, bool files_too)
 {

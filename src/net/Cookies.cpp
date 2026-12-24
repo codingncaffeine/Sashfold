@@ -307,10 +307,12 @@ void CookieJar::store(Url const& url, Url const* first_party,
         });
         if (match != m_cookies.end()) {
             cookie.created = match->created;
+            cookie.stored = match->stored != 0 ? match->stored : now; // set again, it is as old as it was
             *match = std::move(cookie);
             ++m_changes;
         } else if (!cookie.expires || *cookie.expires > now) {
             cookie.created = ++m_counter;
+            cookie.stored = now;
             m_cookies.push_back(std::move(cookie));
             ++m_changes;
         }
@@ -381,6 +383,9 @@ std::string CookieJar::serialize() const
         out += '\t';
         out += cookie->value;
         out += '\n';
+        if (cookie->stored != 0) {
+            out += "#Stored\t" + std::to_string(cookie->stored) + '\t' + cookie->domain + '\t' + cookie->path + '\t' + cookie->name + '\n';
+        }
     }
     return out;
 }
@@ -401,6 +406,27 @@ void CookieJar::load(std::string_view text, std::int64_t now)
         if (line.starts_with("#HttpOnly_")) {
             cookie.http_only = true;
             line.remove_prefix(10);
+        } else if (line.starts_with("#Stored\t")) {
+            // When the cookie on the line before was first set: the moment,
+            // then its domain, path and name.
+            line.remove_prefix(8);
+            std::size_t const first = line.find('\t');
+            std::size_t const second = first == std::string_view::npos ? first : line.find('\t', first + 1);
+            std::size_t const third = second == std::string_view::npos ? second : line.find('\t', second + 1);
+            std::int64_t stored = 0;
+            if (third == std::string_view::npos)
+                continue;
+            auto const [end_of, failed] = std::from_chars(line.data(), line.data() + first, stored);
+            if (failed != std::errc {} || end_of != line.data() + first || stored <= 0)
+                continue;
+            std::string_view const domain = line.substr(first + 1, second - first - 1);
+            std::string_view const path = line.substr(second + 1, third - second - 1);
+            std::string_view const name = line.substr(third + 1);
+            for (Cookie& held : m_cookies) {
+                if (held.name == name && held.domain == domain && held.path == path)
+                    held.stored = stored;
+            }
+            continue;
         } else if (line.empty() || line.front() == '#') {
             continue;
         }
@@ -441,6 +467,7 @@ void CookieJar::load(std::string_view text, std::int64_t now)
         });
         if (match != m_cookies.end()) {
             cookie.created = match->created;
+            cookie.stored = match->stored;
             *match = std::move(cookie);
         } else {
             cookie.created = ++m_counter;
@@ -491,6 +518,16 @@ std::string CookieJar::cookie_header(
         header += cookie->value;
     }
     return header;
+}
+
+
+std::size_t CookieJar::clear_since(std::int64_t since)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::size_t const gone = std::erase_if(m_cookies, [since](Cookie const& cookie) { return since <= 0 || cookie.stored >= since; });
+    if (gone > 0)
+        ++m_changes;
+    return gone;
 }
 
 }

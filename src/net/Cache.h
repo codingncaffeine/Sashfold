@@ -96,6 +96,9 @@ public:
     }
     // Forgets everything, the directory's files included.
     void clear();
+    // Forgets what was stored at or after a moment — everything for 0 —
+    // its files included, and says how many responses went.
+    std::size_t clear_since(std::int64_t since);
 
 private:
     struct Entry {

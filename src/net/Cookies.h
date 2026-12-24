@@ -34,6 +34,9 @@ struct Cookie {
     bool http_only = false;
     std::optional<std::int64_t> expires; // unix seconds; absent = session cookie
     std::int64_t created = 0; // insertion order for the §5.4 sort
+    // When it was first set, in unix seconds; 0 when that is not known (a
+    // cookies file another program wrote). What "clear the last hour" goes by.
+    std::int64_t stored = 0;
 };
 
 // A jar serves every fetch made for its container, and those run on several
@@ -60,8 +63,15 @@ public:
     // cookie), name, value — an HttpOnly cookie's line prefixed
     // `#HttpOnly_` as curl writes it. And a file read back, added to what
     // the jar holds, a cookie already expired left out.
+    // When each cookie was first set goes into the file too, on a comment
+    // line of its own after the cookie's (`#Stored`, the moment, then the
+    // cookie's domain, path and name), which other readers of the format
+    // pass over.
     std::string serialize() const;
     void load(std::string_view text, std::int64_t now);
+    // Drops the cookies first set at or after a moment — every cookie for
+    // 0 — and says how many went.
+    std::size_t clear_since(std::int64_t since);
     // Moves whenever a cookie is stored, replaced, dropped or read in: a
     // host writes the jar out when it has moved.
     std::uint64_t changes() const

@@ -862,6 +862,13 @@ struct Runner {
                 return fail("pass: needs a number of milliseconds");
             clock_ms += *ms;
             browser.run_scripts();
+        } else if (command == "assert-suggestions") {
+            // `assert-suggestions <typed> => <url> | <url>`: what history
+            // would suggest for what has been typed, best first.
+            std::size_t const arrow = argument.find(" => ");
+            std::string const typed = argument.substr(0, arrow);
+            std::string const wanted = arrow == std::string::npos ? std::string() : argument.substr(arrow + 4);
+            expect_equal("assert-suggestions", browser.history_suggestions(typed), wanted);
         } else if (command == "assert-zoom") {
             // `assert-zoom <percent>`: the level the page in front is at.
             auto const percent = int_arg(0);
@@ -1699,6 +1706,28 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
     js::DateFollows const date_follows([&runner] { return runner.clock_ms; });
     // The new-tab page's time: a Monday morning, the same on every machine.
     browser.set_wall_clock([] { return WallTime { 2026, 1, 5, 1, 9, 41, 20 }; });
+    // The time in the world begins at that same Monday morning and moves
+    // with the script's clock; a moment's calendar day and time of day are
+    // worked out as at Greenwich, so that they are the same on every machine.
+    browser.set_time_source(
+        [&runner] { return std::int64_t { 1767606080 } + static_cast<std::int64_t>(runner.clock_ms / 1000.0); },
+        [](std::int64_t moment) {
+            std::int64_t const days = (moment >= 0 ? moment : moment - 86399) / 86400;
+            std::int64_t const of_day = moment - days * 86400;
+            // The civil date of a day count (from 1970-01-01), by eras of 400 years.
+            std::int64_t const z = days + 719468;
+            std::int64_t const era = (z >= 0 ? z : z - 146096) / 146097;
+            std::int64_t const day_of_era = z - era * 146097;
+            std::int64_t const year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+            std::int64_t const day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+            std::int64_t const month_from_march = (5 * day_of_year + 2) / 153;
+            std::int64_t const day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+            std::int64_t const month = month_from_march < 10 ? month_from_march + 3 : month_from_march - 9;
+            std::int64_t const year = year_of_era + era * 400 + (month <= 2 ? 1 : 0);
+            std::int64_t const weekday = ((days % 7) + 11) % 7; // 1970-01-01 was a Thursday
+            return WallTime { static_cast<int>(year), static_cast<int>(month), static_cast<int>(day), static_cast<int>(weekday),
+                static_cast<int>(of_day / 3600), static_cast<int>(of_day / 60 % 60), static_cast<int>(of_day % 60) };
+        });
     std::string line;
     while (!runner.skipping && std::getline(file, line)) {
         ++runner.line_number;

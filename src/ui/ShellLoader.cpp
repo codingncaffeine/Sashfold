@@ -528,6 +528,19 @@ net::FetchResult ShellLoader::load(net::Url const& url, std::string const& refer
     return load_document(url, referrer, bypass_cache, container, nullptr);
 }
 
+Loader::Cleared ShellLoader::clear_data(std::int64_t since, bool cookies, bool cache)
+{
+    Cleared gone;
+    if (cookies) {
+        gone.cookies += m_cookies.clear_since(since);
+        for (std::string const& name : container_names())
+            gone.cookies += this->cookies(name).clear_since(since);
+    }
+    if (cache)
+        gone.cached = m_cache.clear_since(since);
+    return gone;
+}
+
 net::FetchResult ShellLoader::load_document(net::Url const& url, std::string const& referrer,
     bool bypass_cache, std::string_view container, std::shared_ptr<net::BodyTap> const& tap)
 {

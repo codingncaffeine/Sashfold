@@ -37,6 +37,139 @@ std::string wrap(std::string_view title, std::string_view body)
 
 } // namespace
 
+std::vector<std::pair<std::string, std::string>> query_fields(std::string_view query)
+{
+    auto const hex = [](char c) {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    };
+    auto const decoded = [&hex](std::string_view text) {
+        std::string out;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == '+') {
+                out += ' ';
+            } else if (text[i] == '%' && i + 2 < text.size() && hex(text[i + 1]) >= 0 && hex(text[i + 2]) >= 0) {
+                out += static_cast<char>(hex(text[i + 1]) * 16 + hex(text[i + 2]));
+                i += 2;
+            } else {
+                out += text[i];
+            }
+        }
+        return out;
+    };
+    std::vector<std::pair<std::string, std::string>> fields;
+    while (!query.empty()) {
+        std::size_t const amp = query.find('&');
+        std::string_view const pair = query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view() : query.substr(amp + 1);
+        if (pair.empty())
+            continue;
+        std::size_t const equals = pair.find('=');
+        fields.emplace_back(decoded(pair.substr(0, equals)),
+            equals == std::string_view::npos ? std::string() : decoded(pair.substr(equals + 1)));
+    }
+    return fields;
+}
+
+std::string encode_query_value(std::string_view value)
+{
+    static constexpr char digits[] = "0123456789ABCDEF";
+    std::string out;
+    for (char const ch : value) {
+        auto const c = static_cast<unsigned char>(ch);
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~') {
+            out += ch;
+        } else {
+            out += '%';
+            out += digits[c >> 4];
+            out += digits[c & 15];
+        }
+    }
+    return out;
+}
+
+std::string_view manager_page_style()
+{
+    // A <style> element, as internal_page asks for one: what is handed over
+    // goes into the head as it is.
+    static constexpr std::string_view style = R"(<style>
+body { padding: 36px 48px; font-family: sans-serif }
+.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 0 0 20px 0 }
+.top h1 { margin: 0 }
+.search { display: flex; gap: 8px }
+.search input { width: 320px }
+input, select { box-sizing: border-box; padding: 7px 10px; font-size: 15px; border: 1px solid #c9ccd3; border-radius: 6px; background-color: #ffffff; color: #1d1f24 }
+button, a.button { display: inline-block; box-sizing: border-box; padding: 7px 14px; font-size: 14px; border: 1px solid #c9ccd3; border-radius: 6px; background-color: #ffffff; color: #1d1f24; text-decoration: none }
+button:hover, a.button:hover { background-color: #f0f2f6 }
+button.primary, a.button.primary { background-color: #1f5fbf; border-color: #1f5fbf; color: #ffffff }
+a.button.danger { border-color: #c4463a; color: #a5342a }
+.notice { background-color: #eef6ee; border: 1px solid #b7d8b7; border-radius: 8px; padding: 10px 16px; margin: 0 0 20px 0 }
+.panes { display: flex; gap: 24px; align-items: flex-start }
+.side { width: 290px; flex: none }
+.main { flex: 1; min-width: 0 }
+.card { background-color: #ffffff; border: 1px solid #d9dbe0; border-radius: 10px; margin: 0 0 20px 0; overflow: hidden }
+.card.pad { padding: 16px }
+h3 { font-size: 14px; margin: 0 0 10px 0; color: #1d1f24 }
+.places { padding: 8px }
+.place { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 12px; border-radius: 6px; color: #1d1f24; text-decoration: none; font-size: 15px }
+.place:hover { background-color: #f0f2f6 }
+.place.here { background-color: #e6eefb; color: #174a99; font-weight: bold }
+.place .label { flex: 1; min-width: 0 }
+.place .count { color: #5d6470; font-size: 13px; font-weight: normal }
+.rule { height: 1px; background-color: #ececf0; margin: 8px 4px 8px 4px }
+.choices a, .choices b { display: block; padding: 7px 10px; margin: 0 0 4px 0; border: 1px solid #d9dbe0; border-radius: 6px; font-size: 14px; font-weight: normal; text-decoration: none; color: #1d1f24 }
+.choices a:hover { background-color: #f0f2f6 }
+.choices b { border-color: #1f5fbf; color: #174a99; background-color: #e6eefb }
+.hint { font-size: 13px; color: #5d6470; margin: 10px 0 0 0 }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 14px 20px; border-bottom: 1px solid #ececf0 }
+.head h2 { flex: 1; min-width: 0; margin: 0; font-size: 19px; white-space: nowrap; overflow: hidden }
+.tools { flex: none; white-space: nowrap }
+.head .ico { margin: 0 4px 0 0 }
+.tools a, .tools .muted { margin: 0 0 0 18px; font-size: 14px }
+.crumbs { padding: 10px 20px 0 20px; font-size: 13px; color: #5d6470 }
+.ico { flex: none; vertical-align: middle }
+.item { display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 20px; border-bottom: 1px solid #f0f1f4 }
+.item:hover { background-color: #f7f8fb }
+.item.asked { background-color: #fdf3f2 }
+.what { flex: 1; min-width: 0 }
+.name { display: block; font-size: 15px; color: #1d1f24; text-decoration: none; white-space: nowrap; overflow: hidden }
+a.name:hover { color: #1f5fbf; text-decoration: underline }
+.sub { font-size: 13px; color: #5d6470; white-space: nowrap; overflow: hidden }
+.sub.path { color: #8a919e }
+.do { flex: none }
+.do a { margin: 0 0 0 14px; font-size: 13px; color: #5d6470; text-decoration: none }
+.do a:hover { color: #1f5fbf; text-decoration: underline }
+.do a.danger:hover { color: #a5342a }
+.do a.button { color: #1d1f24; font-size: 14px }
+.do a.button.danger { color: #a5342a }
+.sure { font-size: 13px; color: #a5342a }
+.item.editing { display: block; background-color: #f7f8fb }
+.fields { display: flex; gap: 12px }
+.fields label { flex: 1; min-width: 0; font-size: 13px; color: #5d6470 }
+.fields label.long { flex: 2 }
+.fields input, .fields select { display: block; width: 100%; margin: 4px 0 0 0 }
+.buttons { margin: 12px 0 0 0 }
+.buttons a.button { margin: 0 0 0 8px }
+.empty { padding: 44px 20px 40px 20px; text-align: center; color: #1d1f24 }
+.empty p { margin: 10px 0 0 0 }
+.foot { padding: 16px 20px 16px 20px; background-color: #fafbfc }
+.line { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px 0 }
+.line input { width: 220px }
+.line input.wide { flex: 1 1 180px; min-width: 180px; width: auto }
+.section { padding: 18px 20px 6px 20px; border-bottom: 1px solid #ececf0 }
+.section .item { padding: 10px 0 10px 0 }
+.section .line { margin: 12px 0 12px 0 }
+.explain { font-size: 14px; color: #5d6470; margin: 0 0 8px 0 }
+.none { font-size: 14px; color: #5d6470; margin: 0 0 12px 0 }
+@media (max-width: 960px) {
+body { padding: 24px 20px }
+.panes { gap: 16px }
+.side { width: 230px }
+.search input { width: 240px }
+}
+</style>)";
+    return style;
+}
+
 std::string internal_page(std::string_view title, std::string_view body, std::string_view more_style)
 {
     std::string page = "<!doctype html><html><head><meta charset=utf-8><title>";

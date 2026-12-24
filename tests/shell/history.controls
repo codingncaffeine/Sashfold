@@ -1,0 +1,38 @@
+# Planted-fault controls for tests/shell/history.script: a visit is a page gone to and not one loaded again, a part of a page is an address of its own, a page's later name reaches its visits, only the history page may ask for its acts, a typed address is marked, and clearing goes by how far back the range reaches, for visits and for what sites stored.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/history.script
+
+control again
+file src/ui/Browser.cpp
+fails 31 45 64
+plant s~        if \(load\.mode == Mode::Push\)\n            note_visit\(tab, load\.typed\);~        note_visit(tab, load.typed);~
+
+control named
+file src/ui/Browser.cpp
+fails 45 52
+plant s~            history_store->set_title\(entry->final_url\.serialize\(\), entry->title\);~            (void)entry;~
+
+control asked
+file src/ui/Browser.cpp
+fails 187 188 193 194 195
+plant s~        HistoryRequest request = history_request_of\(url\.query\);\n        bool const asked = request\.acts\(\);\n        if \(!own_page && asked\) \{~        HistoryRequest request = history_request_of(url.query);\n        bool const asked = request.acts();\n        if (!own_page \&\& asked \&\& url.scheme.empty()) {~
+
+control typed
+file src/ui/Browser.cpp
+fails 73
+plant s~queue\(active, \*url, Mode::Push, https_first, std::nullopt, true\);~queue(active, *url, Mode::Push, https_first, std::nullopt, false);~
+
+control range
+file src/ui/Browser.cpp
+fails 104 107 108 127 128
+plant s~std::size_t const gone = history_store->clear\(\*from, std::numeric_limits<std::int64_t>::max\(\)\);~std::size_t const gone = history_store->clear(0, std::numeric_limits<std::int64_t>::max());~
+
+control stored
+file src/ui/Browser.cpp
+fails 104 113
+plant s~                if \(since > 0 && modified < since\)\n                    continue;\n                area\.items\.clear\(\);~                (void)modified;\n                area.items.clear();~
+
+control part
+file src/ui/Browser.cpp
+fails 45 64 76 84
+plant s~            note_visit\(\*owner\); // another address is another visit\n            if \(target\.fragment\)~            if (target.fragment)~

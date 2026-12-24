@@ -50,6 +50,8 @@
 #include "ui/Bookmarks.h"
 #include "ui/BookmarksPage.h"
 #include "ui/Downloads.h"
+#include "ui/History.h"
+#include "ui/HistoryPage.h"
 #include "ui/Icons.h"
 #include "ui/InternalPages.h"
 #include "ui/KeySettings.h"
@@ -68,6 +70,7 @@
 #include <chrono>
 #include <future>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstring>
 #include <array>
@@ -478,6 +481,20 @@ WallTime local_now()
         local.tm_min, local.tm_sec };
 }
 
+// A moment, in seconds since the epoch, on the reader's own calendar and clock.
+WallTime local_of(std::int64_t moment)
+{
+    std::time_t const at = static_cast<std::time_t>(moment);
+    std::tm local {};
+#ifdef _WIN32
+    localtime_s(&local, &at);
+#else
+    localtime_r(&at, &local);
+#endif
+    return WallTime { local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_wday, local.tm_hour,
+        local.tm_min, local.tm_sec };
+}
+
 std::string trim(std::string const& text)
 {
     std::size_t start = 0;
@@ -544,6 +561,8 @@ struct Browser::Impl {
         bool own_page = false;
         // A form that posts: what goes with the navigation.
         std::optional<PostedForm> post = std::nullopt;
+        // The reader wrote the address out: history counts that for more.
+        bool typed = false;
     };
 
     // A load begun on another thread and not yet shown (perform,
@@ -1287,6 +1306,9 @@ struct Browser::Impl {
         std::string bookmark_sources_home;
         std::function<double()> clock;
         std::function<WallTime()> wall_clock;
+        std::function<std::int64_t()> unix_clock;
+        std::function<WallTime(std::int64_t)> local_clock;
+        std::shared_ptr<History> history_store;
         bool window_active = true;
         bool window_visible = true;
         bool caret_blinks = false;
@@ -1840,6 +1862,14 @@ struct Browser::Impl {
     // as `storage` is), and the folder their files go under, if any.
     std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db;
     std::string storage_directory;
+    // When each localStorage area last changed, as far as the shell has
+    // seen (note_storage_times): its count of changes as last looked at,
+    // and the moment it was found to have moved. Keyed as `storage` is.
+    struct StorageStamp {
+        std::uint64_t seen = 0;
+        std::int64_t modified = 0;
+    };
+    mutable std::map<std::string, StorageStamp> storage_stamps;
 
     std::string address;
     bool address_focus = false;
@@ -2100,6 +2130,21 @@ struct Browser::Impl {
     // the theme's pictures the next one opens on.
     std::function<WallTime()> wall_clock;
     std::atomic<std::size_t> new_tabs_opened { 0 };
+    // The time in the world, in seconds since the epoch, and what a moment
+    // of it is on the reader's calendar and clock: the system's unless set.
+    std::function<std::int64_t()> unix_clock;
+    std::function<WallTime(std::int64_t)> local_clock;
+    std::int64_t unix_now() const
+    {
+        if (unix_clock)
+            return unix_clock();
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+    WallTime local_time(std::int64_t moment) const { return local_clock ? local_clock(moment) : local_of(moment); }
+    // The reader's history (ui/History.h): one for the window and every
+    // page's engine, each of which notes its own visits.
+    std::shared_ptr<History> history_store = std::make_shared<History>();
+    std::string history_notice; // what the history page says once of what was just done
 
     Bitmap frame;
     // The frame as layers (Browser::frame_plan): whether it is asked for;
@@ -2611,6 +2656,9 @@ struct Browser::Impl {
             page.bookmark_sources_home = setup->bookmark_sources_home;
             page.clock = setup->clock;
             page.wall_clock = setup->wall_clock;
+            page.unix_clock = setup->unix_clock;
+            page.local_clock = setup->local_clock;
+            page.history_store = setup->history_store;
             page.window_active = setup->window_active;
             page.window_visible = setup->window_visible;
             page.caret_blinks = setup->caret_blinks;
@@ -3343,7 +3391,10 @@ struct Browser::Impl {
             std::string const origin = newline == std::string::npos ? std::string() : key.substr(newline + 1);
             out += first ? "    {" : ",\n    {";
             first = false;
-            out += "\"container\": " + json_quoted(container) + ", \"origin\": " + json_quoted(origin) + ", \"items\": [";
+            out += "\"container\": " + json_quoted(container) + ", \"origin\": " + json_quoted(origin);
+            if (auto const stamp = storage_stamps.find(key); stamp != storage_stamps.end() && stamp->second.modified != 0)
+                out += ", \"modified\": " + std::to_string(stamp->second.modified);
+            out += ", \"items\": [";
             for (std::size_t i = 0; i < area.items.size(); ++i) {
                 out += i == 0 ? "\n      [" : ",\n      [";
                 out += json_quoted(area.items[i].first) + ", " + json_quoted(area.items[i].second) + "]";
@@ -3373,7 +3424,9 @@ struct Browser::Impl {
             if (JsonValue const* const name = area_value.get("container"); name && name->is_string())
                 container = name->as_string();
             bindings::StorageArea& area = *storage_area(container, origin->as_string());
-            std::lock_guard<std::mutex> const lock(bindings::storage_areas_mutex());
+            std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
+            if (JsonValue const* const modified = area_value.get("modified"); modified && modified->is_number())
+                storage_stamps[storage_key(container, origin->as_string())] = StorageStamp { area.changes, static_cast<std::int64_t>(modified->as_number()) };
             for (JsonValue const& item : items->as_array()) {
                 if (!item.is_array() || item.as_array().size() != 2 || !item.as_array()[0].is_string()
                     || !item.as_array()[1].is_string())
@@ -3395,11 +3448,149 @@ struct Browser::Impl {
 
     std::uint64_t storage_changes() const
     {
+        note_storage_times();
         std::uint64_t total = 0;
         std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
         for (auto const& [key, area] : storage)
             total += area.changes;
         return total;
+    }
+
+    // The areas that have changed since they were last looked at are taken
+    // to have changed now: looked at every turn of the window's loop, which
+    // is as near as "clear the last hour" needs it.
+    void note_storage_times() const
+    {
+        if (engine_self)
+            return;
+        std::int64_t const now = unix_now();
+        std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
+        for (auto const& [key, area] : storage) {
+            StorageStamp& stamp = storage_stamps[key];
+            if (stamp.seen != area.changes) {
+                stamp.seen = area.changes;
+                stamp.modified = now;
+            }
+        }
+    }
+
+    // What sites have stored on this machine and changed at or after a
+    // moment — all of it for 0 — is let go of: each site's localStorage,
+    // its IndexedDB databases that no page has open, and every tab's
+    // sessionStorage. How many sites' stores went.
+    std::size_t clear_site_storage(std::int64_t since)
+    {
+        if (engine_self) {
+            // The stores are the shell's, under their lock; the tabs'
+            // sessionStorage it reaches through its pages.
+            std::size_t const cleared = engine_self->shell->clear_shared_storage(since);
+            ask_shell([](Impl& shell, std::size_t) { shell.clear_session_storage(); });
+            return cleared;
+        }
+        std::size_t const cleared = clear_shared_storage(since);
+        clear_session_storage();
+        return cleared;
+    }
+
+    std::size_t clear_shared_storage(std::int64_t since)
+    {
+        note_storage_times();
+        std::set<std::string> cleared;
+        std::int64_t const now = unix_now();
+        {
+            std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
+            for (auto& [key, area] : storage) {
+                if (area.items.empty())
+                    continue;
+                auto const stamp = storage_stamps.find(key);
+                // (An area never seen to change is one an earlier run left: old.)
+                std::int64_t const modified = stamp != storage_stamps.end() ? stamp->second.modified : 0;
+                if (since > 0 && modified < since)
+                    continue;
+                area.items.clear();
+                ++area.changes;
+                storage_stamps[key] = StorageStamp { area.changes, now };
+                cleared.insert(key);
+            }
+        }
+        // IndexedDB, an origin at a time: one whose files have changed
+        // since then, or — with no files — any. A database a page has open
+        // or is working on is left to it.
+        std::error_code error;
+        auto const changed_since = [&](std::filesystem::path const& folder) {
+            if (since <= 0)
+                return true;
+            auto const threshold = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(std::max<std::int64_t>(0, now - since));
+            std::filesystem::directory_iterator it(folder, error);
+            for (std::filesystem::directory_iterator const end; !error && it != end; it.increment(error)) {
+                std::error_code read;
+                if (it->path().extension() == ".db" && std::filesystem::last_write_time(it->path(), read) >= threshold && !read)
+                    return true;
+            }
+            return false;
+        };
+        std::set<std::filesystem::path> loaded;
+        {
+            std::lock_guard<std::mutex> const lock(stores_mutex);
+            for (auto& [key, kept] : indexed_db) {
+                if (!kept)
+                    continue;
+                if (!kept->directory().empty()) {
+                    loaded.insert(kept->directory());
+                    if (!changed_since(kept->directory()))
+                        continue;
+                }
+                std::lock_guard<std::mutex> const inside(kept->mutex());
+                bool any = false;
+                for (auto const& [name, version] : kept->databases()) {
+                    idb::Storage::Database& database = kept->database(name);
+                    if (!database.exists || !database.connections.empty() || !database.transactions.empty() || !database.queue.empty())
+                        continue;
+                    kept->erase(database);
+                    any = true;
+                }
+                if (any)
+                    cleared.insert(key);
+            }
+        }
+        if (!storage_directory.empty()) {
+            // The origins no page has asked about in this run: their files.
+            std::filesystem::directory_iterator it(storage_directory, error);
+            for (std::filesystem::directory_iterator const end; !error && it != end; it.increment(error)) {
+                std::filesystem::path const folder = it->path() / "indexeddb";
+                std::error_code probe;
+                if (loaded.contains(folder) || !std::filesystem::is_directory(folder, probe) || !changed_since(folder))
+                    continue;
+                bool any = false;
+                std::filesystem::directory_iterator files(folder, probe);
+                for (std::filesystem::directory_iterator const files_end; !probe && files != files_end; files.increment(probe)) {
+                    std::error_code removing;
+                    if (files->path().extension() == ".db" && std::filesystem::remove(files->path(), removing))
+                        any = true;
+                }
+                if (any)
+                    cleared.insert("\n" + it->path().filename().string());
+            }
+        }
+        return cleared.size();
+    }
+
+    // Every tab's sessionStorage is emptied: each page's own to do.
+    void clear_session_storage()
+    {
+        if (pages_in_engines) {
+            tell_pages([](Browser& page) { page.m_impl->clear_session_storage(); });
+            return;
+        }
+        std::lock_guard<std::mutex> const lock(bindings::storage_areas_mutex());
+        for (Tab& tab : tabs) {
+            for (auto& [origin, area] : *tab.session_storage) {
+                if (area.items.empty())
+                    continue;
+                area.items.clear();
+                ++area.changes;
+            }
+        }
     }
 
     // --- Sessions -------------------------------------------------------------
@@ -5778,6 +5969,7 @@ struct Browser::Impl {
         std::string title = find_title(*tab.document);
         if (title != entry->title) {
             entry->title = std::move(title);
+            note_title(tab);
             dirty.mark();
         }
     }
@@ -6948,6 +7140,7 @@ struct Browser::Impl {
                 owner->history.resize(owner->index + 1);
                 owner->history.push_back(std::move(next));
                 owner->index = owner->history.size() - 1;
+                note_visit(*owner); // another address is another visit
             } else {
                 entry->url = now_at;
                 entry->final_url = now_at;
@@ -7098,6 +7291,7 @@ struct Browser::Impl {
             owner->history.resize(owner->index + 1);
             owner->history.push_back(std::move(copy));
             owner->index = owner->history.size() - 1;
+            note_visit(*owner); // another address is another visit
             if (target.fragment)
                 scroll_to_fragment(*owner, *target.fragment);
             if (owner == active_tab())
@@ -7728,8 +7922,13 @@ struct Browser::Impl {
             tab.backgrounds_of.clear();
         }
         lap("pictures");
-        if (!entry->unloaded) // a restored entry keeps its saved title until its page arrives
-            entry->title = find_title(*tab.document);
+        if (!entry->unloaded) { // a restored entry keeps its saved title until its page arrives
+            std::string title = find_title(*tab.document);
+            if (title != entry->title) {
+                entry->title = std::move(title);
+                note_title(tab);
+            }
+        }
         // The page's icon: the last <link rel=icon>, else /favicon.ico on a
         // web scheme; fetched once per URL through the same loader, decoded
         // by what its bytes say, an ICO at the tab's size. A page with none,
@@ -8058,15 +8257,15 @@ struct Browser::Impl {
     // --- Loading -----------------------------------------------------------------
 
     void queue(std::size_t tab_index, net::Url url, Mode mode, bool https_first = false,
-        std::optional<PostedForm> post = std::nullopt)
+        std::optional<PostedForm> post = std::nullopt, bool typed = false)
     {
         if (tab_index >= tabs.size())
             return;
         if (pages_in_engines) {
             // The load is the page's engine's to make, from the tab as it
             // stands there.
-            ask(tabs[tab_index], [url, mode, https_first, post](Browser& shell) {
-                shell.m_impl->queue(0, url, mode, https_first, post);
+            ask(tabs[tab_index], [url, mode, https_first, post, typed](Browser& shell) {
+                shell.m_impl->queue(0, url, mode, https_first, post, typed);
             });
             dirty.mark();
             return;
@@ -8082,7 +8281,7 @@ struct Browser::Impl {
         HistoryEntry const* const from = tabs[tab_index].current();
         bool const own_page = from && from->internal && from->url.scheme == "about" && url.scheme == "about"
             && from->url.serialize_path() == url.serialize_path();
-        pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post) });
+        pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post), typed });
         dirty.mark();
     }
 
@@ -8394,6 +8593,10 @@ struct Browser::Impl {
             set_document(entry, bookmarks_document(load.url, entry, load.tab, load.own_page));
             entry.internal = true;
             entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "history") {
+            set_document(entry, history_document(load.url, entry, load.own_page));
+            entry.internal = true;
+            entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "themes") {
             set_document(entry, themes_document(load.url, load.tab, load.mode == Mode::Reload, load.own_page));
             entry.internal = true;
@@ -8548,6 +8751,24 @@ struct Browser::Impl {
         return true;
     }
 
+    // History keeps a visit to the page a tab has come to: a page of the
+    // web or a file, not one of the shell's own, an error's or a download's.
+    void note_visit(Tab const& tab, bool typed = false)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (!history_store || !entry || entry->internal || entry->unloaded)
+            return;
+        history_store->visit(entry->final_url.serialize(), entry->title, unix_now(), typed);
+    }
+
+    // And what the page is called, once that is known or has changed.
+    void note_title(Tab const& tab)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (history_store && entry && !entry->internal && !entry->title.empty())
+            history_store->set_title(entry->final_url.serialize(), entry->title);
+    }
+
     // The end of every load: the entry goes into the tab's history and is
     // drawn, and the status line says how it went.
     void commit_loaded(Tab& tab, Pending const& load, HistoryEntry entry, std::string const& download_status,
@@ -8571,6 +8792,10 @@ struct Browser::Impl {
             Stopwatch const committing(profile.commit_ms);
             commit(tab, std::move(entry), load.mode);
         }
+        // A page gone to is a visit; a page loaded again, or in an entry's
+        // place, is not another.
+        if (load.mode == Mode::Push)
+            note_visit(tab, load.typed);
         tab.status = status;
         if (&tab == active_tab())
             sync_address();
@@ -8712,7 +8937,7 @@ struct Browser::Impl {
             }
             https_first = true;
         }
-        queue(active, *url, Mode::Push, https_first);
+        queue(active, *url, Mode::Push, https_first, std::nullopt, true);
     }
 
     void open(net::Url const& url)
@@ -8743,6 +8968,7 @@ struct Browser::Impl {
             tab->history.resize(tab->index + 1);
             tab->history.push_back(std::move(copy));
             tab->index = tab->history.size() - 1;
+            note_visit(*tab);
             scroll_to_fragment(*tab, *url.fragment);
             sync_address();
             dirty.mark();
@@ -9394,6 +9620,115 @@ struct Browser::Impl {
         }
         Tab const* const from = active_tab();
         open_tab_beside(from ? from->container : std::string(), *page, active, true);
+    }
+
+    // One of the shell's own pages, by its address: in the tab that already
+    // shows that page when one does, else in a tab of its own, in front.
+    void open_own_page(std::string const& its_address)
+    {
+        std::optional<net::Url> const page = net::parse_url(its_address);
+        if (!page)
+            return;
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            HistoryEntry const* const entry = tabs[i].current();
+            if (entry && entry->url.scheme == "about" && entry->url.serialize_path() == page->serialize_path()) {
+                select_tab(i);
+                queue(i, *page, Mode::Replace);
+                return;
+            }
+        }
+        Tab const* const from = active_tab();
+        open_tab_beside(from ? from->container : std::string(), *page, active, true);
+    }
+
+    // A day as the history page heads its visits with it: today and
+    // yesterday by name, every day by its date.
+    std::string history_day(WallTime const& of, WallTime const& today, WallTime const& yesterday) const
+    {
+        std::string const date = history_day_words(of.year, of.month, of.day, of.weekday);
+        auto const same = [&of](WallTime const& other) { return of.year == other.year && of.month == other.month && of.day == other.day; };
+        if (same(today))
+            return "Today \xE2\x80\x94 " + date;
+        if (same(yesterday))
+            return "Yesterday \xE2\x80\x94 " + date;
+        return date;
+    }
+
+    // The page about the reader's history (ui/HistoryPage.h), drawn as it
+    // stands once what its address asks has been done — a visit taken away,
+    // browsing data cleared — which is done only when the page itself asked.
+    std::string history_document(net::Url const& url, HistoryEntry& entry, bool own_page)
+    {
+        HistoryRequest request = history_request_of(url.query);
+        bool const asked = request.acts();
+        if (!own_page && asked) {
+            request.remove.reset();
+            request.forget.reset();
+            request.clear = false;
+        }
+        HistoryPageContent content;
+        content.notice = std::move(history_notice);
+        history_notice.clear();
+        if (request.remove)
+            content.notice = history_store->remove_visit(*request.remove) ? "Removed that visit from history." : "That visit is no longer in history.";
+        if (request.forget) {
+            std::size_t const gone = history_store->remove_url(*request.forget);
+            content.notice = "Removed " + std::to_string(gone) + (gone == 1 ? " visit" : " visits") + " to " + *request.forget + ".";
+        }
+        if (request.clear)
+            content.notice = clear_browsing_data(request);
+        if (asked) {
+            if (std::optional<net::Url> const view = net::parse_url(history_view_address(request))) {
+                entry.url = *view;
+                entry.final_url = *view;
+            }
+        }
+        std::int64_t const now = unix_now();
+        history_store->expire(now);
+        content.view = request;
+        content.kept = history_store->size();
+        if (!request.clear_view) {
+            std::vector<HistoryVisit> const visits
+                = history_store->visits(request.search, content.per_page, request.page * content.per_page, &content.total);
+            WallTime const today = local_time(now);
+            WallTime const yesterday = local_time(now - 24 * 60 * 60);
+            for (HistoryVisit const& visit : visits) {
+                WallTime const at = local_time(visit.time);
+                content.rows.push_back(HistoryRow { visit, history_day(at, today, yesterday), history_time_words(at.hour, at.minute) });
+            }
+        }
+        refresh_hover();
+        dirty.mark();
+        return history_page(content);
+    }
+
+    // Clear browsing data, as the history page's form asked: what was
+    // marked, from as far back as the range reaches. What it did, in words.
+    std::string clear_browsing_data(HistoryRequest const& request)
+    {
+        std::int64_t const now = unix_now();
+        std::optional<std::int64_t> const from = history_range_start(request.range, now);
+        if (!from)
+            return "That is no time range to clear.";
+        if (!request.history && !request.cookies && !request.cache)
+            return "Nothing was marked to clear.";
+        std::string cleared;
+        auto const add = [&cleared](std::string const& words) { cleared += (cleared.empty() ? "" : ", ") + words; };
+        if (request.history) {
+            std::size_t const gone = history_store->clear(*from, std::numeric_limits<std::int64_t>::max());
+            add(std::to_string(gone) + (gone == 1 ? " visit" : " visits"));
+        }
+        if (request.cookies || request.cache) {
+            Loader::Cleared const gone = loader.clear_data(*from, request.cookies, request.cache);
+            if (request.cookies) {
+                std::size_t const areas = clear_site_storage(*from);
+                add(std::to_string(gone.cookies) + (gone.cookies == 1 ? " cookie" : " cookies"));
+                add("the stored data of " + std::to_string(areas) + (areas == 1 ? " site" : " sites"));
+            }
+            if (request.cache)
+                add(std::to_string(gone.cached) + (gone.cached == 1 ? " cached file" : " cached files"));
+        }
+        return "Cleared from " + history_range_words(request.range) + ": " + cleared + ".";
     }
 
     // YYYY-MM-DD, by the shell's own clock: what a bookmarks file written out
@@ -11752,6 +12087,39 @@ struct Browser::Impl {
                     marks.children.push_back(std::move(item));
             }
             items.push_back(std::move(marks));
+        }
+        {
+            // History: the page about it, clearing, the tabs closed last —
+            // each comes back where it stood — and the pages visited last.
+            MenuItem past = menu_item("History", {}, {});
+            past.children.push_back(menu_item("Show all history", "Ctrl+H", [this] { open_own_page("about:history"); }));
+            past.children.push_back(
+                menu_item("Clear browsing data\xe2\x80\xa6", "Ctrl+Shift+Del", [this] { open_own_page("about:history?view=clear"); }));
+            past.children.push_back({});
+            past.children.push_back(menu_item("Reopen closed tab", "Ctrl+Shift+T", [this] { reopen_closed_tab(); }, !closed_tabs.empty()));
+            std::vector<HistoryVisit> const latest = history_store->visits({}, 60);
+            std::vector<std::string> shown;
+            for (HistoryVisit const& visit : latest) {
+                if (shown.size() >= 10)
+                    break;
+                if (std::find(shown.begin(), shown.end(), visit.url) != shown.end())
+                    continue;
+                if (shown.empty())
+                    past.children.push_back({});
+                shown.push_back(visit.url);
+                std::string label = visit.title.empty() ? visit.url : visit.title;
+                if (label.size() > 60) {
+                    std::size_t cut = 57;
+                    while (cut > 0 && (static_cast<unsigned char>(label[cut]) & 0xC0) == 0x80)
+                        --cut; // not inside a character
+                    label = label.substr(0, cut) + "\xe2\x80\xa6";
+                }
+                past.children.push_back(menu_item(std::move(label), {}, [this, where_to = visit.url] {
+                    if (std::optional<net::Url> const where = net::parse_url(where_to))
+                        open(*where);
+                }));
+            }
+            items.push_back(std::move(past));
         }
         {
             Tab const* const front = active_tab();
@@ -17715,6 +18083,7 @@ struct Browser::Impl {
                 return;
             case U'U': view_source(); return;
             case U'D': bookmark_page(); return;
+            case U'H': open_own_page("about:history"); return;
             case U'B':
                 if (key.shift)
                     toggle_bookmarks_bar();
@@ -17787,6 +18156,11 @@ struct Browser::Impl {
                     key_to_page(key); // none of the window's: the page's (Ctrl+B in an editor)
                 return;
             }
+        }
+        // Ctrl+Shift+Delete: clear browsing data, as in every browser.
+        if (key.ctrl && key.shift && key.key == Key::Delete) {
+            open_own_page("about:history?view=clear");
+            return;
         }
         if (key.ctrl && key.key == Key::Tab) {
             if (tabs.size() > 1)
@@ -20604,6 +20978,9 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->bookmark_sources_home = bookmark_sources_home;
         setup->clock = clock;
         setup->wall_clock = wall_clock;
+        setup->unix_clock = unix_clock;
+        setup->local_clock = local_clock;
+        setup->history_store = history_store;
         setup->window_active = window_active;
         setup->window_visible = window_visible;
         setup->caret_blinks = caret_blinks;
@@ -20649,6 +21026,9 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.bookmark_sources_home = bookmark_sources_home;
     page.clock = clock;
     page.wall_clock = wall_clock;
+    page.unix_clock = unix_clock;
+    page.local_clock = local_clock;
+    page.history_store = history_store;
     page.window_active = window_active;
     page.window_visible = window_visible;
     page.caret_blinks = caret_blinks;
@@ -21235,24 +21615,55 @@ int Browser::zoom_percent() const
 }
 void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
-std::vector<std::string> Browser::profile_files() { return { "zoom.json" }; }
+std::vector<std::string> Browser::profile_files() { return { "zoom.json", "history.json" }; }
 std::string Browser::profile_file(std::string_view name) const
 {
     if (name == "zoom.json")
         return m_impl->zoom_json();
+    if (name == "history.json")
+        return m_impl->history_store->json();
     return {};
+}
+std::function<std::string()> Browser::profile_file_maker(std::string_view name) const
+{
+    if (name == "history.json")
+        return [history = m_impl->history_store] { return history->json(); };
+    return nullptr;
 }
 bool Browser::restore_profile_file(std::string_view name, std::string_view text)
 {
     if (name == "zoom.json")
         return m_impl->restore_zoom(text);
+    if (name == "history.json") {
+        if (!m_impl->history_store->restore(text))
+            return false;
+        m_impl->history_store->expire(m_impl->unix_now());
+        return true;
+    }
     return false;
 }
 std::uint64_t Browser::profile_file_changes(std::string_view name) const
 {
     if (name == "zoom.json")
         return m_impl->zoom_changes;
+    if (name == "history.json")
+        return m_impl->history_store->changes();
     return 0;
+}
+
+void Browser::set_time_source(std::function<std::int64_t()> unix_now, std::function<WallTime(std::int64_t)> local_time)
+{
+    m_impl->unix_clock = std::move(unix_now);
+    m_impl->local_clock = std::move(local_time);
+    m_impl->tell_pages([now = m_impl->unix_clock, local = m_impl->local_clock](Browser& page) { page.set_time_source(now, local); });
+}
+void Browser::open_history() { m_impl->open_own_page("about:history"); }
+std::string Browser::history_suggestions(std::string const& typed, std::size_t limit) const
+{
+    std::string out;
+    for (HistorySuggestion const& one : m_impl->history_store->suggest(typed, m_impl->unix_now(), limit))
+        out += (out.empty() ? "" : " | ") + one.url;
+    return out;
 }
 bool Browser::tab_loading(std::size_t index) const { return index < m_impl->tabs.size() && m_impl->tab_loading(m_impl->tabs[index]); }
 void Browser::new_tab() { m_impl->new_tab(); }
@@ -21458,6 +21869,7 @@ bool Browser::run_scripts()
     impl.hear_chooser();
     impl.hear_clipboard();
     impl.hear_security_keys();
+    impl.note_storage_times();
     if (impl.page_threads) {
         // The pages' timers are their threads' to run: the shell hears what
         // the pages have said, and keeps its own clockwork.
