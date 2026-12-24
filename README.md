@@ -25,7 +25,7 @@ No telemetry, no sponsored tiles, no default-search auction, no account, no clou
 - On Linux the GPU draws the pages and puts the window together from layers, through Vulkan with shaders Sashfold's own code writes, so a scroll repaints nothing; a machine with no usable GPU is drawn in software. Windows can do the same (`SASHFOLD_GPU=1`; it has not been tried on many machines yet).
 - WebGL 1 and 2, with a shading language compiler of its own.
 - A JavaScript engine with the DOM, events, timers, modules and promises, and a WebAssembly engine beside it ([Scripting](https://github.com/codingncaffeine/Sashfold/wiki/Scripting)).
-- A shell — tabs, history, containers, themes, devtools, reader mode ([The shell](https://github.com/codingncaffeine/Sashfold/wiki/The-shell)).
+- A shell — tabs, bookmarks, history, address-bar suggestions, zoom, containers, themes, devtools, reader mode ([The shell](https://github.com/codingncaffeine/Sashfold/wiki/The-shell)).
 
 What is still short of the bar is listed, not hidden: [Not written yet](https://github.com/codingncaffeine/Sashfold/wiki/Not-written-yet). The design is on the wiki too: [Architecture](https://github.com/codingncaffeine/Sashfold/wiki/Architecture), [Why C++](https://github.com/codingncaffeine/Sashfold/wiki/Why-C%2B%2B), [Security defaults](https://github.com/codingncaffeine/Sashfold/wiki/Security-defaults).
 
