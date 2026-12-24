@@ -89,6 +89,12 @@ public:
     // To a place in a folder: `at` counts the folder's children as they are
     // before the move. Not a root, and not a folder into itself or below.
     bool move(std::uint64_t id, std::uint64_t to_folder, std::size_t at);
+    // A copy of a node put at a place in a folder, the original left where
+    // it is: a folder with everything in it, each copy under an id of its
+    // own. `at` counts the folder's children as they are. A folder may be
+    // copied into itself: what goes there is what it held before. The copy's
+    // id; 0 for a root, an id that is not there or a target that is no folder.
+    std::uint64_t copy(std::uint64_t id, std::uint64_t to_folder, std::size_t at);
     // A folder's children by name, folders first, as a manager's "sort by
     // name" leaves them; what is inside its folders is left as it is.
     bool sort_by_name(std::uint64_t folder);

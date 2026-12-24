@@ -598,6 +598,29 @@ bool Bookmarks::move(std::uint64_t id, std::uint64_t to_folder, std::size_t at)
     return true;
 }
 
+std::uint64_t Bookmarks::copy(std::uint64_t id, std::uint64_t to_folder, std::size_t at)
+{
+    BookmarkNode const* const original = find(id);
+    BookmarkNode const* const target = find(to_folder);
+    if (!original || id == bar_id || id == other_id || !target || !target->folder)
+        return 0;
+    // Taken whole before anything changes: the copy may go into the very
+    // folder it is a copy of.
+    BookmarkNode made = *original;
+    std::function<void(BookmarkNode&)> const renumber = [&](BookmarkNode& node) {
+        node.id = m_next_id++;
+        for (BookmarkNode& child : node.children)
+            renumber(child);
+    };
+    renumber(made);
+    std::uint64_t const made_id = made.id;
+    BookmarkNode* const into = find_mutable(to_folder);
+    std::size_t const place = std::min(at, into->children.size());
+    into->children.insert(into->children.begin() + static_cast<std::ptrdiff_t>(place), std::move(made));
+    touch();
+    return made_id;
+}
+
 void Bookmarks::replace_with(Bookmarks other)
 {
     std::uint64_t const changes = m_changes;

@@ -754,6 +754,70 @@ struct Runner {
             for (std::string const& title : browser.bookmarks_bar_titles())
                 shown += (shown.empty() ? "" : " | ") + title;
             expect_equal("assert-bookmarks-bar", shown, argument);
+        } else if (command == "assert-bookmarks") {
+            // `assert-bookmarks A | [Folder: B | C] | - ; D`: every bookmark
+            // in order, the bar's and after the ; the others.
+            expect_equal("assert-bookmarks", browser.bookmarks_text(), argument);
+        } else if (command == "assert-carry") {
+            // `assert-carry bar 2`: where the bookmark the pointer carries
+            // would be put (Browser::bookmark_carry_text); nothing after the
+            // verb when nothing is carried.
+            expect_equal("assert-carry", browser.bookmark_carry_text(), argument);
+        } else if (command == "bar-press" || command == "bar-ctrl-press" || command == "bar-move") {
+            // `bar-press <n> [<percent>]`: the left button down on the
+            // bookmarks bar's nth thing, from 1 (one past the last shown is
+            // the chevrons), that far across it (its middle when not said);
+            // `bar-ctrl-press` with Ctrl held; `bar-move` moves the pointer
+            // there with whatever is held still held. `release` lets go.
+            auto const n = int_arg(0);
+            auto const percent = args.size() > 1 ? int_arg(1) : std::optional<int> { 50 };
+            if (!n || *n < 1 || !percent)
+                return fail(command + ": needs the place on the bar, from 1, and maybe a percentage across it");
+            ChromeLayout const chrome = browser.chrome_layout();
+            std::size_t const index = static_cast<std::size_t>(*n - 1);
+            bool const chevrons = index == chrome.bookmark_items.size() && !chrome.bookmarks_overflow.is_empty();
+            if (index >= chrome.bookmark_items.size() && !chevrons)
+                return fail(command + ": the bar shows no such bookmark");
+            Rect const& at = chevrons ? chrome.bookmarks_overflow : chrome.bookmark_items[index];
+            int const x = at.x + (at.width - 1) * *percent / 100;
+            int const y = at.y + at.height / 2;
+            browser.mouse_move(x, y);
+            if (command != "bar-move") {
+                platform::Modifiers held;
+                held.ctrl = command == "bar-ctrl-press";
+                browser.mouse_down(x, y, 1, held);
+            }
+            settle();
+        } else if (command == "menu-press" || command == "menu-move") {
+            // `menu-press <level> <row> [<percent>]`: the left button down on
+            // that row of that open menu, that far down it (its middle when
+            // not said); `menu-move` moves the pointer there.
+            auto const level = int_arg(0);
+            auto const row = int_arg(1);
+            auto const percent = args.size() > 2 ? int_arg(2) : std::optional<int> { 50 };
+            ChromeLayout const chrome = browser.chrome_layout();
+            if (!level || !row || !percent || *level < 0 || *row < 0 || static_cast<std::size_t>(*level) >= chrome.menus.size()
+                || static_cast<std::size_t>(*row) >= chrome.menus[static_cast<std::size_t>(*level)].rows.size())
+                return fail(command + ": no such row of an open menu");
+            Rect const at = chrome.menus[static_cast<std::size_t>(*level)].rows[static_cast<std::size_t>(*row)];
+            int const x = at.x + at.width / 2;
+            int const y = at.y + (at.height - 1) * *percent / 100;
+            browser.mouse_move(x, y);
+            if (command == "menu-press")
+                browser.mouse_down(x, y, 1);
+            settle();
+        } else if (command == "ctrl-press") {
+            // `ctrl-press <x> <y>`: the left button down there with Ctrl
+            // held; `release` lets it go.
+            auto const x = int_arg(0);
+            auto const y = int_arg(1);
+            if (!x || !y)
+                return fail("ctrl-press: needs x y");
+            platform::Modifiers held;
+            held.ctrl = true;
+            browser.mouse_move(*x, *y);
+            browser.mouse_down(*x, *y, 1, held);
+            settle();
         } else if (command == "assert-bookmarks-bar-widths") {
             // `assert-bookmarks-bar-widths 160 | 28 | 7`: how wide each
             // thing on the bar is, left to right, in pixels.
@@ -1573,6 +1637,11 @@ struct Runner {
                 std::istringstream paths(text);
                 std::string joined;
                 for (std::string path; paths >> path;) {
+                    // (An address with a scheme of its own is offered as it is.)
+                    if (path.find("://") != std::string::npos) {
+                        joined += path + "\r\n";
+                        continue;
+                    }
                     // file:///home/… or file:///C:/… (RFC 8089), a space as %20.
                     std::string whole = (std::filesystem::path(path).is_absolute() ? std::filesystem::path(path) : directory / path).generic_string();
                     if (whole.empty() || whole.front() != '/')

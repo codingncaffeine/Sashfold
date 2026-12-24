@@ -227,10 +227,12 @@ std::string item_row(Bookmarks const& bookmarks, BookmarkNode const& node, Bookm
     }
     std::string out = "<div class=\"item\">" + icon_of(node) + "<div class=\"what\">";
     if (node.folder) {
-        out += "<a class=\"name\" href=\"about:bookmarks?in=" + id + "\">" + escaped(node.title.empty() ? "(no name)" : node.title) + "</a>";
+        // (data-bookmark: which of the reader's bookmarks the link is, so
+        // that carried from here to the bookmarks bar it is moved there.)
+        out += "<a class=\"name\" data-bookmark=\"" + id + "\" href=\"about:bookmarks?in=" + id + "\">" + escaped(node.title.empty() ? "(no name)" : node.title) + "</a>";
         out += "<div class=\"sub\">" + counted(bookmarks_in(node), "bookmark", "bookmarks") + "</div>";
     } else {
-        out += "<a class=\"name\" href=\"" + escaped(node.url) + "\">" + escaped(node.title.empty() ? node.url : node.title) + "</a>";
+        out += "<a class=\"name\" data-bookmark=\"" + id + "\" href=\"" + escaped(node.url) + "\">" + escaped(node.title.empty() ? node.url : node.title) + "</a>";
         out += "<div class=\"sub\">" + escaped(node.url) + "</div>";
     }
     if (found_under) {

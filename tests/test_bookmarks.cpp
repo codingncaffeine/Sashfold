@@ -80,6 +80,33 @@ int main()
         CHECK_EQ(titles_of(b.bar()), std::string("C"));
         CHECK_EQ(titles_of(b.other()), std::string("[News: A [Inner: B]]"));
 
+        // A copy leaves the original where it is and goes where it is told,
+        // under an id of its own; a folder's copy holds copies of what the
+        // folder held, and may go into the folder itself. Not a root, not
+        // into what is no folder.
+        {
+            std::uint64_t const changes_before = b.changes();
+            std::uint64_t const copied = b.copy(c, Bookmarks::bar_id, 0);
+            CHECK(copied != 0 && copied != c);
+            CHECK_EQ(titles_of(b.bar()), std::string("C C"));
+            CHECK(b.find(copied) && b.find(copied)->url == b.find(c)->url);
+            CHECK(b.changes() > changes_before);
+            std::uint64_t const folder_copy = b.copy(folder, Bookmarks::bar_id, 99); // past the end: at the end
+            CHECK(folder_copy != 0 && folder_copy != folder);
+            CHECK_EQ(titles_of(b.bar()), std::string("C C [News: A [Inner: B]]"));
+            CHECK_EQ(titles_of(b.other()), std::string("[News: A [Inner: B]]"));
+            BookmarkNode const* const made = b.find(folder_copy);
+            CHECK(made && made->children.size() == 2 && made->children[0].id != a && made->children[1].id != inner);
+            CHECK(b.copy(folder_copy, folder_copy, 0) != 0);
+            CHECK_EQ(titles_of(b.bar()), std::string("C C [News: [News: A [Inner: B]] A [Inner: B]]"));
+            CHECK_EQ(b.copy(Bookmarks::bar_id, Bookmarks::other_id, 0), std::uint64_t { 0 });
+            CHECK_EQ(b.copy(c, c, 0), std::uint64_t { 0 });
+            CHECK_EQ(b.copy(424242, Bookmarks::bar_id, 0), std::uint64_t { 0 });
+            CHECK(b.remove(folder_copy));
+            CHECK(b.remove(copied));
+            CHECK_EQ(titles_of(b.bar()), std::string("C"));
+        }
+
         // Renaming, a new address, and removing: a folder goes with what is in it.
         CHECK(b.rename(c, "Sea"));
         CHECK(b.set_url(c, "https://sea.example/"));

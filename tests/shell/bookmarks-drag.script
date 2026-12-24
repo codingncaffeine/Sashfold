@@ -1,0 +1,328 @@
+# Bookmarks carried by the pointer: along the bar, into and out of folders and
+# their menus, to a tab, to the page; a page carried to the bar by its tab and
+# by the mark at the head of its address.
+resize 1000 600
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+import-bookmarks bookmarks-drag.html
+assert-bookmarks Alpha | Beta | [News: One | Two | [Deep: Three]] | - | Gamma | [Bare] ; Zeta
+assert-bookmarks-bar Alpha | Beta | [News] | - | Gamma | [Bare]
+
+# --- A press and a release without a move is a click, as it was ---
+bar-press 1
+assert-carry pressed
+assert-title Start
+release
+assert-carry
+assert-title Alpha
+
+# --- What is shown while something is carried ---
+# The bookmark on a chip under the pointer and faint where it still stands; a
+# line where it would go between two others, a ring round the folder it would
+# go into, a line between two rows of a menu. Escape gives it up.
+bar-press 1
+bar-move 5 80
+assert-golden goldens/bookmarks-drag-line.png 0 76 500 70
+key escape
+release
+bar-press 1
+bar-move 3
+assert-golden goldens/bookmarks-drag-into.png 0 76 500 70
+advance 500
+menu-move 0 1 10
+assert-golden goldens/bookmarks-drag-menu.png 0 76 500 150
+key escape
+release
+assert-menus 0
+assert-bookmarks Alpha | Beta | [News: One | Two | [Deep: Three]] | - | Gamma | [Bare] ; Zeta
+
+# --- Along the bar ---
+# Past the middle of the next one it goes after it; before the middle of the
+# first, to the front. The place counts the bar's bookmarks as they stand
+# before the move.
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+bar-press 1
+bar-move 2 80
+assert-carry bar 2
+assert-title Start
+release
+assert-carry
+assert-title Start
+assert-bookmarks Beta | Alpha | [News: One | Two | [Deep: Three]] | - | Gamma | [Bare] ; Zeta
+bar-press 2
+bar-move 1 20
+assert-carry bar 0
+release
+assert-bookmarks Alpha | Beta | [News: One | Two | [Deep: Three]] | - | Gamma | [Bare] ; Zeta
+# The edge of a folder is a place beside it, not the folder.
+bar-press 5
+bar-move 3 10
+assert-carry bar 2
+release
+assert-bookmarks Alpha | Beta | Gamma | [News: One | Two | [Deep: Three]] | - | [Bare] ; Zeta
+bar-press 3
+bar-move 5 90
+assert-carry bar 5
+release
+assert-bookmarks Alpha | Beta | [News: One | Two | [Deep: Three]] | - | Gamma | [Bare] ; Zeta
+
+# --- Into a folder ---
+# Its middle is the folder itself: let go there, the bookmark goes to its end.
+bar-press 2
+bar-move 3
+assert-carry into [News] 3
+release
+assert-bookmarks Alpha | [News: One | Two | [Deep: Three] | Beta] | - | Gamma | [Bare] ; Zeta
+
+# --- Held over a folder, its menu opens for a place inside ---
+bar-press 1
+bar-move 2
+assert-carry into [News] 4
+assert-menus 0
+advance 300
+assert-menus 0
+advance 200
+assert-menus 1
+assert-menu One | Two | Deep > | Beta
+menu-move 0 1 10
+assert-carry [News] 1
+release
+assert-menus 0
+assert-bookmarks [News: One | Alpha | Two | [Deep: Three] | Beta] | - | Gamma | [Bare] ; Zeta
+
+# --- Out of a folder's menu onto the bar ---
+# A folder's menu drops at the press and stays for the click; a row pressed
+# and let go is chosen as before, one carried off is moved, and the menu
+# shuts when the pointer has left it for the bar.
+bar-press 1
+release
+assert-menus 1
+menu-press 0 1
+assert-carry pressed
+bar-move 3 20
+assert-carry bar 2
+assert-menus 0
+release
+assert-bookmarks [News: One | Two | [Deep: Three] | Beta] | - | Alpha | Gamma | [Bare] ; Zeta
+bar-press 1
+release
+menu-press 0 0
+release
+assert-menus 0
+assert-title One
+
+# --- A folder pressed on the bar ---
+# Down from it is into its menu, and no carrying: the row the button comes up
+# on is chosen, as it was. Along the bar the folder is carried, and its menu
+# shuts.
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+bar-press 1
+menu-move 0 1
+assert-carry
+assert-menus 1
+release
+assert-menus 0
+assert-title Two
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+bar-press 1 30
+bar-move 5 90
+assert-carry bar 5
+assert-menus 0
+release
+assert-bookmarks - | Alpha | Gamma | [Bare] | [News: One | Two | [Deep: Three] | Beta] ; Zeta
+# Not into itself, nor into a folder inside itself.
+bar-press 5 15
+bar-move 5 50
+assert-carry nowhere
+advance 500
+assert-menus 1
+menu-move 0 2
+assert-carry nowhere
+release
+assert-bookmarks - | Alpha | Gamma | [Bare] | [News: One | Two | [Deep: Three] | Beta] ; Zeta
+
+# --- Into a folder with nothing in it ---
+bar-press 2
+bar-move 4
+assert-carry into [Bare] 0
+advance 500
+assert-menu (Empty)
+menu-move 0 0
+assert-carry into [Bare] 0
+release
+assert-bookmarks - | Gamma | [Bare: Alpha] | [News: One | Two | [Deep: Three] | Beta] ; Zeta
+
+# --- With Ctrl a copy is put down; let go unmoved, the bookmark opens in a tab of its own ---
+bar-ctrl-press 2
+bar-move 4 90
+assert-carry bar 4 (copy)
+release
+assert-bookmarks - | Gamma | [Bare: Alpha] | [News: One | Two | [Deep: Three] | Beta] | Gamma ; Zeta
+assert-tabs 1
+bar-ctrl-press 2
+release
+assert-tabs 2
+assert-title Start
+
+# --- Escape gives it up ---
+bar-press 2
+bar-move 5 90
+assert-carry bar 5
+key escape
+assert-carry
+release
+assert-bookmarks - | Gamma | [Bare: Alpha] | [News: One | Two | [Deep: Three] | Beta] | Gamma ; Zeta
+assert-title Start
+
+# --- To the page, to a tab, to the tab strip ---
+bar-press 2
+move 500 300
+assert-carry page
+release
+assert-title Gamma
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+select-tab 1
+assert-title Gamma
+open data:text/html,<title>Second</title>second
+bar-press 2
+move 60 20
+assert-carry tab 1
+release
+assert-tabs 2
+assert-title Gamma
+bar-press 2
+move 700 20
+assert-carry new tab
+release
+assert-tabs 3
+assert-title Gamma
+# A folder opens nowhere.
+bar-press 4 15
+bar-move 4 85
+assert-carry bar 4
+move 500 300
+assert-carry nowhere
+release
+assert-tabs 3
+assert-bookmarks - | Gamma | [Bare: Alpha] | [News: One | Two | [Deep: Three] | Beta] | Gamma ; Zeta
+
+# --- The chevrons ---
+# In a narrow window the last ones do not fit. Let go on the chevrons, a
+# bookmark goes to the bar's end; held there, their menu opens for a place
+# among those that did not fit.
+close-tab 2
+close-tab 1
+assert-tabs 1
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+resize 250 600
+assert-bookmarks-bar - | Gamma | [Bare] | »
+bar-press 2
+bar-move 4
+assert-carry into bar 5
+release
+assert-bookmarks - | [Bare: Alpha] | [News: One | Two | [Deep: Three] | Beta] | Gamma | Gamma ; Zeta
+assert-bookmarks-bar - | [Bare] | [News] | »
+bar-press 2 20
+bar-move 4
+assert-carry into bar 5
+advance 500
+assert-menu Gamma | Gamma
+menu-move 0 1 20
+assert-carry bar 4
+release
+assert-bookmarks - | [News: One | Two | [Deep: Three] | Beta] | Gamma | [Bare: Alpha] | Gamma ; Zeta
+# Out of the chevrons' menu onto the bar.
+assert-bookmarks-bar - | [News] | Gamma | »
+bar-press 4
+release
+assert-menu Bare > | Gamma
+menu-press 0 1
+bar-move 1 90
+assert-carry bar 1
+assert-menus 0
+release
+assert-bookmarks - | Gamma | [News: One | Two | [Deep: Three] | Beta] | Gamma | [Bare: Alpha] ; Zeta
+resize 1000 600
+
+# --- A page taken to the bar by its tab, and by the mark at the head of its address ---
+open data:text/html,<title>Fresh page</title><body style="margin:0;background:white">fresh
+press 60 20
+assert-carry pressed
+move 80 20
+assert-carry pressed
+bar-move 2 20
+assert-carry bar 1
+release
+assert-bookmarks - | Fresh page | Gamma | [News: One | Two | [Deep: Three] | Beta] | Gamma | [Bare: Alpha] ; Zeta
+open data:text/html,<title>Another page</title><body style="margin:0;background:white">another
+press 122 56
+assert-carry pressed
+bar-move 4
+assert-carry into [News] 4
+release
+assert-bookmarks - | Fresh page | Gamma | [News: One | Two | [Deep: Three] | Beta | Another page] | Gamma | [Bare: Alpha] ; Zeta
+assert-address-selected
+# A press on the mark let go unmoved takes the keyboard to the address, as a press anywhere on it does.
+press 122 56
+release
+assert-carry
+
+# --- A link carried from the page to the bar ---
+# Over the bar the page's drag is the bookmarks' to take: let go there, a
+# bookmark of the link is made at the mark, under the link's words, and the
+# page's drag ends with nothing dropped. Off the bar it is the page's again.
+open data:text/html,<title>Links</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px;background:white}</style><a href="https://example.com/linked">The linked page</a><script>var log=[];function n(s){log.push(s);document.title=log.join(',')}addEventListener('dragstart',function(){n('start')});addEventListener('dragend',function(e){n('end:'+e.dataTransfer.dropEffect)});addEventListener('click',function(){n('click')})</script>
+press 30 124
+move 36 128
+assert-title start
+assert-carry
+bar-move 2 20
+assert-carry bar 1
+move 300 300
+assert-carry
+bar-move 2 20
+assert-carry bar 1
+release
+assert-carry
+assert-bookmarks - | The linked page | Fresh page | Gamma | [News: One | Two | [Deep: Three] | Beta | Another page] | Gamma | [Bare: Alpha] ; Zeta
+assert-title start,end:none
+
+# --- Out of the window a bookmark is the desktop's, as an address ---
+assert-drag-out none
+bar-press 2
+bar-move 3 80
+assert-carry bar 3
+move 400 -30
+assert-drag-out text/uri-list+text/x-moz-url+text/plain copy
+assert-carry
+drag-out-end copy
+release
+assert-bookmarks - | The linked page | Fresh page | Gamma | [News: One | Two | [Deep: Three] | Beta | Another page] | Gamma | [Bare: Alpha] ; Zeta
+
+# --- A link from another program ---
+# Over the bar the window is told a drop copies it; let go, a bookmark is
+# made at the mark, named by the link's words when the program gave them.
+os-drag-data text/uri-list https://example.org/from-elsewhere
+os-drag-data text/html <meta charset="utf-8"><a href="https://example.org/from-elsewhere">From elsewhere</a>
+os-drag-enter 300 300
+os-drag-move 20 91
+assert-carry bar 1
+assert-drag-answer copy
+os-drag-drop 20 91
+assert-drag-answer taken
+assert-carry
+assert-bookmarks - | From elsewhere | The linked page | Fresh page | Gamma | [News: One | Two | [Deep: Three] | Beta | Another page] | Gamma | [Bare: Alpha] ; Zeta
+
+# --- From the page that manages them ---
+# A bookmark's name carried from its row to the bar is that bookmark, moved:
+# not a second one of the same address. (The others' list starts 106 px down
+# the window; Zeta's name is its first row's.)
+open about:bookmarks?in=2
+assert-text Zeta
+press 420 286
+move 426 290
+bar-move 1 80
+assert-carry bar 1
+release
+assert-carry
+assert-bookmarks - | Zeta | From elsewhere | The linked page | Fresh page | Gamma | [News: One | Two | [Deep: Three] | Beta | Another page] | Gamma | [Bare: Alpha]
+assert-no-text Zeta

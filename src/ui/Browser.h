@@ -792,6 +792,15 @@ public:
     std::vector<std::string> bookmarks_bar_titles() const;
     // How wide each thing shown on the bar is, left to right. For scripts.
     std::vector<int> bookmarks_bar_widths() const;
+    // Every bookmark in order: the bar's, then after " ; " the others; a
+    // folder as [Name: what is in it], a separator as -. For scripts.
+    std::string bookmarks_text() const;
+    // What the pointer carries of the bookmarks, by where it would be put
+    // if let go now: empty when nothing is pressed, "pressed" before the
+    // pointer has moved far enough, then "bar 2" (the bar, before its third
+    // bookmark), "[News] 0", "into [News] 3", "tab 1", "new tab", "page" or
+    // "nowhere"; " (copy)" after it when a copy would be put there. For scripts.
+    std::string bookmark_carry_text() const;
 
     // --- Navigation ---------------------------------------------------------
     // Address-bar semantics: a URL, or a bare host that tries https first.

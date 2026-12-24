@@ -1,0 +1,51 @@
+# Planted-fault controls for tests/shell/bookmarks-drag.script: bookmarks carried by the pointer along the bar, into folders and their menus, from a page, from another program and from the page that manages them.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/bookmarks-drag.script
+
+# The bookmark being carried is not faint where it still stands on the bar.
+control faint
+file src/ui/Browser.cpp
+fails 24 29 32
+plant s~            if \(carrying\(\) && carry->id == node->id && !carry->copies\)\n                frame\.fill_rect\(item,~            if (false \&\& carrying() \&\& carry->id == node->id \&\& !carry->copies)\n                frame.fill_rect(item,~
+
+# A folder's menu opens under a carried bookmark sooner than it should.
+control spring
+file src/ui/Browser.cpp
+fails 82
+plant s~carry_opens_after_ms = 400;~carry_opens_after_ms = 300;~
+
+# A folder may be aimed at itself and at a folder inside itself.
+control selfinto
+file src/ui/Browser.cpp
+fails 135 139
+plant s~            if \(moving && moving->folder && !held\.copies && folder_is_within\(folder, moving->id\)\)\n                return;\n~            if (false \&\& moving \&\& moving->folder \&\& !held.copies \&\& folder_is_within(folder, moving->id))\n                return;\n~
+
+# A folder pressed on the bar is picked up by a move down into its own menu.
+control downward
+file src/ui/Browser.cpp
+fails 120 121 124
+plant s~            if \(held\.folder_button && dy > 0 && 2 \* dy >= std::abs\(dx\)\) \{~            if (false \&\& held.folder_button \&\& dy > 0 \&\& 2 * dy >= std::abs(dx)) {~
+
+# A tab is picked up while the pointer is still on the tab strip.
+control tabstrip
+file src/ui/Browser.cpp
+fails 251
+plant s~            if \(held\.from == BookmarkCarry::From::Tab && layout_chrome\(\)\.tab_strip\.contains\(x, y\)\)\n                return false;\n~            if (false \&\& held.from == BookmarkCarry::From::Tab \&\& layout_chrome().tab_strip.contains(x, y))\n                return false;\n~
+
+# A link carried to the bar is not named by its words.
+control linkname
+file src/ui/Browser.cpp
+fails 286 299 313 327
+plant s~                if \(close != std::string::npos && value\.find\('<', open \+ 1\) == close\)\n                    name = value\.substr\(open \+ 1, close - open - 1\);~                if (false \&\& close != std::string::npos \&\& value.find('<', open + 1) == close)\n                    name = value.substr(open + 1, close - open - 1);~
+
+# A bookmark carried from the page that manages them is taken for a link: a second bookmark is made.
+control ownformat
+file src/ui/Browser.cpp
+fails 327 328
+plant s~                if \(type == own_bookmark_format && front && on_bookmarks_page\(\*front\)\) \{~                if (false \&\& type == own_bookmark_format \&\& front \&\& on_bookmarks_page(*front)) {~
+
+# The page that manages them is not drawn again after a bookmark was put down from the bar.
+control refresh
+file src/ui/Browser.cpp
+fails 328
+plant s~        if \(held\.over == BookmarkCarry::Over::Folder\)\n            refresh_bookmarks_pages\(\);~        if (false \&\& held.over == BookmarkCarry::Over::Folder)\n            refresh_bookmarks_pages();~

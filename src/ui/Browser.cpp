@@ -72,6 +72,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <future>
 #include <cmath>
@@ -2075,6 +2076,9 @@ struct Browser::Impl {
         std::vector<std::pair<std::string, std::string>> formats; // page's name, the offer's
         std::vector<dom::forms::ChosenFile> files;
         std::string answered;
+        // The address it carries, when it carries one and no files, read as
+        // it came over the window: what the bookmarks bar would take.
+        std::vector<std::pair<std::string, std::string>> link;
     };
     std::optional<OsDrag> os_drag;
     // The scrollbar thumb the left button took hold of, and where along it.
@@ -2084,6 +2088,46 @@ struct Browser::Impl {
         float grab = 0;
     };
     std::optional<BarDrag> bar_drag;
+    // What the pointer carries of the bookmarks: one of the reader's own
+    // pressed on the bar or in a bookmarks menu and moved with the button
+    // held, or a page taken by its tab, by the mark at the head of its
+    // address or by a link to it; and where it would be put if it were let
+    // go now.
+    struct BookmarkCarry {
+        std::uint64_t id = 0; // one of the reader's own, moved or copied; 0: a bookmark is made where this lands
+        std::string title; // of the bookmark made, with its address
+        std::string url;
+        int press_x = 0;
+        int press_y = 0;
+        enum class From : std::uint8_t { Bar, Menu, Tab, Address, Page };
+        From from = From::Bar;
+        std::size_t menu_level = 0; // From::Menu: the row pressed, chosen if the button comes up on it unmoved
+        std::size_t menu_row = 0;
+        bool opens_in_tab = false; // Ctrl was held at the press: let go unmoved, the bookmark opens in a tab of its own
+        bool folder_button = false; // a folder of the bar, whose menu the press opened
+        bool under_way = false; // moved far enough to be a carrying and not a click
+        bool copies = false; // Ctrl was held at the press: a copy is put down and the original stays
+        enum class Over : std::uint8_t { Nothing, Folder, Tab, TabStrip, Page };
+        Over over = Over::Nothing;
+        std::uint64_t folder = 0; // Over::Folder: the folder, and the place among its children
+        std::size_t at = 0;
+        bool into = false; // onto the folder itself, to its end, and not between two of its children
+        Rect mark; // the line at that place, or the box of what it would go into
+        std::size_t tab = 0; // Over::Tab
+        int x = 0; // where the pointer is
+        int y = 0;
+        // The folder of the bar the pointer rests on (carry_overflow for the
+        // chevrons) and since when: held there, its menu opens. And the one
+        // whose menu is open for the carrying.
+        std::uint64_t rests_on = 0;
+        double rests_since = 0;
+        std::uint64_t opened = 0;
+    };
+    std::optional<BookmarkCarry> carry;
+    // What the page in front is dragging, as its engine said when the drag
+    // began (a shell that keeps the chrome alone does not see the page's
+    // drag itself): empty when none is under way.
+    std::vector<std::pair<std::string, std::string>> page_drag_data;
     // A media element's timeline or volume held down and dragged.
     struct MediaDrag {
         dom::Element const* element = nullptr;
@@ -2170,6 +2214,10 @@ struct Browser::Impl {
         bool enabled = true;
         bool checked = false;
         std::vector<MenuItem> children;
+        // The row is one of the reader's bookmarks, folders or separators:
+        // which, so that it can be picked up and carried from the menu and
+        // something carried can be put down beside it.
+        std::uint64_t bookmark = 0;
 
         bool separator() const { return label.empty(); }
         bool choosable() const { return !separator() && enabled; }
@@ -2183,6 +2231,9 @@ struct Browser::Impl {
         bool right_aligned = false; // (x, y) is its top right corner instead
         std::optional<std::size_t> parent_row;
         std::optional<std::size_t> highlighted;
+        // The bookmarks folder whose children the rows are, when the menu
+        // is one's (the bar itself for the chevrons' menu).
+        std::uint64_t bookmark_folder = 0;
     };
     std::vector<MenuLevel> menus;
     bool main_menu_open = false; // the open menu is the toolbar button's, which stays lit
@@ -10246,8 +10297,10 @@ struct Browser::Impl {
             BookmarkNode const& node = nodes[i];
             if (node.separator) {
                 // A line in the menu too, but never first, last or doubled.
-                if (!items.empty() && !items.back().separator())
+                if (!items.empty() && !items.back().separator()) {
                     items.push_back({});
+                    items.back().bookmark = node.id;
+                }
                 continue;
             }
             std::string label = bookmark_label(node);
@@ -10258,9 +10311,11 @@ struct Browser::Impl {
                 folder.children = bookmark_menu_items(node.children, 0);
                 if (folder.children.empty())
                     folder.children.push_back(menu_item("Empty", {}, {}, false));
+                folder.bookmark = node.id;
                 items.push_back(std::move(folder));
             } else {
                 items.push_back(menu_item(std::move(label), {}, [this, id = node.id] { open_bookmark(id, false); }));
+                items.back().bookmark = node.id;
             }
         }
         while (!items.empty() && items.back().separator())
@@ -10275,10 +10330,7 @@ struct Browser::Impl {
     {
         ChromeLayout const c = layout_chrome();
         if (what == Hover::BookmarksOverflow) {
-            if (c.bookmarks_overflow.is_empty())
-                return;
-            open_menu(bookmark_menu_items(bookmarks.bar().children, c.bookmark_items.size()), c.bookmarks_overflow.right(),
-                c.bookmarks_overflow.bottom(), true);
+            open_bar_overflow(c);
             return;
         }
         if (index >= c.bookmark_ids.size())
@@ -10287,13 +10339,582 @@ struct Browser::Impl {
         if (!node || node->separator)
             return;
         if (node->folder) {
-            std::vector<MenuItem> items = bookmark_menu_items(node->children, 0);
-            if (items.empty())
-                items.push_back(menu_item("Empty", {}, {}, false));
-            open_menu(std::move(items), c.bookmark_items[index].x, c.bookmark_items[index].bottom());
+            open_bar_folder(c, index);
             return;
         }
         open_bookmark(node->id, button == 2);
+    }
+
+    // The menu of the bookmarks that did not fit, under the chevrons; and of
+    // a folder shown on the bar, under the folder.
+    void open_bar_overflow(ChromeLayout const& c)
+    {
+        if (c.bookmarks_overflow.is_empty())
+            return;
+        open_menu(bookmark_menu_items(bookmarks.bar().children, c.bookmark_items.size()), c.bookmarks_overflow.right(),
+            c.bookmarks_overflow.bottom(), true);
+        if (!menus.empty())
+            menus.back().bookmark_folder = Bookmarks::bar_id;
+    }
+    void open_bar_folder(ChromeLayout const& c, std::size_t index)
+    {
+        BookmarkNode const* const node = index < c.bookmark_ids.size() ? bookmarks.find(c.bookmark_ids[index]) : nullptr;
+        if (!node || !node->folder)
+            return;
+        std::uint64_t const folder = node->id;
+        std::vector<MenuItem> items = bookmark_menu_items(node->children, 0);
+        if (items.empty())
+            items.push_back(menu_item("Empty", {}, {}, false));
+        open_menu(std::move(items), c.bookmark_items[index].x, c.bookmark_items[index].bottom());
+        if (!menus.empty())
+            menus.back().bookmark_folder = folder;
+    }
+
+    // --- Bookmarks carried by the pointer -----------------------------------------
+
+    static constexpr std::uint64_t carry_overflow = ~std::uint64_t { 0 }; // "rests on the chevrons"
+    static constexpr double carry_opens_after_ms = 400; // held over a folder of the bar this long, its menu opens
+
+    bool carrying() const { return carry && carry->under_way; }
+
+    // A press that may become a carrying: remembered until the button comes
+    // up or the pointer has moved far enough.
+    void press_to_carry(BookmarkCarry held, int x, int y)
+    {
+        held.press_x = x;
+        held.press_y = y;
+        held.x = x;
+        held.y = y;
+        carry = std::move(held);
+    }
+
+    // The page a tab shows, as a bookmark of it would be made (what the
+    // star would bookmark): nothing for a tab with no page, or with an
+    // error page.
+    static std::optional<std::pair<std::string, std::string>> page_to_bookmark(Impl const& shell, Tab const& tab)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (!entry || !entry->error.empty())
+            return std::nullopt;
+        return std::make_pair(shell.tab_title(tab), entry->final_url.serialize());
+    }
+
+    // The mark at the head of the address bar, which stands for the page:
+    // the room it is taken by.
+    Rect address_mark(ChromeLayout const& c) const
+    {
+        Tab const* const tab = active_tab();
+        if (address_focus || !tab || !page_to_bookmark(*this, *tab))
+            return {};
+        Theme const& t = theme;
+        int const dot = std::max(4, t.address_height / 4);
+        return Rect { c.address.x, c.address.y, t.border_width + 2 * t.padding + 2 + dot, c.address.height };
+    }
+
+    // Whether a folder is the node or lies under it.
+    bool folder_is_within(std::uint64_t folder, std::uint64_t node) const
+    {
+        if (folder == node)
+            return true;
+        for (BookmarkNode const* const above : bookmarks.path_of(folder)) {
+            if (above->id == node)
+                return true;
+        }
+        return false;
+    }
+
+    // The address a drag carries and what to call it: the first of its
+    // text/uri-list, named by the words of the link it was (text/html) or by
+    // the second line of text/x-moz-url.
+    static std::optional<std::pair<std::string, std::string>> link_dragged(std::vector<std::pair<std::string, std::string>> const& data)
+    {
+        std::string where;
+        std::string name;
+        for (auto const& [type, value] : data) {
+            if (type == "text/uri-list" && where.empty()) {
+                std::size_t from = 0;
+                while (from < value.size()) {
+                    std::size_t end = value.find('\n', from);
+                    if (end == std::string::npos)
+                        end = value.size();
+                    std::string line = value.substr(from, end - from);
+                    while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+                        line.pop_back();
+                    if (!line.empty() && line.front() != '#') {
+                        where = std::move(line);
+                        break;
+                    }
+                    from = end + 1;
+                }
+            } else if (type == "text/x-moz-url" && name.empty()) {
+                if (std::size_t const cut = value.find('\n'); cut != std::string::npos) {
+                    name = value.substr(cut + 1);
+                    if (std::size_t const more = name.find('\n'); more != std::string::npos)
+                        name.resize(more);
+                    while (!name.empty() && name.back() == '\r')
+                        name.pop_back();
+                }
+            } else if (type == "text/html" && name.empty()) {
+                // A link's own markup, <a href="…">its words</a>, whatever
+                // the program put before it.
+                std::size_t const tag = value.find("<a ");
+                std::size_t const open = tag == std::string::npos ? tag : value.find('>', tag);
+                std::size_t const close = open == std::string::npos ? open : value.find("</a>", open);
+                if (close != std::string::npos && value.find('<', open + 1) == close)
+                    name = value.substr(open + 1, close - open - 1);
+            }
+        }
+        std::optional<net::Url> const url = where.empty() ? std::nullopt : net::parse_url(where);
+        if (!url || (url->scheme != "http" && url->scheme != "https" && url->scheme != "file" && url->scheme != "data"))
+            return std::nullopt;
+        return std::make_pair(name.empty() || name == where ? std::string() : name, where);
+    }
+
+    // What a drag from the page that manages the bookmarks carries beside
+    // the link: which of the reader's bookmarks it is.
+    static constexpr char const* own_bookmark_format = "application/x-sashfold-bookmark";
+    static bool on_bookmarks_page(Tab const& tab)
+    {
+        HistoryEntry const* const entry = tab.current();
+        return entry && entry->error.empty() && entry->url.scheme == "about" && entry->url.serialize_path() == "bookmarks";
+    }
+
+    // A page's drag that carries a link, while the pointer is over the
+    // bookmarks bar or a bookmarks menu open for it: the bookmarks' to take,
+    // as a bookmark made where the link is let go (one of the reader's own,
+    // carried from the page that manages them, is moved there instead). True
+    // while it is theirs; off the bar again the drag is the page's as before.
+    bool page_link_over_bookmarks(int x, int y, std::vector<std::pair<std::string, std::string>> const& data)
+    {
+        bool const ours = carry && carry->from == BookmarkCarry::From::Page;
+        if (carry && !ours)
+            return false;
+        ChromeLayout const c = layout_chrome();
+        bool over = !c.bookmarks_bar.is_empty() && c.bookmarks_bar.contains(x, y);
+        for (std::size_t l = 0; ours && !over && l < c.menus.size(); ++l)
+            over = c.menus[l].box.contains(x, y);
+        if (!over) {
+            if (ours)
+                end_carry();
+            return false;
+        }
+        if (!ours) {
+            BookmarkCarry held;
+            held.from = BookmarkCarry::From::Page;
+            held.under_way = true;
+            Tab const* const front = active_tab();
+            for (auto const& [type, value] : data) {
+                if (type == own_bookmark_format && front && on_bookmarks_page(*front)) {
+                    std::uint64_t id = 0;
+                    auto const [end, error] = std::from_chars(value.data(), value.data() + value.size(), id);
+                    if (error == std::errc() && end == value.data() + value.size() && id != Bookmarks::bar_id
+                        && id != Bookmarks::other_id && bookmarks.find(id))
+                        held.id = id;
+                }
+            }
+            if (held.id == 0) {
+                std::optional<std::pair<std::string, std::string>> const link = link_dragged(data);
+                if (!link)
+                    return false;
+                held.title = link->first;
+                held.url = link->second;
+            }
+            press_to_carry(std::move(held), x, y);
+        }
+        carry->x = x;
+        carry->y = y;
+        aim_carry();
+        dirty.mark();
+        return true;
+    }
+
+    // The pointer moved with the button that pressed still held. True when
+    // the move was the carrying's, and nothing else is to follow it.
+    bool carry_moved(int x, int y)
+    {
+        if (!carry || carry->from == BookmarkCarry::From::Page)
+            return false;
+        BookmarkCarry& held = *carry;
+        if (!held.under_way) {
+            int const threshold = static_cast<int>(std::lround(4 * scale));
+            int const dx = x - held.press_x;
+            int const dy = y - held.press_y;
+            if (std::abs(dx) < threshold && std::abs(dy) < threshold)
+                return false;
+            // A folder pressed on the bar has its menu open under it: going
+            // down is going into the menu, and only a move along the bar or
+            // away from the menu picks the folder up.
+            if (held.folder_button && dy > 0 && 2 * dy >= std::abs(dx)) {
+                carry.reset();
+                return false;
+            }
+            // A tab is picked up for the bar once the pointer has left the strip.
+            if (held.from == BookmarkCarry::From::Tab && layout_chrome().tab_strip.contains(x, y))
+                return false;
+            held.under_way = true;
+            if (held.from != BookmarkCarry::From::Menu)
+                close_menus();
+            else if (!menus.empty())
+                held.opened = menus.front().bookmark_folder == Bookmarks::bar_id ? carry_overflow : menus.front().bookmark_folder;
+            menu_press_button = 0;
+            pressed = Hover::None;
+        }
+        held.x = x;
+        held.y = y;
+        // Out of the window: what has an address goes on as the desktop's,
+        // for another program or the desktop itself to take.
+        if ((x < 0 || y < 0 || x >= width || y >= height) && drag_out_starter) {
+            BookmarkNode const* const node = held.id != 0 ? bookmarks.find(held.id) : nullptr;
+            std::string const where = node ? node->url : held.url;
+            std::string const name = node ? bookmark_label(*node) : held.title;
+            if (!where.empty()) {
+                platform::Window::DragOut out;
+                out.data.emplace_back("text/uri-list", where);
+                out.data.emplace_back("text/x-moz-url", where + "\n" + name);
+                out.data.emplace_back("text/plain", where);
+                out.copy = true;
+                end_carry();
+                start_drag_out(out);
+                return true;
+            }
+        }
+        aim_carry();
+        dirty.mark();
+        return true;
+    }
+
+    // Where what is carried would be put from where the pointer is.
+    void aim_carry()
+    {
+        BookmarkCarry& held = *carry;
+        int const x = held.x;
+        int const y = held.y;
+        ChromeLayout const c = layout_chrome();
+        Theme const& t = theme;
+        BookmarkNode const* const moving = held.id != 0 ? bookmarks.find(held.id) : nullptr;
+        if (held.id != 0 && !moving) {
+            end_carry(); // taken away meanwhile
+            return;
+        }
+        held.over = BookmarkCarry::Over::Nothing;
+        held.into = false;
+        held.mark = Rect {};
+        std::uint64_t rest = 0;
+        int const line = std::max(2, 2 * t.border_width);
+        auto const aim = [&](std::uint64_t folder, std::size_t at, bool into, Rect mark) {
+            // A folder goes neither into itself nor below itself; its copy may.
+            if (moving && moving->folder && !held.copies && folder_is_within(folder, moving->id))
+                return;
+            held.over = BookmarkCarry::Over::Folder;
+            held.folder = folder;
+            held.at = at;
+            held.into = into;
+            held.mark = mark;
+        };
+        bool in_menu = false;
+        for (std::size_t l = std::min(c.menus.size(), menus.size()); l-- > 0 && !in_menu;) {
+            MenuBox const& box = c.menus[l];
+            if (!box.box.contains(x, y) || box.rows.empty())
+                continue;
+            in_menu = true;
+            // The row under the pointer; above the first or below the last, that one.
+            std::size_t row = box.rows.size() - 1;
+            for (std::size_t i = 0; i < box.rows.size(); ++i) {
+                if (y < box.rows[i].bottom()) {
+                    row = i;
+                    break;
+                }
+            }
+            if (row >= menus[l].items.size())
+                break;
+            MenuItem const& item = menus[l].items[row];
+            Rect const r = box.rows[row];
+            if (item.bookmark == 0) {
+                // The one row of an empty folder's menu: into that folder.
+                if (menus[l].bookmark_folder != 0 && menus[l].bookmark_folder != Bookmarks::bar_id && menus[l].items.size() == 1)
+                    aim(menus[l].bookmark_folder, 0, true, r);
+                break;
+            }
+            BookmarkNode const* const node = bookmarks.find(item.bookmark);
+            BookmarkNode const* const parent = bookmarks.parent_of(item.bookmark);
+            if (!node || !parent)
+                break;
+            auto const index = static_cast<std::size_t>(node - parent->children.data());
+            if (node->folder && y >= r.y + r.height / 4 && y < r.bottom() - r.height / 4) {
+                aim(node->id, node->children.size(), true, r);
+            } else {
+                bool const after = y >= r.y + r.height / 2;
+                aim(parent->id, index + (after ? 1 : 0), false,
+                    Rect { r.x + t.padding, (after ? r.bottom() : r.y) - line / 2, std::max(0, r.width - 2 * t.padding), line });
+            }
+        }
+        bool const on_bar = !in_menu && !c.bookmarks_bar.is_empty() && c.bookmarks_bar.contains(x, y);
+        if (on_bar) {
+            std::vector<BookmarkNode> const& children = bookmarks.bar().children;
+            std::size_t const shown = std::min(c.bookmark_items.size(), children.size());
+            int const gap = t.padding / 2;
+            int const inset = std::max(2, c.bookmarks_bar.height / 6);
+            if (!c.bookmarks_overflow.is_empty() && x >= c.bookmarks_overflow.x - gap) {
+                // The chevrons: to the bar's end, among those that do not fit.
+                aim(Bookmarks::bar_id, children.size(), true, c.bookmarks_overflow);
+                rest = carry_overflow;
+            } else {
+                std::optional<std::size_t> place = shown;
+                for (std::size_t i = 0; i < shown; ++i) {
+                    Rect const& item = c.bookmark_items[i];
+                    if (x >= item.right() + (gap + 1) / 2)
+                        continue;
+                    BookmarkNode const& node = children[i];
+                    if (node.folder && x >= item.x + item.width / 4 && x < item.right() - item.width / 4) {
+                        // The middle of a folder: into it, and held there its menu opens.
+                        aim(node.id, node.children.size(), true, item);
+                        rest = node.id;
+                        place.reset();
+                    } else {
+                        place = x < item.x + item.width / 2 ? i : i + 1;
+                    }
+                    break;
+                }
+                if (place) {
+                    int const at_x = *place < shown ? c.bookmark_items[*place].x - (gap + 1) / 2
+                        : shown > 0                  ? c.bookmark_items[shown - 1].right() + gap / 2
+                                                     : t.padding;
+                    aim(Bookmarks::bar_id, *place, false,
+                        Rect { std::max(0, at_x - line / 2), c.bookmarks_bar.y + inset, line, std::max(1, c.bookmarks_bar.height - 2 * inset) });
+                }
+            }
+        } else if (!in_menu && moving && !moving->folder && !moving->separator) {
+            // One of the reader's bookmarks may be opened by where it is let
+            // go: over a tab in that tab, over the strip in a new one, over
+            // the page in the tab in front.
+            for (std::size_t i = 0; i < c.tabs.size() && held.over == BookmarkCarry::Over::Nothing; ++i) {
+                if (c.tabs[i].contains(x, y)) {
+                    held.over = BookmarkCarry::Over::Tab;
+                    held.tab = i;
+                    held.mark = c.tabs[i];
+                }
+            }
+            if (held.over == BookmarkCarry::Over::Nothing && (c.tab_strip.contains(x, y) || c.new_tab_button.contains(x, y))) {
+                held.over = BookmarkCarry::Over::TabStrip;
+                held.mark = c.new_tab_button;
+            } else if (held.over == BookmarkCarry::Over::Nothing && c.content.contains(x, y)) {
+                held.over = BookmarkCarry::Over::Page;
+            }
+        }
+        if (rest != held.rests_on) {
+            held.rests_on = rest;
+            held.rests_since = script_now();
+        }
+        // A menu open for the carrying shuts when the pointer has gone on
+        // along the bar, off the folder it hangs from.
+        if (on_bar && !menus.empty() && rest != held.opened) {
+            close_menus();
+            carry->opened = 0;
+        }
+    }
+
+    // Held over a folder of the bar, or over the chevrons, long enough: its
+    // menu opens, for what is carried to be put at a place inside.
+    std::optional<double> next_carry_ms() const
+    {
+        if (!carrying() || carry->rests_on == 0 || carry->opened == carry->rests_on)
+            return std::nullopt;
+        return std::max(0.0, carry->rests_since + carry_opens_after_ms - script_now());
+    }
+    bool advance_carry()
+    {
+        if (!carrying() || carry->rests_on == 0 || carry->opened == carry->rests_on
+            || script_now() < carry->rests_since + carry_opens_after_ms)
+            return false;
+        ChromeLayout const c = layout_chrome();
+        std::uint64_t const folder = carry->rests_on;
+        if (folder == carry_overflow) {
+            open_bar_overflow(c);
+        } else {
+            for (std::size_t i = 0; i < c.bookmark_ids.size(); ++i) {
+                if (c.bookmark_ids[i] == folder)
+                    open_bar_folder(c, i);
+            }
+        }
+        carry->opened = folder;
+        dirty.mark();
+        return true;
+    }
+
+    // The bookmarks were changed from the bar: a page that manages them,
+    // open in any tab, is drawn again from what they are now.
+    void refresh_bookmarks_pages()
+    {
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            Tab& tab = tabs[i];
+            if (!on_bookmarks_page(tab))
+                continue;
+            if (pages_in_engines) {
+                if (tab.engine)
+                    ask(tab, [](Browser& page) { page.m_impl->refresh_bookmarks_pages(); });
+                continue;
+            }
+            if (tab.navigating || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
+                continue;
+            if (std::optional<net::Url> const view = net::parse_url(bookmarks_view_address(bookmarks_request_of(tab.current()->url.query))))
+                queue(i, *view, Mode::Replace);
+        }
+    }
+
+    // Given up: nothing is moved, and a menu opened for it shuts.
+    void end_carry()
+    {
+        if (!carry)
+            return;
+        bool const was_under_way = carry->under_way;
+        carry.reset();
+        if (was_under_way) {
+            close_menus();
+            refresh_hover();
+            dirty.mark();
+        }
+    }
+
+    // The button came up. Unmoved, the press was a click: a bookmark opens,
+    // a menu's row is chosen, the address takes the keyboard. Carried, it is
+    // put where the mark showed.
+    void drop_carry()
+    {
+        BookmarkCarry const held = std::move(*carry);
+        carry.reset();
+        if (!held.under_way) {
+            switch (held.from) {
+            case BookmarkCarry::From::Bar:
+                if (!held.folder_button && hover == Hover::Bookmark)
+                    open_bookmark(held.id, held.opens_in_tab);
+                break;
+            case BookmarkCarry::From::Menu:
+                if (hover == Hover::MenuRow && hover_level == held.menu_level && hover_index == held.menu_row
+                    && held.menu_level < menus.size() && held.menu_row < menus[held.menu_level].items.size()
+                    && menus[held.menu_level].items[held.menu_row].bookmark == held.id)
+                    choose_menu_item_at(held.menu_level, held.menu_row, false);
+                break;
+            case BookmarkCarry::From::Address:
+                if (!address_focus)
+                    focus_address(true);
+                break;
+            case BookmarkCarry::From::Tab:
+            case BookmarkCarry::From::Page: break;
+            }
+            return;
+        }
+        close_menus();
+        BookmarkNode const* const moving = held.id != 0 ? bookmarks.find(held.id) : nullptr;
+        std::optional<net::Url> const leads_to = moving ? net::parse_url(moving->url) : std::nullopt;
+        switch (held.over) {
+        case BookmarkCarry::Over::Folder:
+            if (moving) {
+                if (held.copies)
+                    bookmarks.copy(held.id, held.folder, held.at);
+                else
+                    bookmarks.move(held.id, held.folder, held.at);
+            } else if (held.id == 0 && !held.url.empty()) {
+                auto const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                std::uint64_t const made = bookmarks.add_bookmark(held.folder, held.title.empty() ? held.url : held.title, held.url,
+                    static_cast<std::int64_t>(now), held.at);
+                // The icon of the page in front when it is that page.
+                Tab const* const front = active_tab();
+                if (made != 0 && front && front->favicon && front->current() && front->current()->final_url.serialize() == held.url) {
+                    std::vector<std::uint8_t> const png = encode_png(*front->favicon);
+                    bookmarks.set_icon(made, std::string(png.begin(), png.end()));
+                }
+            }
+            break;
+        case BookmarkCarry::Over::Tab:
+            if (leads_to && held.tab < tabs.size()) {
+                select_tab(held.tab);
+                open(*leads_to);
+            }
+            break;
+        case BookmarkCarry::Over::TabStrip:
+            if (leads_to)
+                open_in_front(*leads_to);
+            break;
+        case BookmarkCarry::Over::Page:
+            if (leads_to)
+                open(*leads_to);
+            break;
+        case BookmarkCarry::Over::Nothing: break;
+        }
+        if (held.over == BookmarkCarry::Over::Folder)
+            refresh_bookmarks_pages();
+        refresh_hover();
+        dirty.mark();
+    }
+
+    // For scripts: what is carried and where it would go, in a few words.
+    std::string carry_text() const
+    {
+        if (!carry)
+            return {};
+        if (!carry->under_way)
+            return "pressed";
+        std::string out;
+        switch (carry->over) {
+        case BookmarkCarry::Over::Nothing: out = "nowhere"; break;
+        case BookmarkCarry::Over::Folder: {
+            BookmarkNode const* const folder = bookmarks.find(carry->folder);
+            std::string const name = carry->folder == Bookmarks::bar_id ? "bar" : carry->folder == Bookmarks::other_id ? "other"
+                : folder                                                         ? "[" + bookmark_label(*folder) + "]"
+                                                                                 : "?";
+            out = (carry->into ? "into " : "") + name + " " + std::to_string(carry->at);
+            break;
+        }
+        case BookmarkCarry::Over::Tab: out = "tab " + std::to_string(carry->tab + 1); break;
+        case BookmarkCarry::Over::TabStrip: out = "new tab"; break;
+        case BookmarkCarry::Over::Page: out = "page"; break;
+        }
+        return carry->copies ? out + " (copy)" : out;
+    }
+
+    // What is carried, drawn at the pointer, and the mark of where it would
+    // go: a line between two bookmarks, a ring round what it would go into.
+    void paint_carry()
+    {
+        if (!carrying())
+            return;
+        BookmarkCarry const& held = *carry;
+        Theme const& t = theme;
+        int const ring = std::max(2, 2 * t.border_width);
+        if (held.over == BookmarkCarry::Over::Folder && !held.into && !held.mark.is_empty()) {
+            frame.fill_round_rect(held.mark, std::min(held.mark.width, held.mark.height) / 2, t.accent);
+        } else if (held.over != BookmarkCarry::Over::Nothing && !held.mark.is_empty()) {
+            frame.fill_round_box(held.mark, t.button_corner_radius, ring, t.accent, Color::rgba(0, 0, 0, 0));
+        }
+        // What is carried: its icon and its name on a chip below the pointer.
+        BookmarkNode const* const node = held.id != 0 ? bookmarks.find(held.id) : nullptr;
+        if (held.id != 0 && !node)
+            return;
+        bool const separator = node && node->separator;
+        bool const folder = node && node->folder;
+        std::u32string label = decode_utf8(separator ? std::string("Separator") : node ? bookmark_label(*node)
+                : !held.title.empty()                                                 ? held.title
+                                                                                      : held.url);
+        int const item_height = std::max(1, t.bookmarks_bar_height - t.padding);
+        float const widest = static_cast<float>(2 * t.bookmark_max_width);
+        label = ellipsize(label, widest, t.font_size);
+        int const chip_width = t.padding + t.tab_icon_size + t.padding + static_cast<int>(text_width(label, t.font_size) + 0.999f) + t.padding;
+        Rect chip { held.x + static_cast<int>(std::lround(12 * scale)), held.y + static_cast<int>(std::lround(16 * scale)), chip_width, item_height };
+        chip.x = std::clamp(chip.x, 0, std::max(0, width - chip.width));
+        chip.y = std::clamp(chip.y, 0, std::max(0, height - chip.height));
+        frame.fill_round_box(chip, t.button_corner_radius, t.border_width, t.popup_border, t.popup_background);
+        Rect const icon { chip.x + t.padding, chip.y + (chip.height - t.tab_icon_size) / 2, t.tab_icon_size, t.tab_icon_size };
+        std::shared_ptr<Bitmap const> picture = node && !folder && !separator ? bookmark_icon(*node) : nullptr;
+        if (!node) {
+            Tab const* const front = active_tab();
+            if (front && front->favicon && front->current() && front->current()->final_url.serialize() == held.url)
+                picture = front->favicon;
+        }
+        if (picture)
+            frame.draw_scaled(*picture, icon);
+        else
+            draw_icon(frame, folder ? Icon::Folder : Icon::Page, icon, t.tab_icon_size, t.popup_text);
+        draw_text(frame, label, static_cast<float>(icon.right() + t.padding), centered_baseline(chip, t.font_size), t.font_size, t.popup_text);
     }
 
     // The menu of one bookmark on the bar.
@@ -10310,6 +10931,7 @@ struct Browser::Impl {
         if (node->separator) {
             items.push_back(menu_item("Remove separator", {}, [this, id] {
                 bookmarks.remove(id);
+                refresh_bookmarks_pages();
                 refresh_hover();
                 dirty.mark();
             }));
@@ -10326,6 +10948,7 @@ struct Browser::Impl {
         items.push_back(menu_item("Edit\xe2\x80\xa6", {}, [this, id] { open_bookmarks_page(id); }));
         items.push_back(menu_item("Remove", {}, [this, id] {
             bookmarks.remove(id);
+            refresh_bookmarks_pages();
             refresh_hover();
             dirty.mark();
         }));
@@ -12279,7 +12902,8 @@ struct Browser::Impl {
         bool const glided = advance_glide();
         bool const planes_ran = advance_planes();
         bool const loading_ran = advance_loading();
-        return theme_ran || caret_ran || glided || planes_ran || loading_ran;
+        bool const carry_ran = advance_carry();
+        return theme_ran || caret_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -12293,6 +12917,8 @@ struct Browser::Impl {
             due = flip;
         if (std::optional<double> const turn = next_loading_ms(); turn && (!due || *turn < *due))
             due = turn;
+        if (std::optional<double> const opens = next_carry_ms(); opens && (!due || *opens < *due))
+            due = opens;
         return due;
     }
 
@@ -12566,6 +13192,7 @@ struct Browser::Impl {
         MenuLevel next;
         next.items = menus[level].items[index].children;
         next.parent_row = index;
+        next.bookmark_folder = menus[level].items[index].bookmark;
         if (highlight_first)
             next.highlighted = next_choosable(next.items, std::nullopt, true);
         menus[level].highlighted = index;
@@ -13766,6 +14393,8 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (carry_moved(x, y))
+            return;
         // Out of the window with the button held: a page's drag under way
         // goes on as the desktop's (Wayland and Windows keep a held button's
         // pointer the window's, wherever it goes).
@@ -13773,6 +14402,8 @@ struct Browser::Impl {
         if (pages_in_engines) {
             // A thumb or a selection being dragged is the page's.
             if ((page_buttons & 2) != 0) {
+                if (!page_drag_data.empty() && page_link_over_bookmarks(x, y, page_drag_data))
+                    return;
                 auto const [px, py] = to_page(x, y);
                 if (outside && drag_out_starter)
                     ask_front([](Browser& page) { page.m_impl->drag_left_window(); });
@@ -13807,6 +14438,12 @@ struct Browser::Impl {
                     static_cast<float>(y - c.content.y + tab->scroll_y));
             }
             return;
+        }
+        if (drag_op && !drag_op->external && drag_op->realm) {
+            Tab const* const front = active_tab();
+            if (front && realm_alive(*front, drag_op->realm) && drag_op->realm->dragging()
+                && page_link_over_bookmarks(x, y, drag_op->realm->drag_data()))
+                return;
         }
         if (drag_op) {
             drag_moved(x, y);
@@ -13865,6 +14502,27 @@ struct Browser::Impl {
     {
         if (button == 1)
             address_dragging = false;
+        if (button == 1 && carry) {
+            bool const carried = carry->under_way;
+            bool const from_page = carry->from == BookmarkCarry::From::Page;
+            drop_carry();
+            if (carried && from_page) {
+                // The page's drag ends with nothing dropped on the page; the
+                // button's coming up is told to it below, as ever.
+                if (pages_in_engines)
+                    ask_front([](Browser& page) {
+                        if (page.m_impl->drag_op)
+                            page.m_impl->cancel_drag();
+                    });
+                else if (drag_op)
+                    cancel_drag();
+            } else if (carried) {
+                menu_press_button = 0;
+                pressed = Hover::None;
+                dirty.mark();
+                return;
+            }
+        }
         // The button came up here: no desktop drag holds the pointer (while
         // one does, it is the compositor's), so one handed over and never
         // taken up — refused, or lost — ends with nothing done.
@@ -14864,6 +15522,10 @@ struct Browser::Impl {
                 candidate.data.emplace_back("text/uri-list", link_address);
                 candidate.data.emplace_back("text/plain", link_address);
                 candidate.data.emplace_back("text/html", "<a href=\"" + link_address + "\">" + (text.empty() ? link_address : text) + "</a>");
+                // A bookmark's own link on the page that manages them says
+                // which bookmark it is (the shell believes it of that page alone).
+                if (dom::Attr const* const which = element->find_attribute("data-bookmark"); which && on_bookmarks_page(tab))
+                    candidate.data.emplace_back(own_bookmark_format, which->value);
                 candidate.label = text.empty() ? link_address : text;
                 return candidate;
             }
@@ -14938,6 +15600,8 @@ struct Browser::Impl {
         operation.field = candidate.field;
         operation.field_range = candidate.field_range;
         drag_op = std::move(operation);
+        if (engine_self)
+            ask_shell([data = candidate.realm->drag_data()](Impl& shell, std::size_t) { shell.page_drag_data = data; });
         ensure_fresh(*tab);
         dirty.mark();
         return true;
@@ -14954,6 +15618,8 @@ struct Browser::Impl {
         bindings::Realm* const realm = op.realm;
         if (!tab || !realm_alive(*tab, realm) || !realm->dragging()) {
             drag_op.reset();
+            if (engine_self)
+                ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
             return;
         }
         script_started = std::chrono::steady_clock::now();
@@ -15141,6 +15807,12 @@ struct Browser::Impl {
         // A drag of files is files alone, as the engines show it.
         if (!drag.files.empty())
             drag.formats.clear();
+        else if (offers("text/uri-list") && drag.read) {
+            if (std::optional<std::string> list = drag.read("text/uri-list"))
+                drag.link.emplace_back("text/uri-list", std::move(*list));
+            if (std::optional<std::string> markup = offers("text/html") ? drag.read("text/html") : std::nullopt)
+                drag.link.emplace_back("text/html", std::move(*markup));
+        }
         std::vector<std::string> names;
         for (auto const& [name, offer] : drag.formats)
             names.push_back(name);
@@ -15149,9 +15821,24 @@ struct Browser::Impl {
         if (pages_in_engines) {
             auto const [px, py] = to_page(x, y);
             ask_front([px, py, names, files](Browser& page) { page.m_impl->page_drag_enter(px, py, names, files); });
-            return;
+        } else {
+            page_drag_enter(x, y, names, files);
         }
-        page_drag_enter(x, y, names, files);
+        os_link_over_bookmarks(x, y);
+    }
+
+    // A link from another program over the bookmarks bar: the bookmarks' to
+    // take, and the window is told a drop there copies it. True while so.
+    bool os_link_over_bookmarks(int x, int y)
+    {
+        if (!os_drag || os_drag->link.empty() || !page_link_over_bookmarks(x, y, os_drag->link))
+            return false;
+        if (os_drag->answer && os_drag->answered != "bookmark") {
+            os_drag->answered = "bookmark";
+            os_drag->answer(carry->over == BookmarkCarry::Over::Folder ? platform::Window::DragAction::Copy : platform::Window::DragAction::None,
+                "text/uri-list");
+        }
+        return true;
     }
 
     // The page: the drag begins here (no dragstart: its source is not here).
@@ -15223,6 +15910,14 @@ struct Browser::Impl {
     {
         if (!os_drag)
             return false;
+        if (os_link_over_bookmarks(x, y)) {
+            // Let go over the bookmarks: a bookmark is made where the mark
+            // stood, and the page hears no more of the drag.
+            bool const taken = carry->over == BookmarkCarry::Over::Folder;
+            drop_carry();
+            os_drag_leave();
+            return taken;
+        }
         OsDrag drag = std::move(*os_drag);
         os_drag.reset();
         std::vector<std::pair<std::string, std::string>> data;
@@ -15280,6 +15975,8 @@ struct Browser::Impl {
     void os_drag_leave()
     {
         os_drag.reset();
+        if (carry && carry->from == BookmarkCarry::From::Page)
+            end_carry();
         if (pages_in_engines) {
             ask_front([](Browser& page) { page.m_impl->page_drag_leave(); });
             return;
@@ -15290,6 +15987,8 @@ struct Browser::Impl {
     void os_drag_move(int x, int y)
     {
         if (!os_drag)
+            return;
+        if (os_link_over_bookmarks(x, y))
             return;
         if (pages_in_engines) {
             auto const [px, py] = to_page(x, y);
@@ -15352,6 +16051,8 @@ struct Browser::Impl {
     {
         DragOperation op = std::move(*drag_op);
         drag_op.reset();
+        if (engine_self)
+            ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
         Tab* const tab = active_tab();
         bindings::Realm* const realm = op.realm;
         if (!tab || !realm_alive(*tab, realm) || !realm->dragging())
@@ -15409,6 +16110,8 @@ struct Browser::Impl {
             return;
         DragOperation op = std::move(*drag_op);
         drag_op.reset();
+        if (engine_self)
+            ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
         Tab* const tab = active_tab();
         bindings::Realm* const realm = op.realm;
         if (!tab || !realm_alive(*tab, realm) || !realm->dragging())
@@ -15496,6 +16199,8 @@ struct Browser::Impl {
     {
         DragOperation op = std::move(*drag_op);
         drag_op.reset();
+        if (engine_self)
+            ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
         Tab* const tab = active_tab();
         bindings::Realm* const realm = op.realm;
         if (!tab || !realm_alive(*tab, realm) || !realm->dragging())
@@ -18602,6 +19307,14 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (carry) {
+            // Another button while something is carried gives the carrying up.
+            bool const was_under_way = carry->under_way;
+            end_carry();
+            if (was_under_way)
+                return;
+        }
+        page_drag_data.clear(); // a new press: no page's drag is under way yet
         update_hover(x, y);
         // A press on a link opens a connection to its origin while the button
         // is still down, as Chromium and Firefox do: the navigation the
@@ -18625,6 +19338,18 @@ struct Browser::Impl {
             // closes the menus and does nothing more — but for a right
             // click, which asks for the menu of where it landed.
             if (hover == Hover::MenuRow) {
+                // One of the reader's bookmarks is chosen when the button
+                // comes up on it, so that it can be carried off instead.
+                if (std::uint64_t const bookmark = menus[hover_level].items[hover_index].bookmark; button == 1 && bookmark != 0) {
+                    BookmarkCarry held;
+                    held.id = bookmark;
+                    held.from = BookmarkCarry::From::Menu;
+                    held.menu_level = hover_level;
+                    held.menu_row = hover_index;
+                    held.copies = modifiers.ctrl;
+                    press_to_carry(std::move(held), x, y);
+                    return;
+                }
                 choose_menu_item_at(hover_level, hover_index, false);
                 return;
             }
@@ -18673,7 +19398,19 @@ struct Browser::Impl {
             case Hover::Palette: break;
             case Hover::PaletteRow: run_palette_match(palette_first_shown() + hover_index); break;
             case Hover::TabClose: close_tab(hover_index); break;
-            case Hover::Tab: select_tab(hover_index); break;
+            case Hover::Tab:
+                select_tab(hover_index);
+                // Taken down to the bookmarks bar, the tab's page is bookmarked there.
+                if (Tab const* const taken = active_tab()) {
+                    if (std::optional<std::pair<std::string, std::string>> const page = page_to_bookmark(*this, *taken)) {
+                        BookmarkCarry held;
+                        held.from = BookmarkCarry::From::Tab;
+                        held.title = page->first;
+                        held.url = page->second;
+                        press_to_carry(std::move(held), x, y);
+                    }
+                }
+                break;
             case Hover::NewTab: new_tab(); break;
             case Hover::Minimize: window_request = Browser::WindowRequest::Minimize; break;
             case Hover::Maximize: window_request = Browser::WindowRequest::ToggleMaximize; break;
@@ -18685,9 +19422,36 @@ struct Browser::Impl {
             case Hover::Reader: toggle_reader(); break;
             case Hover::Star: bookmark_page(); break;
             case Hover::Downloads: open_downloads_menu(); break;
-            case Hover::Bookmark:
+            case Hover::Bookmark: {
+                // A bookmark opens when the button comes up on it, and is
+                // carried when the pointer moves first; a folder's menu
+                // drops at once, and the folder is carried by a move that
+                // does not go down into it.
+                ChromeLayout const bar = layout_chrome();
+                BookmarkNode const* const node
+                    = hover_index < bar.bookmark_ids.size() ? bookmarks.find(bar.bookmark_ids[hover_index]) : nullptr;
+                if (!node)
+                    break;
+                BookmarkCarry held;
+                held.id = node->id;
+                held.from = BookmarkCarry::From::Bar;
+                held.folder_button = node->folder;
+                held.opens_in_tab = modifiers.ctrl;
+                held.copies = modifiers.ctrl;
+                bool const folder = node->folder;
+                press_to_carry(std::move(held), x, y);
+                if (folder) {
+                    open_bar_folder(bar, hover_index);
+                    if (!menus.empty()) {
+                        menu_press_button = button;
+                        menu_press_x = x;
+                        menu_press_y = y;
+                    }
+                }
+                break;
+            }
             case Hover::BookmarksOverflow:
-                press_bookmark_under(hover, hover_index, modifiers.ctrl ? 2 : 1);
+                press_bookmark_under(hover, hover_index, 1);
                 if (!menus.empty()) {
                     menu_press_button = button;
                     menu_press_x = x;
@@ -18709,6 +19473,18 @@ struct Browser::Impl {
                 // The first press takes the keyboard and selects it all, as
                 // in every browser; a press on the field that has it places
                 // the caret, and Shift with it extends the selection.
+                if (Tab const* const front = active_tab(); !address_focus && front && address_mark(layout_chrome()).contains(x, y)) {
+                    // The mark at its head stands for the page: carried to
+                    // the bookmarks bar, the page is bookmarked there.
+                    if (std::optional<std::pair<std::string, std::string>> const page = page_to_bookmark(*this, *front)) {
+                        BookmarkCarry held;
+                        held.from = BookmarkCarry::From::Address;
+                        held.title = page->first;
+                        held.url = page->second;
+                        press_to_carry(std::move(held), x, y);
+                        break;
+                    }
+                }
                 if (!address_focus)
                     focus_address(true);
                 else
@@ -19130,6 +19906,12 @@ struct Browser::Impl {
 
     void key_down(KeyEvent const& key)
     {
+        if (carrying()) {
+            // Escape gives the carrying up; no other key is anyone's meanwhile.
+            if (key.key == Key::Escape)
+                end_carry();
+            return;
+        }
         if (builtin_chooser) {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->key(key);
@@ -20106,7 +20888,7 @@ struct Browser::Impl {
                 frame.fill_rect(Rect { item.x + (item.width - line) / 2, item.y + inset, line, std::max(1, item.height - 2 * inset) }, t.chrome_border);
                 continue;
             }
-            if (hover == Hover::Bookmark && hover_index == i)
+            if (hover == Hover::Bookmark && hover_index == i && !carrying())
                 frame.fill_round_rect(item, t.button_corner_radius,
                     pressed == Hover::Bookmark ? t.button_active_background : t.button_hover_background);
             float text_x = static_cast<float>(item.x + t.padding);
@@ -20123,6 +20905,9 @@ struct Browser::Impl {
                 draw_text(frame, ellipsize(decode_utf8(bookmark_label(*node)), room, t.font_size), text_x,
                     centered_baseline(item, t.font_size), t.font_size, t.toolbar_text);
             }
+            // The one being carried away is faint where it still stands.
+            if (carrying() && carry->id == node->id && !carry->copies)
+                frame.fill_rect(item, Color::rgba(t.toolbar_background.r, t.toolbar_background.g, t.toolbar_background.b, 170));
         }
         if (!c.bookmarks_overflow.is_empty()) {
             if (hover == Hover::BookmarksOverflow)
@@ -22093,6 +22878,7 @@ struct Browser::Impl {
         if (key_settings_up())
             key_settings.paint(frame);
         paint_menus(c);
+        paint_carry();
         // The window's own file chooser, over everything (it is modal).
         if (builtin_chooser) {
             builtin_chooser->layout(c.content, chooser_look());
@@ -22129,10 +22915,13 @@ struct Browser::Impl {
                         t.popup_border);
                     continue;
                 }
-                bool const lit = level.highlighted == i && item.choosable();
+                // (While a bookmark is carried the mark of where it would go
+                // is what shows, not the row the pointer happens to be on.)
+                bool const lit = level.highlighted == i && item.choosable() && !carrying();
                 if (lit)
                     frame.fill_round_rect(row, t.button_corner_radius, t.popup_highlight);
-                Color const color = !item.enabled ? t.popup_disabled_text : lit ? t.popup_highlight_text : t.popup_text;
+                bool const carried = item.bookmark != 0 && carrying() && carry->id == item.bookmark && !carry->copies;
+                Color const color = !item.enabled || carried ? t.popup_disabled_text : lit ? t.popup_highlight_text : t.popup_text;
                 float const baseline = centered_baseline(row, t.font_size);
                 float x = static_cast<float>(row.x + 2 * t.padding);
                 float right = static_cast<float>(row.right() - 2 * t.padding);
@@ -22941,6 +23730,31 @@ std::vector<std::string> Browser::bookmarks_bar_titles() const
     return titles;
 }
 
+std::string Browser::bookmark_carry_text() const
+{
+    return m_impl->carry_text();
+}
+
+std::string Browser::bookmarks_text() const
+{
+    std::function<std::string(std::vector<BookmarkNode> const&)> const list = [&](std::vector<BookmarkNode> const& nodes) {
+        std::string out;
+        for (BookmarkNode const& node : nodes) {
+            if (!out.empty())
+                out += " | ";
+            if (node.separator)
+                out += "-";
+            else if (node.folder)
+                out += "[" + Impl::bookmark_label(node) + (node.children.empty() ? "" : ": " + list(node.children)) + "]";
+            else
+                out += Impl::bookmark_label(node);
+        }
+        return out;
+    };
+    std::string const other = list(m_impl->bookmarks.other().children);
+    return list(m_impl->bookmarks.bar().children) + (other.empty() ? "" : " ; " + other);
+}
+
 std::vector<int> Browser::bookmarks_bar_widths() const
 {
     ChromeLayout const c = m_impl->layout_chrome();
@@ -23539,6 +24353,14 @@ platform::Cursor Browser::cursor() const
         case Request::ResizeBottomLeft: return Cursor::ResizeDiagonalUp;
         default: break;
         }
+    }
+    if (m_impl->carrying()) {
+        Impl::BookmarkCarry const& held = *m_impl->carry;
+        if (held.over == Impl::BookmarkCarry::Over::Nothing)
+            return Cursor::NoDrop;
+        if (held.over != Impl::BookmarkCarry::Over::Folder)
+            return Cursor::DragLink;
+        return held.id == 0 || held.copies ? Cursor::DragCopy : Cursor::DragMove;
     }
     if (m_impl->drag_op) {
         std::string const& operation = m_impl->drag_op->operation;
