@@ -50,6 +50,7 @@ assert-text Solarized Dark
 # The window's menu leads here — to the tab that has it, when one does.
 new-tab
 main-menu
+menu Settings
 menu Themes
 assert-menu High Contrast | *Nord | Sashfold | Sashfold Light | Solarized Dark | Sample Fox | - | More themes…
 menu More themes…

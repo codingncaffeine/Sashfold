@@ -53,6 +53,7 @@
 #include "ui/History.h"
 #include "ui/HistoryPage.h"
 #include "ui/Icons.h"
+#include "ui/Search.h"
 #include "ui/InternalPages.h"
 #include "ui/KeySettings.h"
 #include "ui/KeySheet.h"
@@ -1264,6 +1265,9 @@ struct Browser::Impl {
         std::optional<Bookmarks> told_bookmarks;
         // The sites' zoom levels and the level every other site is at.
         std::optional<std::pair<std::map<std::string, int>, int>> told_zoom;
+        // The search engine chosen: its name and address.
+        std::optional<std::pair<std::string, std::string>> told_search;
+        std::uint64_t settings_told = ~std::uint64_t { 0 };
         bool said_new = false;
         Said said;
         std::shared_ptr<KeptHistory> leave_history; // where its history goes as it ends
@@ -1320,6 +1324,8 @@ struct Browser::Impl {
         Bookmarks bookmarks;
         std::map<std::string, int> zoom_levels;
         int default_zoom = 100;
+        std::string search_name;
+        std::string search_url;
     };
 
     // The pages' engines each have a thread of their own: this shell's
@@ -1554,6 +1560,7 @@ struct Browser::Impl {
         TabClose,
         Address,
         ZoomChip, // the page's zoom, in the address bar while it is not the usual
+        Suggestion, // a row of what the address bar offers: hover_index says which
         FindBox,
         PermissionAllow, // the buttons of a page's question
         PermissionBlock,
@@ -1879,8 +1886,48 @@ struct Browser::Impl {
     // other way (ChromeStop: the toolbar's order).
     enum class ChromeStop { Back, Forward, Reload, Address, Star, Reader, Menu };
     std::optional<ChromeStop> chrome_focus;
-    bool select_all = false;
+    // The address bar's selection, in bytes of `address`: from the anchor
+    // to the caret, either way round; the two are one place when nothing is
+    // selected. What the field held before each edit, for Ctrl+Z, and what
+    // Ctrl+Z took back, for Ctrl+Y. And a press on the field that is being
+    // held: the pointer's moves extend the selection from where it began.
     std::size_t caret = 0;
+    std::size_t address_anchor = 0;
+    struct AddressState {
+        std::string text;
+        std::size_t caret = 0;
+        std::size_t anchor = 0;
+    };
+    std::vector<AddressState> address_undone;
+    std::vector<AddressState> address_redone;
+    bool address_typing = false; // the last edit was a letter typed: the next one joins it as one step back
+    bool address_dragging = false;
+    double address_pressed_at = -1e9;
+    int address_pressed_x = 0;
+    int address_presses = 0;
+    // What the address bar offers for what is being typed in it: the rows
+    // of the list under it, the first what Enter does. `address_typed` is
+    // what the reader wrote, kept while a completion or a chosen row stands
+    // in the field in its place.
+    struct Suggestion {
+        enum class Kind { Go, Search, Tab, Bookmark, History } kind = Kind::Go;
+        std::string url; // where it leads; a search's own address
+        std::string title; // what the row says first
+        std::string detail; // and after it, dimmer
+        std::size_t tab = 0; // Tab: which one
+    };
+    std::vector<Suggestion> suggestions;
+    std::size_t suggestion_chosen = 0;
+    bool suggesting = false;
+    std::string address_typed;
+    std::set<std::string> preconnected; // the hosts a completion has opened a connection to
+    bool preconnects = true; // off for a script, which reaches for no network of its own accord
+    // The search engine the reader chose for words typed into the address
+    // bar: its name and the address a search goes to, with %s for the
+    // words. Empty until one is chosen. A count that moves when it changes.
+    std::string search_name;
+    std::string search_url;
+    std::uint64_t settings_changes = 0;
     // An input method's composing text in the shell's own fields (a
     // control's lives in its tab's ControlStates), and which field it is in.
     std::string preedit;
@@ -2572,6 +2619,10 @@ struct Browser::Impl {
                     engine->told_zoom = std::make_pair(zoom_levels, default_zoom);
                     engine->zoom_told = zoom_changes;
                 }
+                if (engine->settings_told != settings_changes) {
+                    engine->told_search = std::make_pair(search_name, search_url);
+                    engine->settings_told = settings_changes;
+                }
                 if (a_move && engine->last_job_is_a_move && !engine->jobs.empty())
                     engine->jobs.back() = job;
                 else
@@ -2590,6 +2641,11 @@ struct Browser::Impl {
         if (engine->zoom_told != zoom_changes) {
             page.take_zoom(zoom_levels, default_zoom);
             engine->zoom_told = zoom_changes;
+        }
+        if (engine->settings_told != settings_changes) {
+            page.search_name = search_name;
+            page.search_url = search_url;
+            engine->settings_told = settings_changes;
         }
         page.take_room(rect, scale);
         job(*engine->browser);
@@ -2670,6 +2726,8 @@ struct Browser::Impl {
             page.bookmarks = std::move(setup->bookmarks);
             page.zoom_levels = std::move(setup->zoom_levels);
             page.default_zoom = setup->default_zoom;
+            page.search_name = std::move(setup->search_name);
+            page.search_url = std::move(setup->search_url);
             page.bookmarks_known = page.bookmarks.changes();
         }
         // No more pictures a second than a display shows.
@@ -2687,6 +2745,7 @@ struct Browser::Impl {
             float scale = 1;
             std::optional<Bookmarks> marks;
             std::optional<std::pair<std::map<std::string, int>, int>> zooms;
+            std::optional<std::pair<std::string, std::string>> search;
             {
                 std::unique_lock<std::mutex> lock(self->mutex);
                 auto const something = [&] { return self->stopping.load() || !self->jobs.empty() || self->poked; };
@@ -2705,6 +2764,8 @@ struct Browser::Impl {
                 self->told_bookmarks.reset();
                 zooms = std::move(self->told_zoom);
                 self->told_zoom.reset();
+                search = std::move(self->told_search);
+                self->told_search.reset();
             }
             std::shared_ptr<Bitmap const> picture;
             std::shared_ptr<PagePicture const> parts; // or, drawn on the GPU, its parts
@@ -2729,6 +2790,10 @@ struct Browser::Impl {
                 }
                 if (zooms)
                     page.take_zoom(std::move(zooms->first), zooms->second);
+                if (search) {
+                    page.search_name = std::move(search->first);
+                    page.search_url = std::move(search->second);
+                }
                 for (std::function<void(Browser&)> const& job : batch)
                     job(*self->browser);
                 steady::time_point const jobs_done = steady::now();
@@ -3825,7 +3890,136 @@ struct Browser::Impl {
         HistoryEntry const* const entry = tab ? tab->current() : nullptr;
         address = entry ? display_url(*entry) : std::string();
         caret = address.size();
-        select_all = false;
+        address_anchor = caret;
+        address_undone.clear();
+        address_redone.clear();
+    }
+
+    // --- The address bar's own text ------------------------------------------------
+    //
+    // A line of text with a selection, edited as a field is in any program:
+    // typing takes the selection's place, Shift with the arrows, Home and
+    // End extends it, Ctrl with the arrows moves by words and with Backspace
+    // and Delete takes a word, a press puts the caret where it lands and a
+    // drag selects from there, a second press takes the word and a third
+    // the line, and Ctrl+Z and Ctrl+Y go back and forth through the edits.
+
+    std::pair<std::size_t, std::size_t> address_range() const
+    {
+        std::size_t const a = std::min(address_anchor, address.size());
+        std::size_t const b = std::min(caret, address.size());
+        return { std::min(a, b), std::max(a, b) };
+    }
+    bool address_selected() const { return address_range().first != address_range().second; }
+    bool address_all_selected() const { return !address.empty() && address_range() == std::make_pair(std::size_t { 0 }, address.size()); }
+    void address_select_all()
+    {
+        address_typing = false;
+        address_anchor = 0;
+        caret = address.size();
+    }
+
+    // What the field holds is kept before an edit, for Ctrl+Z.
+    void address_remember()
+    {
+        if (address_undone.size() >= 200)
+            address_undone.erase(address_undone.begin());
+        address_undone.push_back(AddressState { address, caret, address_anchor });
+        address_redone.clear();
+    }
+
+    // [from, to) gives way to `with`, and the caret stands after it.
+    // `typed`: a letter typed, which with the letters typed just before it
+    // is one step for Ctrl+Z, as a run of typing is in any field.
+    void address_replace(std::size_t from, std::size_t to, std::string_view with, bool typed = false)
+    {
+        if (!(typed && address_typing && from == to))
+            address_remember();
+        address_typing = typed;
+        address.replace(from, to - from, with);
+        caret = from + with.size();
+        address_anchor = caret;
+    }
+
+    bool address_undo(bool again)
+    {
+        std::vector<AddressState>& from = again ? address_redone : address_undone;
+        std::vector<AddressState>& into = again ? address_undone : address_redone;
+        if (from.empty())
+            return false;
+        into.push_back(AddressState { address, caret, address_anchor });
+        address_typing = false;
+        address = std::move(from.back().text);
+        caret = from.back().caret;
+        address_anchor = from.back().anchor;
+        from.pop_back();
+        return true;
+    }
+
+    // One place back or on from a place in the field: a character, or with
+    // `word` to where a word begins or ends (ui/FieldEdit.h).
+    std::size_t address_step(std::size_t at, bool forward, bool word) const
+    {
+        std::u32string const text = decode_utf8(address);
+        std::size_t const index = decode_utf8(std::string_view(address).substr(0, std::min(at, address.size()))).size();
+        std::size_t const to = forward ? (word ? field_edit::next_word_end(text, index) : field_edit::next_character(text, index))
+                                       : (word ? field_edit::previous_word_start(text, index) : field_edit::previous_character(text, index));
+        return utf8_of(text.substr(0, to)).size();
+    }
+
+    void address_move(std::size_t to, bool extend)
+    {
+        address_typing = false;
+        caret = std::min(to, address.size());
+        if (!extend)
+            address_anchor = caret;
+    }
+
+    // The place in the field nearest a window x: between the two characters
+    // whose edges it lies between, whichever is nearer.
+    std::size_t address_place_at(int x) const
+    {
+        ChromeLayout const c = layout_chrome();
+        Theme const& t = theme;
+        int const text_left = c.address.x + t.border_width + t.padding + 2;
+        std::u32string const text = decode_utf8(address);
+        float const want = static_cast<float>(x - text_left);
+        std::size_t best = 0;
+        float best_distance = std::abs(want);
+        for (std::size_t count = 1; count <= text.size(); ++count) {
+            float const distance = std::abs(text_width_to(text, count, t.font_size) - want);
+            if (distance < best_distance) {
+                best_distance = distance;
+                best = count;
+            }
+        }
+        return utf8_of(text.substr(0, best)).size();
+    }
+
+    // A press on the field that already has the keyboard: the caret goes
+    // there, a second press in the same place takes the word, a third the
+    // whole line; held, the pointer's moves select from it.
+    void press_in_address(int x, bool extend)
+    {
+        double const now = script_now();
+        bool const again = now - address_pressed_at < 500 && std::abs(x - address_pressed_x) <= 4;
+        address_presses = again ? address_presses + 1 : 1;
+        address_pressed_at = now;
+        address_pressed_x = x;
+        std::size_t const at = address_place_at(x);
+        if (address_presses == 2) {
+            std::u32string const text = decode_utf8(address);
+            std::size_t const index = decode_utf8(std::string_view(address).substr(0, at)).size();
+            auto const [first, last] = field_edit::word_at(text, index);
+            address_anchor = utf8_of(text.substr(0, first)).size();
+            caret = utf8_of(text.substr(0, last)).size();
+        } else if (address_presses >= 3) {
+            address_select_all();
+        } else {
+            address_move(at, extend);
+            address_dragging = true;
+        }
+        dirty.mark();
     }
 
     // A key while the question bar has the keyboard: the arrows and Tab go
@@ -3854,8 +4048,9 @@ struct Browser::Impl {
         find_focus = false;
         chrome_focus.reset();
         address_focus = true;
-        select_all = select_everything && !address.empty();
+        address_typing = false;
         caret = address.size();
+        address_anchor = select_everything ? 0 : caret;
         dirty.mark();
     }
 
@@ -3864,7 +4059,9 @@ struct Browser::Impl {
         if (!address_focus)
             return;
         address_focus = false;
-        select_all = false;
+        address_anchor = caret;
+        address_dragging = false;
+        close_suggestions();
         dirty.mark();
     }
 
@@ -4412,7 +4609,7 @@ struct Browser::Impl {
         if (page_only) {
             c.menus.reserve(menus.size());
             for (std::size_t i = 0; i < menus.size(); ++i)
-                c.menus.push_back(lay_out_menu(menus[i], i > 0 ? &c.menus[i - 1] : nullptr));
+                c.menus.push_back(lay_out_menu(menus[i], i > 0 ? &c.menus[i - 1] : nullptr, i > 1 ? &c.menus[i - 2] : nullptr));
             return c;
         }
 
@@ -4481,6 +4678,17 @@ struct Browser::Impl {
             if (chip.x > c.address.x + 4 * t.padding)
                 c.zoom_chip = chip;
         }
+        // What the address bar offers, in a list hung under it, a row each.
+        if (suggesting && !suggestions.empty()) {
+            int const row_height = static_cast<int>(t.font_size * 2);
+            int const rows = static_cast<int>(std::min<std::size_t>(suggestions.size(), 8));
+            c.suggestions = Rect { c.address.x, c.address.bottom() + std::max(2, t.border_width * 2), c.address.width,
+                rows * row_height + t.padding };
+            for (int i = 0; i < rows; ++i) {
+                c.suggestion_rows.push_back(Rect { c.suggestions.x + t.padding / 2, c.suggestions.y + t.padding / 2 + i * row_height,
+                    c.suggestions.width - t.padding, row_height });
+            }
+        }
 
         // The bar's bookmarks, left to right while they fit. Every one but
         // the last leaves room for the chevrons, which stand at the bar's
@@ -4508,7 +4716,7 @@ struct Browser::Impl {
         // it opened from.
         c.menus.reserve(menus.size());
         for (std::size_t i = 0; i < menus.size(); ++i)
-            c.menus.push_back(lay_out_menu(menus[i], i > 0 ? &c.menus[i - 1] : nullptr));
+            c.menus.push_back(lay_out_menu(menus[i], i > 0 ? &c.menus[i - 1] : nullptr, i > 1 ? &c.menus[i - 2] : nullptr));
         return c;
     }
 
@@ -8593,6 +8801,10 @@ struct Browser::Impl {
             set_document(entry, bookmarks_document(load.url, entry, load.tab, load.own_page));
             entry.internal = true;
             entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "search") {
+            set_document(entry, search_document(load.url, entry, load.tab, load.own_page));
+            entry.internal = true;
+            entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "history") {
             set_document(entry, history_document(load.url, entry, load.own_page));
             entry.internal = true;
@@ -8910,34 +9122,395 @@ struct Browser::Impl {
 
     // --- Navigation --------------------------------------------------------------
 
+    // What was typed, as an address: a URL, or a bare host, which is tried
+    // over HTTPS first. Nothing for what is neither.
+    static std::optional<net::Url> address_of(std::string const& typed, bool& https_first)
+    {
+        https_first = false;
+        std::optional<net::Url> url = net::parse_url(typed);
+        if (url && is_navigable_scheme(url->scheme))
+            return url;
+        bool const host_like = typed.find(' ') == std::string::npos
+            && (typed.find('.') != std::string::npos || starts_with_ci(typed, "localhost"));
+        if (!host_like)
+            return std::nullopt;
+        url = net::parse_url("https://" + typed);
+        https_first = url.has_value();
+        return url;
+    }
+
+    // Address-bar semantics: an address is gone to; anything else — and
+    // anything written after a question mark — is words to search for.
     void navigate(std::string const& typed_raw)
     {
         std::string const typed = trim(typed_raw);
         if (typed.empty())
             return;
-        std::optional<net::Url> url = net::parse_url(typed);
+        if (typed.starts_with("?")) {
+            search_for(trim(typed.substr(1)));
+            return;
+        }
         bool https_first = false;
-        if (!url || !is_navigable_scheme(url->scheme)) {
-            bool const host_like = typed.find(' ') == std::string::npos
-                && (typed.find('.') != std::string::npos || starts_with_ci(typed, "localhost"));
-            if (host_like)
-                url = net::parse_url("https://" + typed);
-            else
-                url.reset();
-            if (!url) {
-                // No default search: a browser that sends what you type to a
-                // search engine has made a deal on your behalf.
-                std::optional<net::Url> const about = net::parse_url("about:blank");
-                show_internal(error_page("That is not a web address",
-                                  "Sashfold does not send what you type to a search engine. "
-                                  "Type a URL, or a host name like example.org.",
-                                  typed),
-                    *about, "Not a web address: " + typed);
-                return;
-            }
-            https_first = true;
+        std::optional<net::Url> const url = address_of(typed, https_first);
+        if (!url) {
+            search_for(typed);
+            return;
         }
         queue(active, *url, Mode::Push, https_first, std::nullopt, true);
+    }
+
+    // Words that are no address go to the search engine the reader chose.
+    // None is chosen for them: until one is, the words open the page where
+    // one is chosen, and nothing typed has gone anywhere.
+    void search_for(std::string const& words)
+    {
+        if (words.empty())
+            return;
+        std::string const where = search_url.empty() ? "about:search?q=" + encode_query_value(words) : search_address(search_url, words);
+        if (std::optional<net::Url> const url = net::parse_url(where))
+            queue(active, *url, Mode::Push, false, std::nullopt, !search_url.empty());
+    }
+
+    void set_search_engine(std::string const& name, std::string const& url)
+    {
+        search_name = name;
+        search_url = url;
+        ++settings_changes;
+        // The choice is the shell's to keep, and to tell every page of.
+        if (engine_self) {
+            ask_shell([name, url](Impl& shell, std::size_t) { shell.set_search_engine(name, url); });
+            return;
+        }
+        dirty.mark();
+    }
+
+    // about:search (ui/Search.h): the engines to choose from. What its
+    // address asks — an engine chosen, one written in, none — is done only
+    // when the page itself asked; with words waiting, the search follows.
+    std::string search_document(net::Url const& url, HistoryEntry& entry, std::size_t tab_index, bool own_page)
+    {
+        SearchRequest request = search_request_of(url.query);
+        bool const asked = request.acts();
+        std::string notice;
+        if (asked && own_page) {
+            std::string name;
+            std::string where;
+            if (request.forget) {
+                set_search_engine({}, {});
+                notice = "No search engine is chosen now.";
+            } else if (request.use) {
+                if (SearchEngine const* const engine = ui::search_engine(*request.use)) {
+                    name = engine->name;
+                    where = engine->url;
+                }
+            } else if (request.url) {
+                if (search_url_valid(*request.url)) {
+                    where = *request.url;
+                    std::optional<net::Url> const parsed = net::parse_url(where);
+                    name = request.name && !request.name->empty() ? *request.name : parsed ? parsed->host : where;
+                } else {
+                    notice = "That address cannot be searched with: it has to begin with https:// or http:// and have %s where the words go.";
+                }
+            }
+            if (!where.empty()) {
+                set_search_engine(name, where);
+                notice = "Words typed into the address bar now go to " + name + ".";
+                if (!request.words.empty()) {
+                    if (std::optional<net::Url> const results = net::parse_url(search_address(where, request.words)))
+                        queue(tab_index, *results, Mode::Replace);
+                }
+            }
+        }
+        if (asked) {
+            // The entry keeps the view's address, not the asking's.
+            std::string const view = request.words.empty() ? std::string("about:search")
+                                                           : "about:search?q=" + encode_query_value(request.words);
+            if (std::optional<net::Url> const kept = net::parse_url(view)) {
+                entry.url = *kept;
+                entry.final_url = *kept;
+            }
+        }
+        SearchRequest shown;
+        shown.words = request.words;
+        if (!notice.empty() && notice.starts_with("That address")) {
+            shown.name = request.name; // what was written, to be put right
+            shown.url = request.url;
+        }
+        return search_choice_page(shown, search_name, search_url, notice);
+    }
+
+    // The settings the profile keeps (settings.json), and read back.
+    std::string settings_json() const
+    {
+        std::string out = "{\n  \"version\": 1";
+        if (!search_url.empty())
+            out += ",\n  \"search\": { \"name\": " + json_quoted(search_name) + ", \"url\": " + json_quoted(search_url) + " }";
+        out += "\n}\n";
+        return out;
+    }
+
+    bool restore_settings(std::string_view json)
+    {
+        std::optional<JsonValue> const root = JsonValue::parse(json);
+        if (!root || !root->is_object() || !root->get("version"))
+            return false;
+        std::string name;
+        std::string where;
+        if (JsonValue const* const search = root->get("search"); search && search->is_object()) {
+            JsonValue const* const its_name = search->get("name");
+            JsonValue const* const its_url = search->get("url");
+            if (its_url && its_url->is_string() && search_url_valid(its_url->as_string())) {
+                where = its_url->as_string();
+                name = its_name && its_name->is_string() ? its_name->as_string() : where;
+            }
+        }
+        search_name = std::move(name);
+        search_url = std::move(where);
+        ++settings_changes;
+        dirty.mark();
+        return true;
+    }
+
+    // --- What the address bar offers ---------------------------------------------
+    //
+    // As the reader types, a list opens under the address bar: what Enter
+    // would do, first, and under it the open tabs, the bookmarks and the
+    // visited pages that answer what was typed, the likeliest first. The
+    // arrow keys move along it — the field showing each row's address —
+    // Enter or a press takes one, Escape closes it and puts back what was
+    // typed. Typed at the field's end, the beginning of an address the
+    // reader goes to is written out for them, selected, so that the next
+    // letter takes its place and Enter goes there.
+
+    // What the field would hold with the likeliest address written out: to
+    // the end of its host while the reader is still typing the host, and
+    // the whole address past that. Empty when the address does not begin
+    // with what was typed, or is no page of the web.
+    static std::string completion_of(std::string const& typed, std::string const& url)
+    {
+        if (!url.starts_with("https://") && !url.starts_with("http://"))
+            return {};
+        std::string_view shown = url;
+        if (typed.find("://") == std::string::npos) {
+            shown.remove_prefix(shown.find("://") + 3);
+            if (shown.starts_with("www.") && !starts_with_ci(typed, "www."))
+                shown.remove_prefix(4);
+        }
+        if (shown.size() <= typed.size() || !starts_with_ci(shown, typed))
+            return {};
+        std::size_t const scheme = shown.find("://");
+        std::size_t const host_end = shown.find('/', scheme == std::string_view::npos ? 0 : scheme + 3);
+        std::size_t const to = host_end == std::string_view::npos ? shown.size()
+            : typed.size() <= host_end                            ? host_end + 1
+                                                                  : shown.size();
+        return typed + std::string(shown.substr(typed.size(), to - typed.size()));
+    }
+
+    // An address as it is typed and offered: without its scheme, and
+    // without a leading "www.".
+    static std::string_view address_shown(std::string_view url)
+    {
+        if (std::size_t const scheme = url.find("://"); scheme != std::string_view::npos && (url.starts_with("http://") || url.starts_with("https://")))
+            url.remove_prefix(scheme + 3);
+        if (url.starts_with("www."))
+            url.remove_prefix(4);
+        return url;
+    }
+
+    void close_suggestions()
+    {
+        if (!suggesting && suggestions.empty())
+            return;
+        suggesting = false;
+        suggestions.clear();
+        suggestion_chosen = 0;
+        dirty.mark();
+    }
+
+    // The list is made again for what the field holds. `may_complete`: the
+    // reader has just typed (and not taken away), so the likeliest address
+    // may be written out after it.
+    void suggest(bool may_complete)
+    {
+        suggestions.clear();
+        suggestion_chosen = 0;
+        address_typed = address;
+        std::string const typed = trim(address);
+        if (!address_focus || typed.empty() || engine_self) {
+            suggesting = false;
+            dirty.mark();
+            return;
+        }
+        std::vector<HistorySuggestion> const visited = history_store->suggest(typed, unix_now(), 8);
+        std::string completed;
+        if (may_complete && caret == address.size() && !address_selected() && typed == address && !visited.empty())
+            completed = completion_of(typed, visited.front().url);
+        std::string const go_to = completed.empty() ? typed : completed;
+        bool https_first = false;
+        bool const asked_to_search = typed.starts_with("?");
+        std::optional<net::Url> const as_address = asked_to_search ? std::nullopt : address_of(go_to, https_first);
+        std::string const words = asked_to_search ? trim(typed.substr(1)) : typed;
+        auto const search_row = [&] {
+            Suggestion row;
+            row.kind = Suggestion::Kind::Search;
+            row.title = words;
+            row.detail = search_url.empty() ? std::string("Search the web") : "Search with " + search_name;
+            return row;
+        };
+        // An address already among the rows, however it was written there.
+        auto const listed = [this](std::string const& url) {
+            return std::any_of(suggestions.begin(), suggestions.end(), [&url](Suggestion const& row) {
+                return row.kind != Suggestion::Kind::Search && ascii_ci_equals(address_shown(row.url), address_shown(url));
+            });
+        };
+        // What Enter does: the address, or the search.
+        if (as_address) {
+            Suggestion row;
+            row.kind = Suggestion::Kind::Go;
+            row.url = go_to;
+            row.title = go_to;
+            // A page the reader has been to, by this very address: its name.
+            for (HistorySuggestion const& page : visited) {
+                if (ascii_ci_equals(address_shown(page.url), address_shown(go_to))) {
+                    row.detail = page.title;
+                    break;
+                }
+            }
+            suggestions.push_back(std::move(row));
+            // And the same words as a search, unless they can only be an address.
+            if (typed.find("://") == std::string::npos && typed.find('/') == std::string::npos && !words.empty())
+                suggestions.push_back(search_row());
+        } else if (!words.empty()) {
+            suggestions.push_back(search_row());
+        }
+        // The other tabs that answer it: to go to, not to open again.
+        std::vector<std::string> wanted;
+        {
+            std::string word;
+            for (char const c : words + " ") {
+                if (c == ' ' || c == '\t') {
+                    if (!word.empty())
+                        wanted.push_back(std::move(word));
+                    word.clear();
+                } else {
+                    word += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
+                }
+            }
+        }
+        std::size_t tabs_offered = 0;
+        for (std::size_t i = 0; i < tabs.size() && tabs_offered < 3 && !wanted.empty(); ++i) {
+            HistoryEntry const* const entry = tabs[i].current();
+            if (i == active || !entry || is_about_blank(entry->url) || is_about_newtab(entry->url))
+                continue;
+            std::string text = display_url(*entry) + '\n' + tab_title(tabs[i]);
+            for (char& c : text)
+                c = static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
+            if (!std::all_of(wanted.begin(), wanted.end(), [&text](std::string const& word) { return text.find(word) != std::string::npos; }))
+                continue;
+            Suggestion row;
+            row.kind = Suggestion::Kind::Tab;
+            row.url = display_url(*entry);
+            row.title = tab_title(tabs[i]);
+            row.detail = "Switch to this tab";
+            row.tab = i;
+            suggestions.push_back(std::move(row));
+            ++tabs_offered;
+        }
+        // The bookmarks, then the pages visited, each address once.
+        std::size_t marks_offered = 0;
+        for (Bookmarks::Found const& found : bookmarks.search(words)) {
+            if (marks_offered >= 3 || suggestions.size() >= 8)
+                break;
+            if (found.node->folder || listed(found.node->url))
+                continue;
+            Suggestion row;
+            row.kind = Suggestion::Kind::Bookmark;
+            row.url = found.node->url;
+            row.title = found.node->title.empty() ? found.node->url : found.node->title;
+            row.detail = found.node->url;
+            suggestions.push_back(std::move(row));
+            ++marks_offered;
+        }
+        for (HistorySuggestion const& page : visited) {
+            if (suggestions.size() >= 8)
+                break;
+            if (listed(page.url))
+                continue;
+            Suggestion row;
+            row.kind = Suggestion::Kind::History;
+            row.url = page.url;
+            row.title = page.title.empty() ? page.url : page.title;
+            row.detail = page.title.empty() ? std::string() : page.url;
+            suggestions.push_back(std::move(row));
+        }
+        suggesting = !suggestions.empty();
+        if (!completed.empty()) {
+            // Written out after what was typed, and selected: the next
+            // letter takes its place.
+            address = completed;
+            caret = typed.size();
+            address_anchor = address.size();
+            address_typed = typed;
+            // A page this likely is about to be asked for: its connection is
+            // opened now, once.
+            if (bool first_try = false; std::optional<net::Url> const where = address_of(completed, first_try)) {
+                Tab const* const tab = active_tab();
+                if (preconnects && preconnected.insert(where->host).second)
+                    loader.preconnect(*where, *where, false, tab ? std::string_view(tab->container) : std::string_view());
+            }
+        }
+        dirty.mark();
+    }
+
+    // Up and Down along the list: the field shows the row's address — a
+    // search's words — and the first row puts back what was typed.
+    void move_suggestion(int delta)
+    {
+        if (!suggesting || suggestions.empty())
+            return;
+        std::size_t const count = suggestions.size();
+        suggestion_chosen = (suggestion_chosen + count + static_cast<std::size_t>(delta < 0 ? count - 1 : 1)) % count;
+        Suggestion const& row = suggestions[suggestion_chosen];
+        address = suggestion_chosen == 0 ? address_typed : row.kind == Suggestion::Kind::Search ? row.title : row.url;
+        caret = address.size();
+        address_anchor = caret;
+        dirty.mark();
+    }
+
+    void accept_suggestion(std::size_t index)
+    {
+        if (index >= suggestions.size())
+            return;
+        Suggestion const row = suggestions[index];
+        close_suggestions();
+        blur_address();
+        switch (row.kind) {
+        case Suggestion::Kind::Tab:
+            sync_address();
+            if (row.tab < tabs.size())
+                select_tab(row.tab);
+            break;
+        case Suggestion::Kind::Search: search_for(row.title); break;
+        default: navigate(row.url); break;
+        }
+    }
+
+    // The rows as they are shown (for scripts): each "title — detail", the
+    // chosen one in [brackets], joined by " | "; empty while the list is shut.
+    std::string suggestions_text() const
+    {
+        std::string out;
+        if (!suggesting)
+            return out;
+        for (std::size_t i = 0; i < suggestions.size(); ++i) {
+            Suggestion const& row = suggestions[i];
+            static constexpr char const* kinds[] = { "go", "search", "tab", "bookmark", "history" };
+            std::string words = std::string(kinds[static_cast<int>(row.kind)]) + ": " + row.title;
+            if (!row.detail.empty())
+                words += " \xE2\x80\x94 " + row.detail;
+            out += (i ? " | " : "") + (i == suggestion_chosen ? "[" + words + "]" : words);
+        }
+        return out;
     }
 
     void open(net::Url const& url)
@@ -10317,6 +10890,18 @@ struct Browser::Impl {
                 }
             }
         }
+        if (suggesting) {
+            // The address bar's list lies over the content too.
+            for (std::size_t i = 0; i < c.suggestion_rows.size(); ++i) {
+                if (c.suggestion_rows[i].contains(x, y)) {
+                    next = Hover::Suggestion;
+                    index = i;
+                    link.reset();
+                    link_frame = nullptr;
+                    break;
+                }
+            }
+        }
         if (palette_open) {
             // The palette lies over the content: what is under it is out of reach.
             for (std::size_t i = 0; i < c.palette_rows.size(); ++i) {
@@ -11282,7 +11867,7 @@ struct Browser::Impl {
     // pointer's other side where the window leaves it no room; a submenu
     // hangs beside the row that opened it, on whichever side has room. A
     // window too short for every row shows the rows it has room for.
-    MenuBox lay_out_menu(MenuLevel const& level, MenuBox const* parent) const
+    MenuBox lay_out_menu(MenuLevel const& level, MenuBox const* parent, MenuBox const* grandparent = nullptr) const
     {
         Theme const& t = theme;
         // The widest label and the widest shortcut as the chrome's face
@@ -11320,7 +11905,12 @@ struct Browser::Impl {
             int const overlap = 2 * t.border_width;
             int const to_right = parent->box.right() - overlap;
             int const to_left = parent->box.x - box_width + overlap;
-            if (to_right + box_width <= width)
+            // (A menu that opened to its own parent's left goes on leftwards
+            // while there is room, and does not fold back over that parent.)
+            bool const leftwards = grandparent != nullptr && parent->box.x < grandparent->box.x;
+            if (leftwards && to_left >= 0)
+                x = to_left;
+            else if (to_right + box_width <= width)
                 x = to_right;
             else if (to_left >= 0)
                 x = to_left;
@@ -12011,10 +12601,13 @@ struct Browser::Impl {
     {
         if (address.empty())
             return;
-        platform::write_clipboard_text(address);
-        address.clear();
-        caret = 0;
-        select_all = false;
+        // What is selected; with nothing selected, all of it.
+        if (!address_selected())
+            address_select_all();
+        auto const [from, to] = address_range();
+        platform::write_clipboard_text(address.substr(from, to - from));
+        address_replace(from, to, {});
+        suggest(false);
         dirty.mark();
     }
 
@@ -12131,6 +12724,9 @@ struct Browser::Impl {
             items.push_back(std::move(zoom));
         }
         items.push_back({});
+        // What the reader sets once and leaves: under one row, so that the
+        // menu stays short enough to hang under its button in a small window.
+        MenuItem settings = menu_item("Settings", {}, {});
         if (!theme_presets.empty()) {
             MenuItem themes = menu_item("Themes", {}, {});
             for (Browser::ThemePreset const& preset : theme_presets) {
@@ -12140,7 +12736,7 @@ struct Browser::Impl {
             }
             themes.children.push_back({});
             themes.children.push_back(menu_item("More themes\xe2\x80\xa6", {}, [this] { open_themes_page(); }));
-            items.push_back(std::move(themes));
+            settings.children.push_back(std::move(themes));
         }
         // What the reader has said of each site's notifications, to be
         // changed or taken back: a row a site, there once one has an answer.
@@ -12157,7 +12753,7 @@ struct Browser::Impl {
                 row.children.push_back(menu_item("Ask again", {}, [this, site] { set_notification_site(site, std::nullopt); }));
                 notifications.children.push_back(std::move(row));
             }
-            items.push_back(std::move(notifications));
+            settings.children.push_back(std::move(notifications));
         }
         // The switch for a graphics driver that decodes video badly: videos
         // opened after it is turned are decoded the other way.
@@ -12167,7 +12763,7 @@ struct Browser::Impl {
                 hardware_video_changed = true;
             });
             hardware.checked = media::hardware_video_decoding();
-            items.push_back(std::move(hardware));
+            settings.children.push_back(std::move(hardware));
         }
         // Global Privacy Control: the requests from here on carry it, or not.
         {
@@ -12176,11 +12772,16 @@ struct Browser::Impl {
                 privacy_control_changed = true;
             });
             gpc.checked = net::global_privacy_control();
-            items.push_back(std::move(gpc));
+            settings.children.push_back(std::move(gpc));
         }
+        // The search engine words typed into the address bar go to: the
+        // page where it is chosen.
+        settings.children.push_back(menu_item("Search engine: " + (search_url.empty() ? std::string("none chosen") : search_name), {},
+            [this] { open_own_page("about:search"); }));
         // A plugged-in security key's PIN and passkeys; not while a page's
         // request has the keys.
-        items.push_back(menu_item("Security keys", {}, [this] { key_settings.open(); }, security_keys->active() == 0));
+        settings.children.push_back(menu_item("Security keys", {}, [this] { key_settings.open(); }, security_keys->active() == 0));
+        items.push_back(std::move(settings));
         items.push_back(menu_item("Command palette", "Ctrl+Shift+P", [this] { open_palette({}); }));
         items.push_back({});
         MenuItem devtools = menu_item("Developer tools", "F12", [this] { toggle_devtools(); });
@@ -12598,6 +13199,12 @@ struct Browser::Impl {
             return;
         }
         update_hover(x, y);
+        // A press held on the address bar: the selection follows the pointer.
+        if (address_dragging && address_focus) {
+            address_move(address_place_at(x), true);
+            dirty.mark();
+            return;
+        }
         // Out of the window with the button held: a page's drag under way
         // goes on as the desktop's (Wayland and Windows keep a held button's
         // pointer the window's, wherever it goes).
@@ -12695,6 +13302,8 @@ struct Browser::Impl {
 
     void mouse_up(int button)
     {
+        if (button == 1)
+            address_dragging = false;
         // The button came up here: no desktop drag holds the pointer (while
         // one does, it is the compositor's), so one handed over and never
         // taken up — refused, or lost — ends with nothing done.
@@ -14434,7 +15043,11 @@ struct Browser::Impl {
     void copy_selection()
     {
         if (address_focus) {
-            if (!address.empty())
+            // What is selected; with nothing selected, all of it.
+            auto const [from, to] = address_range();
+            if (from != to)
+                platform::write_clipboard_text(address.substr(from, to - from));
+            else if (!address.empty())
                 platform::write_clipboard_text(address);
             return;
         }
@@ -17521,8 +18134,17 @@ struct Browser::Impl {
                 break;
             case Hover::Menu: // no menu is open here: the block above answered
             case Hover::MenuRow: break;
-            case Hover::Address: focus_address(true); break;
+            case Hover::Address:
+                // The first press takes the keyboard and selects it all, as
+                // in every browser; a press on the field that has it places
+                // the caret, and Shift with it extends the selection.
+                if (!address_focus)
+                    focus_address(true);
+                else
+                    press_in_address(x, modifiers.shift);
+                break;
             case Hover::ZoomChip: step_zoom(0); break;
+            case Hover::Suggestion: accept_suggestion(hover_index); break;
             case Hover::FindBox:
                 blur_address();
                 focus_find(true);
@@ -18122,7 +18744,7 @@ struct Browser::Impl {
             case U'R': reload(); return;
             case U'A':
                 if (address_focus) {
-                    select_all = !address.empty();
+                    address_select_all();
                     dirty.mark();
                 } else if (pages_in_engines) {
                     key_to_page(key);
@@ -18149,7 +18771,13 @@ struct Browser::Impl {
             default:
                 if (key.letter >= U'1' && key.letter <= U'8')
                     select_tab(static_cast<std::size_t>(key.letter - U'1'));
-                else if (Tab* const with_control = !pages_in_engines && !address_focus && !find_focus ? tab_with_focused_control() : nullptr;
+                else if (address_focus && (key.letter == U'Z' || key.letter == U'Y')) {
+                    // The address bar's own edits, back and forth.
+                    if (address_undo(key.letter == U'Y' || key.shift)) {
+                        suggest(false);
+                        dirty.mark();
+                    }
+                } else if (Tab* const with_control = !pages_in_engines && !address_focus && !find_focus ? tab_with_focused_control() : nullptr;
                          with_control && (key.letter == U'Z' || key.letter == U'Y'))
                     field_key(*with_control, *with_control->controls.focused, key);
                 else if (pages_in_engines && !address_focus && !find_focus)
@@ -18245,61 +18873,75 @@ struct Browser::Impl {
 
     void edit_address(KeyEvent const& key)
     {
+        auto const [from, to] = address_range();
         switch (key.key) {
         case Key::Enter: {
+            if (suggesting && !suggestions.empty()) {
+                accept_suggestion(suggestion_chosen);
+                break;
+            }
             std::string const typed = address;
             blur_address();
             navigate(typed);
             break;
         }
         case Key::Escape:
+            // The list first: it closes, and the field holds what was typed.
+            if (suggesting) {
+                address = address_typed;
+                caret = address.size();
+                address_anchor = caret;
+                close_suggestions();
+                break;
+            }
             blur_address();
             sync_address();
             break;
+        case Key::Up:
+            move_suggestion(-1);
+            break;
+        case Key::Down:
+            move_suggestion(+1);
+            break;
         case Key::Backspace:
-            if (select_all) {
-                address.clear();
-                caret = 0;
-                select_all = false;
-            } else if (caret > 0) {
-                std::size_t const previous = previous_code_point(address, caret);
-                address.erase(previous, caret - previous);
-                caret = previous;
-            }
+            if (from != to)
+                address_replace(from, to, {});
+            else if (caret > 0)
+                address_replace(address_step(caret, false, key.ctrl), caret, {});
+            suggest(false);
             break;
         case Key::Delete:
-            if (select_all) {
-                address.clear();
-                caret = 0;
-                select_all = false;
-            } else if (caret < address.size()) {
-                address.erase(caret, next_code_point(address, caret) - caret);
+            // Shift+Delete on a visited page's row takes the page out of history.
+            if (key.shift && suggesting && suggestion_chosen < suggestions.size()
+                && suggestions[suggestion_chosen].kind == Suggestion::Kind::History) {
+                history_store->remove_url(suggestions[suggestion_chosen].url);
+                address = address_typed;
+                caret = address.size();
+                address_anchor = caret;
+                suggest(false);
+                break;
             }
+            if (from != to)
+                address_replace(from, to, {});
+            else if (caret < address.size())
+                address_replace(caret, address_step(caret, true, key.ctrl), {});
+            suggest(false);
             break;
         case Key::Left:
-            if (select_all) {
-                select_all = false;
-                caret = 0;
-            } else {
-                caret = previous_code_point(address, caret);
-            }
+            // Without Shift a selection is let go of at its near end.
+            if (!key.shift && from != to)
+                address_move(from, false);
+            else
+                address_move(address_step(caret, false, key.ctrl), key.shift);
             break;
         case Key::Right:
-            if (select_all) {
-                select_all = false;
-                caret = address.size();
-            } else {
-                caret = next_code_point(address, caret);
-            }
+            if (!key.shift && from != to)
+                address_move(to, false);
+            else
+                address_move(address_step(caret, true, key.ctrl), key.shift);
             break;
-        case Key::Home:
-            select_all = false;
-            caret = 0;
-            break;
-        case Key::End:
-            select_all = false;
-            caret = address.size();
-            break;
+        case Key::Home: address_move(0, key.shift); break;
+        case Key::End: address_move(address.size(), key.shift); break;
         default:
             return;
         }
@@ -18575,15 +19217,11 @@ struct Browser::Impl {
             type_into_control(code_point); // beforeinput and input with it
             return;
         }
-        if (select_all) {
-            address.clear();
-            caret = 0;
-            select_all = false;
-        }
         std::string utf8;
         append_utf8(utf8, code_point);
-        address.insert(caret, utf8);
-        caret += utf8.size();
+        auto const [from, to] = address_range();
+        address_replace(from, to, utf8, true);
+        suggest(true);
         dirty.mark();
     }
 
@@ -18636,7 +19274,7 @@ struct Browser::Impl {
         // When a theme's picture moved and nothing else changed, and nothing
         // floats over the header, the header is painted again and the page
         // under it is left as it was painted.
-        bool const header_only = header_dirty && !dirty && !content_dirty && menus.empty() && !palette_open && !find_open;
+        bool const header_only = header_dirty && !dirty && !content_dirty && menus.empty() && !palette_open && !find_open && !suggesting;
         // The page's engine painted a video's new picture and nothing else
         // changed: the page's picture is put into the frame again, which the
         // engine has counted, and no paint of the window's is.
@@ -18646,7 +19284,8 @@ struct Browser::Impl {
         // The page's picture is new, the chrome is as it was painted, and
         // nothing of the shell's lies over the page: the picture goes into
         // the frame, and the header above it is left as it is.
-        bool const page_alone = pages_in_engines && content_dirty && !dirty && !header_dirty && menus.empty() && !palette_open && !sheet_over_page;
+        bool const page_alone = pages_in_engines && content_dirty && !dirty && !header_dirty && menus.empty() && !palette_open && !sheet_over_page
+            && !suggesting;
         // The page's pictures are layers under the shell's frame: a new one,
         // or the same ones moved by a scroll, is another plan and nothing
         // painted here, whatever of the shell's lies over the page.
@@ -18950,13 +19589,37 @@ struct Browser::Impl {
             auto const reach = [&](std::size_t count) {
                 return static_cast<int>(text_width_to(text, count, t.font_size) + 0.5f);
             };
-            bool const selected = address_focus && select_all && !text.empty();
-            if (selected)
+            bool const selected = address_focus && address_all_selected() && composing.empty();
+            bool const partly = address_focus && address_selected() && !selected && composing.empty();
+            if (selected) {
                 frame.fill_rect(Rect { text_area.x, text_area.y + 2, static_cast<int>(text_width(text, t.font_size) + 0.5f),
                                     text_area.height - 4 },
                     t.address_selection);
-            draw_text(frame, text, static_cast<float>(text_area.x), baseline, t.font_size,
-                selected ? t.address_selection_text : address_ink);
+                draw_text(frame, text, static_cast<float>(text_area.x), baseline, t.font_size, t.address_selection_text);
+            } else if (partly) {
+                // A part of it: the band under that part, and the words in
+                // three pieces — before it, over it in the color of selected
+                // text, after it — each drawn once, through a clip of its own.
+                auto const [from_byte, to_byte] = address_range();
+                int const band_from = text_area.x + reach(decode_utf8(std::string_view(address).substr(0, from_byte)).size());
+                int const band_to = std::min(text_area.right(),
+                    text_area.x + reach(decode_utf8(std::string_view(address).substr(0, to_byte)).size()));
+                Rect const band { band_from, text_area.y + 2, std::max(0, band_to - band_from), text_area.height - 4 };
+                frame.fill_rect(band, t.address_selection);
+                Rect const before { text_area.x, text_area.y, std::max(0, band_from - text_area.x), text_area.height };
+                Rect const over { band_from, text_area.y, band.width, text_area.height };
+                Rect const after { band_to, text_area.y, std::max(0, text_area.right() - band_to), text_area.height };
+                for (auto const& [piece, color] : { std::pair<Rect, Color> { before, address_ink },
+                         std::pair<Rect, Color> { over, t.address_selection_text }, std::pair<Rect, Color> { after, address_ink } }) {
+                    if (piece.is_empty())
+                        continue;
+                    frame.set_clip(piece);
+                    draw_text(frame, text, static_cast<float>(text_area.x), baseline, t.font_size, color);
+                }
+                frame.set_clip(text_area);
+            } else {
+                draw_text(frame, text, static_cast<float>(text_area.x), baseline, t.font_size, address_ink);
+            }
             if (!composing.empty()) {
                 int const from = reach(caret_index);
                 int const to = reach(caret_index + composing.size());
@@ -20716,6 +21379,43 @@ struct Browser::Impl {
             }
         }
 
+        // What the address bar offers, over the page under the bar: a row
+        // each — what it is, by its icon; what it is called; and, dimmer,
+        // where it leads — the chosen one marked.
+        if (suggesting && !c.suggestions.is_empty()) {
+            frame.fill_round_box(c.suggestions, t.address_corner_radius, t.border_width, t.popup_border, t.popup_background);
+            for (std::size_t i = 0; i < c.suggestion_rows.size() && i < suggestions.size(); ++i) {
+                Rect const row = c.suggestion_rows[i];
+                Suggestion const& offered = suggestions[i];
+                bool const chosen = i == suggestion_chosen;
+                bool const pointed = hover == Hover::Suggestion && hover_index == i;
+                if (chosen || pointed)
+                    frame.fill_round_rect(row, t.button_corner_radius, t.popup_highlight);
+                if (chosen)
+                    frame.fill_rect(Rect { row.x, row.y + 4, std::max(2, t.border_width * 3), row.height - 8 }, t.accent);
+                Icon const icon = offered.kind == Suggestion::Kind::Search ? Icon::Search
+                    : offered.kind == Suggestion::Kind::Tab                ? Icon::Window
+                    : offered.kind == Suggestion::Kind::Bookmark           ? Icon::StarFilled
+                                                                           : Icon::Page;
+                int const size = t.tab_icon_size;
+                Rect const icon_box { row.x + 2 * t.padding, row.y + (row.height - size) / 2, size, size };
+                draw_icon(frame, icon, icon_box, size, chosen ? t.popup_highlight_text : t.popup_text_muted);
+                float const left = static_cast<float>(icon_box.right() + 2 * t.padding);
+                float const room = static_cast<float>(row.right() - 2 * t.padding) - left;
+                if (room <= 0)
+                    continue;
+                std::u32string const title = ellipsize(decode_utf8(offered.title), room, t.font_size);
+                float const baseline = centered_baseline(row, t.font_size);
+                draw_text(frame, title, left, baseline, t.font_size, chosen || pointed ? t.popup_highlight_text : t.popup_text);
+                float const after = left + text_width(title, t.font_size);
+                if (!offered.detail.empty() && room - (after - left) > static_cast<float>(8 * t.padding)) {
+                    std::u32string const detail = ellipsize(U"\u2014 " + decode_utf8(offered.detail),
+                        room - (after - left) - static_cast<float>(2 * t.padding), t.font_size);
+                    draw_text(frame, detail, after + static_cast<float>(2 * t.padding), baseline, t.font_size, t.popup_text_muted);
+                }
+            }
+        }
+
         // The command palette, over the page: the query box and the
         // commands the query leaves, the highlighted one marked.
         if (palette_open && !c.palette.is_empty()) {
@@ -20948,6 +21648,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->shown_told = &tab == active_tab();
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
+    engine->settings_told = settings_changes;
     if (page_threads) {
         // The page's shell is made on the thread that is its own.
         std::shared_ptr<EngineSetup> const setup = std::make_shared<EngineSetup>();
@@ -20992,6 +21693,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->bookmarks = bookmarks;
         setup->zoom_levels = zoom_levels;
         setup->default_zoom = default_zoom;
+        setup->search_name = search_name;
+        setup->search_url = search_url;
         engine->threaded = true;
         engine->told_rect = rect;
         engine->told_scale = scale;
@@ -21041,6 +21744,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.bookmarks_known = page.bookmarks.changes();
     page.zoom_levels = zoom_levels;
     page.default_zoom = default_zoom;
+    page.search_name = search_name;
+    page.search_url = search_url;
     return engine;
 }
 
@@ -21615,13 +22320,15 @@ int Browser::zoom_percent() const
 }
 void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
-std::vector<std::string> Browser::profile_files() { return { "zoom.json", "history.json" }; }
+std::vector<std::string> Browser::profile_files() { return { "zoom.json", "history.json", "settings.json" }; }
 std::string Browser::profile_file(std::string_view name) const
 {
     if (name == "zoom.json")
         return m_impl->zoom_json();
     if (name == "history.json")
         return m_impl->history_store->json();
+    if (name == "settings.json")
+        return m_impl->settings_json();
     return {};
 }
 std::function<std::string()> Browser::profile_file_maker(std::string_view name) const
@@ -21640,6 +22347,8 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
         m_impl->history_store->expire(m_impl->unix_now());
         return true;
     }
+    if (name == "settings.json")
+        return m_impl->restore_settings(text);
     return false;
 }
 std::uint64_t Browser::profile_file_changes(std::string_view name) const
@@ -21648,8 +22357,14 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->zoom_changes;
     if (name == "history.json")
         return m_impl->history_store->changes();
+    if (name == "settings.json")
+        return m_impl->settings_changes;
     return 0;
 }
+
+std::string Browser::address_suggestions() const { return m_impl->suggestions_text(); }
+void Browser::set_preconnects(bool on) { m_impl->preconnects = on; }
+std::string Browser::search_engine_name() const { return m_impl->search_name; }
 
 void Browser::set_time_source(std::function<std::int64_t()> unix_now, std::function<WallTime(std::int64_t)> local_time)
 {
@@ -22220,10 +22935,7 @@ bool Browser::address_focused() const { return m_impl->address_focus; }
 
 std::pair<std::size_t, std::size_t> Browser::address_selection() const
 {
-    if (m_impl->select_all)
-        return { 0, m_impl->address.size() };
-    std::size_t const caret = std::min(m_impl->caret, m_impl->address.size());
-    return { caret, caret };
+    return m_impl->address_range();
 }
 
 std::string Browser::chrome_focus_name() const

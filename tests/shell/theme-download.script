@@ -22,8 +22,10 @@ assert-pixel 759 0 #203040
 assert-pixel 760 0 #00ff00
 # It is among the themes from now on, and the one in use.
 main-menu
+menu Settings
 menu Themes
 assert-menu High Contrast | Nord | Sashfold | Sashfold Light | Solarized Dark | *Sample Fox | - | More themes…
+key Escape
 key Escape
 key Escape
 # A Chrome theme the same way; downloading the first again offers it once.
@@ -33,6 +35,7 @@ assert-theme Sample Chrome
 open ../fixtures/themes/firefox-sample.xpi
 assert-theme Sample Fox
 main-menu
+menu Settings
 menu Themes
 assert-menu High Contrast | Nord | Sashfold | Sashfold Light | Solarized Dark | *Sample Fox | Sample Chrome | - | More themes…
 key Escape

@@ -1,0 +1,247 @@
+# The address bar: a field with a selection, edited as a field is in any
+# program; a list under it of what it offers for what is being typed — what
+# Enter would do, then the open tabs, the bookmarks and the visited pages
+# that answer it — with the beginning of an address the reader goes to
+# written out for them; and words that are no address searched for with the
+# engine the reader chose, none being chosen for them.
+# (The history is read from a file: three pages of the web visited a minute
+# before the script's clock begins. A script opens no connection of its own
+# accord, so no page of the web is gone to here.)
+resize 1000 600
+profile-load history.json suggestions-history.json
+open data:text/html,<title>Alpha page</title>alpha
+
+# --- The field -------------------------------------------------------------
+# Ctrl+L takes the keyboard with everything selected; typing takes the
+# selection's place.
+key ctrl+l
+assert-focus address
+assert-address-selected data:text/html,<title>Alpha page</title>alpha
+type hello world
+assert-address hello world
+assert-address-selected
+# Shift with the arrows extends the selection, with Ctrl by words; an arrow
+# without Shift lets go of it at that end.
+key shift+Left
+key shift+Left
+assert-address-selected ld
+key ctrl+shift+Left
+assert-address-selected world
+key ctrl+shift+Left
+assert-address-selected hello world
+key Right
+assert-address-selected
+key Home
+key ctrl+Right
+key shift+End
+key Backspace
+assert-address hello
+# Ctrl+Z takes an edit back, with the selection it had, and Ctrl+Y makes it
+# again; the letters typed in a row are one step.
+key ctrl+z
+assert-address hello world
+key ctrl+y
+assert-address hello
+key ctrl+z
+key ctrl+z
+assert-address data:text/html,<title>Alpha page</title>alpha
+assert-address-selected data:text/html,<title>Alpha page</title>alpha
+key ctrl+y
+key ctrl+y
+assert-address hello
+# Ctrl+A selects it all, and Ctrl+X takes what is selected.
+key ctrl+a
+type hello world
+key ctrl+a
+assert-address-selected hello world
+key Home
+key ctrl+shift+Right
+assert-address-selected hello
+key ctrl+x
+assert-address-ends world
+assert-clipboard hello
+key ctrl+a
+type hello world
+# A press on the field that has the keyboard puts the caret there (a
+# character is 9 px wide here, the first at x = 124); a second press takes
+# the word, a third the line; a press held and moved selects.
+click 160 56
+type |
+assert-address hell|o world
+key Backspace
+click 178 56
+click 178 56
+assert-address-selected world
+click 178 56
+assert-address-selected hello world
+key End
+drag 133 56 169 56
+assert-address-selected ello
+# A part selected is drawn under a band of its own, in the color of selected
+# text: the band over "ello" and not over the "h" before it.
+assert-pixel 135 48 #304c73
+assert-pixel 126 48 #14161b
+key Escape
+key Escape
+assert-address data:text/html,<title>Alpha page</title>alpha
+
+# --- What the field offers ---------------------------------------------------
+# A second tab, bookmarked and closed, and a third to type in.
+new-tab
+open data:text/html,<title>Beta page</title>beta
+bookmark-page
+close-tab
+new-tab
+assert-tabs 2
+assert-offers
+
+# The beginning of a host the reader has been to is written out to the
+# host's end, selected, and going there is the first row; the same letters
+# as a search come next. The page itself is not offered a second time.
+type exo
+assert-address exotic.example/
+assert-address-selected tic.example/
+assert-offers [go: exotic.example/ — Exotic] | search: exo — Search the web
+# The next letter takes the selection's place, and the address is written
+# out again.
+type t
+assert-address exotic.example/
+assert-address-selected ic.example/
+# Backspace takes the written-out part away and leaves what was typed:
+# now a search first, and the page it could be under it.
+key Backspace
+assert-address exot
+assert-offers [search: exot — Search the web] | history: Exotic — https://exotic.example/
+# Down and Up move along the list, the field showing each row's address;
+# the first row puts back what was typed. Escape shuts the list and leaves
+# what was typed; a second Escape leaves the field.
+key Down
+assert-address https://exotic.example/
+assert-offers search: exot — Search the web | [history: Exotic — https://exotic.example/]
+key Down
+assert-address exot
+key Up
+assert-address https://exotic.example/
+key Escape
+assert-address exot
+assert-offers
+assert-focus address
+key Escape
+assert-focus page
+
+# Typed past the host, the whole address is written out; the more visited
+# page is ahead of the others that answer.
+key ctrl+l
+type example.org/n
+assert-address example.org/news/today
+assert-address-selected ews/today
+assert-offers [go: example.org/news/today — Example news]
+key ctrl+a
+type exa
+assert-address example.org/
+assert-offers [go: example.org/] | search: exa — Search the web | history: Example news — https://www.example.org/news/today | history: The guide — https://docs.example.org/guide | history: Exotic — https://exotic.example/
+# With its scheme, an address is taken at its word.
+key ctrl+a
+type https://docs.
+assert-address https://docs.example.org/
+assert-offers [go: https://docs.example.org/] | history: The guide — https://docs.example.org/guide
+
+# An open tab that answers is offered to go to, not opened again; a
+# bookmark is offered once, as a bookmark, though it was visited too.
+key ctrl+a
+type alpha
+assert-offers [search: alpha — Search the web] | tab: Alpha page — Switch to this tab
+key ctrl+a
+type beta
+assert-offers [search: beta — Search the web] | bookmark: Beta page — data:text/html,<title>Beta page</title>beta
+# Words in any order and case, from the title or the address.
+key ctrl+a
+type GUIDE the
+assert-offers [search: GUIDE the — Search the web] | history: The guide — https://docs.example.org/guide
+
+# Shift+Delete on a visited page's row takes the page out of history.
+key Down
+key shift+Delete
+assert-offers [search: GUIDE the — Search the web]
+assert-suggestions guide => 
+
+# Enter takes the chosen row: the open tab is gone to.
+key ctrl+a
+type alpha
+key Down
+key Enter
+assert-title Alpha page
+assert-tab-titles [Alpha page] | New Tab
+assert-tabs 2
+assert-focus page
+# A press on a row takes it too: the bookmark opens in the tab in front.
+select-tab 1
+key ctrl+l
+type beta
+click 300 116
+assert-title Beta page
+assert-offers
+
+# --- Searching ----------------------------------------------------------------
+# No search engine is chosen for the reader. Words that are no address open
+# the page where one is chosen, and have gone nowhere.
+assert-search-engine
+key ctrl+l
+type two words
+assert-offers [search: two words — Search the web]
+key Enter
+assert-title Search engine
+assert-url about:search?q=two%20words
+assert-text You typed
+assert-no-text In use
+# Opened on its own, the page takes the reader's engine: its name, and an
+# address with %s for the words. An address that cannot be searched with is
+# refused, and said why. One that can is kept, marked on the page as the one
+# in use, and what the list says a search goes to.
+key ctrl+l
+type about:search
+key Enter
+assert-url about:search
+focus name
+type Mine
+focus url
+type search.example
+key Enter
+assert-text That address cannot be searched with
+assert-search-engine
+focus url
+key ctrl+a
+type https://search.example/?q=%s
+key Enter
+assert-search-engine Mine
+assert-url about:search
+assert-text Words typed into the address bar now go to Mine.
+assert-text In use
+assert-profile-file settings.json "search": { "name": "Mine", "url": "https://search.example/?q=%s" }
+key ctrl+l
+type two words
+assert-offers [search: two words — Search with Mine]
+# A question mark makes a search of what could be an address.
+key ctrl+a
+type ?exotic.example
+assert-offers [search: exotic.example — Search with Mine]
+key Escape
+key Escape
+
+# The profile keeps the choice: put back to none, and read back.
+profile-save settings.json
+key End
+click-text none
+assert-search-engine
+assert-text No search engine is chosen now.
+assert-profile-file-lacks settings.json "search"
+profile-restore settings.json
+assert-search-engine Mine
+
+# Only the page itself may choose: a page of the web that links to its
+# asking address gets the page, and the choice stands.
+open suggestions-trap.html
+click-text traplink
+assert-title Search engine
+assert-url about:search
+assert-search-engine Mine

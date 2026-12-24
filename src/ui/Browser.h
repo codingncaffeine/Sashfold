@@ -372,6 +372,10 @@ struct ChromeLayout {
     // The zoom of the page in front, inside the address bar's right end:
     // empty while that page is at the level every page begins at.
     Rect zoom_chip;
+    // What the address bar offers for what is being typed, in a list hung
+    // under it: its box and a row for each offer shown; empty while it is shut.
+    Rect suggestions;
+    std::vector<Rect> suggestion_rows;
     // The bar a page's question is asked in — may this site show
     // notifications — under the toolbar of the tab that asked: its
     // buttons, right to left, close (not now), Block, Allow. Empty unless
@@ -800,6 +804,24 @@ public:
     // site back at the level every site begins at.
     void step_zoom(int direction);
 
+    // --- What the address bar offers, and searching --------------------------
+    // As the reader types into the address bar a list opens under it: what
+    // Enter would do, then the open tabs, bookmarks and visited pages that
+    // answer what was typed; the beginning of an address they go to is
+    // written out for them, selected. Words that are no address are a
+    // search, sent to the engine the reader chose — none is chosen for them:
+    // until one is, a search opens about:search, where one is. The choice
+    // is kept in the profile's settings.json.
+    // The rows as shown, each "kind: title — detail", the chosen one in
+    // [brackets], joined by " | "; empty while the list is shut (for scripts).
+    std::string address_suggestions() const;
+    // Whether an address written out for the reader has its connection
+    // opened as it is offered, as other browsers do: on, unless turned off —
+    // by a script, which reaches for no network of its own accord.
+    void set_preconnects(bool on);
+    // The name of the search engine chosen; empty for none.
+    std::string search_engine_name() const;
+
     // --- History ------------------------------------------------------------
     // Every page gone to is kept, with when and what it is called, for
     // ninety days (ui/History.h): about:history lists and searches the
@@ -818,7 +840,7 @@ public:
     // --- The profile's files ------------------------------------------------
     // What the shell keeps between runs beside the session, the bookmarks
     // and the pages' storage, each a file of the profile by its name
-    // ("zoom.json", "history.json"): the text it holds now, read back at the next start —
+    // ("zoom.json", "history.json", "settings.json"): the text it holds now, read back at the next start —
     // false, nothing changed, for a text that is not that file — and a count
     // that moves when it has changed and is to be written.
     static std::vector<std::string> profile_files();

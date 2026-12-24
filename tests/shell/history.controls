@@ -9,7 +9,7 @@ plant s~        if \(load\.mode == Mode::Push\)\n            note_visit\(tab, lo
 
 control named
 file src/ui/Browser.cpp
-fails 45 52
+fails 45
 plant s~            history_store->set_title\(entry->final_url\.serialize\(\), entry->title\);~            (void)entry;~
 
 control asked

@@ -49,7 +49,7 @@ move 400 300
 main-menu
 menu-hover 0 0
 assert-pixel 600 200 #300030
-assert-pixel 500 60 #006000
+assert-pixel 770 88 #006000
 key Escape
 
 # The frame of a window that is not the one in front, in a theme that says

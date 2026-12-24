@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "pages": [
+    { "url": "https://www.example.org/news/today", "title": "Example news", "visits": [1767606000, 1767606010, 1767606020] },
+    { "url": "https://exotic.example/", "title": "Exotic", "visits": [1767606030] },
+    { "url": "https://docs.example.org/guide", "title": "The guide", "visits": [1767606040] }
+  ]
+}

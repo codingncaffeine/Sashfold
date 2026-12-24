@@ -29,10 +29,17 @@
 //   assert-loading yes|no [<tab>]   whether the tab's page is still coming
 //   assert-suggestions <typed> => <url> | <url>   what history would
 //                        suggest for what has been typed, best first
+//   assert-offers <rows>   what the address bar's list shows: each row
+//                        "kind: title — detail", the chosen one in
+//                        [brackets], joined by " | "; nothing while it is shut
+//   assert-address-selected <text>   the selected part of the address bar's text
+//   assert-search-engine <name>   the search engine chosen ("" = none)
 //   assert-zoom <percent>   the level the page in front is at
 //   ctrl-wheel-at <x> <y> <notches>   the wheel with Ctrl held
 //   profile-save <name> | profile-restore <name>   one of the profile's
 //                        files (zoom.json) held as it stands, and read back
+//   profile-load <name> <path>   one of the profile's files read from a
+//                        file of the test's
 //   assert-profile-file <name> <text>   what the file holds now contains text
 //   assert-profile-file-lacks <name> <text>   and does not
 //   assert-container <name>   the active tab's container ("" = the default)

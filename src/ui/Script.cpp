@@ -869,6 +869,18 @@ struct Runner {
             std::string const typed = argument.substr(0, arrow);
             std::string const wanted = arrow == std::string::npos ? std::string() : argument.substr(arrow + 4);
             expect_equal("assert-suggestions", browser.history_suggestions(typed), wanted);
+        } else if (command == "assert-offers") {
+            // `assert-offers <rows>`: what the address bar's list shows, each
+            // row "kind: title — detail", the chosen one in [brackets],
+            // joined by " | "; nothing while the list is shut.
+            expect_equal("assert-offers", browser.address_suggestions(), argument);
+        } else if (command == "assert-address-selected") {
+            // `assert-address-selected <text>`: the part of the address
+            // bar's text that is selected; nothing for none.
+            auto const [from, to] = browser.address_selection();
+            expect_equal("assert-address-selected", browser.address_text().substr(from, to - from), argument);
+        } else if (command == "assert-search-engine") {
+            expect_equal("assert-search-engine", browser.search_engine_name(), argument);
         } else if (command == "assert-zoom") {
             // `assert-zoom <percent>`: the level the page in front is at.
             auto const percent = int_arg(0);
@@ -890,6 +902,18 @@ struct Runner {
             // start would; `assert-profile-file <name> <text>` says what the
             // held text is to contain.
             held_profile_files[argument] = browser.profile_file(argument);
+        } else if (command == "profile-load") {
+            // `profile-load <name> <path>`: one of the profile's files read
+            // from a file of the test's, as a start would read the profile's.
+            if (args.size() != 2)
+                return fail("profile-load <name> <path>");
+            std::ifstream file(resolve(args[1]), std::ios::binary);
+            if (!file)
+                return fail("profile-load: cannot read " + args[1]);
+            std::string const text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            if (!browser.restore_profile_file(args[0], text))
+                return fail("profile-load: " + args[1] + " was not read as " + args[0]);
+            settle();
         } else if (command == "profile-restore") {
             auto const held = held_profile_files.find(argument);
             if (held == held_profile_files.end())
@@ -1706,6 +1730,7 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
     js::DateFollows const date_follows([&runner] { return runner.clock_ms; });
     // The new-tab page's time: a Monday morning, the same on every machine.
     browser.set_wall_clock([] { return WallTime { 2026, 1, 5, 1, 9, 41, 20 }; });
+    browser.set_preconnects(false); // a script opens no connection the reader did not ask for
     // The time in the world begins at that same Monday morning and moves
     // with the script's clock; a moment's calendar day and time of day are
     // worked out as at Greenwich, so that they are the same on every machine.

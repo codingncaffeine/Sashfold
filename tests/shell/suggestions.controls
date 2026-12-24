@@ -1,0 +1,38 @@
+# Planted-fault controls for tests/shell/suggestions.script: an address is written out to its host's end, a run of typing is one step back, a press on the field that has the keyboard places the caret, an open tab is offered to go to, only the search page chooses the engine, Escape puts back what was typed, and Shift+Delete takes a page out of history.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/suggestions.script
+
+control whole
+file src/ui/Browser.cpp
+fails 141 142 146 147
+plant s~            : typed\.size\(\) <= host_end                            \? host_end \+ 1~            : typed.size() > shown.size()                         ? host_end + 1~
+
+control run
+file src/ui/Browser.cpp
+fails 47 48
+plant s~        if \(!\(typed && address_typing && from == to\)\)\n            address_remember\(\);~        address_remember();~
+
+control places
+file src/ui/Browser.cpp
+fails 70 74 76 79 82
+plant s~                if \(!address_focus\)\n                    focus_address\(true\);\n                else\n                    press_in_address\(x, modifiers\.shift\);~                focus_address(true);~
+
+control tabs
+file src/ui/Browser.cpp
+fails 153 174
+plant s~            if \(i == active \|\| !entry \|\| is_about_blank\(entry->url\) \|\| is_about_newtab\(entry->url\)\)\n                continue;\n            std::string text = display_url~            if (i <= tabs.size() || !entry)\n                continue;\n            std::string text = display_url~
+
+control engine
+file src/ui/Browser.cpp
+fails 247
+plant s~        SearchRequest request = search_request_of\(url\.query\);\n        bool const asked = request\.acts\(\);\n        std::string notice;\n        if \(asked && own_page\) \{~        SearchRequest request = search_request_of(url.query);\n        bool const asked = request.acts();\n        std::string notice;\n        if (asked \&\& (own_page || tab_index < tabs.size())) {~
+
+control typed
+file src/ui/Browser.cpp
+fails 126
+plant s~            if \(suggesting\) \{\n                address = address_typed;\n                caret = address\.size\(\);~            if (suggesting) {\n                caret = address.size();~
+
+control forget
+file src/ui/Browser.cpp
+fails 165 166
+plant s~                history_store->remove_url\(suggestions\[suggestion_chosen\]\.url\);~                dirty.mark();~

@@ -96,7 +96,21 @@ std::vector<Stroke> const& strokes_of(Icon icon)
         Stroke { u(5), u(8), 0, 0, u(2.75), 8, -1, 8, 1 },
         line(7.75, 8, 13.5, 8), line(13.5, 8, 13.5, 10.5), line(11.25, 8, 11.25, 10),
     };
+    // A lens: a ring about (7, 7) — two arcs, each open in a narrow wedge
+    // the other closes — and its handle down to the right.
+    static std::vector<Stroke> const search = {
+        Stroke { u(7), u(7), 0, 0, u(4), 8, -1, 8, 1 },
+        Stroke { u(7), u(7), 0, 0, u(4), -8, 1, -8, -1 },
+        line(10, 10, 13.5, 13.5),
+    };
+    // A window: its outline, and the line under its bar.
+    static std::vector<Stroke> const window = {
+        line(2.5, 3.5, 13.5, 3.5), line(13.5, 3.5, 13.5, 12.5), line(13.5, 12.5, 2.5, 12.5), line(2.5, 12.5, 2.5, 3.5),
+        line(2.5, 6.5, 13.5, 6.5),
+    };
     switch (icon) {
+    case Icon::Search: return search;
+    case Icon::Window: return window;
     case Icon::Key: return key;
     case Icon::Back: return back;
     case Icon::Forward: return forward;

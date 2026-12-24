@@ -35,9 +35,12 @@ key ctrl+w
 assert-tabs 1
 assert-title Second page
 
+# Words that are no address are a search. No engine is chosen for the
+# reader: the page where one is chosen opens, and nothing typed has gone
+# anywhere.
 navigate not a url at all
-assert-title That is not a web address
-assert-status Not a web address
+assert-title Search engine
+assert-url about:search?q=not%20a%20url%20at%20all
 
 # Tab arithmetic: closing tabs left of the active one keeps the active page.
 new-tab

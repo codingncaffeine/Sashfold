@@ -298,6 +298,7 @@ add_test(NAME test_theme_gallery COMMAND test_theme_gallery ${CMAKE_CURRENT_SOUR
 sashfold_test(test_touch)
 sashfold_test(test_bookmarks)
 sashfold_test(test_history)
+sashfold_test(test_search)
 sashfold_test(test_update_check)
 sashfold_test(test_bookmark_sources)
 sashfold_test(test_window_events)
@@ -650,6 +651,9 @@ add_test(NAME shell_zoom
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_history
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/history.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_suggestions
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/suggestions.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # An option only a windowless run reads, with no such run named, opens
 # nothing. Were it to, the window would be on a profile of the test's own

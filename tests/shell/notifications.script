@@ -91,6 +91,7 @@ assert-title granted, unbidden granted, show First, click First, close First
 click-text Show
 assert-notices 1 4
 main-menu
+menu Settings
 menu Notifications
 menu A file on this computer: allowed
 menu Block
@@ -102,6 +103,7 @@ click-text Ask
 assert-question
 # Taken back: the site may ask again, and the menu has nothing left to list.
 main-menu
+menu Settings
 menu Notifications
 menu A file on this computer: blocked
 menu Ask again
@@ -141,6 +143,7 @@ assert-title default, unbidden default, asked default default, asked denied deni
 assert-notification-sites file://=blocked
 # Allowed again from the menu, and a notice whose tab is closed is taken down.
 main-menu
+menu Settings
 menu Notifications
 menu A file on this computer: blocked
 menu Allow
