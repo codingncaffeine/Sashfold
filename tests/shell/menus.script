@@ -28,7 +28,7 @@ assert-title Menus
 
 # A link's menu. Its address goes to the clipboard as the page wrote it.
 right-click-text link
-assert-menu Open link in new tab | Open link in new container tab > | - | Copy link address | - | Inspect
+assert-menu Open link in new tab | Open link in new container tab > | - | Copy link address | Download link | - | Inspect
 menu Copy link address
 assert-menus 0
 assert-clipboard data:text/html,<title>Second</title><p>Landed.
@@ -283,7 +283,7 @@ close-tab
 # A menu opens with its first item a hair from the pointer: a click that
 # shakes onto it chooses nothing, a slide onto it does.
 press 205 96 3
-assert-menu Open link in new tab | Open link in new container tab > | - | Copy link address | - | Inspect
+assert-menu Open link in new tab | Open link in new container tab > | - | Copy link address | Download link | - | Inspect
 move 210 101
 release 3
 assert-menus 1

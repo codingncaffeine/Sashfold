@@ -174,3 +174,11 @@ downloads-release
 click-text Retry
 assert-downloads downloads-ledger (2).bin | downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
 assert-download "downloads-ledger (2).bin" 2500
+
+# A link's menu downloads what the link leads to, and the tab stays on its page.
+open downloads-links.html
+right-click-text ledgerlink
+menu Download link
+assert-title Links
+assert-downloads downloads-ledger (3).bin | downloads-ledger (2).bin | downloads-ledger (1).bin | downloads-report (2).bin | downloads-ledger.bin | downloads-report.bin
+assert-download "downloads-ledger (3).bin" 2500

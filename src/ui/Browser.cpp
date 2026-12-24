@@ -9149,6 +9149,21 @@ struct Browser::Impl {
         return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) { taken->store(id); });
     }
 
+    // What a link leads to, downloaded at the reader's asking whatever it
+    // is — a page too — by the download manager; the tab stays where it is.
+    void download_link(net::Url const& url)
+    {
+        Tab* const tab = active_tab();
+        if (!tab)
+            return;
+        HistoryEntry const* const entry = tab->current();
+        std::string const referrer = referrer_for(entry ? &entry->final_url : nullptr, url);
+        std::uint64_t const id = download_manager->start(url, referrer, tab->container);
+        std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
+        tab->status = listed ? "Downloading " + listed->file_name : std::string("There is no downloads folder to download to.");
+        dirty.mark();
+    }
+
     // A navigation that turned out to be a download: the file is the
     // manager's from here, and the tab stays on the page it shows.
     void download_began(Tab& tab, std::uint64_t id)
@@ -12902,6 +12917,8 @@ struct Browser::Impl {
             }
             items.push_back({});
             items.push_back(menu_item("Copy link address", {}, [this, url] { write_clipboard(url.serialize()); }));
+            items.push_back(menu_item("Download link", {}, [this, url] { download_link(url); },
+                (url.scheme == "http" || url.scheme == "https" || url.scheme == "file" || url.scheme == "data") && !downloads_directory.empty()));
             specific = true;
         }
         if (std::optional<net::Url> const picture = picture_under(x, y)) {
