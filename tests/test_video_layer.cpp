@@ -328,8 +328,17 @@ void test_a_pipeline_shows_pictures_by_its_clock()
     std::vector<std::pair<std::int64_t, double>> shown; // the frame's time, and when it was asked for
     std::vector<double> had; // when the asking came back with it
     std::uint64_t serial = first->serial;
+    // How many pictures the loop itself may have passed over by asking late:
+    // a gap between two askings as long as n frames can hide n of them,
+    // since only the newest of those due is shown.
+    double const frame_seconds = static_cast<double>(blocks[1].time_ns - blocks[0].time_ns) / 1e9;
+    std::size_t passed_over_at_most = 0;
+    double asked_last = 0;
     while (seconds_since(started) < stream_seconds + 0.4) {
         double const at = seconds_since(started);
+        if (frame_seconds > 0)
+            passed_over_at_most += static_cast<std::size_t>((at - asked_last) / frame_seconds);
+        asked_last = at;
         std::shared_ptr<media::ShownPicture const> const picture = pipeline.show();
         if (picture->serial != serial) {
             serial = picture->serial;
@@ -339,8 +348,12 @@ void test_a_pipeline_shows_pictures_by_its_clock()
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
     // (A machine busy with other tests may be late to ask and find two
-    // frames due at once: the older of the two is then rightly passed over.)
-    CHECK(shown.size() >= blocks.size() - 4);
+    // frames due at once: the older of the two is then rightly passed over.
+    // Four are allowed for that, and beyond them as many as the askings'
+    // own lateness can account for: on a machine that keeps time, none.)
+    if (passed_over_at_most > 0)
+        std::fprintf(stderr, "  (the asking was late enough to pass over up to %zu pictures)\n", passed_over_at_most);
+    CHECK(shown.size() + passed_over_at_most >= blocks.size() - 4);
     CHECK(shown.size() <= blocks.size() - 1);
     double latest = 0;
     bool in_order = true;
