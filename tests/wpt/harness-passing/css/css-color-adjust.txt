@@ -1,0 +1,119 @@
+# The testharness subtests under css/css-color-adjust that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-color-adjust/animation/color-scheme-no-interpolation.html
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (-0.3) should be [initial]
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (0) should be [initial]
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (0.3) should be [initial]
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (0.5) should be [dark]
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (0.6) should be [dark]
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (1) should be [dark]
+	CSS Animations: property <color-scheme> from [initial] to [dark] at (1.5) should be [dark]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (0.5) should be [dark]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (0.6) should be [dark]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (1) should be [dark]
+	CSS Transitions with transition-behavior:allow-discrete: property <color-scheme> from [initial] to [dark] at (1.5) should be [dark]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (0.5) should be [dark]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (0.6) should be [dark]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (1) should be [dark]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <color-scheme> from [initial] to [dark] at (1.5) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (-0.3) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (0) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (0.3) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (0.5) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (0.6) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (1) should be [dark]
+	CSS Transitions with transition: all: property <color-scheme> from [initial] to [dark] at (1.5) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (-0.3) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (0) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (0.3) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (0.5) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (0.6) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (1) should be [dark]
+	CSS Transitions: property <color-scheme> from [initial] to [dark] at (1.5) should be [dark]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (-0.3) should be [initial]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (0) should be [initial]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (0.3) should be [initial]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (0.5) should be [dark]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (0.6) should be [dark]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (1) should be [dark]
+	Web Animations: property <color-scheme> from [initial] to [dark] at (1.5) should be [dark]
+css/css-color-adjust/inheritance.html
+	Property color-scheme has initial value normal
+	Property color-scheme inherits
+css/css-color-adjust/parsing/color-scheme-computed.html
+	Property color-scheme value 'dark light'
+	Property color-scheme value 'inherit'
+	Property color-scheme value 'initial'
+	Property color-scheme value 'light dark'
+	Property color-scheme value 'light light'
+	Property color-scheme value 'light only'
+	Property color-scheme value 'light unknown'
+	Property color-scheme value 'none'
+	Property color-scheme value 'normal'
+	Property color-scheme value 'only light dark'
+	Property color-scheme value 'only light'
+	Property color-scheme value 'revert'
+	Property color-scheme value 'unset'
+css/css-color-adjust/parsing/color-scheme-invalid.html
+	e.style['color-scheme'] = "default" should not set the property value
+	e.style['color-scheme'] = "light default" should not set the property value
+	e.style['color-scheme'] = "light inherit" should not set the property value
+	e.style['color-scheme'] = "light initial" should not set the property value
+	e.style['color-scheme'] = "light normal" should not set the property value
+	e.style['color-scheme'] = "light only dark" should not set the property value
+	e.style['color-scheme'] = "light revert" should not set the property value
+	e.style['color-scheme'] = "light revert-layer" should not set the property value
+	e.style['color-scheme'] = "light unset" should not set the property value
+	e.style['color-scheme'] = "light, dark" should not set the property value
+	e.style['color-scheme'] = "normal dark" should not set the property value
+	e.style['color-scheme'] = "normal purple" should not set the property value
+	e.style['color-scheme'] = "only light only" should not set the property value
+	e.style['color-scheme'] = "only normal" should not set the property value
+	e.style['color-scheme'] = "only only" should not set the property value
+	e.style['color-scheme'] = "only" should not set the property value
+css/css-color-adjust/parsing/color-scheme-valid.html
+	e.style['color-scheme'] = "dark dark" should set the property value
+	e.style['color-scheme'] = "dark light" should set the property value
+	e.style['color-scheme'] = "dark" should set the property value
+	e.style['color-scheme'] = "inherit" should set the property value
+	e.style['color-scheme'] = "initial" should set the property value
+	e.style['color-scheme'] = "light dark only" should set the property value
+	e.style['color-scheme'] = "light dark" should set the property value
+	e.style['color-scheme'] = "light light" should set the property value
+	e.style['color-scheme'] = "light none" should set the property value
+	e.style['color-scheme'] = "light only" should set the property value
+	e.style['color-scheme'] = "light purple" should set the property value
+	e.style['color-scheme'] = "light" should set the property value
+	e.style['color-scheme'] = "none" should set the property value
+	e.style['color-scheme'] = "normal" should set the property value
+	e.style['color-scheme'] = "only light dark" should set the property value
+	e.style['color-scheme'] = "only light light" should set the property value
+	e.style['color-scheme'] = "only light purple" should set the property value
+	e.style['color-scheme'] = "only light" should set the property value
+	e.style['color-scheme'] = "only none" should set the property value
+	e.style['color-scheme'] = "purple dark interesting" should set the property value
+	e.style['color-scheme'] = "revert" should set the property value
+	e.style['color-scheme'] = "unset" should set the property value
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-color-initial-affected-by-color-scheme-property.html
+	Check that color:initial resolves to the intial color for the dark color-scheme.
+	Check that color:initial resolves to the intial color for the light color-scheme.
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-color-initial-affected-by-meta-color-scheme-dynamic.html
+	In dark mode as indicated by <meta> color-scheme, explicit color: initial matches CanvasText
+	In light mode as indicated by <meta> color-scheme, explicit color: initial matches CanvasText
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-dynamic.html
+	Initially, the preferred color-scheme is the same in both documents
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-nested.sub.html
+	prefers-color-scheme in nested iframes works 1
+	prefers-color-scheme in nested iframes works 10
+	prefers-color-scheme in nested iframes works 5
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-root-background.html
+	Root element background should be transparent for dark color-scheme.
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-system-colors.html
+	Check that the system colors are properly affected by the color-scheme.
