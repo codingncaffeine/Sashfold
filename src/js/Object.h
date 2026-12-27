@@ -550,6 +550,23 @@ public:
     NumberBinary number_binary() const { return m_number_binary; }
     void set_number_kernel(NumberUnary kernel) { m_number_unary = kernel; }
     void set_number_kernel(NumberBinary kernel) { m_number_binary = kernel; }
+    // A built-in's common case as a plain function (Map.prototype.get of a
+    // Map, Array.prototype.push of a plain array): given the receiver and
+    // exactly `quick_arguments()` arguments, in that order at `operands`,
+    // it either writes the call's answer to `result` and says true, or
+    // says false with nothing done, and the call is made the long way. It
+    // runs no script, throws nothing and makes no cell, so a call it
+    // answers needs none of a call's ceremony. `result` may be the place
+    // just under `operands` (where the callee was), which it reads
+    // nothing from. Null for every other function.
+    using Quick = bool (*)(Value const* operands, Value* result);
+    Quick quick() const { return m_quick; }
+    std::uint8_t quick_arguments() const { return m_quick_arguments; }
+    void set_quick(Quick kernel, std::uint8_t arguments)
+    {
+        m_quick = kernel;
+        m_quick_arguments = arguments;
+    }
     // A built-in the engine itself needs to know when it meets it, whatever
     // realm made it: asked of the function, not of where it was found.
     enum class Builtin : std::uint8_t {
@@ -559,6 +576,12 @@ public:
     };
     Builtin builtin() const { return m_builtin; }
     void set_builtin(Builtin which) { m_builtin = which; }
+    // Where machine code calls this function with the processor's call
+    // instruction, its frame not yet pushed (js/jit, Code::call_entry):
+    // said of a script function once it has been entered that way, null
+    // for every other.
+    void const* call_entry() const { return m_call_entry; }
+    void set_call_entry(void const* entry) { m_call_entry = entry; }
 
 protected:
     void mark_script() { m_script = true; }
@@ -568,8 +591,11 @@ private:
     RealmRecord* m_realm = nullptr;
     NumberUnary m_number_unary = nullptr;
     NumberBinary m_number_binary = nullptr;
+    Quick m_quick = nullptr;
+    void const* m_call_entry = nullptr;
     bool m_script = false;
     Builtin m_builtin = Builtin::None;
+    std::uint8_t m_quick_arguments = 0;
 };
 
 class ScriptFunction;
@@ -677,6 +703,7 @@ protected:
     std::pair<Value, std::uint8_t> make_pending(std::uint8_t which) override;
 
 private:
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
     FunctionNode const* m_node;
     Environment* m_scope;
     Object* m_home_object = nullptr;
@@ -787,6 +814,8 @@ struct NativeSpec {
     Function::Builtin builtin = Function::Builtin::None;
     Function::NumberUnary number_unary = nullptr;
     Function::NumberBinary number_binary = nullptr;
+    Function::Quick quick = nullptr;
+    std::uint8_t quick_arguments = 0;
 
     static constexpr std::uint16_t ReceiversRealm = 1; // NativeFunction::run_in_receivers_realm
     static constexpr std::uint16_t HostFlag = 2;
@@ -1025,7 +1054,24 @@ public:
     CollectionTable& operator=(CollectionTable const&) = delete;
 
     std::size_t size() const { return m_live; }
-    Entry const* find(Value const& key) const; // null when absent
+    // Null when absent. A key that is an int32 — the commonest kind, and
+    // one whose bits are its identity — is looked for here, in the caller.
+    Entry const* find(Value const& key) const
+    {
+        if (key.is_int32()) [[likely]] {
+            if (m_slots.empty())
+                return nullptr;
+            std::size_t const mask = m_slots.size() - 1;
+            for (std::size_t at = mixed(key.bits()) & mask;; at = (at + 1) & mask) {
+                std::uint32_t const held = m_slots[at];
+                if (held == no_entry)
+                    return nullptr;
+                if (held != removed_entry && m_entries[held - 1].key == key)
+                    return &m_entries[held - 1];
+            }
+        }
+        return find_any(key);
+    }
     bool has(Value const& key) const { return find(key) != nullptr; }
     void set(Value const& key, Value const& value); // adds or replaces; a −0 key is stored as +0
     bool remove(Value const& key);
@@ -1035,7 +1081,7 @@ public:
     void attach(CollectionIteratorObject*);
     void detach(CollectionIteratorObject*);
     void trace(Tracer&) const;
-    std::size_t size_in_bytes() const { return m_entries.size() * sizeof(Entry) + m_index.size() * 3 * sizeof(void*); }
+    std::size_t size_in_bytes() const { return m_entries.size() * sizeof(Entry) + m_slots.size() * sizeof(std::uint32_t); }
 
     // A forEach counting through the entries by index: no compaction
     // while one is open.
@@ -1055,17 +1101,33 @@ public:
     };
 
 private:
-    struct Hash {
-        std::size_t operator()(Value const&) const;
-    };
-    struct Equal {
-        bool operator()(Value const&, Value const&) const;
-    };
+    // The index: an open-addressed table of places in `m_entries`, each
+    // held as the place plus one, with zero for a slot never used and all
+    // ones for a slot whose entry was removed (a probe goes on past it).
+    // Its size is a power of two, kept at least twice the slots in use.
+    static constexpr std::uint32_t no_entry = 0;
+    static constexpr std::uint32_t removed_entry = 0xffffffffu;
+    static std::uint64_t mixed(std::uint64_t bits)
+    {
+        bits *= 0x9e3779b97f4a7c15ull;
+        return bits ^ (bits >> 29);
+    }
+    // SameValueZero's classes: a string by its contents, a bigint by its
+    // value, anything else by its bits (a number has one encoding, every
+    // NaN is the one NaN, and −0 is made +0 before it gets here).
+    static std::uint64_t hash_of(Value const&);
+    static bool same_key(Value const& held, Value const& key);
+    Entry const* find_any(Value const& key) const;
+    // The slot holding `key`'s entry, or npos.
+    std::size_t slot_of(Value const& key, std::uint64_t hash) const;
+    void index_entry(std::size_t entry); // a live entry not in the index yet
+    void rebuild_index();
     void compact();
 
     Cell const* m_owner;
     std::vector<Entry> m_entries;
-    std::unordered_map<Value, std::size_t, Hash, Equal> m_index;
+    std::vector<std::uint32_t> m_slots;
+    std::size_t m_used = 0; // slots that are not `no_entry`
     std::size_t m_live = 0;
     int m_walkers = 0;
     std::vector<CollectionIteratorObject*> m_iterators;

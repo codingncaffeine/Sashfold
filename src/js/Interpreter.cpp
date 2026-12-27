@@ -3266,6 +3266,16 @@ std::optional<Value> Interpreter::call(Value const& callee, Value const& this_va
     return result;
 }
 
+std::optional<Value> Interpreter::call_rooted(Value const& callee, Value const& this_value, std::span<Value const> arguments)
+{
+    if (callee.is_object() && callee.as_object()->class_id() == Object::Class::Function && static_cast<Function*>(callee.as_object())->is_script()) {
+        std::optional<Value> result;
+        if (m_impl->call_plain(*static_cast<ScriptFunction*>(callee.as_object()), this_value, arguments, result))
+            return result;
+    }
+    return call(callee, this_value, arguments);
+}
+
 std::optional<Value> Interpreter::construct(Value const& callee, std::span<Value const> arguments)
 {
     return construct(callee, arguments, nullptr);

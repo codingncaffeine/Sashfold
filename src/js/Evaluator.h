@@ -14,6 +14,7 @@
 #include "js/Object.h"
 #include "js/Value.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -370,6 +371,29 @@ struct Interpreter::Impl {
     void note_miss(PropertySite const&, PropertyEntry const* found, std::string_view label, char const* where, bool recorded);
     void note_keyed_generic(Object const* target, PropertyKey const& key, char const* where);
     void clear_dead_feedback();
+    // A literal's properties by the transitions their shapes took before
+    // (DefinePropertyNamed), and the strings of small integers: two small
+    // caches, each emptied at every collection.
+    struct DefineEntry {
+        Shape* before = nullptr;
+        JsString* name = nullptr;
+        Shape* after = nullptr;
+        std::uint32_t slot = 0;
+    };
+    std::array<DefineEntry, 1024> define_cache {};
+    static std::size_t define_spot(Shape const* shape, JsString const* name)
+    {
+        auto const mixed = (reinterpret_cast<std::uintptr_t>(shape) >> 4) * 0x9e3779b97f4a7c15ull ^ (reinterpret_cast<std::uintptr_t>(name) >> 4) * 0x2545f4914f6cdd1dull;
+        return static_cast<std::size_t>(mixed >> 40) & 1023;
+    }
+    bool define_named_hit(Object& object, JsString* name, Value const& value);
+    void note_define(Object const& object, Shape* before, JsString* name, PropertyKey const& key);
+    struct NumberText {
+        std::int32_t value = 0;
+        JsString* text = nullptr;
+    };
+    std::array<NumberText, 1024> number_texts {};
+    JsString* number_text(Value const& number);
     // A named read, write or global read through its site's cache (null
     // for an instruction with none): the slow path on a miss, with the
     // answer it took recorded.
@@ -404,6 +428,9 @@ struct Interpreter::Impl {
         std::size_t env_capacity = 0;
         std::vector<Frame*> frames; // owned: made by push_frame, deleted with the stacks
         std::size_t depth = 0; // frames[0 .. depth) are running, innermost last
+        // Where the two stacks end, as the machine code compares against.
+        Value const* value_end = nullptr;
+        Environment* const* env_end = nullptr;
         VmStacks() = default;
         VmStacks(VmStacks const&) = delete;
         VmStacks& operator=(VmStacks const&) = delete;
@@ -439,6 +466,13 @@ struct Interpreter::Impl {
     // wrapper, with depth, budget and room to spare. Null with nothing
     // done and nothing thrown for any other call, which goes the long way.
     Frame* enter_plain_call(Frame& caller, Instruction const& call);
+    // A call from C++ of a plain script function that has run before (its
+    // body compiled, no class constructor, generator or async body), whose
+    // caller keeps the function, `this` and the arguments rooted while it
+    // runs: the frame pushed and run with none of Interpreter::call's
+    // rooting. False with nothing done when the call is not that kind;
+    // true with the result, or with none and the exception pending.
+    bool call_plain(ScriptFunction& function, Value const& this_argument, std::span<Value const> arguments, std::optional<Value>& result);
     // Counts the runs of machine code: each takes the next number as its
     // token (Frame::native_token).
     std::uint64_t activation_serial = 0;

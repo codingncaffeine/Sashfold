@@ -192,6 +192,10 @@ void test_instructions()
     CHECK_ENCODING("f6 01 01", a.test8(Mem::at(Reg::rcx), 1));
     CHECK_ENCODING("80 09 01", a.or8(Mem::at(Reg::rcx), 1));
     CHECK_ENCODING("41 80 48 03 10", a.or8(Mem::at(Reg::r8, 3), 0x10));
+    CHECK_ENCODING("41 c6 42 10 01", a.mov8(Mem::at(Reg::r10, 16), 1));
+    CHECK_ENCODING("c6 01 00", a.mov8(Mem::at(Reg::rcx), 0));
+    CHECK_ENCODING("41 ff e3", a.jmp(Reg::r11));
+    CHECK_ENCODING("ff e0", a.jmp(Reg::rax));
     CHECK_ENCODING("48 83 43 10 01", a.add(Mem::at(Reg::rbx, 16), 1));
     CHECK_ENCODING("48 83 00 01", a.add(Mem::at(Reg::rax), 1));
     CHECK_ENCODING("83 28 01", a.sub32(Mem::at(Reg::rax), 1));

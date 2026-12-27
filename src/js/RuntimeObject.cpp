@@ -89,6 +89,17 @@ DefinedMethod define_number_method(Interpreter& in, Object& target, std::string_
     return DefinedMethod(target, key);
 }
 
+DefinedMethod define_quick_method(Interpreter& in, Object& target, std::string_view name, int length, NativeFunction::Callback callback,
+    Function::Quick quick, std::uint8_t quick_arguments)
+{
+    NativeSpec spec = closure_spec(in, std::move(callback), length);
+    spec.quick = quick;
+    spec.quick_arguments = quick_arguments;
+    PropertyKey const key = in.key(name);
+    target.put_lazy(key, NativeSpec::intern(spec), *in.current_realm(), builtin_attributes);
+    return DefinedMethod(target, key);
+}
+
 DefinedMethod define_marked_method(Interpreter& in, Object& target, std::string_view name, int length, NativeFunction::Entry entry,
     Function::Builtin mark)
 {

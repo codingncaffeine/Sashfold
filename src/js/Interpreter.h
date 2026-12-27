@@ -414,6 +414,10 @@ public:
 
     // Calling into script from C++ (bindings, the event loop).
     std::optional<Value> call(Value const& callee, Value const& this_value, std::span<Value const> arguments);
+    // The same call, for a caller that keeps the callee, `this` and the
+    // arguments rooted itself until it returns (a built-in calling its
+    // callback once per element): nothing is rooted again on the way.
+    std::optional<Value> call_rooted(Value const& callee, Value const& this_value, std::span<Value const> arguments);
     std::optional<Value> construct(Value const& callee, std::span<Value const> arguments);
     // Construct with a new.target other than the callee (`super()`).
     std::optional<Value> construct(Value const& callee, std::span<Value const> arguments, Object* new_target);

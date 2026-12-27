@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <optional>
 #include <span>
@@ -27,38 +29,37 @@ using Args = std::span<Value const>;
 
 // ------------------------------------------------------- CollectionTable
 
-std::size_t CollectionTable::Hash::operator()(Value const& value) const
+std::uint64_t CollectionTable::hash_of(Value const& value)
 {
-    // SameValueZero's equivalence classes: −0 with +0, every NaN with
-    // every other, strings by their contents, everything else by identity.
-    // A number that is an integer in int32 range is an int32 value — +0
-    // among them; −0, the one double equal to one, hashes with +0.
-    if (value.is_int32())
-        return std::hash<std::int32_t> {}(value.as_int32());
-    if (value.is_number()) {
-        double const number = value.as_number();
-        if (number == 0)
-            return std::hash<std::int32_t> {}(0);
-        if (number != number)
-            return 0x7ff8;
-        return std::hash<double> {}(number);
-    }
     if (value.is_string())
-        return value.as_string()->hash();
+        return mixed(value.as_string()->hash());
     if (value.is_bigint())
-        return value.as_bigint()->value().hash();
-    if (value.is_boolean())
-        return value.as_boolean() ? 3 : 5;
-    if (value.is_undefined())
-        return 7;
-    if (value.is_null())
-        return 11;
-    return std::hash<void const*> {}(value.as_cell());
+        return mixed(value.as_bigint()->value().hash());
+    return mixed(value.bits());
 }
 
-bool CollectionTable::Equal::operator()(Value const& a, Value const& b) const
+bool CollectionTable::same_key(Value const& held, Value const& key)
 {
-    return Interpreter::same_value_zero(a, b);
+    if (held == key)
+        return true;
+    if (held.is_string())
+        return key.is_string() && held.as_string()->equals(*key.as_string());
+    if (held.is_bigint())
+        return key.is_bigint() && Interpreter::same_value_zero(held, key);
+    return false;
+}
+
+namespace {
+
+// A key as the table holds it and looks for it: −0 as +0 (the one number
+// with two encodings that SameValueZero calls equal).
+Value table_key(Value const& key)
+{
+    if (key.is_double() && key.as_double() == 0)
+        return Value::int32(0);
+    return key;
+}
+
 }
 
 CollectionTable::~CollectionTable()
@@ -67,39 +68,85 @@ CollectionTable::~CollectionTable()
         iterator->table_gone();
 }
 
-CollectionTable::Entry const* CollectionTable::find(Value const& key) const
+std::size_t CollectionTable::slot_of(Value const& key, std::uint64_t hash) const
 {
-    auto const it = m_index.find(key);
-    return it == m_index.end() ? nullptr : &m_entries[it->second];
+    if (m_slots.empty())
+        return static_cast<std::size_t>(-1);
+    std::size_t const mask = m_slots.size() - 1;
+    for (std::size_t at = hash & mask;; at = (at + 1) & mask) {
+        std::uint32_t const held = m_slots[at];
+        if (held == no_entry)
+            return static_cast<std::size_t>(-1);
+        if (held != removed_entry && same_key(m_entries[held - 1].key, key))
+            return at;
+    }
+}
+
+CollectionTable::Entry const* CollectionTable::find_any(Value const& key) const
+{
+    Value const wanted = table_key(key);
+    std::size_t const slot = slot_of(wanted, hash_of(wanted));
+    return slot == static_cast<std::size_t>(-1) ? nullptr : &m_entries[m_slots[slot] - 1];
+}
+
+void CollectionTable::index_entry(std::size_t entry)
+{
+    std::size_t const mask = m_slots.size() - 1;
+    std::size_t at = hash_of(m_entries[entry].key) & mask;
+    while (m_slots[at] != no_entry)
+        at = (at + 1) & mask;
+    m_slots[at] = static_cast<std::uint32_t>(entry + 1);
+    ++m_used;
+}
+
+void CollectionTable::rebuild_index()
+{
+    std::size_t size = 8;
+    while (size < m_live * 4)
+        size *= 2;
+    m_slots.assign(size, no_entry);
+    m_used = 0;
+    for (std::size_t i = 0; i < m_entries.size(); ++i) {
+        if (m_entries[i].live)
+            index_entry(i);
+    }
 }
 
 void CollectionTable::set(Value const& key, Value const& value)
 {
-    Value stored = key;
-    if (stored.is_number() && stored.as_number() == 0)
-        stored = Value::number(0); // §24.1.3.9 step 6: −0 becomes +0
-    auto const it = m_index.find(stored);
-    if (it != m_index.end()) {
-        m_entries[it->second].value = value;
+    Value const stored = table_key(key); // §24.1.3.9 step 6: −0 becomes +0
+    std::uint64_t const hash = hash_of(stored);
+    if (std::size_t const slot = slot_of(stored, hash); slot != static_cast<std::size_t>(-1)) {
+        m_entries[m_slots[slot] - 1].value = value;
         return;
     }
-    m_index.emplace(stored, m_entries.size());
+    if (m_entries.size() >= removed_entry - 1) {
+        std::fprintf(stderr, "internal: a collection grew past what its index can hold\n");
+        std::abort();
+    }
     m_entries.push_back(Entry { stored, value, true });
     ++m_live;
+    // Never more than half the slots in use (the removed ones count: a
+    // probe walks past them), so a probe is short and always ends.
+    if ((m_used + 1) * 2 > m_slots.size())
+        rebuild_index();
+    else
+        index_entry(m_entries.size() - 1);
     if (Heap* owner = m_owner != nullptr ? m_owner->heap() : nullptr)
-        owner->grew(sizeof(Entry) + 3 * sizeof(void*));
+        owner->grew(sizeof(Entry) + 2 * sizeof(std::uint32_t));
 }
 
 bool CollectionTable::remove(Value const& key)
 {
-    auto const it = m_index.find(key);
-    if (it == m_index.end())
+    Value const wanted = table_key(key);
+    std::size_t const slot = slot_of(wanted, hash_of(wanted));
+    if (slot == static_cast<std::size_t>(-1))
         return false;
-    Entry& entry = m_entries[it->second];
+    Entry& entry = m_entries[m_slots[slot] - 1];
     entry.live = false;
     entry.key = Value::undefined();
     entry.value = Value::undefined();
-    m_index.erase(it);
+    m_slots[slot] = removed_entry;
     --m_live;
     if (m_entries.size() > 32 && m_entries.size() > 2 * m_live)
         compact();
@@ -115,7 +162,8 @@ void CollectionTable::clear()
         entry.key = Value::undefined();
         entry.value = Value::undefined();
     }
-    m_index.clear();
+    m_slots.clear();
+    m_used = 0;
     m_live = 0;
     compact();
 }
@@ -135,9 +183,7 @@ void CollectionTable::compact()
     }
     moved[old_size] = kept.size();
     m_entries = std::move(kept);
-    m_index.clear();
-    for (std::size_t i = 0; i < m_entries.size(); ++i)
-        m_index.emplace(m_entries[i].key, i);
+    rebuild_index();
     for (CollectionIteratorObject* iterator : m_iterators)
         iterator->set_index(moved[std::min(iterator->index(), old_size)]);
 }
@@ -861,6 +907,66 @@ std::optional<std::vector<Group>> group_by(Interpreter& in, Args args, bool prop
     }
 }
 
+// The methods' common cases as plain functions (Function::quick): the
+// receiver a collection of the method's kind, whatever the key.
+CollectionObject* quick_collection(Value const& receiver, Object::Class class_id)
+{
+    if (!receiver.is_object() || receiver.as_object()->class_id() != class_id)
+        return nullptr;
+    return static_cast<CollectionObject*>(receiver.as_object());
+}
+
+bool map_get_quick(Value const* operands, Value* result)
+{
+    CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
+    if (map == nullptr)
+        return false;
+    CollectionTable::Entry const* const entry = map->table().find(operands[1]);
+    *result = entry != nullptr ? entry->value : Value::undefined();
+    return true;
+}
+
+bool map_has_quick(Value const* operands, Value* result)
+{
+    CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
+    if (map == nullptr)
+        return false;
+    *result = Value::boolean(map->table().has(operands[1]));
+    return true;
+}
+
+bool map_set_quick(Value const* operands, Value* result)
+{
+    CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
+    if (map == nullptr)
+        return false;
+    Value const receiver = operands[0];
+    map->table().set(operands[1], operands[2]);
+    *result = receiver;
+    return true;
+}
+
+bool set_has_quick(Value const* operands, Value* result)
+{
+    CollectionObject* const set = quick_collection(operands[0], Object::Class::Set);
+    if (set == nullptr)
+        return false;
+    *result = Value::boolean(set->table().has(operands[1]));
+    return true;
+}
+
+bool set_add_quick(Value const* operands, Value* result)
+{
+    CollectionObject* const set = quick_collection(operands[0], Object::Class::Set);
+    if (set == nullptr)
+        return false;
+    Value const receiver = operands[0];
+    Value const value = normalized(operands[1]);
+    set->table().set(value, value);
+    *result = receiver;
+    return true;
+}
+
 } // namespace
 
 void install_collections(Interpreter& in)
@@ -874,26 +980,26 @@ void install_collections(Interpreter& in)
     Object& map_prototype = *i.map_prototype;
     NativeFunction* map_constructor = install_constructor(in, "Map", map_prototype,
         CollectionKind { Object::Class::Map, true, "set", &Intrinsics::map_prototype });
-    define_method(in, map_prototype, "get", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    define_quick_method(in, map_prototype, "get", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const map = this_collection(interp, this_value, Object::Class::Map, "get");
         if (!map)
             return std::nullopt;
         CollectionTable::Entry const* entry = (*map)->table().find(argument(args, 0));
         return entry ? entry->value : Value::undefined();
-    });
-    define_method(in, map_prototype, "set", 2, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    }, &map_get_quick, 1);
+    define_quick_method(in, map_prototype, "set", 2, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const map = this_collection(interp, this_value, Object::Class::Map, "set");
         if (!map)
             return std::nullopt;
         (*map)->table().set(argument(args, 0), argument(args, 1));
         return this_value;
-    });
-    define_method(in, map_prototype, "has", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    }, &map_set_quick, 2);
+    define_quick_method(in, map_prototype, "has", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const map = this_collection(interp, this_value, Object::Class::Map, "has");
         if (!map)
             return std::nullopt;
         return Value::boolean((*map)->table().has(argument(args, 0)));
-    });
+    }, &map_has_quick, 1);
     define_method(in, map_prototype, "delete", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const map = this_collection(interp, this_value, Object::Class::Map, "delete");
         if (!map)
@@ -994,20 +1100,20 @@ void install_collections(Interpreter& in)
     i.set_prototype = in.new_object();
     Object& set_prototype = *i.set_prototype;
     install_constructor(in, "Set", set_prototype, CollectionKind { Object::Class::Set, false, "add", &Intrinsics::set_prototype });
-    define_method(in, set_prototype, "add", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    define_quick_method(in, set_prototype, "add", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const set = this_collection(interp, this_value, Object::Class::Set, "add");
         if (!set)
             return std::nullopt;
         Value const value = normalized(argument(args, 0));
         (*set)->table().set(value, value);
         return this_value;
-    });
-    define_method(in, set_prototype, "has", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    }, &set_add_quick, 1);
+    define_quick_method(in, set_prototype, "has", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const set = this_collection(interp, this_value, Object::Class::Set, "has");
         if (!set)
             return std::nullopt;
         return Value::boolean((*set)->table().has(argument(args, 0)));
-    });
+    }, &set_has_quick, 1);
     define_method(in, set_prototype, "delete", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         std::optional<CollectionObject*> const set = this_collection(interp, this_value, Object::Class::Set, "delete");
         if (!set)

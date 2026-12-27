@@ -105,6 +105,7 @@ public:
         m_enter = a.label();
         m_leave = a.label();
         m_native_entry = a.label();
+        m_call_entry = a.label();
         m_named_lookup = a.label();
         m_global_lookup = a.label();
         m_own_dictionary = a.label();
@@ -149,6 +150,22 @@ private:
         a.add(top_reg, 8);
     }
     Mem reg(std::uint32_t index) const { return Mem::at(registers_reg, 8 * static_cast<std::int32_t>(index)); }
+    // A place in the block's data that holds `function`'s address, for a
+    // call through it: one place a function, written after the code.
+    template<typename Function>
+    Label address_of(Function function)
+    {
+        auto const address = reinterpret_cast<std::uint64_t>(function);
+        for (auto const& [label, held] : m_addresses) {
+            if (held == address)
+                return label;
+        }
+        Label const label = a.label();
+        m_addresses.emplace_back(label, address);
+        return label;
+    }
+    // The frame's top written back, for a call that may collect.
+    void sync_top() { a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg); }
     // The template for the instruction at `pc`; false when it has none.
     bool instruction(std::uint32_t pc);
     bool binary(std::uint32_t pc, Instruction const&);
@@ -195,6 +212,13 @@ private:
     // Anything else to `other`. False, with nothing written, when the site
     // has seen no such callee or the call is not of the kernel's shape.
     bool number_call(Instruction const&, Label other);
+    // A Call whose site has called one built-in with a common case of its
+    // own (Function::quick) and gives it as many arguments as that takes:
+    // the callee still a function with that common case, which is called
+    // with the receiver and the arguments where they lie and writes its
+    // answer in place of the call's operands. Its refusal, and anything
+    // else, to `other` with nothing changed.
+    bool quick_call(Instruction const&, Label other);
     // The block's two lookup routines, written once after its instructions
     // when one of them uses them; each is called with a plain call and
     // calls nothing itself. They answer what T0's data_hit and global_hit
@@ -230,6 +254,7 @@ private:
     std::uint32_t m_count;
     std::vector<Label> m_at;
     std::vector<Cold> m_cold;
+    std::vector<std::pair<Label, std::uint64_t>> m_addresses;
     // A template's second path, written after every instruction's first:
     // kept out of the way of the code that runs when operands are the
     // common kind, and far cheaper than the step when they are not.
@@ -250,6 +275,7 @@ private:
     Label m_enter;
     Label m_leave;
     Label m_native_entry;
+    Label m_call_entry;
     Label m_named_lookup;
     Label m_global_lookup;
     Label m_own_dictionary; // inside the named routine: rax the object, rdx its shape, r9 the answer, r8 the name
@@ -259,6 +285,13 @@ private:
     bool m_uses_lookups = false;
     // The code's own calls (Code::native_entry): the engine's layout and
     // both helpers given.
+    // The code's own frame push and pop (Code::call_entry): the engine's
+    // layout given, on top of its own calls.
+    bool pushes() const { return native_calls() && m_layout.pushes && m_layout.self != nullptr; }
+    // Whether this block is a function's body that other code may enter
+    // at its call entry, and that entry (written after the instructions).
+    bool has_call_entry() const;
+    void call_entry();
     bool native_calls() const { return m_layout.native_calls && m_layout.activation_serial != nullptr && m_helpers.enter != nullptr && m_helpers.leave != nullptr; }
     std::uint32_t m_stub_prologue = 0;
     std::uint32_t m_inline = 0;
@@ -392,6 +425,207 @@ bool Writer::number_call(Instruction const& ins, Label other)
     a.mov(callee, Reg::rax);
     a.sub(top_reg, 8 * static_cast<std::int32_t>(argc + 1));
     return true;
+}
+
+bool Writer::quick_call(Instruction const& ins, Label other)
+{
+    if (!m_layout.kernels || m_layout.function_quick == 0 || ins.site == no_site || m_feedback == nullptr)
+        return false;
+    CallSite const& site = m_feedback->call(ins.site);
+    if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
+        return false;
+    auto const& function = *static_cast<Function const*>(site.target);
+    std::uint32_t const argc = ins.a;
+    Function::Quick const quick = function.quick();
+    if (quick == nullptr || argc != function.quick_arguments())
+        return false;
+    Mem const callee = operand(argc + 1);
+    a.mov(Reg::rax, callee);
+    require_object(Reg::rax, Reg::rcx, other);
+    a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_function);
+    a.j(Cond::NotEqual, other);
+    a.mov_imm64(Reg::r9, reinterpret_cast<std::uint64_t>(quick));
+    a.cmp(Reg::r9, Mem::at(Reg::rax, m_layout.function_quick));
+    a.j(Cond::NotEqual, other);
+    a.lea(arg0, operand(argc));
+    a.lea(arg1, callee);
+    a.call(Reg::r9);
+    a.movzx8(Reg::rax, Reg::rax);
+    a.test32(Reg::rax, Reg::rax);
+    a.j(Cond::Equal, other);
+    a.sub(top_reg, 8 * static_cast<std::int32_t>(argc + 1));
+    return true;
+}
+
+bool Writer::has_call_entry() const
+{
+    // A function's body, small enough for its registers to be set one by
+    // one (a larger one is entered through the helper, as before).
+    return pushes() && m_block.function != nullptr && m_block.register_count <= 48 && m_block.max_stack < 0x10000;
+}
+
+void Writer::call_entry()
+{
+    // Interpreter::Impl::enter_plain_call, written out for this block's
+    // function (what that reads of the function's node and of its body is
+    // known here): rax the function, ecx the arguments' count, rdx where
+    // `this` lies with the arguments after it, r11 where to go when the
+    // call is not made here. The caller's frame is the one running, its
+    // pc and top written back. r8 to r10 are used, and rax, rcx, rdx and
+    // r11 once what they held is stored.
+    FunctionNode const& node = *m_block.function;
+    auto const registers = static_cast<std::int32_t>(m_block.register_count);
+    auto const slots = static_cast<std::int32_t>(m_block.register_count + m_block.max_stack + 1);
+    auto const undefined = static_cast<std::int32_t>(Value::ValueUndefined);
+    Label const decline = a.label();
+    a.bind(decline);
+    a.add(Reg::rsp, 8);
+    a.jmp(Reg::r11);
+
+    a.bind(m_call_entry);
+    // The limits, each with one to spare; every sixty-fourth level the
+    // long way, which looks at the native stack.
+    a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(m_layout.self));
+    a.mov32(Reg::r9, Mem::at(Reg::r8, m_layout.self_call_depth));
+    a.mov32(Reg::r10, Mem::at(Reg::r8, m_layout.self_call_depth_limit));
+    a.cmp32(Reg::r9, Reg::r10);
+    a.j(Cond::GreaterOrEqual, decline);
+    a.and_(Reg::r9, 63);
+    a.j(Cond::Equal, decline);
+    a.cmp32(Mem::at(Reg::r8, m_layout.self_budget), 1);
+    a.j(Cond::LessOrEqual, decline);
+    // OrdinaryCallBindThis (§10.2.1.2) for sloppy code: an object as it
+    // is, null and undefined the realm's global `this` (below); any other
+    // value wants a wrapper, made the long way.
+    bool const binds_this = !node.is_arrow;
+    bool const sloppy_this = binds_this && !node.is_strict;
+    if (sloppy_this) {
+        Label const fine = a.label();
+        a.mov(Reg::r8, Mem::at(Reg::rdx));
+        a.mov(Reg::r9, Reg::r8);
+        a.and_(Reg::r9, ~static_cast<std::int32_t>(Value::UndefinedTag));
+        a.cmp(Reg::r9, static_cast<std::int32_t>(Value::ValueNull));
+        a.j(Cond::Equal, fine);
+        require_object(Reg::r8, Reg::r9, decline);
+        a.bind(fine);
+    }
+    // The frame above the caller's, made before.
+    a.mov(Reg::r10, Mem::at(frame_reg, m_layout.frame_above));
+    a.test(Reg::r10, Reg::r10);
+    a.j(Cond::Equal, decline);
+    // Its values start above the caller's operand area (which the
+    // caller's top has not passed) and fit under the stack's end.
+    a.mov(Reg::r9, Mem::at(frame_reg, m_layout.frame_stack_base));
+    a.mov32(Reg::r8, Mem::at(frame_reg, m_layout.frame_stack_capacity));
+    a.lea(Reg::r9, Mem::at_index(Reg::r9, Reg::r8, 8));
+    a.cmp(top_reg, Reg::r9);
+    a.j(Cond::Above, decline);
+    a.lea(Reg::r8, Mem::at(Reg::r9, 8 * slots));
+    a.cmp(Reg::r8, Mem::at(interpreter_reg, m_layout.stacks_value_end));
+    a.j(Cond::Above, decline);
+    // The registers, undefined; the operand area above them, empty.
+    a.mov(Mem::at(Reg::r10, m_layout.frame_registers), Reg::r9);
+    a.mov32(Mem::at(Reg::r10, m_layout.frame_registers_count), static_cast<std::uint32_t>(registers));
+    for (std::int32_t i = 0; i < registers; ++i)
+        a.mov(Mem::at(Reg::r9, 8 * i), undefined);
+    a.lea(Reg::r8, Mem::at(Reg::r9, 8 * registers));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_stack_base), Reg::r8);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_stack_top), Reg::r8);
+    a.mov32(Mem::at(Reg::r10, m_layout.frame_stack_capacity), static_cast<std::uint32_t>(m_block.max_stack + 1));
+    a.mov(Reg::r8, Mem::at(interpreter_reg, m_layout.stacks_value_end));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_stack_limit), Reg::r8);
+    // Its environments: one, the function's scope, above the caller's.
+    // (Nothing outside the frame has changed yet: a full stack still
+    // leaves the call to the long way.)
+    a.mov(Reg::r9, Mem::at(frame_reg, m_layout.frame_envs_base));
+    a.mov32(Reg::r8, Mem::at(frame_reg, m_layout.frame_envs_size));
+    a.lea(Reg::r9, Mem::at_index(Reg::r9, Reg::r8, 8));
+    a.mov(Reg::r8, Mem::at(interpreter_reg, m_layout.stacks_env_end));
+    a.cmp(Reg::r9, Reg::r8);
+    a.j(Cond::AboveOrEqual, decline);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_envs_limit), Reg::r8);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_envs_base), Reg::r9);
+    a.mov32(Mem::at(Reg::r10, m_layout.frame_envs_size), 1u);
+    a.mov(Reg::r8, Mem::at(Reg::rax, m_layout.function_scope));
+    a.mov(Mem::at(Reg::r9), Reg::r8);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_variable), Reg::r8);
+    // The frame's state, every field (the slot holds what its last call left).
+    a.mov(Mem::at(Reg::r10, m_layout.frame_function), Reg::rax);
+    a.mov(Reg::r8, Mem::at(Reg::rax, m_layout.function_private));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_private), Reg::r8);
+    a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(&m_block));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_code), Reg::r8);
+    a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(node.program));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_program), Reg::r8);
+    a.mov32(Mem::at(Reg::r10, m_layout.frame_pc), 0u);
+    a.mov8(Mem::at(Reg::r10, m_layout.frame_strict), static_cast<std::uint8_t>(node.is_strict ? 1 : 0));
+    a.lea(Reg::r8, Mem::at(Reg::rdx, 8));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_incoming_data), Reg::r8);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_incoming_size), Reg::rcx);
+    if (binds_this) {
+        a.mov(Reg::r8, Mem::at(Reg::rdx));
+        a.mov(Mem::at(Reg::r10, m_layout.frame_this), Reg::r8);
+    } else {
+        a.mov(Mem::at(Reg::r10, m_layout.frame_this), undefined);
+    }
+    a.mov(Mem::at(Reg::r10, m_layout.frame_field_key), undefined);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_new_target), 0);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_function_env), 0);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_result), 0);
+    a.mov8(Mem::at(Reg::r10, m_layout.frame_resume_kind), 0);
+    a.mov(Mem::at(Reg::r10, m_layout.frame_resume_value), undefined);
+    a.mov8(Mem::at(Reg::r10, m_layout.frame_resume_pending), 0);
+    a.mov8(Mem::at(Reg::r10, m_layout.frame_result_is_iter_result), 0);
+    a.mov(Reg::r8, Mem::at(Reg::r10, m_layout.frame_refs_begin));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_refs_end), Reg::r8);
+    a.mov(Reg::r8, Mem::at(Reg::r10, m_layout.frame_builders_begin));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_builders_end), Reg::r8);
+    a.mov8(Mem::at(Reg::r10, m_layout.frame_inlined), 1);
+    a.mov(Reg::r8, Mem::at(Reg::rbp, token_slot));
+    a.mov(Mem::at(Reg::r10, m_layout.frame_native_token), Reg::r8);
+    // PrepareForOrdinaryCall (§10.2.1.1): the caller's realms kept, the
+    // function's current for its script too.
+    {
+        Label const keep = a.label();
+        a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(m_layout.self));
+        a.mov(Reg::r9, Mem::at(Reg::r8, m_layout.self_realm));
+        a.mov(Mem::at(Reg::r10, m_layout.frame_caller_realm), Reg::r9);
+        a.mov(Reg::rcx, Mem::at(Reg::r8, m_layout.self_script_realm));
+        a.mov(Mem::at(Reg::r10, m_layout.frame_caller_script_realm), Reg::rcx);
+        a.mov(Reg::rcx, Mem::at(Reg::rax, m_layout.function_realm));
+        a.test(Reg::rcx, Reg::rcx);
+        a.j(Cond::Equal, keep);
+        a.mov(Reg::r9, Reg::rcx);
+        a.bind(keep);
+        a.mov(Mem::at(Reg::r8, m_layout.self_realm), Reg::r9);
+        a.mov(Mem::at(Reg::r8, m_layout.self_script_realm), Reg::r9);
+    }
+    if (sloppy_this) {
+        // Null or undefined: the realm's global `this` (its own, or the
+        // global object).
+        Label const bound = a.label();
+        Label const have = a.label();
+        a.mov(Reg::rcx, Mem::at(Reg::rdx));
+        a.and_(Reg::rcx, ~static_cast<std::int32_t>(Value::UndefinedTag));
+        a.cmp(Reg::rcx, static_cast<std::int32_t>(Value::ValueNull));
+        a.j(Cond::NotEqual, bound);
+        a.mov(Reg::rcx, Mem::at(Reg::r9, m_layout.realm_global_this));
+        a.test(Reg::rcx, Reg::rcx);
+        a.j(Cond::NotEqual, have);
+        a.mov(Reg::rcx, Mem::at(Reg::r9, m_layout.realm_global));
+        a.bind(have);
+        a.mov(Mem::at(Reg::r10, m_layout.frame_this), Reg::rcx);
+        a.bind(bound);
+    }
+    // The call counted, and the frame the one running.
+    a.sub32(Mem::at(Reg::r8, m_layout.self_call_depth), -1);
+    a.sub32(Mem::at(Reg::r8, m_layout.self_budget), 1);
+    a.add(Mem::at(interpreter_reg, m_layout.stacks_depth), 1);
+    a.mov(frame_reg, Reg::r10);
+    a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+    a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+    a.sub(Reg::rsp, 8 + shadow_space);
+    a.jmp(m_at[0]);
 }
 
 void Writer::require_made(Label fail)
@@ -1425,13 +1659,22 @@ bool Writer::instruction(std::uint32_t pc)
         if (!m_layout.arrays || !m_layout.lookups || m_block.register_count < 3 || base > m_block.register_count - 3)
             return false;
         Label const miss = cold(pc);
+        Label const placed = a.label();
+        Label const begun = a.label();
         a.mov(Reg::rax, reg(base + 1));
         a.test(Reg::rax, Reg::rax);
         a.j(Cond::NotEqual, miss);
+        // The place: an int32, or false before the walk's first step.
         a.mov(Reg::rcx, reg(base + 2));
+        a.cmp(Reg::rcx, static_cast<std::int32_t>(Value::ValueFalse));
+        a.j(Cond::NotEqual, begun);
+        a.mov32(Reg::rcx, 0u);
+        a.jmp(placed);
+        a.bind(begun);
         a.cmp(Reg::rcx, tag_reg);
         a.j(Cond::Below, miss);
         a.mov32(Reg::rcx, Reg::rcx);
+        a.bind(placed);
         a.mov(Reg::rax, reg(base));
         a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_length));
         a.cmp32(Reg::rcx, Reg::rdx);
@@ -1453,13 +1696,138 @@ bool Writer::instruction(std::uint32_t pc)
 
     case Opcode::IteratorClose: {
         // Nothing to close once the iterator is done (true in its third
-        // register); any other close by the step.
+        // register), nor for a plain array walked in place while array
+        // iteration is as it was born; any other close by the step.
         if (m_block.register_count < 3 || ins.a > m_block.register_count - 3)
             return false;
         Label const miss = cold(pc);
+        Label const done = a.label();
         a.mov(Reg::rax, reg(ins.a + 2));
         a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueTrue));
+        if (m_helpers.walk_pristine == nullptr) {
+            a.j(Cond::NotEqual, miss);
+            return true;
+        }
+        a.j(Cond::Equal, done);
+        a.mov(Reg::rax, reg(ins.a + 1));
+        a.test(Reg::rax, Reg::rax);
         a.j(Cond::NotEqual, miss);
+        sync_top();
+        a.mov(arg0, interpreter_reg);
+        a.call(address_of(m_helpers.walk_pristine));
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        a.bind(done);
+        return true;
+    }
+    case Opcode::GetIterator: {
+        // A for-of's or an array pattern's over a plain array: the array
+        // stays as it is, with Empty where the next method would be. A
+        // real iterator by the step.
+        if ((ins.flags & 1) == 0 || m_helpers.plain_iteration == nullptr)
+            return false;
+        Label const miss = cold(pc);
+        sync_top();
+        a.mov(arg0, interpreter_reg);
+        a.lea(arg1, operand(0));
+        a.call(address_of(m_helpers.plain_iteration));
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        push_bits(Value::ValueEmpty);
+        return true;
+    }
+
+    // ---- literals: a new array or object from the helper, an element
+    // pushed where the array has room, a property the object's shape has
+    // been given before.
+    case Opcode::NewArrayLiteral:
+    case Opcode::NewObject: {
+        auto const make = ins.op == Opcode::NewArrayLiteral ? m_helpers.new_array : m_helpers.new_object;
+        if (make == nullptr || ins.a > 0xFFFFu)
+            return false;
+        sync_top();
+        a.mov(arg0, interpreter_reg);
+        a.mov32(arg1, ins.a);
+        a.call(address_of(make));
+        push(Reg::rax);
+        return true;
+    }
+    case Opcode::ArrayPush: {
+        // The literal's array (nothing else is pushed to this way) with
+        // room left in its dense storage, which reaches its length.
+        if (!m_layout.arrays || !m_layout.lookups || m_layout.array_capacity == 0)
+            return false;
+        Label const miss = cold(pc);
+        a.mov(Reg::rax, operand(1));
+        a.mov32(Reg::rcx, Mem::at(Reg::rax, m_layout.array_size));
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_capacity));
+        a.cmp32(Reg::rcx, Reg::rdx);
+        a.j(Cond::AboveOrEqual, miss);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_length));
+        a.cmp32(Reg::rcx, Reg::rdx);
+        a.j(Cond::NotEqual, miss);
+        a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.array_data));
+        a.mov(Reg::r8, operand(0));
+        a.mov(Mem::at_index(Reg::rdx, Reg::rcx, 8), Reg::r8);
+        a.add32(Reg::rcx, 1);
+        a.mov32(Mem::at(Reg::rax, m_layout.array_size), Reg::rcx);
+        a.mov32(Mem::at(Reg::rax, m_layout.array_length), Reg::rcx);
+        a.sub(top_reg, 8);
+        return true;
+    }
+    case Opcode::DefinePropertyNamed: {
+        if (m_helpers.define_named == nullptr || ins.a >= m_block.names.size())
+            return false;
+        Label const miss = cold(pc);
+        a.mov(arg0, interpreter_reg);
+        a.lea(arg1, operand(1));
+        a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(m_block.names[ins.a]));
+        a.call(address_of(m_helpers.define_named));
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        a.sub(top_reg, 8);
+        return true;
+    }
+
+    // ---- a template literal's steps: a string stays, a number is made
+    // one by the helper, and two strings are joined by it.
+    case Opcode::ToString: {
+        if (m_helpers.number_to_string == nullptr)
+            return false;
+        Label const miss = cold(pc);
+        Label const done = a.label();
+        Label const other = a.label();
+        a.mov(Reg::rax, operand(0));
+        a.lea(Reg::rcx, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
+        a.test(Reg::rax, Reg::rcx);
+        a.j(Cond::NotEqual, other);
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        a.cmp8(Mem::at(Reg::rax, m_layout.cell_kind), m_layout.kind_string);
+        a.j(Cond::Equal, done);
+        a.jmp(miss);
+        a.bind(other);
+        sync_top();
+        a.mov(arg0, interpreter_reg);
+        a.lea(arg1, operand(0));
+        a.call(address_of(m_helpers.number_to_string));
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        a.bind(done);
+        return true;
+    }
+    case Opcode::StringConcat: {
+        if (m_helpers.concat == nullptr)
+            return false;
+        Label const miss = cold(pc);
+        sync_top();
+        a.mov(arg0, interpreter_reg);
+        a.lea(arg1, operand(1));
+        a.call(address_of(m_helpers.concat));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, miss);
+        a.mov(operand(1), Reg::rax);
+        a.sub(top_reg, 8);
         return true;
     }
     case Opcode::RequireObjectCoercible: {
@@ -1492,7 +1860,31 @@ bool Writer::instruction(std::uint32_t pc)
                 // not enter, the call helper below.
                 Label const other = a.label();
                 Label const no_code = a.label();
+                Label const through_enter = a.label();
+                Label const returned = a.label();
                 auto const operands = static_cast<std::int32_t>(ins.a + 2);
+                if (pushes()) {
+                    // A function that has been entered this way before
+                    // pushes its own frame: called at once, with what its
+                    // entry wants (Code::call_entry).
+                    a.mov(Reg::rax, operand(ins.a + 1));
+                    require_object(Reg::rax, Reg::rcx, through_enter);
+                    a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_function);
+                    a.j(Cond::NotEqual, through_enter);
+                    a.mov(Reg::r8, Mem::at(Reg::rax, m_layout.function_entry));
+                    a.test(Reg::r8, Reg::r8);
+                    a.j(Cond::Equal, through_enter);
+                    a.mov32(Reg::rcx, ins.a);
+                    a.lea(Reg::rdx, operand(ins.a));
+                    a.lea(Reg::r11, through_enter);
+                    a.call(Reg::r8);
+                    a.bind(returned);
+                    a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+                    a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
+                    a.sub(top_reg, 8 * (operands - 1));
+                    a.jmp(done);
+                }
+                a.bind(through_enter);
                 a.mov(arg0, interpreter_reg);
                 a.mov(arg1, frame_reg);
                 a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(&ins));
@@ -1515,10 +1907,14 @@ bool Writer::instruction(std::uint32_t pc)
                 // Back: the frame and its registers this one's again (the
                 // callee's Return saw to that), the result in rax, which
                 // takes the place of the call's operands.
-                a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
-                a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
-                a.sub(top_reg, 8 * (operands - 1));
-                a.jmp(done);
+                if (pushes()) {
+                    a.jmp(returned);
+                } else {
+                    a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+                    a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
+                    a.sub(top_reg, 8 * (operands - 1));
+                    a.jmp(done);
+                }
                 // A callee whose block has no machine code: its frame is
                 // pushed, and the run loop takes it up as after any switch.
                 a.bind(no_code);
@@ -1543,7 +1939,7 @@ bool Writer::instruction(std::uint32_t pc)
         // A function of numbers the site has called, written out here; the
         // call itself out of line, for when it is not that.
         Label const other = a.label();
-        if (number_call(ins, other)) {
+        if (number_call(ins, other) || quick_call(ins, other)) {
             m_warm.push_back([this, pc, other, through_helper] {
                 a.bind(other);
                 through_helper();
@@ -1568,10 +1964,24 @@ bool Writer::instruction(std::uint32_t pc)
             a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_native_token));
             a.cmp(Reg::rax, Mem::at(Reg::rbp, token_slot));
             a.j(Cond::NotEqual, other);
-            a.mov(arg0, interpreter_reg);
-            a.mov(arg1, frame_reg);
-            a.call(m_leave);
-            a.mov(frame_reg, Reg::rax);
+            if (pushes()) {
+                // Interpreter::Impl::leave_call, written out: the calls
+                // one shallower, the caller's realms back, the frame
+                // stack one shorter, and the frame below this one's.
+                a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(m_layout.self));
+                a.sub32(Mem::at(Reg::r8, m_layout.self_call_depth), 1);
+                a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_caller_realm));
+                a.mov(Mem::at(Reg::r8, m_layout.self_realm), Reg::rax);
+                a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_caller_script_realm));
+                a.mov(Mem::at(Reg::r8, m_layout.self_script_realm), Reg::rax);
+                a.add(Mem::at(interpreter_reg, m_layout.stacks_depth), -1);
+                a.mov(frame_reg, Mem::at(frame_reg, m_layout.frame_below));
+            } else {
+                a.mov(arg0, interpreter_reg);
+                a.mov(arg1, frame_reg);
+                a.call(m_leave);
+                a.mov(frame_reg, Reg::rax);
+            }
             a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
             a.mov(Reg::rax, operand(0));
             a.add(Reg::rsp, 8 + shadow_space);
@@ -1905,6 +2315,9 @@ std::unique_ptr<Code> Writer::write()
         a.sub(Reg::rsp, 8 + shadow_space);
         a.jmp(m_at[0]);
     }
+    bool const with_call_entry = has_native_entry && has_call_entry();
+    if (with_call_entry)
+        call_entry();
     auto const stub_start = static_cast<std::uint32_t>(a.size());
     step_stub();
     auto const stub_end = static_cast<std::uint32_t>(a.size());
@@ -1931,6 +2344,10 @@ std::unique_ptr<Code> Writer::write()
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.enter));
     a.bind(m_leave);
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.leave));
+    for (auto const& [label, address] : m_addresses) {
+        a.bind(label);
+        a.emit_u64(address);
+    }
     a.bind(m_table);
     for (std::uint32_t pc = 0; pc < m_count; ++pc)
         a.emit_u64(0);
@@ -2006,6 +2423,8 @@ std::unique_ptr<Code> Writer::write()
     code->step_stub = base + stub_start;
     if (has_native_entry)
         code->native_entry = base + a.offset_of(m_native_entry);
+    if (with_call_entry)
+        code->call_entry = base + a.offset_of(m_call_entry);
     code->start = base;
     code->size = a.size();
     code->entry = reinterpret_cast<Code::Entry>(base);

@@ -19,6 +19,9 @@
 #include "js/Strings.h"
 #include "platform/Memory.h"
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -232,6 +235,54 @@ void Interpreter::Impl::clear_dead_feedback()
         vector->clear_dead(h);
     if (stub_cache)
         stub_cache->clear();
+    // The two small caches below hold their cells no more strongly.
+    define_cache.fill(DefineEntry {});
+    number_texts.fill(NumberText {});
+}
+
+// A literal's property made by the transition its object's shape took the
+// last time it was given the name: the shape and the slot written, with no
+// lookup. CreateDataProperty on an ordinary extensible object that lacks
+// the key asks nothing of its prototype chain, so an entry is good for as
+// long as its shapes live.
+bool Interpreter::Impl::define_named_hit(Object& object, JsString* name, Value const& value)
+{
+    DefineEntry const& entry = define_cache[define_spot(object.shape(), name)];
+    if (entry.before != object.shape() || entry.name != name)
+        return false;
+    ++ic_hits;
+    object.cache_add(entry.after, entry.slot, value);
+    return true;
+}
+
+void Interpreter::Impl::note_define(Object const& object, Shape* before, JsString* name, PropertyKey const& key)
+{
+    Shape* const after = object.shape();
+    if (object.class_id() != Object::Class::Object || before == nullptr || before == after || before->is_dictionary() || after->is_dictionary()
+        || !before->is_extensible() || before->pending() != 0 || before->is_uncacheable() || before->is_indexed() || !key.is_atom()
+        || after->parent() != before || after->count() != before->count() + 1)
+        return;
+    ShapeEntry const& added = after->at(before->count());
+    if (!(added.key == key) || added.accessor || added.attributes != default_attributes || added.slot != before->count())
+        return;
+    define_cache[define_spot(before, name)] = DefineEntry { before, name, after, added.slot };
+}
+
+// A number as a string, the small non-negative integers' kept from one
+// asking to the next (a key made from two coordinates asks for the same
+// few again and again).
+JsString* Interpreter::Impl::number_text(Value const& number)
+{
+    if (number.is_int32() && number.as_int32() > 0) {
+        std::int32_t const value = number.as_int32();
+        NumberText& kept = number_texts[static_cast<std::uint32_t>(value) % number_texts.size()];
+        if (kept.text == nullptr || kept.value != value) {
+            kept.text = *self.to_string(number);
+            kept.value = value;
+        }
+        return kept.text;
+    }
+    return *self.to_string(number);
 }
 
 void Interpreter::Impl::note_miss(PropertySite const& site, PropertyEntry const* found, std::string_view label, char const* where, bool recorded)
@@ -980,6 +1031,8 @@ Frame* Interpreter::Impl::try_push_frame(CodeBlock const& code, Context const& c
         }
         stacks.value_capacity = value_stack_slots;
         stacks.env_capacity = env_stack_slots;
+        stacks.value_end = stacks.values + stacks.value_capacity;
+        stacks.env_end = stacks.envs + stacks.env_capacity;
     }
     // Where the new frame begins: above the top frame's extent (its
     // registers and operand area, or more if it pushed past the area) and
@@ -997,8 +1050,14 @@ Frame* Interpreter::Impl::try_push_frame(CodeBlock const& code, Context const& c
     std::size_t const slots = std::size_t { code.register_count } + std::size_t { code.max_stack } + 1;
     if (static_cast<std::size_t>(value_end - value_base) < slots || env_base >= env_end)
         return nullptr;
-    if (stacks.depth == stacks.frames.size())
-        stacks.frames.push_back(new Frame());
+    if (stacks.depth == stacks.frames.size()) {
+        Frame* const made = new Frame();
+        if (!stacks.frames.empty()) {
+            made->lower = stacks.frames.back();
+            stacks.frames.back()->upper = made;
+        }
+        stacks.frames.push_back(made);
+    }
     Frame& frame = *stacks.frames[stacks.depth];
     ++stacks.depth;
     begin_frame(frame, code, cx.lexical, cx.variable, cx.program, cx.function, cx.strict, cx.private_environment, value_base, env_base,
@@ -1233,6 +1292,67 @@ Frame* Interpreter::Impl::enter_plain_call(Frame& caller, Instruction const& cal
     return &frame;
 }
 
+bool Interpreter::Impl::call_plain(ScriptFunction& function, Value const& this_argument, std::span<Value const> arguments,
+    std::optional<Value>& result)
+{
+    FunctionNode const& node = function.node();
+    CodeBlock const* code = function.compiled();
+    if (code == nullptr) {
+        // enter_call's tests, made once for a function: what is left is a
+        // plain body with its names resolved.
+        if (node.is_class_constructor || node.is_generator || node.is_async || node.scope == nullptr || node.dynamic
+            || node.is_default_constructor)
+            return false;
+        code = compiled_body(node);
+        if (code == nullptr) {
+            result = std::nullopt;
+            return true;
+        }
+        function.set_compiled(code);
+    }
+    // OrdinaryCallBindThis (§10.2.1.2), but a primitive's wrapper.
+    Value this_value;
+    if (!node.is_arrow) {
+        this_value = this_argument;
+        if (!node.is_strict && !this_value.is_object()) {
+            if (!this_value.is_nullish())
+                return false;
+            this_value = Value::object(self.global_this());
+        }
+    }
+    // Interpreter::call's limits; the one that is reached is reported the
+    // long way.
+    if (self.m_call_depth == 0 || self.m_call_depth >= self.m_call_depth_limit || self.m_budget <= 1)
+        return false;
+    --self.m_budget;
+    RealmRecord* const caller_realm = self.m_realm;
+    RealmRecord* const caller_script_realm = self.m_script_realm;
+    Environment* const scope = function.scope();
+    Context const cx { scope, scope, node.program, &function, node.is_strict, function.private_environment() };
+    Frame* const frame = try_push_frame(*code, cx);
+    if (frame == nullptr)
+        return false;
+    if (RealmRecord* const realm = function.realm())
+        self.m_realm = realm;
+    self.m_script_realm = self.m_realm;
+    frame->incoming = arguments;
+    frame->this_value = this_value;
+    ++self.m_call_depth;
+    RunStatus const status = vm_run(*frame);
+    --self.m_call_depth;
+    Value const value = frame->result.is_empty() ? Value::undefined() : frame->result;
+    pop_frame(*frame);
+    self.m_realm = caller_realm;
+    self.m_script_realm = caller_script_realm;
+    if (status == RunStatus::Completed)
+        result = value;
+    else if (status == RunStatus::Threw)
+        result = std::nullopt;
+    else
+        result = self.throw_syntax_error("a plain function body suspended");
+    return true;
+}
+
 Frame* Interpreter::Impl::leave_call(Frame& frame)
 {
     --self.m_call_depth;
@@ -1288,6 +1408,15 @@ bool Interpreter::Impl::call_out(Frame& frame, Instruction const& call)
             frame.stack.resize(size - argc - 2);
             frame.push(result);
             return true;
+        }
+        // A built-in's common case, which is a plain function too.
+        if (Function::Quick const quick = function.quick(); quick != nullptr && argc == function.quick_arguments()) {
+            Value result;
+            if (quick(arguments - 1, &result)) {
+                frame.stack.resize(size - argc - 2);
+                frame.push(result);
+                return true;
+            }
         }
         // A native: Interpreter::call's limits, and none of its rooting —
         // the callee, `this` and the arguments stay on this frame's stack
@@ -2886,8 +3015,14 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
         }
         VM_CASE(DefinePropertyNamed): {
             Object* object = frame.peek(1).as_object();
-            if (!self.create_data_property(*object, h.key(code.names[ins->a]), frame.top())) {
-                VM_FAIL;
+            JsString* const name = code.names[ins->a];
+            if (!define_named_hit(*object, name, frame.top())) {
+                PropertyKey const key = h.key(name);
+                Shape* const before = object->shape();
+                if (!self.create_data_property(*object, key, frame.top())) {
+                    VM_FAIL;
+                }
+                note_define(*object, before, name, key);
             }
             frame.stack.pop_back();
             VM_NEXT;
@@ -3550,8 +3685,14 @@ Frame* machine_enter(void* interpreter, Frame* frame, Instruction const* call)
 {
     auto& impl = *static_cast<Interpreter::Impl*>(interpreter);
     Frame* const callee = impl.enter_plain_call(*frame, *call);
-    if (callee != nullptr && call->site != no_site)
-        note_call(impl.feedback_for(*frame->code)->call(call->site), frame->stack[frame->stack.size() - call->a - 2]);
+    if (callee != nullptr) {
+        if (call->site != no_site)
+            note_call(impl.feedback_for(*frame->code)->call(call->site), frame->stack[frame->stack.size() - call->a - 2]);
+        // From its next call on the code enters this function itself, once
+        // its body has machine code with an entry for that.
+        if (callee->code->jit && callee->code->jit->call_entry != nullptr && callee->function->call_entry() == nullptr)
+            callee->function->set_call_entry(callee->code->jit->call_entry);
+    }
     return callee;
 }
 
@@ -3580,6 +3721,57 @@ std::uint64_t machine_keyed(void* interpreter, ElementSite* site, Value const* o
 std::uint32_t machine_keyed_store(void* interpreter, ElementSite* site, Value* operands)
 {
     return static_cast<Interpreter::Impl*>(interpreter)->keyed_store_hit(site, operands) ? 1u : 0u;
+}
+
+// What it asks, and has made, with the frame's top written back first.
+std::uint32_t machine_plain_iteration(void* interpreter, Value const* value)
+{
+    return static_cast<Interpreter::Impl*>(interpreter)->iterates_as_plain_array(*value) ? 1u : 0u;
+}
+
+std::uint32_t machine_walk_pristine(void* interpreter)
+{
+    auto& impl = *static_cast<Interpreter::Impl*>(interpreter);
+    return impl.array_iteration_pristine(impl.realm()) ? 1u : 0u;
+}
+
+std::uint64_t machine_new_array(void* interpreter, std::uint32_t capacity)
+{
+    auto* const array = static_cast<ArrayObject*>(static_cast<Interpreter::Impl*>(interpreter)->self.new_array());
+    if (capacity != 0)
+        array->reserve_elements(capacity);
+    return Value::object(array).bits();
+}
+
+std::uint64_t machine_new_object(void* interpreter, std::uint32_t capacity)
+{
+    Object* const object = static_cast<Interpreter::Impl*>(interpreter)->self.new_object();
+    if (capacity != 0)
+        object->reserve_properties(capacity);
+    return Value::object(object).bits();
+}
+
+std::uint32_t machine_define_named(void* interpreter, Value* operands, JsString* name)
+{
+    return static_cast<Interpreter::Impl*>(interpreter)->define_named_hit(*operands[0].as_object(), name, operands[1]) ? 1u : 0u;
+}
+
+std::uint32_t machine_number_to_string(void* interpreter, Value* operand)
+{
+    if (!operand->is_number())
+        return 0;
+    *operand = Value::string(static_cast<Interpreter::Impl*>(interpreter)->number_text(*operand));
+    return 1;
+}
+
+std::uint64_t machine_concat(void* interpreter, Value const* operands)
+{
+    Heap& h = static_cast<Interpreter::Impl*>(interpreter)->heap();
+    JsString* const left = operands[0].as_string();
+    JsString* const right = operands[1].as_string();
+    if (left->length() + right->length() > h.max_string_length())
+        return 0;
+    return Value::string(h.concat(left, right)).bits();
 }
 
 }
@@ -3611,6 +3803,53 @@ struct MachineLayout {
         layout.frame_function_env = within(&probe.function_env);
         layout.frame_envs_base = within(&probe.envs) + static_cast<std::int32_t>(offsetof(EnvStack, m_base));
         layout.frame_envs_size = within(&probe.envs) + static_cast<std::int32_t>(offsetof(EnvStack, m_size));
+        layout.frame_above = within(&probe.upper);
+        layout.frame_below = within(&probe.lower);
+        layout.frame_field_key = within(&probe.field_key);
+        layout.frame_variable = within(&probe.variable);
+        layout.frame_function = within(&probe.function);
+        layout.frame_program = within(&probe.program);
+        layout.frame_private = within(&probe.private_environment);
+        layout.frame_strict = within(&probe.strict);
+        layout.frame_new_target = within(&probe.new_target);
+        layout.frame_result = within(&probe.result);
+        layout.frame_resume_kind = within(&probe.resume_kind);
+        layout.frame_resume_value = within(&probe.resume_value);
+        layout.frame_resume_pending = within(&probe.resume_pending);
+        layout.frame_result_is_iter_result = within(&probe.result_is_iter_result);
+        layout.frame_registers_count = within(&probe.registers) + static_cast<std::int32_t>(offsetof(RegisterFile, m_count));
+        layout.frame_stack_base = within(&probe.stack) + static_cast<std::int32_t>(offsetof(OperandStack, m_base));
+        layout.frame_stack_limit = within(&probe.stack) + static_cast<std::int32_t>(offsetof(OperandStack, m_limit));
+        layout.frame_stack_capacity = within(&probe.stack) + static_cast<std::int32_t>(offsetof(OperandStack, m_capacity));
+        layout.frame_envs_limit = within(&probe.envs) + static_cast<std::int32_t>(offsetof(EnvStack, m_limit));
+        layout.frame_inlined = within(&probe.inlined);
+        layout.frame_caller_realm = within(&probe.caller_realm);
+        layout.frame_caller_script_realm = within(&probe.caller_script_realm);
+        static_assert(sizeof(RegisterFile::m_count) == 4 && sizeof(OperandStack::m_capacity) == 4 && sizeof(probe.strict) == 1
+                && sizeof(probe.resume_kind) == 1 && sizeof(probe.resume_pending) == 1 && sizeof(probe.result_is_iter_result) == 1
+                && sizeof(probe.inlined) == 1 && static_cast<int>(ResumeKind::Normal) == 0,
+            "the machine code writes these as bytes and 32-bit words");
+        // The frame's two vectors, emptied by making each one's end its
+        // beginning: read off instances, as below.
+        bool vectors_as_expected = false;
+        {
+            std::vector<Reference> const refs(3);
+            std::vector<ClassBuilder*> const builders(3);
+            std::uintptr_t refs_words[2] = {};
+            std::uintptr_t builders_words[2] = {};
+            if constexpr (sizeof refs >= sizeof refs_words && sizeof builders >= sizeof builders_words) {
+                std::memcpy(refs_words, &refs, sizeof refs_words);
+                std::memcpy(builders_words, &builders, sizeof builders_words);
+            }
+            vectors_as_expected = refs_words[0] == reinterpret_cast<std::uintptr_t>(refs.data())
+                && refs_words[1] == reinterpret_cast<std::uintptr_t>(refs.data() + 3)
+                && builders_words[0] == reinterpret_cast<std::uintptr_t>(builders.data())
+                && builders_words[1] == reinterpret_cast<std::uintptr_t>(builders.data() + 3);
+            layout.frame_refs_begin = within(&probe.refs);
+            layout.frame_refs_end = within(&probe.refs) + 8;
+            layout.frame_builders_begin = within(&probe.builders);
+            layout.frame_builders_end = within(&probe.builders) + 8;
+        }
         // A span and a vector are the library's: their words read off
         // instances, and a template that needs one is left out when they
         // are not (pointer, size) and (begin, end, …) as expected.
@@ -3662,6 +3901,14 @@ struct MachineLayout {
         layout.string_length = static_cast<std::int32_t>(offsetof(JsString, m_length));
         layout.function_number_unary = static_cast<std::int32_t>(offsetof(Function, m_number_unary));
         layout.function_number_binary = static_cast<std::int32_t>(offsetof(Function, m_number_binary));
+        layout.function_quick = static_cast<std::int32_t>(offsetof(Function, m_quick));
+        layout.function_entry = static_cast<std::int32_t>(offsetof(Function, m_call_entry));
+        layout.function_realm = static_cast<std::int32_t>(offsetof(Function, m_realm));
+        layout.function_compiled = static_cast<std::int32_t>(offsetof(ScriptFunction, m_compiled));
+        layout.function_scope = static_cast<std::int32_t>(offsetof(ScriptFunction, m_scope));
+        layout.function_private = static_cast<std::int32_t>(offsetof(ScriptFunction, m_private_environment));
+        layout.realm_global_this = static_cast<std::int32_t>(offsetof(RealmRecord, global_this));
+        layout.pushes = vectors_as_expected && layout.arguments;
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
@@ -3677,6 +3924,7 @@ struct MachineLayout {
         layout.arrays = true;
         layout.array_data = elements + static_cast<std::int32_t>(offsetof(ElementBlock, m_data));
         layout.array_size = elements + static_cast<std::int32_t>(offsetof(ElementBlock, m_length));
+        layout.array_capacity = elements + static_cast<std::int32_t>(offsetof(ElementBlock, m_capacity));
         // A block's machine code, read by code that switches to a frame of
         // it: a unique_ptr with the default deleter is one word, the pointer
         // (read off one of its kind).
@@ -3746,6 +3994,24 @@ jit::Layout const& Interpreter::Impl::machine_layout()
         layout.activation_serial = &activation_serial;
         layout.native_calls = layout.switches;
         layout.realm = &self.m_realm;
+        auto const from_this = [this](void const* field) {
+            return static_cast<std::int32_t>(static_cast<std::byte const*>(field) - reinterpret_cast<std::byte const*>(this));
+        };
+        auto const from_self = [this](void const* field) {
+            return static_cast<std::int32_t>(static_cast<std::byte const*>(field) - reinterpret_cast<std::byte const*>(&self));
+        };
+        layout.stacks_depth = from_this(&vm_stacks.depth);
+        layout.stacks_value_end = from_this(&vm_stacks.value_end);
+        layout.stacks_env_end = from_this(&vm_stacks.env_end);
+        layout.self = &self;
+        layout.self_call_depth = from_self(&self.m_call_depth);
+        layout.self_call_depth_limit = from_self(&self.m_call_depth_limit);
+        layout.self_budget = from_self(&self.m_budget);
+        layout.self_realm = from_self(&self.m_realm);
+        layout.self_script_realm = from_self(&self.m_script_realm);
+        static_assert(sizeof(self.m_call_depth) == 4 && sizeof(self.m_call_depth_limit) == 4 && sizeof(self.m_budget) == 4 && sizeof(vm_stacks.depth) == 8,
+            "the machine code moves these as 32-bit and 64-bit words");
+        layout.pushes = layout.pushes && layout.native_calls && layout.kernels && layout.lookups;
         measured_layout = layout;
     }
     return *measured_layout;
@@ -3777,7 +4043,8 @@ jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
     }
     auto const started = std::chrono::steady_clock::now();
     static constexpr jit::Helpers helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed, &machine_keyed_store,
-        &machine_enter, &machine_leave };
+        &machine_enter, &machine_leave, &machine_plain_iteration, &machine_walk_pristine, &machine_new_array, &machine_new_object,
+        &machine_define_named, &machine_number_to_string, &machine_concat };
     code.jit = jit::compile(code, feedback_for(code), machine_layout(), helpers, code_space);
     code.jit_refused = code.jit == nullptr;
     if (code.jit)
@@ -3789,6 +4056,49 @@ jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
     static bool const a64_shadow = std::getenv("SASHFOLD_JIT_A64_SHADOW") != nullptr;
     if (a64_shadow && code.jit && !jit::compile_a64(code, feedback_for(code), machine_layout(), helpers, a64_shadow_space))
         std::fprintf(stderr, "a64 shadow: a block of %zu instructions refused\n", code.code.size());
+    // SASHFOLD_JIT_PERF=1: a line for each instruction's code in the map
+    // file perf reads for this process (/tmp/perf-<pid>.map), named by the
+    // function, the instruction and its opcode, so that a profile says
+    // which instructions of which functions the time goes to; the code
+    // before the first instruction and after the last (the paths out of
+    // line, the entries) as two lines more.
+#if !defined(_WIN32)
+    static bool const perf_map = std::getenv("SASHFOLD_JIT_PERF") != nullptr;
+    if (perf_map && code.jit) {
+        static std::FILE* const map = [] {
+            char path[64];
+            std::snprintf(path, sizeof path, "/tmp/perf-%ld.map", static_cast<long>(::getpid()));
+            return std::fopen(path, "a");
+        }();
+        if (map != nullptr) {
+            std::string name = "anonymous";
+            if (code.function != nullptr && code.function->name != nullptr)
+                name = code.function->name->to_utf8();
+            name += "@" + std::to_string(code.function != nullptr ? code.function->source_start : 0u);
+            auto const start = reinterpret_cast<std::uintptr_t>(code.jit->start);
+            auto const at = [&](std::uint32_t pc) { return reinterpret_cast<std::uintptr_t>(code.jit->table[pc]); };
+            std::uint32_t const count = code.jit->instructions;
+            if (count != 0) {
+                std::fprintf(map, "%zx %zx %s|prologue\n", start, at(0) - start, name.c_str());
+                for (std::uint32_t pc = 0; pc + 1 < count; ++pc) {
+                    if (at(pc + 1) > at(pc))
+                        std::fprintf(map, "%zx %zx %s|%u|%s\n", at(pc), at(pc + 1) - at(pc), name.c_str(), pc, opcode_name(code.code[pc].op));
+                }
+                std::uintptr_t const body_end = start + (at(0) - start) + code.jit->code_bytes;
+                std::uintptr_t const last = at(count - 1);
+                std::uintptr_t const entries = code.jit->native_entry != nullptr ? reinterpret_cast<std::uintptr_t>(code.jit->native_entry) : body_end;
+                // The last instruction's own code is short; what follows it
+                // to the entries is the out-of-line paths.
+                std::fprintf(map, "%zx %zx %s|%u|%s\n", last, std::size_t { 16 }, name.c_str(), count - 1, opcode_name(code.code[count - 1].op));
+                if (entries > last + 16)
+                    std::fprintf(map, "%zx %zx %s|outofline\n", last + 16, entries - last - 16, name.c_str());
+                if (body_end > entries)
+                    std::fprintf(map, "%zx %zx %s|entries\n", entries, body_end - entries, name.c_str());
+                std::fflush(map);
+            }
+        }
+    }
+#endif
     // SASHFOLD_JIT_DUMP=<dir>: each block's machine code and bytecode
     // written there as it is made, for `objdump -D -b binary -m i386:x86-64`.
     static char const* const dump = std::getenv("SASHFOLD_JIT_DUMP");

@@ -217,6 +217,11 @@ public:
     // native stack holds the address the frame's Return goes back to. Zero
     // for every other frame; a token is never zero.
     std::uint64_t native_token = 0;
+    // The frames next to this one on the frame stack, which keeps each at
+    // its place for good: the one a call from this frame runs on (null
+    // until the stack first grows that deep) and the one that called.
+    Frame* upper = nullptr;
+    Frame* lower = nullptr;
 
     Value& top() { return stack.back(); }
     Value& peek(std::size_t below) { return stack[stack.size() - 1 - below]; }

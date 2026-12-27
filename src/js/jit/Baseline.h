@@ -95,6 +95,29 @@ struct Helpers {
     // answered. Neither throws.
     Frame* (*enter)(void* interpreter, Frame* frame, Instruction const* call) = nullptr;
     Frame* (*leave)(void* interpreter, Frame* frame) = nullptr;
+    // The ones below may make a cell, so the code writes the frame's top
+    // back before it calls them (a collection traces the operands); none
+    // throws.
+    // GetIterator's question for a for-of or an array pattern: whether
+    // `value` is a plain array that is walked in place (1) or wants a real
+    // iterator (0, the step's).
+    std::uint32_t (*plain_iteration)(void* interpreter, Value const* value) = nullptr;
+    // Whether array iteration is still as the realm was born with it: a
+    // walk in place that ends early then has nothing to close.
+    std::uint32_t (*walk_pristine)(void* interpreter) = nullptr;
+    // A new empty array with room for `capacity` elements, and a new
+    // empty object with room for as many properties: the value's bits.
+    std::uint64_t (*new_array)(void* interpreter, std::uint32_t capacity) = nullptr;
+    std::uint64_t (*new_object)(void* interpreter, std::uint32_t capacity) = nullptr;
+    // DefinePropertyNamed over `operands` (the object, the value): made
+    // when the object's shape has been given that name before (1), else
+    // left to the step (0).
+    std::uint32_t (*define_named)(void* interpreter, Value* operands, JsString* name) = nullptr;
+    // ToString of a number, in place (1); anything else left as it is (0).
+    std::uint32_t (*number_to_string)(void* interpreter, Value* operand) = nullptr;
+    // StringConcat over `operands` (two strings): the joined string's
+    // bits, or 0 when it would be too long (the step's RangeError).
+    std::uint64_t (*concat)(void* interpreter, Value const* operands) = nullptr;
 };
 
 // A status no RunStatus has: the code was entered at, or jumped to, a pc
@@ -120,6 +143,54 @@ struct Layout {
     std::int32_t frame_function_env = 0; // the function's own environment, when made (a pointer)
     std::int32_t frame_envs_base = 0; // the environments (Environment**)
     std::int32_t frame_envs_size = 0; // how many (uint32)
+    // The code's own frame push (Code::call_entry) and pop: a function's
+    // entry, realm, body, scope and private names; the frame's every
+    // field a push writes; the frame stack's depth and the two stacks'
+    // ends, from the interpreter the code is given; and the calls' depth
+    // and limit, the budget and the two realms, each from `self`. False
+    // leaves the push and the pop to the helpers.
+    bool pushes = false;
+    std::int32_t function_entry = 0; // void const*
+    std::int32_t function_realm = 0; // RealmRecord*
+    std::int32_t function_compiled = 0; // CodeBlock const*
+    std::int32_t function_scope = 0; // Environment*
+    std::int32_t function_private = 0; // PrivateEnvironment*
+    std::int32_t frame_above = 0;
+    std::int32_t frame_below = 0;
+    std::int32_t frame_field_key = 0;
+    std::int32_t frame_variable = 0;
+    std::int32_t frame_function = 0;
+    std::int32_t frame_program = 0;
+    std::int32_t frame_private = 0;
+    std::int32_t frame_strict = 0; // a byte
+    std::int32_t frame_new_target = 0;
+    std::int32_t frame_result = 0;
+    std::int32_t frame_resume_kind = 0; // a byte
+    std::int32_t frame_resume_value = 0;
+    std::int32_t frame_resume_pending = 0; // a byte
+    std::int32_t frame_result_is_iter_result = 0; // a byte
+    std::int32_t frame_registers_count = 0; // uint32
+    std::int32_t frame_stack_base = 0;
+    std::int32_t frame_stack_limit = 0;
+    std::int32_t frame_stack_capacity = 0; // uint32
+    std::int32_t frame_envs_limit = 0;
+    std::int32_t frame_refs_begin = 0; // the two vectors, emptied: each one's end made its beginning
+    std::int32_t frame_refs_end = 0;
+    std::int32_t frame_builders_begin = 0;
+    std::int32_t frame_builders_end = 0;
+    std::int32_t frame_inlined = 0; // a byte
+    std::int32_t frame_caller_realm = 0;
+    std::int32_t frame_caller_script_realm = 0;
+    std::int32_t stacks_depth = 0; // size_t
+    std::int32_t stacks_value_end = 0; // Value const*
+    std::int32_t stacks_env_end = 0; // Environment* const*
+    void* self = nullptr;
+    std::int32_t self_call_depth = 0; // int32
+    std::int32_t self_call_depth_limit = 0; // int32
+    std::int32_t self_budget = 0; // int32
+    std::int32_t self_realm = 0; // RealmRecord*
+    std::int32_t self_script_realm = 0; // RealmRecord*
+    std::int32_t realm_global_this = 0; // Object*, null when the global object is its own `this`
     bool arguments = false; // the call's arguments, a span as this library lays it out:
     std::int32_t frame_incoming_data = 0; // Value const*
     std::int32_t frame_incoming_size = 0; // size_t
@@ -143,11 +214,13 @@ struct Layout {
     std::uint8_t class_function = 0;
     std::int32_t function_number_unary = 0;
     std::int32_t function_number_binary = 0;
+    std::int32_t function_quick = 0; // a built-in's common case (Function::quick), under `kernels` too
     double (*kernel_sqrt)(double) = nullptr;
     double (*kernel_imul)(double, double) = nullptr;
     bool arrays = false;
     std::int32_t array_data = 0; // the dense storage (Value*)
     std::int32_t array_size = 0; // its length (uint32)
+    std::int32_t array_capacity = 0; // the room it has (uint32); 0 when not vouched for
     // What the code's own lookups read (a site's answer over a dictionary,
     // up a prototype chain, of an array's length; a global name's): a
     // dictionary's table and its entries (a vector as this library lays
@@ -218,6 +291,15 @@ struct Code {
     // return address), then the first instruction. A Return of such a
     // frame gives the room back and returns. Null when the block has none.
     std::byte const* native_entry = nullptr;
+    // Where other code calls this block's function with nothing pushed
+    // yet: rax the function, ecx how many arguments, rdx where `this`
+    // lies (the arguments after it), r11 where to go on when the call is
+    // not made here — a limit reached, no frame above, a `this` to wrap —
+    // with nothing changed and the return address taken off. Made, the
+    // callee's frame is pushed as Interpreter::Impl::enter_plain_call
+    // pushes it and the body run; its Return pops the frame and returns
+    // with the result in rax. Null when the block has none.
+    std::byte const* call_entry = nullptr;
 };
 
 // Where machine code is written: chunks of executable memory an interpreter

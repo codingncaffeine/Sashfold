@@ -136,6 +136,7 @@ public:
     void cmp8(Mem, std::uint8_t value);
     void test8(Mem, std::uint8_t value);
     void or8(Mem, std::uint8_t value);
+    void mov8(Mem destination, std::uint8_t value); // a byte stored
     void set(Cond, Reg); // the register's low byte, 1 when the condition holds
     // Doubles. A double's bits to and from a general register, an int32 to
     // a double and a double truncated to an int32 (0x80000000 for one out
@@ -162,6 +163,7 @@ public:
     void call_to(Label); // to the label itself, rel32
     void jmp(Label);
     void jmp(Mem); // through a 64-bit address in memory
+    void jmp(Reg); // to the address in the register
     void j(Cond, Label);
     void ret();
     void int3();

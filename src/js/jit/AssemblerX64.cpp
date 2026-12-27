@@ -261,6 +261,13 @@ void AssemblerX64::jmp(Mem memory)
     modrm_mem(4, memory);
 }
 
+void AssemblerX64::jmp(Reg reg)
+{
+    rex(false, 0, 0, number(reg));
+    byte(0xFF);
+    modrm_reg(4, number(reg));
+}
+
 void AssemblerX64::j(Cond condition, Label label)
 {
     byte(0x0F);
@@ -501,6 +508,14 @@ void AssemblerX64::or8(Mem memory, std::uint8_t value)
     rex_mem(false, 0, memory);
     byte(0x80);
     modrm_mem(1, memory);
+    byte(value);
+}
+
+void AssemblerX64::mov8(Mem memory, std::uint8_t value)
+{
+    rex_mem(false, 0, memory);
+    byte(0xC6);
+    modrm_mem(0, memory);
     byte(value);
 }
 

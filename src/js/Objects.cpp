@@ -1793,6 +1793,8 @@ NativeFunction::NativeFunction(Object* prototype, NativeSpec const& spec, Proper
         set_number_kernel(spec.number_unary);
     if (spec.number_binary != nullptr)
         set_number_kernel(spec.number_binary);
+    if (spec.quick != nullptr)
+        set_quick(spec.quick, spec.quick_arguments);
     set_builtin(spec.builtin);
 }
 

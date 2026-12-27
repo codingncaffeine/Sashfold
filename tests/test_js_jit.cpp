@@ -231,6 +231,7 @@ constexpr std::string_view more_fixtures[] = {
     "loops", // plain arrays walked in place, and what is not one
     "callbacks", // every, some, forEach, map, filter and the finds
     "functions", // calls between script functions, in every shape a call takes
+    "collections", // Map and Set by every kind of key, literals, array patterns, template literals
 };
 
 std::string fixture(std::string const& name)

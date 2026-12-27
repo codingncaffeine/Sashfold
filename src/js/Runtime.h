@@ -126,6 +126,10 @@ DefinedMethod define_method(Interpreter&, Object& target, std::string_view name,
 // as every method is: the description carries what they are.
 DefinedMethod define_number_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback,
     Function::NumberUnary, Function::NumberBinary);
+// A method with its common case as a plain function (Function::quick),
+// which takes the receiver and exactly `quick_arguments` arguments.
+DefinedMethod define_quick_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback,
+    Function::Quick, std::uint8_t quick_arguments);
 DefinedMethod define_marked_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Entry,
     Function::Builtin);
 // Math.sqrt's and Math.imul's functions of numbers, which the machine code

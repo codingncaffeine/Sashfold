@@ -367,7 +367,7 @@ std::optional<Value> visit_elements(Interpreter& in, Value const& this_value, Ar
         }
         in.root(*element);
         Value const arguments[3] = { *element, Value::number(k), Value::object(&object) };
-        std::optional<Value> const outcome = in.call(*callback, this_argument, arguments);
+        std::optional<Value> const outcome = in.call_rooted(*callback, this_argument, arguments);
         if (!outcome)
             return std::nullopt;
         in.root(*outcome);
