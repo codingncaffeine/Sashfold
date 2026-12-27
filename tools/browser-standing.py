@@ -285,7 +285,7 @@ def speed():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--areas", type=int, default=12, help="how many of the areas furthest behind to take from each suite")
+    parser.add_argument("--areas", type=int, default=22, help="how many of the areas furthest behind to take from each suite")
     parser.add_argument("--leads", type=int, default=15, help="how many files that pass nothing to list (0: none)")
     parser.add_argument("--speed", action="store_true", help="time the JavaScript engine against Node's too")
     parser.add_argument("--json", type=Path, help="write the totals here as well")
