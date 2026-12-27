@@ -1737,6 +1737,7 @@ struct Realm::Internals {
     // object and its onerror, then the console — or, from a worker's scope,
     // the document that started the worker.
     void report_uncaught(js::Value const& thrown, std::string_view where);
+    void report_in_realm_of(js::Value const& object, js::Value const& thrown, std::string_view where);
     bool reporting_exception = false; // one thrown meanwhile is not reported the same way
 
     // The document's Content Security Policy, asked through these: the
@@ -1764,6 +1765,10 @@ struct Realm::Internals {
     };
     // Calls a script function from the host, reporting a throw.
     void call_reporting(js::Value const& callee, js::Value const& this_value, Args arguments, std::string_view where);
+    // Calls a callback interface's object (call_callback_interface below) and
+    // reports what it throws to the window of the realm the object is from.
+    void call_interface_reporting(js::Value const& callback, std::string_view operation, js::Value const& this_value, Args arguments,
+        std::string_view where);
 
     // Wrappers.
     js::Object* wrap(dom::Node&);
@@ -1813,6 +1818,15 @@ inline Realm::Internals& internals_of(js::Interpreter& interpreter)
 {
     return static_cast<Realm*>(interpreter.current_realm()->host_defined)->internals();
 }
+
+// The realm an object is from (WebIDL's "associated realm"): a function's own,
+// a platform object's, the one a proxy was made in, and for a plain object the
+// realm of the constructor it inherits. The current one when nothing says.
+js::RealmRecord* associated_realm(js::Interpreter&, js::Object&);
+// WebIDL §3.12 "call a user object's operation": the callback itself when it
+// is callable, else its method of the operation's name, looked up at every
+// call and called on it. What goes wrong is thrown in the object's realm.
+Native call_callback_interface(js::Interpreter&, js::Value const& callback, std::string_view operation, js::Value const& this_value, Args);
 
 // Binary data across the interfaces (Binary.cpp).
 // The bytes an ArrayBuffer, a typed array or a DataView holds right now —

@@ -521,6 +521,13 @@ trusted-types/TrustedTypePolicyFactory-getAttributeType-namespace.html
 	1: getAttributeType with full namespace info.
 	1: getAttributeType with undefined and empty namespace.
 	1: getAttributeType without namespaces.
+	2: getAttributeType with element namespace and empty attribute namespace
+	2: getAttributeType with element namespace and empty attribute namespace.
+	2: getAttributeType with empty and undefined namespace.
+	2: getAttributeType with empty namespaces.
+	2: getAttributeType with full namespace info.
+	2: getAttributeType with undefined and empty namespace.
+	2: getAttributeType without namespaces.
 trusted-types/TrustedTypePolicyFactory-getAttributeType-svg.html
 	trustedTypes.getAttributeType html script[href]
 	trustedTypes.getAttributeType svg script[href]
@@ -2488,7 +2495,6 @@ trusted-types/set-event-handlers-content-attributes.tentative.html
 	mrow.setAttributeNS(onwheel, "unsafe_handler()") calls default policy
 trusted-types/trusted-types-createHTMLDocument.html
 	Install default policy.
-	Trusted Type assignment is blocked. (XHR)
 trusted-types/trusted-types-duplicate-names-list-report-only.html
 	TrustedTypePolicyFactory and policy list in CSP.
 trusted-types/trusted-types-duplicate-names-without-enforcement.html

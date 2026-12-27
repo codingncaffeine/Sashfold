@@ -331,6 +331,8 @@ dom/events/Event-dispatch-target-moved.html
 	Event propagation path when an element in it is moved within the DOM
 dom/events/Event-dispatch-target-removed.html
 	Event propagation path when an element in it is removed from the DOM
+dom/events/Event-dispatch-throwing-multiple-globals.html
+	exception thrown in event listener interface object should result in error event on listener's global
 dom/events/Event-dispatch-throwing.html
 	Throwing in event listener with a single listeners
 	Throwing in event listener with multiple listeners
@@ -397,6 +399,12 @@ dom/events/Event-type.html
 	Event.type should initially be the empty string
 dom/events/EventListener-addEventListener.sub.window.html
 	EventListener.addEventListener doesn't throw when a cross origin object is passed in.
+dom/events/EventListener-handleEvent-cross-realm.html
+	EventListener is cross-realm callable revoked Proxy
+	EventListener is cross-realm non-callable revoked Proxy
+	EventListener is cross-realm plain object with non-callable 'handleEvent' property
+	EventListener is cross-realm plain object with revoked Proxy as 'handleEvent' property
+	EventListener is cross-realm plain object without 'handleEvent' property
 dom/events/EventListener-handleEvent.html
 	calls `handleEvent` method of `EventListener`
 	doesn't call `handleEvent` method on callable `EventListener`

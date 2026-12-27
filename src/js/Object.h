@@ -1551,8 +1551,9 @@ private:
 // callable anywhere. Defined in RuntimeProxy.cpp.
 class ProxyObject : public Function {
 public:
-    ProxyObject(Object* target, Object* handler)
+    ProxyObject(Object* target, Object* handler, RealmRecord* made_in = nullptr)
         : Function(nullptr, Class::Proxy)
+        , m_made_in(made_in)
         , m_target(target)
         , m_handler(handler)
         , m_callable(target->is_callable())
@@ -1563,6 +1564,10 @@ public:
     Object* target() const { return m_target; } // [[ProxyTarget]]; null once revoked
     Object* handler() const { return m_handler; } // [[ProxyHandler]]; null once revoked
     bool is_revoked() const { return m_handler == nullptr; }
+    // The realm that was current when the proxy was made: what a host reports
+    // an exception to when the proxy is a callback, revoked or not. It is not
+    // the [[Realm]] of a function, which a proxy has none of.
+    RealmRecord* made_in() const { return m_made_in; }
     // §10.5.15: both slots let go at once. The methods stay present — a
     // revoked callable proxy is still callable, and throws when called.
     void revoke()
@@ -1637,6 +1642,7 @@ protected:
     }
 
 private:
+    RealmRecord* m_made_in;
     Object* m_target;
     Object* m_handler;
     bool m_callable;

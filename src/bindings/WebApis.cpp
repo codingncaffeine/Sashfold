@@ -13,6 +13,51 @@ namespace sashfold::bindings {
 
 namespace {
 
+// What the script needs of the engine that Streams.js does not, kept beside
+// the primordials once a page first asks for one of the interfaces.
+void keep_xpath_support(Realm::Internals& in)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Heap::NoCollect const guard(interpreter.heap());
+    auto const keep = [&](std::string_view name, js::Object* function) {
+        in.stream_primordials->put(interpreter.key(name), js::Value::object(function), js::builtin_attributes);
+    };
+    // XPath's: the namespace a resolver gives a prefix, null for none. What
+    // the resolver throws is reported, and then it has given none.
+    keep("resolveNamespace", interpreter.new_native("", 2, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        js::Value const resolver = js::argument(args, 0);
+        if (!resolver.is_object())
+            return js::Value::null();
+        Realm::Internals& internals = internals_of(interp);
+        js::Interpreter::Roots const roots(interp);
+        interp.root(resolver);
+        js::Value const prefix[] = { interp.root(js::argument(args, 1)) };
+        std::optional<js::Value> const answer = call_callback_interface(interp, resolver, "lookupNamespaceURI", js::Value::undefined(), prefix);
+        if (answer && answer->is_nullish())
+            return js::Value::null();
+        if (answer) {
+            interp.root(*answer);
+            js::Interpreter::RealmScope const inside(interp, associated_realm(interp, *resolver.as_object()));
+            if (std::optional<js::JsString*> const text = interp.to_string(*answer))
+                return js::Value::string(*text);
+        }
+        if (interp.terminated())
+            return std::nullopt;
+        js::Value const thrown = interp.root(interp.take_exception());
+        internals.report_in_realm_of(resolver, thrown, "namespace resolver");
+        return js::Value::null();
+    }));
+    // And how many changes a document has seen, of its tree, attributes and
+    // text: what a result being iterated is held against.
+    keep("documentVersion", interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        dom::Node const* const node = internals_of(interp).realm.node_of(js::argument(args, 0));
+        if (node == nullptr)
+            return js::Value::number(0);
+        dom::Document const& document = node->document();
+        return js::Value::number(static_cast<double>(document.tree_version() + document.attribute_version() + document.data_version()));
+    }));
+}
+
 void load_web_apis(Realm::Internals& in)
 {
     if (in.web_apis_loaded)
@@ -35,6 +80,7 @@ void load_web_apis(Realm::Internals& in)
         return;
     }
     interpreter.root(outcome.value);
+    keep_xpath_support(in);
     js::Value const arguments[] = { js::Value::object(interpreter.global()), js::Value::object(in.stream_primordials) };
     if (std::optional<js::Value> const scheduler = interpreter.call(outcome.value, js::Value::undefined(), arguments))
         in.window_values["scheduler"] = *scheduler;

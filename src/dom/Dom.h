@@ -676,6 +676,10 @@ public:
     std::uint64_t attribute_version() const { return m_attribute_version; }
     void note_tree_change() { ++m_tree_version; }
     void note_attribute_change() { ++m_attribute_version; }
+    // Moves with every change of the data of a text, comment or processing
+    // instruction that a script makes.
+    std::uint64_t data_version() const { return m_data_version; }
+    void note_data_change() { ++m_data_version; }
     // Moves with every change to the flat tree (DOM §4.2.2.3): the tree's,
     // a shadow root attached, a slot's assigned nodes. What keeps an order
     // of the flat tree compares it.
@@ -779,6 +783,9 @@ public:
     // HTMLDocument nor an XMLDocument (DOM §4.5.1).
     bool plain = false;
     std::string content_type = "text/html";
+    // The address a document that is no realm's own was read from (a response
+    // read as a document, a string parsed by a page); empty for about:blank.
+    std::string url;
 
     template<typename T, typename... Args>
     T* create(Args&&... args)
@@ -882,6 +889,7 @@ private:
         return ++counter;
     }
     std::uint64_t m_attribute_version = 0;
+    std::uint64_t m_data_version = 0;
     std::vector<std::unique_ptr<Node>> m_nodes;
     std::vector<Range*> m_ranges;
     std::vector<IteratorPlace*> m_places;

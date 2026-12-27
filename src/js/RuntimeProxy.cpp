@@ -129,7 +129,7 @@ std::optional<ProxyObject*> proxy_create(Interpreter& in, Value const& target, V
         return in.throw_type_error("Cannot create proxy with a non-object as target");
     if (!handler.is_object())
         return in.throw_type_error("Cannot create proxy with a non-object as handler");
-    return in.heap().allocate<ProxyObject>(target.as_object(), handler.as_object());
+    return in.heap().allocate<ProxyObject>(target.as_object(), handler.as_object(), in.current_realm());
 }
 
 } // namespace
@@ -713,6 +713,7 @@ void ProxyObject::trace(Tracer& tracer)
     Function::trace(tracer);
     tracer.visit(m_target);
     tracer.visit(m_handler);
+    tracer.visit(m_made_in);
 }
 
 // ------------------------------------------------------------- the realm

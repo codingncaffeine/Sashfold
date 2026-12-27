@@ -802,6 +802,12 @@ dom/traversal/NodeIterator.html
 	document.createNodeIterator(xmlTextNode, NodeFilter.SHOW_ELEMENT, (function(node) { return node.nodeName[0] == '#' }))
 	document.createNodeIterator(xmlTextNode, NodeFilter.SHOW_ELEMENT, (function(node) { return true }))
 	document.createNodeIterator(xmlTextNode, NodeFilter.SHOW_ELEMENT, null)
+dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html
+	NodeFilter is cross-realm callable revoked Proxy
+	NodeFilter is cross-realm non-callable revoked Proxy
+	NodeFilter is cross-realm plain object with non-callable 'acceptNode' property
+	NodeFilter is cross-realm plain object with revoked Proxy as 'acceptNode' property
+	NodeFilter is cross-realm plain object without 'acceptNode' property
 dom/traversal/TreeWalker-acceptNode-filter.html
 	Testing with filter function that throws
 	Testing with filter object that throws

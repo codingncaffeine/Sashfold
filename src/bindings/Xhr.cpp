@@ -1,5 +1,5 @@
 #include "bindings/Fetching.h"
-#include "bindings/Internal.h"
+#include "bindings/NodeSupport.h"
 
 // XMLHttpRequest (the XHR Standard): the five states, a request built
 // call by call — open, setRequestHeader, send — carried out through the
@@ -7,11 +7,13 @@
 // synchronously, and the events a page listens for: readystatechange at
 // every state, then loadstart, progress, load and loadend, or error and
 // abort, on the request and on its upload. A response is read as text,
-// JSON, an ArrayBuffer or a Blob, as responseType asks.
+// JSON, an ArrayBuffer, a Blob or a document, as responseType asks.
 
 #include "html/Encoding.h"
+#include "html/TreeBuilder.h"
 #include "js/Object.h"
 #include "js/Strings.h"
+#include "xml/Parser.h"
 
 #include <algorithm>
 #include <cmath>
@@ -242,6 +244,50 @@ js::Value response_text(Realm::Internals& in, XhrObject const& xhr)
     return js::Value::string(in.interpreter.string(text));
 }
 
+// "Set a document response" (§4.6.7), made once and kept: a tree of an XML
+// response, or of an HTML one when a document was asked for by name. Null for
+// an empty body, any other type, and XML that is not well formed.
+js::Value response_document(Realm::Internals& in, XhrObject& xhr)
+{
+    if (xhr.state != XhrObject::Done || xhr.network_error)
+        return js::Value::null();
+    if (xhr.response_parsed)
+        return xhr.parsed_response;
+    xhr.parsed_response = js::Value::null();
+    xhr.response_parsed = true;
+    std::string const type = content_type_of(xhr);
+    std::string essence = ascii_lower(trim_http_whitespace(type.substr(0, type.find(';'))));
+    // No type, or what is not one, is read as text/xml.
+    if (std::size_t const slash = essence.find('/'); slash == std::string::npos || slash == 0 || slash + 1 == essence.size())
+        essence = "text/xml";
+    bool const as_html = essence == "text/html";
+    if (xhr.body.empty() || (as_html ? xhr.response_type != "document" : !xml::is_xml_type(essence)))
+        return xhr.parsed_response;
+    std::string const charset = charset_of(type).value_or("");
+    std::string_view const bytes(reinterpret_cast<char const*>(xhr.body.data()), xhr.body.size());
+    dom::Document& document = new_extra_document(in);
+    document.content_type = essence;
+    document.url = xhr.response_url.serialize(true);
+    if (as_html) {
+        std::optional<html::Encoding> const named = html::encoding_from_label(charset);
+        if (named)
+            html::parse_document_into(document, html::decode(bytes, *named));
+        else
+            html::parse_document_bytes_into(document, bytes);
+    } else {
+        xml::Options options;
+        options.on_error = xml::OnError::Keep;
+        if (xml::parse_bytes_into(document, bytes, options, charset)) {
+            in.extra_documents.pop_back(); // nothing has seen it
+            return xhr.parsed_response;
+        }
+    }
+    js::Interpreter::Roots const roots(in.interpreter);
+    in.interpreter.root(js::Value::object(&xhr));
+    xhr.parsed_response = js::Value::object(in.wrap(document));
+    return xhr.parsed_response;
+}
+
 // The response as responseType asks (§4.6.6), made once and kept.
 Native response_value(Realm::Internals& in, XhrObject& xhr)
 {
@@ -253,6 +299,8 @@ Native response_value(Realm::Internals& in, XhrObject& xhr)
     }
     if (xhr.state != XhrObject::Done || xhr.network_error)
         return js::Value::null();
+    if (xhr.response_type == "document")
+        return response_document(in, xhr);
     if (xhr.response_parsed)
         return xhr.parsed_response;
     js::Interpreter::Roots const roots(interp);
@@ -651,10 +699,18 @@ void install_xhr(Realm::Internals& in)
             return std::nullopt;
         return response_value(internals_of(interp), **found);
     });
-    define_getter(in, *xhr, "responseXML", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        std::optional<XhrObject*> const found = this_xhr(interp, this_value);
-        return found ? Native(js::Value::null()) : std::nullopt;
-    });
+    // A worker has no documents: neither the attribute nor the response type.
+    if (in.worker == nullptr) {
+        define_getter(in, *xhr, "responseXML", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            std::optional<XhrObject*> const found = this_xhr(interp, this_value);
+            if (!found)
+                return std::nullopt;
+            Realm::Internals& internals = internals_of(interp);
+            if (!(*found)->response_type.empty() && (*found)->response_type != "document")
+                return internals.throw_dom_exception("InvalidStateError", "Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document'.");
+            return response_document(internals, **found);
+        });
+    }
     define_getter(in, *xhr, "upload", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<XhrObject*> const found = this_xhr(interp, this_value);
         return found ? Native(js::Value::object((*found)->upload)) : std::nullopt;
@@ -679,7 +735,7 @@ void install_xhr(Realm::Internals& in)
             if (!value)
                 return std::nullopt;
             for (std::string_view const allowed : { "", "arraybuffer", "blob", "document", "json", "text" }) {
-                if (*value == allowed) {
+                if (*value == allowed && !(internals.worker != nullptr && *value == "document")) {
                     object.response_type = *value;
                     break;
                 }

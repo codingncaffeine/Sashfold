@@ -1,4 +1,4 @@
-#include "bindings/Internal.h"
+#include "bindings/NodeSupport.h"
 
 #include <algorithm>
 #include <string>
@@ -504,6 +504,18 @@ void install_attributes(Realm::Internals& setup, js::Object& attr_prototype, js:
         if (owner_element(**attr) == nullptr)
             return js::Value::null();
         return js::Value::object((*attr)->owner);
+    });
+    define_operation(interpreter, attr_prototype, "lookupNamespaceURI", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<AttrObject*> const attr = this_attr(interp, this_value);
+        return attr ? answer_namespace(internals_of(interp), owner_element(**attr), NamespaceQuestion::Uri, args) : std::nullopt;
+    });
+    define_operation(interpreter, attr_prototype, "lookupPrefix", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<AttrObject*> const attr = this_attr(interp, this_value);
+        return attr ? answer_namespace(internals_of(interp), owner_element(**attr), NamespaceQuestion::Prefix, args) : std::nullopt;
+    });
+    define_operation(interpreter, attr_prototype, "isDefaultNamespace", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<AttrObject*> const attr = this_attr(interp, this_value);
+        return attr ? answer_namespace(internals_of(interp), owner_element(**attr), NamespaceQuestion::IsDefault, args) : std::nullopt;
     });
     define_getter(setup, attr_prototype, "specified", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         if (!this_attr(interp, this_value))

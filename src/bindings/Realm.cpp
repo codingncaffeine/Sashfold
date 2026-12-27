@@ -1318,6 +1318,78 @@ void Realm::Internals::call_reporting(js::Value const& callee, js::Value const& 
     }
 }
 
+js::RealmRecord* associated_realm(js::Interpreter& interpreter, js::Object& object)
+{
+    js::RealmRecord* const current = interpreter.current_realm();
+    js::Object* from = &object;
+    while (from->class_id() == js::Object::Class::BoundFunction)
+        from = static_cast<js::BoundFunction const&>(*from).target();
+    if (from->is_proxy()) {
+        js::RealmRecord* const made_in = static_cast<js::ProxyObject const&>(*from).made_in();
+        return made_in != nullptr ? made_in : current;
+    }
+    if (from->is_callable()) {
+        js::RealmRecord* const own = static_cast<js::Function const&>(*from).realm();
+        return own != nullptr ? own : current;
+    }
+    for (js::Object* at = from; at != nullptr && !at->is_proxy(); at = at->prototype()) {
+        if (js::RealmRecord* const home = at->home_realm())
+            return home;
+        js::PropertyRef const found = at == from ? js::PropertyRef() : at->peek_own(interpreter.key("constructor"));
+        if (found == nullptr || found->accessor || found->lazy != js::Property::NotLazy || !js::Interpreter::is_callable(found->value))
+            continue;
+        if (js::Object* const constructor = found->value.as_object(); !constructor->is_proxy()) {
+            if (js::RealmRecord* const own = static_cast<js::Function const&>(*constructor).realm())
+                return own;
+        }
+    }
+    return current;
+}
+
+Native call_callback_interface(js::Interpreter& interpreter, js::Value const& callback, std::string_view operation,
+    js::Value const& this_value, Args arguments)
+{
+    js::Interpreter::Roots const roots(interpreter);
+    interpreter.root(callback);
+    js::Interpreter::RealmScope const inside(interpreter, associated_realm(interpreter, *callback.as_object()));
+    if (js::Interpreter::is_callable(callback))
+        return interpreter.call(callback, this_value, arguments);
+    std::optional<js::Value> const method = interpreter.get(callback, operation);
+    if (!method)
+        return std::nullopt;
+    if (!js::Interpreter::is_callable(*method))
+        return interpreter.throw_type_error("The callback's " + std::string(operation) + " is not a function.");
+    interpreter.root(*method);
+    return interpreter.call(*method, callback, arguments);
+}
+
+void Realm::Internals::call_interface_reporting(js::Value const& callback, std::string_view operation, js::Value const& this_value,
+    Args arguments, std::string_view where)
+{
+    Entry const entry(*this);
+    js::Interpreter::Roots const roots(interpreter);
+    interpreter.root(callback);
+    interpreter.root(this_value);
+    for (js::Value const& argument : arguments)
+        interpreter.root(argument);
+    if (call_callback_interface(interpreter, callback, operation, this_value, arguments) || interpreter.terminated())
+        return;
+    js::Value const thrown = interpreter.root(interpreter.take_exception());
+    report_in_realm_of(callback, thrown, where);
+}
+
+void Realm::Internals::report_in_realm_of(js::Value const& object, js::Value const& thrown, std::string_view where)
+{
+    js::RealmRecord* const realm_from = associated_realm(interpreter, *object.as_object());
+    auto* const host = static_cast<Realm*>(realm_from->host_defined);
+    if (host == nullptr) {
+        report_uncaught(thrown, where);
+        return;
+    }
+    js::Interpreter::RealmScope const inside(interpreter, realm_from);
+    host->internals().report_uncaught(thrown, where);
+}
+
 std::optional<std::string> Realm::Internals::to_utf8(js::Value const& value)
 {
     std::optional<js::JsString*> const text = interpreter.to_string(value);

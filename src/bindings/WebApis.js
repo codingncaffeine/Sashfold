@@ -279,6 +279,9 @@ const Document_ = primordials.DocumentPrototype;
 if (!Document_)
     return scheduler;
 
+const resolveNamespace = primordials.resolveNamespace;
+const documentVersion = primordials.documentVersion;
+
 const syntaxError = (text) => new DOMException_(`Failed to execute 'evaluate' on 'Document': The string '${text}' is not a valid XPath expression.`, "SyntaxError");
 
 const tokenPattern = /[ \t\r\n]*(?:(\d+(?:\.\d*)?|\.\d+)|("[^"]*"|'[^']*')|(\.\.|::|\/\/|<=|>=|!=|[()[\].@,|+\-=<>\/*$])|([\p{L}_][\p{L}\p{N}_.\-·]*(?::(?!:)(?:\*|[\p{L}_][\p{L}\p{N}_.\-·]*))?))/uy;
@@ -304,14 +307,13 @@ function tokenize(text)
             tokens.push({ kind: "number", value: +match[1] });
         else if (match[2] !== undefined)
             tokens.push({ kind: "string", value: match[2].slice(1, -1) });
-        else if (match[3] !== undefined)
-            tokens.push({ kind: "symbol", value: match[3] });
         else {
             // A name after an operand is an operator; so is a `*` there (§3.7).
             const last = tokens[tokens.length - 1];
             const operand = last && !(last.kind === "operator" || (last.kind === "symbol" && last.value !== ")" && last.value !== "]" && last.value !== "." && last.value !== ".." && last.value !== "*"));
-            const operator = operand && (match[4] === "and" || match[4] === "or" || match[4] === "div" || match[4] === "mod");
-            tokens.push({ kind: operator ? "operator" : "name", value: match[4] });
+            const value = match[3] ?? match[4];
+            const operator = operand && (value === "*" || value === "and" || value === "or" || value === "div" || value === "mod");
+            tokens.push({ kind: operator ? "operator" : match[3] !== undefined ? "symbol" : "name", value });
         }
     }
     return tokens;
@@ -327,18 +329,10 @@ function parse(text, resolver)
     const expect = (value) => { if (!take(value)) fail(); };
     const isOperator = (value) => tokens[at] !== undefined && (tokens[at].kind === "operator" || tokens[at].kind === "symbol") && tokens[at].value === value;
     const namespaceOf = (prefix) => {
-        let uri = null;
-        if (typeof resolver === "function") {
-            uri = resolver(prefix);
-        } else if (isObject(resolver)) {
-            const lookup = resolver.lookupNamespaceURI;
-            if (typeof lookup !== "function")
-                throw new TypeError_("Failed to execute 'evaluate' on 'Document': The resolver has no lookupNamespaceURI method.");
-            uri = ReflectApply(lookup, resolver, [prefix]);
-        }
-        if (uri === null || uri === undefined)
+        const uri = resolveNamespace(resolver, prefix);
+        if (uri === null)
             throw new DOMException_(`Failed to execute 'evaluate' on 'Document': The string '${text}' contains unresolvable namespaces.`, "NamespaceError");
-        return `${uri}` || null; // the empty one is none
+        return uri || null; // the empty one is none
     };
     const binary = (next, operators) => () => {
         let left = next();
@@ -383,6 +377,13 @@ function parse(text, resolver)
         return list;
     }
     const everything = { axis: "descendant-or-self", test: { type: "node" }, predicates: [] };
+    // `//name` is every descendant of the name, as long as no predicate
+    // counts places among one parent's children: one walk, already in order.
+    const under = (next) => {
+        if (next.axis !== "child" || next.predicates.some((p) => countsPlaces(p)))
+            return [everything, next];
+        return [{ axis: "descendant", test: next.test, predicates: next.predicates }];
+    };
     function path()
     {
         const token = tokens[at];
@@ -394,17 +395,15 @@ function parse(text, resolver)
             if (!peek("/") && !peek("//"))
                 return primary.predicates.length ? primary : primary.value;
             const steps = [];
-            if (take("//"))
-                steps.push(everything);
-            else
+            const deep = take("//");
+            if (!deep)
                 expect("/");
-            relative(steps);
+            relative(steps, deep);
             return { op: "path", from: primary, steps };
         }
         const steps = [];
         if (take("//")) {
-            steps.push(everything);
-            relative(steps);
+            relative(steps, true);
             return { op: "path", absolute: true, steps };
         }
         if (take("/")) {
@@ -416,15 +415,16 @@ function parse(text, resolver)
         relative(steps);
         return { op: "path", steps };
     }
-    function relative(steps)
+    function relative(steps, deep = false)
     {
-        steps.push(step());
         for (;;) {
-            if (take("//"))
-                steps.push(everything);
-            else if (!take("/"))
+            if (deep)
+                steps.push(...under(step()));
+            else
+                steps.push(step());
+            deep = take("//");
+            if (!deep && !take("/"))
                 return;
-            steps.push(step());
         }
     }
     function step()
@@ -460,7 +460,7 @@ function parse(text, resolver)
             } else {
                 const colon = token.value.indexOf(":");
                 if (colon < 0)
-                    test = { name: token.value, lower: token.value.toLowerCase(), namespace: null };
+                    test = { name: token.value, lower: asciiLower(token.value), namespace: null };
                 else if (token.value.slice(colon + 1) === "*")
                     test = { any: true, namespace: namespaceOf(token.value.slice(0, colon)) };
                 else
@@ -492,12 +492,35 @@ function parse(text, resolver)
         const known = functions[token.value];
         if (!known || parameters.length < known[0] || parameters.length > known[1])
             fail();
-        return { op: "call", call: known[2], parameters };
+        return { op: "call", name: token.value, call: known[2], parameters };
     }
     const whole = expression();
     if (at !== tokens.length)
         fail();
     return whole;
+}
+
+// The parsers lowercase A to Z in an HTML name and nothing else.
+const asciiLower = (text) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+// Whether a predicate's answer can depend on the context position or size: it
+// asks for one, or is a number, which is compared with the position.
+const numeric = { __proto__: null, "last": 1, "position": 1, "count": 1, "string-length": 1, "number": 1, "sum": 1, "floor": 1, "ceiling": 1, "round": 1 };
+const arithmetic = { __proto__: null, "+": 1, "-": 1, "*": 1, "div": 1, "mod": 1, "negate": 1 };
+function asksPlace(e)
+{
+    switch (e.op) {
+    case "literal": return false;
+    case "call": return e.name === "position" || e.name === "last" || e.parameters.some((p) => asksPlace(p));
+    case "negate": case "filter": return asksPlace(e.value);
+    case "path": return e.from !== undefined && asksPlace(e.from);
+    default: return asksPlace(e.left) || asksPlace(e.right);
+    }
+}
+function countsPlaces(e)
+{
+    const isNumber = e.op === "literal" ? typeof e.value === "number" : e.op === "call" ? e.name in numeric : e.op in arithmetic;
+    return isNumber || asksPlace(e);
 }
 
 // A node-set is an array in document order with no node twice.
@@ -544,8 +567,20 @@ function inOrder(nodes)
     if (nodes.length < 2)
         return nodes;
     const unique = [...new Set(nodes)];
+    // An attribute comes after its element and before the element's children.
+    const elementOf = (node) => node.nodeType === 2 ? node.ownerElement : node;
     return unique.sort((a, b) => {
-        const where = a.compareDocumentPosition(b);
+        const from = elementOf(a);
+        const to = elementOf(b);
+        if (from === to) {
+            if (a === from || b === to)
+                return a === from ? -1 : 1;
+            for (const attribute of from.attributes)
+                if (attribute === a || attribute === b)
+                    return attribute === a ? -1 : 1;
+            return 0;
+        }
+        const where = from.compareDocumentPosition(to);
         return where & 4 ? -1 : where & 2 ? 1 : 0;
     });
 }
@@ -554,6 +589,7 @@ function merged(a, b)
     return inOrder(a.concat(b));
 }
 
+const documentOf = (node) => node.nodeType === 9 ? node : node.nodeType === 2 ? node.ownerElement?.ownerDocument : node.ownerDocument;
 const parentOf = (node) => node.nodeType === 2 ? node.ownerElement : node.parentNode;
 function* along(axis, node)
 {
@@ -775,7 +811,9 @@ const functions = {
     "position": [0, 0, (context) => context.position],
     "count": [1, 1, (context, set) => asSet(set).length],
     "id": [1, 1, (context, value) => {
-        const owner = context.node.nodeType === 9 ? context.node : context.node.ownerDocument;
+        const owner = documentOf(context.node);
+        if (!owner)
+            return [];
         const texts = isSet(value) ? value.map(stringOf) : [toText(value)];
         const found = [];
         for (const text of texts)
@@ -824,13 +862,13 @@ const functions = {
     "true": [0, 0, () => true],
     "false": [0, 0, () => false],
     "lang": [1, 1, (context, value) => {
-        const wanted = toText(value).toLowerCase();
+        const wanted = asciiLower(toText(value));
         for (let node = context.node; node; node = parentOf(node)) {
             if (node.nodeType !== 1)
                 continue;
             const language = node.getAttribute("xml:lang") ?? node.getAttribute("lang");
             if (language !== null)
-                return language.toLowerCase() === wanted || language.toLowerCase().startsWith(wanted + "-");
+                return asciiLower(language) === wanted || asciiLower(language).startsWith(wanted + "-");
         }
         return false;
     }],
@@ -848,7 +886,9 @@ class XPathResult {
     #type;
     #value;
     #next = 0;
-    constructor(token, type, value)
+    #document = null;
+    #version = 0;
+    constructor(token, type, value, node)
     {
         internalOnly(token);
         if (type === 0)
@@ -857,6 +897,10 @@ class XPathResult {
             throw new TypeError_("Failed to execute 'evaluate' on 'Document': The result is not a node set, and therefore cannot be converted to the desired type.");
         this.#type = type;
         this.#value = type === 1 ? toNumber(value) : type === 2 ? toText(value) : type === 3 ? toBoolean(value) : value;
+        if (type === 4 || type === 5) {
+            this.#document = documentOf(node) ?? null;
+            this.#version = documentVersion(this.#document);
+        }
     }
     #as(wanted, name)
     {
@@ -869,9 +913,16 @@ class XPathResult {
     get stringValue() { return this.#as(this.#type === 2, "stringValue"); }
     get booleanValue() { return this.#as(this.#type === 3, "booleanValue"); }
     get singleNodeValue() { return this.#as(this.#type === 8 || this.#type === 9, "singleNodeValue")[0] ?? null; }
-    get invalidIteratorState() { return false; }
+    // An iterator is good until its document changes (DOM 3 XPath §1.4).
+    get invalidIteratorState() { return this.#document !== null && documentVersion(this.#document) !== this.#version; }
     get snapshotLength() { return this.#as(this.#type === 6 || this.#type === 7, "snapshotLength").length; }
-    iterateNext() { return this.#as(this.#type === 4 || this.#type === 5, "iterateNext")[this.#next++] ?? null; }
+    iterateNext()
+    {
+        const nodes = this.#as(this.#type === 4 || this.#type === 5, "iterateNext");
+        if (this.invalidIteratorState)
+            throw new DOMException_("Failed to execute 'iterateNext' on 'XPathResult': The document has mutated since the result was returned.", "InvalidStateError");
+        return nodes[this.#next++] ?? null;
+    }
     snapshotItem(index) { return this.#as(this.#type === 6 || this.#type === 7, "snapshotItem")[index >>> 0] ?? null; }
 }
 
@@ -882,7 +933,7 @@ function evaluated(expression, node, type)
     type = (type ?? 0) & 0xFFFF;
     if (type > 9)
         throw new DOMException_(`The result type ${type} is not one of XPathResult's.`, "NotSupportedError");
-    return new XPathResult(INTERNAL, type, run(expression, { node, position: 1, size: 1 }));
+    return new XPathResult(INTERNAL, type, run(expression, { node, position: 1, size: 1 }), node);
 }
 
 class XPathExpression {

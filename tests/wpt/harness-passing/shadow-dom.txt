@@ -1033,6 +1033,9 @@ shadow-dom/declarative/declarative-shadow-dom-basic.html
 shadow-dom/declarative/declarative-shadow-dom-opt-in.html
 	DOMParser (includeShadowRoots is historical)
 	Non-fragment parsing needs no opt-in
+	XMLHttpRequest - not supported
+	XMLHttpRequest cloned document document.open() does not enable declarative shadow DOM when it is previously disabled
+	XMLHttpRequest document.open() does not enable declarative shadow DOM when it is previously disabled
 	createContextualFragment - not supported
 	createHTMLDocument with innerHTML - not supported
 	document.write allowed from synchronous script loaded from main document

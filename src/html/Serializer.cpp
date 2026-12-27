@@ -122,8 +122,10 @@ void serialize_into(std::string& out, dom::Node const& node, bool scripting, Sha
         auto const& element = static_cast<dom::Element const&>(node);
         // An element in the HTML, MathML or SVG namespace is written by its
         // local name alone; anything else by its qualified name.
+        bool const by_local_name = element.is_html() || element.namespace_uri() == dom::ns::svg || element.namespace_uri() == dom::ns::mathml;
+        std::string const name = by_local_name ? element.local_name() : element.qualified_name();
         out += '<';
-        out += element.local_name();
+        out += name;
         for (dom::Attr const& attribute : element.attributes()) {
             out += ' ';
             out += attribute_name(attribute);
@@ -144,7 +146,7 @@ void serialize_into(std::string& out, dom::Node const& node, bool scripting, Sha
         }
         serialize_children_into(out, element, scripting, shadow);
         out += "</";
-        out += element.local_name();
+        out += name;
         out += '>';
         return;
     }
@@ -286,28 +288,50 @@ void serialize_xml_into(std::string& out, dom::Node const& node, std::string_vie
     switch (node.type()) {
     case dom::NodeType::Element: {
         auto const& element = static_cast<dom::Element const&>(node);
-        // An element here has no prefix of its own: it is written by its
-        // local name, and declares its namespace as the default one where
-        // that is not the default already.
         std::string const& own_namespace = element.namespace_uri();
+        // The prefix declarations first: they are in scope for the element
+        // and for the attributes beside them.
+        std::string const* default_declared = nullptr;
+        for (dom::Attr const& attribute : element.attributes()) {
+            if (attribute.namespace_uri != dom::ns::xmlns)
+                continue;
+            if (attribute.prefix == "xmlns")
+                scope.push_back({ attribute.local_name, attribute.value });
+            else if (attribute.prefix.empty())
+                default_declared = &attribute.value;
+        }
+        // An element keeps its prefix where that names its namespace, or can
+        // be declared to. Any other is written by its local name, and
+        // declares its namespace as the default one where that is not the
+        // default already.
+        bool prefixed = false;
+        bool declares_prefix = false;
+        if (!element.prefix().empty() && !own_namespace.empty()) {
+            std::string const* const bound = namespace_of_prefix(scope, element.prefix());
+            prefixed = element.prefix() == "xml" || bound == nullptr || *bound == own_namespace;
+            declares_prefix = prefixed && bound == nullptr && element.prefix() != "xml";
+        }
+        std::string const name = prefixed ? element.qualified_name() : element.local_name();
+        std::string const default_namespace = !prefixed ? own_namespace
+            : default_declared != nullptr               ? *default_declared
+                                                        : std::string(inherited_namespace);
         out += '<';
-        out += element.local_name();
-        bool const declares_default = own_namespace != inherited_namespace;
-        if (declares_default) {
-            out += " xmlns=\"";
+        out += name;
+        if (declares_prefix) {
+            scope.push_back({ element.prefix(), own_namespace });
+            out += " xmlns:" + element.prefix() + "=\"";
             escape_xml_into(out, own_namespace, true);
             out += '"';
         }
-        // The prefix declarations first: they are in scope for the
-        // attributes beside them.
-        for (dom::Attr const& attribute : element.attributes()) {
-            if (attribute.namespace_uri == dom::ns::xmlns && attribute.prefix == "xmlns")
-                scope.push_back({ attribute.local_name, attribute.value });
+        if (default_namespace != inherited_namespace) {
+            out += " xmlns=\"";
+            escape_xml_into(out, default_namespace, true);
+            out += '"';
         }
         for (dom::Attr const& attribute : element.attributes()) {
             std::string prefix;
             if (attribute.namespace_uri == dom::ns::xmlns) {
-                // The default namespace is the element's own, said above or
+                // The default namespace was said above or is
                 // inherited; a prefix declaration is written as it stands.
                 if (attribute.prefix.empty() || attribute.value == dom::ns::xml)
                     continue;
@@ -351,9 +375,9 @@ void serialize_xml_into(std::string& out, dom::Node const& node, std::string_vie
             return;
         }
         out += '>';
-        serialize_xml_children_into(out, content != nullptr ? *content : node, own_namespace, scope, generated);
+        serialize_xml_children_into(out, content != nullptr ? *content : node, default_namespace, scope, generated);
         out += "</";
-        out += element.local_name();
+        out += name;
         out += '>';
         return;
     }

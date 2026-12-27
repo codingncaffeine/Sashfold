@@ -11,6 +11,7 @@
 #include "js/Runtime.h"
 #include "net/Filters.h"
 #include "text/FontManager.h"
+#include "xml/Parser.h"
 
 #include <cmath>
 #include <cstdint>
@@ -370,6 +371,8 @@ Native collection_of(Realm::Internals& in, dom::Node& root, std::string_view key
         attributes, Naming::Elements);
 }
 
+}
+
 // A document a script asked for, owned by the realm.
 dom::Document& new_extra_document(Realm::Internals& in)
 {
@@ -378,6 +381,8 @@ dom::Document& new_extra_document(Realm::Internals& in)
     in.extra_documents.back()->allow_declarative_shadow_roots = false;
     return *in.extra_documents.back();
 }
+
+namespace {
 
 // document.cookie through the hooks, else the realm's own jar.
 std::string cookie_string(Realm::Internals& in)
@@ -645,10 +650,10 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             return js::Value::undefined();
         });
     document_getter(in, *document, "URL", [](Realm::Internals& internals, dom::Document& d) -> Native {
-        return internals.string(&d == internals.document ? internals.url.serialize() : "about:blank");
+        return internals.string(&d == internals.document ? internals.url.serialize() : d.url.empty() ? "about:blank" : d.url);
     });
     document_getter(in, *document, "documentURI", [](Realm::Internals& internals, dom::Document& d) -> Native {
-        return internals.string(&d == internals.document ? internals.url.serialize() : "about:blank");
+        return internals.string(&d == internals.document ? internals.url.serialize() : d.url.empty() ? "about:blank" : d.url);
     });
     document_getter(in, *document, "location", [](Realm::Internals& internals, dom::Document& d) -> Native {
         if (&d != internals.document || !internals.location)
@@ -959,7 +964,12 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             return std::nullopt;
         if (!is_valid_element_name(*name))
             return internals.throw_dom_exception("InvalidCharacterError", "The tag name provided ('" + *name + "') is not a valid name.");
-        std::string const local = ascii_lower(*name);
+        // DOM §4.5: an HTML document's names are lowercased, and an XML
+        // document other than XHTML makes elements of no namespace.
+        std::string const local = d.xml ? *name : ascii_lower(*name);
+        std::string const& type = &d == internals.document ? internals.document_content_type : d.content_type;
+        if (d.xml && type != "application/xhtml+xml")
+            return js::Value::object(internals.wrap(*d.create<dom::Element>("", local)));
         // A name the page has defined is made by running its own class, so
         // that what comes back is already one of its elements.
         if (custom_element_definition(internals, local) != nullptr)
@@ -973,11 +983,11 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         std::optional<std::string> const qualified = internals.to_utf8(js::argument(args, 1));
         if (!namespace_uri || !qualified)
             return std::nullopt;
-        if (!is_valid_element_name(*qualified))
-            return internals.throw_dom_exception("InvalidCharacterError", "The qualified name provided ('" + *qualified + "') is not a valid name.");
-        std::size_t const colon = qualified->find(':');
-        std::string const local = colon == std::string::npos ? *qualified : qualified->substr(colon + 1);
-        dom::Element* element = d.create<dom::Element>(*namespace_uri, local);
+        ExtractedName const name = validate_and_extract(*namespace_uri, *qualified, true);
+        if (!name.error.empty())
+            return internals.throw_dom_exception(name.error, "The qualified name provided ('" + *qualified + "') is not valid in this namespace.");
+        dom::Element* element = d.create<dom::Element>(name.namespace_uri, name.local_name);
+        element->set_prefix(name.prefix);
         return js::Value::object(internals.wrap(*element));
     });
     document_method(in, *document, "createTextNode", 1, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
@@ -1327,8 +1337,11 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             internals.adopt_into(d, *doctype);
             d.append_child(*doctype);
         }
-        if (name)
-            d.append_child(*d.create<dom::Element>(name->namespace_uri, name->local_name));
+        if (name) {
+            dom::Element* const root = d.create<dom::Element>(name->namespace_uri, name->local_name);
+            root->set_prefix(name->prefix);
+            d.append_child(*root);
+        }
         return js::Value::object(internals.wrap(d));
     });
     define_operation(interpreter, *implementation, "createDocumentType", 3, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
@@ -1359,14 +1372,20 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         std::optional<std::string> const type = internals.to_utf8(js::argument(args, 1));
         if (!text || !type)
             return std::nullopt;
-        // The XML types are parsed by the HTML parser too: there is no XML
-        // parser yet, and a tree is more use than a throw.
+        bool const as_xml = *type == "text/xml" || *type == "application/xml" || *type == "application/xhtml+xml" || *type == "image/svg+xml";
+        if (!as_xml && *type != "text/html")
+            return interp.throw_type_error("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + *type + "' is not a valid enum value of type DOMParserSupportedType.");
         dom::Document& d = new_extra_document(internals);
-        if (*type == "text/xml" || *type == "application/xml" || *type == "application/xhtml+xml" || *type == "image/svg+xml") {
-            d.xml = true;
+        d.url = internals.url.serialize();
+        if (as_xml) {
+            // What is not well formed is a document that says so.
             d.content_type = *type;
+            xml::Options options;
+            options.on_error = xml::OnError::ReplaceWithNotice;
+            (void)xml::parse_into(d, decode_utf8(*text), options);
+        } else {
+            html::parse_document_into(d, decode_utf8(*text));
         }
-        html::parse_document_into(d, decode_utf8(*text));
         return js::Value::object(internals.wrap(d));
     });
 

@@ -49,6 +49,13 @@ struct ExtractedName {
     std::string_view error; // "" when valid
 };
 ExtractedName validate_and_extract(std::string namespace_uri, std::string const& qualified_name, bool element = false);
+// lookupNamespaceURI, lookupPrefix and isDefaultNamespace (DOM §4.4), asked of
+// the element a node looks its namespaces up from: itself, a document's
+// document element, an attribute's owner, or a parent; null when it has none.
+enum class NamespaceQuestion { Uri, Prefix, IsDefault };
+Native answer_namespace(Realm::Internals&, dom::Element const*, NamespaceQuestion, Args);
+// A document of the realm's that no window shows, for a script to have.
+dom::Document& new_extra_document(Realm::Internals&);
 
 // --- Arguments and character data -----------------------------------------------------
 

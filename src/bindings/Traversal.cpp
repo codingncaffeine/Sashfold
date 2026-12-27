@@ -110,25 +110,10 @@ std::optional<std::uint16_t> filter_node(Realm::Internals& in, TraversalObject& 
         return filter_accept;
     js::Interpreter& interpreter = in.interpreter;
     js::Interpreter::Roots const roots(interpreter);
-    // A callback interface: the function itself, or the acceptNode of an
-    // object that is not one, called on that object.
-    js::Value callee = traversal.filter;
-    js::Value this_value = js::Value::undefined();
-    if (!js::Interpreter::is_callable(callee)) {
-        std::optional<js::Value> const method = traversal.filter.as_object()->get(
-            interpreter, interpreter.key("acceptNode"), traversal.filter);
-        if (!method)
-            return std::nullopt;
-        if (!js::Interpreter::is_callable(*method)) {
-            interpreter.throw_type_error("The filter's acceptNode is not a function");
-            return std::nullopt;
-        }
-        callee = *method;
-        this_value = traversal.filter;
-    }
     js::Value const argument = interpreter.root(js::Value::object(in.wrap(node)));
     traversal.active = true;
-    std::optional<js::Value> const result = interpreter.call(callee, this_value, std::span<js::Value const>(&argument, 1));
+    std::optional<js::Value> const result = call_callback_interface(interpreter, traversal.filter, "acceptNode",
+        js::Value::undefined(), std::span<js::Value const>(&argument, 1));
     traversal.active = false;
     if (!result)
         return std::nullopt;

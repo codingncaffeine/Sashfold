@@ -1427,6 +1427,7 @@ void parse_document_of_type(dom::Document& document, std::string_view bytes, std
         html::parse_document_bytes_into(document, bytes, runner);
         return;
     }
+    document.content_type = lowered_essence(content_type);
     Options options;
     options.runner = runner;
     (void)parse_bytes_into(document, bytes, options, charset_of(content_type));

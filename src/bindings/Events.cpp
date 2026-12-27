@@ -319,23 +319,12 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
         }
         event.in_passive_listener = passive;
         js::Value const arguments[1] = { js::Value::object(&event) };
-        if (js::Interpreter::is_callable(callback)) {
+        // DOM §2.10 "inner invoke": a handleEvent that cannot be called is a
+        // TypeError, reported like anything else a listener throws.
+        if (js::Interpreter::is_callable(callback) && !callback.as_object()->is_proxy())
             in.call_reporting(callback, js::Value::object(target), arguments, event.type + " listener");
-        } else if (callback.is_object()) {
-            std::optional<js::Value> const handle_event = interpreter.get(callback, "handleEvent");
-            if (!handle_event) {
-                js::Value const thrown = interpreter.take_exception();
-                in.report_uncaught(thrown, event.type + " listener");
-            } else if (js::Interpreter::is_callable(*handle_event)) {
-                in.call_reporting(*handle_event, callback, arguments, event.type + " listener");
-            } else {
-                // DOM §2.10 "inner invoke": a handleEvent that cannot be
-                // called is a TypeError, reported like any listener's.
-                (void)interpreter.throw_type_error("The listener's handleEvent is not callable.");
-                js::Value const thrown = interpreter.take_exception();
-                in.report_uncaught(thrown, event.type + " listener");
-            }
-        }
+        else if (callback.is_object())
+            in.call_interface_reporting(callback, "handleEvent", js::Value::object(target), arguments, event.type + " listener");
         event.in_passive_listener = false;
         if (interpreter.terminated())
             break;

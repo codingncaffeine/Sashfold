@@ -271,12 +271,14 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-
 	document.open and no singleton replacement
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/event-listeners.window.html
 	Custom event listeners are NOT to be removed from Window for a Window-less document (DOMParser)
+	Custom event listeners are NOT to be removed from Window for a Window-less document (XMLHttpRequest)
 	Custom event listeners are NOT to be removed from Window for a Window-less document (createHTMLDocument)
 	Custom event listeners are to be removed from Window
 	Custom event listeners are to be removed from Window for a non-active document that is the associated Document of a Window (frame is removed)
 	Custom event listeners are to be removed from Window for an active but not fully active document
 	Event listeners are to be removed with immediate effect
 	Standard event listeners are NOT to be removed from Window for a Window-less document (DOMParser)
+	Standard event listeners are NOT to be removed from Window for a Window-less document (XMLHttpRequest)
 	Standard event listeners are NOT to be removed from Window for a Window-less document (createHTMLDocument)
 	Standard event listeners are to be removed from Window
 	Standard event listeners are to be removed from Window for a non-active document that is the associated Document of a Window (frame is removed)
@@ -358,7 +360,9 @@ html/webappapis/dynamic-markup-insertion/the-innerhtml-property/annotation-xml-f
 html/webappapis/dynamic-markup-insertion/the-innerhtml-property/innerhtml-and-xml-namespaces.svg
 	default namespace applies to children of default-namespaced element
 	default namespace applies to children of namespaced element with new default namespace
+	default namespace applies to children of non-namespaced element
 	namespace prefix applies to children of namespaced element
+	prerequisites
 html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-documentfragment.html
 	outerHTML replaces element within DocumentFragment parent.
 html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-no-parent.html

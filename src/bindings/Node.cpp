@@ -8,6 +8,7 @@
 #include "core/Unicode.h"
 #include "css/Parser.h"
 #include "dom/Forms.h"
+#include "html/DocumentBase.h"
 #include "html/Serializer.h"
 #include "html/TreeBuilder.h"
 #include "svg/Svg.h"
@@ -186,7 +187,8 @@ dom::Element* body_element(dom::Document& document)
 
 std::string tag_name_of(dom::Element const& element)
 {
-    return element.is_html() ? ascii_upper(element.local_name()) : element.local_name();
+    std::string name = element.qualified_name();
+    return element.is_html() && !element.document().xml ? ascii_upper(name) : name;
 }
 
 std::string node_name_of(dom::Node const& node)
@@ -578,6 +580,7 @@ dom::Node* clone_node_alone(Realm::Internals& in, dom::Node const& node, bool de
     case dom::NodeType::Element: {
         auto const& element = static_cast<dom::Element const&>(node);
         dom::Element* clone = document.create<dom::Element>(element.namespace_uri(), element.local_name());
+        clone->set_prefix(element.prefix());
         clone->attributes() = element.attributes();
         dom::clone_shadow_root(element, *clone);
         return clone;
@@ -993,6 +996,74 @@ ExtractedName validate_and_extract(std::string namespace_uri, std::string const&
 
 namespace {
 
+// "Locate a namespace" for an element: the namespace a prefix ("" for the
+// default one) stands for there, "" for none.
+std::string located_namespace(dom::Element const& from, std::string_view prefix)
+{
+    if (prefix == "xml")
+        return std::string(dom::ns::xml);
+    if (prefix == "xmlns")
+        return std::string(dom::ns::xmlns);
+    for (dom::Node const* node = &from; node != nullptr && node->is_element(); node = node->parent()) {
+        auto const& element = static_cast<dom::Element const&>(*node);
+        if (!element.namespace_uri().empty() && element.prefix() == prefix)
+            return element.namespace_uri();
+        for (dom::Attr const& attribute : element.attributes()) {
+            if (attribute.namespace_uri != dom::ns::xmlns)
+                continue;
+            if (attribute.prefix == "xmlns" ? !prefix.empty() && attribute.local_name == prefix
+                                            : prefix.empty() && attribute.prefix.empty() && attribute.local_name == "xmlns")
+                return attribute.value;
+        }
+    }
+    return {};
+}
+
+// "Locate a namespace prefix" for an element, "" for none.
+std::string located_prefix(dom::Element const& from, std::string_view namespace_uri)
+{
+    for (dom::Node const* node = &from; node != nullptr && node->is_element(); node = node->parent()) {
+        auto const& element = static_cast<dom::Element const&>(*node);
+        if (element.namespace_uri() == namespace_uri && !element.prefix().empty())
+            return element.prefix();
+        for (dom::Attr const& attribute : element.attributes()) {
+            if (attribute.prefix == "xmlns" && attribute.value == namespace_uri)
+                return attribute.local_name;
+        }
+    }
+    return {};
+}
+
+dom::Element const* namespace_element(dom::Node& node)
+{
+    if (node.is_element())
+        return static_cast<dom::Element const*>(&node);
+    if (node.type() == dom::NodeType::Document)
+        return document_element(static_cast<dom::Document&>(node));
+    dom::Node const* const parent = node.parent();
+    return parent != nullptr && parent->is_element() ? static_cast<dom::Element const*>(parent) : nullptr;
+}
+
+}
+
+Native answer_namespace(Realm::Internals& in, dom::Element const* element, NamespaceQuestion question, Args args)
+{
+    js::Value const given = js::argument(args, 0);
+    std::optional<std::string> const text = given.is_nullish() ? std::optional<std::string>("") : in.to_utf8(given);
+    if (!text)
+        return std::nullopt;
+    if (question == NamespaceQuestion::IsDefault)
+        return js::Value::boolean((element ? located_namespace(*element, "") : std::string()) == *text);
+    std::string found;
+    if (element != nullptr && question == NamespaceQuestion::Uri)
+        found = located_namespace(*element, *text);
+    else if (element != nullptr && !text->empty())
+        found = located_prefix(*element, *text);
+    return found.empty() ? js::Value::null() : in.string(found);
+}
+
+namespace {
+
 // A namespace argument: null and the empty string are no namespace, "".
 std::optional<std::string> namespace_argument(Realm::Internals& in, Args args, std::size_t index)
 {
@@ -1062,6 +1133,7 @@ void replace_data(Realm::Internals& in, dom::Node& node, std::size_t offset, std
         static_cast<dom::Comment&>(node).data = std::move(utf8);
     dom::ranges_data_replaced(node, static_cast<std::uint32_t>(offset), static_cast<std::uint32_t>(count), static_cast<std::uint32_t>(data.size()));
     mutation_character_data_changed(in, node, before);
+    node.document().note_data_change();
     in.realm.note_mutation();
 }
 
@@ -1189,7 +1261,14 @@ void install_node(Realm::Internals& in, js::Object& node)
     node_getter(in, node, "isConnected", [](Realm::Internals&, dom::Node& n) -> Native {
         return js::Value::boolean(n.is_connected());
     });
-    node_getter(in, node, "baseURI", [](Realm::Internals& internals, dom::Node&) -> Native { return internals.string(internals.base_url().serialize()); });
+    node_getter(in, node, "baseURI", [](Realm::Internals& internals, dom::Node& n) -> Native {
+        // A document read from somewhere has a base of its own.
+        if (std::string const& own = n.document().url; &n.document() != internals.document && !own.empty()) {
+            if (std::optional<net::Url> const url = net::parse_url(own))
+                return internals.string(html::document_base_url(n.document(), *url).serialize());
+        }
+        return internals.string(internals.base_url().serialize());
+    });
     node_method(in, node, "hasChildNodes", 0, [](Realm::Internals&, dom::Node& n, Args) -> Native { return js::Value::boolean(!n.children().empty()); });
     node_method(in, node, "appendChild", 1, [](Realm::Internals& internals, dom::Node& n, Args args) -> Native {
         std::optional<dom::Node*> const child = node_argument(internals, args, 0, "appendChild");
@@ -1311,8 +1390,15 @@ void install_node(Realm::Internals& in, js::Object& node)
         internals.realm.note_mutation();
         return js::Value::undefined();
     });
-    node_method(in, node, "lookupNamespaceURI", 1, [](Realm::Internals&, dom::Node&, Args) -> Native { return js::Value::null(); });
-    node_method(in, node, "isDefaultNamespace", 1, [](Realm::Internals&, dom::Node&, Args) -> Native { return js::Value::boolean(true); });
+    node_method(in, node, "lookupNamespaceURI", 1, [](Realm::Internals& internals, dom::Node& n, Args args) -> Native {
+        return answer_namespace(internals, namespace_element(n), NamespaceQuestion::Uri, args);
+    });
+    node_method(in, node, "lookupPrefix", 1, [](Realm::Internals& internals, dom::Node& n, Args args) -> Native {
+        return answer_namespace(internals, namespace_element(n), NamespaceQuestion::Prefix, args);
+    });
+    node_method(in, node, "isDefaultNamespace", 1, [](Realm::Internals& internals, dom::Node& n, Args args) -> Native {
+        return answer_namespace(internals, namespace_element(n), NamespaceQuestion::IsDefault, args);
+    });
     for (auto const& [name, value] : { std::pair { "ELEMENT_NODE", 1 }, std::pair { "ATTRIBUTE_NODE", 2 }, std::pair { "TEXT_NODE", 3 },
              std::pair { "CDATA_SECTION_NODE", 4 }, std::pair { "ENTITY_REFERENCE_NODE", 5 }, std::pair { "ENTITY_NODE", 6 },
              std::pair { "PROCESSING_INSTRUCTION_NODE", 7 }, std::pair { "COMMENT_NODE", 8 }, std::pair { "DOCUMENT_NODE", 9 },
@@ -1416,7 +1502,10 @@ void install_parent_node(Realm::Internals& in, js::Object& proto, bool with_coll
                     if (!d->is_element())
                         continue;
                     auto const& element = static_cast<dom::Element const&>(*d);
-                    if (name == "*" || (element.is_html() ? element.local_name() == lower : element.local_name() == name))
+                    // DOM §4.2.6.2: by the qualified name, lowercased for an
+                    // HTML element of an HTML document.
+                    std::string const& wanted = element.is_html() && !element.document().xml ? lower : name;
+                    if (name == "*" || (element.prefix().empty() ? element.local_name() == wanted : element.qualified_name() == wanted))
                         out.push_back(d);
                 }
             },
@@ -1529,8 +1618,12 @@ void install_element(Realm::Internals& in, js::Object& element)
     install_child_node(in, element);
     element_getter(in, element, "tagName", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(tag_name_of(e)); });
     element_getter(in, element, "localName", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(e.local_name()); });
-    element_getter(in, element, "namespaceURI", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(e.namespace_uri()); });
-    element_getter(in, element, "prefix", [](Realm::Internals&, dom::Element&) -> Native { return js::Value::null(); });
+    element_getter(in, element, "namespaceURI", [](Realm::Internals& internals, dom::Element& e) -> Native {
+        return e.namespace_uri().empty() ? js::Value::null() : internals.string(e.namespace_uri());
+    });
+    element_getter(in, element, "prefix", [](Realm::Internals& internals, dom::Element& e) -> Native {
+        return e.prefix().empty() ? js::Value::null() : internals.string(e.prefix());
+    });
     reflect_string(in, element, "id", "id");
     reflect_string(in, element, "className", "class");
     reflect_string(in, element, "slot", "slot");

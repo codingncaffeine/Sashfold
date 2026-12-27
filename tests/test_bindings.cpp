@@ -1963,7 +1963,7 @@ void test_dom_parser_and_foreign_documents()
 {
     auto page = loaded("<!DOCTYPE html><body></body>");
     page->eval("var parsed = new DOMParser().parseFromString('<p id=q>alpha <b>beta</b></p>', 'text/html');");
-    CHECK_EQ(page->string("parsed.body.firstChild.textContent + '|' + parsed.readyState + '|' + parsed.URL"), "alpha beta|complete|about:blank");
+    CHECK_EQ(page->string("parsed.body.firstChild.textContent + '|' + parsed.readyState + '|' + parsed.URL"), "alpha beta|complete|https://example.test/dir/page.html");
     CHECK(page->boolean("parsed !== document && parsed.getElementById('q').ownerDocument === parsed && parsed.defaultView === null"));
     page->eval("var moved = document.body.appendChild(parsed.body.firstChild);");
     CHECK(page->boolean("moved.ownerDocument === document && moved.isConnected && parsed.body.childNodes.length === 0 && document.getElementById('q') === moved"));
@@ -7957,6 +7957,90 @@ void test_media_source_and_the_media_element()
         "v3 play v3 waiting v3 loadstart play NotSupportedError v4 loadstart v3 error 4 3 v4 error 4 3");
 }
 
+// XPath over the documents a page has: names in and out of namespaces, the
+// order of what is found, resolvers that throw, and iterators gone stale.
+void test_xpath()
+{
+    auto page = std::make_unique<Page>("<!DOCTYPE html><ul id=u><li class=a>1<li class=b>2<li class=a>3</ul><div><p>x</p><p>y</p></div><div><p>z</p></div>");
+    page->load();
+    page->eval("function all(path, node, resolver) { var r = document.evaluate(path, node || document, resolver || null, 7, null), out = []; for (var i = 0; i < r.snapshotLength; i++) out.push(r.snapshotItem(i)); return out; }"
+               "function texts(path, node, resolver) { return all(path, node, resolver).map(function (n) { return n.nodeType === 2 ? n.name + '=' + n.value : n.textContent; }).join(); }"
+               "function xml(text) { return new DOMParser().parseFromString(text, 'text/xml'); }");
+    // A place counted among one parent's children, and one among them all.
+    CHECK_EQ(page->string("texts('//p')"), "x,y,z");
+    CHECK_EQ(page->string("texts('//p[1]')"), "x,z");
+    CHECK_EQ(page->string("texts('(//p)[1]')"), "x");
+    CHECK_EQ(page->string("texts('//p[last()]')"), "y,z");
+    CHECK_EQ(page->string("texts('//p[count(preceding-sibling::p) + 1]')"), "x,y,z");
+    CHECK_EQ(page->string("texts('//p[not(position() = 1)]')"), "y");
+    CHECK_EQ(page->string("texts('//li[@class=\"a\"]')"), "1,3");
+    CHECK_EQ(page->string("texts('//div//p[. = \"y\"]')"), "y");
+    // Attributes are in document order, each after its element.
+    CHECK_EQ(page->string("texts('//@class | //@id')"), "id=u,class=a,class=b,class=a");
+    CHECK_EQ(page->string("all('//ul | //ul/@id | //ul/li[1]').map(function (n) { return n.nodeName; }).join()"), "UL,id,LI");
+    CHECK_EQ(page->string("document.evaluate('string(id(\"u\")/li[2])', document.getElementById('u').attributes[0], null, 2, null).stringValue"), "2");
+    // Operators against names: a star is a product only after an operand.
+    CHECK(page->boolean("document.evaluate('count(//li) * 2 = 6 and 7 mod 4 * 2 = 6', document, null, 3, null).booleanValue"));
+    // Elements of an XML document, in no namespace and in one.
+    page->eval("var feed = xml('<feed xmlns:m=\"urn:m\"><item>a</item><m:item>b</m:item><Item>c</Item></feed>');");
+    CHECK_EQ(page->string("feed.evaluate('string(//item)', feed, null, 2, null).stringValue + feed.evaluate('count(//item)', feed, null, 1, null).numberValue"), "a1");
+    CHECK_EQ(page->string("feed.evaluate('string(//m:item)', feed, feed.documentElement, 2, null).stringValue"), "b");
+    // What a resolver throws is reported, and the prefix then has no namespace.
+    page->eval("var seen = []; window.addEventListener('error', function (e) { seen.push(e.error && e.error.message || String(e.error)); e.preventDefault(); });");
+    CHECK(page->throws("document.evaluate('//q:p', document, function () { throw new Error('mine'); })").starts_with("NamespaceError"));
+    CHECK(page->throws("document.evaluate('//q:p', document, {})").starts_with("NamespaceError"));
+    CHECK_EQ(page->string("seen.length + seen[0]"), "2mine");
+    // An iterator is good until the document's tree, attributes or text change.
+    for (char const* const change : { "document.body.append('t')", "document.body.setAttribute('x', 'y')", "document.querySelector('p').firstChild.data = 'w'" }) {
+        page->eval("var it = document.evaluate('//li', document, null, 5, null); it.iterateNext();");
+        CHECK(page->boolean("it.invalidIteratorState === false"));
+        page->eval(change);
+        CHECK(page->boolean("it.invalidIteratorState === true"));
+        CHECK(page->throws("it.iterateNext()").starts_with("InvalidStateError"));
+    }
+}
+
+// Documents read from XML, and what their elements say of their namespaces.
+void test_xml_documents_and_namespaces()
+{
+    auto page = std::make_unique<Page>("<!DOCTYPE html><p>x");
+    page->load();
+    auto const serve = [&](std::string const& path, std::string const& type, std::string const& body) {
+        net::FetchResponse response;
+        response.status = 200;
+        response.headers.push_back({ "Content-Type", type });
+        response.body.assign(body.begin(), body.end());
+        page->responses["https://example.test/" + path] = response;
+    };
+    serve("feed", "application/rss+xml", "<rss><channel><link>here</link><T/></channel></rss>");
+    serve("bad", "text/xml", "<a><b></a>");
+    serve("page", "text/html", "<title>t</title><p>q");
+    page->eval("function get(path, type) { var x = new XMLHttpRequest(); x.open('GET', '/' + path); if (type) x.responseType = type; x.send(); return x; }"
+               "var feed = get('feed'), bad = get('bad'), html = get('page'), doc = get('page', 'document'), blob = get('feed', 'blob');");
+    page->realm->run_pending();
+    // An HTML parser would have made the link an empty element.
+    CHECK_EQ(page->string("feed.responseXML.querySelector('link').textContent + feed.responseXML.querySelector('T').tagName"), "hereT");
+    CHECK(page->boolean("feed.responseXML === feed.responseXML && feed.responseXML instanceof XMLDocument"));
+    CHECK_EQ(page->string("feed.responseXML.URL + ' ' + feed.responseXML.contentType"), "https://example.test/feed application/rss+xml");
+    CHECK(page->boolean("bad.responseXML === null && html.responseXML === null"));
+    CHECK(page->boolean("doc.response === doc.responseXML && doc.response.title === 't' && doc.response instanceof HTMLDocument"));
+    CHECK(page->throws("blob.responseXML").starts_with("InvalidStateError"));
+
+    page->eval("var d = new DOMParser().parseFromString('<r xmlns=\"urn:d\" xmlns:p=\"urn:p\"><p:Kid/><img></img></r>', 'application/xml'), kid = d.documentElement.firstChild;");
+    CHECK_EQ(page->string("[kid.tagName, kid.localName, kid.prefix, kid.namespaceURI, d.contentType].join()"), "p:Kid,Kid,p,urn:p,application/xml");
+    CHECK(page->boolean("d.getElementsByTagName('p:Kid')[0] === kid && d.getElementsByTagName('Kid').length === 0 && kid.cloneNode().tagName === 'p:Kid'"));
+    CHECK_EQ(page->string("new XMLSerializer().serializeToString(kid)"), "<p:Kid xmlns:p=\"urn:p\"/>");
+    CHECK_EQ(page->string("new XMLSerializer().serializeToString(d)"), "<r xmlns=\"urn:d\" xmlns:p=\"urn:p\"><p:Kid/><img/></r>");
+    CHECK_EQ(page->string("new XMLSerializer().serializeToString(new DOMParser().parseFromString('<p:a xmlns:p=\"urn:p\" xmlns=\"urn:d\"><b/><p:c/></p:a>', 'text/xml'))"), "<p:a xmlns=\"urn:d\" xmlns:p=\"urn:p\"><b/><p:c/></p:a>");
+    CHECK_EQ(page->string("[kid.lookupNamespaceURI(null), kid.lookupNamespaceURI('p'), kid.lookupNamespaceURI('xml'), kid.lookupPrefix('urn:p'), kid.isDefaultNamespace('urn:d')].join()"),
+        "urn:d,urn:p,http://www.w3.org/XML/1998/namespace,p,true");
+    CHECK_EQ(page->string("new DOMParser().parseFromString('<a><b></a>', 'text/xml').documentElement.localName"), "parsererror");
+    CHECK(page->throws("new DOMParser().parseFromString('<a/>', 'text/plain')").starts_with("TypeError"));
+    CHECK(page->boolean("document.createElementNS(null, 'a').namespaceURI === null && document.createElement('DIV').localName === 'div'"));
+    CHECK_EQ(page->string("var e = d.createElement('DIV'); e.localName + e.namespaceURI"), "DIVnull");
+    CHECK(page->throws("document.createElementNS(null, 'a:b')").starts_with("NamespaceError"));
+}
+
 int main()
 {
     // The media pipeline is behind a switch until it decodes; the realms made
@@ -7977,6 +8061,8 @@ int main()
     test_ranges();
     test_a_range_outlives_its_frames_document();
     test_selectors_and_collections();
+    test_xpath();
+    test_xml_documents_and_namespaces();
     test_attributes_classlist_style_dataset();
     test_typed_numeric_values();
     test_css_supports();

@@ -49,6 +49,7 @@ custom-elements/CustomElementRegistry.html
 custom-elements/Document-createElement-customized-builtins.html
 	document.createElement must create an instance of autonomous custom elements when it has is attribute
 custom-elements/Document-createElement-svg.svg
+	document.createElement() in SVG documents should not create autonomous custom elements.
 	document.createElement() in SVG documents should not create custom built-in elements.
 custom-elements/Document-createElement.html
 	document.createElement must create an instance of custom elements
@@ -58,6 +59,7 @@ custom-elements/Document-createElement.html
 	document.createElement must not report a NotSupportedError when the element is adopted back from a a document created by createHTMLDocument during construction
 	document.createElement must not report a NotSupportedError when the element is adopted back from a a new document during construction
 	document.createElement must not report a NotSupportedError when the element is adopted back from a an HTML document created by createDocument during construction
+	document.createElement must not report a NotSupportedError when the element is adopted back from a an HTML document fetched by XHR during construction
 	document.createElement must not report a NotSupportedError when the element is adopted back from a the document of an iframe during construction
 	document.createElement must not report a NotSupportedError when the element is adopted back from a the document of the template elements during construction
 	document.createElement must not report a NotSupportedError when the element is inserted and removed from another element during construction
@@ -381,6 +383,7 @@ custom-elements/connected-callbacks.html
 	Inserting a custom element into a detached shadow tree that belongs to a document created by createHTMLDocument must not enqueue and invoke connectedCallback
 	Inserting a custom element into a detached shadow tree that belongs to a new document must not enqueue and invoke connectedCallback
 	Inserting a custom element into a detached shadow tree that belongs to an HTML document created by createDocument must not enqueue and invoke connectedCallback
+	Inserting a custom element into a detached shadow tree that belongs to an HTML document fetched by XHR must not enqueue and invoke connectedCallback
 	Inserting a custom element into a detached shadow tree that belongs to the document must not enqueue and invoke connectedCallback
 	Inserting a custom element into a detached shadow tree that belongs to the document of an iframe must not enqueue and invoke connectedCallback
 	Inserting a custom element into a detached shadow tree that belongs to the document of the template elements must not enqueue and invoke connectedCallback
@@ -390,21 +393,25 @@ custom-elements/connected-callbacks.html
 	Inserting a custom element into a shadow tree in a document created by createHTMLDocument must enqueue and invoke connectedCallback
 	Inserting a custom element into a shadow tree in a new document must enqueue and invoke connectedCallback
 	Inserting a custom element into a shadow tree in an HTML document created by createDocument must enqueue and invoke connectedCallback
+	Inserting a custom element into a shadow tree in an HTML document fetched by XHR must enqueue and invoke connectedCallback
 	Inserting a custom element into a shadow tree in the document must enqueue and invoke connectedCallback
 	Inserting a custom element into a shadow tree in the document of the template elements must enqueue and invoke connectedCallback
 	Inserting a custom element into an HTML document created by createDocument must enqueue and invoke connectedCallback
+	Inserting a custom element into an HTML document fetched by XHR must enqueue and invoke connectedCallback
 	Inserting a custom element into the document must enqueue and invoke connectedCallback
 	Inserting a custom element into the document of the template elements must enqueue and invoke connectedCallback
 	Inserting an ancestor of custom element into a cloned document must enqueue and invoke connectedCallback
 	Inserting an ancestor of custom element into a document created by createHTMLDocument must enqueue and invoke connectedCallback
 	Inserting an ancestor of custom element into a new document must enqueue and invoke connectedCallback
 	Inserting an ancestor of custom element into an HTML document created by createDocument must enqueue and invoke connectedCallback
+	Inserting an ancestor of custom element into an HTML document fetched by XHR must enqueue and invoke connectedCallback
 	Inserting an ancestor of custom element into the document must enqueue and invoke connectedCallback
 	Inserting an ancestor of custom element into the document of the template elements must enqueue and invoke connectedCallback
 	Inserting the shadow host of a custom element into a cloned document must enqueue and invoke connectedCallback
 	Inserting the shadow host of a custom element into a document created by createHTMLDocument must enqueue and invoke connectedCallback
 	Inserting the shadow host of a custom element into a new document must enqueue and invoke connectedCallback
 	Inserting the shadow host of a custom element into an HTML document created by createDocument must enqueue and invoke connectedCallback
+	Inserting the shadow host of a custom element into an HTML document fetched by XHR must enqueue and invoke connectedCallback
 	Inserting the shadow host of a custom element into the document must enqueue and invoke connectedCallback
 	Inserting the shadow host of a custom element into the document of the template elements must enqueue and invoke connectedCallback
 custom-elements/createElement-reentrant-construction.window.html
@@ -419,6 +426,7 @@ custom-elements/disconnected-callbacks.html
 	Removing a custom element from a detached shadow tree that belongs to a document created by createHTMLDocument must not enqueue and invoke disconnectedCallback
 	Removing a custom element from a detached shadow tree that belongs to a new document must not enqueue and invoke disconnectedCallback
 	Removing a custom element from a detached shadow tree that belongs to an HTML document created by createDocument must not enqueue and invoke disconnectedCallback
+	Removing a custom element from a detached shadow tree that belongs to an HTML document fetched by XHR must not enqueue and invoke disconnectedCallback
 	Removing a custom element from a detached shadow tree that belongs to the document must not enqueue and invoke disconnectedCallback
 	Removing a custom element from a detached shadow tree that belongs to the document of an iframe must not enqueue and invoke disconnectedCallback
 	Removing a custom element from a detached shadow tree that belongs to the document of the template elements must not enqueue and invoke disconnectedCallback
@@ -428,21 +436,25 @@ custom-elements/disconnected-callbacks.html
 	Removing a custom element from a shadow tree in a document created by createHTMLDocument must enqueue and invoke disconnectedCallback
 	Removing a custom element from a shadow tree in a new document must enqueue and invoke disconnectedCallback
 	Removing a custom element from a shadow tree in an HTML document created by createDocument must enqueue and invoke disconnectedCallback
+	Removing a custom element from a shadow tree in an HTML document fetched by XHR must enqueue and invoke disconnectedCallback
 	Removing a custom element from a shadow tree in the document must enqueue and invoke disconnectedCallback
 	Removing a custom element from a shadow tree in the document of the template elements must enqueue and invoke disconnectedCallback
 	Removing a custom element from an HTML document created by createDocument must enqueue and invoke disconnectedCallback
+	Removing a custom element from an HTML document fetched by XHR must enqueue and invoke disconnectedCallback
 	Removing a custom element from the document must enqueue and invoke disconnectedCallback
 	Removing a custom element from the document of the template elements must enqueue and invoke disconnectedCallback
 	Removing an ancestor of custom element from a cloned document must enqueue and invoke disconnectedCallback
 	Removing an ancestor of custom element from a document created by createHTMLDocument must enqueue and invoke disconnectedCallback
 	Removing an ancestor of custom element from a new document must enqueue and invoke disconnectedCallback
 	Removing an ancestor of custom element from an HTML document created by createDocument must enqueue and invoke disconnectedCallback
+	Removing an ancestor of custom element from an HTML document fetched by XHR must enqueue and invoke disconnectedCallback
 	Removing an ancestor of custom element from the document must enqueue and invoke disconnectedCallback
 	Removing an ancestor of custom element from the document of the template elements must enqueue and invoke disconnectedCallback
 	Removing the shadow host of a custom element from aa cloned document must enqueue and invoke disconnectedCallback
 	Removing the shadow host of a custom element from aa document created by createHTMLDocument must enqueue and invoke disconnectedCallback
 	Removing the shadow host of a custom element from aa new document must enqueue and invoke disconnectedCallback
 	Removing the shadow host of a custom element from aan HTML document created by createDocument must enqueue and invoke disconnectedCallback
+	Removing the shadow host of a custom element from aan HTML document fetched by XHR must enqueue and invoke disconnectedCallback
 	Removing the shadow host of a custom element from athe document must enqueue and invoke disconnectedCallback
 	Removing the shadow host of a custom element from athe document of the template elements must enqueue and invoke disconnectedCallback
 custom-elements/element-internals-aria-element-reflection.html
@@ -578,6 +590,8 @@ custom-elements/parser/parser-uses-registry-of-owner-document.html
 	HTML parser must not use the registry of the owner element's document inside an iframe
 	HTML parser must use the registry of the content document inside an iframe
 	HTML parser must use the registry of window.document in a document created by DOMParser
+	HTML parser must use the registry of window.document in a document created by XMLHttpRequest
+	HTML parser must use the registry of window.document in a document created by new Document
 	document.write() must not instantiate a custom element without a defined insertion point
 	document.writeln() must not instantiate a custom element without a defined insertion point
 custom-elements/parser/serializing-html-fragments-customized-builtins.html
@@ -2901,7 +2915,12 @@ custom-elements/upgrading.html
 	Creating an element in a cloned document and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
 	Creating an element in a document created by createHTMLDocument and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
 	Creating an element in a new document and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
+	Creating an element in a new document and inserting into the document must not enqueue a custom element upgrade reaction
+	Creating an element in a new document must not enqueue a custom element upgrade reaction because the document does not have a browsing context
 	Creating an element in an HTML document created by createDocument and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
+	Creating an element in an HTML document fetched by XHR and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
+	Creating an element in an HTML document fetched by XHR and inserting into the document must not enqueue a custom element upgrade reaction
+	Creating an element in an HTML document fetched by XHR must not enqueue a custom element upgrade reaction because the document does not have a browsing context
 	Creating an element in the document of an iframe must enqueue a custom element upgrade reaction if there is a matching definition
 	Creating an element in the document of an iframe must not enqueue a custom element upgrade reaction if there is no matching definition
 	Creating an element in the document of the template elements and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
