@@ -260,6 +260,7 @@ css/css-inline/baseline-source/baseline-source-last-001.html
 	.target > * 6
 	.target > * 7
 	.target > * 8
+	.target > * 9
 css/css-inline/baseline-source/baseline-source-last-002.html
 	.target > * 1
 	.target > * 10

@@ -59,6 +59,8 @@ bool same(BackgroundSize const& a, BackgroundSize const& b);
 bool same(CounterOp const& a, CounterOp const& b);
 bool same(Shadow const& a, Shadow const& b) { return a == b; }
 bool same(ScrollStyle const& a, ScrollStyle const& b) { return a == b; }
+bool same(OverflowStyle const& a, OverflowStyle const& b) { return a == b; }
+bool same(BlockEllipsis const& a, BlockEllipsis const& b) { return a == b; }
 bool same(AnchorStyle const& a, AnchorStyle const& b);
 bool same(DecorationLength const& a, DecorationLength const& b) { return a == b; }
 bool same(Decoration const& a, Decoration const& b) { return a == b; }
@@ -473,12 +475,11 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("shape_outside", a.shape_outside, b.shape_outside);
     field("anchor", a.anchor, b.anchor);
     field("timelines", a.timelines, b.timelines);
-    field("text_overflow_ellipsis", a.text_overflow_ellipsis, b.text_overflow_ellipsis);
+    field("overflowing", a.overflowing, b.overflowing);
+    field("block_ellipsis", a.block_ellipsis, b.block_ellipsis);
     field("flex_direction", a.flex_direction, b.flex_direction);
     field("webkit_box", a.webkit_box, b.webkit_box);
     field("webkit_box_vertical", a.webkit_box_vertical, b.webkit_box_vertical);
-    field("line_clamp", a.line_clamp, b.line_clamp);
-    field("line_clamp_webkit", a.line_clamp_webkit, b.line_clamp_webkit);
     field("column_width", a.column_width, b.column_width);
     field("column_count", a.column_count, b.column_count);
     field("column_rule", a.column_rule, b.column_rule);

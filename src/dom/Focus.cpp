@@ -290,10 +290,8 @@ bool is_editing_host(Element const& element)
         return false;
     std::string const& value = attribute->value;
     bool const editable = value.empty() || ascii_ci_equals(value, "true") || ascii_ci_equals(value, "plaintext-only");
-    if (!editable)
-        return false;
-    Element const* const parent = parent_element(element);
-    return !parent || !forms::editing_host_editable(*parent);
+    // One inside another is a host of its own (HTML §6.6.1).
+    return editable;
 }
 
 // The SVG elements that are never rendered (SVG 2 §3.2's "never-rendered

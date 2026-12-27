@@ -73,6 +73,8 @@ std::optional<layout::SnapContainer> container_of(Realm::Internals& in, dom::Ele
     made.now = { at->x, at->y };
     made.range[0] = at->range_x;
     made.range[1] = at->range_y;
+    made.least[0] = at->least_x;
+    made.least[1] = at->least_y;
     if (std::optional<LayoutBox> const box = client_box(in, *scroller)) {
         css::ComputedStyle const* const style = in.hooks.computed_style ? in.hooks.computed_style(*scroller) : nullptr;
         float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
@@ -204,8 +206,8 @@ void scroll_to_place(Realm::Internals& in, dom::Element const* scroller, std::op
     bool smooth = behavior == Behavior::Smooth;
     if (container) {
         smooth = smooth || (behavior == Behavior::Auto && container->smooth);
-        to_x = std::clamp(to_x, 0.0, std::max(0.0, static_cast<double>(container->range[0])));
-        to_y = std::clamp(to_y, 0.0, std::max(0.0, static_cast<double>(container->range[1])));
+        to_x = std::clamp(to_x, static_cast<double>(container->least[0]), static_cast<double>(std::max(container->least[0], container->range[0])));
+        to_y = std::clamp(to_y, static_cast<double>(container->least[1]), static_cast<double>(std::max(container->least[1], container->range[1])));
         if (container->snaps[0] || container->snaps[1]) {
             layout::Snapped const rest = layout::snap(*container, { static_cast<float>(from.first), static_cast<float>(from.second) },
                 { static_cast<float>(to_x), static_cast<float>(to_y) }, intent);
@@ -393,11 +395,11 @@ void scroll_into_view(Realm::Internals& in, dom::Element& element, std::string c
         double const dy = distance_to(top, top + target->height + margin[0] + margin[2], port_y + container.inset_start[1],
             port_y + container.port[1] - container.inset_end[1], down);
         // Where it is when it need not move; else a whole 1/64 px, within reach.
-        auto const to = [&](double now, double by, float range) {
-            return std::fabs(by) < 1e-3 ? now : std::clamp(settled(now + by), 0.0, std::max(0.0, static_cast<double>(range)));
+        auto const to = [&](double now, double by, float least, float range) {
+            return std::fabs(by) < 1e-3 ? now : std::clamp(settled(now + by), static_cast<double>(least), std::max(static_cast<double>(least), static_cast<double>(range)));
         };
-        scroll_to_place(in, scroller, to(static_cast<double>(container.now.x), dx, container.range[0]),
-            to(static_cast<double>(container.now.y), dy, container.range[1]), behavior,
+        scroll_to_place(in, scroller, to(static_cast<double>(container.now.x), dx, container.least[0], container.range[0]),
+            to(static_cast<double>(container.now.y), dy, container.least[1], container.range[1]), behavior,
             layout::SnapIntent::Place);
         for (ScrollMoves::Ride const& ride : in.scrolling.rides) {
             if (ride.scroller == scroller) {

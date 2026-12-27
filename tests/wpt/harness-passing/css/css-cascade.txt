@@ -38,6 +38,7 @@ css/css-cascade/all-prop-initial-xml.html
 	background-size
 	baseline-shift
 	baseline-source
+	block-ellipsis
 	border-block-end-color
 	border-block-end-style
 	border-block-end-width
@@ -92,6 +93,7 @@ css/css-cascade/all-prop-initial-xml.html
 	color
 	color-interpolation
 	color-interpolation-filters
+	color-scheme
 	column-count
 	column-fill
 	column-gap
@@ -109,6 +111,7 @@ css/css-cascade/all-prop-initial-xml.html
 	container-type
 	content
 	content-visibility
+	continue
 	counter-increment
 	counter-reset
 	counter-set
@@ -210,6 +213,7 @@ css/css-cascade/all-prop-initial-xml.html
 	max-block-size
 	max-height
 	max-inline-size
+	max-lines
 	max-width
 	min-block-size
 	min-height
@@ -226,6 +230,16 @@ css/css-cascade/all-prop-initial-xml.html
 	outline-offset
 	outline-style
 	outline-width
+	overflow-block
+	overflow-clip-margin-block-end
+	overflow-clip-margin-block-start
+	overflow-clip-margin-bottom
+	overflow-clip-margin-inline-end
+	overflow-clip-margin-inline-start
+	overflow-clip-margin-left
+	overflow-clip-margin-right
+	overflow-clip-margin-top
+	overflow-inline
 	overflow-wrap
 	overflow-x
 	overflow-y
@@ -258,6 +272,7 @@ css/css-cascade/all-prop-initial-xml.html
 	rx
 	ry
 	scale
+	scroll-axis-lock
 	scroll-behavior
 	scroll-margin-block-end
 	scroll-margin-block-start
@@ -267,6 +282,7 @@ css/css-cascade/all-prop-initial-xml.html
 	scroll-margin-left
 	scroll-margin-right
 	scroll-margin-top
+	scroll-marker-group
 	scroll-padding-block-end
 	scroll-padding-block-start
 	scroll-padding-bottom
@@ -278,8 +294,10 @@ css/css-cascade/all-prop-initial-xml.html
 	scroll-snap-align
 	scroll-snap-stop
 	scroll-snap-type
+	scroll-target-group
 	scroll-timeline-axis
 	scroll-timeline-name
+	scrollbar-gutter
 	setup
 	shape-image-threshold
 	shape-margin
@@ -526,6 +544,7 @@ css/css-cascade/all-prop-revert-layer.html
 	color
 	color-interpolation
 	color-interpolation-filters
+	color-scheme
 	column-count
 	column-fill
 	column-gap
@@ -647,6 +666,12 @@ css/css-cascade/all-prop-revert-layer.html
 	outline-offset
 	outline-style
 	outline-width
+	overflow-block
+	overflow-clip-margin-bottom
+	overflow-clip-margin-left
+	overflow-clip-margin-right
+	overflow-clip-margin-top
+	overflow-inline
 	overflow-wrap
 	overflow-x
 	overflow-y
@@ -697,6 +722,7 @@ css/css-cascade/all-prop-revert-layer.html
 	scroll-snap-type
 	scroll-timeline-axis
 	scroll-timeline-name
+	scrollbar-gutter
 	shape-image-threshold
 	shape-margin
 	shape-outside

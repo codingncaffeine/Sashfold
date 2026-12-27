@@ -4190,9 +4190,11 @@ css/css-anchor-position/anchor-scroll-position-try-002.html
 	Should use the first fallback position at the initial scroll offset
 css/css-anchor-position/anchor-scroll-position-try-003.html
 	Should use the first fallback position at the initial scroll offset
+	Should use the second fallback position after scrolling up
 css/css-anchor-position/anchor-scroll-position-try-004.html
 	Should use the first fallback position at the initial scroll offsets
 	Should use the second fallback position after scrolling viewport down
+	Should use the third fallback position after scrolling the vrl scroller left
 css/css-anchor-position/anchor-scroll-position-try-005.html
 	Should use the first fallback position at the initial scroll offset
 css/css-anchor-position/anchor-scroll-position-try-006.html
@@ -4209,12 +4211,14 @@ css/css-anchor-position/anchor-scroll-position-try-010.html
 	Should use the third fallback position with enough space right
 css/css-anchor-position/anchor-scroll-position-try-011.html
 	Should use the last fallback position initially
+	Should use the third fallback position with enough space above
 css/css-anchor-position/anchor-scroll-position-try-013.html
 	anchor-scroll-position-try-013
 	anchor-scroll-position-try-013 1
 	anchor-scroll-position-try-013 2
 css/css-anchor-position/anchor-scroll-position-try-014.html
 	anchor-scroll-position-try-014
+	anchor-scroll-position-try-014 1
 	anchor-scroll-position-try-014 2
 css/css-anchor-position/anchor-scroll-position-try-016.html
 	Initially, anchored is at top left position
@@ -4222,8 +4226,11 @@ css/css-anchor-position/anchor-scroll-position-try-016.html
 	Scroll to end of page, anchored should be at bottom left position
 css/css-anchor-position/anchor-scroll-single-axis-default-anchor.html
 	inner scrollable in both axes: both scroll containers are compensated
+	inner scrollable in x only: #outer's y scroll is still compensated
+	inner scrollable in y only: #outer's x scroll is still compensated
 css/css-anchor-position/anchor-scroll-single-axis-mixed-anchor.html
 	inner scrollable in both axes: anchors have different nearest x scroll containers; only y scroll is compensated
+	inner scrollable in x only: anchors have different nearest x scroll containers; only y scroll is compensated
 css/css-anchor-position/anchor-scroll-single-axis.html
 	inner scrollable in both axes: anchors have different nearest scroll containers; no scroll compensation
 css/css-anchor-position/anchor-size-001.html
@@ -13215,6 +13222,8 @@ css/css-anchor-position/transform-010.html
 css/css-anchor-position/transform-012.html
 	Animation being updated
 css/css-anchor-position/transform-013.html
+	Animation being updated
+css/css-anchor-position/transform-014.html
 	Animation being updated
 css/css-anchor-position/transform-015.html
 	Animation being updated

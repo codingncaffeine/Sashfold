@@ -431,6 +431,9 @@ css/css-align/abspos/default-overflow-with-scroll.html
 	.container 1
 	.container 2
 	.container 3
+	.container 4
+	.container 5
+	.container 6
 css/css-align/abspos/justify-self-default-overflow-htb-ltr-htb.html
 	.item 1
 	.item 10

@@ -571,7 +571,7 @@ private:
         std::unique_ptr<bindings::InputDriver> driver;
         if (std::string const lower = lowercased(*source);
             lower.find("<script") != std::string::npos || lower.find(":script") != std::string::npos
-            || lower.find("onload") != std::string::npos) {
+            || lower.find("onload") != std::string::npos || lower.find("autofocus") != std::string::npos) {
             bindings::HostHooks hooks;
             hooks.fetch_script = [this](net::Url const& target, net::RequestGuard const&) -> std::optional<std::string> {
                 // The vendor's half of testdriver: the keys, the pointer and
@@ -644,6 +644,9 @@ private:
         }
         if (realm) {
             realm->document_parsed();
+            // (A turn of its own for the element that asks for the focus.)
+            if (source->find("autofocus") != std::string::npos)
+                realm->run_pending();
             auto const settle = [&] {
                 for (int i = 0; i < 200; ++i) {
                     // The sheets a script put in the page, and the load

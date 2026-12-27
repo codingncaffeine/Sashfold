@@ -10,12 +10,30 @@ css/css-overscroll-behavior/inheritance.html
 	Property overscroll-behavior-x has initial value auto
 	Property overscroll-behavior-y does not inherit
 	Property overscroll-behavior-y has initial value auto
+css/css-overscroll-behavior/overscroll-behavior-keyboard-scroll.html
+	overscroll-behavior allows inner scrolling when both axes are none
+	overscroll-behavior-x: chain allows scroll propagation on x axis
+	overscroll-behavior-x: none prevents scroll propagation on x axis
+	overscroll-behavior-y: chain allows scroll propagation on y axis
+	overscroll-behavior-y: none prevents scroll propagation on y axis
 css/css-overscroll-behavior/overscroll-behavior-logical.html
 	Logical overscroll-behavior maps correctly when element has horizontal-tb writing mode
 	Logical overscroll-behavior maps correctly when element has horizontal-tb writing mode and is not affected by rtl direction
 	Logical overscroll-behavior maps correctly when element has vertical-rl writing mode
 css/css-overscroll-behavior/overscroll-behavior-root.html
 	overscroll-behavior in root works
+css/css-overscroll-behavior/overscroll-behavior-without-overflow.html
+	overflow: auto and overscroll-behavior-x: none should only prevent scroll propagation on x axis.
+	overflow: auto and overscroll-behavior-x: none should only prevent scroll propagation on x axis. (chain on y)
+	overflow: hidden and overscroll-behavior-x: none should only prevent scroll propagation on x axis.
+	overflow: hidden and overscroll-behavior-x: none should only prevent scroll propagation on x axis. (chain on y)
+css/css-overscroll-behavior/overscroll-behavior.html
+	overscroll-behavior allows inner scrolling when both axes are none
+	overscroll-behavior on non-scrollable area allows scroll propagation
+	overscroll-behavior-x: chain allows scroll propagation on x axis
+	overscroll-behavior-x: none prevents scroll propagation on x axis
+	overscroll-behavior-y: chain allows scroll propagation on y axis
+	overscroll-behavior-y: none prevents scroll propagation on y axis
 css/css-overscroll-behavior/parsing/overscroll-behavior-computed.html
 	Property overscroll-behavior-block value 'auto'
 	Property overscroll-behavior-block value 'chain'

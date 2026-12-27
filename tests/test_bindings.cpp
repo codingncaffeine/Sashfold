@@ -1524,6 +1524,39 @@ void test_element_scrolling()
     CHECK_EQ(page.console, "");
 }
 
+// Scrolling where one axis is clipped or the content starts at the right,
+// what `overflow` reads back as, and a point outside a clipped corner.
+void test_overflow_of_a_box()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><style>.s { width: 100px; height: 100px } .s > div { width: 300px; height: 250px }</style><body style="margin:0">
+<div id=one class=s style="overflow: clip scroll"><div></div></div>
+<div id=back class=s style="overflow: scroll; direction: rtl"><div></div></div>
+<div id=mixed style="overflow: visible auto"></div>
+<div id=cut style="overflow: clip; width: 100px; height: 100px"><div style="width: 200px; height: 10px"></div></div>
+<input id=field value="a long value that does not fit its field at all" style="width: 60px">
+</body>)HTML");
+    Page& page = *laid.page;
+    page.eval("one.scrollTo(40, 50); back.scrollTo(-40, 10);");
+    CHECK_EQ(page.string("[one.scrollLeft, one.scrollTop, one.scrollWidth, one.scrollHeight].join()"), "0,50,300,250");
+    CHECK_EQ(page.string("[back.scrollLeft, back.scrollTop, back.scrollWidth].join()"), "-40,10,300");
+    page.eval("back.scrollLeft = 25;");
+    CHECK_EQ(page.string("String(Object.is(back.scrollLeft, 0))"), "true");
+    CHECK_EQ(page.string("[one, back, mixed, cut].map(e => getComputedStyle(e).overflow).join()"), "clip scroll,scroll,auto,clip");
+    CHECK_EQ(page.number("cut.scrollWidth"), 200);
+    CHECK(page.boolean("field.scrollWidth > field.clientWidth"));
+    page.eval("field.scrollLeft = 12;");
+    CHECK_EQ(page.number("field.scrollLeft"), 12);
+    CHECK_EQ(page.string("(function () { var d = document.createElement('div'); d.style.overflow = 'clip clip'; d.style.scrollbarGutter = 'both-edges stable';"
+                         " return d.style.overflow + '|' + d.style.scrollbarGutter; })()"),
+        "clip|stable both-edges");
+    // A shorthand reads back from its parts once one of them is written again.
+    CHECK_EQ(page.string("(function () { var d = document.createElement('div'); d.style.overflow = 'auto'; d.style.overflowY = 'hidden'; d.style.margin = '1px';"
+                         " d.style.marginTop = '2px'; return d.style.overflow + '|' + d.style.margin; })()"),
+        "auto hidden|2px 1px 1px");
+    CHECK(page.boolean("CSS.supports('scrollbar-gutter', 'stable') && !CSS.supports('scrollbar-gutter', 'both-edges')"));
+    CHECK_EQ(page.console, "");
+}
+
 // What a script reads after a change comes from boxes kept where nothing
 // changed and laid out again where something did: a page laid out so must
 // be the page laid out whole (layout::check_layouts). Each page here is
@@ -7967,6 +8000,7 @@ int main()
     test_cssom_sheets();
     test_alignment_properties();
     test_element_scrolling();
+    test_overflow_of_a_box();
     test_kept_boxes_are_what_a_layout_makes();
     test_small_layouts_stay_small();
     test_offset_parent();

@@ -19,6 +19,7 @@
 #include "css/Selector.h"
 #include "css/Stylesheets.h"
 #include "dom/Dom.h"
+#include "dom/Forms.h"
 #include "net/Url.h"
 #include "text/Face.h"
 #include "text/FontManager.h"
@@ -344,6 +345,8 @@ bdo, bdo[dir] { unicode-bidi: isolate-override }
 pre[dir=auto i], textarea[dir=auto i] { unicode-bidi: plaintext }
 iframe { border: 2px inset }
 video { object-fit: contain }
+audio, canvas, embed, iframe, img, object, video, input[type=image i] { overflow: clip; overflow-clip-margin: content-box }
+svg:not(:root) { overflow: hidden; overflow-clip-margin: content-box }
 frameset, frame { display: block }
 noframes { display: none }
 dialog { color: CanvasText; background-color: Canvas }
@@ -710,8 +713,19 @@ std::string legacy_color(std::string_view value)
 // Skipped, as HTML says: a descendant that states a direction of its own —
 // its text answers for itself, not for this element — and `bdi`, `script`,
 // `style` and `textarea`, whose content is not the element's text.
+// A field's is its value.
 std::u32string auto_direction_text(dom::Element const& element)
 {
+    if (element.is_html("textarea"))
+        return decode_utf8(dom::forms::control_value(element), true);
+    if (element.is_html("input")) {
+        std::string const type = dom::forms::input_type(element);
+        for (std::string_view const one : { "hidden", "text", "search", "tel", "url", "email", "password", "submit", "reset", "button" }) {
+            if (type == one)
+                return decode_utf8(dom::forms::control_value(element), true);
+        }
+        return {};
+    }
     std::u32string text;
     auto const opaque = [](dom::Element const& candidate) {
         std::string const& name = candidate.local_name();
@@ -1181,9 +1195,9 @@ void settle_overflow(ComputedStyle& style)
     Overflow const across = style.overflow_x;
     Overflow const down = style.overflow_y;
     if (scrolls(down) && !scrolls(across))
-        style.overflow_x = across == Overflow::Clip ? Overflow::Hidden : Overflow::Auto;
+        style.overflow_x = across == Overflow::Clip ? Overflow::Clip : Overflow::Auto;
     if (scrolls(across) && !scrolls(down))
-        style.overflow_y = down == Overflow::Clip ? Overflow::Hidden : Overflow::Auto;
+        style.overflow_y = down == Overflow::Clip ? Overflow::Clip : Overflow::Auto;
     style.overflow = style.overflow_x == Overflow::Visible && style.overflow_y == Overflow::Visible
         ? Overflow::Visible
         : Overflow::Hidden;
@@ -2743,7 +2757,7 @@ std::optional<LogicalMap> logical_mapping(std::string_view name, bool rtl, Writi
     std::string const block_end
         = vertical ? (blocks_run_left(mode) ? "left" : "right") : "bottom";
     // margin-inline-start is margin-left where the content starts left.
-    for (std::string_view const group : { "margin-", "padding-", "scroll-margin-", "scroll-padding-" }) {
+    for (std::string_view const group : { "margin-", "padding-", "scroll-margin-", "scroll-padding-", "overflow-clip-margin-" }) {
         if (!name.starts_with(group))
             continue;
         std::string const prefix(group);
@@ -2831,6 +2845,10 @@ std::optional<LogicalMap> logical_mapping(std::string_view name, bool rtl, Writi
         return LogicalMap { { "max-" + across } };
     if (name == "max-block-size")
         return LogicalMap { { "max-" + along } };
+    if (name == "overflow-inline")
+        return LogicalMap { { vertical ? "overflow-y" : "overflow-x" } };
+    if (name == "overflow-block")
+        return LogicalMap { { vertical ? "overflow-x" : "overflow-y" } };
     if (name == "overscroll-behavior-inline")
         return LogicalMap { { vertical ? "overscroll-behavior-y" : "overscroll-behavior-x" } };
     if (name == "overscroll-behavior-block")
@@ -8291,7 +8309,7 @@ struct Resolver {
         &ComputedStyle::color_interpolation_filters, &ComputedStyle::shape_rendering, &ComputedStyle::text_rendering,
         &ComputedStyle::text_anchor, &ComputedStyle::paint_order, &ComputedStyle::marker_start, &ComputedStyle::marker_mid,
         &ComputedStyle::marker_end, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
-        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::orphans,
+        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::block_ellipsis, &ComputedStyle::orphans,
         &ComputedStyle::widows, &ComputedStyle::color_scheme, &ComputedStyle::dark_scheme>;
 
     // Inherited properties flow in from the parent; the rest start at
@@ -8422,6 +8440,8 @@ struct Resolver {
     {
         for (ScrollPropertyCopy const& property : scroll_property_copies())
             table.push_back({ property.name, false, property.copy, 0 });
+        for (OverflowPropertyCopy const& property : overflow_property_copies())
+            table.push_back({ property.name, property.inherited, property.copy, 0 });
         for (AnchorPropertyCopy const& property : anchor_property_copies())
             table.push_back({ property.name, property.inherited, property.copy, 0 });
         // Each timeline property by itself: the others keep what they have.
@@ -8640,7 +8660,6 @@ struct Resolver {
             { "-webkit-mask-composite", false, &copy_mask_list<&Masks::composites>, 0 },
             { "mask", false, [](S& to, S const& from) { to.mask = from.mask; }, 0 },
             { "-webkit-mask", false, [](S& to, S const& from) { to.mask = from.mask; }, 0 },
-            { "text-overflow", false, [](S& to, S const& from) { to.text_overflow_ellipsis = from.text_overflow_ellipsis; }, 0 },
             { "isolation", false, [](S& to, S const& from) { to.isolate = from.isolate; }, 0 },
             { "shape-outside", false,
                 [](S& to, S const& from) {
@@ -8840,8 +8859,6 @@ struct Resolver {
             { "color-scheme", true, [](S& to, S const& from) { to.color_scheme = from.color_scheme; }, 0 },
             { "box-decoration-break", false, [](S& to, S const& from) { to.box_decoration_clone = from.box_decoration_clone; }, 0 },
             { "-webkit-box-orient", false, [](S& to, S const& from) { to.webkit_box_vertical = from.webkit_box_vertical; }, 0 },
-            { "-webkit-line-clamp", false, [](S& to, S const& from) { to.line_clamp = from.line_clamp; to.line_clamp_webkit = from.line_clamp_webkit; }, 0 },
-            { "line-clamp", false, [](S& to, S const& from) { to.line_clamp = from.line_clamp; to.line_clamp_webkit = from.line_clamp_webkit; }, 0 },
             { "flex-wrap", false, [](S& to, S const& from) { to.flex_wrap = from.flex_wrap; }, 0 },
             { "flex-flow", false,
                 [](S& to, S const& from) {
@@ -11028,6 +11045,7 @@ struct Resolver {
             least > 0 && style.font_size > 0 && style.font_size < least)
             style.font_size = least;
         own_ratios = FontRatios(style);
+        std::shared_ptr<CustomProperties const> const as_declared = style.custom;
         if (registered)
             settle_registered(style, parent, *registered, registered_said);
         // `color-scheme` before any color: a system color, and light-dark(),
@@ -11054,6 +11072,12 @@ struct Resolver {
         }
         style.dark_scheme = uses_dark_scheme(style.color_scheme, element);
         DarkColors const colors_of_the_scheme(style.dark_scheme);
+        // A registered color is the used scheme's as well: the values settled
+        // above, before the scheme was known, took the light one's.
+        if (registered && style.dark_scheme) {
+            style.custom = as_declared;
+            settle_registered(style, parent, *registered, registered_said);
+        }
         // The initial color is CanvasText (css-color-4 §3): the root begins
         // with the one its scheme gives, and hands it down.
         if (target == 0 && style.dark_scheme && (!element.parent() || element.parent()->type() == dom::NodeType::Document))
@@ -11177,19 +11201,18 @@ struct Resolver {
                 side->width = 0;
         }
         settle_legacy_justify_items(style, parent);
+        settle_overflow(style);
         // The legacy flexible box, now that its orientation and its clamp
         // are known (css-overflow-4 §6.1, as Firefox and Chrome lay it out):
         // vertical with a -webkit-line-clamp it is a block container whose
         // lines the clamp counts; otherwise a flex container along its
         // orientation. -webkit-line-clamp means nothing on any other box.
         if (style.webkit_box) {
-            if (style.webkit_box_vertical && style.line_clamp > 0)
+            if (style.webkit_box_vertical && overflow_style_of(style).continues != OverflowStyle::Continue::Normal)
                 style.display = style.display == Display::InlineFlex ? Display::InlineBlock : Display::FlowRoot;
             else
                 style.flex_direction = style.webkit_box_vertical ? FlexDirection::Column : FlexDirection::Row;
         }
-        if (style.line_clamp_webkit && !(style.webkit_box && style.webkit_box_vertical))
-            style.line_clamp = 0;
         // A text field the page gave a border of its own and no background
         // has lost its built-in face, and shows the field's own white as a
         // background (HTML's `background-color: Field`): under the border
@@ -11847,6 +11870,10 @@ struct Resolver {
             } else if (ascii_ci_equals(keyword, "math")) {
                 keyword = "inline"; // `math` alone is `inline math`
             }
+            if (values.size() == 1 && ascii_ci_equals(keyword, "-webkit-flex"))
+                keyword = "flex";
+            else if (values.size() == 1 && ascii_ci_equals(keyword, "-webkit-inline-flex"))
+                keyword = "inline-flex";
             // The legacy flexible box (css-overflow-4 §6.1): a flex container
             // now, settled once the cascade knows its orientation and clamp.
             if (values.size() == 1
@@ -12329,19 +12356,6 @@ struct Resolver {
                     return;
                 }
             }
-            return;
-        }
-        if (name == "text-overflow") {
-            // [ clip | ellipsis ]{1,2} (css-overflow-4 §7.1): one value for the
-            // end of the line, or the start's and then the end's. The end's
-            // is what a line running out of its box shows.
-            if (values.empty() || values.size() > 2)
-                return;
-            for (ComponentValue const* value : values) {
-                if (!is_ident(value, "clip") && !is_ident(value, "ellipsis"))
-                    return;
-            }
-            style.text_overflow_ellipsis = is_ident(values.back(), "ellipsis");
             return;
         }
         if (name == "isolation") {
@@ -13238,7 +13252,6 @@ struct Resolver {
             } else {
                 style.overflow_y = written[0];
             }
-            settle_overflow(style);
             return;
         }
         if (name == "flex-direction") {
@@ -13902,27 +13915,6 @@ struct Resolver {
                 style.webkit_box_vertical = true;
             else if (ascii_ci_equals(orient, "horizontal") || ascii_ci_equals(orient, "inline-axis"))
                 style.webkit_box_vertical = false;
-            return;
-        }
-        if (name == "-webkit-line-clamp" || name == "line-clamp") {
-            bool const webkit = name == "-webkit-line-clamp";
-            if (values.empty() || (webkit && values.size() != 1) || values.size() > 2)
-                return;
-            if (values.size() == 1 && is_ident(values[0], "none")) {
-                style.line_clamp = 0;
-                style.line_clamp_webkit = webkit;
-                return;
-            }
-            if (!values[0]->is_token(Token::Type::Number))
-                return;
-            double const number = values[0]->token().numeric_value;
-            if (number < 1 || number != static_cast<double>(static_cast<int>(number)))
-                return;
-            if (values.size() == 2 && !(is_ident(values[1], "auto") || is_ident(values[1], "no-ellipsis")
-                    || values[1]->is_token(Token::Type::String)))
-                return;
-            style.line_clamp = static_cast<int>(number);
-            style.line_clamp_webkit = webkit;
             return;
         }
         if (name == "order") {
@@ -15829,6 +15821,9 @@ struct Resolver {
             if (apply_timeline_property(style, name, values))
                 return;
         }
+        if (apply_overflow_property(style, name, values,
+                [&](ComponentValue const& value, bool allow_percent) { return parse_length_percent(value, context, false, allow_percent); }))
+            return;
         if (name.starts_with("scroll-") || name.starts_with("overscroll-")) {
             if (apply_scroll_property(style, name, values,
                     [&](ComponentValue const& value, bool allow_auto) { return parse_length_percent(value, context, allow_auto); }))
@@ -18297,6 +18292,8 @@ ComputedStyle const& perturbed_style_baseline()
                  "break-inside: avoid; orphans: 3; widows: 3; color-scheme: dark; box-decoration-break: clone; writing-mode: vertical-rl; "
                  "-webkit-box-orient: vertical; line-clamp: 3; grid-lanes-direction: row track-reverse; "
                  "grid-lanes-pack: dense; flow-tolerance: 3px; "
+                 "text-overflow: \"x\" fade; block-ellipsis: \"x\"; max-lines: 9; continue: discard; overflow-clip-margin: border-box 3px; "
+                 "scroll-marker-group: after tabs; scroll-target-group: auto; scroll-axis-lock: none; scrollbar-gutter: stable; "
                  "scroll-margin: 1px 2px 3px 4px; scroll-padding: 1px 2px 3px 4px; scroll-snap-type: x mandatory; "
                  "shape-outside: circle(3px); shape-margin: 7px; shape-image-threshold: 0.3; "
                  "anchor-name: --perturbed; anchor-scope: all; position-anchor: --perturbed; position-area: top left; "

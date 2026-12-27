@@ -45,6 +45,19 @@ Page lay_out(std::string_view html, float width)
     return page;
 }
 
+layout::Fragment const* find(layout::Fragment const& box, std::string_view id)
+{
+    if (box.element) {
+        if (dom::Attr const* const attribute = box.element->find_attribute("id"); attribute && attribute->value == id)
+            return &box;
+    }
+    for (layout::Fragment const& child : box.children) {
+        if (layout::Fragment const* const found = find(child, id))
+            return found;
+    }
+    return nullptr;
+}
+
 void collect(layout::Fragment const& fragment, std::vector<layout::TextRun const*>& runs)
 {
     for (layout::TextRun const& run : fragment.runs)
@@ -3004,6 +3017,115 @@ int main(int argc, char** argv)
         CHECK(layout::check_fragments(page.result).empty());
     }
 
+    // --- What a box that scrolls can be moved to ----------------------------------
+    // Content that starts at the right or at the bottom is scrolled back from
+    // there; an axis that is only clipped never scrolls; what lies wholly past
+    // the edge the content starts at, or has no size, is out of reach.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0 }
+  .s { width: 100px; height: 100px; overflow: scroll }
+  .s > div { width: 300px; height: 250px }
+</style></head><body>
+<div id=ltr class=s><div></div></div>
+<div id=rtl class=s style="direction: rtl"><div></div></div>
+<div id=up class=s style="display: flex; flex-direction: column-reverse"><div style="flex: none"></div></div>
+<div id=one class=s style="overflow-x: clip"><div></div></div>
+<div id=away class=s><div style="width: 100px; height: 100px; transform: translate(400px, -400px)"></div></div>
+<div id=back class=s><div style="position: relative; top: -1000px; width: 0; margin-bottom: 50px"></div></div>
+<div id=empty class=s><div style="width: 0; height: 0; position: relative; left: 500px"></div></div>
+</body></html>)HTML",
+            400);
+        auto const reach = [&](char const* id, float least_x, float range_x, float least_y, float range_y) {
+            layout::Fragment const* const box = find(page.result.root, id);
+            if (!CHECK(box != nullptr))
+                return;
+            CHECK_EQ(box->scroll_least_x, least_x);
+            CHECK_EQ(box->scroll_range_x, range_x);
+            CHECK_EQ(box->scroll_least_y, least_y);
+            CHECK_EQ(box->scroll_range_y, range_y);
+        };
+        reach("ltr", 0, 200, 0, 150);
+        reach("rtl", -200, 0, 0, 150);
+        reach("up", 0, 200, -150, 0);
+        reach("one", 0, 0, 0, 150);
+        reach("away", 0, 0, 0, 0);
+        reach("back", 0, 0, 0, 200); // where it stood in the flow still counts
+        reach("empty", 0, 0, 0, 0);
+    }
+
+    // --- A column's items shrink to what they hold --------------------------------
+    // The automatic minimum is the content's height, not the written one, and
+    // nothing at all for an item that scrolls down the column.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0 }
+  .c { display: flex; flex-direction: column; height: 100px }
+</style></head><body>
+<div class=c><div id=tall style="height: 300px"><div style="height: 40px"></div></div></div>
+<div class=c><div id=held style="height: 300px"><div style="height: 160px"></div></div></div>
+<div class=c><div id=pane style="overflow: auto"><div style="height: 160px"></div></div></div>
+</body></html>)HTML",
+            400);
+        for (auto const& [id, height] : { std::pair { "tall", 100.0f }, std::pair { "held", 160.0f }, std::pair { "pane", 100.0f } }) {
+            layout::Fragment const* const box = find(page.result.root, id);
+            if (CHECK(box != nullptr))
+                CHECK_EQ(box->height, height);
+        }
+    }
+
+    // --- An isolate keeps its place in a right-to-left line -----------------------
+    // Latin text, then an isolate: the isolate stands to the left of it, whole.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0; font-family: "Sashfold Mono"; font-size: 16px }
+</style></head><body>
+<div id=d dir=rtl style="width: 200px"><span>abc</span><bdi>xyz</bdi></div>
+</body></html>)HTML",
+            400);
+        if (layout::Fragment const* const box = find(page.result.root, "d"); CHECK(box != nullptr)) {
+            std::optional<float> plain;
+            std::optional<float> apart;
+            for (layout::TextRun const& run : box->runs) {
+                if (run.text == U"abc")
+                    plain = run.x;
+                if (run.text == U"xyz")
+                    apart = run.x;
+            }
+            CHECK(plain && apart && *apart < *plain);
+        }
+    }
+
+    // --- A field nobody is typing in scrolls its text -----------------------------
+    // The whole value is one line, cut off at the end of the text area; it
+    // stands where text-align says while it fits.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0; font-family: "Sashfold Mono" }
+  input { font: 20px "Sashfold Mono"; box-sizing: border-box; width: 100px; border: 0; padding: 0 10px }
+</style></head><body>
+<input id=long value="abcdefghijklmnopqrst"><input id=back dir=rtl value="abcdefghijklmnopqrst">
+<input id=short value="ab" style="text-align: right"><input id=hint placeholder="abcdefghijklmnopqrst">
+</body></html>)HTML",
+            400);
+        if (layout::Fragment const* const box = find(page.result.root, "long"); CHECK(box != nullptr && box->control)) {
+            CHECK(box->control->scrolls);
+            CHECK(box->scroll_range_x > 0);
+            CHECK_EQ(box->scroll_least_x, 0.0f);
+            CHECK(box->runs.size() == 1 && box->runs[0].text.size() == 20);
+        }
+        if (layout::Fragment const* const box = find(page.result.root, "back"); CHECK(box != nullptr)) {
+            CHECK_EQ(box->scroll_range_x, 0.0f);
+            CHECK(box->scroll_least_x < 0);
+        }
+        if (layout::Fragment const* const box = find(page.result.root, "short"); CHECK(box != nullptr && box->runs.size() == 1))
+            CHECK(std::abs(box->runs[0].x + box->runs[0].width - (box->x + 90)) < 0.1f);
+        if (layout::Fragment const* const box = find(page.result.root, "hint"); CHECK(box != nullptr && box->control)) {
+            CHECK(!box->control->scrolls);
+            CHECK(box->control->text_inset.has_value());
+        }
+    }
+
     // --- A line clamp ends its box at the last line it keeps ----------------------
     // The form pages write (-webkit-box, vertical, -webkit-line-clamp, overflow
     // hidden): the box is as tall as the lines it keeps, the last of them ends
@@ -3054,13 +3176,13 @@ int main(int argc, char** argv)
         layout::Fragment const* e = box("e");
         if (CHECK(a && b && c && d && e)) {
             CHECK_EQ(a->height, 40.0f);
-            CHECK(texts(a) == U"one|two\u2026|three|four|");
+            CHECK(texts(a) == U"one|two|\u2026|");
             CHECK_EQ(b->height, 40.0f); // two lines of two: nothing cut, no ellipsis
             CHECK(texts(b) == U"five|six|");
             CHECK_EQ(c->height, 40.0f);
-            CHECK(texts(c) == U"seven|eight\u2026|nine|");
+            CHECK(texts(c) == U"seven|eight|\u2026|");
             CHECK_EQ(d->height, 40.0f);
-            CHECK(texts(d) == U"ten|eleven\u2026|"); // the standard property discards the rest
+            CHECK(texts(d) == U"ten|eleven|\u2026|"); // the standard property discards the rest
             CHECK_EQ(e->height, 80.0f); // the inline-block is one line of the box, whatever is inside it
         }
     }

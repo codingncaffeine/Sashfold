@@ -97,7 +97,7 @@ void settle(SnapContainer& container)
                 at = side.end - to;
             else if (side.align == Align::Center)
                 at = (side.start + side.end) / 2 - (from + to) / 2;
-            side.at = std::clamp(at, 0.0f, container.range[axis]);
+            side.at = std::clamp(at, container.least[axis], container.range[axis]);
         }
     }
 }
@@ -216,6 +216,8 @@ std::optional<SnapContainer> snap_container(LayoutResult const& page, dom::Eleme
     container.port[1] = std::max(0.0f, box->height - style.border_top.width - style.border_bottom.width);
     container.range[0] = box->scroll_range_x;
     container.range[1] = box->scroll_range_y;
+    container.least[0] = box->scroll_least_x;
+    container.least[1] = box->scroll_least_y;
     container.now = scroll_of(*box, &offsets);
     read_style(container, style);
     if (container.snaps[0] || container.snaps[1]) {
@@ -232,6 +234,7 @@ SnapContainer divided(SnapContainer c, float per)
         c.inset_start[axis] /= per;
         c.inset_end[axis] /= per;
         c.range[axis] /= per;
+        c.least[axis] /= per;
         for (SnapContainer::Area& area : c.areas) {
             area.sides[axis].start /= per;
             area.sides[axis].end /= per;
@@ -264,7 +267,7 @@ Snapped snap(SnapContainer const& c, ScrollOffset from, ScrollOffset asked, Snap
 {
     Snapped out;
     float const start[2] = { from.x, from.y };
-    float at[2] = { std::clamp(asked.x, 0.0f, c.range[0]), std::clamp(asked.y, 0.0f, c.range[1]) };
+    float at[2] = { std::clamp(asked.x, c.least[0], c.range[0]), std::clamp(asked.y, c.least[1], c.range[1]) };
     float const wanted[2] = { at[0], at[1] };
     std::optional<Found> found[2];
     for (std::size_t axis = 0; axis < 2; ++axis) {

@@ -812,9 +812,11 @@ void dump_fragments(layout::Fragment const& fragment, int depth)
         flags += " image";
     if (fragment.control)
         flags += " control";
-    if (fragment.scroll_range_x > 0 || fragment.scroll_range_y > 0) {
+    if (fragment.scroll_extent_x() > 0 || fragment.scroll_extent_y() > 0) {
         std::ostringstream range;
         range << " scrolls " << fragment.scroll_range_x << "x" << fragment.scroll_range_y;
+        if (fragment.scroll_least_x < 0 || fragment.scroll_least_y < 0)
+            range << " from " << fragment.scroll_least_x << "x" << fragment.scroll_least_y;
         flags += range.str();
     }
     std::cout << indent << name << " @ " << fragment.x << "," << fragment.y << " " << fragment.width << "x"
@@ -946,7 +948,7 @@ void census_declaration(css::Declaration const& declaration, FeatureCensus& cens
     else if (name == "text-transform")
         return; // text-transform is written
     else if (name == "text-overflow")
-        ++census["text-properties"];
+        return; // text-overflow is written
     else if (name == "columns" || name == "column-count" || name == "column-width")
         ++census["multi-column"];
     else if (name == "object-fit" || name == "aspect-ratio")

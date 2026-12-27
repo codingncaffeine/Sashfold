@@ -99,6 +99,14 @@ struct ElementScroll {
     float y = 0;
     float range_x = 0;
     float range_y = 0;
+    // The least offsets, zero or below, of one scrolled back from where its
+    // content starts.
+    float least_x = 0;
+    float least_y = 0;
+    // How far the content of one that scrolls reaches past it along an axis
+    // it only clips: part of its scrollWidth or scrollHeight all the same.
+    float clipped_x = 0;
+    float clipped_y = 0;
     // Whether the box scrolls; one that does not reports where its content
     // reaches past it (its scrollWidth and scrollHeight), at offset 0.
     bool scrolls = true;

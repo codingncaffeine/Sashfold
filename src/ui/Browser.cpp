@@ -5228,9 +5228,9 @@ struct Browser::Impl {
         layout::Fragment const& box, float delta, layout::ScrollOffsets const& at)
     {
         layout::ScrollOffset const now = layout::scroll_of(box, &at);
-        if ((delta > 0 && now.y < box.scroll_range_y) || (delta < 0 && now.y > 0))
+        if ((delta > 0 && now.y < box.scroll_range_y) || (delta < 0 && now.y > box.scroll_least_y))
             return layout::ScrollOffset { 0, delta };
-        if ((delta > 0 && now.x < box.scroll_range_x) || (delta < 0 && now.x > 0))
+        if ((delta > 0 && now.x < box.scroll_range_x) || (delta < 0 && now.x > box.scroll_least_x))
             return layout::ScrollOffset { delta, 0 };
         return std::nullopt;
     }
@@ -5273,8 +5273,8 @@ struct Browser::Impl {
     {
         if (!box.element)
             return false;
-        want.x = std::clamp(want.x, 0.0f, box.scroll_range_x);
-        want.y = std::clamp(want.y, 0.0f, box.scroll_range_y);
+        want.x = std::clamp(want.x, box.scroll_least_x, box.scroll_range_x);
+        want.y = std::clamp(want.y, box.scroll_least_y, box.scroll_range_y);
         layout::ScrollOffset& at = tab.scrolls[box.element];
         if (want.x == at.x && want.y == at.y)
             return false;
@@ -5309,7 +5309,7 @@ struct Browser::Impl {
         if (!tab.scroller)
             return nullptr;
         layout::Fragment const* const box = fragment_for(tab.layout.root, tab.scroller);
-        if (!box || (box->scroll_range_x <= 0 && box->scroll_range_y <= 0))
+        if (!box || (box->scroll_extent_x() <= 0 && box->scroll_extent_y() <= 0))
             return nullptr;
         return box;
     }
@@ -5444,10 +5444,11 @@ struct Browser::Impl {
                                                          : bar->track.width - bar->thumb.width);
         if (travel <= 0)
             return;
-        float const range = vertical ? box.scroll_range_y : box.scroll_range_x;
+        float const range = vertical ? box.scroll_extent_y() : box.scroll_extent_x();
+        float const least = vertical ? box.scroll_least_y : box.scroll_least_x;
         float const along = std::clamp(((vertical ? py : px) - grab - track_start) / travel, 0.0f, 1.0f);
         layout::ScrollOffset want = at;
-        (vertical ? want.y : want.x) = along * range;
+        (vertical ? want.y : want.x) = least + along * range;
         scroll_box_to(tab, box, want);
     }
 
@@ -6134,8 +6135,8 @@ struct Browser::Impl {
             return false;
         FrameView& view = *chain.back().view;
         layout::ScrollOffset const at = layout::scroll_of(box, &view.scrolls);
-        layout::ScrollOffset const want { std::clamp(at.x + dx, 0.0f, box.scroll_range_x),
-            std::clamp(at.y + dy, 0.0f, box.scroll_range_y) };
+        layout::ScrollOffset const want { std::clamp(at.x + dx, box.scroll_least_x, box.scroll_range_x),
+            std::clamp(at.y + dy, box.scroll_least_y, box.scroll_range_y) };
         if (want.x == at.x && want.y == at.y)
             return false;
         view.scrolls[box.element] = want;
@@ -8095,6 +8096,10 @@ struct Browser::Impl {
             at.y = static_cast<float>(to_css_px(*owner, at.y));
             at.range_x = static_cast<float>(to_css_px(*owner, at.range_x));
             at.range_y = static_cast<float>(to_css_px(*owner, at.range_y));
+            at.least_x = static_cast<float>(to_css_px(*owner, at.least_x));
+            at.least_y = static_cast<float>(to_css_px(*owner, at.least_y));
+            at.clipped_x = static_cast<float>(to_css_px(*owner, at.clipped_x));
+            at.clipped_y = static_cast<float>(to_css_px(*owner, at.clipped_y));
             return at;
         };
         hooks.scroll_element = [this, document](dom::Element const& element, float x, float y) {
@@ -20247,7 +20252,7 @@ struct Browser::Impl {
             auto const reachable = [](css::Overflow overflow) {
                 return overflow == css::Overflow::Auto || overflow == css::Overflow::Scroll;
             };
-            if ((fragment.scroll_range_y > 0 && reachable(s.overflow_y)) || (fragment.scroll_range_x > 0 && reachable(s.overflow_x)))
+            if ((fragment.scroll_extent_y() > 0 && reachable(s.overflow_y)) || (fragment.scroll_extent_x() > 0 && reachable(s.overflow_x)))
                 out.insert(fragment.element);
         }
         for (layout::Fragment const& child : fragment.children)
@@ -21482,7 +21487,7 @@ struct Browser::Impl {
                 [&](KeptScroller const& one) { return one.apart && one.element == box.element; });
             bool const scrolls = box.element && box.element != root && box.element->parent() != root && !windows_own
                 && layout::is_scroll_container(box) && reader_can_scroll(box)
-                && (box.scroll_range_y > 0 || box.scroll_range_x > 0 || holds_push(box));
+                && (box.scroll_extent_y() > 0 || box.scroll_extent_x() > 0 || holds_push(box));
             if (listened || scrolls) {
                 out.push_back(Rect { static_cast<int>(std::floor(box.x)), static_cast<int>(std::floor(box.y)),
                     static_cast<int>(std::ceil(box.width)) + 1, static_cast<int>(std::ceil(box.height)) + 1 });
@@ -23185,7 +23190,7 @@ struct Browser::Impl {
                 if (candidates.size() >= 8)
                     return;
                 bool const scrolls = box.element != nullptr && box.element != root && box.element->parent() != root && layout::is_scroll_container(box)
-                    && reader_can_scroll(box) && (box.scroll_range_y > 0 || box.scroll_range_x > 0);
+                    && reader_can_scroll(box) && (box.scroll_extent_y() > 0 || box.scroll_extent_x() > 0);
                 if (!scrolls) {
                     for (layout::Fragment const& child : box.children)
                         walk(child);
@@ -23200,7 +23205,7 @@ struct Browser::Impl {
                 int const across = static_cast<int>(std::lround(at.x));
                 int const most_across = std::max(0, static_cast<int>(std::lround(box.scroll_range_x)));
                 bool const down_alone = std::abs(at.y - static_cast<float>(offset)) < 0.01f && std::abs(at.x - static_cast<float>(across)) < 0.01f
-                    && most > 0 && !port.is_empty() && port.height + most <= 32768 && port.width + most_across <= 8192;
+                    && most > 0 && box.scroll_least_x >= 0 && box.scroll_least_y >= 0 && !port.is_empty() && port.height + most <= 32768 && port.width + most_across <= 8192;
                 bool with_a_plane = false;
                 for (ActivePlane const& plane : planes)
                     with_a_plane = with_a_plane || holds(box.element, plane.kept->element) || holds(plane.kept->element, box.element);

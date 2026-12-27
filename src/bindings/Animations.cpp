@@ -259,10 +259,13 @@ std::optional<css::ScrollGeometry> measure_timeline(Realm::Internals& in, css::A
     std::size_t const i = across ? 0 : 1;
     css::ScrollGeometry at;
     at.offset = static_cast<double>(across ? container->now.x : container->now.y);
-    at.range = static_cast<double>(container->range[i]);
-    // A right-to-left or bottom-up scroller counts from its far end.
-    if (scroller_style && across && scroller_style->direction == css::Direction::Rtl && !vertical_mode)
-        at.offset = std::fabs(at.offset);
+    at.range = static_cast<double>(container->range[i] - container->least[i]);
+    // A scroller whose content starts at its far edge counts from there.
+    if (scroller_style) {
+        layout::ScrollOrigin const origin = layout::scroll_origin_of(*scroller_style);
+        at.offset = (across ? origin.right : origin.bottom) ? static_cast<double>(container->range[i]) - at.offset
+                                                            : at.offset - static_cast<double>(container->least[i]);
+    }
     if (!view)
         return at;
     at.view = true;

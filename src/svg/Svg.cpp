@@ -2335,13 +2335,13 @@ namespace {
 // CSS px: the bitmap is width * zoom_x by height * zoom_y, and content
 // without a viewBox to fit it is scaled by as much.
 Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float width, float height,
-    Pictures const* pictures, float zoom_x, float zoom_y, dom::Element const* view = nullptr);
+    Pictures const* pictures, float zoom_x, float zoom_y, dom::Element const* view = nullptr, Overhang const& over = {});
 
 }
 
-Bitmap render(dom::Element const& svg, css::StyleMap const& styles, float width, float height, Pictures const* pictures)
+Bitmap render(dom::Element const& svg, css::StyleMap const& styles, float width, float height, Pictures const* pictures, Overhang const& over)
 {
-    return render_zoomed(svg, styles, width, height, pictures, 1, 1);
+    return render_zoomed(svg, styles, width, height, pictures, 1, 1, nullptr, over);
 }
 
 namespace {
@@ -2367,7 +2367,7 @@ Matrix zoom_and_pan(dom::Element const& root, float device_x = 1, float device_y
 }
 
 Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float css_width, float css_height,
-    Pictures const* pictures, float zoom_x, float zoom_y, dom::Element const* view)
+    Pictures const* pictures, float zoom_x, float zoom_y, dom::Element const* view, Overhang const& over)
 {
     float const width = css_width * zoom_x;
     float const height = css_height * zoom_y;
@@ -2375,7 +2375,7 @@ Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float
         return Bitmap(1, 1, Color::rgba(0, 0, 0, 0));
     int const w = std::max(1, static_cast<int>(std::lround(std::min(width, 1.0e5f))));
     int const h = std::max(1, static_cast<int>(std::lround(std::min(height, 1.0e5f))));
-    Bitmap target(w, h, Color::rgba(0, 0, 0, 0));
+    Bitmap target(w + over.left + over.right, h + over.top + over.bottom, Color::rgba(0, 0, 0, 0));
     if (!svg.is_svg("svg"))
         return target;
     Context context { svg, styles, target, {}, 200000, pictures };
@@ -2387,7 +2387,8 @@ Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float
     dom::Element const& framing = view && parse_view_box(attribute(*view, "viewBox")) ? *view : svg;
     std::optional<ViewBox> const box = parse_view_box(attribute(framing, "viewBox"));
     AspectRatio const ratio = parse_aspect_ratio(attribute(framing, "preserveAspectRatio"));
-    state.ctm = (box ? view_box_transform(box, ratio, 0, 0, width, height) : Matrix::scale(zoom_x, zoom_y)).then(zoom_and_pan(svg, zoom_x, zoom_y));
+    state.ctm = (box ? view_box_transform(box, ratio, 0, 0, width, height) : Matrix::scale(zoom_x, zoom_y)).then(zoom_and_pan(svg, zoom_x, zoom_y))
+                    .then(Matrix::translate(static_cast<float>(over.left), static_cast<float>(over.top)));
     state.viewport_width = box ? box->width : css_width;
     state.viewport_height = box ? box->height : css_height;
     state.opacity = 1; // the element's own opacity is the box's, painted by the page

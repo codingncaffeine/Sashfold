@@ -491,6 +491,13 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 	scroll-snap-type (type: discrete) has testAccumulation function
 	scroll-snap-type: "none" onto "x mandatory"
 	scroll-snap-type: "x mandatory" onto "none"
+	scrollbar-gutter (type: discrete) has testAccumulation function
+	scrollbar-gutter: "auto" onto "stable both-edges"
+	scrollbar-gutter: "auto" onto "stable"
+	scrollbar-gutter: "stable both-edges" onto "auto"
+	scrollbar-gutter: "stable both-edges" onto "stable"
+	scrollbar-gutter: "stable" onto "auto"
+	scrollbar-gutter: "stable" onto "stable both-edges"
 	shape-outside (type: discrete) has testAccumulation function
 	shape-outside: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	shape-outside: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
@@ -1097,6 +1104,13 @@ web-animations/animation-model/animation-types/addition-per-property-002.html
 	scroll-snap-type (type: discrete) has testAddition function
 	scroll-snap-type: "none" onto "x mandatory"
 	scroll-snap-type: "x mandatory" onto "none"
+	scrollbar-gutter (type: discrete) has testAddition function
+	scrollbar-gutter: "auto" onto "stable both-edges"
+	scrollbar-gutter: "auto" onto "stable"
+	scrollbar-gutter: "stable both-edges" onto "auto"
+	scrollbar-gutter: "stable both-edges" onto "stable"
+	scrollbar-gutter: "stable" onto "auto"
+	scrollbar-gutter: "stable" onto "stable both-edges"
 	shape-outside (type: discrete) has testAddition function
 	shape-outside: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	shape-outside: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
@@ -1840,6 +1854,16 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 	scroll-snap-type uses discrete animation when animating between "none" and "x mandatory" with effect easing
 	scroll-snap-type uses discrete animation when animating between "none" and "x mandatory" with keyframe easing
 	scroll-snap-type uses discrete animation when animating between "none" and "x mandatory" with linear easing
+	scrollbar-gutter (type: discrete) has testInterpolation function
+	scrollbar-gutter uses discrete animation when animating between "auto" and "stable both-edges" with effect easing
+	scrollbar-gutter uses discrete animation when animating between "auto" and "stable both-edges" with keyframe easing
+	scrollbar-gutter uses discrete animation when animating between "auto" and "stable both-edges" with linear easing
+	scrollbar-gutter uses discrete animation when animating between "auto" and "stable" with effect easing
+	scrollbar-gutter uses discrete animation when animating between "auto" and "stable" with keyframe easing
+	scrollbar-gutter uses discrete animation when animating between "auto" and "stable" with linear easing
+	scrollbar-gutter uses discrete animation when animating between "stable" and "stable both-edges" with effect easing
+	scrollbar-gutter uses discrete animation when animating between "stable" and "stable both-edges" with keyframe easing
+	scrollbar-gutter uses discrete animation when animating between "stable" and "stable both-edges" with linear easing
 	shape-outside (type: discrete) has testInterpolation function
 	shape-outside uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
 	shape-outside uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing

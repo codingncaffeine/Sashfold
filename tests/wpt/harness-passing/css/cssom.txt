@@ -2973,6 +2973,7 @@ css/cssom/setproperty-null-undefined.html
 	Verify that setting a CSS property to null is treated like empty string.
 css/cssom/shorthand-serialization.html
 	Shorthand serialization with 'initial' value, longhands set individually, one with important flag.
+	Shorthand serialization with 'initial' value, one longhand with important flag.
 	Shorthand serialization with 'initial' value.
 	Shorthand serialization with just longhands.
 	Shorthand serialization with variable and variable from other shorthand.

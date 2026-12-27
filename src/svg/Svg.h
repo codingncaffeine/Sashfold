@@ -44,11 +44,21 @@ IntrinsicSize intrinsic_size(dom::Element const& svg);
 // renderer fetches nothing itself; a `data:` picture it decodes on its own.
 using Pictures = std::function<std::shared_ptr<Bitmap const>(dom::Element const& image)>;
 
-// Draws the element's content into a transparent bitmap of the given size
+// Pixels a drawing has past its viewport on each side.
+struct Overhang {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    bool any() const { return left > 0 || top > 0 || right > 0 || bottom > 0; }
+};
+
+// Draws the element's content into a transparent bitmap of the given size,
+// and as much more on each side as `over` says,
 // in CSS px, the viewBox fitted to it as preserveAspectRatio says.
 // `pictures` answers for the <image> elements that name a resource.
 Bitmap render(dom::Element const& svg, css::StyleMap const& styles, float width, float height,
-    Pictures const* pictures = nullptr);
+    Pictures const* pictures = nullptr, Overhang const& over = {});
 
 // A standalone SVG document's bytes, decoded at the size it declares — the
 // viewBox's when it declares none, 300 by 150 when it has neither — and

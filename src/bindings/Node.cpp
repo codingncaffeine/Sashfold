@@ -717,8 +717,17 @@ bool scrolls_the_page(Realm::Internals& in, dom::Element const& element)
     bool const quirks = in.document->quirks_mode == dom::QuirksMode::Yes;
     if (element.parent() != nullptr && element.parent()->type() == dom::NodeType::Document)
         return !quirks;
-    return quirks && element.is_html("body") && element.parent() != nullptr && element.parent()->is_element()
-        && element.parent()->parent() != nullptr && element.parent()->parent()->type() == dom::NodeType::Document;
+    if (!quirks || !element.is_html("body") || element.parent() == nullptr || !element.parent()->is_element()
+        || element.parent()->parent() == nullptr || element.parent()->parent()->type() != dom::NodeType::Document)
+        return false;
+    // A body that is potentially scrollable, neither it nor the root with a
+    // visible overflow, is a scroller of its own.
+    if (!in.hooks.computed_style)
+        return true;
+    // (The viewport has taken the root's overflow, or else the body's, whose
+    // style is left visible: one the body still has is its own.)
+    css::ComputedStyle const* const own = in.hooks.computed_style(element);
+    return !own || own->overflow_x == css::Overflow::Visible || own->overflow_y == css::Overflow::Visible;
 }
 
 std::pair<double, double> page_scroll(Realm::Internals& in)
@@ -1892,14 +1901,33 @@ void install_element(Realm::Internals& in, js::Object& element)
     element_getter(in, element, "clientTop", [client_metric](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 2); });
     element_getter(in, element, "clientLeft", [client_metric](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 3); });
     // scrollWidth and scrollHeight: a box that scrolls reaches as far as its
-    // padding box and the range beyond it; any other is its own box.
+    // padding box and the range beyond it; any other is its own box. The
+    // page's own scroller reaches as far as the page does.
+    static constexpr auto page_extent = [](Realm::Internals& internals, dom::Element const& e, bool down) -> std::optional<double> {
+        if (!scrolls_the_page(internals, e) || !internals.hooks.snap_container)
+            return std::nullopt;
+        if (internals.hooks.refresh_viewport)
+            internals.hooks.refresh_viewport();
+        double reach = static_cast<double>(down ? internals.hooks.viewport_height : internals.hooks.viewport_width);
+        if (down) {
+            if (std::optional<layout::SnapContainer> const page = internals.hooks.snap_container(*internals.document, nullptr))
+                return std::round(static_cast<double>(page->port[1] + page->range[1]));
+        }
+        std::optional<ElementScroll> const at = internals.hooks.element_scroll ? internals.hooks.element_scroll(e) : std::nullopt;
+        std::optional<LayoutBox> const box = internals.hooks.layout_box ? internals.hooks.layout_box(e) : std::nullopt;
+        if (at && box)
+            reach = std::max(reach, std::round(static_cast<double>(down ? box->y + box->height + at->range_y : box->x + box->width + at->range_x)));
+        return reach;
+    };
     for (bool const vertical : { false, true }) {
         element_getter(in, element, vertical ? "scrollHeight" : "scrollWidth",
             vertical ? +[](Realm::Internals& internals, dom::Element& e) -> Native {
+                if (std::optional<double> const page = page_extent(internals, e, true))
+                    return js::Value::number(*page);
                 if (internals.hooks.element_scroll) {
                     if (std::optional<ElementScroll> const at = internals.hooks.element_scroll(e)) {
                         std::optional<js::Value> const client = internals.interpreter.get(js::Value::object(internals.wrap(e)), "clientHeight");
-                        return js::Value::number((client && client->is_number() ? client->as_number() : 0) + std::round(static_cast<double>(at->range_y)));
+                        return js::Value::number((client && client->is_number() ? client->as_number() : 0) + std::round(static_cast<double>(at->range_y - at->least_y + at->clipped_y)));
                     }
                 }
                 if (!internals.hooks.layout_box)
@@ -1910,10 +1938,12 @@ void install_element(Realm::Internals& in, js::Object& element)
                 return js::Value::number(box ? std::round(static_cast<double>(box->height)) : 0);
             }
                      : +[](Realm::Internals& internals, dom::Element& e) -> Native {
+                           if (std::optional<double> const page = page_extent(internals, e, false))
+                               return js::Value::number(*page);
                            if (internals.hooks.element_scroll) {
                                if (std::optional<ElementScroll> const at = internals.hooks.element_scroll(e)) {
                                    std::optional<js::Value> const client = internals.interpreter.get(js::Value::object(internals.wrap(e)), "clientWidth");
-                                   return js::Value::number((client && client->is_number() ? client->as_number() : 0) + std::round(static_cast<double>(at->range_x)));
+                                   return js::Value::number((client && client->is_number() ? client->as_number() : 0) + std::round(static_cast<double>(at->range_x - at->least_x + at->clipped_x)));
                                }
                            }
                            if (!internals.hooks.layout_box)

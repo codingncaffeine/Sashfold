@@ -664,6 +664,57 @@ std::string inline_layout_specified(css::Declaration const& declaration, std::st
     return inline_layout_text(style, name, written.empty() ? nullptr : &written);
 }
 
+// A declaration of one of css/OverflowStyle.h's properties in its canonical
+// form: the parts in their order, the ones that go without saying left out.
+// Nullopt for another property, and for a value this does not settle.
+std::optional<std::string> overflow_specified(css::Declaration const& declaration, std::string const& name)
+{
+    using Type = css::Token::Type;
+    std::vector<css::ComponentValue const*> const values = significant_values(declaration);
+    if (name.starts_with("overflow-clip-margin")) {
+        // <visual-box> || <length>: padding-box goes without saying beside a
+        // length or alone, and so does a zero beside another box.
+        std::string box;
+        std::string offset;
+        for (css::ComponentValue const* value : values) {
+            std::string text;
+            serialize_values({ *value }, text);
+            if (value->is_token(Type::Ident)) {
+                if (ascii_ci_equals(text, "padding-box") || ascii_ci_equals(text, "border-box") || ascii_ci_equals(text, "content-box"))
+                    box = ascii_lower(text);
+                else
+                    return std::nullopt; // a CSS-wide keyword
+            } else if (value->is_token(Type::Number)) {
+                offset = text + "px";
+            } else {
+                offset = text;
+            }
+        }
+        if (box == "padding-box")
+            box.clear();
+        if (box.empty())
+            return offset.empty() ? "0px" : offset;
+        return offset.empty() || offset == "0px" ? box : box + " " + offset;
+    }
+    if (name != "text-overflow" && name != "block-ellipsis" && name != "max-lines" && name != "continue" && name != "line-clamp"
+        && name != "-webkit-line-clamp" && name != "scroll-marker-group" && name != "scroll-target-group" && name != "scroll-axis-lock"
+        && name != "scrollbar-gutter")
+        return std::nullopt;
+    for (css::ComponentValue const* value : values) {
+        if (!value->is_token())
+            return std::nullopt;
+        if (!value->is_token(Type::Ident))
+            continue;
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+            if (ascii_ci_equals(value->token().value, wide))
+                return std::string(wide);
+        }
+    }
+    css::ComputedStyle style;
+    css::apply_declaration_alone(style, declaration);
+    return css::overflow_property_text(style, name, true, length_text);
+}
+
 // A specified value in its canonical form where that is what it computes to
 // — keywords, px and percentages, for the properties of the modules whose
 // values are kept in files of their own — and as written otherwise.
@@ -683,6 +734,16 @@ std::string specified_text(css::Declaration const& declaration)
         css::apply_declaration_alone(style, declaration);
         if (style.color_scheme.written)
             return *style.color_scheme.written;
+    }
+    if (name == "overflow") {
+        // One keyword where the two axes say the same.
+        std::vector<css::ComponentValue const*> const axes = significant_values(declaration);
+        if (axes.size() == 2 && axes[0]->is_token(Type::Ident) && axes[1]->is_token(Type::Ident)
+            && ascii_ci_equals(axes[0]->token().value, axes[1]->token().value)) {
+            std::string text;
+            serialize_values({ *axes[0] }, text);
+            return text;
+        }
     }
     if (name == "shape-outside" || name == "clip-path" || name == "offset-path") {
         auto const one = [](css::ComponentValue const& value) {
@@ -841,6 +902,8 @@ std::string specified_text(css::Declaration const& declaration)
         css::apply_declaration_alone(style, declaration);
         return style.animation ? animation_property_text(style, name) : value_text(declaration);
     }
+    if (std::optional<std::string> const text = overflow_specified(declaration, name))
+        return *text;
     if (!name.starts_with("scroll-") && !name.starts_with("overscroll-"))
         return value_text(declaration);
     for (css::ComponentValue const& value : declaration.value) {
@@ -903,6 +966,26 @@ std::optional<std::string> part_of_shorthand(css::Declaration const& declaration
                 return whole;
         }
         return inline_layout_specified(declaration, part);
+    }
+    // line-clamp and overflow-clip-margin: each longhand as the whole sets it.
+    if (declaration.name == "line-clamp" || declaration.name == "-webkit-line-clamp" || declaration.name == "overflow-clip-margin") {
+        std::vector<std::string_view> const* const longhands = css::shorthand_longhands(declaration.name);
+        if (!longhands || std::find(longhands->begin(), longhands->end(), part) == longhands->end())
+            return std::nullopt;
+        std::string const whole = value_text(declaration);
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+            if (ascii_ci_equals(whole, wide))
+                return whole;
+        }
+        if (declaration.name == "overflow-clip-margin")
+            return specified_text(declaration);
+        for (css::ComponentValue const& value : declaration.value) {
+            if (value.is_function())
+                return std::string(); // it waits on a substitution
+        }
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        return css::overflow_property_text(style, part, true, length_text);
     }
     // The shorthands of timelines and animations: each part as the whole
     // computes it.
@@ -1007,7 +1090,12 @@ std::string declaration_value(StyleDeclarationObject const& style, std::string c
     std::vector<css::Declaration> const declarations = declarations_of(style);
     // The last word on it: its own declaration, or the part of a shorthand
     // written since that falls to it.
+    std::optional<std::vector<std::string>> const own_parts = shorthand_parts(lower);
     for (std::size_t i = declarations.size(); i-- > 0;) {
+        // A shorthand one of whose parts was written again since is read
+        // from its parts.
+        if (own_parts && std::find(own_parts->begin(), own_parts->end(), declarations[i].name) != own_parts->end())
+            break;
         if (declarations[i].name == lower)
             return specified_text(declarations[i]);
         if (std::optional<std::string> const part = part_of_shorthand(declarations[i], lower))
@@ -2011,6 +2099,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "display") {
         if (style.grid_lanes)
             return style.display == css::Display::InlineGrid ? "inline-grid-lanes" : "grid-lanes";
+        // The legacy flexible box reads as it was written while no clamp
+        // makes a block container of it (css-overflow-4 §6.1.1).
+        if (style.webkit_box && (style.display == css::Display::Flex || style.display == css::Display::InlineFlex))
+            return style.display == css::Display::Flex ? "-webkit-box" : "-webkit-inline-box";
         return display_text(style.display);
     }
     if (name == "position") {
@@ -2047,7 +2139,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return "visible";
     };
     if (name == "overflow")
-        return overflow_text(style.overflow);
+        return overflow_text(style.overflow_x) + (style.overflow_x == style.overflow_y ? "" : " " + overflow_text(style.overflow_y));
     if (name == "overflow-x")
         return overflow_text(style.overflow_x);
     if (name == "overflow-y")
@@ -2346,7 +2438,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             std::string_view const sides[4] = { block_start, block_end, inline_start, inline_end };
             static constexpr std::string_view suffixes[4] = { "block-start", "block-end", "inline-start", "inline-end" };
             for (std::string_view const prefix : { std::string_view("inset-"), std::string_view("margin-"), std::string_view("padding-"),
-                     std::string_view("scroll-margin-"), std::string_view("scroll-padding-") }) {
+                     std::string_view("scroll-margin-"), std::string_view("scroll-padding-"), std::string_view("overflow-clip-margin-") }) {
                 if (!logical.starts_with(prefix))
                     continue;
                 for (int i = 0; i < 4; ++i) {
@@ -2376,6 +2468,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             }
             std::string_view const inline_size = vertical ? "height" : "width";
             std::string_view const block_size = vertical ? "width" : "height";
+            if (logical == "overflow-inline") return vertical ? "overflow-y" : "overflow-x";
+            if (logical == "overflow-block") return vertical ? "overflow-x" : "overflow-y";
             if (logical == "overscroll-behavior-inline") return vertical ? "overscroll-behavior-y" : "overscroll-behavior-x";
             if (logical == "overscroll-behavior-block") return vertical ? "overscroll-behavior-x" : "overscroll-behavior-y";
             if (logical == "inline-size") return std::string(inline_size);
@@ -3044,8 +3138,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         if (name == "shape-outside")
             return shape.shape ? css::clip_path_text(*shape.shape, css::ClipPath::Box::Margin, length_text) : image_text(shape.image);
     }
-    if (name == "text-overflow")
-        return style.text_overflow_ellipsis ? "ellipsis" : "clip";
+    if (std::optional<std::string> const text = css::overflow_property_text(style, name, false, length_text))
+        return *text;
     if (name == "text-wrap-mode")
         return style.white_space == css::WhiteSpace::NoWrap || style.white_space == css::WhiteSpace::Pre ? "nowrap" : "wrap";
     if (name == "text-wrap-style" || name == "text-wrap") {
@@ -3336,7 +3430,7 @@ constexpr std::string_view computed_longhands[] = {
     "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
     "animation-play-state", "animation-range-end", "animation-range-start", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
     "backdrop-filter", "backface-visibility", "background-attachment", "background-blend-mode", "background-clip", "background-color", "background-image",
-    "background-origin", "background-position", "background-repeat", "background-size", "baseline-shift", "baseline-source", "block-size",
+    "background-origin", "background-position", "background-repeat", "background-size", "baseline-shift", "baseline-source", "block-ellipsis", "block-size",
     "border-block-end-color", "border-block-end-style", "border-block-end-width", "border-block-start-color",
     "border-block-start-style", "border-block-start-width", "border-bottom-color", "border-bottom-left-radius",
     "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-collapse", "border-end-end-radius", "border-end-start-radius",
@@ -3349,7 +3443,7 @@ constexpr std::string_view computed_longhands[] = {
     "caption-side", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "color-scheme", "column-count", "column-fill", "column-gap",
     "column-rule-color", "column-rule-style", "column-rule-width", "column-span", "column-width",
     "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
-    "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
+    "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility", "continue",
     "counter-increment", "counter-reset", "counter-set", "cursor", "cx", "cy", "d", "direction", "display", "dominant-baseline", "empty-cells", "fill",
     "fill-opacity", "fill-rule", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap",
     "float", "flood-color", "flood-opacity", "flow-tolerance", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
@@ -3363,18 +3457,21 @@ constexpr std::string_view computed_longhands[] = {
     "line-fit-edge", "line-height", "list-style-image", "list-style-position", "list-style-type", "margin-block-end",
     "margin-block-start", "margin-bottom", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right",
     "margin-top", "marker-end", "marker-mid", "marker-start", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
-    "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
+    "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-lines", "max-width", "min-block-size",
     "min-height", "min-inline-size", "min-width", "mix-blend-mode", "object-fit", "object-position", "object-view-box", "opacity", "order",
-    "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
+    "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-block",
+    "overflow-clip-margin-block-end", "overflow-clip-margin-block-start", "overflow-clip-margin-bottom", "overflow-clip-margin-inline-end",
+    "overflow-clip-margin-inline-start", "overflow-clip-margin-left", "overflow-clip-margin-right", "overflow-clip-margin-top",
+    "overflow-inline", "overflow-wrap", "overflow-x", "overflow-y",
     "overscroll-behavior-block", "overscroll-behavior-inline", "overscroll-behavior-x", "overscroll-behavior-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
     "padding-left", "padding-right", "padding-top", "paint-order", "perspective", "perspective-origin", "pointer-events",
-    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "r", "right", "rotate", "row-gap", "rx", "ry", "scale", "scroll-behavior",
+    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "r", "right", "rotate", "row-gap", "rx", "ry", "scale", "scroll-axis-lock", "scroll-behavior",
     "scroll-margin-block-end", "scroll-margin-block-start", "scroll-margin-bottom", "scroll-margin-inline-end",
-    "scroll-margin-inline-start", "scroll-margin-left", "scroll-margin-right", "scroll-margin-top", "scroll-padding-block-end",
+    "scroll-margin-inline-start", "scroll-margin-left", "scroll-margin-right", "scroll-margin-top", "scroll-marker-group", "scroll-padding-block-end",
     "scroll-padding-block-start", "scroll-padding-bottom", "scroll-padding-inline-end", "scroll-padding-inline-start",
     "scroll-padding-left", "scroll-padding-right", "scroll-padding-top", "scroll-snap-align", "scroll-snap-stop",
-    "scroll-snap-type", "scroll-timeline-axis", "scroll-timeline-name", "shape-image-threshold", "shape-margin", "shape-outside", "shape-rendering", "stop-color", "stop-opacity", "stroke",
+    "scroll-snap-type", "scroll-target-group", "scroll-timeline-axis", "scroll-timeline-name", "scrollbar-gutter", "shape-image-threshold", "shape-margin", "shape-outside", "shape-rendering", "stop-color", "stop-opacity", "stroke",
     "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
     "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-anchor", "text-box-edge", "text-box-trim", "text-decoration-color",
     "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",

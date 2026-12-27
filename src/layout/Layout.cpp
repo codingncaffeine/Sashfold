@@ -69,10 +69,14 @@ void shift_own(FragmentData& fragment, float dx, float dy)
         *fragment.last_baseline += dy;
     if (fragment.first_baseline)
         *fragment.first_baseline += dy;
+    if (fragment.cut_bottom)
+        *fragment.cut_bottom += dy;
     if (fragment.elision) {
-        fragment.elision->left += dx;
-        fragment.elision->right += dx;
+        fragment.elision->left += fragment.elision->swapped ? dy : dx;
+        fragment.elision->right += fragment.elision->swapped ? dy : dx;
     }
+    for (Fragment::LineBox& line : fragment.turned_lines)
+        line.baseline += dx;
     for (Fragment::LineBox& line : fragment.lines) {
         line.baseline += dy;
         line.top += dy;
@@ -207,7 +211,13 @@ bool establishes_bfc(ComputedStyle const& style)
     return is_floating(style) || style.display == Display::FlowRoot
         || style.display == Display::Flex || style.display == Display::Grid
         || style.display == Display::Table || is_atomic_inline(style)
-        || style.overflow != css::Overflow::Visible
+        // css-overflow-3 §3.1: a scroll container does, a box that only clips
+        // does not.
+        || css::scrolls(style.overflow_x) || css::scrolls(style.overflow_y)
+        // css-overflow-4 §6.4: so does one that clamps its lines or discards
+        // what does not fit.
+        || clamps_lines(style)
+        || (style.overflowing && style.overflowing->continues == css::OverflowStyle::Continue::Discard && css::is_block_container_display(style.display))
         || (style.multicol() && (style.display == Display::Block || style.display == Display::ListItem))
         // css-align-3 §5.1.1: a block container whose align-content is not
         // normal establishes an independent formatting context.
@@ -216,6 +226,12 @@ bool establishes_bfc(ComputedStyle const& style)
         // css-conditional-5 §6.1: a size container, of both axes or of the
         // inline one, establishes an independent formatting context.
         || (style.container_type & (ComputedStyle::container_size | ComputedStyle::container_inline_size)) != 0;
+}
+
+// The same for an element's box: a fieldset's is always one (HTML §15.3.13).
+bool establishes_bfc(dom::Element const& element, ComputedStyle const& style)
+{
+    return establishes_bfc(style) || element.is_html("fieldset");
 }
 
 // A control drawn whole, from what it holds, with nothing inside it laid
@@ -1406,6 +1422,9 @@ struct BlockOptions {
     // content is then aligned inside it. The box is laid out to its content
     // and the caller carries the floor, so `vertical-align` has room to work.
     bool height_is_minimum = false;
+    // Measured for what its content takes: a height the box has written is
+    // not there at all, not even for a percentage inside.
+    bool height_is_unwritten = false;
     // A list item whose marker goes INSIDE its box: the marker's text, to be
     // put at the head of the item's own inline content so the first line
     // begins with it and everything else moves along. Empty for a marker
@@ -1718,7 +1737,7 @@ struct Layouter {
     // measured before it is placed, and an item that is itself a flex
     // container measures its own items each time, so without this a chain
     // of nested containers costs two to the power of its depth.
-    mutable std::map<std::tuple<dom::Element const*, float, float, int>, float> measured_heights;
+    mutable std::map<std::tuple<dom::Element const*, float, float, int, bool>, float> measured_heights;
 
     using OutOfFlow = OutOfFlowRecord;
 
@@ -2038,6 +2057,17 @@ struct Layouter {
         }
         for (Box const& child : box.children)
             add_inline_holder(area, child, holder);
+    }
+
+    // Whether an inline box has its pieces only among what is set aside.
+    static bool holder_set_aside(Box const& within, dom::Element const& holder)
+    {
+        InlineHolderArea area;
+        for (Box const& aside : within.skipped)
+            add_inline_holder(area, aside, holder);
+        if (area.found)
+            return true;
+        return std::any_of(within.children.begin(), within.children.end(), [&](Box const& child) { return holder_set_aside(child, holder); });
     }
 
     // Remembers an out-of-flow child for its containing block, and answers
@@ -2595,7 +2625,7 @@ struct Layouter {
             for (std::string const& name : box.style->anchor->names)
                 found.push_back({ name, box.x, box.y, box.width, box.height, box.element, box.style, between, fixed });
         }
-        bool const scrolls = box.element && box.style && box.style->overflow_applies && css::scrolls(box.style->overflow_x);
+        bool const scrolls = box.element && box.style && box.style->overflow_applies && (css::scrolls(box.style->overflow_x) || css::scrolls(box.style->overflow_y));
         if (scrolls)
             scrollers.push_back(box.element);
         for (Box const& child : box.children)
@@ -3280,6 +3310,7 @@ struct Layouter {
             float in_y = outer_y;
             float in_width = outer_width;
             float in_height = outer_height;
+            bool aside = false; // its containing block is behind a clamp point
             if (box.inline_holder) {
                 InlineHolderArea area;
                 for (Box const& child : parent.children)
@@ -3289,9 +3320,12 @@ struct Layouter {
                     in_y = area.top;
                     in_width = std::max(0.0f, area.right - area.left);
                     in_height = std::max(0.0f, area.bottom - area.top);
+                } else {
+                    aside = holder_set_aside(parent, *box.inline_holder);
                 }
             }
-            if (anchored && parent.style && parent.style->overflow_applies && css::scrolls(parent.style->overflow_x)) {
+            if (anchored && parent.style && parent.style->overflow_applies
+                && (css::scrolls(parent.style->overflow_x) || css::scrolls(parent.style->overflow_y))) {
                 AnchorPlacing const asking(*this, box, &*anchors, outer_x, outer_y, outer_width, outer_height, cb_rtl);
                 if (asking.anchor({})) {
                     if (!scrollable)
@@ -3408,6 +3442,10 @@ struct Layouter {
                 } else {
                     box.element->anchor_remembered.reset();
                 }
+            }
+            if (aside) {
+                parent.skipped.push_back(std::move(placed->fragment));
+                continue;
             }
             parent.children.push_back(std::move(placed->fragment));
             if (anchors) {
@@ -4268,8 +4306,8 @@ struct Layouter {
             // content, which is what every engine shows.
             if (is_scroll_container(box)) {
                 ScrollOffset const at = scrolled && box.element ? scroll_of(box, scrolled) : ScrollOffset {};
-                inner.left -= at.x;
-                inner.top -= at.y;
+                inner.left += box.scroll_least_x - at.x;
+                inner.top += box.scroll_least_y - at.y;
                 inner.right += box.scroll_range_x - at.x;
                 inner.bottom += box.scroll_range_y - at.y;
             }
@@ -4303,8 +4341,12 @@ struct Layouter {
     struct Reach {
         float right = 0;
         float bottom = 0;
+        float left = std::numeric_limits<float>::max();
+        float top = std::numeric_limits<float>::max();
         void take(Reach const& other)
         {
+            left = std::min(left, other.left);
+            top = std::min(top, other.top);
             right = std::max(right, other.right);
             bottom = std::max(bottom, other.bottom);
         }
@@ -4314,23 +4356,56 @@ struct Layouter {
     // carries the page's y in `x` and the page's x in `baseline_y`, and it
     // takes `width` along its own inline axis whichever way it reads, so
     // its far corner is the same either way. Across the baseline the face
-    // says how far the glyphs reach — a turned run's ascenders face one
-    // way in `vertical-rl` and the other in `sideways-lr`, so the further
-    // of the two answers for both.
+    // says how far the glyphs reach: a turned run's ascenders face right,
+    // and left in `sideways-lr`.
     static Reach run_reach(TextRun const& run)
     {
         if (!run.style || !run.fonts)
             return {};
         text::FaceMetrics const face = run.fonts->primary().metrics(run.style->font_size);
-        if (css::is_vertical(run.mode))
-            return Reach { run.baseline_y + std::max(face.ascent, face.descent), run.x + run.width };
-        return Reach { run.x + run.width, run.baseline_y + face.descent };
+        if (css::is_vertical(run.mode)) {
+            bool const left_facing = run.mode == css::WritingMode::SidewaysLr;
+            return Reach { run.baseline_y + (left_facing ? face.descent : face.ascent), run.x + run.width,
+                run.baseline_y - (left_facing ? face.ascent : face.descent), run.x };
+        }
+        return Reach { run.x + run.width, run.baseline_y + face.descent, run.x, run.baseline_y - face.ascent };
+    }
+
+    // What a box and all it holds reach through a transform that turns them,
+    // each box by its own corners: the bounds of the bounds would be larger.
+    static void reach_through(Fragment const& box, css::PlaneTransform const& through, Reach& out)
+    {
+        auto const take = [&](Reach const& flat) {
+            double left = 0;
+            double top = 0;
+            double right = 0;
+            double bottom = 0;
+            if (flat.right >= flat.left && flat.bottom >= flat.top
+                && through.map_rect(static_cast<double>(flat.left), static_cast<double>(flat.top), static_cast<double>(flat.right - flat.left),
+                    static_cast<double>(flat.bottom - flat.top), left, top, right, bottom))
+                out.take(Reach { static_cast<float>(right), static_cast<float>(bottom), static_cast<float>(left), static_cast<float>(top) });
+        };
+        take(Reach { box.x + box.width, box.y + box.height, box.x, box.y });
+        if (box.control && !box.control->contents)
+            return;
+        if (box.style && box.style->overflow_applies && box.style->overflow_x != css::Overflow::Visible && box.style->overflow_y != css::Overflow::Visible)
+            return;
+        for (TextRun const& run : box.runs)
+            take(run_reach(run));
+        for (Fragment const& child : box.children) {
+            if (child.fixed || child.cut_bottom || (child.width <= 0 && child.height <= 0 && child.children.empty()))
+                continue;
+            if (child.transform)
+                reach_through(child, through * child.transform->about(static_cast<double>(child.x), static_cast<double>(child.y)), out);
+            else
+                reach_through(child, through, out);
+        }
     }
 
     // css-overflow-3 §3: what a box that scrolls can be moved to reveal.
     // The scrollable overflow region is the union of the box's own padding
-    // box with everything inside it, and only its end edges matter — a
-    // reader cannot scroll back past the point the content starts at, so
+    // box with everything inside it, less what lies past the edges its
+    // content starts at — a reader cannot scroll back past that point, so
     // anything reaching off the start edge stays out of reach here, as it
     // does in every engine. The end padding is part of the region.
     //
@@ -4350,19 +4425,28 @@ struct Layouter {
             && (box.style->transforms->frame & css::Transforms::frame_turned) != 0;
         if (!box.transform || turned)
             return flat;
+        css::PlaneTransform const& own = *box.transform;
+        if (own.h[1] != 0 || own.h[3] != 0) {
+            Reach out {};
+            reach_through(box, own.about(static_cast<double>(box.x), static_cast<double>(box.y)), out);
+            return out;
+        }
         double left = 0;
         double top = 0;
         double right = 0;
         double bottom = 0;
         if (!box.transform->about(static_cast<double>(box.x), static_cast<double>(box.y))
-                 .map_rect(static_cast<double>(box.x), static_cast<double>(box.y), static_cast<double>(flat.right - box.x),
-                     static_cast<double>(flat.bottom - box.y), left, top, right, bottom))
+                 .map_rect(static_cast<double>(flat.left), static_cast<double>(flat.top), static_cast<double>(flat.right - flat.left),
+                     static_cast<double>(flat.bottom - flat.top), left, top, right, bottom))
             return Reach {};
-        return Reach { static_cast<float>(right), static_cast<float>(bottom) };
+        return Reach { static_cast<float>(right), static_cast<float>(bottom), static_cast<float>(left), static_cast<float>(top) };
     }
     Reach settle_scroll_flat(Fragment& box, float cb_width) const
     {
-        Reach const own { box.x + box.width, box.y + box.height };
+        Reach const own { box.x + box.width, box.y + box.height, box.x, box.y };
+        // (How far a field's text goes was settled with it.)
+        if (box.control && !box.control->contents)
+            return own;
         // What is inside the box, kept apart from the box's own border box:
         // the box itself is the scrollport, not something to scroll to.
         Reach inside {};
@@ -4382,16 +4466,55 @@ struct Layouter {
         // measures them, and reach nothing: paint containment holds them.
         for (Fragment& child : box.skipped)
             static_cast<void>(settle_scroll(child, inner_width));
+        auto const unreachable = [&](Reach const& at) {
+            if (!is_scroll_container(box))
+                return false;
+            ScrollOrigin const from = scroll_origin_of(*box.style);
+            // One that only touches the edge is past it, unless it is a mere line there.
+            auto const before = [](float end, float edge, bool has_size) { return has_size ? end <= edge : end < edge; };
+            bool const wide = at.right > at.left;
+            bool const tall = at.bottom > at.top;
+            return (from.right ? before(-at.left, box.style->border_right.width - box.x - box.width, wide)
+                               : before(at.right, box.x + box.style->border_left.width, wide))
+                || (from.bottom ? before(-at.top, box.style->border_bottom.width - box.y - box.height, tall)
+                                : before(at.bottom, box.y + box.style->border_top.width, tall));
+        };
+        std::optional<float> inner_height;
+        if (box.style && !box.style->height.is_auto())
+            inner_height = std::max(0.0f, box.height - box.style->border_top.width - box.style->border_bottom.width
+                    - resolve(box.style->padding_top, cb_width) - resolve(box.style->padding_bottom, cb_width));
+        bool const own_rtl = box.style && box.style->direction == css::Direction::Rtl;
+        bool transformed_in_flow = false;
+        Reach floats {};
         for (Fragment& child : box.children) {
             Reach const child_reach = settle_scroll(child, inner_width);
-            if (child.fixed)
+            if (child.fixed || child.cut_bottom)
                 continue;
-            inside.take(child_reach);
+            // An empty box of no size is nothing to scroll to, and nor is
+            // what lies wholly past the edges the content starts at.
+            if (child_reach.right <= child_reach.left && child_reach.bottom <= child_reach.top)
+                continue;
+            bool const out_of_reach = unreachable(child_reach);
+            if (!out_of_reach)
+                inside.take(child_reach);
             if (child.style && (child.style->position == css::Position::Absolute))
+                continue;
+            // What a transform moved counts where it was moved to.
+            bool const transformed = child.style && child.style->transformed();
+            transformed_in_flow = transformed_in_flow || transformed;
+            if (transformed && out_of_reach)
                 continue;
             float const margin_right = child.style ? resolve(child.style->margin_right, inner_width) : 0.0f;
             float const margin_bottom = child.style ? resolve(child.style->margin_bottom, inner_width) : 0.0f;
-            in_flow.take(Reach { child.x + child.width + margin_right, child.y + child.height + margin_bottom });
+            float const margin_left = child.style ? resolve(child.style->margin_left, inner_width) : 0.0f;
+            float const margin_top = child.style ? resolve(child.style->margin_top, inner_width) : 0.0f;
+            // What `position: relative` moved, by where it stands in the flow.
+            bool const relative = child.style && child.style->position == css::Position::Relative;
+            float const moved_x = relative ? relative_dx(*child.style, inner_width, own_rtl) : 0.0f;
+            float const moved_y = relative ? relative_dy(*child.style, inner_height) : 0.0f;
+            Reach& into = child.floating ? floats : in_flow;
+            into.take(Reach { child.x - moved_x + child.width + margin_right, child.y - moved_y + child.height + margin_bottom,
+                child.x - moved_x - margin_left, child.y - moved_y - margin_top });
         }
         for (TextRun const& run : box.runs) {
             inside.take(run_reach(run));
@@ -4404,25 +4527,49 @@ struct Layouter {
         ComputedStyle const& s = *box.style;
         if (!css::scrolls(s.overflow_x) && !css::scrolls(s.overflow_y)) {
             // What `overflow: clip` cuts away is not there to be scrolled to.
-            if (s.overflow_x == css::Overflow::Clip)
-                subtree.right = own.right;
-            if (s.overflow_y == css::Overflow::Clip)
-                subtree.bottom = own.bottom;
+            ClipInsets const edges = clip_insets(box);
+            if (s.overflow_x == css::Overflow::Clip) {
+                subtree.right = std::max(own.right, std::min(subtree.right, own.right - edges.right));
+                subtree.left = std::min(own.left, std::max(subtree.left, own.left + edges.left));
+            }
+            if (s.overflow_y == css::Overflow::Clip) {
+                subtree.bottom = std::max(own.bottom, std::min(subtree.bottom, own.bottom - edges.bottom));
+                subtree.top = std::min(own.top, std::max(subtree.top, own.top + edges.top));
+            }
             return subtree;
         }
         // The region is the scrollport itself joined with what is inside
         // it, and the scroll container's end padding comes after that
         // content — a list scrolled to its end shows the padding below the
         // last item, as it does in every engine.
+        float const port_left = box.x + s.border_left.width;
+        float const port_top = box.y + s.border_top.width;
         float const port_right = box.x + box.width - s.border_right.width;
         float const port_bottom = box.y + box.height - s.border_bottom.width;
+        ScrollOrigin const origin = scroll_origin_of(s);
+        // Down its block axis a flow of blocks ends where layout left it,
+        // its last margins collapsed.
+        if (box.flow_extent && !transformed_in_flow) {
+            if (!css::is_vertical(s.writing_mode)) {
+                in_flow.bottom = box.y + *box.flow_extent;
+            } else if (css::blocks_run_left(s.writing_mode)) {
+                in_flow.left = box.x + box.width - *box.flow_extent;
+            } else {
+                in_flow.right = box.x + *box.flow_extent;
+            }
+        }
+        in_flow.take(floats);
         if (css::scrolls(s.overflow_x)) {
-            box.scroll_range_x = std::max(
-                0.0f, std::max(inside.right, in_flow.right + resolve(s.padding_right, cb_width)) - port_right);
+            float const past_right = std::max(inside.right, in_flow.right + resolve(s.padding_right, cb_width)) - port_right;
+            float const past_left = port_left - std::min(inside.left, in_flow.left - resolve(s.padding_left, cb_width));
+            box.scroll_range_x = origin.right ? 0.0f : std::max(0.0f, past_right);
+            box.scroll_least_x = origin.right && past_left > 0 ? -past_left : 0.0f;
         }
         if (css::scrolls(s.overflow_y)) {
-            box.scroll_range_y = std::max(
-                0.0f, std::max(inside.bottom, in_flow.bottom + resolve(s.padding_bottom, cb_width)) - port_bottom);
+            float const past_bottom = std::max(inside.bottom, in_flow.bottom + resolve(s.padding_bottom, cb_width)) - port_bottom;
+            float const past_top = port_top - std::min(inside.top, in_flow.top - resolve(s.padding_top, cb_width));
+            box.scroll_range_y = origin.bottom ? 0.0f : std::max(0.0f, past_bottom);
+            box.scroll_least_y = origin.bottom && past_top > 0 ? -past_top : 0.0f;
         }
         return own;
     }
@@ -4482,25 +4629,120 @@ struct Layouter {
         int width;
         int height;
         std::shared_ptr<Bitmap const> bitmap;
+        svg::Overhang over {};
     };
     mutable std::unordered_map<dom::Element const*, SvgPicture> svg_pictures;
-    // Line clamps (css-overflow-4 §6), innermost last: a box that clamps
-    // counts the lines of its block formatting context as they are made,
-    // and a box with a formatting context of its own inside it — an
-    // inline-block, a float, a flex item — is a barrier its lines do not
-    // pass. Each line box gets the next number, which its runs keep.
+    // Line-clamp containers (css-overflow-4 §6.4.1), innermost last, each with
+    // the clamp opportunities of its block formatting context met so far; a
+    // box with a formatting context of its own inside one — an inline-block,
+    // a float, a flex item — is a barrier: nothing in it is an opportunity of
+    // the container's. The container's content is laid out twice when it is
+    // clamped: once whole, to find the opportunities and what the container's
+    // height would be at each, and again ending at the one chosen, with what
+    // follows laid out still and set aside, never to be painted.
     struct LineClamp {
         bool barrier = false;
-        int remaining = 0; // lines still to be kept
-        std::uint32_t cut_line = 0; // the number of the last line kept
-        float cut_bottom = 0; // that line's bottom as it was made
-        // What text-box-trim takes off that line's end when it is the last
-        // formatted line of a box that trims its end (css-inline-3 §6.2).
+        bool finding = false; // the first of the two layouts
+        bool balances = true; // text-wrap: balance is at work in this layout
+        bool balance_owed = false; // some of the text asked for it
+        std::size_t met = 0; // the opportunities so far
+        std::size_t lines = 0; // the line boxes so far
+        // Nothing in the flow has come since the last line box but the ends
+        // of the boxes around it: an opportunity met now is one the ellipsis
+        // shows at.
+        bool after_line = false;
+        struct Opportunity {
+            std::size_t lines = 0;
+            bool after_line = false;
+            float height = 0; // the container's automatic height, clamped here
+        };
+        std::vector<Opportunity> opportunities {};
+        // The blocks open around the flow, the container first: what stands
+        // below their content.
+        struct OpenBlock {
+            ComputedStyle const* style = nullptr;
+            float content_top = 0;
+            float bottom_edge = 0; // padding and border
+            float margin_bottom = 0;
+            float vertical_edges = 0;
+            bool margin_through = false; // the last margin inside joins its own
+            std::optional<float> height {};
+            std::optional<float> containing_height {};
+        };
+        std::vector<OpenBlock> open {};
+        // The second layout: which opportunity is the clamp point, the lines
+        // before it, and whether the last of those is right in front of it.
+        std::size_t at = static_cast<std::size_t>(-1);
+        std::size_t last_line = 0;
+        bool ends_line = false;
+        bool passed = false; // the clamp point is behind: all that comes is suppressed
+        // What text-box-trim takes off the last line's end when it is the
+        // last formatted line of a box that trims its end (css-inline-3 §6.2).
         float cut_end_room = 0;
-        std::optional<float> cut_baseline; // and the first of its runs' baseline then
-        bool more = false; // a line came after it
+        // The characters on the lines before it.
+        std::size_t retained = 0;
+
+        // The container's automatic height if its content ended at `bottom`
+        // with `margin` below it, every open block ending there too.
+        float height_at(float bottom, float margin) const
+        {
+            for (std::size_t i = open.size(); i-- > 1;) {
+                OpenBlock const& block = open[i];
+                if (block.margin_through) {
+                    bottom = block.content_top + clamp_height(*block.style, bottom - block.content_top, block.containing_height, block.vertical_edges);
+                    margin = collapse_margins(margin, block.margin_bottom);
+                    continue;
+                }
+                float const content = block.height ? *block.height
+                                                   : clamp_height(*block.style, bottom + margin - block.content_top,
+                                                         block.containing_height, block.vertical_edges);
+                bottom = block.content_top + content + block.bottom_edge;
+                margin = block.margin_bottom;
+            }
+            return open.empty() ? 0.0f : bottom + margin - open.front().content_top;
+        }
     };
     mutable std::vector<LineClamp> line_clamps;
+    // The line-clamp container whose formatting context is being laid out.
+    LineClamp* clamping() const { return line_clamps.empty() || line_clamps.back().barrier ? nullptr : &line_clamps.back(); }
+    bool past_clamp_point() const { return clamping() && clamping()->passed; }
+    // A place the content may be clamped at: the flow so far ends at `bottom`,
+    // with `margin` below it.
+    void clamp_opportunity(float bottom, float margin) const
+    {
+        LineClamp* const clamp = clamping();
+        if (!clamp || clamp->passed)
+            return;
+        if (clamp->finding)
+            clamp->opportunities.push_back({ clamp->lines, clamp->after_line, clamp->height_at(bottom, margin) });
+        else if (clamp->met == clamp->at)
+            clamp->passed = true;
+        ++clamp->met;
+    }
+    // A box laid out a second time meets the same opportunities again.
+    struct ClampCounts {
+        std::size_t met = 0;
+        std::size_t lines = 0;
+        std::size_t opportunities = 0;
+        bool after_line = false;
+        bool passed = false;
+    };
+    ClampCounts clamp_counts() const
+    {
+        LineClamp const* const clamp = clamping();
+        return clamp ? ClampCounts { clamp->met, clamp->lines, clamp->opportunities.size(), clamp->after_line, clamp->passed } : ClampCounts {};
+    }
+    void recount_clamp(ClampCounts const& before) const
+    {
+        LineClamp* const clamp = clamping();
+        if (!clamp)
+            return;
+        clamp->met = before.met;
+        clamp->lines = before.lines;
+        clamp->opportunities.resize(before.opportunities);
+        clamp->after_line = before.after_line;
+        clamp->passed = before.passed;
+    }
     // The multi-column containers being laid out, innermost last: where a
     // spanner inside one stands across it (css-multicol-1 §6) and the
     // stretches of the flow the spanners took. `depth` is the formatting
@@ -4673,7 +4915,7 @@ struct Layouter {
                 if (block) {
                     if (s->display != Display::Block && s->display != Display::FlowRoot)
                         return false;
-                    if (s->column_count > 0 || s->column_width || s->line_clamp > 0 || s->box_decoration_clone)
+                    if (s->column_count > 0 || s->column_width || clamps_lines(*s) || s->box_decoration_clone)
                         return false;
                     if (s->break_before != ComputedStyle::BreakBetween::Auto
                         || s->break_after != ComputedStyle::BreakBetween::Auto
@@ -5069,10 +5311,65 @@ struct Layouter {
             // (image_for: as stored where image-orientation says none.)
             return image_for(image).bitmap;
         };
+        ComputedStyle const* const style = style_of(element);
+        svg::Overhang const over = style && !css::is_vertical(frame_mode) ? svg_overhang(element, *style, w, h) : svg::Overhang {};
         auto picture = std::make_shared<Bitmap const>(
-            svg::render(element, styles, static_cast<float>(w), static_cast<float>(h), &fetched));
-        svg_pictures[&element] = SvgPicture { w, h, picture };
+            svg::render(element, styles, static_cast<float>(w), static_cast<float>(h), &fetched, over));
+        svg_pictures[&element] = SvgPicture { w, h, picture, over };
         return picture;
+    }
+
+    // How far past its content box an <svg>'s drawing shows on each side:
+    // as far as what it draws reaches, where its overflow lets it.
+    svg::Overhang svg_overhang(dom::Element const& element, ComputedStyle const& style, int width, int height) const
+    {
+        constexpr float most = 2048;
+        // A document's root <svg> is clipped to its viewport whatever its
+        // overflow says.
+        if (element.parent() && element.parent()->type() == dom::NodeType::Document)
+            return {};
+        bool const contained = (style.used_contain() & ComputedStyle::contain_paint) != 0;
+        std::array<css::OverflowStyle::ClipMargin, 4> const& margins = css::overflow_style_of(style).clip_margin;
+        auto const room = [&](std::size_t side, css::Overflow overflow, float border, LengthPercent const& padding) {
+            if (overflow == css::Overflow::Visible && !contained)
+                return most;
+            float past = margins[side].offset;
+            if (margins[side].box != css::OverflowStyle::ClipBox::Content)
+                past += resolve(padding, 0);
+            if (margins[side].box == css::OverflowStyle::ClipBox::Border)
+                past += border;
+            return std::clamp(past, 0.0f, most);
+        };
+        float const top = room(0, style.overflow_y, style.border_top.width, style.padding_top);
+        float const right = room(1, style.overflow_x, style.border_right.width, style.padding_right);
+        float const bottom = room(2, style.overflow_y, style.border_bottom.width, style.padding_bottom);
+        float const left = room(3, style.overflow_x, style.border_left.width, style.padding_left);
+        if (top <= 0 && right <= 0 && bottom <= 0 && left <= 0)
+            return {};
+        svg::StyleOf const styled = [this](dom::Element const& of) { return style_of(of); };
+        std::optional<svg::UserSpace> const space
+            = svg::user_space(element, element, static_cast<float>(width), static_cast<float>(height), styled);
+        if (!space)
+            return {};
+        svg::Box const drawn = svg::bounding_box(element, *space, styled, { .fill = true, .stroke = true, .markers = false, .clipped = false });
+        if (!(drawn.right > drawn.left) && !(drawn.bottom > drawn.top))
+            return {};
+        float x0 = std::numeric_limits<float>::infinity();
+        float y0 = x0;
+        float x1 = -x0;
+        float y1 = -x0;
+        for (svg::Point const corner : { svg::Point { drawn.left, drawn.top }, svg::Point { drawn.right, drawn.top },
+                 svg::Point { drawn.left, drawn.bottom }, svg::Point { drawn.right, drawn.bottom } }) {
+            svg::Point const at = space->ctm.apply(corner);
+            x0 = std::min(x0, at.x);
+            y0 = std::min(y0, at.y);
+            x1 = std::max(x1, at.x);
+            y1 = std::max(y1, at.y);
+        }
+        if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1))
+            return {};
+        auto const past = [](float reach, float allowed) { return static_cast<int>(std::ceil(std::clamp(reach, 0.0f, allowed))); };
+        return svg::Overhang { past(-x0, left), past(-y0, top), past(x1 - static_cast<float>(width), right), past(y1 - static_cast<float>(height), bottom) };
     }
 
     // A media element's controls over its content box, when it has the
@@ -5114,6 +5411,11 @@ struct Layouter {
         if (style.content_visibility == ComputedStyle::ContentVisibility::Hidden)
             bitmap.reset();
         Fragment::ImageBox box { std::move(bitmap), x, y, width, height, std::nullopt };
+        if (auto const own = svg_pictures.find(&element); own != svg_pictures.end() && box.bitmap == own->second.bitmap && own->second.over.any()) {
+            svg::Overhang const& over = own->second.over;
+            box.drawn = Fragment::ImageBox::Drawn { x - static_cast<float>(over.left), y - static_cast<float>(over.top),
+                width + static_cast<float>(over.left + over.right), height + static_cast<float>(over.top + over.bottom) };
+        }
         box.video = element.is_html("video");
         if (box.video && images) {
             // (Its poster is a still picture, not a frame.)
@@ -5732,6 +6034,42 @@ struct Layouter {
         turn(fixed_boxes);
     }
 
+    // The lines a block ends by text-overflow, as `to_page` turns them: a
+    // line across the page becomes one down it, and one turned twice lies
+    // across it again.
+    void turn_line_ends(FragmentData& fragment, ToPage const& t) const
+    {
+        std::vector<Fragment::LineBox> const across = std::exchange(fragment.lines, {});
+        std::vector<Fragment::LineBox> const down = std::exchange(fragment.turned_lines, {});
+        std::map<Fragment::LineMarks const*, std::shared_ptr<Fragment::LineMarks const>> made;
+        auto const turned_marks = [&](std::shared_ptr<Fragment::LineMarks const> const& marks) {
+            std::shared_ptr<Fragment::LineMarks const>& kept = made[marks.get()];
+            if (!kept) {
+                auto copy = std::make_shared<Fragment::LineMarks>(*marks);
+                for (std::vector<TextRun>& runs : copy->runs) {
+                    for (TextRun& run : runs) {
+                        run.swapped = !run.swapped;
+                        run.style = style_in(t.destination, run.style);
+                    }
+                }
+                kept = std::move(copy);
+            }
+            return kept;
+        };
+        auto const turn_into = [&](std::vector<Fragment::LineBox> const& from, std::vector<Fragment::LineBox>& into, auto const& place) {
+            for (Fragment::LineBox line : from) {
+                if (!line.marks)
+                    continue;
+                line.baseline = place(line.baseline);
+                line.top = line.bottom = 0;
+                line.marks = turned_marks(line.marks);
+                into.push_back(std::move(line));
+            }
+        };
+        turn_into(across, fragment.turned_lines, [&](float at) { return page_x(t, at, 0); });
+        turn_into(down, fragment.lines, [&](float at) { return page_y(t, at, 0); });
+    }
+
     template <typename Node>
     void to_page(Node& fragment, ToPage const& t) const
     {
@@ -5788,10 +6126,17 @@ struct Layouter {
         // one out there, so it does not survive the turn.
         fragment.first_baseline.reset();
         fragment.last_baseline.reset();
-        // Nor do the lines' own records: a turned block ends none of its
-        // lines in an ellipsis.
-        fragment.elision.reset();
-        fragment.lines.clear();
+        // Nor do the lines' own records, but for what the painter ends the
+        // lines of a block with text-overflow by.
+        if (Fragment::Elision* const edges = fragment.elision ? &*fragment.elision : nullptr) {
+            float const length = edges->right - edges->left;
+            bool const flips = edges->swapped ? t.flip_block : t.flip_inline;
+            edges->left = edges->swapped ? page_x(t, edges->left, length) : page_y(t, edges->left, length);
+            edges->right = edges->left + length;
+            edges->swapped = !edges->swapped;
+            edges->reversed = edges->reversed != flips;
+        }
+        turn_line_ends(fragment, t);
         turn_box(fragment);
         fragment.style = style_in(t.destination, fragment.style);
     }
@@ -6343,6 +6688,7 @@ struct Layouter {
         bool caret_visible = false;
         bool centered = false; // buttons center their caption
         bool placeholder = false; // `shown` is the field's placeholder, not a value
+        bool edited = false; // the reader is typing in it: it shows no ellipsis
         bool show_selection = false; // focused, editable text: the selection is drawn
         // The author's padding, inside the border box like the control's own
         // edges: what the text stands in from.
@@ -6364,6 +6710,7 @@ struct Layouter {
         spec.box.kind = kind;
         spec.box.disabled = element.has_attribute("disabled");
         spec.box.focused = controls && controls->focused == &element;
+        spec.edited = spec.box.focused || element.document().holds_focus(element);
         spec.box.checked = control_checked(element, controls);
         ControlState const* state = controls ? controls->find(element) : nullptr;
         float const glyph = measure(style, U"0");
@@ -6546,9 +6893,11 @@ struct Layouter {
                         low = middle;
                 }
                 last = std::max(low, caret);
+            } else if (is_text_kind(kind)) {
+                // A field not being typed into holds the whole of its text,
+                // which the edge of its text area cuts off (fill_control).
             } else {
-                // A field not being typed into shows its value from the start,
-                // as a caption is shown.
+                // A caption is shown from its start.
                 std::size_t low = 0;
                 std::size_t high = text.size();
                 while (low < high) {
@@ -6869,15 +7218,49 @@ struct Layouter {
         } else {
             // A caption is centered in the room the padding leaves; a field's
             // text starts where the left padding ends.
-            float const text_x = spec.centered
-                ? box.x + spec.pad_left + (box.width - spec.pad_left - spec.pad_right - measure(style, spec.shown)) / 2.0f
-                : box.x + inset_left + spec.pad_left;
+            bool const field = is_text_kind(spec.box.kind) && !spec.centered;
+            float const text_width = spec.shown.empty() ? 0.0f : measure(style, spec.shown);
+            float const area_left = inset_left + spec.pad_left;
+            float const area_right = (own_frame ? style.border_right.width : 4.0f) + spec.pad_right;
+            float const beyond = text_width - (box.width - area_left - area_right);
+            // (A plaintext field's line reads the way its own text does.)
+            bool const rtl = style.unicode_bidi == css::UnicodeBidi::Plaintext ? first_strong_is_rtl(spec.shown) : style.direction == css::Direction::Rtl;
+            float text_x = spec.centered ? box.x + spec.pad_left + (box.width - spec.pad_left - spec.pad_right - text_width) / 2.0f
+                                         : box.x + area_left;
+            if (field && !(spec.box.focused && spec.shown_from > 0)) {
+                // The line stands where text-align puts it while it fits, and
+                // runs out past the field's end when it does not.
+                css::TextAlign const align = style.text_align;
+                if (beyond >= 0) {
+                    if (rtl && !spec.box.focused)
+                        text_x -= beyond;
+                } else if (align == css::TextAlign::Center) {
+                    text_x -= beyond / 2;
+                } else if (align == css::TextAlign::Right || (rtl ? align != css::TextAlign::Left && align != css::TextAlign::End : align == css::TextAlign::End)) {
+                    text_x -= beyond;
+                }
+                if (!spec.box.focused && beyond > 0.02f) {
+                    control.text_inset = std::pair { area_left, area_right };
+                    if (!spec.placeholder && rtl == (style.direction == css::Direction::Rtl)) {
+                        control.scrolls = true;
+                        box.scroll_range_x = rtl ? 0.0f : beyond;
+                        box.scroll_least_x = rtl ? -beyond : 0.0f;
+                    }
+                }
+            }
             float const baseline = box.y + spec.pad_top + (box.height - spec.pad_top - spec.pad_bottom - line) / 2.0f + ascent;
             float const line_top = baseline - ascent;
             if (!spec.shown.empty()) {
-                box.runs.push_back(TextRun { text_x, baseline, spec.shown, &style, box.element, stack,
-                    measure(style, spec.shown) });
+                box.runs.push_back(TextRun { text_x, baseline, spec.shown, &style, box.element, stack, text_width });
                 box.runs.back().placeholder = spec.placeholder;
+                // text-overflow ends a value or a placeholder that is cut off.
+                if (control.text_inset && !spec.edited) {
+                    std::uint32_t const number = ++next_line;
+                    box.runs.back().line = number;
+                    box.elision = Fragment::Elision { box.x + area_left, box.x + box.width - area_right };
+                    box.lines.push_back(Fragment::LineBox { number, baseline, 0, 0, line_top, line_top + line, rtl,
+                        line_marks_of(style, style, rtl, box.element) });
+                }
             }
             if (!spec.box.focused && is_text_kind(spec.box.kind) && !spec.placeholder) {
                 if (spec.state && !spec.state->misspelled.empty())
@@ -7279,7 +7662,6 @@ struct Layouter {
             ~KeptClamps() { clamps = std::move(value); }
         };
         KeptClamps const kept_clamps { line_clamps, std::exchange(line_clamps, {}) };
-        bool const clamped = !kept_clamps.value.empty() && !kept_clamps.value.back().barrier;
         auto const lines_within = [&](float limit) {
             Box scratch;
             FloatContext scratch_floats;
@@ -7288,8 +7670,7 @@ struct Layouter {
         };
         // A limit no line reaches: finite, so that the trial does not balance.
         auto const [count, height] = lines_within(content_width + 1);
-        // Lines a clamp cuts off are not there to be balanced with.
-        if (count < 2 || count > most_lines || (clamped && count > static_cast<std::size_t>(std::max(0, kept_clamps.value.back().remaining))))
+        if (count < 2 || count > most_lines)
             return none;
         FloatContext::Band const band = floats.line_band_over(content_y, content_y + height, content_x, content_x + content_width);
         if (band.right - band.left < content_width - 0.01f)
@@ -7299,6 +7680,50 @@ struct Layouter {
         while (enough - short_of > 0.5f) {
             float const middle = (enough + short_of) / 2;
             (lines_within(middle).first <= count ? enough : short_of) = middle;
+        }
+        return enough;
+    }
+
+    // The same for lines the clamp point comes among (css-overflow-4 §6.3):
+    // what stands before it is balanced, the ellipsis with it, so the
+    // narrowest is what still leaves all of that content there. Nullopt when
+    // the clamp point is not among these lines.
+    std::optional<float> balanced_before_clamp(std::vector<InlineItem> const& items, ComputedStyle const& block_style, float content_width,
+        int list_depth, std::optional<float> containing_height, bool opens_block) const
+    {
+        constexpr std::size_t most_lines = 10;
+        struct Trial {
+            bool clamped = false;
+            std::size_t retained = 0;
+            std::size_t lines = 0;
+        };
+        auto const within = [&](float limit) {
+            std::vector<LineClamp> kept = line_clamps;
+            line_clamps.back().retained = 0;
+            Box scratch;
+            FloatContext scratch_floats;
+            layout_lines(items, block_style, 0, 0, content_width, scratch, scratch_floats, list_depth, containing_height, opens_block, limit);
+            Trial const trial { line_clamps.back().passed, line_clamps.back().retained, scratch.lines.size() };
+            line_clamps = std::move(kept);
+            return trial;
+        };
+        for (InlineItem const& item : items) {
+            if (item.kind != InlineItem::Kind::Word && item.kind != InlineItem::Kind::Space && item.kind != InlineItem::Kind::HardBreak
+                && item.kind != InlineItem::Kind::BoxStart && item.kind != InlineItem::Kind::BoxEnd)
+                return std::nullopt;
+        }
+        if (block_style.white_space == WhiteSpace::NoWrap || block_style.white_space == WhiteSpace::Pre || !(content_width > 1) || content_width > 1.0e6f)
+            return std::nullopt;
+        // (A limit no line reaches: finite, so that the trial does not balance.)
+        Trial const whole = within(content_width + 1);
+        if (!whole.clamped)
+            return std::nullopt;
+        float enough = content_width;
+        float short_of = whole.lines < 2 || whole.lines > most_lines ? content_width : 0.0f;
+        while (enough - short_of > 0.5f) {
+            float const middle = (enough + short_of) / 2;
+            Trial const trial = within(middle);
+            (trial.clamped && trial.retained >= whole.retained ? enough : short_of) = middle;
         }
         return enough;
     }
@@ -7314,8 +7739,16 @@ struct Layouter {
         std::optional<TokensPaused> whole_lines;
         if (by_tokens())
             whole_lines.emplace(*this);
-        if (block_style.text_wrap_style == css::TextWrapStyle::Balance && std::isinf(wrap_limit))
-            wrap_limit = balanced_limit(source_items, block_style, content_y, content_x, content_width, floats, list_depth, containing_height, opens_block);
+        LineClamp* const balancing = clamping();
+        if (block_style.text_wrap_style == css::TextWrapStyle::Balance && balancing && !balancing->balances)
+            balancing->balance_owed = true;
+        else if (block_style.text_wrap_style == css::TextWrapStyle::Balance && std::isinf(wrap_limit)) {
+            std::optional<float> const retaining = balancing && !balancing->finding && !balancing->passed
+                ? balanced_before_clamp(source_items, block_style, content_width, list_depth, containing_height, opens_block)
+                : std::nullopt;
+            wrap_limit = retaining ? *retaining
+                                   : balanced_limit(source_items, block_style, content_y, content_x, content_width, floats, list_depth, containing_height, opens_block);
+        }
         ++t_census.lines;
         CensusTimer const timed(&t_census.lines_ms);
         // Which way each item reads, and so what order the entries of a
@@ -7392,6 +7825,10 @@ struct Layouter {
             // The bidirectional level the item this came from resolved to.
             // Rule L2 reads it to settle the order the line is drawn in.
             std::uint8_t level = 0;
+            // The edge of an isolate stands in front of this: the level of
+            // the text around that isolate, which parts what is inside it
+            // from its neighbors when the line is reordered.
+            std::optional<std::uint8_t> isolate_edge;
             // The width of the spaces this text ends with, which hang past
             // a line's end rather than count toward its fit or alignment.
             float hang = 0;
@@ -7451,8 +7888,11 @@ struct Layouter {
         // The level of the item being read, stamped onto every entry it
         // leaves on the line — which is what `place` is for.
         std::uint8_t current_level = 0;
+        std::vector<std::uint8_t> isolates_open; // the level around each
+        std::optional<std::uint8_t> isolate_edge;
         auto const place = [&](Placed&& placed) {
             placed.level = current_level;
+            placed.isolate_edge = std::exchange(isolate_edge, std::nullopt);
             line.push_back(std::move(placed));
         };
         float line_width = 0;
@@ -7723,8 +8163,33 @@ struct Layouter {
         };
         auto const column_of_line = [&](float top) { return column_index(top); };
 
-        auto const flush_line = [&](bool last_line = false) {
+        // Where these lines end when the clamp point comes among them: what the
+        // lines before it left behind, as of the end of each.
+        struct LinesEnd {
+            std::size_t runs = 0;
+            std::size_t children = 0;
+            std::size_t lines = 0;
+            float bottom = 0;
+            std::optional<float> last_baseline;
+        };
+        bool const suppressed = past_clamp_point();
+        std::size_t lines_here = 0;
+        LinesEnd lines_end;
+        std::optional<LinesEnd> clamped_at;
+        // The entries of the line being built that it could have ended in
+        // front of, for the ellipsis to make its room at.
+        std::vector<std::size_t> soft_wraps;
+        // The ellipsis on this line reads against the paragraph's direction.
+        bool mark_reorders = false;
+        // An empty line but for its ellipsis is held open all the same.
+        auto const flush_line_as_is = [&](bool last_line) {
             opportunity.reset(); // the next line has no past to back up into yet
+            soft_wraps.clear();
+            // Between two lines is a place the content may be clamped at.
+            if (lines_here > 0)
+                clamp_opportunity(lines_end.bottom, 0);
+            if (!suppressed && !clamped_at && past_clamp_point())
+                clamped_at = lines_end;
             // What this line adds, so that a frame whose ascenders face its
             // block end can turn the finished line over inside its own box.
             std::size_t const runs_before = out.runs.size();
@@ -8217,7 +8682,7 @@ struct Layouter {
             // end edge (css-text-3 §7.1): a picture three boxes wide in a
             // centred cell begins at the cell's start, not a box before it.
             if (line_width > line_avail) {
-                if (block_rtl)
+                if (paragraph_rtl)
                     x += line_avail - line_width;
             } else if (align == css::TextAlign::Center) {
                 x += (line_avail - line_width) / 2.0f;
@@ -8250,23 +8715,30 @@ struct Layouter {
             // above that level is reversed — which, with one even level
             // throughout, reverses nothing and leaves the line exactly as it
             // was collected.
-            std::vector<std::size_t> visual(line.size());
-            for (std::size_t i = 0; i < line.size(); ++i)
-                visual[i] = i;
-            if (reorders && !line.empty()) {
+            std::vector<std::size_t> visual;
+            for (std::size_t i = 0; i < line.size(); ++i) {
+                // An isolate's edge is a place of its own in the order, past
+                // the entries' until they are in it.
+                if (line[i].isolate_edge && i > 0)
+                    visual.push_back(line.size() + i);
+                visual.push_back(i);
+            }
+            auto const level_in_order = [&](std::size_t at) { return at < line.size() ? line[at].level : *line[at - line.size()].isolate_edge; };
+            if ((reorders || mark_reorders || visual.size() > line.size()) && !line.empty()) {
                 std::uint8_t highest = 0;
                 std::uint8_t lowest_odd = 0xFF;
-                for (Placed const& placed : line) {
-                    highest = std::max(highest, placed.level);
-                    if (placed.level & 1)
-                        lowest_odd = std::min(lowest_odd, placed.level);
+                for (std::size_t const at : visual) {
+                    std::uint8_t const level = level_in_order(at);
+                    highest = std::max(highest, level);
+                    if (level & 1)
+                        lowest_odd = std::min(lowest_odd, level);
                 }
                 for (std::uint8_t level = highest; level >= lowest_odd && level > 0; --level) {
                     for (std::size_t k = 0; k < visual.size(); ++k) {
-                        if (line[visual[k]].level < level)
+                        if (level_in_order(visual[k]) < level)
                             continue;
                         std::size_t end = k;
-                        while (end < visual.size() && line[visual[end]].level >= level)
+                        while (end < visual.size() && level_in_order(visual[end]) >= level)
                             ++end;
                         std::reverse(visual.begin() + static_cast<std::ptrdiff_t>(k),
                             visual.begin() + static_cast<std::ptrdiff_t>(end));
@@ -8274,6 +8746,7 @@ struct Layouter {
                     }
                 }
             }
+            std::erase_if(visual, [&](std::size_t at) { return at >= line.size(); });
             // CSS 2.1 §8.6: an inline box's margin, border and padding are
             // drawn in visual order — its opening side at the end its own
             // direction starts from, its closing side at the other — wherever
@@ -8374,7 +8847,11 @@ struct Layouter {
                             content_width);
                     shift_fragment(*placed.block, dx, dy);
                     shift_recorded(placed.since, placed.until, dx, dy);
+                    float const stood = placed.block->y;
                     mark_positioned(*placed.block, *placed.style, content_width, block_rtl, containing_height);
+                    // (The finished line is turned over below, a move across it with it.)
+                    if (!line_over_at_block_start(frame_mode))
+                        shift_fragment(*placed.block, 0, 2 * (stood - placed.block->y));
                     out.children.push_back(std::move(*placed.block));
                 } else if (placed.is_image) {
                     // The border box inside the margin box, the content
@@ -8399,7 +8876,10 @@ struct Layouter {
                     // An atomic inline box is positioned like any other: its
                     // own offsets move it off the line it was placed on, and
                     // a z-index or an opacity makes it a stacking context.
+                    float const stood = box.y;
                     mark_positioned(box, *placed.style, content_width, block_rtl, containing_height);
+                    if (!line_over_at_block_start(frame_mode))
+                        shift_fragment(box, 0, 2 * (stood - box.y));
                     out.children.push_back(std::move(box));
                 } else if (!placed.text.empty()) {
                     // The glyphs the run is drawn with, shaped from its text
@@ -8617,7 +9097,7 @@ struct Layouter {
                 line_baseline = across - line_baseline;
             }
             // The line's number goes on every run it made, and the clamp
-            // around it, if any, counts it (css-overflow-4 §6).
+            // around it, if any, counts it (css-overflow-4 §6.3).
             std::uint32_t const line_number = ++next_line;
             for (std::size_t r = runs_before; r < out.runs.size(); ++r)
                 out.runs[r].line = line_number;
@@ -8625,37 +9105,25 @@ struct Layouter {
                 out.children.edit(c).line = line_number;
             // A block that ends its lines in an ellipsis keeps where each
             // one's box is: the painter ends the line there.
-            if (ends_lines_in_ellipsis(block_style) && frame_mode == css::WritingMode::HorizontalTb) {
+            if (ends_lines_in_ellipsis(block_style)) {
                 float const start = paragraph_rtl ? 0.0f : indent_now();
                 float const end = paragraph_rtl ? indent_now() : 0.0f;
                 float const box_left = line_left - start;
                 float const box_right = line_left + line_avail + end;
                 out.lines.push_back(Fragment::LineBox { line_number, line_baseline,
                     std::max(0.0f, box_left - content_x), std::max(0.0f, content_x + content_width - box_right),
-                    y, y + line_height });
+                    y, y + line_height, paragraph_rtl, line_marks_of(line_style, block_style, paragraph_rtl, out.element) });
             } else {
                 // (In a turned frame too: the columns cut there by them, and
                 // the turn back to the page drops them.)
                 out.lines.push_back(Fragment::LineBox { line_number, line_baseline, 0, 0, y, y + line_height });
             }
-            if (!line_clamps.empty() && !line_clamps.back().barrier) {
-                LineClamp& clamp = line_clamps.back();
-                if (clamp.remaining > 0) {
-                    if (--clamp.remaining == 0) {
-                        clamp.cut_line = line_number;
-                        clamp.cut_bottom = y + line_height;
-                        {
-                            TextBoxEdges const edges = text_box_edges(line_style, central);
-                            clamp.cut_end_room = line_over_at_block_start(frame_mode) ? line_bottom - above - edges.under
-                                                                                      : above - line_top - edges.over;
-                        }
-                        clamp.cut_baseline = runs_before < out.runs.size()
-                            ? std::optional<float>(out.runs[runs_before].baseline_y)
-                            : std::nullopt;
-                    }
-                } else {
-                    clamp.more = true;
-                }
+            if (LineClamp* const clamp = clamping(); clamp && !clamp->passed) {
+                ++clamp->lines;
+                clamp->after_line = true;
+                TextBoxEdges const edges = text_box_edges(line_style, central);
+                clamp->cut_end_room = line_over_at_block_start(frame_mode) ? line_bottom - above - edges.under
+                                                                           : above - line_top - edges.over;
             }
             // An inline box that makes a paint layer takes its words with
             // it. Its fragment is otherwise only the paint behind the
@@ -8791,13 +9259,267 @@ struct Layouter {
             first_line = false; // the indent was this line's alone
             children_after_line = out.children.size();
             floats_after_line = floats.floats.size();
+            ++lines_here;
+            lines_end = LinesEnd { out.runs.size(), out.children.size(), out.lines.size(), y, out.last_baseline };
+            // The clamp point right behind this line: what comes between, out
+            // of the flow, is after it.
+            if (LineClamp* const clamp = clamping(); clamp && !clamp->finding && !clamp->passed && clamp->ends_line && clamp->lines == clamp->last_line) {
+                clamp->passed = true;
+                clamped_at = lines_end;
+            }
             start_line();
             place_pending();
+        };
+        // The block overflow ellipsis (css-overflow-4 §5.2) of a line right in
+        // front of the clamp point: an inline of its own at the line's end,
+        // direct child of the block's root inline box, with no line height.
+        auto const ellipsis_due = [&] {
+            LineClamp const* const clamp = clamping();
+            return clamp && !clamp->finding && !clamp->passed && clamp->ends_line && clamp->lines + 1 == clamp->last_line
+                && block_style.block_ellipsis && (block_style.block_ellipsis->automatic || !block_style.block_ellipsis->text.empty());
+        };
+        // How much of the content stands before the clamp point: what
+        // balancing the lines there must leave on them.
+        auto const count_retained = [&] {
+            LineClamp* const clamp = clamping();
+            if (!clamp || clamp->finding || clamp->passed)
+                return;
+            for (Placed const& placed : line)
+                clamp->retained += placed.is_space ? 0 : placed.is_image ? 1 : placed.text.size();
+        };
+        auto const ellipsis_entries = [&] {
+            std::vector<Placed> entries;
+            std::u32string const text = block_style.block_ellipsis->automatic ? std::u32string(U"\u2026")
+                                                                              : one_line(decode_utf8(block_style.block_ellipsis->text));
+            std::shared_ptr<ComputedStyle> const style = owned_copy(block_style);
+            style->line_height = css::LineHeight { css::LineHeight::Kind::Px, 0 };
+            style->vertical_align = css::VerticalAlign {};
+            style->direction = paragraph_rtl ? css::Direction::Rtl : css::Direction::Ltr;
+            style->unicode_bidi = css::UnicodeBidi::Normal;
+            std::uint8_t const base = paragraph_rtl ? 1 : 0;
+            std::vector<InlineItem> const whole { InlineItem { InlineItem::Kind::Word, text, style.get(), out.element } };
+            std::vector<InlineItem> parts;
+            std::vector<std::uint8_t> levels;
+            resolve_bidi(whole, *style, parts, levels);
+            std::vector<InlineItem> const& pieces = parts.empty() ? whole : parts;
+            // (Isolated: the edges keep the text beside it, at whatever level,
+            // from being reordered together with it.)
+            auto const edge = [&] {
+                Placed bound({}, style.get(), false, 0, out.element);
+                bound.level = base;
+                return bound;
+            };
+            entries.push_back(edge());
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                std::uint8_t const level = i < levels.size() ? levels[i] : base;
+                std::u32string drawn = drawn_text(pieces[i].text, !fonts_for(*style).builtin_alone());
+                std::shared_ptr<text::ShapedText const> shaped = shaped_word(*style, drawn, level);
+                Placed placed(std::move(drawn), style.get(), false, shaped->width, out.element);
+                if (!fonts_for(*style).builtin_alone())
+                    placed.shaped = std::move(shaped);
+                placed.level = level;
+                entries.push_back(std::move(placed));
+                mark_reorders = mark_reorders || level != 0;
+            }
+            entries.push_back(edge());
+            return entries;
+        };
+        // The line is ending at a soft wrap: the last text on it takes its
+        // hyphen when its word hyphenates after itself.
+        auto const hyphenate_line_end = [&] {
+            for (std::size_t k = line.size(); k-- > 0;) {
+                Placed& placed = line[k];
+                if (placed.box_edge)
+                    continue;
+                if (placed.soft_hyphen) {
+                    std::u32string const hyphen = hyphen_text(*placed.style);
+                    float hyphen_width = measure(*placed.style, hyphen);
+                    // Shaped with the text before it, as it is drawn: the
+                    // width is the whole's less what the text had.
+                    if (placed.shaped) {
+                        placed.shaped = shaped_word(*placed.style, placed.text + hyphen, placed.level);
+                        hyphen_width = placed.shaped->width - placed.width;
+                    }
+                    placed.text += hyphen;
+                    placed.width += hyphen_width;
+                    line_width += hyphen_width;
+                    placed.soft_hyphen = false;
+                }
+                return;
+            }
+        };
+        auto const flush_line = [&](bool last_line = false) {
+            if (!ellipsis_due()) {
+                count_retained();
+                flush_line_as_is(last_line);
+                return;
+            }
+            std::vector<Placed> mark = ellipsis_entries();
+            float mark_width = 0;
+            for (Placed const& placed : mark)
+                mark_width += placed.width;
+            // What is left of an entry the line ends with, without the white
+            // space there that would hang had the line ended so.
+            struct Ending {
+                std::size_t kept = 0;
+                float width = 0;
+            };
+            auto const ending_of = [&](Placed const& placed) {
+                if (placed.is_space)
+                    return Ending {};
+                if (placed.text.empty() || placed.is_image || placed.block || placed.style->white_space == WhiteSpace::BreakSpaces
+                    || placed.style->white_space == WhiteSpace::Pre)
+                    return Ending { placed.text.size(), placed.width };
+                std::size_t kept = placed.text.size();
+                while (kept > 0 && (placed.text[kept - 1] == U'\t' || is_trailing_space(placed.text[kept - 1], WhiteSpace::PreWrap)))
+                    --kept;
+                if (kept == placed.text.size())
+                    return Ending { kept, placed.width };
+                return Ending { kept, kept == 0 ? 0.0f : measure(*placed.style, placed.text.substr(0, kept)) };
+            };
+            // How wide the line is when it ends in front of `end`.
+            auto const width_to = [&](std::size_t end) {
+                float width = 0;
+                bool at_end = true;
+                for (std::size_t i = end; i-- > 0;) {
+                    Placed const& placed = line[i];
+                    if (!at_end || placed.box_edge) {
+                        width += placed.width;
+                        continue;
+                    }
+                    Ending const ending = ending_of(placed);
+                    width += ending.width;
+                    // (An atomic box has no text, and ends the white space.)
+                    at_end = placed.is_space || (ending.kept == 0 && !placed.text.empty());
+                    // A line that ends inside a word shows the hyphen there.
+                    if (!at_end && placed.soft_hyphen && end < line.size())
+                        width += measure(*placed.style, hyphen_text(*placed.style));
+                }
+                return width;
+            };
+            auto const fits = [&](std::size_t end) { return !past_line_end(width_to(end) + mark_width); };
+            // Content gives way from the line's end, down to the last place
+            // the line could have ended that leaves the room; with no such
+            // place all of it does, and the ellipsis stands alone.
+            std::size_t end = line.size();
+            if (!fits(end)) {
+                std::vector<std::size_t> places = std::move(soft_wraps);
+                std::erase_if(places, [&](std::size_t at) { return at == 0 || at >= line.size(); });
+                while (!places.empty() && !fits(places.back()))
+                    places.pop_back();
+                end = places.empty() ? 0 : places.back();
+                // An atomic inline the line begins with is clipped rather than
+                // taken away, as text-overflow leaves one.
+                std::size_t first = 0;
+                while (first < line.size() && line[first].box_edge)
+                    ++first;
+                if (end <= first && first < line.size() && (line[first].is_image || line[first].block))
+                    end = first + 1;
+            }
+            // (An inline box that would open here with nothing in it opens
+            // with what gave way.)
+            while (end > 0 && end < line.size() && line[end - 1].box_edge && line[end - 1].edge_opens)
+                --end;
+            // What gave way makes a line of its own behind the clamp point,
+            // the inline boxes around the place carrying on through it.
+            std::vector<Placed> displaced(std::make_move_iterator(line.begin() + static_cast<std::ptrdiff_t>(end)), std::make_move_iterator(line.end()));
+            line.erase(line.begin() + static_cast<std::ptrdiff_t>(end), line.end());
+            bool const gave_way = !displaced.empty();
+            std::vector<BoxRun> runs_kept;
+            std::vector<BoxRun> runs_after;
+            for (BoxRun const& run : box_runs) {
+                if (!gave_way || run.to <= end) {
+                    runs_kept.push_back(run);
+                    continue;
+                }
+                if (run.from < end) {
+                    runs_kept.push_back(run);
+                    runs_kept.back().to = end;
+                    runs_kept.back().closed_here = false;
+                }
+                runs_after.push_back(run);
+                runs_after.back().from = run.from > end ? run.from - end : 0;
+                runs_after.back().to = run.to - end;
+                runs_after.back().opened_here = run.opened_here && run.from >= end;
+            }
+            // The ellipsis is in none of the boxes standing open: each ends in
+            // front of it on this line.
+            std::vector<OpenBox> const boxes_open = std::move(open_boxes);
+            open_boxes.clear();
+            for (std::size_t d = 0; d < boxes_open.size(); ++d) {
+                OpenBox const& box = boxes_open[d];
+                if (!gave_way || box.from < end)
+                    runs_kept.push_back(BoxRun { box.style, box.element, box.from, end, box.opened_here, false, d, box.order });
+            }
+            box_runs = std::move(runs_kept);
+            std::vector<LineAbsolute> absolutes_after;
+            std::erase_if(line_absolutes, [&](LineAbsolute const& absolute) {
+                if (!gave_way || absolute.index <= end)
+                    return false;
+                absolutes_after.push_back({ absolute.serial, absolute.index - end, absolute.placed_at });
+                return true;
+            });
+            // The white space the line now ends with goes, the ellipsis after it.
+            if (gave_way)
+                hyphenate_line_end();
+            for (std::size_t i = line.size(); i-- > 0;) {
+                Placed& placed = line[i];
+                if (placed.box_edge)
+                    continue;
+                Ending const ending = ending_of(placed);
+                if (!placed.is_space && (ending.kept > 0 || placed.text.empty())) {
+                    if (ending.kept < placed.text.size()) {
+                        placed.text.resize(ending.kept);
+                        placed.width = ending.width;
+                        if (placed.shaped)
+                            placed.shaped = shaped_word(*placed.style, placed.text, placed.level);
+                    }
+                    placed.hang = 0;
+                    break;
+                }
+                placed.width = 0;
+                placed.hang = 0;
+                placed.text.clear();
+                placed.shaped = nullptr;
+                placed.is_space = false;
+            }
+            line_width = 0;
+            for (Placed const& placed : line)
+                line_width += placed.width;
+            count_retained();
+            line_width += mark_width;
+            line.insert(line.end(), std::make_move_iterator(mark.begin()), std::make_move_iterator(mark.end()));
+            flush_line_as_is(last_line && !gave_way);
+            mark_reorders = false;
+            for (OpenBox const& box : boxes_open) {
+                bool const after = gave_way && box.from >= end;
+                open_boxes.push_back(OpenBox { box.style, box.element, after ? box.from - end : 0, after && box.opened_here, box.order });
+            }
+            if (!gave_way)
+                return;
+            line = std::move(displaced);
+            box_runs = std::move(runs_after);
+            line_absolutes = std::move(absolutes_after);
+            line_width = 0;
+            for (Placed const& placed : line)
+                line_width += placed.width;
+            flush_line_as_is(last_line);
         };
 
         // A line beside a float is short: content that would fit the full
         // width but not this line starts the line below the float instead.
         auto const widen_for = [&](float needed) {
+            // (Content gives way to the block overflow ellipsis instead, when
+            // that fits beside the float: css-overflow-4 §5.2.)
+            if (line.empty() && past_line_end(needed) && line_avail < content_width && ellipsis_due()) {
+                bool const reordered = std::exchange(mark_reorders, false);
+                float mark_width = 0;
+                for (Placed const& placed : ellipsis_entries())
+                    mark_width += placed.width;
+                mark_reorders = reordered;
+                if (!past_line_end(mark_width))
+                    return;
+            }
             while (line.empty() && past_line_end(needed) && line_avail < content_width) {
                 std::optional<float> const next = floats.next_line_place(y);
                 if (!next)
@@ -8905,33 +9627,11 @@ struct Layouter {
             InlineItem const* const word = soft_hyphen_before(index);
             return word && past_line_end(line_width + measure(*word->style, hyphen_text(*word->style)));
         };
-        // The line is ending at a soft wrap: the last text on it takes its
-        // hyphen when its word hyphenates after itself.
-        auto const hyphenate_line_end = [&] {
-            for (std::size_t k = line.size(); k-- > 0;) {
-                Placed& placed = line[k];
-                if (placed.box_edge)
-                    continue;
-                if (placed.soft_hyphen) {
-                    std::u32string const hyphen = hyphen_text(*placed.style);
-                    float hyphen_width = measure(*placed.style, hyphen);
-                    // Shaped with the text before it, as it is drawn: the
-                    // width is the whole's less what the text had.
-                    if (placed.shaped) {
-                        placed.shaped = shaped_word(*placed.style, placed.text + hyphen, placed.level);
-                        hyphen_width = placed.shaped->width - placed.width;
-                    }
-                    placed.text += hyphen;
-                    placed.width += hyphen_width;
-                    line_width += hyphen_width;
-                    placed.soft_hyphen = false;
-                }
-                return;
-            }
-        };
         auto const note_opportunity = [&](std::size_t index) {
             if (!allow_wrap || !items[index].break_before || line.empty())
                 return;
+            if (soft_wraps.empty() || soft_wraps.back() < line.size())
+                soft_wraps.push_back(line.size());
             // A place whose hyphen would not fit gives way to an earlier
             // one; with none before it, the line ends there all the same and
             // the hyphen overflows, as browsers break.
@@ -9056,6 +9756,18 @@ struct Layouter {
                 // that neither spaces nor draws is invisible to the line; the
                 // run's ends still bracket what is inside it either way.
                 bool const opening = item.kind == InlineItem::Kind::BoxStart;
+                if (!item_levels.empty()
+                    && (item.style->unicode_bidi == css::UnicodeBidi::Isolate || item.style->unicode_bidi == css::UnicodeBidi::IsolateOverride
+                        || item.style->unicode_bidi == css::UnicodeBidi::Plaintext)) {
+                    std::uint8_t around = current_level;
+                    if (opening) {
+                        isolates_open.push_back(around);
+                    } else if (!isolates_open.empty()) {
+                        around = isolates_open.back();
+                        isolates_open.pop_back();
+                    }
+                    isolate_edge = std::min(isolate_edge.value_or(around), around);
+                }
                 if (opening && item.resumed) {
                     open_boxes.push_back(OpenBox { item.style, item.element, line.size(), false, boxes_opened++ });
                     continue;
@@ -9108,6 +9820,15 @@ struct Layouter {
                 continue;
             }
             if (item.kind == InlineItem::Kind::HardBreak) {
+                // The break is content of the inline box it is in, whose own
+                // height holds the line open though nothing else of it is
+                // there (CSS 2.1 §9.4.2, §10.8.1).
+                if (!open_boxes.empty() && open_boxes.back().from >= line.size()) {
+                    Placed held({}, open_boxes.back().style, false, 0, open_boxes.back().element);
+                    held.box_edge = true;
+                    held.aligned = item.aligned;
+                    place(std::move(held));
+                }
                 flush_line(true);
                 // The break ends a paragraph, so the next one reads its own
                 // direction from the text that follows it.
@@ -9543,6 +10264,27 @@ struct Layouter {
             }
         }
         place_pending();
+        if (clamped_at) {
+            // The lines behind the clamp point are set aside with what stands
+            // on them, and the floats that came after it: nothing of theirs is
+            // painted or takes room (css-overflow-4 §6.4).
+            Box after;
+            after.x = content_x;
+            after.y = clamped_at->bottom;
+            after.width = content_width;
+            after.height = std::max(0.0f, y - clamped_at->bottom);
+            after.runs.assign(std::make_move_iterator(out.runs.begin() + static_cast<std::ptrdiff_t>(clamped_at->runs)), std::make_move_iterator(out.runs.end()));
+            out.runs.erase(out.runs.begin() + static_cast<std::ptrdiff_t>(clamped_at->runs), out.runs.end());
+            for (std::size_t c = clamped_at->children; c < out.children.size(); ++c)
+                after.children.push_back(std::move(out.children.links()[c]));
+            out.children.links().erase(out.children.links().begin() + static_cast<std::ptrdiff_t>(clamped_at->children), out.children.links().end());
+            after.lines.assign(out.lines.begin() + static_cast<std::ptrdiff_t>(clamped_at->lines), out.lines.end());
+            out.lines.resize(clamped_at->lines);
+            out.last_baseline = clamped_at->last_baseline;
+            if (!after.runs.empty() || !after.children.empty())
+                out.skipped.push_back(std::move(after));
+            return clamped_at->bottom - content_y;
+        }
         if ((trim & 2) && end_room) {
             y = end_clear != css::Clear::None ? floats.cleared_y(end_clear, last_line_end - *end_room) : y - *end_room;
             for (std::size_t c = children_after_line; c < out.children.size(); ++c)
@@ -9576,7 +10318,7 @@ struct Layouter {
     {
         // A box that turns the flow is a formatting context of its own
         // (css-writing-modes-4 §7.3): no margin inside it reaches its edges.
-        return !options.own_context && !establishes_bfc(style) && physical(&style)->writing_mode == frame_mode
+        return !options.own_context && !establishes_bfc(element, style) && physical(&style)->writing_mode == frame_mode
             && style.border_top.width == 0
             && resolve(style.padding_top, containing_width) == 0 && !is_root(element)
             && !shows_replaced(element) && !is_control(element) && !is_grid_item(element);
@@ -9586,7 +10328,7 @@ struct Layouter {
     bool bottom_edge_collapses(dom::Element const& element, ComputedStyle const& style,
         float containing_width, BlockOptions const& options) const
     {
-        return !options.own_context && !options.content_height && !establishes_bfc(style)
+        return !options.own_context && !options.content_height && !establishes_bfc(element, style)
             && physical(&style)->writing_mode == frame_mode && style.border_bottom.width == 0 && resolve(style.padding_bottom, containing_width) == 0
             && style.height.is_auto() && !is_root(element) && !shows_replaced(element)
             && !is_control(element) && !is_grid_item(element);
@@ -9954,7 +10696,7 @@ struct Layouter {
             = parallel ? own_height : width_is_definite ? std::optional(content_width) : std::nullopt;
         if (is_flex_container(*inner_style)) {
             inner_block = layout_flex(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
-                std::nullopt);
+                inner_definite);
             give_static_areas(element, serial_before_children, 0, 0, inner_inline, content_width, *inner_style);
         } else if (is_grid_container(*inner_style)) {
             inner_block = layout_grid(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
@@ -9969,6 +10711,15 @@ struct Layouter {
             inner_block = layout_children(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 inner_floats, false, false, inner_definite);
         }
+        if (ends_lines_in_ellipsis(*inner_style) && !is_flex_container(*inner_style) && !is_grid_container(*inner_style)
+            && !being_edited(element))
+            inner.elision = Fragment::Elision { 0, inner_inline };
+        // What of this box's lines goes with them into the frame around it.
+        auto const take_line_ends = [&] {
+            fragment.elision = inner.elision;
+            fragment.lines = std::move(inner.lines);
+            fragment.turned_lines = std::move(inner.turned_lines);
+        };
         if (std::optional<float> const lowest = inner_floats.lowest_bottom())
             inner.height = std::max(inner_block, *lowest);
         else
@@ -10020,6 +10771,7 @@ struct Layouter {
                 fragment.children.push_back(std::move(child));
             for (TextRun& run : inner.runs)
                 fragment.runs.push_back(std::move(run));
+            take_line_ends();
             return inner.height;
         }
         // Out into the frame around it: the inner block axis is read off
@@ -10039,90 +10791,118 @@ struct Layouter {
             fragment.children.push_back(std::move(child));
         for (TextRun& run : inner.runs)
             fragment.runs.push_back(std::move(run));
+        take_line_ends();
         return inner_inline;
     }
 
-    // A line clamp's cut (css-overflow-4 §6), once its box's content is laid
-    // out and a line came after the last one kept: the content ends at the
-    // bottom of that line — wherever the line has moved since it was made —
-    // and the line ends in an ellipsis, its own text giving up characters
-    // until the ellipsis fits inside the box; the standard property also
-    // discards what came after (continue: discard). Returns the content
-    // height.
-    float cut_clamped_lines(Box& box, LineClamp const& clamp, ComputedStyle const& style, float content_x,
-        float content_y, float content_width, float content_height) const
+    // The floats in a line-clamp container's own formatting context are cut
+    // at its content box's bottom edge (css-overflow-4 §6.4.1).
+    static bool holds_float(Box const& box)
     {
-        std::vector<TextRun*> kept;
-        auto const gather = [&kept, &clamp](auto const& self, Box& fragment) -> void {
-            for (TextRun& run : fragment.runs) {
-                if (run.line == clamp.cut_line)
-                    kept.push_back(&run);
-            }
-            for (BoxLink& child : fragment.children.links())
-                self(self, child.edit());
-        };
-        gather(gather, box);
-        float const moved = !kept.empty() && clamp.cut_baseline ? kept.front()->baseline_y - *clamp.cut_baseline : 0.0f;
-        float const cut = clamp.cut_bottom + moved;
-        // The ellipsis, after the run that ends the line: the last along the
-        // line's own direction, on a horizontal line.
-        bool const rtl = style.direction == css::Direction::Rtl;
-        TextRun* end = nullptr;
-        for (TextRun* run : kept) {
-            if (run->swapped || run->mode != css::WritingMode::HorizontalTb || !run->style)
+        return std::any_of(box.children.begin(), box.children.end(), [](Box const& child) {
+            return child.floating || (!own_formatting(child) && holds_float(child));
+        });
+    }
+    static bool own_formatting(Box const& box)
+    {
+        return box.out_of_flow || (box.style && (box.element ? establishes_bfc(*box.element, *box.style) : establishes_bfc(*box.style)));
+    }
+    static void cut_floats(Box& box, float bottom)
+    {
+        for (BoxLink& link : box.children.links()) {
+            Box const& child = *link;
+            if (!child.floating && (own_formatting(child) || !holds_float(child)))
                 continue;
-            if (!end || (rtl ? run->x < end->x : run->x + run->width > end->x + end->width))
-                end = run;
+            Box& own = link.edit();
+            if (own.floating)
+                own.cut_bottom = bottom;
+            else
+                cut_floats(own, bottom);
         }
-        if (end) {
-            std::u32string const ellipsis = U"…";
-            float const ellipsis_width = measure(*end->style, ellipsis);
-            float const right = content_x + content_width;
-            auto const overflows = [&] {
-                return rtl ? end->x - ellipsis_width < content_x - 0.01f
-                           : end->x + end->width + ellipsis_width > right + 0.01f;
-            };
-            // Cut a cluster at a time, the rest shaped again as drawn.
-            while (!end->text.empty() && (overflows() || end->text.back() == U' ')) {
-                float const before = end->width;
-                std::size_t keep = end->text.size() - 1;
-                while (keep > 0 && !run_cut_allowed(*end, keep))
-                    --keep;
-                end->text.resize(keep);
-                end->shaped = nullptr;
-                end->width = shaped_of(*end)->width;
-                if (rtl)
-                    end->x += before - end->width;
+    }
+
+    // Lays out a line-clamp container's content (css-overflow-4 §6.4.1) with
+    // `lay`, which leaves its height in `height`: whole first, then again
+    // ending at the clamp point when it has one. Whether it has.
+    template <typename Lay>
+    bool lay_clamped(Box& fragment, FloatContext& floats, css::OverflowStyle const& asked, float content_top, float ceiling,
+        float& height, Lay const& lay) const
+    {
+        constexpr float slack = 0.01f;
+        std::size_t const own = line_clamps.size() - 1;
+        FragmentData const bare = fragment;
+        auto const again = [&](LineClamp state) {
+            static_cast<FragmentData&>(fragment) = bare;
+            fragment.children.clear();
+            fragment.skipped.clear();
+            floats = FloatContext {};
+            LineClamp::OpenBlock container;
+            container.content_top = content_top;
+            state.open.push_back(container);
+            line_clamps[own] = std::move(state);
+            clamp_opportunity(content_top, 0); // the container's start
+            bool const nothing_stays = line_clamps[own].passed;
+            lay();
+            if (!nothing_stays)
+                return;
+            Box after;
+            after.x = fragment.x;
+            after.y = content_top;
+            after.width = fragment.width;
+            after.height = height;
+            after.runs = std::move(fragment.runs);
+            after.lines = std::move(fragment.lines);
+            after.children = std::move(fragment.children);
+            static_cast<FragmentData&>(fragment) = bare;
+            fragment.children.clear();
+            fragment.skipped.clear();
+            fragment.skipped.push_back(std::move(after));
+            height = 0;
+        };
+        // The clamp point among the opportunities the last layout found: the
+        // first behind the lines asked for, or the last the height leaves
+        // room for with all before it, whichever comes first.
+        auto const chosen = [&]() -> std::optional<std::size_t> {
+            std::vector<LineClamp::Opportunity> const& found = line_clamps[own].opportunities;
+            std::optional<std::size_t> point;
+            for (std::size_t i = 0; asked.max_lines > 0 && i < found.size() && !point; ++i) {
+                if (found[i].lines >= static_cast<std::size_t>(asked.max_lines))
+                    point = i;
             }
-            end->shaped = nullptr;
-            if (rtl) {
-                end->text.insert(end->text.begin(), ellipsis.begin(), ellipsis.end());
-                end->x -= ellipsis_width;
-            } else {
-                end->text += ellipsis;
+            if (asked.max_lines_auto && std::isfinite(ceiling)) {
+                std::size_t fitting = 0;
+                while (fitting < found.size() && found[fitting].height <= ceiling + slack)
+                    ++fitting;
+                if ((fitting < found.size() || height > ceiling + slack) && fitting > 0)
+                    point = std::min(point.value_or(fitting - 1), fitting - 1);
             }
-            end->width += ellipsis_width;
+            return point;
+        };
+        LineClamp find;
+        find.finding = true;
+        // (Lines are balanced once it is known which of them there are.)
+        find.balances = false;
+        again(find);
+        std::optional<std::size_t> point = chosen();
+        if (!point) {
+            if (!line_clamps[own].balance_owed)
+                return false;
+            find.balances = true;
+            again(find);
+            point = chosen();
+            if (!point)
+                return false;
         }
-        if (!style.line_clamp_webkit) {
-            // What stands after the cut goes; a box the cut falls inside ends
-            // at it, as the clamping box does; and a box out of the flow
-            // stays with the box it is placed against, wherever it reaches.
-            auto const discard = [&clamp, cut](auto const& self, Box& fragment) -> void {
-                std::erase_if(fragment.runs, [&clamp](TextRun const& run) { return run.line > clamp.cut_line; });
-                std::erase_if(fragment.children.links(),
-                    [cut](BoxLink const& child) { return !child->out_of_flow && child->y >= cut - 0.01f; });
-                for (BoxLink& link : fragment.children.links()) {
-                    if (link->out_of_flow)
-                        continue;
-                    Box& child = link.edit();
-                    if (!child.floating && child.y + child.height > cut)
-                        child.height = std::max(0.0f, cut - child.y);
-                    self(self, child);
-                }
-            };
-            discard(discard, box);
+        std::vector<LineClamp::Opportunity> const found = std::move(line_clamps[own].opportunities);
+        for (;; --*point) {
+            LineClamp cut;
+            cut.at = *point;
+            cut.last_line = found[*point].lines;
+            cut.ends_line = found[*point].after_line;
+            again(std::move(cut));
+            if (*point == 0 || !asked.max_lines_auto || height <= ceiling + slack)
+                return true;
         }
-        return std::min(content_height, std::max(0.0f, cut - content_y));
     }
 
     // text-overflow: ellipsis (css-overflow-3 §7.1) takes effect on a block
@@ -10131,7 +10911,102 @@ struct Layouter {
     // where it runs out (`Fragment::elision`).
     static bool ends_lines_in_ellipsis(ComputedStyle const& style)
     {
-        return style.text_overflow_ellipsis && style.overflow_x != css::Overflow::Visible;
+        if (!style.overflowing || style.overflow_x == css::Overflow::Visible)
+            return false;
+        std::array<css::LineEnd const*, 2> const ends = line_ends_of(style);
+        return ends[0]->kind != css::LineEnd::Kind::Clip || ends[1]->kind != css::LineEnd::Kind::Clip;
+    }
+
+    // A string written to end lines in, as it is drawn: on one line whatever
+    // it says (css-overflow-4 §3.1). A forced break in it, or several, goes
+    // the way a segment break does in collapsed text (css-text-4 §4.1.2):
+    // away between two wide characters of a script written without spaces,
+    // else to a space.
+    static std::u32string one_line(std::u32string const& text)
+    {
+        auto const breaks = [](char32_t c) { return (c >= 0x0A && c <= 0x0D) || c == 0x85 || c == 0x2028 || c == 0x2029; };
+        auto const spaceless = [](char32_t c) {
+            bool const hangul = (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F) || (c >= 0xA960 && c <= 0xA97F)
+                || (c >= 0xAC00 && c <= 0xD7FF) || (c >= 0xFFA0 && c <= 0xFFDC);
+            return !hangul && !is_emoji_presentation(c) && (line_break_flags(c) & line_break_east_asian) != 0;
+        };
+        std::u32string out;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (!breaks(text[i])) {
+                out.push_back(text[i]);
+                continue;
+            }
+            while (i + 1 < text.size() && breaks(text[i + 1]))
+                ++i;
+            if (out.empty() || i + 1 >= text.size() || !spaceless(out.back()) || !spaceless(text[i + 1]))
+                out.push_back(U' ');
+        }
+        return out;
+    }
+
+    // What stands at the two ends of a line that runs out there: the
+    // ellipsis or the string text-overflow gives, in the line's own style,
+    // isolated and reading the way the line does (css-overflow-4 §3.1).
+    // Nothing on a side the line is only clipped or faded at.
+    std::shared_ptr<Fragment::LineMarks const> line_marks_of(ComputedStyle const& line_style, ComputedStyle const& block_style, bool rtl,
+        dom::Element const* element) const
+    {
+        std::array<css::LineEnd const*, 2> const ends = css::line_ends_of(block_style, rtl);
+        std::shared_ptr<Fragment::LineMarks const>& kept = line_marks[{ &line_style, &block_style, rtl }];
+        if (kept)
+            return kept;
+        auto made = std::make_shared<Fragment::LineMarks>();
+        std::shared_ptr<ComputedStyle> const style = owned_copy(line_style);
+        style->direction = rtl ? css::Direction::Rtl : css::Direction::Ltr;
+        style->unicode_bidi = css::UnicodeBidi::Normal;
+        bool const builtin = fonts_for(*style).builtin_alone();
+        for (std::size_t side = 0; side < 2; ++side) {
+            css::LineEnd const& end = *ends[side];
+            if (end.kind != css::LineEnd::Kind::Ellipsis && end.kind != css::LineEnd::Kind::String)
+                continue;
+            std::u32string const text = end.kind == css::LineEnd::Kind::Ellipsis ? std::u32string(U"\u2026") : one_line(decode_utf8(end.text));
+            if (text.empty())
+                continue;
+            std::vector<InlineItem> const whole { InlineItem { InlineItem::Kind::Word, text, style.get(), element } };
+            std::vector<InlineItem> parts;
+            std::vector<std::uint8_t> levels;
+            resolve_bidi(whole, *style, parts, levels);
+            std::vector<InlineItem> const& pieces = parts.empty() ? whole : parts;
+            levels.resize(pieces.size(), rtl ? 1 : 0);
+            // Rule L2, over the mark alone.
+            std::vector<std::size_t> visual(pieces.size());
+            std::iota(visual.begin(), visual.end(), std::size_t { 0 });
+            for (std::uint8_t level = levels.empty() ? std::uint8_t { 0 } : *std::max_element(levels.begin(), levels.end()); level > 0; --level) {
+                for (std::size_t i = 0; i < visual.size();) {
+                    std::size_t to = i;
+                    while (to < visual.size() && levels[visual[to]] >= level)
+                        ++to;
+                    std::reverse(visual.begin() + static_cast<std::ptrdiff_t>(i), visual.begin() + static_cast<std::ptrdiff_t>(to));
+                    i = to + 1;
+                }
+            }
+            float x = 0;
+            for (std::size_t const i : visual) {
+                bool const backward = (levels[i] & 1) != 0;
+                std::u32string drawn = drawn_text(pieces[i].text, !builtin);
+                std::shared_ptr<text::ShapedText const> shaped = shaped_word(*style, drawn, levels[i]);
+                float const width = shaped->width;
+                if (backward) {
+                    std::reverse(drawn.begin(), drawn.end());
+                    for (char32_t& c : drawn)
+                        c = bidi_mirrored(c);
+                }
+                TextRun run { x, 0, std::move(drawn), style.get(), element, &fonts_for(*style), width, frame_mode };
+                run.source_reversed = backward;
+                if (!builtin)
+                    run.shaped = std::move(shaped);
+                made->runs[side].push_back(std::move(run));
+                x += width;
+            }
+            made->room[side] = x;
+        }
+        kept = std::move(made);
+        return kept;
     }
 
     // Whether the reader is editing in or around a box: the focus is on an
@@ -10178,7 +11053,7 @@ struct Layouter {
         // A box that establishes its own block formatting context keeps the
         // floats and margins around it out of what it holds, as a flex or
         // grid item does: what it lays out is its own.
-        bool const independent = options.own_context || establishes_bfc(style);
+        bool const independent = options.own_context || establishes_bfc(element, style);
         // A block in the flow of its parent's formatting context lays out
         // the same moved anywhere when no float stands in that context and
         // none comes from inside it: the margins it collapses with its
@@ -10651,7 +11526,7 @@ struct Layouter {
                 options.content_width, options.content_height, options.containing_height);
         // A <button> is no table whatever its display says (HTML §15.5.2):
         // an inline-table one lays out as an inline-block, a table as a block.
-        if (is_table_display(style.display) && !lays_out_contents(element)) {
+        if (is_table_display(style.display) && !lays_out_contents(element) && !shows_replaced(element)) {
             std::vector<dom::Node const*> const children(dom::flat_children(element).begin(), dom::flat_children(element).end());
             return layout_table(&element, &element, children, style, x, y, containing_width, list_depth, floats,
                 options);
@@ -10910,27 +11785,28 @@ struct Layouter {
         // A <button> is a formatting context root whatever its display says:
         // its contents stand in a box of their own.
         bool const button = lays_out_contents(element);
-        bool const own_context = options.own_context || establishes_bfc(style) || button;
+        bool const own_context = options.own_context || establishes_bfc(element, style) || button;
         bool const flex = is_flex_container(style);
         bool const grid = is_grid_container(style);
-        // A block container with a line clamp counts the lines of its block
-        // formatting context (css-overflow-4 §6); any other box with a
-        // formatting context of its own keeps its lines from the clamp
-        // around it. In-flow blocks inside pass their lines up.
-        bool const clamps = style.line_clamp > 0 && !flex && !grid && !style.multicol();
+        // A line-clamp container counts the lines of its block formatting
+        // context (css-overflow-4 §6.4.1); any other box with a formatting
+        // context of its own keeps its lines from the clamp around it. In-flow
+        // blocks inside pass their lines up.
+        bool const clamps = clamps_lines(style) && !flex && !grid && !drawn_whole(element);
         struct ClampScope {
             std::vector<LineClamp>* stack = nullptr;
+            bool block = false; // only a block open in the container's flow
             ~ClampScope()
             {
-                if (stack)
+                if (stack && block)
+                    stack->back().open.pop_back();
+                else if (stack)
                     stack->pop_back();
             }
         } clamp_scope;
         if (clamps || own_context || flex || grid) {
-            LineClamp entered;
-            entered.barrier = !clamps;
-            entered.remaining = clamps ? style.line_clamp : 0;
-            line_clamps.push_back(entered);
+            line_clamps.emplace_back();
+            line_clamps.back().barrier = !clamps;
             clamp_scope.stack = &line_clamps;
         }
         struct SpanBlock {
@@ -10949,7 +11825,8 @@ struct Layouter {
         // its formatting context, written as a length, or a percentage of a
         // definite containing height: the base for its children's percentages.
         float const vertical_edges = padding_top + padding_bottom + border_top + border_bottom;
-        std::optional<float> const written_height = options.content_height && !options.content_height_is_indefinite
+        std::optional<float> const written_height = options.height_is_unwritten ? std::nullopt
+            : options.content_height && !options.content_height_is_indefinite
             ? options.content_height
             : definite_height_of(style, options.containing_height, vertical_edges);
         // aspect-ratio (css-sizing-4 §5): a box with no height of its own —
@@ -10968,7 +11845,21 @@ struct Layouter {
         std::optional<float> const children_base = own_height
             ? std::optional<float>(clamp_height(style, *own_height, options.containing_height, vertical_edges))
             : std::nullopt;
-        float content_height;
+        if (!clamp_scope.stack && clamping()) {
+            LineClamp::OpenBlock open;
+            open.style = &style;
+            open.content_top = content_y;
+            open.bottom_edge = padding_bottom + border_bottom;
+            open.margin_bottom = resolve(style.margin_bottom, containing_width);
+            open.vertical_edges = vertical_edges;
+            open.margin_through = bottom_edge_collapses(element, style, containing_width, options);
+            open.height = children_base;
+            open.containing_height = options.containing_height;
+            clamping()->open.push_back(open);
+            clamp_scope.stack = &line_clamps;
+            clamp_scope.block = true;
+        }
+        float content_height = 0;
         // A box whose writing mode is not the one around it starts an
         // orthogonal flow (css-writing-modes-4 §7.3). Its own box — the
         // margins, borders, padding and the width and height the flow
@@ -10976,6 +11867,7 @@ struct Layouter {
         // been settled above; only what is inside it turns.
         unsigned const serial_before_children = next_serial;
         bool const orthogonal = physical(&style)->writing_mode != frame_mode;
+        auto const lay_contents = [&] {
         if (orthogonal) {
             content_height = layout_orthogonal(element, physical(&style)->writing_mode, content_x,
                 content_y, content_width, own_height, fragment, list_depth, containing_block, !orthogonal_width.has_value());
@@ -11014,11 +11906,31 @@ struct Layouter {
                 top_edge_collapses(element, style, containing_width, options),
                 bottom_edge_collapses(element, style, containing_width, options), children_base, nullptr,
                 false, options.inside_marker, trim);
+            if (style.overflow_applies && (css::scrolls(style.overflow_x) || css::scrolls(style.overflow_y)))
+                fragment.flow_extent = content_height + (content_y - fragment.y);
             if (by_tokens())
                 content_out = std::exchange(token_out, std::nullopt);
             if (element.is_html("details") && !element.has_attribute("open"))
                 lay_out_closed_details(element, style, content_x, content_y + content_height, content_width,
                     fragment, list_depth);
+        }
+        };
+        bool clamped = false;
+        if (clamps) {
+            // The height past which an auto clamp point is looked for: what
+            // the box would have if its content were endlessly tall.
+            float ceiling = std::numeric_limits<float>::infinity();
+            if (options.content_height && !options.height_is_minimum)
+                ceiling = *options.content_height;
+            else if (children_base)
+                ceiling = *children_base;
+            else
+                ceiling = clamp_height(style, ceiling, options.containing_height, vertical_edges);
+            if (orthogonal)
+                ceiling = style.width.is_auto() ? std::numeric_limits<float>::infinity() : content_width;
+            clamped = lay_clamped(fragment, own_floats, overflow_style_of(style), orthogonal ? 0.0f : content_y, ceiling, content_height, lay_contents);
+        } else {
+            lay_contents();
         }
         // content-visibility: hidden (css-contain-2 §4): the contents are
         // skipped — set aside where only measuring finds them, never to be
@@ -11035,16 +11947,13 @@ struct Layouter {
                 fragment.skipped.push_back(std::move(lines));
             }
         }
-        if (clamps && line_clamps.back().cut_line != 0 && line_clamps.back().more) {
-            content_height = cut_clamped_lines(fragment, line_clamps.back(), style, content_x, content_y, content_width,
-                content_height);
+        if (clamped && line_clamps.back().ends_line) {
             // The line the clamp ends at is the box's last formatted line.
             if ((style.text_box_trim & 2) || ((options.trim & 2) && padding_bottom == 0 && border_bottom == 0))
                 content_height -= line_clamps.back().cut_end_room;
         }
-        if (ends_lines_in_ellipsis(style) && !flex && !grid && frame_mode == css::WritingMode::HorizontalTb
-            && !being_edited(element))
-            fragment.elision = Fragment::Elision { content_x, content_x + content_width, &fonts_for(style) };
+        if (ends_lines_in_ellipsis(style) && !flex && !grid && !orthogonal && !being_edited(element))
+            fragment.elision = Fragment::Elision { content_x, content_x + content_width };
         // The box's baseline, for an inline-block's sake: its own lines set
         // it; with block children it is the last in-flow child's (a flex or
         // grid container's the first item's).
@@ -11080,7 +11989,9 @@ struct Layouter {
         // (One column at a time, the heights below are the whole box's: what
         // the earlier pieces held counts.)
         float used_height = content_height + (resumed ? resumed->consumed_content : 0.0f);
-        if (own_context) {
+        if (own_context && !clamps) {
+            // (Floats in a line-clamp container never make it taller: they are
+            // cut at its content edge instead, css-overflow-4 §6.4.1.)
             if (std::optional<float> const bottom = own_floats.lowest_bottom())
                 used_height = std::max(used_height, *bottom - content_y);
         }
@@ -11113,12 +12024,14 @@ struct Layouter {
                 // The ratio's height — but no less than what is inside needs
                 // while that may show past the box (the automatic minimum,
                 // css-sizing-4 §5.3): a box that clips keeps the ratio.
-                bool const clips = style.overflow != css::Overflow::Visible && style.overflow_applies;
+                bool const clips = css::scrolls(style.overflow_y) && style.overflow_applies;
                 used_height = clips ? *ratio_height : std::max(*ratio_height, used_height);
             }
             used_height = clamp_height(style, used_height, options.containing_height, vertical_edges);
         }
         fragment.height = used_height + border_top + border_bottom + padding_top + padding_bottom;
+        if (clamps && !orthogonal && !own_floats.floats.empty() && frame_mode == css::WritingMode::HorizontalTb)
+            cut_floats(fragment, content_y + used_height);
         // One column at a time: this box's piece in the column. One that goes
         // on in the next column (its content does, or its own height runs
         // past the column's end) fills its column down to the end and leaves
@@ -12138,6 +13051,38 @@ struct Layouter {
         };
         std::vector<OpenInline> open_inline_boxes;
 
+        // Where this flow ends when the clamp point of the line-clamp container
+        // around it comes in it (css-overflow-4 §6.4.1): behind the last box
+        // in the flow before that point. What follows is laid out and set
+        // aside.
+        struct FlowEnd {
+            std::size_t children = 0;
+            float cursor = 0;
+            float margin = 0;
+        };
+        bool const suppressed = past_clamp_point();
+        bool sibling_before = false;
+        FlowEnd flow_end { fragment.children.size(), cursor, 0 };
+        std::optional<FlowEnd> clamped_at;
+        auto const settle_clamp = [&] {
+            if (!suppressed && !clamped_at && past_clamp_point())
+                clamped_at = flow_end;
+        };
+        // A box in the flow is about to come, a block of its own or lines in
+        // an anonymous one: between it and the one before is a place to clamp.
+        auto const box_comes = [&](bool lines) {
+            if (sibling_before)
+                clamp_opportunity(cursor, previous_bottom_margin);
+            settle_clamp();
+            sibling_before = true;
+            if (LineClamp* const clamp = clamping(); clamp && !clamp->passed && !lines)
+                clamp->after_line = false;
+        };
+        auto const box_came = [&] {
+            flow_end = FlowEnd { fragment.children.size(), cursor, previous_bottom_margin };
+            settle_clamp();
+        };
+
         // `last` is the flush after everything: its lines end the box.
         auto const flush_inline = [&](bool last = false) {
             // Whitespace-only runs between blocks vanish.
@@ -12219,6 +13164,7 @@ struct Layouter {
             bool const resuming = resume_at && item == resume_at->item;
             if (resuming)
                 previous_bottom_margin = 0;
+            box_comes(true);
             Box anonymous;
             anonymous.x = content_x;
             anonymous.y = cursor + previous_bottom_margin;
@@ -12244,6 +13190,7 @@ struct Layouter {
             break_after_last = ComputedStyle::BreakBetween::Auto;
             fragment.children.push_back(std::move(anonymous));
             pending_inline.clear();
+            box_came();
         };
 
         // A block-level generated box is a block child like any other: its
@@ -12251,6 +13198,7 @@ struct Layouter {
         // floats it names (the clearfix idiom), its lines are its text.
         auto const place_generated = [&](css::GeneratedBox const& box, dom::Element const& owner) {
             flush_inline();
+            box_comes(false);
             float const margin_top = resolve(box.style.margin_top, content_width);
             float const margin_bottom = resolve(box.style.margin_bottom, content_width);
             bool const held_by_caller = first_in_flow && collapse_top
@@ -12265,6 +13213,7 @@ struct Layouter {
             first_in_flow = false;
             trim_start_open = false;
             fragment.children.push_back(std::move(child));
+            box_came();
         };
         // `owner` is the element the box is generated for: this one, or a
         // display: contents one whose boxes stand among this one's.
@@ -12372,6 +13321,7 @@ struct Layouter {
                 // context root.
                 std::vector<dom::Node const*> const run = table_run(siblings, i);
                 flush_inline();
+                box_comes(false);
                 float const table_y = cursor + previous_bottom_margin;
                 FloatContext::Band const band = floats.band_at(table_y, content_x, content_x + content_width);
                 ComputedStyle const& anonymous_table = anonymous_style(parent_style, Display::Table);
@@ -12382,6 +13332,7 @@ struct Layouter {
                 first_in_flow = false;
                 trim_start_open = false;
                 fragment.children.push_back(std::move(box));
+                box_came();
                 continue;
             }
             if (child_style->out_of_flow()) {
@@ -12461,6 +13412,8 @@ struct Layouter {
             flush_inline();
             if (stopped)
                 continue;
+            box_comes(false);
+            ClampCounts const clamp_before = clamp_counts();
 
             float const margin_top = resolve(child_style->margin_top, content_width);
             float const margin_bottom = resolve(child_style->margin_bottom, content_width);
@@ -12487,7 +13440,7 @@ struct Layouter {
                 child_y = floats.cleared_y(child_style->clear, child_y);
             // A box with its own formatting context keeps clear of the floats
             // beside it: narrower next to them, or below them when it cannot fit.
-            if (establishes_bfc(*child_style)) {
+            if (establishes_bfc(child_element, *child_style)) {
                 FloatContext::Band band = floats.band_at(child_y, content_x, content_x + content_width);
                 if (!child_style->width.is_auto()) {
                     float const needed = resolve(child_style->width, content_width)
@@ -12716,6 +13669,7 @@ struct Layouter {
                         child_y += push;
                         ++unbroken_asked;
                         floats.floats.erase(floats.floats.begin() + static_cast<std::ptrdiff_t>(std::min(floats.floats.size(), floats_before_child)), floats.floats.end());
+                        recount_clamp(clamp_before);
                         child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                             child_width, child_list_depth, floats, child_options);
                         --unbroken_asked;
@@ -12739,6 +13693,7 @@ struct Layouter {
                             child_y = to;
                             unbroken_asked += asks_unbroken ? 1 : 0;
                             floats.floats.erase(floats.floats.begin() + static_cast<std::ptrdiff_t>(std::min(floats.floats.size(), floats_before_child)), floats.floats.end());
+                            recount_clamp(clamp_before);
                             child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                                 child_width, child_list_depth, floats, child_options);
                             unbroken_asked -= asks_unbroken ? 1 : 0;
@@ -12767,7 +13722,7 @@ struct Layouter {
                 if (avoid_between)
                     broke_where_avoided(cursor, child_y, &child_element);
             }
-            if (establishes_bfc(*child_style) && !floats.floats.empty() && !spanner) {
+            if (establishes_bfc(child_element, *child_style) && !floats.floats.empty() && !spanner) {
                 // Its border box must not overlap a float anywhere along its
                 // height (§9.5): a float starting lower narrows it (an auto
                 // width is laid out again in the narrower room) or, when a
@@ -12867,8 +13822,10 @@ struct Layouter {
                 // margin: its bottom margin starts the running margin here.
                 bool const holds_float = contains_float(child_element);
                 if (!held_by_caller)
-                    previous_bottom_margin = collapse_margins(
-                        collapse_margins(previous_bottom_margin, effective_top), effective_bottom);
+                    // (All of them at once: the largest above zero and the
+                    // furthest below it, CSS 2.1 §8.3.1.)
+                    previous_bottom_margin = std::max({ 0.0f, previous_bottom_margin, effective_top, effective_bottom })
+                        + std::min({ 0.0f, previous_bottom_margin, effective_top, effective_bottom });
                 else if (holds_float)
                     previous_bottom_margin = effective_bottom;
                 if (holds_float)
@@ -12883,6 +13840,7 @@ struct Layouter {
                 if (fragmented_child)
                     break_after_last = edge_break_of(child_element, *child_style, false);
                 hand_over(child_fragment);
+                box_came();
                 continue;
             }
             cursor = child_fragment.y + child_fragment.height;
@@ -12891,6 +13849,7 @@ struct Layouter {
             if (fragmenting())
                 break_after_last = edge_break_of(child_element, *child_style, false);
             hand_over(child_fragment);
+            box_came();
         }
         };
         walk(children, &element, style);
@@ -12907,6 +13866,13 @@ struct Layouter {
                 stopped->child.push_back(std::move(token));
             token_out = std::move(stopped);
             return cursor - content_y;
+        }
+        if (clamped_at) {
+            for (std::size_t c = clamped_at->children; c < fragment.children.size(); ++c)
+                fragment.skipped.push_back(std::move(fragment.children.links()[c]));
+            fragment.children.links().erase(fragment.children.links().begin() + static_cast<std::ptrdiff_t>(clamped_at->children), fragment.children.links().end());
+            cursor = clamped_at->cursor;
+            previous_bottom_margin = clamped_at->margin;
         }
         if (collapse_bottom) {
             fragment.collapsed_bottom = previous_bottom_margin;
@@ -13474,7 +14440,7 @@ struct Layouter {
             Intrinsic* saved;
             ~SinkScope() { sink = saved; }
         } sink_scope { spanner_sink, spanner_sink };
-        if (spanner_sink && (establishes_bfc(style) || style.contains_fixed()))
+        if (spanner_sink && (establishes_bfc(element, style) || style.contains_fixed()))
             spanner_sink = nullptr;
         // Size containment across (css-contain-2 §3.2): the box is sized as
         // if it held nothing, or what contain-intrinsic-width says. A grid
@@ -13534,7 +14500,7 @@ struct Layouter {
             return flex_intrinsic_widths(element, style);
         if (is_grid_container(style))
             return grid_intrinsic_widths(element, style);
-        if (is_table_display(style.display) && !lays_out_contents(element)) {
+        if (is_table_display(style.display) && !lays_out_contents(element) && !shows_replaced(element)) {
             // The table's border box, less the edges block_intrinsic adds.
             std::vector<dom::Node const*> const children(dom::flat_children(element).begin(), dom::flat_children(element).end());
             Intrinsic const box = table_intrinsic_widths(children, style, &element);
@@ -14017,6 +14983,7 @@ struct Layouter {
         float grow = 0;
         float shrink = 1;
         float base = 0; // the flex base size: the content main size to start from
+        bool base_is_written = false; // the base is a definite size, not the content's
         float minimum = 0; // the minimum main size: min-width/height, else the content's narrowest
         std::optional<float> maximum; // the maximum main size, when max-width/height says
         float hypothetical = 0; // the base size, clamped
@@ -14050,9 +15017,10 @@ struct Layouter {
     // A flex or grid item's content height when laid out `width` wide,
     // from a scratch layout: an anonymous item (no element) is its lines, a
     // generated box (element = the container, style = the box's) its text.
+    // `of_content`: what its content takes, whatever height is written.
     float measure_item_height(dom::Element const* element, ComputedStyle const& s,
         std::vector<InlineItem> const& inline_items, css::GeneratedBox const* generated, float width,
-        float containing_width, int list_depth) const
+        float containing_width, int list_depth, bool of_content = false) const
     {
         FloatContext scratch_floats;
         if (!element) {
@@ -14066,13 +15034,15 @@ struct Layouter {
                 + resolve(s.padding_bottom, containing_width) + s.border_top.width + s.border_bottom.width;
             return std::max(0.0f, box.height - vertical_edges);
         }
-        auto const key = std::make_tuple(element, width, containing_width, list_depth);
+        auto const key = std::make_tuple(element, width, containing_width, list_depth, of_content);
         if (auto const it = measured_heights.find(key); it != measured_heights.end())
             return it->second;
         BlockOptions options;
         options.content_width = width;
         options.zero_auto_margins = true;
         options.own_context = true;
+        options.height_is_minimum = of_content;
+        options.height_is_unwritten = of_content;
         Box const box = layout_block(*element, s, 0, 0, containing_width, list_depth, scratch_floats,
             options);
         float const vertical_edges = resolve(s.padding_top, containing_width)
@@ -15829,7 +16799,7 @@ struct Layouter {
             if (s.min_width.kind == LengthPercent::Kind::Px)
                 contribution.minimum
                     = as_content_size(s, s.min_width.value, inner_edges) + edges;
-            else if (s.overflow != css::Overflow::Visible)
+            else if (css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y))
                 contribution.minimum = edges;
         }
         return contribution;
@@ -16052,7 +17022,7 @@ struct Layouter {
             contribution.automatic_minimum = s.min_height.kind != LengthPercent::Kind::Px;
             if (s.min_height.kind == LengthPercent::Kind::Px)
                 minimum = s.min_height.value + edges;
-            else if (s.overflow != css::Overflow::Visible)
+            else if (css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y))
                 minimum = edges;
         }
         contribution.minimum = minimum;
@@ -16080,7 +17050,7 @@ struct Layouter {
     // that tall; a grid sized as if empty (size containment) does not.
     std::optional<float> automatic_minimum_height(GridItem const& item, std::vector<grid::Track> const& rows) const
     {
-        if (!item.element || !item.style->min_height.is_auto() || item.style->overflow != css::Overflow::Visible)
+        if (!item.element || !item.style->min_height.is_auto() || css::scrolls(item.style->overflow_y))
             return std::nullopt;
         int const start = std::max(0, item.area.row_start);
         int const end = std::min(static_cast<int>(rows.size()), item.area.row_end);
@@ -17996,7 +18966,7 @@ struct Layouter {
             bool const auto_top = !anonymous && s.margin_top.is_auto();
             bool const auto_bottom = !anonymous && s.margin_bottom.is_auto();
             bool const scroll_container = !anonymous && s.overflow_applies
-                && (css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y));
+                && css::scrolls(horizontal ? s.overflow_x : s.overflow_y);
             if (horizontal) {
                 item.margin_start = margin_left;
                 item.margin_end = margin_right;
@@ -18030,6 +19000,7 @@ struct Layouter {
                 basis = horizontal ? s.width : s.height;
             bool const definite_basis = !basis.is_auto()
                 && (basis.kind == LengthPercent::Kind::Px || main_size.has_value());
+            item.base_is_written = definite_basis;
             Intrinsic const intrinsic = anonymous || item.generated
                 ? inline_intrinsic(item.inline_items)
                 : intrinsic_widths(*item.element, s);
@@ -18115,8 +19086,23 @@ struct Layouter {
                 item.base = definite_basis
                     ? content(resolve(basis, main_size.value_or(0)), item.edges_main)
                     : content_height;
-                if (!anonymous && s.min_height.kind == LengthPercent::Kind::Px)
+                // The minimum: min-height as written, else the automatic one
+                // (css-flexbox-1 §4.5): what the content takes, no more than a
+                // written height, and nothing for a scroll container.
+                if (!anonymous && s.min_height.is_content_size())
+                    item.minimum = content_height;
+                else if (!anonymous && s.min_height.kind == LengthPercent::Kind::Px)
                     item.minimum = content(s.min_height.value, item.edges_main);
+                else if (!anonymous && !s.min_height.is_auto() && main_size)
+                    item.minimum = content(resolve(s.min_height, *main_size), item.edges_main);
+                else if (scroll_container)
+                    item.minimum = 0;
+                // (A table's rows take the height it has written, and a box
+                // with a ratio is no shorter than its width makes it.)
+                else if (!anonymous && !item.generated && definite_basis && s.height.kind == LengthPercent::Kind::Px
+                    && s.aspect_ratio.ratio <= 0 && s.display != Display::Table && !is_replaced(*item.element) && !is_control(*item.element))
+                    item.minimum = std::min(content_height,
+                        measure_item_height(item.element, s, item.inline_items, item.generated, item.cross, content_width, list_depth, true));
                 else
                     item.minimum = std::min(content_height, item.base);
                 if (!anonymous && s.max_height.kind == LengthPercent::Kind::Px) {
@@ -18160,6 +19146,11 @@ struct Layouter {
         // a definite size: a percentage in an item still has nothing to be a
         // percentage of.)
         std::optional<float> flex_main = main_size;
+        // An item flexed down a column of no definite height has a definite
+        // one only where its base is written (css-flexbox-1 §9.8).
+        auto const indefinite_main = [&](FlexItem const& item) {
+            return !horizontal && (bounded_height || (!main_size && !item.base_is_written));
+        };
         if (!horizontal && bounded_height) {
             float taken = main_gap * static_cast<float>(items.size() - 1);
             for (FlexItem const& item : items)
@@ -18359,7 +19350,7 @@ struct Layouter {
             if (free < 0 && lines_word.safe)
                 align = cross_start_high ? AlignContent::FlexEnd : AlignContent::FlexStart;
             if (free < 0
-                && (align == AlignContent::SpaceBetween || align == AlignContent::SpaceAround
+                && (align == AlignContent::Stretch || align == AlignContent::SpaceBetween || align == AlignContent::SpaceAround
                     || align == AlignContent::SpaceEvenly))
                 align = cross_reversed ? AlignContent::FlexEnd : AlignContent::FlexStart;
             switch (align) {
@@ -18567,7 +19558,7 @@ struct Layouter {
             auto const place_fragmented_item = [&](FlexItem const& item, float at_x, float at_y, float across) {
                 if (!fragmented) {
                     place_flex_item(item, horizontal, at_x, at_y, content_width, list_depth, fragment,
-                        style.direction == css::Direction::Rtl, !horizontal && bounded_height);
+                        style.direction == css::Direction::Rtl, indefinite_main(item));
                     return;
                 }
                 float unpushed_y = at_y; // (a column item's top before a break pushed it)
@@ -18618,7 +19609,7 @@ struct Layouter {
                     }
                 }
                 float const grown = place_flex_item(item, horizontal, at_x, at_y, content_width, list_depth, fragment,
-                    style.direction == css::Direction::Rtl, !horizontal && bounded_height);
+                    style.direction == css::Direction::Rtl, indefinite_main(item));
                 if (horizontal) {
                     // (What overflowed the row before the breaks is not
                     // growth: only what they added past its end.)
@@ -18767,6 +19758,9 @@ struct Layouter {
     // definite height is what its children see in turn. Laying out
     // anything sets it aside.
     mutable std::optional<float> measuring_height;
+    // The marks made for the lines of blocks with text-overflow, by the line's
+    // style, the block's, and which way the line reads.
+    mutable std::map<std::tuple<ComputedStyle const*, ComputedStyle const*, bool>, std::shared_ptr<Fragment::LineMarks const>> line_marks {};
     struct MeasuringHeight {
         std::optional<float>& slot;
         std::optional<float> saved;
@@ -19729,7 +20723,8 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             layouter.place_out_of_flow(boxes, 0, 0, frame_width, icb_height, root, 0,
                 html_style->direction == css::Direction::Rtl, true);
             for (Box const& child : root.children) {
-                if (child.positioned)
+                // (One that stays put as the page scrolls does not lengthen it.)
+                if (child.positioned && !child.fixed)
                     frame_block_extent = std::max(frame_block_extent, child.y + child.height);
             }
             // A fixed box is placed against the viewport and painted where it
@@ -19805,8 +20800,10 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         turn.inline_edge = turn.flip_inline ? frame_width : 0.0f;
         turn.block_edge = turn.flip_block ? viewport_width : 0.0f;
         layouter.to_page(result.root, turn);
-        result.page_height = result.root.y + result.root.height
-            + resolve(physical_root->margin_bottom, viewport_width);
+        // What scrolls, by its edges on the page.
+        Layouter::Reach const on_page = layouter.settle_scroll(result.root, viewport_width);
+        result.page_height = std::max(on_page.bottom,
+            result.root.y + result.root.height + resolve(physical_root->margin_bottom, viewport_width));
     }
     Layouter::apply_perspectives(result.root);
     {
@@ -19908,8 +20905,17 @@ bool restyle_in_place(LayoutResult& page, std::span<dom::Element const* const> r
                 return had == images->end() ? nullptr : had->second.bitmap;
             };
             Bitmap const& was = *box.image->bitmap;
+            // (What shows past the box keeps the room it was laid out with.)
+            svg::Overhang over;
+            if (box.image->drawn) {
+                Fragment::ImageBox const& at = *box.image;
+                over.left = static_cast<int>(std::lround(at.x - at.drawn->x));
+                over.top = static_cast<int>(std::lround(at.y - at.drawn->y));
+                over.right = static_cast<int>(std::lround(at.drawn->x + at.drawn->width - at.x - at.width));
+                over.bottom = static_cast<int>(std::lround(at.drawn->y + at.drawn->height - at.y - at.height));
+            }
             box.image->bitmap = std::make_shared<Bitmap const>(svg::render(*box.element, styles,
-                static_cast<float>(was.width()), static_cast<float>(was.height()), &fetched));
+                static_cast<float>(was.width() - over.left - over.right), static_cast<float>(was.height() - over.top - over.bottom), &fetched, over));
         }
         ComputedStyle const* const own = box.element && box.style ? box.style : parent;
         for (Fragment& child : box.children)
@@ -19990,10 +20996,52 @@ void check_box(Fragment const& fragment, std::vector<std::string>& faults,
 
 } // namespace
 
+ClipInsets clip_insets(Fragment const& fragment)
+{
+    if (!fragment.style)
+        return {};
+    ComputedStyle const& style = *fragment.style;
+    using ClipBox = css::OverflowStyle::ClipBox;
+    std::array<css::OverflowStyle::ClipMargin, 4> const& margins = css::overflow_style_of(style).clip_margin;
+    auto const side = [&](std::size_t which, float border, LengthPercent const& padding, float picture, bool scroller) {
+        css::OverflowStyle::ClipMargin const& margin = margins[which];
+        // (A box that scrolls has no use for border-box, nor for the length
+        // beside it: css-overflow-4 §3.2.)
+        if (scroller && margin.box == ClipBox::Border)
+            return border;
+        float edge = 0;
+        if (margin.box != ClipBox::Border)
+            edge = border;
+        if (margin.box == ClipBox::Content) // a picture's box is the content box itself
+            edge = fragment.image ? picture : border + resolve(padding, fragment.width);
+        edge -= margin.offset;
+        return scroller ? std::max(edge, border) : edge;
+    };
+    // (A replaced element that hides its overflow only clips it.)
+    bool const across = !fragment.image && css::scrolls(style.overflow_x);
+    bool const down = !fragment.image && css::scrolls(style.overflow_y);
+    FragmentData::ImageBox const none;
+    FragmentData::ImageBox const& picture = fragment.image ? *fragment.image : none;
+    ClipInsets edges {
+        side(0, style.border_top.width, style.padding_top, picture.y - fragment.y, down),
+        side(1, style.border_right.width, style.padding_right, fragment.x + fragment.width - picture.x - picture.width, across),
+        side(2, style.border_bottom.width, style.padding_bottom, fragment.y + fragment.height - picture.y - picture.height, down),
+        side(3, style.border_left.width, style.padding_left, picture.x - fragment.x, across),
+    };
+    // A box broken between columns has no border and no padding at the break.
+    if (fragment.slice && fragment.slice->index > 0)
+        edges.top = std::min(edges.top, 0.0f);
+    if (fragment.slice && fragment.slice->before + fragment.height < fragment.slice->whole_height - 0.01f)
+        edges.bottom = std::min(edges.bottom, 0.0f);
+    return edges;
+}
+
 bool is_scroll_container(Fragment const& fragment)
 {
+    if (fragment.control && !fragment.control->contents)
+        return fragment.control->scrolls;
     return fragment.style && fragment.style->overflow_applies
-        && css::scrolls(fragment.style->overflow_x);
+        && (css::scrolls(fragment.style->overflow_x) || css::scrolls(fragment.style->overflow_y));
 }
 
 namespace {
@@ -20012,10 +21060,18 @@ void shift_contents(Fragment& box, float dx, float dy)
     }
     // Its lines go up and down with their words. The edges it ends them at
     // are its own box's, and stay.
+    for (Fragment::LineBox& line : box.turned_lines)
+        line.baseline += dx;
     for (Fragment::LineBox& line : box.lines) {
         line.baseline += dy;
         line.top += dy;
         line.bottom += dy;
+    }
+    if (box.control) {
+        for (Fragment::ControlBox::Span& span : box.control->misspelled) {
+            span.x0 += dx;
+            span.x1 += dx;
+        }
     }
     for (Fragment::ColumnRule& rule : box.column_rules) {
         rule.x += dx;
@@ -20044,6 +21100,8 @@ void apply_scroll_in(Fragment& root, ScrollOffsets const& offsets, ScrollOffsets
         // Content moves the other way from the offset: scrolling down by
         // twenty shows what was twenty below, so it comes up by twenty.
         shift_contents(root, have.x - want.x, have.y - want.y);
+        if (root.control)
+            root.control->scrolled = want.x != 0;
         applied[root.element] = want;
     }
     for (Fragment& child : root.children)
@@ -20215,8 +21273,29 @@ ScrollOffset scroll_of(Fragment const& fragment, ScrollOffsets const* offsets)
         return {};
     // Held inside what there is to reach: a page that has changed shape
     // since the offset was taken may have less of it, or none.
-    return ScrollOffset { std::clamp(it->second.x, 0.0f, fragment.scroll_range_x),
-        std::clamp(it->second.y, 0.0f, fragment.scroll_range_y) };
+    return ScrollOffset { std::clamp(it->second.x, fragment.scroll_least_x, fragment.scroll_range_x),
+        std::clamp(it->second.y, fragment.scroll_least_y, fragment.scroll_range_y) };
+}
+
+ScrollOrigin scroll_origin_of(css::ComputedStyle const& style)
+{
+    bool const vertical = css::is_vertical(style.writing_mode);
+    bool const rtl = style.direction == css::Direction::Rtl;
+    ScrollOrigin origin;
+    origin.right = vertical ? css::blocks_run_left(style.writing_mode) : rtl;
+    origin.bottom = vertical && css::inline_runs_up(style.writing_mode) != rtl;
+    if (is_flex_container(style)) {
+        // A flex container's starts at its main-start and cross-start edges.
+        using css::FlexDirection;
+        bool const row = style.flex_direction == FlexDirection::Row || style.flex_direction == FlexDirection::RowReverse;
+        bool& main_far = row != vertical ? origin.right : origin.bottom;
+        bool& cross_far = row != vertical ? origin.bottom : origin.right;
+        if (style.flex_direction == FlexDirection::RowReverse || style.flex_direction == FlexDirection::ColumnReverse)
+            main_far = !main_far;
+        if (style.flex_wrap == css::FlexWrap::WrapReverse)
+            cross_far = !cross_far;
+    }
+    return origin;
 }
 
 void shift_fragment(Fragment& fragment, float dx, float dy) { Layouter::shift_fragment(fragment, dx, dy); }

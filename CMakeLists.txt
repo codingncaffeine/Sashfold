@@ -191,6 +191,7 @@ add_library(sashfold_core STATIC
   src/css/Parser.cpp
   src/css/PropertyAliases.cpp
   src/css/RegisteredProperties.cpp
+  src/css/OverflowStyle.cpp
   src/css/ScrollStyle.cpp
   src/css/ShapeOutside.cpp
   src/css/Selector.cpp

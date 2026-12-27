@@ -1096,6 +1096,8 @@ css/css-animations/responsive/column-width-001.html
 	column-width clamps to 0px
 	column-width responds to font-size changes
 	column-width responds to inherited changes
+css/css-animations/responsive/fill-forwards-viewport-units.html
+	fill: forwards with viewport units updates on viewport resize
 css/css-animations/responsive/line-height.html
 	line-height responds to inherited changes
 css/css-animations/revert-rule-keyframes-dynamic.html

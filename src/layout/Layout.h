@@ -14,6 +14,7 @@
 #include <functional>
 #include "layout/Controls.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -195,6 +196,13 @@ struct FragmentData {
             std::vector<float> stops;
         };
         std::vector<TextLine> lines;
+        // A field nobody is typing in holds its whole text on one line, cut
+        // off where its text area ends: these far in from its left and right
+        // edges. `scrolls` when the text is wider, `scrolled` once a script
+        // has moved it.
+        std::optional<std::pair<float, float>> text_inset;
+        bool scrolls = false;
+        bool scrolled = false;
         // A file input's button, from its left edge: the face is drawn that
         // wide, its caption in it, and what was chosen beside it.
         float button_width = 0;
@@ -207,6 +215,10 @@ struct FragmentData {
     // Out of flow, placed beside or below its siblings' lines; painted
     // after the in-flow boxes at its level.
     bool floating = false;
+    // A float in a line-clamp container: where it is cut off, the bottom
+    // edge of that container's content box (absolute page y). It adds
+    // nothing to what can be scrolled to (css-overflow-4 §6.4.1).
+    std::optional<float> cut_bottom;
     // Laid out with breaks in view: clearance or the floats in its way put
     // it lower than the flow would have, and a break may go in that gap
     // (css-break-3 §4.1, class C), so its parent need not follow it into
@@ -292,6 +304,10 @@ struct FragmentData {
     // own bottom margin. Zero when the edge lets nothing through.
     float collapsed_bottom = 0;
 
+    // Of a block container that scrolls: how far its flow goes along its
+    // block axis, from its border edge there to past the last margin in it.
+    std::optional<float> flow_extent;
+
     // One piece of a box a fragmentation context broke apart (css-break-3
     // §5.4): `before` is how much of the whole box lies above this piece,
     // `whole_height` the whole box's height, so the piece paints as its
@@ -335,6 +351,14 @@ struct FragmentData {
     // around it.
     float scroll_range_x = 0;
     float scroll_range_y = 0;
+    // The least offsets, zero or below: a box whose content starts at its
+    // right or bottom edge (right-to-left text, a reversed flex container)
+    // is scrolled back from there (css-overflow-3 §2.2).
+    float scroll_least_x = 0;
+    float scroll_least_y = 0;
+    // How far the content travels from one end to the other.
+    float scroll_extent_x() const { return scroll_range_x - scroll_least_x; }
+    float scroll_extent_y() const { return scroll_range_y - scroll_least_y; }
 
     // The baseline of the first line box in flow inside this box (absolute
     // page y), when it has one: a table cell aligns on its row by it.
@@ -356,11 +380,14 @@ struct FragmentData {
     // the ellipsis is drawn in. Layout cuts nothing: the lines stay whole —
     // to be measured, selected, pointed at, scrolled into view — and the
     // painter hides what runs out past the end edge where the content now
-    // stands. Unset on a box that ends no line so.
+    // stands. Unset on a box that ends no line so. `swapped` as a run's is:
+    // the edges are the page's top and bottom ones, the lines running down
+    // the page, or up it when `reversed`.
     struct Elision {
         float left = 0;
         float right = 0;
-        text::FontStack const* fonts = nullptr;
+        bool swapped = false;
+        bool reversed = false;
     };
     std::optional<Elision> elision;
 
@@ -369,7 +396,15 @@ struct FragmentData {
     // an ellipsis stands; how far floats beside the line hold its box in
     // from the block's content edges (kept only in a block that ends its
     // lines in an ellipsis); and the line box's top and bottom, where a
-    // fragmentation context may break between lines.
+    // fragmentation context may break between lines. A block that ends its
+    // lines so also keeps which way each one reads, and what stands at its
+    // two ends when it runs out there.
+    struct LineMarks {
+        // The runs at the line-left end and at the line-right one, set out
+        // from the mark's own left edge, and how wide each mark is.
+        std::array<std::vector<TextRun>, 2> runs {};
+        std::array<float, 2> room {};
+    };
     struct LineBox {
         std::uint32_t number = 0;
         float baseline = 0;
@@ -377,8 +412,14 @@ struct FragmentData {
         float right_inset = 0;
         float top = 0;
         float bottom = 0;
+        bool rtl = false;
+        std::shared_ptr<LineMarks const> marks {};
     };
     std::vector<LineBox> lines;
+    // The lines of a block laid out at right angles to the page, once it has
+    // been turned onto it: only what the painter ends them by, `baseline`
+    // being a place across the page.
+    std::vector<LineBox> turned_lines;
 };
 
 struct Fragment : FragmentData {
@@ -479,12 +520,32 @@ struct ScrollOffset {
 };
 using ScrollOffsets = std::unordered_map<dom::Element const*, ScrollOffset>;
 
+// Which edges a box's content starts at: where it is scrolled from, and the
+// side past which nothing can be scrolled to (css-overflow-3 §2.2).
+struct ScrollOrigin {
+    bool right = false;
+    bool bottom = false;
+};
+ScrollOrigin scroll_origin_of(css::ComputedStyle const& style);
+
 // What a fragment's content is actually moved by: the offset it was given,
 // held inside what the box can reach.
 ScrollOffset scroll_of(Fragment const& fragment, ScrollOffsets const* offsets);
 
 // Whether a box holds a scrollport its content can be moved within.
 bool is_scroll_container(Fragment const& fragment);
+
+// How far inside its border box, side by side, a box's contents are cut on
+// the axes that clip: the overflow clip edge (css-overflow-4 §3.2), which
+// for a scroll container is never outside its padding box. Below zero, the
+// edge is that far outside the border box.
+struct ClipInsets {
+    float top = 0;
+    float right = 0;
+    float bottom = 0;
+    float left = 0;
+};
+ClipInsets clip_insets(Fragment const& fragment);
 
 // Moves the content of every box named in `offsets` to the offset asked
 // for, from wherever it currently stands — `applied` is what was last put

@@ -2781,6 +2781,7 @@ css/css-sizing/aspect-ratio/abspos-aspect-ratio-border.html
 css/css-sizing/aspect-ratio/aspect-ratio-minimum-size-single-axis-scroll-container.html
 	.target 1
 	.target 3
+	.target 4
 css/css-sizing/aspect-ratio/box-sizing-aspect-ratio-positioned.html
 	The computed width of box is 100px
 css/css-sizing/aspect-ratio/box-sizing-dimensions.html
@@ -4298,10 +4299,12 @@ css/css-sizing/stretch/stretch-alias-inline-size-001.tentative.html
 	[data-expected-width] 46
 	[data-expected-width] 7
 css/css-sizing/stretch/stretch-alias-max-block-size-001.tentative.html
+	[data-expected-height] 20
 	[data-expected-height] 23
 	[data-expected-height]:not([skip-second-pass]) 30
 	[data-expected-height]:not([skip-second-pass]) 36
 	[data-expected-height]:not([skip-second-pass]) 37
+	[data-expected-height]:not([skip-second-pass]) 43
 	[data-expected-height]:not([skip-second-pass]) 44
 css/css-sizing/stretch/stretch-alias-max-inline-size-001.tentative.html
 	[data-expected-width] 19
@@ -4374,10 +4377,12 @@ css/css-sizing/stretch/stretch-inline-size-001.html
 	[data-expected-width] 46
 	[data-expected-width] 7
 css/css-sizing/stretch/stretch-max-block-size-001.html
+	[data-expected-height] 20
 	[data-expected-height] 23
 	[data-expected-height]:not([skip-second-pass]) 30
 	[data-expected-height]:not([skip-second-pass]) 36
 	[data-expected-height]:not([skip-second-pass]) 37
+	[data-expected-height]:not([skip-second-pass]) 43
 	[data-expected-height]:not([skip-second-pass]) 44
 css/css-sizing/stretch/stretch-max-inline-size-001.html
 	[data-expected-width] 19

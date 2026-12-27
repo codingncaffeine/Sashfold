@@ -55,6 +55,7 @@ struct Elisions {
         std::size_t from = 0;
         std::size_t to = 0;
         float shift = 0;
+        float width = 0; // how long the part that shows is
     };
     std::unordered_map<TextRun const*, Kept> runs;
     // The atomic inlines that do not show.
@@ -292,10 +293,10 @@ Area scrolled_box(Context const& context, Fragment const& fragment, css::Backgro
         box = css::BackgroundBox::PaddingBox;
     Area area = box_of(context, fragment, box);
     layout::ScrollOffset const at = layout::scroll_of(fragment, context.scrolls);
-    area.x -= at.x;
-    area.y -= at.y;
-    area.width += fragment.scroll_range_x;
-    area.height += fragment.scroll_range_y;
+    area.x += fragment.scroll_least_x - at.x;
+    area.y += fragment.scroll_least_y - at.y;
+    area.width += fragment.scroll_extent_x();
+    area.height += fragment.scroll_extent_y();
     return area;
 }
 
@@ -314,10 +315,10 @@ float resolve_radius(css::LengthPercent const& length, float base)
 // border-radius and settled so no edge's two radii overrun it. The
 // straight edges land where `snap` puts them, so a square box paints
 // exactly the pixels the plain rectangle would.
-RoundedRect rounded_box(Context const& context, Fragment const& fragment)
+RoundedRect rounded_box_at(Fragment const& fragment, float dx, float dy)
 {
     ComputedStyle const& style = *fragment.style;
-    Rect const box = snap(fragment.x + context.dx, fragment.y + context.dy, fragment.width, fragment.height);
+    Rect const box = snap(fragment.x + dx, fragment.y + dy, fragment.width, fragment.height);
     RoundedRect shape = RoundedRect::of(box);
     float const across = static_cast<float>(box.width);
     float const down = static_cast<float>(box.height);
@@ -334,6 +335,8 @@ RoundedRect rounded_box(Context const& context, Fragment const& fragment)
     shape.settle();
     return shape;
 }
+
+RoundedRect rounded_box(Context const& context, Fragment const& fragment) { return rounded_box_at(fragment, context.dx, context.dy); }
 
 // The border box's shape narrowed to a background box: the padding box
 // inside the borders, or the content box inside the padding too. The
@@ -2336,7 +2339,9 @@ void paint_run(Context& context, TextRun const& run)
             TextRun part = run;
             part.text = run.text.substr(kept.from, kept.to - kept.from);
             part.shaped = layout::shaped_slice(run, kept.from, kept.to);
-            part.x += kept.shift;
+            // (A run up the page starts at its lower end.)
+            part.x += run.swapped && run.mode == css::WritingMode::SidewaysLr ? run.width - kept.shift - kept.width : kept.shift;
+            part.width = kept.width;
             paint_whole_run(context, part);
             return;
         }
@@ -2394,7 +2399,10 @@ bool cut_allowed(TextRun const& run, std::size_t at)
     char32_t const earlier = run.source_reversed ? run.text[at] : run.text[at - 1];
     char32_t const later = run.source_reversed ? run.text[at - 1] : run.text[at];
     auto const joins = [](char32_t c) {
-        return is_combining_mark(c) || c == 0x200D || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0x1F3FB && c <= 0x1F3FF);
+        // (And the vowel signs of Thai and Lao that stand after their letter
+        // but are read with it, SpacingMark in UAX #29, and the later parts
+        // of a Hangul syllable.)
+        return is_combining_mark(c) || c == 0x0E33 || c == 0x0EB3 || (c >= 0x1160 && c <= 0x11FF) || c == 0x200D || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0x1F3FB && c <= 0x1F3FF);
     };
     return !joins(later) && earlier != 0x200D && layout::run_cut_allowed(run, at);
 }
@@ -2408,135 +2416,157 @@ struct LineItem {
     float right = 0;
 };
 
+// A block's edges as its lines run: across the page, down it or up it. A
+// place along a line grows toward the line's right-hand end, whichever way
+// that lies on the page.
+struct Along {
+    bool swapped = false;
+    bool reversed = false;
+
+    std::pair<float, float> of(float from, float extent) const
+    {
+        return reversed ? std::pair { -(from + extent), -from } : std::pair { from, from + extent };
+    }
+};
+
 // What a fragment holds of each line, by the line's number: its own runs,
 // the atomic inlines placed on the line, and what the inline boxes that
 // took their words with them hold.
-void gather_line_items(Fragment const& holder, std::unordered_map<std::uint32_t, std::vector<LineItem>>& lines)
+void gather_line_items(Fragment const& holder, Along const& along, std::unordered_map<std::uint32_t, std::vector<LineItem>>& lines)
 {
     for (TextRun const& run : holder.runs) {
-        if (run.line == 0 || run.swapped || run.mode != css::WritingMode::HorizontalTb || !run.style || !run.fonts
-            || run.text.empty())
+        if (run.line == 0 || run.swapped != along.swapped || !run.style || !run.fonts || run.text.empty())
             continue;
-        lines[run.line].push_back(LineItem { &run, nullptr, run.x, run.x + run.width });
+        auto const [left, right] = along.of(run.x, run.width);
+        lines[run.line].push_back(LineItem { &run, nullptr, left, right });
     }
     for (Fragment const& child : holder.children) {
         if (child.line == 0 || child.floating || child.out_of_flow || !child.style)
             continue;
-        if (child.style->display == css::Display::Inline && !child.image && !child.control)
-            gather_line_items(child, lines);
-        else
-            lines[child.line].push_back(LineItem { nullptr, &child, child.x, child.x + child.width });
+        if (child.style->display == css::Display::Inline && !child.image && !child.control) {
+            gather_line_items(child, along, lines);
+        } else {
+            auto const [left, right] = along.swapped ? along.of(child.y, child.height) : along.of(child.x, child.width);
+            lines[child.line].push_back(LineItem { nullptr, &child, left, right });
+        }
     }
 }
 
-// Ends the lines one fragment holds for a block that ends its lines in an
-// ellipsis: `holder` is the block itself or an anonymous block inside it.
+// Ends the lines one fragment holds for a block with text-overflow: `holder`
+// is the block itself or an anonymous block inside it.
 void plan_elision_of(Elisions& plan, Fragment const& block, Fragment const& holder)
 {
     plan.marks.erase(&holder);
-    if (holder.lines.empty())
+    Along const along { block.elision->swapped, block.elision->reversed };
+    std::vector<Fragment::LineBox> const& ended = along.swapped ? holder.turned_lines : holder.lines;
+    if (ended.empty())
         return;
-    Fragment::Elision const& edges = *block.elision;
-    ComputedStyle const& style = *block.style;
-    bool const rtl = style.direction == css::Direction::Rtl;
-    std::u32string const ellipsis = U"\u2026";
-    float const room = edges.fonts->measure(ellipsis, style.font_size, style.font_kerning != css::FontKerning::None);
+    auto const [edge_left, edge_right] = along.of(block.elision->left, block.elision->right - block.elision->left);
     float const slack = 0.01f;
     std::unordered_map<std::uint32_t, std::vector<LineItem>> lines;
-    gather_line_items(holder, lines);
-    for (Fragment::LineBox const& line : holder.lines) {
+    gather_line_items(holder, along, lines);
+    for (Fragment::LineBox const& line : ended) {
         auto const found = lines.find(line.number);
-        if (found == lines.end())
+        if (found == lines.end() || !line.marks)
             continue;
         std::vector<LineItem> const& items = found->second;
-        float const left = edges.left + line.left_inset;
-        float const right = edges.right - line.right_inset;
-        bool over = false;
+        float const left = edge_left + line.left_inset;
+        float const right = edge_right - line.right_inset;
+        bool cut_left = false;
+        bool cut_right = false;
         // The line's first: the one that starts nearest its start edge.
         LineItem const* first = nullptr;
         for (LineItem const& item : items) {
             if (item.right <= item.left)
                 continue;
-            over = over || (rtl ? item.left < left - slack : item.right > right + slack);
-            if (!first || (rtl ? item.right > first->right : item.left < first->left))
+            cut_left = cut_left || item.left < left - slack;
+            cut_right = cut_right || item.right > right + slack;
+            if (!first || (line.rtl ? item.right > first->right : item.left < first->left))
                 first = &item;
         }
-        if (!over || !first)
+        cut_left = cut_left && !line.marks->runs[0].empty();
+        cut_right = cut_right && !line.marks->runs[1].empty();
+        if (!first || (!cut_left && !cut_right))
             continue;
-        // How far the line's content may reach, the ellipsis beyond it; and
-        // where what is left of it ends, which is where the ellipsis goes.
-        float const limit = rtl ? left + room : right - room;
-        float end = rtl ? first->right : first->left;
-        auto const reaches = [&](float edge) { end = rtl ? std::min(end, edge) : std::max(end, edge); };
+        // The first character or atomic inline of a line is clipped where it
+        // runs out, never taken away — unless it has been scrolled out of
+        // view, where there is nothing of it to keep.
+        if (line.rtl ? first->right > right + slack : first->left < left - slack)
+            first = nullptr;
+        // How far the line's content may reach on a side it is cut at, the
+        // mark beyond it; and where what is left of it ends, which is where
+        // the mark goes.
+        constexpr float far = std::numeric_limits<float>::infinity();
+        float const least = cut_left ? left + line.marks->room[0] : -far;
+        float const most = cut_right ? right - line.marks->room[1] : far;
+        float shown_left = far;
+        float shown_right = -far;
+        auto const shows = [&](float from, float to) {
+            shown_left = std::min(shown_left, from);
+            shown_right = std::max(shown_right, to);
+        };
         for (LineItem const& item : items) {
-            bool const fits = rtl ? item.left >= limit - slack : item.right <= limit + slack;
-            if (fits) {
-                reaches(rtl ? item.left : item.right);
+            bool const is_first = &item == first;
+            if (item.left >= least - slack && item.right <= most + slack) {
+                shows(item.left, item.right);
                 continue;
             }
-            // The first character or atomic inline of a line is clipped
-            // where it runs out, never taken away.
-            bool const is_first = &item == first;
             if (item.box) {
                 if (is_first)
-                    reaches(rtl ? item.left : item.right);
+                    shows(item.left, item.right);
                 else
                     plan.hidden.insert(item.box);
                 continue;
             }
+            // The characters from the first that begins inside the room to
+            // the last that ends there.
             TextRun const& run = *item.run;
             std::size_t const count = run.text.size();
             std::vector<float> const stops = stops_of(run);
-            if (rtl) {
-                // The characters from `from` on show: the first of them
-                // begins at or right of the limit.
-                std::size_t from = count;
-                for (std::size_t i = 0; i < count; ++i) {
-                    if (run.x + stops[i] >= limit - slack && cut_allowed(run, i)) {
-                        from = i;
-                        break;
-                    }
-                }
-                if (is_first && from >= count) {
+            std::size_t from = 0;
+            while (from < count && !(item.left + stops[from] >= least - slack && cut_allowed(run, from)))
+                ++from;
+            std::size_t to = count;
+            while (to > 0 && !(item.left + (to == count ? run.width : stops[to]) <= most + slack && cut_allowed(run, to)))
+                --to;
+            if (is_first && from >= to) {
+                if (line.rtl) {
+                    to = count;
                     from = count - 1;
                     while (from > 0 && !cut_allowed(run, from))
                         --from;
-                }
-                plan.runs.insert_or_assign(&run, Elisions::Kept { from, count, from < count ? stops[from] : 0.0f });
-                if (from < count)
-                    reaches(run.x + stops[from]);
-            } else {
-                // The characters before `to` show: the last of them ends
-                // at or left of the limit.
-                std::size_t to = 0;
-                for (std::size_t i = count; i > 0; --i) {
-                    if (run.x + stops[i] <= limit + slack && cut_allowed(run, i)) {
-                        to = i;
-                        break;
-                    }
-                }
-                if (is_first && to == 0) {
+                } else {
+                    from = 0;
                     to = 1;
                     while (to < count && !cut_allowed(run, to))
                         ++to;
                 }
-                plan.runs.insert_or_assign(&run, Elisions::Kept { 0, to, 0.0f });
-                if (to > 0)
-                    reaches(run.x + (to == count ? run.width : stops[to]));
+            }
+            if (from >= to) {
+                plan.runs.insert_or_assign(&run, Elisions::Kept {});
+                continue;
+            }
+            float const starts = stops[from];
+            float const ends = to == count ? run.width : stops[to];
+            plan.runs.insert_or_assign(&run, Elisions::Kept { from, to, starts, ends - starts });
+            shows(item.left + starts, item.left + ends);
+        }
+        // The marks, on the block's own baseline whatever they stand in for,
+        // right beside what is left of the line, or at the line's end when
+        // nothing is.
+        for (std::size_t side = 0; side < 2; ++side) {
+            if (side == 0 ? !cut_left : !cut_right)
+                continue;
+            float const at = side == 0 ? (shown_left == far ? left : shown_left - line.marks->room[0])
+                                       : (shown_right == -far ? most : shown_right);
+            for (TextRun mark : line.marks->runs[side]) {
+                float const from = at + mark.x;
+                mark.x = along.reversed ? -(from + mark.width) : from;
+                mark.baseline_y = line.baseline;
+                mark.line = line.number;
+                plan.marks[&holder].push_back(std::move(mark));
             }
         }
-        // The ellipsis, in the block's own font and on the block's own
-        // baseline, whatever it stands in for.
-        TextRun mark;
-        mark.x = rtl ? end - room : end;
-        mark.baseline_y = line.baseline;
-        mark.text = ellipsis;
-        mark.style = block.style;
-        mark.element = block.element;
-        mark.fonts = edges.fonts;
-        mark.width = room;
-        mark.line = line.number;
-        plan.marks[&holder].push_back(std::move(mark));
     }
 }
 
@@ -2545,7 +2575,7 @@ void plan_elision_of(Elisions& plan, Fragment const& block, Fragment const& hold
 // its block children — whose own lines are theirs to end.
 void plan_elision(Context const& context, Fragment const& block)
 {
-    if (!context.elisions || !block.elision || !block.style || !block.elision->fonts)
+    if (!context.elisions || !block.elision || !block.style || (block.control && block.control->scrolled))
         return;
     plan_elision_of(*context.elisions, block, block);
     for (Fragment const& child : block.children) {
@@ -2763,6 +2793,7 @@ void play_ring(Bitmap& target, RoundedRect const& outer, RoundedRect const& inne
 }
 
 std::optional<Rect> clip_within(Context const& context, Fragment const& fragment, std::optional<Rect> const& current);
+std::optional<Rect> clip_for(Context& context, Fragment const& fragment);
 
 // Every outline in a stacking context, after all else in it (CSS 2.1
 // Appendix E, step 10), through the clips its boxes sit in; a stacking
@@ -3208,34 +3239,18 @@ void paint_box_replaced(Context& context, Fragment const& fragment)
         paint_control(context, fragment);
     if (fragment.image && fragment.image->bitmap) {
         Fragment::ImageBox const& box = *fragment.image;
-        // A replaced element's picture is trimmed to the content edge's
-        // curve, whatever its overflow says (CSS Backgrounds §5.3).
+        // A replaced element's picture is cut as any box's contents are, by
+        // its overflow (css-overflow-3 §3): at the edge of its content box
+        // unless a rule says otherwise, and to that edge's curve.
         std::size_t const rounds = context.target.round_clip_depth();
-        if (fragment.style->rounded()) {
-            RoundedRect const curve
-                = rounded_area(context, fragment, css::BackgroundBox::ContentBox);
-            if (!curve.is_rectangular())
-                context.target.push_round_clip(curve);
-        }
-        if (box.drawn) {
-            // object-fit: the picture at the shape it keeps, shown through
-            // its content box.
-            std::optional<Rect> const before = context.target.clip();
-            Rect through = snap(box.x + context.dx, box.y + context.dy, box.width, box.height);
-            if (before) {
-                int const left = std::max(through.x, before->x);
-                int const top = std::max(through.y, before->y);
-                int const right = std::min(through.right(), before->right());
-                int const bottom = std::min(through.bottom(), before->bottom());
-                through = Rect { left, top, std::max(0, right - left), std::max(0, bottom - top) };
-            }
-            context.target.set_clip(through);
-            Rect const drawn = snap(box.drawn->x + context.dx, box.drawn->y + context.dy, box.drawn->width, box.drawn->height);
-            draw_picture(context, box, drawn);
-            context.target.set_clip(before);
-        } else {
+        std::optional<Rect> const before = clip_for(context, fragment);
+        // object-fit gives the picture another shape than its box, and so
+        // does a drawing that reaches past it.
+        if (box.drawn)
+            draw_picture(context, box, snap(box.drawn->x + context.dx, box.drawn->y + context.dy, box.drawn->width, box.drawn->height));
+        else
             draw_picture(context, box, snap(box.x + context.dx, box.y + context.dy, box.width, box.height));
-        }
+        context.target.set_clip(before);
         context.target.truncate_round_clips(rounds);
     }
     if (fragment.media_controls)
@@ -3258,8 +3273,9 @@ Rect intersect(Rect const& a, Rect const& b)
     return Rect { left, top, std::max(0, right - left), std::max(0, bottom - top) };
 }
 
-// The clip a box imposes on what it contains: its padding box, when its
-// overflow is not visible and overflow applies to it; else the clip as it was.
+// The clip a box imposes on what it contains: its overflow clip edge, when
+// its overflow is not visible and overflow applies to it; else the clip as it
+// was.
 // Whether a box clips what it holds on each axis: by its overflow, where
 // overflow applies, or on both axes by paint containment.
 bool clips_x(ComputedStyle const& style)
@@ -3275,13 +3291,18 @@ bool clips_y(ComputedStyle const& style)
 std::optional<Rect> clip_within(Context const& context, Fragment const& fragment,
     std::optional<Rect> const& current)
 {
+    if (fragment.control && fragment.control->text_inset) {
+        auto const [from_left, from_right] = *fragment.control->text_inset;
+        Rect const area = snap(fragment.x + context.dx + from_left, fragment.y + context.dy,
+            std::max(0.0f, fragment.width - from_left - from_right), fragment.height);
+        return current ? intersect(area, *current) : area;
+    }
     if (!fragment.style || (!clips_x(*fragment.style) && !clips_y(*fragment.style)))
         return current;
     ComputedStyle const& style = *fragment.style;
-    Rect box = snap(fragment.x + context.dx + style.border_left.width,
-        fragment.y + context.dy + style.border_top.width,
-        fragment.width - style.border_left.width - style.border_right.width,
-        fragment.height - style.border_top.width - style.border_bottom.width);
+    layout::ClipInsets const edges = layout::clip_insets(fragment);
+    Rect box = snap(fragment.x + context.dx + edges.left, fragment.y + context.dy + edges.top,
+        std::max(0.0f, fragment.width - edges.left - edges.right), std::max(0.0f, fragment.height - edges.top - edges.bottom));
     // An axis left visible is not clipped at all: `overflow: clip visible`
     // holds the sides in and lets the box run off the top and bottom.
     if (!clips_x(style)) {
@@ -3294,6 +3315,37 @@ std::optional<Rect> clip_within(Context const& context, Fragment const& fragment
     }
     return current ? intersect(box, *current) : box;
 }
+
+// The curve a box's contents are cut along: the border box's moved in to the
+// overflow clip edge, or out to it as an outer shadow's is by its spread
+// (css-overflow-4 §3.2).
+RoundedRect clip_curve_at(Fragment const& fragment, float dx, float dy)
+{
+    layout::ClipInsets const edges = layout::clip_insets(fragment);
+    RoundedRect const outer = rounded_box_at(fragment, dx, dy);
+    RoundedRect shape = outer.inset(std::max(0.0f, edges.left), std::max(0.0f, edges.top), std::max(0.0f, edges.right), std::max(0.0f, edges.bottom));
+    auto const grown = [&](float& across, float& down, float outer_across, float outer_down, float side, float end) {
+        float const coverage = outer.width > 0 && outer.height > 0 ? 2 * std::min(outer_across / outer.width, outer_down / outer.height) : 0;
+        if (side < 0)
+            across = spread_radius(outer_across, -side, coverage);
+        if (end < 0)
+            down = spread_radius(outer_down, -end, coverage);
+    };
+    grown(shape.top_left_x, shape.top_left_y, outer.top_left_x, outer.top_left_y, edges.left, edges.top);
+    grown(shape.top_right_x, shape.top_right_y, outer.top_right_x, outer.top_right_y, edges.right, edges.top);
+    grown(shape.bottom_right_x, shape.bottom_right_y, outer.bottom_right_x, outer.bottom_right_y, edges.right, edges.bottom);
+    grown(shape.bottom_left_x, shape.bottom_left_y, outer.bottom_left_x, outer.bottom_left_y, edges.left, edges.bottom);
+    Rect const snapped = snap(fragment.x + dx + edges.left, fragment.y + dy + edges.top,
+        std::max(0.0f, fragment.width - edges.left - edges.right), std::max(0.0f, fragment.height - edges.top - edges.bottom));
+    shape.x = static_cast<float>(snapped.x);
+    shape.y = static_cast<float>(snapped.y);
+    shape.width = static_cast<float>(snapped.width);
+    shape.height = static_cast<float>(snapped.height);
+    shape.settle();
+    return shape;
+}
+
+RoundedRect clip_curve(Context const& context, Fragment const& fragment) { return clip_curve_at(fragment, context.dx, context.dy); }
 
 // Whether a box's corners cut what it holds. Only a box that clips both
 // ways does: with one axis left visible there is nothing to round
@@ -3311,7 +3363,7 @@ std::optional<Rect> clip_for(Context& context, Fragment const& fragment)
     std::optional<Rect> const previous = context.target.clip();
     context.target.set_clip(clip_within(context, fragment, previous));
     if (clips_corners(fragment) && fragment.style->rounded()) {
-        RoundedRect const curve = rounded_area(context, fragment, css::BackgroundBox::PaddingBox);
+        RoundedRect const curve = clip_curve(context, fragment);
         if (!curve.is_rectangular())
             context.target.push_round_clip(curve);
     }
@@ -3412,6 +3464,15 @@ void paint_block_backgrounds(Context& context, Fragment const& box)
     }
 }
 
+// What a float cut off at the end of a line-clamp container keeps: all that
+// is above the cut, however far to its sides.
+Rect cut_rect_of(Context const& context, Fragment const& fragment)
+{
+    constexpr float far = 1.0e6f;
+    float const bottom = fragment.cut_bottom.value_or(far) + context.dy;
+    return snap(-far, -far, 2 * far, bottom + far);
+}
+
 // Step 4: every non-positioned float in tree order, each as one unit — its
 // own box and then its own steps 3 to 6 — except that its positioned
 // descendants and the stacking contexts inside it belong to the context
@@ -3422,7 +3483,13 @@ void paint_floats(Context& context, Fragment const& box)
         if (paints_as_layer(child))
             continue;
         if (child.floating) {
+            std::optional<Rect> const saved = context.target.clip();
+            if (child.cut_bottom) {
+                Rect const cut = cut_rect_of(context, child);
+                context.target.set_clip(saved ? intersect(*saved, cut) : cut);
+            }
             paint_flow(context, child, false);
+            context.target.set_clip(saved);
             continue;
         }
         if (paints_whole(box, child))
@@ -3551,35 +3618,35 @@ std::optional<ScrollbarGeometry> vertical_bar(Fragment const& box, layout::Scrol
 {
     if (!box.style || !box.style->overflow_applies)
         return std::nullopt;
-    if (!css::shows_scrollbar(box.style->overflow_y, box.scroll_range_y > 0))
+    if (!css::shows_scrollbar(box.style->overflow_y, box.scroll_extent_y() > 0))
         return std::nullopt;
     Rect const port = scrollport(box);
     int const width = round_px(scrollbar_width);
     if (port.width <= width || port.height <= 0)
         return std::nullopt;
-    bool const across = css::shows_scrollbar(box.style->overflow_x, box.scroll_range_x > 0);
+    bool const across = css::shows_scrollbar(box.style->overflow_x, box.scroll_extent_x() > 0);
     Rect track { port.x + port.width - width, port.y, width,
         port.height - (across ? width : 0) };
     if (track.height <= 0)
         return std::nullopt;
-    return bar_along(track, static_cast<float>(track.height), box.scroll_range_y, offset.y, true);
+    return bar_along(track, static_cast<float>(track.height), box.scroll_extent_y(), offset.y - box.scroll_least_y, true);
 }
 
 std::optional<ScrollbarGeometry> horizontal_bar(Fragment const& box, layout::ScrollOffset offset)
 {
     if (!box.style || !box.style->overflow_applies)
         return std::nullopt;
-    if (!css::shows_scrollbar(box.style->overflow_x, box.scroll_range_x > 0))
+    if (!css::shows_scrollbar(box.style->overflow_x, box.scroll_extent_x() > 0))
         return std::nullopt;
     Rect const port = scrollport(box);
     int const width = round_px(scrollbar_width);
     if (port.height <= width || port.width <= 0)
         return std::nullopt;
-    bool const down = css::shows_scrollbar(box.style->overflow_y, box.scroll_range_y > 0);
+    bool const down = css::shows_scrollbar(box.style->overflow_y, box.scroll_extent_y() > 0);
     Rect track { port.x, port.y + port.height - width, port.width - (down ? width : 0), width };
     if (track.width <= 0)
         return std::nullopt;
-    return bar_along(track, static_cast<float>(track.width), box.scroll_range_x, offset.x, false);
+    return bar_along(track, static_cast<float>(track.width), box.scroll_extent_x(), offset.x - box.scroll_least_x, false);
 }
 
 // Drawn in the greys a bar keeps when the page asks for no colour of its
@@ -3641,7 +3708,7 @@ std::vector<RoundedRect> rounds_within(Context const& context, Fragment const& f
 {
     if (!clips_corners(fragment) || !fragment.style->rounded())
         return current;
-    RoundedRect const curve = rounded_area(context, fragment, css::BackgroundBox::PaddingBox);
+    RoundedRect const curve = clip_curve(context, fragment);
     if (curve.is_rectangular())
         return current;
     std::vector<RoundedRect> rounds = current;
@@ -3793,6 +3860,8 @@ struct Clips {
 // itself; a rectangle turned inside out holds nothing. None without one.
 std::optional<Rect> clip_rect_of(Context const& context, Fragment const& fragment)
 {
+    if (fragment.cut_bottom)
+        return cut_rect_of(context, fragment);
     if (!fragment.style || !fragment.style->clip || !fragment.out_of_flow)
         return std::nullopt;
     ComputedStyle::ClipRect const& clip = *fragment.style->clip;
@@ -3837,19 +3906,21 @@ void collect_positioned(Context const& context, Fragment const& fragment, Clips 
         }
         if (child.stacking_context)
             continue;
-        Clips const inner { narrowed(clip_within(context, child, in_flow.rect), own_clip),
-            rounds_within(context, child, in_flow.rounds) };
+        // What cuts the child itself cuts what it holds: a box placed against
+        // it is not let out of a clip that it is in, nor is a box in its flow
+        // held by a clip that it is out of.
+        Clips const page { context.page_clip, {} };
+        Clips const& around = child.fixed ? page : child.out_of_flow ? out_of_flow : in_flow;
+        Clips const inner { narrowed(clip_within(context, child, around.rect), own_clip),
+            rounds_within(context, child, around.rounds) };
         // A scroll container's bars are drawn over everything it holds,
         // and a positioned descendant of it paints at this context's level
         // rather than inside it, so the bars are gathered here and drawn
         // after the whole context.
         if (context.scrolls && child.style && child.style->overflow_applies
-            && css::scrolls(child.style->overflow_x))
+            && (css::scrolls(child.style->overflow_x) || css::scrolls(child.style->overflow_y)))
             bars.push_back(Layer { &child, in_flow.rect, in_flow.rounds });
-        Clips const inner_out_of_flow = child.positioned
-            ? Clips { narrowed(clip_within(context, child, out_of_flow.rect), own_clip),
-                  rounds_within(context, child, out_of_flow.rounds) }
-            : out_of_flow;
+        Clips const inner_out_of_flow = child.positioned ? inner : out_of_flow;
         collect_positioned(context, child, inner, inner_out_of_flow, out, bars);
     }
 }
@@ -3870,7 +3941,7 @@ void paint_opaque_context(Context& context, Fragment const& root, bool is_canvas
     std::vector<Layer> positioned;
     std::vector<Layer> bars;
     if (context.scrolls && root.style && root.style->overflow_applies
-        && css::scrolls(root.style->overflow_x))
+        && (css::scrolls(root.style->overflow_x) || css::scrolls(root.style->overflow_y)))
         bars.push_back(Layer { &root, inside.rect, inside.rounds });
     plan_elision(context, root);
     collect_positioned(context, root, inside, root.positioned ? inside : outside, positioned, bars);
@@ -5149,6 +5220,16 @@ bool holds(float left, float top, float width, float height, Probe at)
     return at.x >= left && at.x < left + width && at.y >= top && at.y < top + height;
 }
 
+// Whether a box's border area holds the point: not in the corners its
+// border-radius cuts off (css-backgrounds-3 §4.3).
+bool area_holds(Fragment const& box, Probe at)
+{
+    return holds(box.x, box.y, box.width, box.height, at)
+        // (A piece of an inline box is round only at the ends the box has there,
+        // which the piece does not say.)
+        && (!box.style || !box.style->rounded() || box.style->display == css::Display::Inline || rounded_box_at(box, 0, 0).contains_point(at.x, at.y));
+}
+
 // Whether the pointer is heard by what a style dresses: not while it is
 // hidden, which paints nothing, not with `pointer-events: none`, and not
 // when it is inert (what is behind it answers, as Chrome does). A box
@@ -5165,14 +5246,19 @@ bool clip_lets_through(Fragment const& box, Probe at)
 {
     if (!box.style)
         return true;
+    if (box.control && box.control->text_inset)
+        return at.x >= box.x + box.control->text_inset->first && at.x < box.x + box.width - box.control->text_inset->second;
     ComputedStyle const& s = *box.style;
-    if (clips_x(s)
-        && (at.x < box.x + s.border_left.width || at.x >= box.x + box.width - s.border_right.width))
+    bool const across = clips_x(s);
+    bool const down = clips_y(s);
+    if (!across && !down)
+        return true;
+    layout::ClipInsets const edges = layout::clip_insets(box);
+    if (across && (at.x < box.x + edges.left || at.x >= box.x + box.width - edges.right))
         return false;
-    if (clips_y(s)
-        && (at.y < box.y + s.border_top.width || at.y >= box.y + box.height - s.border_bottom.width))
+    if (clips_corners(box) && s.rounded() && !clip_curve_at(box, 0, 0).contains_point(at.x, at.y))
         return false;
-    return true;
+    return !down || (at.y >= box.y + edges.top && at.y < box.y + box.height - edges.bottom);
 }
 
 // The words of the lines a box holds, the last painted first.
@@ -5217,7 +5303,7 @@ std::optional<PointHit> hit_box(Fragment const& box, Probe at)
 {
     if (std::optional<PointHit> const hit = hit_replaced(box, at))
         return hit;
-    if (!box.element || !hears_pointer(box.style) || !holds(box.x, box.y, box.width, box.height, at))
+    if (!box.element || !hears_pointer(box.style) || !area_holds(box, at))
         return std::nullopt;
     return PointHit { box.element, &box, PointHit::Part::Box };
 }
@@ -5255,9 +5341,10 @@ std::optional<PointHit> hit_floats(Fragment const& box, Probe at)
         if (paints_as_layer(*child))
             continue;
         std::optional<PointHit> hit;
-        if (child->floating)
-            hit = hit_flow(*child, at);
-        else if (!paints_whole(box, *child) && clip_lets_through(*child, at))
+        if (child->floating) {
+            if (!child->cut_bottom || at.y < *child->cut_bottom)
+                hit = hit_flow(*child, at);
+        } else if (!paints_whole(box, *child) && clip_lets_through(*child, at))
             hit = hit_floats(*child, at);
         if (hit)
             return hit;
@@ -5276,7 +5363,7 @@ std::optional<PointHit> hit_blocks(Fragment const& box, Probe at)
         if (clip_lets_through(*child, at))
             hit = hit_blocks(*child, at);
         if (!hit && block_level(*child) && child->element && hears_pointer(child->style)
-            && holds(child->x, child->y, child->width, child->height, at))
+            && area_holds(*child, at))
             hit = PointHit { child->element, &*child, PointHit::Part::Box };
         if (hit)
             return hit;
@@ -5322,9 +5409,8 @@ void collect_hit_layers(Fragment const& fragment, Probe at, bool in_flow, bool o
             out.push_back(HitLayer { &child, child.fixed ? true : child.out_of_flow ? out_of_flow : in_flow });
         if (child.stacking_context)
             continue;
-        bool const through = clip_lets_through(child, at);
-        collect_hit_layers(child, at, in_flow && through,
-            child.positioned ? out_of_flow && through : out_of_flow, out);
+        bool const inside = (child.fixed ? true : child.out_of_flow ? out_of_flow : in_flow) && clip_lets_through(child, at);
+        collect_hit_layers(child, at, inside, child.positioned ? inside : out_of_flow, out);
     }
 }
 
@@ -5578,7 +5664,7 @@ bool any_fixed_background(Fragment const& box)
 
 bool can_scroll_apart(layout::Fragment const& box)
 {
-    if (box.style == nullptr || !layout::is_scroll_container(box) || box.style->rounded() || any_blend(box)
+    if (box.style == nullptr || box.control || !layout::is_scroll_container(box) || box.style->rounded() || any_blend(box)
         || box.style->background_attached(css::BackgroundAttachment::Local) || any_fixed_background(box))
         return false;
     // A box that turns or scales its contents, or filters them, paints
@@ -6124,6 +6210,10 @@ struct Signer {
         h = mix(h, (box.transform && !plane_root ? 1u : 0u) | (box.back_hidden || box.anchor_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
         h = mix(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(box.z_index)));
         h = mix(h, bits(box.scroll_range_x) << 32 | bits(box.scroll_range_y));
+        if (box.scroll_least_x < 0 || box.scroll_least_y < 0)
+            h = mix(h, bits(box.scroll_least_x) << 32 | bits(box.scroll_least_y));
+        if (box.cut_bottom)
+            h = mix(h, bits(*box.cut_bottom - oy));
         if (box.background_style)
             h = mix(h, pointer(box.background_style));
         if (box.background)
@@ -6134,7 +6224,7 @@ struct Signer {
         for (Fragment::ColumnRule const& rule : box.column_rules)
             h = mix(h, bits(rule.x - ox) ^ bits(rule.top - oy) << 20 ^ bits(rule.bottom - oy) << 40);
         if (box.elision)
-            h = mix(h, bits(box.elision->left - ox) << 32 | bits(box.elision->right - ox));
+            h = mix(h, bits(box.elision->left - (box.elision->swapped ? oy : ox)) << 32 | bits(box.elision->right - (box.elision->swapped ? oy : ox)));
         if (box.image) {
             Fragment::ImageBox const& image = *box.image;
             h = mix(h, pointer(image.bitmap.get()));
@@ -6155,6 +6245,8 @@ struct Signer {
                     | (control.disabled ? 1u << 10 : 0) | (control.contents ? 1u << 11 : 0) | (control.themed ? 1u << 12 : 0)
                     | (control.focused && carets_shown ? 1u << 13 : 0));
             h = mix(h, bits(control.x - ox) << 32 | bits(control.y - oy));
+            if (control.text_inset)
+                h = mix(h, bits(control.text_inset->first) << 32 | bits(control.text_inset->second) | (control.scrolled ? 1ull << 63 : 0));
             h = mix(h, bits(control.width) << 32 | bits(control.height));
             h = mix(h, control.caret_x ? bits(*control.caret_x) | 1ull << 40 : 0);
             h = mix(h, control.focus_x ? bits(*control.focus_x) | 1ull << 40 : 0);

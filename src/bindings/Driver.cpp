@@ -451,6 +451,8 @@ struct InputDriver::Impl {
             if (editing_key(at, *editing, info))
                 return;
         }
+        if (scrolling_key(info, *target))
+            return;
         if (info.key == "Enter" && !alt && keyboard_activates(*target, "Enter"))
             at.keyboard_click(*target, init);
     }
@@ -812,6 +814,77 @@ struct InputDriver::Impl {
         realm.pointer_released(target, mouse_init(button), true);
     }
 
+    static bool is_root(dom::Node const& node) { return node.parent() && node.parent()->type() == dom::NodeType::Document; }
+
+    // What a wheel or a scrolling key does when the page let it through: the
+    // innermost box around the target that a reader can scroll and that has
+    // room that way moves, else the page.
+    void scroll_from(dom::Node* target, double dx, double dy)
+    {
+        if (!target)
+            return;
+        Realm::Internals& in = realm_of(*target).internals();
+        if (!in.document)
+            return;
+        // (What a frame shows is not moved from here, nor the page in its place.)
+        if (&target->document() != top().document || (target->is_element() && static_cast<dom::Element&>(*target).is_html("iframe")))
+            return;
+        for (dom::Node const* at = target; at; at = dom::flat_parent(*at)) {
+            if (!at->is_element() || is_root(*at) || !in.hooks.element_scroll || !in.hooks.scroll_element)
+                continue;
+            auto const& element = static_cast<dom::Element const&>(*at);
+            std::optional<ElementScroll> const now = in.hooks.element_scroll(element);
+            css::ComputedStyle const* const style = in.hooks.computed_style ? in.hooks.computed_style(element) : nullptr;
+            if (!now || !now->scrolls || !style)
+                continue;
+            float const across = style->overflow_x == css::Overflow::Hidden ? 0.0f : static_cast<float>(dx);
+            float const down = style->overflow_y == css::Overflow::Hidden ? 0.0f : static_cast<float>(dy);
+            float const x = std::clamp(now->x + across, now->least_x, now->range_x);
+            float const y = std::clamp(now->y + down, now->least_y, now->range_y);
+            if (x != now->x || y != now->y) {
+                in.hooks.scroll_element(element, x, y);
+                return;
+            }
+            using Overscroll = css::ScrollStyle::Overscroll;
+            css::ScrollStyle const& past = css::scroll_style_of(*style);
+            if ((dy != 0 && (past.overscroll_y == Overscroll::Contain || past.overscroll_y == Overscroll::None))
+                || (dx != 0 && (past.overscroll_x == Overscroll::Contain || past.overscroll_x == Overscroll::None)))
+                return;
+        }
+        if (in.hooks.scroll_to && in.hooks.scroll_position) {
+            std::pair<int, int> const now = in.hooks.scroll_position(*in.document);
+            in.hooks.scroll_to(*in.document, now.first + static_cast<int>(std::lround(dx)), now.second + static_cast<int>(std::lround(dy)));
+        }
+    }
+
+    // The keys that scroll: from the element with the focus, or from where
+    // the reader last pressed, which is where the selection is.
+    bool scrolling_key(KeyInfo const& info, dom::Element& target)
+    {
+        Realm& at = realm_of(target);
+        Realm::Internals& in = at.internals();
+        double const page = static_cast<double>(in.hooks.viewport_height) * 0.875;
+        double dx = 0;
+        double dy = 0;
+        if (info.key == "ArrowDown" || info.key == "ArrowUp")
+            dy = info.key == "ArrowDown" ? 40 : -40;
+        else if (info.key == "ArrowRight" || info.key == "ArrowLeft")
+            dx = info.key == "ArrowRight" ? 40 : -40;
+        else if (info.key == "PageDown" || info.key == "PageUp")
+            dy = info.key == "PageDown" ? page : -page;
+        else
+            return false;
+        if (ctrl || alt || meta || target.is_html("select") || target.is_html("input"))
+            return false;
+        dom::Node* from = &target;
+        if (target.is_html("body") || is_root(target)) {
+            if (std::optional<Realm::SelectionPoints> const now = at.selection(); now && now->focus && now->focus->is_connected())
+                from = now->focus;
+        }
+        scroll_from(from, dx, dy);
+        return true;
+    }
+
     void scroll(Sequence const& sequence, Action const& action)
     {
         float const kept_x = pointer_x, kept_y = pointer_y;
@@ -829,8 +902,8 @@ struct InputDriver::Impl {
         pointer_x = x;
         pointer_y = y;
         dom::Element* const target = under_pointer();
-        if (target)
-            realm.wheel(*target, mouse_init(0), action.delta_x, action.delta_y);
+        if (target && realm.wheel(*target, mouse_init(0), action.delta_x, action.delta_y))
+            scroll_from(target, action.delta_x, action.delta_y);
         pointer_x = kept_x;
         pointer_y = kept_y;
     }
@@ -846,7 +919,12 @@ struct InputDriver::Impl {
         if (named == elements.end() || !named->second->is_element() || !named->second->is_connected())
             return;
         auto& element = static_cast<dom::Element&>(*named->second);
-        if (realm.focused_in_tree() == &element)
+        dom::Element const* const focused = realm.focused_in_tree();
+        if (focused == &element)
+            return;
+        // (Nor does a host lose its selection to have the focus moved out
+        // to it from one inside it.)
+        if (focused && realm_of(element).editing_host(const_cast<dom::Element&>(*focused)) == &element)
             return;
         Realm::Internals& in = top();
         if (!is_focusable(in, element))

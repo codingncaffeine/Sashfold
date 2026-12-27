@@ -41,6 +41,7 @@ struct SnapContainer {
     float inset_start[2] = { 0, 0 };
     float inset_end[2] = { 0, 0 };
     float range[2] = { 0, 0 };
+    float least[2] = { 0, 0 }; // zero or below: how far back it scrolls
     ScrollOffset now;
     bool smooth = false; // scroll-behavior: smooth
     std::vector<Area> areas;

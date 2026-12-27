@@ -327,7 +327,7 @@ dom::focus::Environment focus_environment(Realm::Internals& in)
             && !element.is_html("html") && !element.is_html("body")) {
             std::optional<ElementScroll> const scroll = owner->hooks.element_scroll(element);
             facts.scrollable = scroll && scroll->scrolls
-                && ((scroll->range_y > 0 && reachable(style->overflow_y)) || (scroll->range_x > 0 && reachable(style->overflow_x)));
+                && ((scroll->range_y > scroll->least_y && reachable(style->overflow_y)) || (scroll->range_x > scroll->least_x && reachable(style->overflow_x)));
         }
         return facts;
     };

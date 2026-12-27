@@ -141,7 +141,7 @@ int main()
         CHECK(focusable("unfolded"));
         CHECK(!focusable("underhidden"));
         CHECK(focusable("host"));
-        CHECK(!focusable("inside")); // editable, but its parent is too: no host
+        CHECK(focusable("inside")); // a host of its own, inside another
         CHECK(focusable("withcontrols"));
         CHECK(!focusable("without"));
         CHECK(focusable("frame"));

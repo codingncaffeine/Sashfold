@@ -42,6 +42,14 @@ css/css-scroll-snap/inheritance.html
 	Property scroll-snap-stop has initial value normal
 	Property scroll-snap-type does not inherit
 	Property scroll-snap-type has initial value none
+css/css-scroll-snap/input/keyboard-snap-interruption.html
+	Interrupting a snap animation with another key press targeting the same node preserves snapping destination
+css/css-scroll-snap/input/keyboard.html
+	Snaps to bottom-left after pressing ArrowDown
+	Snaps to top-left after pressing ArrowUp
+	Snaps to top-right after pressing ArrowRight
+css/css-scroll-snap/input/mouse-wheel.html
+	Wheel-scroll triggers snap to target position without intermediate pause.
 css/css-scroll-snap/multicol-001.html
 	scroll-snap-align: start
 css/css-scroll-snap/multicol-002.html
@@ -61,6 +69,8 @@ css/css-scroll-snap/overflowing-snap-areas.html
 	Snaps to the snap position if the snap area doesn't cover the snapport on x.
 	snap to current scroll position on x as the area is covering x axis, even though that area is not the only scroll area at the same position.
 	snap to current scroll position on y as the area is covering y axis, even though that area is not the only scroll area at the same position.
+css/css-scroll-snap/overscroll-snap.html
+	snapport covered by snap area doesn't jump
 css/css-scroll-snap/parsing/scroll-margin-block-inline-computed.html
 	Property scroll-margin-block value '10px'
 	Property scroll-margin-block value '1px 2px'
@@ -593,6 +603,8 @@ css/css-scroll-snap/scrollTo-scrollBy-snaps.html
 	scrollTo({top: 900}) on div lands on (0, 1000)
 	scrollTo({top: 900}) on viewport-defining element lands on (0, 1000)
 	scrollTo({top: 900}) on window lands on (0, 1000)
+css/css-scroll-snap/snap-after-initial-layout/initial-snap-matches-scroll.html
+	initial scroll snap matches scrolling scroll snap position.
 css/css-scroll-snap/snap-after-relayout/adding-only-snap-area.html
 	Adding a new snap area when there are none should make the scroller snap to it.
 css/css-scroll-snap/snap-after-relayout/adding-snap-area-while-snapped.html
@@ -664,6 +676,9 @@ css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-on-interrupted
 css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-same-targets-after-layout-changed.html
 	scrollsnapchange doesn't fire after layout change if snapped to the same elements
 	scrollsnapchange doesn't fire after snap to the same targets after scroll. elements
+css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-scrolling-non-snapping-axis.tentative.html
+	keyboard scroll on non-snapping axis doesn't trigger scrollsnapchange
+	wheel scroll on non-snapping axis doesn't trigger scrollsnapchange
 css/css-scroll-snap/snap-events/scrollsnapchanging/scrollsnapchanging-on-programmatic-root-scroll.tentative.html
 	Document.scrollsnapchanging fires on programmatic scrolls that changes ascroller's snap targets.
 	scrollsnapchanging does not fire on programmatic scrolls that don't trigger a change in snap targets.
@@ -673,8 +688,14 @@ css/css-scroll-snap/snap-events/scrollsnapchanging/scrollsnapchanging-on-program
 	scrollsnapchanging fires on programmatic scrolls that changes a scroller's snap targets.
 	scrollsnapchanging should not fire since the snap target doesn't change.
 css/css-scroll-snap/snap-inline-block.html
+	Snaps correctly for 'direction: rtl' with 'scroll-snap-align: end start' alignment
+	Snaps correctly for 'direction: rtl' with 'scroll-snap-align: start end' alignment
 	Snaps correctly for horizontal-tb writing mode with 'scroll-snap-align: end start' alignment
+	Snaps correctly for horizontal-tb writing mode with 'scroll-snap-align: start end' alignment
 	Snaps correctly for vertical-lr writing mode with 'scroll-snap-align: end start' alignment
+	Snaps correctly for vertical-lr writing mode with 'scroll-snap-align: start end' alignment
+	Snaps correctly for vertical-rl writing mode with 'scroll-snap-align: end start' alignment
+	Snaps correctly for vertical-rl writing mode with 'scroll-snap-align: start end' alignment
 css/css-scroll-snap/snap-intended-direction.html
 	`intended direction` scroll snaps only at points ahead of the scroll direction
 css/css-scroll-snap/snap-on-focus.html
@@ -713,3 +734,6 @@ css/css-scroll-snap/unreachable-snap-positions-002.html
 	Unreachable snap point with `scroll-snap-align: end` in RTL
 css/css-scroll-snap/unreachable-snap-positions-003.html
 	Snaps to the positions defined by the element as much as possible
+css/css-scroll-snap/unrelated-gesture-scroll-during-snap.html
+	gesture on separate scroll container works while another container snaps
+	gesture on separate snap container works while another container snaps

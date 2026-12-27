@@ -7,6 +7,7 @@
 #include "css/CounterStyles.h"
 #include "css/LengthMath.h"
 #include "css/LengthPercent.h"
+#include "css/OverflowStyle.h"
 #include "css/ScrollStyle.h"
 #include "core/Bitmap.h"
 #include "css/Transform.h"
@@ -1884,10 +1885,13 @@ struct ComputedStyle {
     std::shared_ptr<AnchorStyle const> anchor;
     // scroll-timeline-*, view-timeline-* and timeline-scope (css/Animation.h).
     std::shared_ptr<TimelineStyle const> timelines;
-    // text-overflow (css-overflow-3 §7.1): whether a line of a box that
-    // clips, running out past the box's end edge, ends in an ellipsis
-    // there instead of being cut mid-letter.
-    bool text_overflow_ellipsis = false;
+    // text-overflow, line-clamp's longhands, overflow-clip-margin and the
+    // scroll marker properties (css/OverflowStyle.h), null while every one is
+    // at its initial value; read through overflow_style_of.
+    std::shared_ptr<OverflowStyle const> overflowing;
+    // block-ellipsis (css-overflow-4 §5.2), which inherits: null for
+    // no-ellipsis.
+    std::shared_ptr<BlockEllipsis const> block_ellipsis;
 
     bool positioned() const { return position != Position::Static; }
     // Whether the box holds every positioned box inside it, the fixed ones
@@ -1941,14 +1945,6 @@ struct ComputedStyle {
     // with a line clamp — the form every page writes to clamp its text.
     bool webkit_box = false;
     bool webkit_box_vertical = false;
-    // line-clamp (css-overflow-4 §6): the lines a block container keeps, 0
-    // for none; its height ends at the last one kept, which ends in an
-    // ellipsis when more followed. `line_clamp_webkit`: written as
-    // -webkit-line-clamp, which applies to a vertical -webkit-box alone and
-    // leaves what follows to the box's overflow; the standard property
-    // discards it (continue: discard).
-    int line_clamp = 0;
-    bool line_clamp_webkit = false;
     // css-multicol-1 §3: the column width (nullopt for auto) and count (0
     // for auto). Either one set makes a block container a multi-column
     // container; a line clamp does not apply to one (css-overflow-4 §6).

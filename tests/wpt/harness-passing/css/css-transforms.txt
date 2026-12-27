@@ -4785,6 +4785,8 @@ css/css-transforms/preserve-3d-flat-grouping-properties.html
 	Preserve-3d element not flattened
 css/css-transforms/preserve3d-backface-hit-test-2.html
 	Hit test back face hidden preserve3d, hittesting
+css/css-transforms/scroll-preserve-3d.html
+	Element is scrollable over preserve-3d descendant
 css/css-transforms/transform-2d-getComputedStyle-001.html
 	Matrix for general transform
 	Matrix for rotate

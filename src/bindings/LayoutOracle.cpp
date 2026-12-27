@@ -270,43 +270,140 @@ layout::Fragment const* find_fragment_within(layout::Fragment const& fragment, d
     return nullptr;
 }
 
-// The furthest right and bottom page edges a box's descendants reach, those
-// inside a box that clips them left out.
-void reach_of(layout::Fragment const& box, float& right, float& bottom)
+// The page edges what is in a box reaches.
+struct Reached {
+    float left = 0;
+    float top = 0;
+    float right = 0;
+    float bottom = 0;
+
+    void take(float l, float t, float r, float b)
+    {
+        left = std::min(left, l);
+        top = std::min(top, t);
+        right = std::max(right, r);
+        bottom = std::max(bottom, b);
+    }
+    // A run reaches along its line alone: down the page when it is turned.
+    void take(layout::TextRun const& run)
+    {
+        if (run.swapped) {
+            top = std::min(top, run.x);
+            bottom = std::max(bottom, run.x + run.width);
+        } else {
+            left = std::min(left, run.x);
+            right = std::max(right, run.x + run.width);
+        }
+    }
+};
+
+// What a box's descendants reach, those inside a box that clips them left
+// out.
+void reach_of(layout::Fragment const& box, Reached& far)
 {
     for (layout::TextRun const& run : box.runs)
-        right = std::max(right, run.x + run.width);
+        far.take(run);
     for (layout::Fragment const& child : box.children) {
         // A box broken across columns counts as the one box it was before
         // the breaks: its first piece, as tall as the whole.
-        if (child.slice && child.slice->index > 0)
+        if ((child.slice && child.slice->index > 0) || child.cut_bottom || child.fixed)
             continue;
+        // An empty box of no size is nothing to scroll to.
+        if (child.width <= 0 && child.height <= 0) {
+            if (!child.style || !child.style->overflow_applies || child.style->overflow == css::Overflow::Visible)
+                reach_of(child, far);
+            continue;
+        }
         bool const across = child.slice && child.style && css::is_vertical(child.style->writing_mode);
-        right = std::max(right, child.x + (across ? child.slice->whole_height : child.width));
-        bottom = std::max(bottom, child.y + (child.slice && !across ? child.slice->whole_height : child.height));
+        float const whole_across = across ? child.slice->whole_height : child.width;
+        float const from = across && css::blocks_run_left(child.style->writing_mode) ? child.x + child.width - whole_across : child.x;
+        far.take(from, child.y, from + whole_across,
+            child.y + (child.slice && !across ? child.slice->whole_height : child.height));
+        if (child.control && !child.control->contents)
+            continue;
         bool const clips = child.style != nullptr && child.style->overflow_applies
             && (child.style->overflow_x != css::Overflow::Visible || child.style->overflow_y != css::Overflow::Visible);
-        if (!clips)
-            reach_of(child, right, bottom);
+        if (!clips) {
+            reach_of(child, far);
+        } else if (!layout::is_scroll_container(child)) {
+            // One that only clips shows its content as far as its clip edge.
+            Reached inside { child.x, child.y, child.x + child.width, child.y + child.height };
+            reach_of(child, inside);
+            layout::ClipInsets const edges = layout::clip_insets(child);
+            if (child.style->overflow_x != css::Overflow::Visible) {
+                inside.left = std::max(inside.left, child.x + std::min(0.0f, edges.left));
+                inside.right = std::min(inside.right, child.x + child.width - std::min(0.0f, edges.right));
+            }
+            if (child.style->overflow_y != css::Overflow::Visible) {
+                inside.top = std::max(inside.top, child.y + std::min(0.0f, edges.top));
+                inside.bottom = std::min(inside.bottom, child.y + child.height - std::min(0.0f, edges.bottom));
+            }
+            far.take(inside.left, inside.top, inside.right, inside.bottom);
+        }
     }
 }
 
 // Where the margin boxes of a box's in-flow children end, which its end
 // padding comes after, as layout settles a scroll range.
-void in_flow_reach(layout::Fragment const& box, float base, float& right, float& bottom)
+void in_flow_reach(layout::Fragment const& box, float base, bool with_margins, Reached& far)
 {
     for (layout::TextRun const& run : box.runs)
-        right = std::max(right, run.x + run.width);
+        far.take(run);
     for (layout::Fragment const& child : box.children) {
         if (child.style && (child.style->position == css::Position::Absolute || child.style->position == css::Position::Fixed))
             continue;
-        if (child.slice && child.slice->index > 0)
+        if ((child.slice && child.slice->index > 0) || child.fixed || (child.width <= 0 && child.height <= 0))
             continue;
-        float const margin_right = child.style ? length_px(child.style->margin_right, base) : 0.0f;
-        float const margin_bottom = child.style ? length_px(child.style->margin_bottom, base) : 0.0f;
-        right = std::max(right, child.x + child.width + margin_right);
-        bottom = std::max(bottom, child.y + (child.slice ? child.slice->whole_height : child.height) + margin_bottom);
+        css::ComputedStyle const* const s = child.style;
+        auto const margin = [&](css::LengthPercent css::ComputedStyle::* side) {
+            float const written = s ? length_px(s->*side, base) : 0.0f;
+            return with_margins ? written : std::min(written, 0.0f);
+        };
+        using Style = css::ComputedStyle;
+        far.take(child.x - margin(&Style::margin_left), child.y - margin(&Style::margin_top),
+            child.x + child.width + margin(&Style::margin_right),
+            child.y + (child.slice ? child.slice->whole_height : child.height) + margin(&Style::margin_bottom));
     }
+}
+
+}
+
+namespace {
+
+// How far what a box holds reaches past its padding box, from the edges its
+// content starts at.
+std::pair<float, float> reach_beyond(layout::Fragment const& box)
+{
+    css::ComputedStyle const* const style = box.style;
+    float const top = box.y + (style ? style->border_top.width : 0);
+    bool const across = box.slice && style && css::is_vertical(style->writing_mode);
+    float const left = box.x + (style ? style->border_left.width : 0)
+        + (across && css::blocks_run_left(style->writing_mode) ? box.width - box.slice->whole_height : 0.0f);
+    float const width = (across ? box.slice->whole_height : box.width) - (style ? style->border_left.width + style->border_right.width : 0);
+    float const height = (box.slice && !across ? box.slice->whole_height : box.height)
+        - (style ? style->border_top.width + style->border_bottom.width : 0);
+    Reached all { left, top, left + width, top + height };
+    reach_of(box, all);
+    // The end padding after the in-flow content, as for a box that scrolls.
+    layout::ScrollOrigin const origin = style ? layout::scroll_origin_of(*style) : layout::ScrollOrigin {};
+    if (style != nullptr && (!box.children.empty() || !box.runs.empty())) {
+        Reached flow { left + width, top + height, left, top };
+        // (The margins around flex and grid items are room to scroll to in a
+        // box that scrolls, and nothing in one that does not.)
+        bool const items = style->display == css::Display::Flex || style->display == css::Display::InlineFlex
+            || style->display == css::Display::Grid || style->display == css::Display::InlineGrid;
+        in_flow_reach(box, width, !items, flow);
+        all.right = std::max(all.right, flow.right + length_px(style->padding_right, width));
+        // A block with nothing at its end edge lets its last child's bottom
+        // margin collapse through it, out of its box: then that margin is not
+        // content of its own.
+        float const end_padding = length_px(style->padding_bottom, width);
+        if (end_padding > 0 || style->border_bottom.width > 0 || style->display != css::Display::Block)
+            all.bottom = std::max(all.bottom, flow.bottom + end_padding);
+    }
+    // Past the edge its content starts at, nothing counts.
+    return { std::max(0.0f, origin.right ? left - all.left : all.right - (left + width)),
+        std::max(0.0f, origin.bottom ? top - all.top : all.bottom - (top + height)) };
 }
 
 }
@@ -320,34 +417,19 @@ ElementScroll scroll_of_box(layout::Fragment const& box, layout::ScrollOffsets c
         at.y = now.y;
         at.range_x = box.scroll_range_x;
         at.range_y = box.scroll_range_y;
+        at.least_x = box.scroll_least_x;
+        at.least_y = box.scroll_least_y;
+        bool const across = !box.control && !css::scrolls(box.style->overflow_x);
+        bool const down = !box.control && !css::scrolls(box.style->overflow_y);
+        if (across || down) {
+            auto const [x, y] = reach_beyond(box);
+            at.clipped_x = across ? x : 0.0f;
+            at.clipped_y = down ? y : 0.0f;
+        }
         return at;
     }
     at.scrolls = false;
-    css::ComputedStyle const* const style = box.style;
-    float const left = box.x + (style ? style->border_left.width : 0);
-    float const top = box.y + (style ? style->border_top.width : 0);
-    bool const across = box.slice && style && css::is_vertical(style->writing_mode);
-    float const width = (across ? box.slice->whole_height : box.width) - (style ? style->border_left.width + style->border_right.width : 0);
-    float const height = (box.slice && !across ? box.slice->whole_height : box.height)
-        - (style ? style->border_top.width + style->border_bottom.width : 0);
-    float right = left + width;
-    float bottom = top + height;
-    reach_of(box, right, bottom);
-    // The end padding after the in-flow content, as for a box that scrolls.
-    float flow_right = 0;
-    float flow_bottom = 0;
-    in_flow_reach(box, width, flow_right, flow_bottom);
-    if (style != nullptr && (!box.children.empty() || !box.runs.empty())) {
-        right = std::max(right, flow_right + length_px(style->padding_right, width));
-        // A block with nothing at its end edge lets its last child's bottom
-        // margin collapse through it, out of its box: then that margin is not
-        // content of its own.
-        float const end_padding = length_px(style->padding_bottom, width);
-        if (end_padding > 0 || style->border_bottom.width > 0 || style->display != css::Display::Block)
-            bottom = std::max(bottom, flow_bottom + end_padding);
-    }
-    at.range_x = std::max(0.0f, right - (left + width));
-    at.range_y = std::max(0.0f, bottom - (top + height));
+    std::tie(at.range_x, at.range_y) = reach_beyond(box);
     return at;
 }
 
@@ -1044,7 +1126,7 @@ void LayoutOracle::scroll_element(dom::Element const& element, float x, float y)
     std::optional<ElementScroll> const at = element_scroll(element);
     if (!at || !at->scrolls)
         return;
-    layout::ScrollOffset const want { std::clamp(x, 0.0f, at->range_x), std::clamp(y, 0.0f, at->range_y) };
+    layout::ScrollOffset const want { std::clamp(x, at->least_x, at->range_x), std::clamp(y, at->least_y, at->range_y) };
     if (want.x == at->x && want.y == at->y)
         return;
     m_scrolls[&element] = want;
@@ -1073,6 +1155,7 @@ void gather_runs(layout::Fragment const& fragment, std::vector<layout::TextRun c
 std::optional<std::pair<dom::Node*, std::uint32_t>> LayoutOracle::caret_at(float x, float y, dom::Node const* within)
 {
     ensure();
+    y += m_page_applied.y;
     std::vector<layout::TextRun const*> all;
     gather_runs(m_layout.root, all);
     layout::TextRun const* hit = nullptr;
@@ -1157,7 +1240,8 @@ std::optional<std::pair<dom::Node*, std::uint32_t>> LayoutOracle::caret_at(float
 dom::Element const* LayoutOracle::element_at(float x, float y)
 {
     ensure();
-    std::optional<paint::PointHit> const hit = paint::hit_test(m_layout.root, x, y, [this](dom::Element const& element) -> css::ComputedStyle const* {
+    // (The point is the viewport's; the boxes stand on the page.)
+    std::optional<paint::PointHit> const hit = paint::hit_test(m_layout.root, x, y + m_page_applied.y, [this](dom::Element const& element) -> css::ComputedStyle const* {
         auto const it = m_styles.find(&element);
         return it == m_styles.end() ? nullptr : &it->second;
     });

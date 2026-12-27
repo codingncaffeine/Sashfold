@@ -8,7 +8,9 @@
 # (the browser's name for its toasts, registered for the user; the toasts
 # themselves are reached through combase.dll at run time, not imported),
 # imm32 with input methods (IMM32: composing, the candidates' place),
-# comdlg32 with printing (the print dialog the PDF viewer opens).
+# comdlg32 with printing (the print dialog the PDF viewer opens), crypt32 with
+# site information (reading the certificates a server sent, which SChannel
+# hands over as a certificate store).
 kernel32.dll
 msvcrt.dll
 ws2_32.dll
@@ -21,3 +23,4 @@ shell32.dll
 advapi32.dll
 imm32.dll
 comdlg32.dll
+crypt32.dll

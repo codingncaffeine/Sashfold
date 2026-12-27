@@ -676,6 +676,12 @@ dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subfr
 	Tests scrollend event for scrollIntoView with behavior 'auto' on subframe.
 dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth
 	Tests scrollend event for scrollIntoView with behavior 'smooth' on subframe.
+dom/events/scrolling/scrollend-event-fired-to-document.html
+	testing, vertical
+dom/events/scrolling/scrollend-event-fired-to-window.html
+	testing, vertical
+dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html
+	scrollend event is fired after repeated Page Down key presses reach the end of the scroll region.
 dom/events/scrolling/scrollend-event-handler-content-attributes.html
 	Tests scrollend event is fired to element event handler property
 	Tests scrollend event is handled by event handler content attribute.
@@ -684,7 +690,15 @@ dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative
 	No scrollend is received after removing scrolling element
 dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html
 	No scroll via keys on div shouldn't fire scrollend.
+	No scroll via keys on document shouldn't fire scrollend.
 	No scroll via wheel on div shouldn't fire scrollend.
+	No scroll via wheel on document shouldn't fire scrollend.
+dom/events/scrolling/scrollend-fires-to-text-input.html
+	scrolled input field should receive scrollend when setting scrollLeft.
+	scrolled input field should receive scrollend with scrollBy({ behavior: 'instant' }).
+	scrolled input field should receive scrollend with scrollBy({ behavior: 'smooth' }).
+	scrolled input field should receive scrollend with scrollTo({ behavior: 'instant' }).
+	scrolled input field should receive scrollend with scrollTo({ behavior: 'smooth' }).
 dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html
 	snap to fractional offset fires scrollend exactly once.
 dom/events/scrolling/wheel-event-composed.html
@@ -693,6 +707,14 @@ dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html
 	When `preventDefault` is called on a WheelEvent, scrolling should be prevented.
 dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html
 	Two separate webdriver action chains should have different wheel event transactions
+dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents
+	Modify the initial wheel event target to display:contents
+dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=none
+	Modify the initial wheel event target to display:none
+dom/events/scrolling/wheel-event-transactions-target-move.html
+	Move the initial wheel event target.
+dom/events/scrolling/wheel-event-transactions-target-removal.html
+	Remove the initial wheel event target.
 dom/events/shadow-relatedTarget.html
 	relatedTarget should not leak at capturing phase, at window object.
 	relatedTarget should not leak at target.

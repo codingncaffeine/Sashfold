@@ -45,6 +45,7 @@ html/semantics/interactive-elements/the-dialog-element/closed-dialog-does-not-bl
 	Ensure that closed dialogs do not block mouse events. To test manually, click the red box. The test succeeds if the red box turns green.
 html/semantics/interactive-elements/the-dialog-element/default-color.html
 	<dialog> color and background match default
+	<dialog> colors react to dark mode
 html/semantics/interactive-elements/the-dialog-element/dialog-close.html
 	close() on a <dialog> that doesn't have an open attribute aborts the steps
 	close() should set the returnValue IDL attribute but not the JS property
@@ -120,8 +121,6 @@ html/semantics/interactive-elements/the-dialog-element/inertness-with-modal-dial
 html/semantics/interactive-elements/the-dialog-element/modal-dialog-in-visibility-hidden.html
 	Modal dialog visibility should be overridable
 	Non-modal dialog should let parent visibility inherit
-html/semantics/interactive-elements/the-dialog-element/modal-dialog-scroll-height.html
-	dialogs should be centered before computing overflow.
 html/semantics/interactive-elements/the-dialog-element/modal-dialog-selection.html
 	By default, text inside a modal dialog can be selected
 	Clicking on backdrop doesn't select text
@@ -167,6 +166,7 @@ html/semantics/interactive-elements/the-summary-element/interactive-content.html
 	Clicking an <input type=image> doesn't open <details>
 	Clicking an <input type=reset> doesn't open <details>
 	Clicking an <input type=submit> doesn't open <details>
+	Clicking on non-interactive child of a <summary> opens its <details>
 html/semantics/interactive-elements/the-summary-element/summary-untrusted-key-event.html
 	Dispatching untrusted keypress events to summary should not cause click event
 	Dispatching untrusted keyup/keydown events to summary should not cause click event
