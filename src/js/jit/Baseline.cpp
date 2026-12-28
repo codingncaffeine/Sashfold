@@ -190,7 +190,7 @@ bool Writer::quick_call(Instruction const& ins, Label other)
     auto const& function = *static_cast<Function const*>(site.target);
     std::uint32_t const argc = ins.a;
     Function::Quick const quick = function.quick();
-    if (quick == nullptr || argc != function.quick_arguments())
+    if (!function.quick_takes(argc))
         return false;
     Mem const callee = operand(argc + 1);
     a.mov(Reg::rax, callee);
@@ -202,6 +202,7 @@ bool Writer::quick_call(Instruction const& ins, Label other)
     a.j(Cond::NotEqual, other);
     a.lea(arg0, operand(argc));
     a.lea(arg1, callee);
+    a.mov32(arg2, argc);
     a.call(Reg::r9);
     a.movzx8(Reg::rax, Reg::rax);
     a.test32(Reg::rax, Reg::rax);
@@ -212,9 +213,9 @@ bool Writer::quick_call(Instruction const& ins, Label other)
 
 bool Writer::has_call_entry() const
 {
-    // A function's body, small enough for its registers to be set one by
-    // one (a larger one is entered through the helper, as before).
-    return pushes() && m_block.function != nullptr && m_block.register_count <= 48 && m_block.max_stack < 0x10000;
+    // A function's body (one with more registers than the engine's
+    // compilers take is entered through the helper, as before).
+    return pushes() && m_block.function != nullptr && m_block.register_count <= 255 && m_block.max_stack < 0x10000;
 }
 
 void Writer::call_entry()
@@ -312,8 +313,19 @@ void Writer::call_entry()
     // The registers, undefined; the operand area above them, empty.
     a.mov(Mem::at(Reg::r10, m_layout.frame_registers), Reg::r9);
     a.mov32(Mem::at(Reg::r10, m_layout.frame_registers_count), static_cast<std::uint32_t>(registers));
-    for (std::int32_t i = 0; i < registers; ++i)
-        a.mov(Mem::at(Reg::r9, 8 * i), undefined);
+    if (registers <= 48) {
+        for (std::int32_t i = 0; i < registers; ++i)
+            a.mov(Mem::at(Reg::r9, 8 * i), undefined);
+    } else {
+        // (Many: from the last down to the first, in a loop.)
+        Label const next = a.label();
+        a.lea(Reg::r8, Mem::at(Reg::r9, 8 * registers));
+        a.bind(next);
+        a.sub(Reg::r8, 8);
+        a.mov(Mem::at(Reg::r8), undefined);
+        a.cmp(Reg::r8, Reg::r9);
+        a.j(Cond::NotEqual, next);
+    }
     a.lea(Reg::r8, Mem::at(Reg::r9, 8 * registers));
     a.mov(Mem::at(Reg::r10, m_layout.frame_stack_base), Reg::r8);
     a.mov(Mem::at(Reg::r10, m_layout.frame_stack_top), Reg::r8);
@@ -1707,6 +1719,7 @@ bool Writer::instruction(std::uint32_t pc)
                 Label const no_code = a.label();
                 Label const through_enter = a.label();
                 Label const returned = a.label();
+                Label const no_entry = a.label();
                 auto const operands = static_cast<std::int32_t>(ins.a + 2);
                 if (pushes()) {
                     // A function that has been entered this way before
@@ -1718,7 +1731,7 @@ bool Writer::instruction(std::uint32_t pc)
                     a.j(Cond::NotEqual, through_enter);
                     a.mov(Reg::r8, Mem::at(Reg::rax, m_layout.function_entry));
                     a.test(Reg::r8, Reg::r8);
-                    a.j(Cond::Equal, through_enter);
+                    a.j(Cond::Equal, no_entry);
                     if (ins.site != no_site && m_feedback != nullptr) {
                         // The site's target noted as the engine's own call
                         // notes it (note_call), which this way round never
@@ -1776,6 +1789,53 @@ bool Writer::instruction(std::uint32_t pc)
                     a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
                     a.sub(top_reg, 8 * (operands - 1));
                     a.jmp(done);
+                    // A function with no entry of its own (rax): a built-in.
+                    // One with a common case that takes this many arguments
+                    // (Function::quick) is called at that, whatever the
+                    // site knew of its callee when this was written: a site
+                    // that calls now a script's method and now a Map's
+                    // reaches the Map's without the call helper. The site's
+                    // target is noted as the helper would note it. A
+                    // refusal has done nothing, and the helper takes over.
+                    a.bind(no_entry);
+                    if (m_layout.kernels && m_layout.function_quick != 0 && m_layout.function_quick_arguments != 0 && ins.a <= 32) {
+                        Label const takes = a.label();
+                        a.mov(Reg::r9, Mem::at(Reg::rax, m_layout.function_quick));
+                        a.test(Reg::r9, Reg::r9);
+                        a.j(Cond::Equal, through_enter);
+                        a.movzx8(Reg::rcx, Mem::at(Reg::rax, m_layout.function_quick_arguments));
+                        a.cmp(Reg::rcx, static_cast<std::int32_t>(ins.a));
+                        a.j(Cond::Equal, takes);
+                        a.cmp(Reg::rcx, static_cast<std::int32_t>(Function::quick_any));
+                        a.j(Cond::NotEqual, through_enter);
+                        a.bind(takes);
+                        if (ins.site != no_site && m_feedback != nullptr) {
+                            constexpr auto site_target = static_cast<std::int32_t>(offsetof(CallSite, target));
+                            constexpr auto site_many = static_cast<std::int32_t>(offsetof(CallSite, many));
+                            Label const noted = a.label();
+                            Label const first = a.label();
+                            a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(&m_feedback->call(ins.site)));
+                            a.mov(Reg::rdx, Mem::at(Reg::rcx, site_target));
+                            a.cmp(Reg::rax, Reg::rdx);
+                            a.j(Cond::Equal, noted);
+                            a.test(Reg::rdx, Reg::rdx);
+                            a.j(Cond::Equal, first);
+                            a.mov8(Mem::at(Reg::rcx, site_many), 1);
+                            a.jmp(noted);
+                            a.bind(first);
+                            a.mov(Mem::at(Reg::rcx, site_target), Reg::rax);
+                            a.bind(noted);
+                        }
+                        a.lea(arg0, operand(ins.a));
+                        a.lea(arg1, operand(ins.a + 1));
+                        a.mov32(arg2, ins.a);
+                        a.call(Reg::r9);
+                        a.movzx8(Reg::rax, Reg::rax);
+                        a.test32(Reg::rax, Reg::rax);
+                        a.j(Cond::Equal, through_enter);
+                        a.sub(top_reg, 8 * (operands - 1));
+                        a.jmp(done);
+                    }
                 }
                 a.bind(through_enter);
                 a.mov(arg0, interpreter_reg);
@@ -4990,7 +5050,7 @@ bool Optimizer::quick_native(std::uint32_t pc, Instruction const& ins)
     if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
         return false;
     Function::Quick const quick = static_cast<Function const*>(site.target)->quick();
-    if (quick == nullptr || argc != static_cast<Function const*>(site.target)->quick_arguments())
+    if (!static_cast<Function const*>(site.target)->quick_takes(argc))
         return false;
     {
         Reg const f = as_boxed(top(argc + 1), top_home(argc + 1));
@@ -5010,6 +5070,7 @@ bool Optimizer::quick_native(std::uint32_t pc, Instruction const& ins)
     Label const refused = exit_at(pc);
     a.lea(arg0, stack_home(m_stack.size() - argc - 1));
     a.lea(arg1, stack_home(m_stack.size() - argc - 2));
+    a.mov32(arg2, argc);
     a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(quick));
     a.call(Reg::rax);
     a.movzx8(Reg::rax, Reg::rax);

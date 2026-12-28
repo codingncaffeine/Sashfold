@@ -65,6 +65,63 @@ double math_max_of(double a, double b)
         return std::signbit(a) ? b : a; // +0 beats -0
     return a > b ? a : b;
 }
+// Math.max and Math.min of however many numbers (Function::quick): the
+// same answer as the method's for arguments that are numbers already,
+// which is all it takes.
+template<bool is_max>
+bool math_extreme_quick(Value const* operands, Value* result, std::uint32_t argc)
+{
+    for (std::uint32_t i = 1; i <= argc; ++i) {
+        if (!operands[i].is_number())
+            return false;
+    }
+    double answer = is_max ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
+    bool nan = false;
+    for (std::uint32_t i = 1; i <= argc; ++i) {
+        double const x = operands[i].as_number();
+        if (std::isnan(x))
+            nan = true;
+        else if (is_max ? (x > answer || (x == 0 && answer == 0 && !std::signbit(x))) : (x < answer || (x == 0 && answer == 0 && std::signbit(x))))
+            answer = x;
+    }
+    *result = Value::number(nan ? std::numeric_limits<double>::quiet_NaN() : answer);
+    return true;
+}
+
+// The methods themselves (§21.3.2.24–25): all arguments coerce before
+// any NaN wins, and +0 beats −0 for max, the reverse for min.
+template<bool is_max>
+std::optional<Value> math_extreme(Interpreter& interp, Value const&, Args args)
+{
+    double few[8];
+    std::vector<double> many;
+    double* values = few;
+    if (args.size() > std::size(few)) {
+        many.resize(args.size());
+        values = many.data();
+    }
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        std::optional<double> const x = interp.to_number(args[i]);
+        if (!x)
+            return std::nullopt;
+        values[i] = *x;
+    }
+    double result = is_max ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        double const x = values[i];
+        if (std::isnan(x))
+            return Value::number(std::numeric_limits<double>::quiet_NaN());
+        if (is_max) {
+            if (x > result || (x == 0 && result == 0 && !std::signbit(x)))
+                result = x;
+        } else {
+            if (x < result || (x == 0 && result == 0 && std::signbit(x)))
+                result = x;
+        }
+    }
+    return Value::number(result);
+}
+
 double math_min_of(double a, double b)
 {
     if (std::isnan(a) || std::isnan(b))
@@ -580,30 +637,15 @@ void install_math_library(Interpreter& in)
         return Value::number(static_cast<double>(static_cast<std::int32_t>(product)));
     }, nullptr, math_imul_of);
     for (bool const is_max : { true, false }) {
-        define_number_method(in, *math, is_max ? "max" : "min", 2, [is_max](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
-            // §21.3.2.24–25: all arguments coerce before any NaN wins,
-            // and +0 beats −0 for max, the reverse for min.
-            std::vector<double> values;
-            for (Value const& arg : args) {
-                std::optional<double> const x = interp.to_number(arg);
-                if (!x)
-                    return std::nullopt;
-                values.push_back(*x);
-            }
-            double result = is_max ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
-            for (double const x : values) {
-                if (std::isnan(x))
-                    return Value::number(std::numeric_limits<double>::quiet_NaN());
-                if (is_max) {
-                    if (x > result || (x == 0 && result == 0 && !std::signbit(x)))
-                        result = x;
-                } else {
-                    if (x < result || (x == 0 && result == 0 && std::signbit(x)))
-                        result = x;
-                }
-            }
-            return Value::number(result);
-        }, nullptr, is_max ? math_max_of : math_min_of);
+        // (A plain function with both of its common cases said: two
+        // numbers, and any count of numbers.)
+        NativeSpec spec;
+        spec.call = is_max ? &math_extreme<true> : &math_extreme<false>;
+        spec.length = 2;
+        spec.number_binary = is_max ? math_max_of : math_min_of;
+        spec.quick = is_max ? &math_extreme_quick<true> : &math_extreme_quick<false>;
+        spec.quick_arguments = Function::quick_any;
+        math->put_lazy(in.key(is_max ? "max" : "min"), NativeSpec::intern(spec), *in.current_realm(), builtin_attributes);
     }
     define_method(in, *math, "pow", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<double> const base = interp.to_number(argument(args, 0));

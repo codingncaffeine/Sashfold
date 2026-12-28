@@ -45,7 +45,23 @@ public:
         : m_mark(mark)
     {
     }
-    void visit(Cell* cell); // null is fine; marks and queues an unmarked cell
+    // Null is fine. An unmarked cell is marked and queued, a few visits
+    // later: the cell is asked for now (a prefetch) and looked at once
+    // that many others have been asked for, so that the memory brings
+    // several of a collection's cells at a time, not one after another.
+    void visit(Cell* cell)
+    {
+        if (cell == nullptr)
+            return;
+#if defined(__GNUC__)
+        __builtin_prefetch(cell);
+#endif
+        Cell* const due = m_ring[m_at];
+        m_ring[m_at] = cell;
+        m_at = (m_at + 1) & (ring_size - 1);
+        if (due != nullptr)
+            reach(due);
+    }
     void visit(Value const& value) { visit(value.as_cell()); }
     void visit(PropertyKey const& key) { visit(key.as_cell()); }
     bool marked(Cell const* cell) const { return cell != nullptr && cell->m_mark == m_mark; }
@@ -54,8 +70,21 @@ public:
 
 private:
     friend class Heap;
+    static constexpr std::size_t ring_size = 16;
+    void reach(Cell* cell)
+    {
+        if (cell->m_mark == m_mark)
+            return;
+        cell->m_mark = m_mark;
+        m_worklist.push_back(cell);
+    }
+    // Every cell reached is traced, and every cell those show: until
+    // nothing is queued and nothing is waiting to be looked at.
+    void drain();
     std::uint32_t m_mark;
     std::vector<Cell*> m_worklist;
+    Cell* m_ring[ring_size] = {};
+    std::size_t m_at = 0;
 };
 
 // The longest string a script can make, in code units: 2^30 - 1, a
@@ -363,6 +392,31 @@ private:
     bool m_shared = false;
 };
 
+class Object;
+class ArrayObject;
+class Environment;
+class ScriptFunction;
+
+// The kinds of cell whose unreachable ones may wait for a later
+// collection to be freed (Heap::collect): the engine's own plain ones,
+// made by the million, whose destructors give back memory and do nothing
+// else. Every other kind is freed by the collection that finds it
+// unreachable: a cell that takes itself out of something in its
+// destructor (a node's wrapper out of its node) could otherwise be found
+// there again after the cells it kept had gone.
+template<typename T>
+inline constexpr bool sweeps_lazily = false;
+template<>
+inline constexpr bool sweeps_lazily<JsString> = true;
+template<>
+inline constexpr bool sweeps_lazily<Object> = true;
+template<>
+inline constexpr bool sweeps_lazily<ArrayObject> = true;
+template<>
+inline constexpr bool sweeps_lazily<Environment> = true;
+template<>
+inline constexpr bool sweeps_lazily<ScriptFunction> = true;
+
 class Heap {
 public:
     Heap();
@@ -380,9 +434,12 @@ public:
         Constructing const constructing(*this);
         auto cell = std::make_unique<T>(std::forward<Args>(args)...);
         T* raw = cell.get();
-        adopt(std::move(cell));
+        adopt(std::move(cell), sweeps_lazily<T>);
         return raw;
     }
+    // A plain object with room in itself for `slots` property values
+    // (Object::inline_room_for says how much it really gets).
+    Object* allocate_object(Object* prototype, std::uint32_t slots);
     // The heap whose allocate() is constructing a cell on this thread now.
     static Heap* constructing() { return s_constructing; }
     // Where its cells' storage comes from.
@@ -457,12 +514,18 @@ public:
     void add_root_provider(RootProvider*);
     void remove_root_provider(RootProvider*);
 
-    void collect();
+    // Everything unreachable is freed. (The collections the heap starts
+    // by itself free what was made since the one before, and all the rest
+    // at every eighth: a cell that outlived one collection mostly outlives
+    // the next, and looking at each of them again to find the few that
+    // did not is most of a sweep's cost. Those few wait, unreachable and
+    // untouched, for the eighth.)
+    void collect() { collect(true); }
     // Collect at every allocation. For tests; finds unrooted values.
     void set_stress(bool stress) { m_stress = stress; }
     bool stress() const { return m_stress; }
 
-    std::size_t cell_count() const { return m_cells.size(); }
+    std::size_t cell_count() const { return m_cells.size() + m_prompt_cells.size(); }
     // The cells `keep` says yes to (a test counting the cells it made
     // apart from the storage's own: shapes, accessor pairs).
     template<typename Keep>
@@ -470,6 +533,8 @@ public:
     {
         std::size_t count = 0;
         for (std::unique_ptr<Cell> const& cell : m_cells)
+            count += keep(*cell) ? 1u : 0u;
+        for (std::unique_ptr<Cell> const& cell : m_prompt_cells)
             count += keep(*cell) ? 1u : 0u;
         return count;
     }
@@ -629,7 +694,7 @@ private:
     JsString* atom_hashed(std::u16string_view, std::size_t hash);
     PropertyKey key_first_time(JsString*);
     JsString* intern(std::u16string_view);
-    void adopt(std::unique_ptr<Cell>);
+    void adopt(std::unique_ptr<Cell>, bool lazily);
     void maybe_collect();
     void intern_well_known();
 
@@ -645,10 +710,14 @@ private:
     }
     std::array<std::uint64_t, 64> m_cached_keys {};
 
+    // The cells: the kinds swept lazily (sweeps_lazily), then every other.
     std::vector<std::unique_ptr<Cell>> m_cells;
+    std::vector<std::unique_ptr<Cell>> m_prompt_cells;
     std::vector<Cell*> m_mark_stack; // the collector's worklist, its room kept between collections
     std::uint32_t m_mark = Tracer::standalone_mark; // advanced before each collection; never the standalone mark again
     bool m_exact_next = false; // the last estimate could not be trusted: the next collection measures every live cell
+    void collect(bool everything);
+    std::size_t m_old_cells = 0; // how many of m_cells, from its start, were there at the last collection's end
     // Keys view the atom's own data; cells never move, so the views hold.
     std::unordered_map<std::u16string_view, JsString*> m_atoms;
     // Held by every reader and writer of the table above: a parse on

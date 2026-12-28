@@ -57,6 +57,13 @@ public:
     // and goes back to the pool it came from.
     static void* operator new(std::size_t size);
     static void operator delete(void* block) noexcept;
+    // A cell with `bytes` of room of its own after it (an object's
+    // property values, Object::Room).
+    struct Extra {
+        std::size_t bytes;
+    };
+    static void* operator new(std::size_t size, Extra extra);
+    static void operator delete(void* block, Extra) noexcept { operator delete(block); }
     static void* operator new(std::size_t, void* place) noexcept { return place; }
     static void operator delete(void*, void*) noexcept { }
 

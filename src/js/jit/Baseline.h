@@ -246,6 +246,7 @@ struct Layout {
     std::int32_t function_number_unary = 0;
     std::int32_t function_number_binary = 0;
     std::int32_t function_quick = 0; // a built-in's common case (Function::quick), under `kernels` too
+    std::int32_t function_quick_arguments = 0; // and how many arguments it takes (Function::quick_any: however many)
     double (*kernel_sqrt)(double) = nullptr;
     double (*kernel_imul)(double, double) = nullptr;
     double (*kernel_floor)(double) = nullptr;

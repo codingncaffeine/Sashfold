@@ -244,6 +244,10 @@ constexpr std::string_view more_fixtures[] = {
     "hosted", // the array methods written in script: holes, arrays changed under them, species, proxies, `this`, what they are as functions
     "copies", // hot callers of those methods: the copy each call site calls, callbacks built into it, a method replaced under a caller
     "remainder", // the remainder of int32s, and where it is no int32: a zero or negative divisor, minus zero
+    "kernels", // push, pop, indexOf, includes and Math.max and min by their common cases, and every array and argument those refuse
+    "rooms", // objects with their values in themselves: literals of every size, constructors and classes whose instances grow, objects that outgrow their room
+    "registers", // a function of more locals than fit the machine's registers many times over, optimized and called deep
+    "dictionaries", // the global object and Math read by their count of changes: names replaced, added and deleted under optimized code
 };
 
 std::string fixture(std::string const& name)

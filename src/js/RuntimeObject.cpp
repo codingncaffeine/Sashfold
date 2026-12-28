@@ -136,6 +136,19 @@ DefinedMethod define_plain_method(Interpreter& in, Object& target, std::string_v
     return DefinedMethod(target, key);
 }
 
+DefinedMethod define_plain_quick_method(Interpreter& in, Object& target, std::string_view name, int length, NativeFunction::Entry entry,
+    Function::Quick quick, std::uint8_t quick_arguments)
+{
+    NativeSpec spec;
+    spec.call = entry;
+    spec.length = static_cast<std::uint8_t>(length);
+    spec.quick = quick;
+    spec.quick_arguments = quick_arguments;
+    PropertyKey const key = in.key(name);
+    target.put_lazy(key, NativeSpec::intern(spec), *in.current_realm(), builtin_attributes);
+    return DefinedMethod(target, key);
+}
+
 void define_plain_accessor(Interpreter& in, Object& target, std::string_view name, NativeFunction::Entry getter, NativeFunction::Entry setter,
     std::uint8_t attributes)
 {

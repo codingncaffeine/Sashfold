@@ -181,6 +181,13 @@ public:
     // a cache that keys on a dictionary keys on this too, since the shape
     // itself stays.
     std::uint32_t version() const { return m_version; }
+    // Where that count is kept, for machine code that holds a dictionary
+    // to a count it read (js/jit), and the one object the dictionary is
+    // the shape of, which such code keeps alive: while the object lives
+    // the dictionary does, at its address.
+    std::uint32_t const* version_place() const { return &m_version; }
+    Object* owner() const { return m_info != nullptr ? m_info->owner : nullptr; }
+    void set_owner(Object* owner) { info().owner = owner; }
     // The entries this shape has, holes included: the first `count` of its
     // table. A dictionary has all of its own.
     std::uint32_t count() const
@@ -254,6 +261,7 @@ private:
     // What only a dictionary has.
     struct Info {
         RealmRecord* realm = nullptr;
+        Object* owner = nullptr; // the object it is the shape of (not traced: the object holds the shape)
         std::vector<std::pair<std::uint8_t, Shape*>> child_roots;
         std::vector<std::uint32_t> free_slots;
     };

@@ -280,14 +280,38 @@ std::uint8_t root_flags(Object::Class class_id)
 
 Object::Object(Object* prototype, Class class_id)
     : Cell(CellKind::Object)
-    , m_slots(m_inline_slots)
     , m_class(class_id)
+    , m_slots(m_inline_slots)
 {
     // Every object is made by a heap's allocate(), which names itself
     // while the object is constructed.
     m_shape = Shape::root(*Heap::constructing(), prototype, root_flags(class_id));
     if (class_id == Class::Global)
         become_dictionary();
+}
+
+Object::Object(Object* prototype, Room room)
+    : Cell(CellKind::Object)
+    , m_class(Class::Object)
+    , m_slots(m_inline_slots)
+    , m_slot_capacity(room.slots)
+{
+    // The room past the object's own two values is the cell's (the heap
+    // asked for it with the object): reached from the object's address,
+    // not through the member, whose bounds it lies outside.
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
+    static_assert(offsetof(Object, m_inline_slots) + sizeof(m_inline_slots) == sizeof(Object), "a plain object's room goes on from its inline slots");
+    static_assert(offsetof(Object, m_shape) == 24 && sizeof(Object) == 64, "an object's header and its first two values are one cache line");
+    auto* const values = reinterpret_cast<Value*>(reinterpret_cast<char*>(this) + offsetof(Object, m_inline_slots));
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+    for (std::uint32_t i = inline_slot_capacity; i < room.slots; ++i)
+        new (values + i) Value();
+    m_shape = Shape::root(*Heap::constructing(), prototype, root_flags(Class::Object));
 }
 
 Object::~Object()
@@ -596,6 +620,10 @@ void Object::grow_slots(std::uint32_t needed)
         adopted->grew((capacity - (inline_before ? 0 : m_slot_capacity)) * sizeof(Value));
     m_slots = block;
     m_slot_capacity = capacity;
+    // (A dictionary's values have moved: code that read where one lay
+    // holds the dictionary to its count of changes, Shape::version_place.)
+    if (m_shape != nullptr && m_shape->is_dictionary())
+        m_shape->bump_version();
 }
 
 // A slot for a new property: a dictionary's freed one, or the next.
@@ -695,6 +723,7 @@ void Object::become_dictionary()
     if (m_shape->is_dictionary())
         return;
     m_shape = m_shape->to_dictionary(owner());
+    m_shape->set_owner(this);
     m_owns_shape = true;
 }
 
@@ -1204,7 +1233,9 @@ void Object::trace(Tracer& tracer)
 
 std::size_t Object::size_in_bytes() const
 {
-    return sizeof(*this) + (m_slots != m_inline_slots ? m_slot_capacity * sizeof(Value) : 0)
+    // (The room a plain object was made with is counted while its values
+    // are in it; once they have moved out it is a few words unsaid.)
+    return sizeof(*this) + (m_slots != m_inline_slots ? m_slot_capacity : m_slot_capacity - inline_slot_capacity) * sizeof(Value)
         + (m_owns_shape ? m_shape->size_in_bytes() : 0);
 }
 
@@ -1420,13 +1451,37 @@ void ArrayObject::push(Value const& value)
 
 bool ArrayObject::append_in_place(std::uint32_t index, Value const& value)
 {
-    if (index != m_length || index != m_elements.size() || index == 0xFFFFFFFFu || !m_length_writable || !is_extensible())
+    return append_in_place(index, &value, 1);
+}
+
+bool ArrayObject::append_in_place(std::uint32_t index, Value const* values, std::uint32_t count)
+{
+    if (index != m_length || index != m_elements.size() || count > 0xFFFFFFFFu - index || !m_length_writable || !is_extensible())
         return false;
     for (Object const* link = prototype(); link != nullptr; link = link->prototype()) {
         if (link->is_proxy() || link->class_id() == Class::ModuleNamespace || has_indexed_properties(*link))
             return false;
     }
-    set_element(index, value);
+    // (Each lands at the dense elements' end, which nothing above ruled
+    // out for the first and nothing changes for the next.)
+    for (std::uint32_t i = 0; i < count; ++i)
+        set_element(index + i, values[i]);
+    return true;
+}
+
+bool ArrayObject::pop_in_place(Value& value)
+{
+    if (!m_length_writable)
+        return false;
+    if (m_length == 0) {
+        value = Value::undefined();
+        return true;
+    }
+    if (m_length != m_elements.size() || m_elements[m_length - 1].is_empty())
+        return false;
+    value = m_elements[m_length - 1];
+    m_elements.resize(m_length - 1);
+    --m_length;
     return true;
 }
 

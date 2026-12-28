@@ -162,9 +162,9 @@ void Interpreter::clear_exception()
 
 // ------------------------------------------------------------- makers
 
-Object* Interpreter::new_object(Object* prototype)
+Object* Interpreter::new_object(Object* prototype, std::uint32_t slots)
 {
-    return m_heap->allocate<Object>(prototype ? prototype : m_realm->intrinsics.object_prototype);
+    return m_heap->allocate_object(prototype ? prototype : m_realm->intrinsics.object_prototype, slots);
 }
 
 ArrayObject* Interpreter::new_array(std::span<Value const> elements)

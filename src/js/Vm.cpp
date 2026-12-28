@@ -1609,9 +1609,9 @@ bool Interpreter::Impl::call_out(Frame& frame, Instruction const& call)
             return true;
         }
         // A built-in's common case, which is a plain function too.
-        if (Function::Quick const quick = function.quick(); quick != nullptr && argc == function.quick_arguments()) {
+        if (Function::Quick const quick = function.quick(); function.quick_takes(argc)) {
             Value result;
-            if (quick(arguments - 1, &result)) {
+            if (quick(arguments - 1, &result, argc)) {
                 frame.stack.resize(size - argc - 2);
                 frame.push(result);
                 return true;
@@ -3184,8 +3184,9 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             VM_NEXT;
         }
         VM_CASE(NewObject): {
-            Object* object = self.new_object();
-            if (ins->a != 0)
+            // (A literal's properties have room in the object itself.)
+            Object* object = self.new_object(nullptr, ins->a != 0 ? ins->a : Object::usual_inline_slots);
+            if (ins->a > Object::most_inline_slots)
                 object->reserve_properties(ins->a);
             frame.push(Value::object(object));
             VM_NEXT;
@@ -3954,8 +3955,8 @@ std::uint64_t machine_new_array(void* interpreter, std::uint32_t capacity)
 
 std::uint64_t machine_new_object(void* interpreter, std::uint32_t capacity)
 {
-    Object* const object = static_cast<Interpreter::Impl*>(interpreter)->self.new_object();
-    if (capacity != 0)
+    Object* const object = static_cast<Interpreter::Impl*>(interpreter)->self.new_object(nullptr, capacity != 0 ? capacity : Object::usual_inline_slots);
+    if (capacity > Object::most_inline_slots)
         object->reserve_properties(capacity);
     return Value::object(object).bits();
 }
@@ -4166,6 +4167,7 @@ struct MachineLayout {
         layout.function_number_unary = static_cast<std::int32_t>(offsetof(Function, m_number_unary));
         layout.function_number_binary = static_cast<std::int32_t>(offsetof(Function, m_number_binary));
         layout.function_quick = static_cast<std::int32_t>(offsetof(Function, m_quick));
+        layout.function_quick_arguments = static_cast<std::int32_t>(offsetof(Function, m_quick_arguments));
         layout.function_entry = static_cast<std::int32_t>(offsetof(Function, m_call_entry));
         layout.function_script = static_cast<std::int32_t>(offsetof(Function, m_script));
         layout.function_realm = static_cast<std::int32_t>(offsetof(Function, m_realm));

@@ -3444,18 +3444,37 @@ std::optional<Value> ScriptFunction::construct(Interpreter& interpreter, std::sp
     interpreter.root(Value::object(this));
     if (new_target)
         interpreter.root(Value::object(new_target));
-    if (m_node->is_derived_constructor)
-        return interpreter.m_impl->call_script_function(*this, Value::undefined(), arguments, new_target);
+    // The room an instance gets in itself is what earlier ones came to
+    // hold: the most seen by this constructor, or by the class `new` was
+    // applied to when that is a class derived from it (whose own fields
+    // come after this constructor's).
+    auto const learn = [](FunctionNode const& node, Value const& made) {
+        if (!made.is_object() || made.as_object()->class_id() != Class::Object)
+            return;
+        std::uint32_t const held = std::min(made.as_object()->slot_count(), most_inline_slots);
+        if (held > node.instance_slots)
+            node.instance_slots = static_cast<std::uint8_t>(held);
+    };
+    if (m_node->is_derived_constructor) {
+        std::optional<Value> const made = interpreter.m_impl->call_script_function(*this, Value::undefined(), arguments, new_target);
+        if (made && new_target == this)
+            learn(*m_node, *made);
+        return made;
+    }
     std::optional<Object*> const prototype = interpreter.get_prototype_from_constructor(new_target, &Intrinsics::object_prototype);
     if (!prototype)
         return std::nullopt;
-    Object* this_object = interpreter.new_object(*prototype);
+    std::uint32_t expected = m_node->instance_slots;
+    if (new_target != nullptr && new_target != this && new_target->class_id() == Class::Function && static_cast<Function*>(new_target)->is_script())
+        expected = std::max<std::uint32_t>(expected, static_cast<ScriptFunction*>(new_target)->m_node->instance_slots);
+    Object* this_object = interpreter.new_object(*prototype, expected != 0 ? expected : usual_inline_slots);
     interpreter.root(Value::object(this_object));
     std::optional<Value> const result = interpreter.m_impl->call_script_function(*this, Value::object(this_object), arguments, new_target);
     if (!result)
         return std::nullopt;
     if (result->is_object())
         return *result;
+    learn(*m_node, Value::object(this_object));
     return Value::object(this_object);
 }
 

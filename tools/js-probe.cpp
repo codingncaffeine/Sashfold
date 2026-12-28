@@ -157,6 +157,19 @@ int main(int argc, char** argv)
     js::Interpreter in;
     in.set_stack_budget(platform::js_stack_budget_for(platform::widen_main_thread_stack(platform::script_stack_bytes)));
     in.heap().set_stress(stress);
+    // SASHFOLD_HEAP_REPORT=1: the collector's account of the run, at its end.
+    struct HeapReport {
+        js::Interpreter& in;
+        ~HeapReport()
+        {
+            if (std::getenv("SASHFOLD_HEAP_REPORT") == nullptr)
+                return;
+            js::Heap::Account const& account = in.heap().account();
+            std::fprintf(stderr, "heap: %zu collections, %.0f ms in all, the longest %.1f ms; %zu cells and %.1f MB live after the last\n",
+                account.collections, account.collect_ms, account.longest_collect_ms, account.live_cells,
+                static_cast<double>(account.live_bytes) / 1048576.0);
+        }
+    } const heap_report { in };
     if (want_profile)
         in.set_vm_profiling(true);
     if (want_ast || want_scopes || want_module) {

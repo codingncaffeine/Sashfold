@@ -296,8 +296,9 @@ int main()
         CHECK_EQ(objects(), objects_before + 10000);
         // Two values in the object's own room: nothing outside the object.
         js::Object* const one = named(in, "warm");
-        CHECK(one != nullptr && one->size_in_bytes() == sizeof(js::Object));
-        CHECK(sizeof(js::Object) <= 96);
+        CHECK(one != nullptr && one->size_in_bytes() <= sizeof(js::Object) + (js::Object::usual_inline_slots - js::Object::inline_slot_capacity) * sizeof(js::Value));
+        // The header and the first two values in one cache line.
+        CHECK(sizeof(js::Object) == 64);
     }
 
     // --- Slots past an object's inline room move to a block of their own,

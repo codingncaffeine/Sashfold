@@ -1,6 +1,8 @@
 #include "js/jit/Graph.h"
 
 #include "js/Ast.h"
+#include "js/Object.h"
+#include "js/Shape.h"
 #include "js/Value.h"
 #include "js/jit/WriterX64.h"
 
@@ -66,6 +68,38 @@ struct Spills {
     std::vector<bool> slot;
     std::vector<bool> at_definition;
 };
+
+// A site's answer over a dictionary's own data property, tried against the
+// dictionary as it stands while the code is written. When it stands, the
+// code names the object itself (a dictionary is one object's shape, and
+// the code keeps that object alive, so neither goes while the code can
+// run), holds the dictionary to the count of changes it has now
+// (Shape::version: one compare where the answer's own tests are a dozen
+// instructions), and reads the value where it lies. A dictionary that
+// changes afterwards (a property added, removed or made another kind,
+// which is also what moves its values) sends the code out, and an
+// instruction that has left that way is not written like this again.
+struct StandingAnswer {
+    Object* owner;
+    std::uint32_t const* version_place;
+    std::uint32_t version;
+    Value const* value_place;
+};
+
+std::optional<StandingAnswer> standing_answer(PropertyEntry const& answer, JsString const* name)
+{
+    Shape const* const shape = answer.shape;
+    if (shape == nullptr || !shape->is_dictionary() || answer.version >= shape->count())
+        return std::nullopt;
+    Object* const owner = shape->owner();
+    if (owner == nullptr || owner->shape() != shape)
+        return std::nullopt;
+    ShapeEntry const& entry = shape->at(answer.version);
+    if (entry.is_hole() || !entry.key.is_atom() || entry.key.as_atom() != name || entry.accessor || entry.slot != answer.slot
+        || entry.slot >= owner->slot_count())
+        return std::nullopt;
+    return StandingAnswer { owner, shape->version_place(), shape->version(), &owner->slot_value(entry.slot) };
+}
 
 class GraphWriter final : public Writer {
 public:
@@ -2215,7 +2249,7 @@ void GraphWriter::emit(BlockId b, NodeId id)
         // collects nor runs script, so nothing is written to the frame;
         // every register is lost to it. Its refusal leaves at the call,
         // nothing having been done.
-        if (node.source == nullptr || node.aux < 1 || node.aux > 2) {
+        if (node.source == nullptr || node.aux > 2) {
             fail();
             return;
         }
@@ -2238,6 +2272,7 @@ void GraphWriter::emit(BlockId b, NodeId id)
         Label const refused = exit_for(node);
         a.lea(arg0, area(1));
         a.lea(arg1, area(0));
+        a.mov32(arg2, node.aux);
         a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
         a.call(Reg::rax);
         a.movzx8(Reg::rax, Reg::rax);
@@ -2770,8 +2805,27 @@ void GraphWriter::load_named_one(NodeId id, Node const& node)
     Reg const object = gpr_of(node.inputs[0]);
     Reg const value = take_gpr();
     Reg const shape = take_gpr();
-    Reg const spare = take_gpr();
     Label const exit = exit_for(node);
+    Reg const spare = take_gpr();
+    Label const made = a.label();
+    Label const full = a.label();
+    if (std::optional<StandingAnswer> const standing = inherited ? std::nullopt : standing_answer(site.first, name)) {
+        // A dictionary's own property (Math's `abs`): that very object,
+        // nothing about its properties changed since this was written.
+        // Any other object, or that one changed, takes the site's own
+        // tests below.
+        m_embedded.push_back(standing->owner);
+        a.mov_imm64(Reg::rax, Value::object(standing->owner).bits());
+        a.cmp(object, Reg::rax);
+        a.j(Cond::NotEqual, full);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(standing->version_place));
+        a.cmp32(Mem::at(Reg::rax), static_cast<std::int32_t>(standing->version));
+        a.j(Cond::NotEqual, full);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(standing->value_place));
+        a.mov(value, Mem::at(Reg::rax));
+        a.jmp(made);
+    }
+    a.bind(full);
     Label const shared = a.label();
     require_object(object, Reg::rax, exit);
     a.mov(shape, Mem::at(object, m_layout.object_shape));
@@ -2805,6 +2859,7 @@ void GraphWriter::load_named_one(NodeId id, Node const& node)
         a.mov(value, Mem::at(object, m_layout.object_slots));
         a.mov(value, Mem::at_index(value, Reg::rdx, 8));
     }
+    a.bind(made);
     require_made_value(value, exit);
     release_dead();
     place(id, value);
@@ -3110,8 +3165,32 @@ void GraphWriter::load_global(NodeId id, Node const& node)
     constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
     Reg const value = take_gpr();
     Reg const shape = take_gpr();
-    Reg const spare = take_gpr();
     Label const exit = exit_for(node);
+    Reg const spare = take_gpr();
+    Label const made = a.label();
+    Label const full = a.label();
+    if (std::optional<StandingAnswer> const standing = kind != CacheKind::GlobalData ? std::nullopt : standing_answer(site.first, name)) {
+        // The global object's own property (`Math`): the realm's global
+        // that very object, no lexical declaration made since the answer
+        // (one could stand in front of the name), and nothing about the
+        // global's properties changed since this was written. Anything
+        // else takes the site's own tests below.
+        m_embedded.push_back(standing->owner);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+        a.mov(Reg::rdx, Mem::at(Reg::rdx));
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(standing->owner));
+        a.cmp(Reg::rax, Mem::at(Reg::rdx, m_layout.realm_global));
+        a.j(Cond::NotEqual, full);
+        a.cmp32(Mem::at(Reg::rdx, m_layout.realm_lexical_generation), static_cast<std::int32_t>(site.first.stamp));
+        a.j(Cond::NotEqual, full);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(standing->version_place));
+        a.cmp32(Mem::at(Reg::rax), static_cast<std::int32_t>(standing->version));
+        a.j(Cond::NotEqual, full);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(standing->value_place));
+        a.mov(value, Mem::at(Reg::rax));
+        a.jmp(made);
+    }
+    a.bind(full);
     a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&site));
     a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Monomorphic);
     a.j(Cond::NotEqual, exit);
@@ -3153,6 +3232,7 @@ void GraphWriter::load_global(NodeId id, Node const& node)
         a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
         a.mov(value, Mem::at(value, m_layout.object_slots));
         a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+        a.bind(made);
         require_made_value(value, exit);
     } else {
         a.mov(value, Mem::at(Reg::rdx, m_layout.realm_global_lexical));
@@ -3515,13 +3595,20 @@ void GraphWriter::placed(std::byte const* base, std::size_t size)
     name += "@" + std::to_string(m_block.function != nullptr ? m_block.function->source_start : 0u);
     auto const start = reinterpret_cast<std::uintptr_t>(base);
     std::fprintf(map, "%zx %zx %s|graph-prologue\n", start, static_cast<std::size_t>(m_body_start), name.c_str());
-    for (std::size_t i = 0; i < m_starts.size(); ++i) {
-        std::uint32_t const from = m_starts[i].first;
-        std::uint32_t const to = i + 1 < m_starts.size() ? m_starts[i + 1].first : m_body_end;
-        std::uint32_t const pc = m_starts[i].second & 0x7FFFFFFFu;
-        if (to > from)
-            std::fprintf(map, "%zx %zx %s|%u|%c%s\n", start + from, static_cast<std::size_t>(to - from), name.c_str(), pc,
-                (m_starts[i].second & 0x80000000u) != 0 ? '~' : '+', opcode_name(m_block.code[pc].op));
+    // A line per node: the instruction it was made for ('+' the graph's
+    // own code, '~' the baseline's code for an instruction the graph has
+    // no node for, '>' an instruction of a callee built in, whose pc that
+    // is), then the node's own name.
+    for (std::size_t i = 0; i < m_node_starts.size(); ++i) {
+        std::uint32_t const from = m_node_starts[i].first;
+        std::uint32_t const to = i + 1 < m_node_starts.size() ? m_node_starts[i + 1].first : m_body_end;
+        Node const& node = at(m_node_starts[i].second);
+        if (to <= from || from < m_body_start)
+            continue;
+        CodeBlock const& code = code_of(node);
+        char const* const instruction = node.pc < code.code.size() ? opcode_name(code.code[node.pc].op) : "?";
+        std::fprintf(map, "%zx %zx %s|%u|%c%s:%s\n", start + from, static_cast<std::size_t>(to - from), name.c_str(), node.pc,
+            node.inlined != no_inline ? '>' : node.op == Op::Generic ? '~' : '+', instruction, graph::op_name(node.op));
     }
     // What follows the instructions' code, part by part.
     std::uint32_t from = m_body_end;
@@ -3545,7 +3632,7 @@ void GraphWriter::placed(std::byte const* base, std::size_t size)
 
 std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
 {
-    if (!block.jit || block.register_count > 48)
+    if (!block.jit || block.register_count > 255)
         return nullptr;
     graph::Kernels kernels;
     if (layout.kernels) {

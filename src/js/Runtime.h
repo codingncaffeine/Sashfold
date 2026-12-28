@@ -169,6 +169,14 @@ DefinedMethod define_plain_method(Interpreter&, Object& target, std::string_view
 void define_plain_accessor(Interpreter&, Object& target, std::string_view name, NativeFunction::Entry getter, NativeFunction::Entry setter,
     std::uint8_t attributes);
 
+DefinedMethod define_plain_quick_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Entry,
+    Function::Quick, std::uint8_t quick_arguments);
+template<PlainNative F>
+DefinedMethod define_quick_method(Interpreter& in, Object& target, std::string_view name, int length, F&& callback, Function::Quick quick,
+    std::uint8_t quick_arguments)
+{
+    return define_plain_quick_method(in, target, name, length, static_cast<NativeFunction::Entry>(callback), quick, quick_arguments);
+}
 template<PlainNative F>
 DefinedMethod define_method(Interpreter& in, Object& target, std::string_view name, int length, F&& callback)
 {

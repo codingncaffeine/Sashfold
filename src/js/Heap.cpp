@@ -1,5 +1,6 @@
 #include "js/Heap.h"
 
+#include "js/Object.h"
 #include "js/Shape.h"
 #include "js/Strings.h"
 
@@ -30,15 +31,29 @@ namespace sashfold::js {
 
 // ---------------------------------------------------------------- Tracer
 
-void Tracer::visit(Cell* cell)
+void Tracer::drain()
 {
-    // Marking here and tracing later (from the collector's drain loop)
-    // keeps the walk iterative: a scope chain a script nests ten thousand
-    // deep costs worklist entries, never stack frames.
-    if (cell == nullptr || cell->m_mark == m_mark)
-        return;
-    cell->m_mark = m_mark;
-    m_worklist.push_back(cell);
+    // Marking at the visit and tracing here keeps the walk iterative: a
+    // scope chain a script nests ten thousand deep costs worklist
+    // entries, never stack frames.
+    for (;;) {
+        while (!m_worklist.empty()) {
+            Cell* const cell = m_worklist.back();
+            m_worklist.pop_back();
+            cell->trace(*this);
+        }
+        bool waited = false;
+        for (Cell*& waiting : m_ring) {
+            if (waiting == nullptr)
+                continue;
+            Cell* const cell = waiting;
+            waiting = nullptr;
+            waited = true;
+            reach(cell);
+        }
+        if (!waited && m_worklist.empty())
+            return;
+    }
 }
 
 // -------------------------------------------------------------- JsString
@@ -376,6 +391,11 @@ void* Cell::operator new(std::size_t size)
 #endif
 }
 
+void* Cell::operator new(std::size_t size, Extra extra)
+{
+    return operator new(size + extra.bytes);
+}
+
 void Cell::operator delete(void* block) noexcept
 {
 #if defined(SASHFOLD_PLAIN_CELLS)
@@ -397,14 +417,15 @@ Heap::~Heap()
     m_atoms.clear();
     m_weak_holders.clear();
     m_null_roots.clear();
+    m_prompt_cells.clear();
     m_cells.clear();
 }
 
-void Heap::adopt(std::unique_ptr<Cell> cell)
+void Heap::adopt(std::unique_ptr<Cell> cell, bool lazily)
 {
     cell->m_heap = this;
     m_bytes += cell->size_in_bytes();
-    m_cells.push_back(std::move(cell));
+    (lazily ? m_cells : m_prompt_cells).push_back(std::move(cell));
 }
 
 namespace {
@@ -466,10 +487,10 @@ void Heap::maybe_collect()
     if (m_no_collect > 0 || m_collecting)
         return;
     if (m_stress || m_bytes > m_threshold)
-        collect();
+        collect(m_stress);
 }
 
-void Heap::collect()
+void Heap::collect(bool everything)
 {
     // An explicit collect() honours the same guards as the automatic one:
     // a native that took a NoCollect scope is holding unrooted cells, and
@@ -478,7 +499,7 @@ void Heap::collect()
         return;
     m_collecting = true;
     auto const started = std::chrono::steady_clock::now();
-    std::size_t const cells_before = m_cells.size();
+    std::size_t const cells_before = cell_count();
     std::size_t const bytes_before = m_bytes;
 
     // This collection's mark: a fresh number, so no cell need be cleared
@@ -523,11 +544,7 @@ void Heap::collect()
 
     // Drain: visit() marked and queued; trace() shows the tracer what
     // each cell keeps alive. Nothing recurses.
-    while (!tracer.m_worklist.empty()) {
-        Cell* cell = tracer.m_worklist.back();
-        tracer.m_worklist.pop_back();
-        cell->trace(tracer);
-    }
+    tracer.drain();
     tracer.m_worklist.swap(m_mark_stack); // empty now, its room kept
 
     // What is held weakly: each holder that stays lets go of what did not
@@ -550,34 +567,56 @@ void Heap::collect()
     // so the estimate is the adoptions and the growth, and asking half a
     // million live cells again at every collection was the sweep's cost.
     bool const tracing = static_cast<bool>(m_on_collect);
-    bool const exact = tracing || m_exact_next || m_account.collections % 8 == 0 || (m_limit != 0 && m_bytes >= m_limit);
+    bool const exact = everything || tracing || m_exact_next || m_account.collections % 8 == 0 || (m_limit != 0 && m_bytes >= m_limit);
     std::unordered_map<char const*, KindTally> swept_by_kind;
     std::unordered_map<char const*, KindTally> live_by_kind;
     std::size_t live = 0;
     std::size_t swept = 0;
-    std::erase_if(m_cells, [&](std::unique_ptr<Cell> const& owned) {
-        Cell const& cell = *owned;
-        if (cell.m_mark == m_mark) {
-            if (exact) {
-                std::size_t const bytes = cell.size_in_bytes();
-                live += bytes;
-                if (tracing) {
-                    KindTally& kind = live_by_kind[typeid(cell).name()];
-                    ++kind.cells;
-                    kind.bytes += bytes;
+    // The sweep. Of the kinds swept lazily: every cell at an exact
+    // collection, otherwise the cells made since the last one (those
+    // before them stay as they are, the unreachable among them too, until
+    // a collection that looks at all). Of every other kind: every cell,
+    // always. Each cell is asked for a few cells ahead of where the sweep
+    // looks, as the tracer asks for its cells.
+    auto const sweep = [&](std::vector<std::unique_ptr<Cell>>& cells, std::size_t from) {
+        std::size_t const count = cells.size();
+        std::size_t kept = std::min(from, count);
+        for (std::size_t i = kept; i < count; ++i) {
+#if defined(__GNUC__)
+            if (i + 12 < count)
+                __builtin_prefetch(cells[i + 12].get());
+#endif
+            std::unique_ptr<Cell>& owned = cells[i];
+            Cell const& cell = *owned;
+            if (cell.m_mark == m_mark) {
+                if (exact) {
+                    std::size_t const bytes = cell.size_in_bytes();
+                    live += bytes;
+                    if (tracing) {
+                        KindTally& kind = live_by_kind[typeid(cell).name()];
+                        ++kind.cells;
+                        kind.bytes += bytes;
+                    }
                 }
+                if (kept != i)
+                    cells[kept] = std::move(owned);
+                ++kept;
+                continue;
             }
-            return false;
+            std::size_t const bytes = cell.size_in_bytes();
+            swept += bytes;
+            if (tracing) {
+                KindTally& kind = swept_by_kind[typeid(cell).name()];
+                ++kind.cells;
+                kind.bytes += bytes;
+            }
+            owned.reset();
         }
-        std::size_t const bytes = cell.size_in_bytes();
-        swept += bytes;
-        if (tracing) {
-            KindTally& kind = swept_by_kind[typeid(cell).name()];
-            ++kind.cells;
-            kind.bytes += bytes;
-        }
-        return true;
-    });
+        cells.resize(kept);
+    };
+    sweep(m_cells, exact ? 0 : m_old_cells);
+    m_old_cells = m_cells.size();
+    sweep(m_prompt_cells, 0);
     if (!exact) {
         // The estimate less what went. A growth the heap was never told of
         // could leave less than went; then the next collection measures.
@@ -614,13 +653,24 @@ void Heap::collect()
     ++m_account.collections;
     m_account.collect_ms += ms;
     m_account.longest_collect_ms = std::max(m_account.longest_collect_ms, ms);
-    m_account.live_cells = m_cells.size();
+    m_account.live_cells = cell_count();
     m_account.live_bytes = live;
     m_collecting = false;
     if (tracing) {
-        m_on_collect(Collection { m_account.collections, ms, m_cells.size(), live, cells_before - m_cells.size(), swept,
+        m_on_collect(Collection { m_account.collections, ms, cell_count(), live, cells_before - cell_count(), swept,
             m_threshold, biggest_kinds(swept_by_kind), biggest_kinds(live_by_kind) });
     }
+}
+
+Object* Heap::allocate_object(Object* prototype, std::uint32_t slots)
+{
+    maybe_collect();
+    Constructing const constructing(*this);
+    std::uint32_t const room = Object::inline_room_for(slots);
+    std::unique_ptr<Object> cell(new (Cell::Extra { (room - Object::inline_slot_capacity) * sizeof(Value) }) Object(prototype, Object::Room { room }));
+    Object* const raw = cell.get();
+    adopt(std::move(cell), true);
+    return raw;
 }
 
 JsString* Heap::string(std::u16string data)

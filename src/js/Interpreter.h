@@ -602,7 +602,8 @@ public:
     JsString* type_of(Value const&);
 
     // Making things.
-    Object* new_object(Object* prototype = nullptr); // null = Object.prototype
+    // null = Object.prototype; `slots`: how many property values it is expected to hold (it has room for them in itself).
+    Object* new_object(Object* prototype = nullptr, std::uint32_t slots = Object::usual_inline_slots);
     ArrayObject* new_array(std::span<Value const> elements = {});
     JsString* string(std::u16string_view s) { return m_heap->string(s); }
     JsString* string(std::string_view utf8) { return m_heap->string(utf8); }

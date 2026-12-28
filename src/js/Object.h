@@ -203,6 +203,14 @@ public:
     // Made by a heap's allocate(), which it takes its first shape from: the
     // root of its prototype's (js/Shape.h).
     explicit Object(Object* prototype, Class class_id = Class::Object);
+    // A plain object whose cell has room after it for property values
+    // (Heap::allocate_object alone makes one: the room is the cell's,
+    // which only the heap can have asked for): `slots` values in the
+    // object itself, the first of them beside its header.
+    struct Room {
+        std::uint32_t slots;
+    };
+    Object(Object* prototype, Room room);
     ~Object() override;
 
     Class class_id() const { return m_class; }
@@ -324,9 +332,25 @@ public:
     void trace(Tracer&) override;
     std::size_t size_in_bytes() const override;
 
-    // How many values an object holds inside itself before its slots move
-    // to a block of their own.
-    static constexpr std::uint32_t inline_slot_capacity = 4;
+    // How many values every object holds inside itself before its slots
+    // move to a block of their own: few, since an array, a function and
+    // most other kinds of object have no properties in their storage at
+    // all. A plain object is made with the room it is expected to need
+    // (Room), up to `most_inline_slots`, and what a plain object gets
+    // when nothing is known of it is `usual_inline_slots`.
+    static constexpr std::uint32_t inline_slot_capacity = 2;
+    static constexpr std::uint32_t usual_inline_slots = 4;
+    static constexpr std::uint32_t most_inline_slots = 16;
+    // The room an object expected to hold `wanted` values is made with:
+    // even, so that the cell fills its sixteen bytes' class.
+    static constexpr std::uint32_t inline_room_for(std::uint32_t wanted)
+    {
+        std::uint32_t const room = wanted < inline_slot_capacity ? inline_slot_capacity : wanted > most_inline_slots ? most_inline_slots : wanted;
+        return (room + 1) & ~std::uint32_t { 1 };
+    }
+    // How many values it holds now (what the maker of the next object
+    // like it gives that one room for).
+    std::uint32_t slot_count() const { return m_slot_count; }
 
 protected:
     // The properties an object has by its nature and gives room to only
@@ -367,25 +391,23 @@ protected:
     void delete_entry(PropertyKey const&);
 
     friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
-    // The header machine code reads: the shape, then the slots (an
-    // object's own block, or its inline room) and how many of them are in
-    // use and there is room for.
-    Shape* m_shape = nullptr;
-    Value* m_slots;
-    std::uint32_t m_slot_count = 0;
-    std::uint32_t m_slot_capacity = inline_slot_capacity;
-
-public:
-    // Bindings park the C++ side of a host object here; untraced, unowned.
-    void* host_data = nullptr;
-
-protected:
+    // Three bytes first: they lie in the padding the cell's header ends
+    // with, so the header below starts at the cell's twenty-fourth byte.
     Class m_class;
     bool m_is_html_dda = false;
     // The shape is a dictionary of its own (Shape::to_dictionary), which
     // it deletes: known without reading the shape, which a destructor run
     // in a sweep may not (a shared shape may have gone first).
     bool m_owns_shape = false;
+    // The header machine code reads: the shape, then the slots (an
+    // object's own block, or its inline room) and how many of them are in
+    // use and there is room for. The inline room follows at once (below),
+    // so that an object's first values share the header's cache line: a
+    // read of one costs the line the shape check has already fetched.
+    Shape* m_shape = nullptr;
+    Value* m_slots;
+    std::uint32_t m_slot_count = 0;
+    std::uint32_t m_slot_capacity = inline_slot_capacity;
 
 private:
     Heap& owner() const;
@@ -407,6 +429,8 @@ private:
     bool ready_for_lazy(RealmRecord&);
     void put_mark(PropertyKey const&, Value const& mark, std::uint8_t attributes, bool accessor);
 
+    // The inline room: the last of the object's own members, so that the
+    // room a plain object was made with (Room) goes on from it unbroken.
     Value m_inline_slots[inline_slot_capacity];
 };
 
@@ -499,6 +523,13 @@ public:
     // writable, and no link of its chain could answer the index (a setter,
     // a read-only element, a proxy). False when it did nothing.
     bool append_in_place(std::uint32_t index, Value const& value);
+    // The same for `count` values in a row from `index`: all or none.
+    bool append_in_place(std::uint32_t index, Value const* values, std::uint32_t count);
+    // `a.pop()` done in place when nothing could see the difference: the
+    // last index is a dense element that is no hole and the length is
+    // writable (an empty array answers undefined). False when it did
+    // nothing.
+    bool pop_in_place(Value& value);
 
     std::optional<PropertyDescriptor> get_own_property(PropertyKey const&) const override;
     bool define_own_property(PropertyKey const&, PropertyDescriptor const&) override;
@@ -557,16 +588,20 @@ public:
     void set_number_kernel(NumberBinary kernel) { m_number_binary = kernel; }
     // A built-in's common case as a plain function (Map.prototype.get of a
     // Map, Array.prototype.push of a plain array): given the receiver and
-    // exactly `quick_arguments()` arguments, in that order at `operands`,
-    // it either writes the call's answer to `result` and says true, or
-    // says false with nothing done, and the call is made the long way. It
-    // runs no script, throws nothing and makes no cell, so a call it
-    // answers needs none of a call's ceremony. `result` may be the place
-    // just under `operands` (where the callee was), which it reads
-    // nothing from. Null for every other function.
-    using Quick = bool (*)(Value const* operands, Value* result);
+    // `argc` arguments, in that order at `operands`, it either writes the
+    // call's answer to `result` and says true, or says false with nothing
+    // done, and the call is made the long way. It runs no script, throws
+    // nothing and makes no cell, so a call it answers needs none of a
+    // call's ceremony. `result` may be the place just under `operands`
+    // (where the callee was), which it reads nothing from. It is given
+    // exactly `quick_arguments()` arguments, or, when that is `quick_any`,
+    // however many the call has (Math.max, push). Null for every other
+    // function.
+    using Quick = bool (*)(Value const* operands, Value* result, std::uint32_t argc);
+    static constexpr std::uint8_t quick_any = 0xFF;
     Quick quick() const { return m_quick; }
     std::uint8_t quick_arguments() const { return m_quick_arguments; }
+    bool quick_takes(std::uint32_t argc) const { return m_quick != nullptr && (m_quick_arguments == argc || (m_quick_arguments == quick_any && argc <= 32)); }
     void set_quick(Quick kernel, std::uint8_t arguments)
     {
         m_quick = kernel;

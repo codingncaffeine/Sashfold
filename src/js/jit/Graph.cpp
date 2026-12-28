@@ -1439,14 +1439,14 @@ bool Builder::quick_call(std::uint32_t pc, Instruction const& ins)
     if (m_kernels == nullptr || !m_kernels->quick || m_sites == nullptr || ins.site == no_site || left_at(pc))
         return false;
     std::uint32_t const argc = ins.a;
-    if (argc < 1 || argc > 2 || m_env.stack.size() < static_cast<std::size_t>(argc) + 2)
+    if (argc > 2 || m_env.stack.size() < static_cast<std::size_t>(argc) + 2)
         return false;
     CallSite const& site = m_sites->call(ins.site);
     if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
         return false;
     auto const& function = *static_cast<Function const*>(site.target);
     auto const quick = reinterpret_cast<void const*>(function.quick());
-    if (quick == nullptr || argc != function.quick_arguments())
+    if (!function.quick_takes(argc))
         return false;
     NodeId const callee = top_node(argc + 1);
     if (m_graph[callee].rep != Rep::Tagged || is_constant(callee))
@@ -1457,7 +1457,7 @@ bool Builder::quick_call(std::uint32_t pc, Instruction const& ins)
         note(Read::Kernel, callee, quick, argc, check);
     }
     NodeId const receiver = tagged(top_node(argc));
-    NodeId const first = tagged(top_node(argc - 1));
+    NodeId const first = argc >= 1 ? tagged(top_node(argc - 1)) : no_node;
     NodeId const second = argc == 2 ? tagged(top_node(0)) : no_node;
     NodeId const result = checked(Op::CallQuick, Rep::Tagged, receiver, first, 0, static_cast<std::uint8_t>(argc));
     m_graph[result].inputs[2] = second;

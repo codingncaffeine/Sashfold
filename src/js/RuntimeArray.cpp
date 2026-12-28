@@ -528,6 +528,32 @@ std::optional<Value> join_elements(Interpreter& in, Object& object, double lengt
     return Value::string(in.string(std::u16string_view(out)));
 }
 
+// Where `wanted` is among an array's dense elements, from `start`: the
+// index, or -1 when every element below the length was looked at and
+// none is it. Nothing (and nothing done) when a hole or an index past
+// the dense elements is met first: those are the long way's to ask of
+// the object, which says where it stopped in `stopped_at`.
+std::optional<double> dense_index_of(ArrayObject const& array, Value const& wanted, std::uint32_t start, bool same_value_zero, std::uint32_t& stopped_at)
+{
+    std::uint32_t const length = array.length();
+    std::uint32_t const dense = std::min(length, array.dense_size());
+    Value const* const elements = array.dense().data();
+    for (std::uint32_t k = start; k < dense; ++k) {
+        Value const& element = elements[k];
+        if (element.is_empty()) {
+            stopped_at = k;
+            return std::nullopt;
+        }
+        if (same_value_zero ? Interpreter::same_value_zero(element, wanted) : Interpreter::strict_equals(element, wanted))
+            return static_cast<double>(k);
+    }
+    if (dense < length) {
+        stopped_at = std::max(start, dense);
+        return std::nullopt;
+    }
+    return -1.0;
+}
+
 std::optional<Value> index_of(Interpreter& in, Value const& this_value, Args args, bool from_end, bool includes)
 {
     // indexOf (§23.1.3.17), lastIndexOf (§23.1.3.20) and includes
@@ -577,6 +603,16 @@ std::optional<Value> index_of(Interpreter& in, Value const& this_value, Args arg
         if (*given == std::numeric_limits<double>::infinity())
             return not_found;
         start = *given >= 0 ? *given : std::max(length + *given, 0.0);
+    }
+    if (object.is_array() && start < length) {
+        // An array's dense elements are read where they lie (each is an
+        // own data property: nothing is asked of the chain and no script
+        // runs), up to the first hole or the dense elements' end.
+        std::uint32_t stopped_at = 0;
+        std::optional<double> const found = dense_index_of(static_cast<ArrayObject const&>(object), wanted, static_cast<std::uint32_t>(start), includes, stopped_at);
+        if (found)
+            return *found < 0 ? not_found : includes ? Value::boolean(true) : Value::number(*found);
+        start = stopped_at;
     }
     for (double k = start; k < length; ++k) {
         if (!includes) {
@@ -1064,13 +1100,64 @@ bool is_array_object(Value const& value)
     return value.is_object() && value.as_object()->class_id() == Object::Class::Array;
 }
 
-bool scripted_is_array_quick(Value const* operands, Value* result)
+// The common cases of push, pop, indexOf and includes (Function::quick):
+// the receiver an array whose elements in question are dense ones, so
+// that the standard's steps come to a read or a write of the element
+// block and nothing a script could watch.
+bool array_push_quick(Value const* operands, Value* result, std::uint32_t argc)
+{
+    if (!is_array_object(operands[0]))
+        return false;
+    auto& array = static_cast<ArrayObject&>(*operands[0].as_object());
+    std::uint32_t const length = array.length();
+    if (!array.append_in_place(length, operands + 1, argc))
+        return false;
+    *result = Value::number(static_cast<double>(length) + argc);
+    return true;
+}
+
+bool array_pop_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!is_array_object(operands[0]))
+        return false;
+    Value popped;
+    if (!static_cast<ArrayObject&>(*operands[0].as_object()).pop_in_place(popped))
+        return false;
+    *result = popped;
+    return true;
+}
+
+bool array_index_of_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!is_array_object(operands[0]))
+        return false;
+    std::uint32_t stopped_at = 0;
+    std::optional<double> const found = dense_index_of(static_cast<ArrayObject const&>(*operands[0].as_object()), operands[1], 0, false, stopped_at);
+    if (!found)
+        return false;
+    *result = Value::number(*found);
+    return true;
+}
+
+bool array_includes_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!is_array_object(operands[0]))
+        return false;
+    std::uint32_t stopped_at = 0;
+    std::optional<double> const found = dense_index_of(static_cast<ArrayObject const&>(*operands[0].as_object()), operands[1], 0, true, stopped_at);
+    if (!found)
+        return false;
+    *result = Value::boolean(*found >= 0);
+    return true;
+}
+
+bool scripted_is_array_quick(Value const* operands, Value* result, std::uint32_t)
 {
     *result = Value::boolean(is_array_object(operands[1]));
     return true;
 }
 
-bool scripted_callable_quick(Value const* operands, Value* result)
+bool scripted_callable_quick(Value const* operands, Value* result, std::uint32_t)
 {
     *result = Value::boolean(Interpreter::is_callable(operands[1]));
     return true;
@@ -1080,7 +1167,7 @@ bool scripted_callable_quick(Value const* operands, Value* result)
 // (read by the script at once, before anything else can run).
 thread_local bool scripted_made_plain = false;
 
-bool scripted_append_quick(Value const* operands, Value* result)
+bool scripted_append_quick(Value const* operands, Value* result, std::uint32_t)
 {
     if (!is_array_object(operands[1]))
         return false;
@@ -1093,7 +1180,7 @@ bool scripted_append_quick(Value const* operands, Value* result)
     return true;
 }
 
-bool scripted_skip_quick(Value const* operands, Value* result)
+bool scripted_skip_quick(Value const* operands, Value* result, std::uint32_t)
 {
     if (!is_array_object(operands[1]))
         return false;
@@ -1431,8 +1518,8 @@ void install_prototype(Interpreter& in, Object& prototype)
         return *created;
     });
     prototype.put_lazy_value(in.key("forEach"), scripted_array_method, *in.current_realm(), builtin_attributes);
-    define_method(in, prototype, "includes", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, false, true); });
-    define_method(in, prototype, "indexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, false, false); });
+    define_quick_method(in, prototype, "includes", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, false, true); }, &array_includes_quick, 1);
+    define_quick_method(in, prototype, "indexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, false, false); }, &array_index_of_quick, 1);
     define_method(in, prototype, "join", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<Subject> const subject = subject_of(interp, this_value);
@@ -1449,7 +1536,7 @@ void install_prototype(Interpreter& in, Object& prototype)
     });
     define_method(in, prototype, "lastIndexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, true, false); });
     prototype.put_lazy_value(in.key("map"), scripted_array_method, *in.current_realm(), builtin_attributes);
-    define_method(in, prototype, "pop", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
+    define_quick_method(in, prototype, "pop", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         // §23.1.3.22.
         Interpreter::Roots const roots(interp);
         std::optional<Subject> const subject = subject_of(interp, this_value);
@@ -1471,8 +1558,8 @@ void install_prototype(Interpreter& in, Object& prototype)
         if (!set_length(interp, object, last))
             return std::nullopt;
         return *element;
-    });
-    define_method(in, prototype, "push", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    }, &array_pop_quick, 0);
+    define_quick_method(in, prototype, "push", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         // §23.1.3.23.
         Interpreter::Roots const roots(interp);
         std::optional<Subject> const subject = subject_of(interp, this_value);
@@ -1490,7 +1577,7 @@ void install_prototype(Interpreter& in, Object& prototype)
         if (!set_length(interp, object, length))
             return std::nullopt;
         return Value::number(length);
-    });
+    }, &array_push_quick, Function::quick_any);
     define_method(in, prototype, "reduce", 1, [](Interpreter& interp, Value const& this_value, Args args) { return reduce_elements(interp, this_value, args, false); });
     define_method(in, prototype, "reduceRight", 1, [](Interpreter& interp, Value const& this_value, Args args) { return reduce_elements(interp, this_value, args, true); });
     define_method(in, prototype, "reverse", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {

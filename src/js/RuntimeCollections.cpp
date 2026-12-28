@@ -916,7 +916,7 @@ CollectionObject* quick_collection(Value const& receiver, Object::Class class_id
     return static_cast<CollectionObject*>(receiver.as_object());
 }
 
-bool map_get_quick(Value const* operands, Value* result)
+bool map_get_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
     if (map == nullptr)
@@ -926,7 +926,7 @@ bool map_get_quick(Value const* operands, Value* result)
     return true;
 }
 
-bool map_has_quick(Value const* operands, Value* result)
+bool map_has_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
     if (map == nullptr)
@@ -935,7 +935,7 @@ bool map_has_quick(Value const* operands, Value* result)
     return true;
 }
 
-bool map_set_quick(Value const* operands, Value* result)
+bool map_set_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
     if (map == nullptr)
@@ -946,7 +946,7 @@ bool map_set_quick(Value const* operands, Value* result)
     return true;
 }
 
-bool set_has_quick(Value const* operands, Value* result)
+bool set_has_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const set = quick_collection(operands[0], Object::Class::Set);
     if (set == nullptr)
@@ -955,7 +955,7 @@ bool set_has_quick(Value const* operands, Value* result)
     return true;
 }
 
-bool set_add_quick(Value const* operands, Value* result)
+bool set_add_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const set = quick_collection(operands[0], Object::Class::Set);
     if (set == nullptr)

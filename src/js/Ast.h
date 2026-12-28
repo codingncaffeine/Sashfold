@@ -569,6 +569,10 @@ struct FunctionNode {
     // belongs to, which keeps the code as long as the tree): what a new
     // closure of the function is given at once.
     mutable struct CodeBlock const* compiled_code = nullptr;
+    // For a constructor: the most property values an object it made was
+    // seen to hold once the construction was over (none seen: 0). The
+    // next object it makes has that much room in itself.
+    mutable std::uint8_t instance_slots = 0;
     bool uses_arguments = false; // `arguments` appears in the body (not in a nested non-arrow function)
     bool uses_this = false;
     bool has_direct_eval = false; // a direct `eval(...)` call inside; everything must stay in scope
