@@ -126,6 +126,10 @@ public:
     void cmp32(Reg, Reg);
     void test32(Reg, Reg);
     void imul32(Reg destination, Reg source);
+    void shl32(Reg, std::uint8_t count); // by a count the code knows
+    void sar32(Reg, std::uint8_t count);
+    void shr32(Reg, std::uint8_t count); // zeros shifted in
+    void cmp32(Reg, Mem);
     void shl32_cl(Reg); // by cl
     void sar32_cl(Reg); // by cl
     void shr32_cl(Reg); // by cl, zeros shifted in
@@ -155,6 +159,10 @@ public:
     void mulsd(Xmm, Xmm);
     void divsd(Xmm, Xmm);
     void sqrtsd(Xmm, Xmm);
+    // SSE4.1: the source rounded to an integer by the mode given (1: toward
+    // minus infinity, 2: toward plus infinity, 3: toward zero), no
+    // exception for an inexact result. Only where the processor has it.
+    void roundsd(Xmm destination, Xmm source, std::uint8_t mode);
     void ucomisd(Xmm, Xmm);
     void xorpd(Xmm, Xmm);
     void andpd(Xmm, Xmm);

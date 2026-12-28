@@ -120,9 +120,23 @@ public:
             label = a.label();
     }
 
+    virtual ~Writer() = default;
     [[maybe_unused]] std::unique_ptr<Code> write(); // x86-64 only (AArch64: BaselineA64.cpp)
 
-private:
+protected:
+    // What the optimizing compiler (below) writes differently: whether a
+    // function's entry counts its calls toward optimized code and goes on
+    // to that code once there is some; each instruction's code; what
+    // follows the paths out of line; and where the table sends an entry at
+    // an instruction.
+    virtual bool tiers() const { return m_helpers.tier_up != nullptr; }
+    virtual void body();
+    virtual void tail() { }
+    virtual std::uint64_t table_entry(std::uint32_t pc, std::byte const* base)
+    {
+        return reinterpret_cast<std::uint64_t>(base + a.offset_of(m_at[pc]));
+    }
+
     struct Cold {
         Label label;
         std::uint32_t pc = 0;
@@ -296,6 +310,27 @@ private:
     std::uint32_t m_stub_prologue = 0;
     std::uint32_t m_inline = 0;
 };
+
+void Writer::body()
+{
+    // Each instruction: its template, or the step and on — falling
+    // through when the frame goes on at the next instruction, through the
+    // table when it goes on elsewhere.
+    for (std::uint32_t pc = 0; pc < m_count; ++pc) {
+        a.bind(m_at[pc]);
+        if (instruction(pc)) {
+            ++m_inline;
+            continue;
+        }
+        call_step(pc);
+        if (pc + 1 < m_count) {
+            a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
+            a.j(Cond::NotEqual, m_dispatch);
+        }
+    }
+    // Nothing runs past the last instruction: the table says so.
+    a.jmp(m_dispatch);
+}
 
 void Writer::call_step(std::uint32_t pc)
 {
@@ -483,6 +518,38 @@ void Writer::call_entry()
     a.jmp(Reg::r11);
 
     a.bind(m_call_entry);
+    if (tiers()) {
+        // Optimized code, once the block has some, is entered instead (it
+        // has an entry like this one). Until then the calls are counted,
+        // and at the count the engine is asked for it: once, with the
+        // registers the call came with kept across the asking.
+        constexpr auto optimized_entry = static_cast<std::int32_t>(offsetof(Tier, optimized_entry));
+        Label const counted = a.label();
+        Label const go = a.label();
+        a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(&m_block.tier));
+        a.mov(Reg::r9, Mem::at(Reg::r8, optimized_entry));
+        a.test(Reg::r9, Reg::r9);
+        a.j(Cond::Equal, counted);
+        a.jmp(Reg::r9);
+        a.bind(counted);
+        a.sub32(Mem::at(Reg::r8), 1);
+        a.j(Cond::NotEqual, go);
+        a.push(Reg::rax);
+        a.push(Reg::rcx);
+        a.push(Reg::rdx);
+        a.push(Reg::r11);
+        a.sub(Reg::rsp, 8 + shadow_space);
+        a.mov(arg0, interpreter_reg);
+        a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+        a.call(address_of(m_helpers.tier_up));
+        a.add(Reg::rsp, 8 + shadow_space);
+        a.pop(Reg::r11);
+        a.pop(Reg::rdx);
+        a.pop(Reg::rcx);
+        a.pop(Reg::rax);
+        a.jmp(m_call_entry);
+        a.bind(go);
+    }
     // The limits, each with one to spare; every sixty-fourth level the
     // long way, which looks at the native stack.
     a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(m_layout.self));
@@ -491,6 +558,7 @@ void Writer::call_entry()
     a.cmp32(Reg::r9, Reg::r10);
     a.j(Cond::GreaterOrEqual, decline);
     a.and_(Reg::r9, 63);
+    a.cmp(Reg::r9, 63);
     a.j(Cond::Equal, decline);
     a.cmp32(Mem::at(Reg::r8, m_layout.self_budget), 1);
     a.j(Cond::LessOrEqual, decline);
@@ -2276,20 +2344,7 @@ std::unique_ptr<Code> Writer::write()
     // through when the frame goes on at the next instruction, through the
     // table when it goes on elsewhere.
     std::size_t const start = a.size();
-    for (std::uint32_t pc = 0; pc < m_count; ++pc) {
-        a.bind(m_at[pc]);
-        if (instruction(pc)) {
-            ++m_inline;
-            continue;
-        }
-        call_step(pc);
-        if (pc + 1 < m_count) {
-            a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
-            a.j(Cond::NotEqual, m_dispatch);
-        }
-    }
-    // Nothing runs past the last instruction: the table says so.
-    a.jmp(m_dispatch);
+    body();
     // The templates' second paths (one may itself add a path to the step,
     // so they come before those).
     for (std::size_t i = 0; i < m_warm.size(); ++i)
@@ -2306,6 +2361,7 @@ std::unique_ptr<Code> Writer::write()
         }
         a.jmp(m_dispatch);
     }
+    tail();
     if (m_uses_lookups)
         lookup_routines();
     // Where the code's own calls enter the block (Code::native_entry).
@@ -2313,6 +2369,17 @@ std::unique_ptr<Code> Writer::write()
     if (has_native_entry) {
         a.bind(m_native_entry);
         a.sub(Reg::rsp, 8 + shadow_space);
+        if (tiers()) {
+            // Optimized code, once there is some, takes the frame from here.
+            Label const stay = a.label();
+            a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(&m_block.tier));
+            a.mov(Reg::r9, Mem::at(Reg::r8, static_cast<std::int32_t>(offsetof(Tier, optimized_native_entry))));
+            a.test(Reg::r9, Reg::r9);
+            a.j(Cond::Equal, stay);
+            a.add(Reg::rsp, 8 + shadow_space);
+            a.jmp(Reg::r9);
+            a.bind(stay);
+        }
         a.jmp(m_at[0]);
     }
     bool const with_call_entry = has_native_entry && has_call_entry();
@@ -2414,7 +2481,7 @@ std::unique_ptr<Code> Writer::write()
     std::memcpy(base, a.bytes().data(), a.size());
     std::uint32_t const table_offset = a.offset_of(m_table);
     for (std::uint32_t pc = 0; pc < m_count; ++pc) {
-        auto const address = reinterpret_cast<std::uint64_t>(base + a.offset_of(m_at[pc]));
+        std::uint64_t const address = table_entry(pc, base);
         std::memcpy(base + table_offset + 8 * static_cast<std::size_t>(pc), &address, sizeof address);
     }
     if (!m_space.seal(base, a.size(), function_at))
@@ -2433,6 +2500,1774 @@ std::unique_ptr<Code> Writer::write()
     code->code_bytes = code_bytes;
     code->table = reinterpret_cast<void const* const*>(base + table_offset);
     return code;
+}
+
+// ---- T2, the optimizing compiler ------------------------------------------
+//
+// The baseline's writer with a second way to write an instruction. Between
+// instructions the baseline keeps every value in the frame; this keeps the
+// operands and the locals an expression is working on in processor
+// registers, each with what is known of it — an int32 held as 32 bits, a
+// number held as a double, a value still boxed — so that arithmetic is
+// arithmetic and a type is tested once. What it expects of a value comes
+// from what the instruction's site has seen; a value that is not that
+// leaves by an exit, which writes the frame as the baseline would have it
+// before the instruction and goes on in the baseline's code there. An
+// instruction it has no such way for is written by the baseline's own
+// template, with everything put back in the frame first.
+//
+// A place of the frame — an operand's, a local's — is described by a Slot:
+// where its value is now, and whether the frame's memory has it too. Two
+// slots may share a register (a local and the copy just read of it).
+
+// The registers it keeps values in: the ones a call may change (so nothing
+// is live in one across a call), less rax and rdx, which every template
+// uses as it likes, and less a floating-point register for the same.
+#if defined(_WIN32)
+constexpr Reg value_gprs[] = { Reg::rcx, Reg::r8, Reg::r9, Reg::r10, Reg::r11 };
+constexpr std::uint8_t value_xmms = 5;
+#else
+constexpr Reg value_gprs[] = { Reg::rcx, Reg::rsi, Reg::rdi, Reg::r8, Reg::r9, Reg::r10, Reg::r11 };
+constexpr std::uint8_t value_xmms = 15;
+#endif
+constexpr Xmm scratch_xmm = static_cast<Xmm>(value_xmms);
+
+class Optimizer final : public Writer {
+public:
+    Optimizer(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
+        : Writer(block, feedback, layout, helpers, space)
+        , m_baseline(*block.jit)
+    {
+        m_exit_common = a.label();
+    }
+
+    std::unique_ptr<Code> write_optimized()
+    {
+        if (!analyze())
+            return nullptr;
+        std::unique_ptr<Code> code = write();
+        return m_failed ? nullptr : std::move(code);
+    }
+
+protected:
+    bool tiers() const override { return false; }
+    void body() override;
+    void tail() override;
+    std::uint64_t table_entry(std::uint32_t pc, std::byte const* base) override
+    {
+        // An instruction the code can be entered at with everything in the
+        // frame is entered here; any other in the baseline's code.
+        if (m_entered[pc])
+            return reinterpret_cast<std::uint64_t>(base + a.offset_of(m_at[pc]));
+        return reinterpret_cast<std::uint64_t>(m_baseline.table[pc]);
+    }
+
+private:
+    enum : std::uint8_t { KnownInt32 = 1, KnownNumber = 2, KnownBoolean = 4, KnownNotHole = 8, KnownObject = 16 };
+    struct Slot {
+        enum Where : std::uint8_t { InMemory, Constant, InGpr, InXmm };
+        Where where = InMemory;
+        std::uint8_t reg = 0;
+        bool synced = true; // the frame's memory holds the value too
+        std::uint8_t known = 0; // in memory: what the value is known to be
+        std::uint64_t bits = 0; // a constant's
+        void const* source = nullptr; // … read from here when the code may not hold them (§7)
+        bool source32 = false; // … as an int32's 32 bits
+    };
+    struct GprState {
+        std::uint16_t refs = 0;
+        bool unboxed = false; // an int32's 32 bits, the upper half clear
+        std::uint8_t known = 0;
+        bool locked = false; // in use by the instruction being written
+        bool held = false; // kept for a later read of the same name
+        std::uint32_t stamp = 0; // when it was taken: what it holds is that taking's
+        void const* unary = nullptr; // a function with this kernel of one number
+        void const* binary = nullptr; // … of two
+    };
+    struct XmmState {
+        std::uint16_t refs = 0;
+        bool locked = false;
+        std::uint32_t stamp = 0;
+    };
+    struct Exit {
+        Label label;
+        std::uint32_t pc = 0;
+        std::uint64_t version = 0;
+        std::vector<Slot> stack;
+        std::vector<Slot> locals;
+        bool unboxed[16] = {};
+    };
+    // A name's value read before in this run of instructions, still in a register.
+    struct Remembered {
+        JsString const* name = nullptr;
+        bool member = false; // of the object in `base`, else a global
+        std::uint8_t base = 0;
+        std::uint32_t base_stamp = 0;
+        std::uint8_t reg = 0;
+        std::uint32_t stamp = 0;
+    };
+
+    static std::uint8_t number(Reg r) { return static_cast<std::uint8_t>(r); }
+    static std::uint8_t number(Xmm x) { return static_cast<std::uint8_t>(x); }
+    Mem stack_home(std::size_t index) const { return reg(m_block.register_count + static_cast<std::uint32_t>(index)); }
+    Mem local_home(std::size_t index) const { return reg(static_cast<std::uint32_t>(index)); }
+    void touch()
+    {
+        m_synced = false;
+        ++m_version;
+    }
+    template<typename F>
+    void each_slot(F&& f)
+    {
+        for (std::size_t i = 0; i < m_stack.size(); ++i)
+            f(m_stack[i], stack_home(i));
+        for (std::size_t i = 0; i < m_locals.size(); ++i)
+            f(m_locals[i], local_home(i));
+    }
+    static std::uint8_t known_of(std::uint64_t bits)
+    {
+        if ((bits & Value::NumberTag) == Value::NumberTag)
+            return KnownInt32 | KnownNumber | KnownNotHole;
+        if ((bits & Value::NumberTag) != 0)
+            return KnownNumber | KnownNotHole;
+        if (bits == Value::ValueTrue || bits == Value::ValueFalse)
+            return KnownBoolean | KnownNotHole;
+        return bits == Value::ValueEmpty ? 0 : KnownNotHole;
+    }
+    std::uint8_t known_of(Slot const& slot) const
+    {
+        switch (slot.where) {
+        case Slot::InMemory:
+            return slot.known;
+        case Slot::Constant:
+            return known_of(slot.bits);
+        case Slot::InGpr:
+            return m_gpr[slot.reg].known;
+        case Slot::InXmm:
+            break;
+        }
+        return KnownNumber | KnownNotHole;
+    }
+
+    // ---- registers
+    void evict_gpr(std::uint8_t g);
+    void evict_xmm(std::uint8_t x);
+    Reg take_gpr();
+    Xmm take_xmm();
+    void unlock_all()
+    {
+        for (GprState& state : m_gpr)
+            state.locked = false;
+        for (XmmState& state : m_xmm)
+            state.locked = false;
+    }
+    void retain(Slot const& slot)
+    {
+        if (slot.where == Slot::InGpr)
+            ++m_gpr[slot.reg].refs;
+        else if (slot.where == Slot::InXmm)
+            ++m_xmm[slot.reg].refs;
+    }
+    void release(Slot const& slot)
+    {
+        if (slot.where == Slot::InGpr)
+            --m_gpr[slot.reg].refs;
+        else if (slot.where == Slot::InXmm)
+            --m_xmm[slot.reg].refs;
+    }
+    // Everything back in the frame, the operand stack's top where the
+    // baseline's templates want it, and no register in use.
+    void sync_all();
+    // The state of a point every way into which has done that.
+    void start_synced(int depth);
+
+    // ---- slots
+    Slot& top(std::size_t below = 0) { return m_stack[m_stack.size() - 1 - below]; }
+    Mem top_home(std::size_t below = 0) const { return stack_home(m_stack.size() - 1 - below); }
+    void push(Slot const& slot)
+    {
+        m_stack.push_back(slot);
+        touch();
+    }
+    void drop()
+    {
+        release(m_stack.back());
+        m_stack.pop_back();
+        touch();
+    }
+    void push_gpr(Reg r, bool unboxed, std::uint8_t known)
+    {
+        GprState& state = m_gpr[number(r)];
+        state.unboxed = unboxed;
+        state.known = known;
+        ++state.refs;
+        Slot slot;
+        slot.where = Slot::InGpr;
+        slot.reg = number(r);
+        slot.synced = false;
+        push(slot);
+    }
+    void push_xmm(Xmm x)
+    {
+        ++m_xmm[number(x)].refs;
+        Slot slot;
+        slot.where = Slot::InXmm;
+        slot.reg = number(x);
+        slot.synced = false;
+        push(slot);
+    }
+    void push_constant(std::uint64_t bits, void const* source = nullptr, bool source32 = false)
+    {
+        Slot slot;
+        slot.where = Slot::Constant;
+        slot.synced = false;
+        slot.bits = bits;
+        slot.source = source;
+        slot.source32 = source32;
+        push(slot);
+    }
+    // A constant's bits in `into` (a constant the page chose more than
+    // sixteen bits of is read from where the block keeps it).
+    void load_constant(Reg into, Slot const& slot);
+    // The slot's value out of the frame's memory into a register of its own.
+    void bind(Slot& slot, Mem home);
+    // A copy of the slot for another place: the same register, or the
+    // same constant; never the other place's memory.
+    Slot copy_of(Slot& slot, Mem home)
+    {
+        if (slot.where == Slot::InMemory)
+            bind(slot, home);
+        Slot copy = slot;
+        copy.synced = false;
+        retain(copy);
+        return copy;
+    }
+    // The slot's value as the instruction wants it, in a register locked
+    // for the instruction: boxed; an int32's 32 bits (an exit when it is
+    // not an int32); a number as a double (an exit when it is no number).
+    // The first two may return a register of the instruction's own, which
+    // the slot does not come to hold.
+    Reg as_boxed(Slot& slot, Mem home);
+    Reg as_int32(Slot& slot, Mem home, std::uint32_t pc);
+    Xmm as_double(Slot& slot, Mem home, std::uint32_t pc);
+    bool is_int32_constant(Slot const& slot) const { return slot.where == Slot::Constant && (slot.bits & Value::NumberTag) == Value::NumberTag; }
+
+    // ---- exits
+    Label exit_at(std::uint32_t pc);
+
+    // ---- the instructions it writes itself; false, with nothing
+    // written, for one it leaves to the baseline's template
+    bool analyze();
+    bool native(std::uint32_t pc);
+    bool binary_native(std::uint32_t pc, Instruction const& ins);
+    bool call_native(std::uint32_t pc, Instruction const& ins);
+    bool global_native(std::uint32_t pc, Instruction const& ins);
+    bool member_native(std::uint32_t pc, Instruction const& ins);
+    bool return_native(std::uint32_t pc);
+    Remembered const* remembered(JsString const* name, bool member, std::uint8_t base);
+    void remember(JsString const* name, bool member, std::uint8_t base, Reg value);
+    // rax a slot's value that is no description waiting to be made, else out.
+    void require_made_in(Reg value, Label exit);
+    // The place `place` (in rdx, used) of a dictionary's table (the shape in
+    // `shape`, used) still holding `name` as a data property at the slot the
+    // site's answer (rax) names, else out. `spare` is used.
+    void require_place(Reg shape, Reg spare, JsString const* name, Label exit);
+
+    Code const& m_baseline;
+    std::vector<bool> m_leader;
+    std::vector<int> m_depth_at;
+    std::vector<bool> m_entered;
+    std::vector<Slot> m_stack;
+    std::vector<Slot> m_locals;
+    GprState m_gpr[16] {};
+    XmmState m_xmm[16] {};
+    std::vector<Exit> m_exits;
+    std::vector<Remembered> m_remembered;
+    Label m_exit_common;
+    std::uint64_t m_version = 0;
+    std::uint32_t m_clock = 0;
+    std::uint32_t m_skip = None;
+    bool m_synced = true;
+    bool m_failed = false;
+};
+
+void Optimizer::load_constant(Reg into, Slot const& slot)
+{
+    if (slot.source != nullptr) {
+        a.mov_imm64(into, reinterpret_cast<std::uint64_t>(slot.source));
+        if (slot.source32) {
+            a.mov32(into, Mem::at(into));
+            a.or_(into, tag_reg);
+        } else {
+            a.mov(into, Mem::at(into));
+        }
+        return;
+    }
+    a.mov32(into, static_cast<std::uint32_t>(slot.bits));
+    if ((slot.bits & Value::NumberTag) == Value::NumberTag)
+        a.or_(into, tag_reg);
+}
+
+void Optimizer::evict_gpr(std::uint8_t g)
+{
+    GprState& state = m_gpr[g];
+    each_slot([&](Slot& slot, Mem home) {
+        if (slot.where != Slot::InGpr || slot.reg != g)
+            return;
+        if (!slot.synced) {
+            if (state.unboxed) {
+                a.or_(static_cast<Reg>(g), tag_reg);
+                state.unboxed = false;
+            }
+            a.mov(home, static_cast<Reg>(g));
+        }
+        slot.where = Slot::InMemory;
+        slot.synced = true;
+        slot.known = state.known;
+    });
+    state.refs = 0;
+    state.held = false;
+    touch();
+}
+
+void Optimizer::evict_xmm(std::uint8_t x)
+{
+    each_slot([&](Slot& slot, Mem home) {
+        if (slot.where != Slot::InXmm || slot.reg != x)
+            return;
+        if (!slot.synced) {
+            box_number(static_cast<Xmm>(x), scratch_xmm);
+            a.mov(home, Reg::rax);
+        }
+        slot.where = Slot::InMemory;
+        slot.synced = true;
+        slot.known = KnownNumber | KnownNotHole;
+    });
+    m_xmm[x].refs = 0;
+    touch();
+}
+
+Reg Optimizer::take_gpr()
+{
+    int chosen = -1;
+    for (Reg r : value_gprs) {
+        GprState const& state = m_gpr[number(r)];
+        if (state.refs == 0 && !state.locked && !state.held) {
+            chosen = number(r);
+            break;
+        }
+    }
+    if (chosen < 0) {
+        // One only remembered, the longest ago first; then one in use.
+        std::uint32_t oldest = 0xFFFFFFFFu;
+        for (Reg r : value_gprs) {
+            GprState const& state = m_gpr[number(r)];
+            if (state.refs == 0 && !state.locked && state.stamp < oldest) {
+                oldest = state.stamp;
+                chosen = number(r);
+            }
+        }
+    }
+    if (chosen < 0) {
+        std::uint32_t oldest = 0xFFFFFFFFu;
+        for (Reg r : value_gprs) {
+            GprState const& state = m_gpr[number(r)];
+            if (!state.locked && state.stamp < oldest) {
+                oldest = state.stamp;
+                chosen = number(r);
+            }
+        }
+        if (chosen < 0) {
+            // Every register is the instruction's own: more than any
+            // instruction written here takes. No code is made.
+            m_failed = true;
+            return value_gprs[0];
+        }
+        evict_gpr(static_cast<std::uint8_t>(chosen));
+    }
+    GprState& state = m_gpr[chosen];
+    state = GprState {};
+    state.stamp = ++m_clock;
+    state.locked = true;
+    touch();
+    return static_cast<Reg>(chosen);
+}
+
+Xmm Optimizer::take_xmm()
+{
+    int chosen = -1;
+    for (std::uint8_t x = 0; x < value_xmms; ++x) {
+        if (m_xmm[x].refs == 0 && !m_xmm[x].locked) {
+            chosen = x;
+            break;
+        }
+    }
+    if (chosen < 0) {
+        std::uint32_t oldest = 0xFFFFFFFFu;
+        for (std::uint8_t x = 0; x < value_xmms; ++x) {
+            if (!m_xmm[x].locked && m_xmm[x].stamp < oldest) {
+                oldest = m_xmm[x].stamp;
+                chosen = x;
+            }
+        }
+        if (chosen < 0) {
+            m_failed = true;
+            return Xmm::xmm0;
+        }
+        evict_xmm(static_cast<std::uint8_t>(chosen));
+    }
+    XmmState& state = m_xmm[chosen];
+    state = XmmState {};
+    state.stamp = ++m_clock;
+    state.locked = true;
+    touch();
+    return static_cast<Xmm>(chosen);
+}
+
+void Optimizer::sync_all()
+{
+    if (m_synced)
+        return;
+    for (Reg r : value_gprs) {
+        if (m_gpr[number(r)].refs != 0)
+            evict_gpr(number(r));
+    }
+    for (std::uint8_t x = 0; x < value_xmms; ++x) {
+        if (m_xmm[x].refs != 0)
+            evict_xmm(x);
+    }
+    each_slot([&](Slot& slot, Mem home) {
+        if (slot.where != Slot::Constant)
+            return;
+        if (!slot.synced) {
+            load_constant(Reg::rax, slot);
+            a.mov(home, Reg::rax);
+        }
+        slot.known = known_of(slot.bits);
+        slot.where = Slot::InMemory;
+        slot.synced = true;
+    });
+    for (GprState& state : m_gpr)
+        state.held = false;
+    m_remembered.clear();
+    a.lea(top_reg, stack_home(m_stack.size()));
+    ++m_version;
+    m_synced = true;
+}
+
+void Optimizer::start_synced(int depth)
+{
+    m_stack.assign(static_cast<std::size_t>(depth < 0 ? 0 : depth), Slot {});
+    m_locals.assign(m_block.register_count, Slot {});
+    for (GprState& state : m_gpr) {
+        std::uint32_t const stamp = state.stamp;
+        state = GprState {};
+        state.stamp = stamp;
+    }
+    for (XmmState& state : m_xmm) {
+        std::uint32_t const stamp = state.stamp;
+        state = XmmState {};
+        state.stamp = stamp;
+    }
+    m_remembered.clear();
+    ++m_version;
+    m_synced = true;
+}
+
+void Optimizer::bind(Slot& slot, Mem home)
+{
+    Reg const r = take_gpr();
+    a.mov(r, home);
+    GprState& state = m_gpr[number(r)];
+    state.known = slot.known;
+    state.refs = 1;
+    slot.where = Slot::InGpr;
+    slot.reg = number(r);
+    touch();
+}
+
+Reg Optimizer::as_boxed(Slot& slot, Mem home)
+{
+    if (slot.where == Slot::InMemory)
+        bind(slot, home);
+    switch (slot.where) {
+    case Slot::InGpr: {
+        GprState& state = m_gpr[slot.reg];
+        if (state.unboxed) {
+            a.or_(static_cast<Reg>(slot.reg), tag_reg);
+            state.unboxed = false;
+            touch();
+        }
+        state.locked = true;
+        return static_cast<Reg>(slot.reg);
+    }
+    case Slot::Constant: {
+        Reg const r = take_gpr();
+        load_constant(r, slot);
+        return r;
+    }
+    default:
+        break;
+    }
+    Reg const r = take_gpr();
+    box_number(static_cast<Xmm>(slot.reg), scratch_xmm);
+    a.mov(r, Reg::rax);
+    return r;
+}
+
+Reg Optimizer::as_int32(Slot& slot, Mem home, std::uint32_t pc)
+{
+    if (slot.where == Slot::InMemory)
+        bind(slot, home);
+    switch (slot.where) {
+    case Slot::InGpr: {
+        GprState& state = m_gpr[slot.reg];
+        Reg const r = static_cast<Reg>(slot.reg);
+        state.locked = true;
+        if (state.unboxed)
+            return r;
+        if ((state.known & KnownInt32) == 0) {
+            Label const exit = exit_at(pc);
+            a.cmp(r, tag_reg);
+            a.j(Cond::Below, exit);
+        }
+        a.mov32(r, r);
+        state.unboxed = true;
+        state.known |= KnownInt32 | KnownNumber | KnownNotHole;
+        touch();
+        return r;
+    }
+    case Slot::Constant: {
+        Reg const r = take_gpr();
+        if (slot.source != nullptr) {
+            a.mov_imm64(r, reinterpret_cast<std::uint64_t>(slot.source));
+            a.mov32(r, Mem::at(r));
+        } else {
+            a.mov32(r, static_cast<std::uint32_t>(slot.bits));
+        }
+        return r;
+    }
+    default:
+        break;
+    }
+    // A double that is an int32's worth (what a floor leaves): its 32 bits.
+    Xmm const x = static_cast<Xmm>(slot.reg);
+    m_xmm[slot.reg].locked = true;
+    Reg const r = take_gpr();
+    Label const exit = exit_at(pc);
+    a.cvttsd2si(r, x);
+    a.xorpd(scratch_xmm, scratch_xmm);
+    a.cvtsi2sd(scratch_xmm, r);
+    a.ucomisd(scratch_xmm, x);
+    a.j(Cond::NotEqual, exit);
+    a.j(Cond::Parity, exit);
+    return r;
+}
+
+Xmm Optimizer::as_double(Slot& slot, Mem home, std::uint32_t pc)
+{
+    if (slot.where == Slot::InMemory)
+        bind(slot, home);
+    switch (slot.where) {
+    case Slot::InXmm:
+        m_xmm[slot.reg].locked = true;
+        return static_cast<Xmm>(slot.reg);
+    case Slot::Constant: {
+        Xmm const x = take_xmm();
+        if ((slot.bits & Value::NumberTag) == Value::NumberTag) {
+            if (slot.source != nullptr) {
+                a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(slot.source));
+                a.mov32(Reg::rax, Mem::at(Reg::rax));
+            } else {
+                a.mov32(Reg::rax, static_cast<std::uint32_t>(slot.bits));
+            }
+            a.xorpd(x, x);
+            a.cvtsi2sd(x, Reg::rax);
+        } else {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(slot.source));
+            a.mov(Reg::rax, Mem::at(Reg::rax));
+            a.lea(Reg::rax, Mem::at_index(Reg::rax, tag_reg, 1));
+            a.movq(x, Reg::rax);
+        }
+        return x;
+    }
+    default:
+        break;
+    }
+    std::uint8_t const g = slot.reg;
+    GprState& state = m_gpr[g];
+    Reg const r = static_cast<Reg>(g);
+    state.locked = true;
+    Xmm const x = take_xmm();
+    if (state.unboxed || (state.known & KnownInt32) != 0) {
+        // An int32 stays one; the double is the instruction's own.
+        a.xorpd(x, x);
+        a.cvtsi2sd(x, r);
+        return x;
+    }
+    Label const is_int = a.label();
+    Label const done = a.label();
+    Label const exit = exit_at(pc);
+    a.cmp(r, tag_reg);
+    a.j(Cond::AboveOrEqual, is_int);
+    if ((state.known & KnownNumber) == 0) {
+        a.test(r, tag_reg);
+        a.j(Cond::Equal, exit);
+    }
+    a.lea(Reg::rax, Mem::at_index(r, tag_reg, 1));
+    a.movq(x, Reg::rax);
+    a.jmp(done);
+    a.bind(is_int);
+    a.xorpd(x, x);
+    a.cvtsi2sd(x, r);
+    a.bind(done);
+    // Every slot that shared the register holds the double from here on.
+    std::uint16_t moved = 0;
+    each_slot([&](Slot& other, Mem) {
+        if (other.where == Slot::InGpr && other.reg == g) {
+            other.where = Slot::InXmm;
+            other.reg = number(x);
+            ++moved;
+        }
+    });
+    m_xmm[number(x)].refs = moved;
+    state.refs = 0;
+    touch();
+    return x;
+}
+
+Label Optimizer::exit_at(std::uint32_t pc)
+{
+    if (!m_exits.empty() && m_exits.back().pc == pc && m_exits.back().version == m_version)
+        return m_exits.back().label;
+    Exit exit;
+    exit.label = a.label();
+    exit.pc = pc;
+    exit.version = m_version;
+    exit.stack = m_stack;
+    exit.locals = m_locals;
+    for (std::size_t i = 0; i < 16; ++i)
+        exit.unboxed[i] = m_gpr[i].unboxed;
+    m_exits.push_back(std::move(exit));
+    return m_exits.back().label;
+}
+
+void Optimizer::tail()
+{
+    if (m_exits.empty())
+        return;
+    // Each exit: the frame written as the baseline would have it before
+    // the instruction — whatever was only in a register or known as a
+    // constant put in its place, boxed — and on in the baseline's code at
+    // that instruction, by way of the count kept of exits.
+    for (Exit const& exit : m_exits) {
+        a.bind(exit.label);
+        auto const write = [&](Slot const& slot, Mem home) {
+            if (slot.synced)
+                return;
+            switch (slot.where) {
+            case Slot::Constant:
+                load_constant(Reg::rax, slot);
+                a.mov(home, Reg::rax);
+                break;
+            case Slot::InGpr:
+                if (exit.unboxed[slot.reg]) {
+                    a.mov32(Reg::rax, static_cast<Reg>(slot.reg));
+                    a.or_(Reg::rax, tag_reg);
+                    a.mov(home, Reg::rax);
+                } else {
+                    a.mov(home, static_cast<Reg>(slot.reg));
+                }
+                break;
+            case Slot::InXmm:
+                box_number(static_cast<Xmm>(slot.reg), scratch_xmm);
+                a.mov(home, Reg::rax);
+                break;
+            case Slot::InMemory:
+                break;
+            }
+        };
+        for (std::size_t i = 0; i < exit.stack.size(); ++i)
+            write(exit.stack[i], stack_home(i));
+        for (std::size_t i = 0; i < exit.locals.size(); ++i)
+            write(exit.locals[i], local_home(i));
+        a.lea(top_reg, stack_home(exit.stack.size()));
+        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.pc);
+        a.jmp(m_exit_common);
+    }
+    a.bind(m_exit_common);
+    constexpr auto exits = static_cast<std::int32_t>(offsetof(Tier, exits));
+    Label const go = a.label();
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(&m_block.tier));
+    a.add(Mem::at(Reg::rdx, exits), 1);
+    if (m_helpers.drop_optimized != nullptr) {
+        // Left this way too often, the code was written against what no
+        // longer holds: the engine stops entering it.
+        a.cmp32(Mem::at(Reg::rdx, exits), 200);
+        a.j(Cond::NotEqual, go);
+        a.mov(arg0, interpreter_reg);
+        a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+        a.call(address_of(m_helpers.drop_optimized));
+    }
+    a.bind(go);
+    a.mov32(Reg::rax, Mem::at(frame_reg, m_layout.frame_pc));
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_baseline.table));
+    a.jmp(Mem::at_index(Reg::rdx, Reg::rax, 8));
+}
+
+bool Optimizer::analyze()
+{
+    // Where the code may be entered with everything in the frame — every
+    // instruction a jump or a handler leads to, and the one after a jump —
+    // and how many operands each instruction finds, counted forward from
+    // the first. A block it cannot count (a generator's, one with a call
+    // form it does not know the count of) is left to the baseline.
+    if (m_block.is_generator || m_block.is_async || m_count == 0 || m_count > 4000 || !pushes() || m_block.register_count > 48)
+        return false;
+    m_leader.assign(m_count, false);
+    m_depth_at.assign(m_count, -1);
+    m_entered.assign(m_count, false);
+    bool consistent = true;
+    auto const lead = [&](std::uint32_t target, int depth) {
+        if (target >= m_count || depth < 0) {
+            consistent = false;
+            return;
+        }
+        m_leader[target] = true;
+        if (m_depth_at[target] == -1)
+            m_depth_at[target] = depth;
+        else if (m_depth_at[target] != depth)
+            consistent = false;
+    };
+    for (Handler const& handler : m_block.handlers)
+        lead(handler.target, static_cast<int>(handler.stack_depth) + 1);
+    m_leader[0] = true;
+    if (m_depth_at[0] == -1)
+        m_depth_at[0] = 0;
+    for (std::uint32_t pc = 0; pc < m_count && consistent; ++pc) {
+        Instruction const& ins = m_block.code[pc];
+        int const depth = m_depth_at[pc];
+        int effect = stack_effect(ins.op);
+        bool falls = true;
+        switch (ins.op) {
+        case Opcode::Call:
+        case Opcode::CallEval:
+            effect = -static_cast<int>(ins.a) - 1;
+            break;
+        case Opcode::CallArray:
+        case Opcode::CallEvalArray:
+            effect = -2;
+            break;
+        case Opcode::New:
+            effect = -static_cast<int>(ins.a);
+            break;
+        case Opcode::NewArray:
+            effect = -1;
+            break;
+        case Opcode::SuperCall:
+        case Opcode::SuperCallArray:
+        case Opcode::JumpIfResumeNormal:
+        case Opcode::JumpIfResumeReturn:
+        case Opcode::Yield:
+        case Opcode::Await:
+        case Opcode::Suspend:
+            return false;
+        case Opcode::Jump:
+            if (depth >= 0)
+                lead(ins.a, depth);
+            else if (ins.a < m_count)
+                m_leader[ins.a] = true;
+            falls = false;
+            break;
+        case Opcode::JumpIfTrue:
+        case Opcode::JumpIfFalse:
+        case Opcode::JumpIfTrueKeep:
+        case Opcode::JumpIfFalseKeep:
+        case Opcode::JumpIfNullish:
+        case Opcode::JumpIfNotNullishKeep:
+        case Opcode::JumpIfNotUndefined:
+        case Opcode::JumpIfEmpty:
+            if (depth >= 0)
+                lead(ins.a, depth + effect);
+            else if (ins.a < m_count)
+                m_leader[ins.a] = true;
+            if (pc + 1 < m_count)
+                m_leader[pc + 1] = true;
+            break;
+        case Opcode::ForOfNext:
+            if (depth >= 0)
+                lead(ins.a, depth);
+            else if (ins.a < m_count)
+                m_leader[ins.a] = true;
+            if (pc + 1 < m_count)
+                m_leader[pc + 1] = true;
+            break;
+        case Opcode::Switch:
+            if (ins.b >= m_block.jump_tables.size())
+                return false;
+            for (std::uint32_t const target : m_block.jump_tables[ins.b]) {
+                if (target >= m_count)
+                    continue; // a token no jump was made for
+                if (depth >= 0)
+                    lead(target, depth);
+                else
+                    m_leader[target] = true;
+            }
+            falls = false;
+            break;
+        case Opcode::Return:
+        case Opcode::Throw:
+            falls = false;
+            break;
+        default:
+            break;
+        }
+        if (effect == Var)
+            return false;
+        if (pc + 1 < m_count) {
+            if (!falls) {
+                m_leader[pc + 1] = true;
+            } else if (depth >= 0) {
+                int const next = depth + effect;
+                if (next < 0 || (m_depth_at[pc + 1] != -1 && m_depth_at[pc + 1] != next))
+                    consistent = false;
+                m_depth_at[pc + 1] = next;
+            }
+        }
+    }
+    return consistent;
+}
+
+void Optimizer::body()
+{
+    start_synced(0);
+    bool dead = false; // nothing falls into the instruction at hand
+    bool tracking = false; // the operand stack is known, slot by slot
+    for (std::uint32_t pc = 0; pc < m_count && !m_failed; ++pc) {
+        Instruction const& ins = m_block.code[pc];
+        if (pc == m_skip) {
+            // A jump written with the comparison before it: entered only
+            // in the baseline's code.
+            dead = true;
+            continue;
+        }
+        int const depth = m_depth_at[pc];
+        if (dead) {
+            start_synced(depth);
+            dead = false;
+        } else if (m_leader[pc] || !tracking) {
+            sync_all();
+        }
+        if (m_synced) {
+            a.bind(m_at[pc]);
+            m_entered[pc] = true;
+            start_synced(depth);
+            tracking = depth >= 0;
+        }
+        bool written = false;
+        if (tracking) {
+            written = native(pc);
+            unlock_all();
+        }
+        if (written) {
+            ++m_inline;
+        } else {
+            sync_all();
+            if (!m_entered[pc]) {
+                a.bind(m_at[pc]);
+                m_entered[pc] = true;
+            }
+            if (instruction(pc)) {
+                ++m_inline;
+            } else {
+                call_step(pc);
+                if (pc + 1 < m_count) {
+                    a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
+                    a.j(Cond::NotEqual, m_dispatch);
+                }
+            }
+            // The frame has everything, the top is where the template
+            // left it, and the count of operands is the next instruction's.
+            m_synced = true;
+            tracking = false;
+        }
+        switch (ins.op) {
+        case Opcode::Jump:
+        case Opcode::Return:
+        case Opcode::Throw:
+        case Opcode::Switch:
+            dead = true;
+            break;
+        default:
+            break;
+        }
+    }
+    a.jmp(m_dispatch);
+}
+
+Optimizer::Remembered const* Optimizer::remembered(JsString const* name, bool member, std::uint8_t base)
+{
+    for (Remembered const& entry : m_remembered) {
+        if (entry.name != name || entry.member != member)
+            continue;
+        if (member && (entry.base != base || m_gpr[base].stamp != entry.base_stamp))
+            continue;
+        GprState const& state = m_gpr[entry.reg];
+        if (state.stamp == entry.stamp && state.held && !state.unboxed)
+            return &entry;
+    }
+    return nullptr;
+}
+
+void Optimizer::remember(JsString const* name, bool member, std::uint8_t base, Reg value)
+{
+    if (m_remembered.size() >= 16)
+        return;
+    Remembered entry;
+    entry.name = name;
+    entry.member = member;
+    entry.base = base;
+    entry.base_stamp = m_gpr[base].stamp;
+    entry.reg = number(value);
+    entry.stamp = m_gpr[number(value)].stamp;
+    m_gpr[number(value)].held = true;
+    m_remembered.push_back(entry);
+}
+
+void Optimizer::require_made_in(Reg value, Label exit)
+{
+    // A mark has neither a number's tag nor the low bit, has the other
+    // tag, and is above the few plain values that have it too.
+    Label const made = a.label();
+    a.lea(Reg::rdx, Mem::at(tag_reg, 1));
+    a.test(value, Reg::rdx);
+    a.j(Cond::NotEqual, made);
+    a.mov(Reg::rdx, value);
+    a.and_(Reg::rdx, static_cast<std::int32_t>(Value::OtherTag));
+    a.j(Cond::Equal, made);
+    a.cmp(value, 0xf);
+    a.j(Cond::Above, exit);
+    a.bind(made);
+}
+
+void Optimizer::require_place(Reg shape, Reg spare, JsString const* name, Label exit)
+{
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_version = static_cast<std::int32_t>(offsetof(PropertyEntry, version));
+    a.mov(shape, Mem::at(shape, m_layout.shape_table));
+    a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_version));
+    a.lea(Reg::rdx, Mem::at_index(Reg::rdx, Reg::rdx, 2));
+    a.mov(spare, Mem::at(shape, m_layout.table_entries_begin));
+    a.lea(spare, Mem::at_index(spare, Reg::rdx, 8));
+    a.cmp(spare, Mem::at(shape, m_layout.table_entries_end));
+    a.j(Cond::AboveOrEqual, exit);
+    a.cmp8(Mem::at(spare, m_layout.entry_key_kind), m_layout.key_kind_atom);
+    a.j(Cond::NotEqual, exit);
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(name));
+    a.cmp(Reg::rdx, Mem::at(spare, m_layout.entry_key_cell));
+    a.j(Cond::NotEqual, exit);
+    a.cmp8(Mem::at(spare, m_layout.entry_accessor), 0);
+    a.j(Cond::NotEqual, exit);
+    a.mov32(Reg::rdx, Mem::at(spare, m_layout.entry_slot));
+    a.cmp32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+    a.j(Cond::NotEqual, exit);
+}
+
+bool Optimizer::global_native(std::uint32_t pc, Instruction const& ins)
+{
+    // A global name whose site has one answer: the answer's own tests, in
+    // line; anything they do not pass leaves for the baseline. The value
+    // is remembered, so that the next read of the name in this run of
+    // instructions (which runs nothing that could change it) is no read.
+    if (!m_layout.lookups || ins.site == no_site || m_feedback == nullptr || ins.a >= m_block.names.size())
+        return false;
+    PropertySite& site = m_feedback->property(ins.site);
+    JsString* const name = m_block.names[ins.a];
+    if (site.state != PropertySite::Monomorphic)
+        return false;
+    CacheKind const kind = site.first.kind;
+    if (kind != CacheKind::GlobalData && kind != CacheKind::GlobalLexical)
+        return false;
+    if (Remembered const* const known = remembered(name, false, 0)) {
+        GprState const& state = m_gpr[known->reg];
+        push_gpr(static_cast<Reg>(known->reg), state.unboxed, state.known);
+        return true;
+    }
+    constexpr auto entry_shape = static_cast<std::int32_t>(offsetof(PropertyEntry, shape));
+    constexpr auto entry_other = static_cast<std::int32_t>(offsetof(PropertyEntry, other));
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_stamp = static_cast<std::int32_t>(offsetof(PropertyEntry, stamp));
+    constexpr auto entry_kind = static_cast<std::int32_t>(offsetof(PropertyEntry, kind));
+    constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
+    Reg const value = take_gpr();
+    Reg const shape = take_gpr();
+    Reg const spare = take_gpr();
+    Label const exit = exit_at(pc);
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&site));
+    a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Monomorphic);
+    a.j(Cond::NotEqual, exit);
+    a.cmp8(Mem::at(Reg::rax, entry_kind), static_cast<std::uint8_t>(kind));
+    a.j(Cond::NotEqual, exit);
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+    a.mov(Reg::rdx, Mem::at(Reg::rdx));
+    a.mov(value, Mem::at(Reg::rdx, m_layout.realm_global));
+    a.mov(shape, Mem::at(value, m_layout.object_shape));
+    a.cmp(shape, Mem::at(Reg::rax, entry_shape));
+    a.j(Cond::NotEqual, exit);
+    if (kind == CacheKind::GlobalData) {
+        Label const shared = a.label();
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx, m_layout.realm_lexical_generation));
+        a.cmp32(Reg::rdx, Mem::at(Reg::rax, entry_stamp));
+        a.j(Cond::NotEqual, exit);
+        a.test8(Mem::at(shape, m_layout.shape_flags), m_layout.shape_dictionary);
+        a.j(Cond::Equal, shared);
+        require_place(shape, spare, name, exit);
+        a.bind(shared);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.mov(value, Mem::at(value, m_layout.object_slots));
+        a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+        require_made_in(value, exit);
+    } else {
+        a.mov(value, Mem::at(Reg::rdx, m_layout.realm_global_lexical));
+        a.cmp(value, Mem::at(Reg::rax, entry_other));
+        a.j(Cond::NotEqual, exit);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.mov32(spare, static_cast<std::uint32_t>(m_layout.binding_size));
+        a.imul32(Reg::rdx, spare);
+        a.mov(spare, Mem::at(value, m_layout.env_bindings_begin));
+        a.lea(spare, Mem::at_index(spare, Reg::rdx, 1));
+        a.cmp(spare, Mem::at(value, m_layout.env_bindings_end));
+        a.j(Cond::AboveOrEqual, exit);
+        a.cmp8(Mem::at(spare, m_layout.binding_initialized), 0);
+        a.j(Cond::Equal, exit);
+        a.mov(value, Mem::at(spare, m_layout.binding_import));
+        a.test(value, value);
+        a.j(Cond::NotEqual, exit);
+        a.mov(value, Mem::at(spare, m_layout.binding_value));
+        a.test(value, value);
+        a.j(Cond::Equal, exit);
+    }
+    push_gpr(value, false, KnownNotHole);
+    remember(name, false, 0, value);
+    return true;
+}
+
+bool Optimizer::member_native(std::uint32_t pc, Instruction const& ins)
+{
+    // A named read whose site has one answer, the object's own data
+    // property (of a shared shape, or at its place in a dictionary's).
+    if (!m_layout.lookups || ins.site == no_site || m_feedback == nullptr || ins.a >= m_block.names.size())
+        return false;
+    PropertySite& site = m_feedback->property(ins.site);
+    JsString* const name = m_block.names[ins.a];
+    if (site.state != PropertySite::Monomorphic || site.first.kind != CacheKind::OwnData)
+        return false;
+    Slot& base = top();
+    if (base.where == Slot::Constant || base.where == Slot::InXmm || (base.where == Slot::InGpr && m_gpr[base.reg].unboxed))
+        return false;
+    if (base.where == Slot::InMemory)
+        bind(base, top_home());
+    std::uint8_t const b = base.reg;
+    if (Remembered const* const known = remembered(name, true, b)) {
+        std::uint8_t const v = known->reg;
+        bool const unboxed = m_gpr[v].unboxed;
+        std::uint8_t const what = m_gpr[v].known;
+        drop();
+        push_gpr(static_cast<Reg>(v), unboxed, what);
+        return true;
+    }
+    constexpr auto entry_shape = static_cast<std::int32_t>(offsetof(PropertyEntry, shape));
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_kind = static_cast<std::int32_t>(offsetof(PropertyEntry, kind));
+    constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
+    Reg const object = static_cast<Reg>(b);
+    m_gpr[b].locked = true;
+    Reg const value = take_gpr();
+    Reg const shape = take_gpr();
+    Reg const spare = take_gpr();
+    Label const exit = exit_at(pc);
+    Label const shared = a.label();
+    if ((m_gpr[b].known & KnownObject) == 0)
+        require_object(object, Reg::rax, exit);
+    a.mov(shape, Mem::at(object, m_layout.object_shape));
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&site));
+    a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Monomorphic);
+    a.j(Cond::NotEqual, exit);
+    a.cmp(shape, Mem::at(Reg::rax, entry_shape));
+    a.j(Cond::NotEqual, exit);
+    a.cmp8(Mem::at(Reg::rax, entry_kind), static_cast<std::uint8_t>(CacheKind::OwnData));
+    a.j(Cond::NotEqual, exit);
+    a.test8(Mem::at(shape, m_layout.shape_flags), m_layout.shape_dictionary);
+    a.j(Cond::Equal, shared);
+    require_place(shape, spare, name, exit);
+    a.bind(shared);
+    a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+    a.mov(value, Mem::at(object, m_layout.object_slots));
+    a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+    require_made_in(value, exit);
+    m_gpr[b].known |= KnownObject | KnownNotHole;
+    drop();
+    push_gpr(value, false, KnownNotHole);
+    remember(name, true, b, value);
+    return true;
+}
+
+bool Optimizer::call_native(std::uint32_t pc, Instruction const& ins)
+{
+    // A call of a function of numbers alone (the site's one callee), as
+    // the baseline writes it, with the arguments where they already are.
+    if (!m_layout.kernels || ins.site == no_site || m_feedback == nullptr)
+        return false;
+    std::uint32_t const argc = ins.a;
+    if (m_stack.size() < static_cast<std::size_t>(argc) + 2)
+        return false;
+    CallSite const& site = m_feedback->call(ins.site);
+    if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
+        return false;
+    auto const& function = *static_cast<Function const*>(site.target);
+    Function::NumberUnary const of_one = argc == 1 ? function.number_unary() : nullptr;
+    Function::NumberBinary const of_two = argc == 2 && function.number_unary() == nullptr ? function.number_binary() : nullptr;
+    if (of_one == nullptr && of_two == nullptr)
+        return false;
+    for (std::uint32_t i = 0; i < argc; ++i) {
+        // A constant that is no number is not this path's, nor is one
+        // that is no int32 where the kernel works on int32s.
+        if (top(i).where == Slot::Constant
+            && (known_of(top(i)) & (of_two != nullptr && of_two == m_layout.kernel_imul ? KnownInt32 : KnownNumber)) == 0)
+            return false;
+    }
+    void const* const kernel = of_one != nullptr ? reinterpret_cast<void const*>(of_one) : reinterpret_cast<void const*>(of_two);
+    Reg const f = as_boxed(top(argc + 1), top_home(argc + 1));
+    GprState& fs = m_gpr[number(f)];
+    if ((of_one != nullptr ? fs.unary : fs.binary) != kernel) {
+        Label const exit = exit_at(pc);
+        if ((fs.known & KnownObject) == 0)
+            require_object(f, Reg::rax, exit);
+        a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(kernel));
+        if (of_one != nullptr) {
+            a.cmp(Reg::rax, Mem::at(f, m_layout.function_number_unary));
+            a.j(Cond::NotEqual, exit);
+            fs.unary = kernel;
+        } else {
+            a.cmp(Reg::rax, Mem::at(f, m_layout.function_number_binary));
+            a.j(Cond::NotEqual, exit);
+            a.mov(Reg::rax, Mem::at(f, m_layout.function_number_unary));
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::NotEqual, exit);
+            fs.binary = kernel;
+        }
+        fs.known |= KnownObject | KnownNotHole;
+    }
+    auto const pop_call = [&] {
+        for (std::uint32_t i = 0; i < argc + 2; ++i)
+            drop();
+    };
+    if (of_one != nullptr) {
+        Xmm const x = as_double(top(0), top_home(0), pc);
+        if (of_one == m_layout.kernel_sqrt || (of_one == m_layout.kernel_floor && m_layout.rounds)) {
+            Xmm const result = take_xmm();
+            if (of_one == m_layout.kernel_sqrt)
+                a.sqrtsd(result, x);
+            else
+                a.roundsd(result, x, 1);
+            pop_call();
+            push_xmm(result);
+            return true;
+        }
+        // The kernel called: nothing lives in a register across it.
+        pop_call();
+        sync_all();
+        if (x != Xmm::xmm0)
+            a.movsd(Xmm::xmm0, x);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(of_one));
+        a.call(Reg::rax);
+        m_xmm[0].stamp = ++m_clock;
+        push_xmm(Xmm::xmm0);
+        return true;
+    }
+    if (of_two == m_layout.kernel_imul) {
+        Reg const l = as_int32(top(1), top_home(1), pc);
+        Reg const r = as_int32(top(0), top_home(0), pc);
+        Reg const result = take_gpr();
+        a.mov32(result, l);
+        a.imul32(result, r);
+        pop_call();
+        push_gpr(result, true, KnownInt32 | KnownNumber | KnownNotHole);
+        return true;
+    }
+    Xmm const x = as_double(top(1), top_home(1), pc);
+    Xmm const y = as_double(top(0), top_home(0), pc);
+    pop_call();
+    sync_all();
+    if (y == Xmm::xmm0) {
+        a.movsd(scratch_xmm, y);
+        if (x != Xmm::xmm0)
+            a.movsd(Xmm::xmm0, x);
+        a.movsd(Xmm::xmm1, scratch_xmm);
+    } else {
+        if (x != Xmm::xmm0)
+            a.movsd(Xmm::xmm0, x);
+        if (y != Xmm::xmm1)
+            a.movsd(Xmm::xmm1, y);
+    }
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(of_two));
+    a.call(Reg::rax);
+    m_xmm[0].stamp = ++m_clock;
+    push_xmm(Xmm::xmm0);
+    return true;
+}
+
+bool Optimizer::return_native(std::uint32_t pc)
+{
+    if (m_helpers.ret == nullptr || !pushes() || m_stack.empty())
+        return false;
+    // The value boxed in rax. A frame this run of the code called itself
+    // is taken down here (its locals are not written back: it is gone);
+    // any other returns as the baseline's does, from the frame.
+    Slot& value = top();
+    switch (value.where) {
+    case Slot::InMemory:
+        a.mov(Reg::rax, top_home());
+        break;
+    case Slot::Constant:
+        load_constant(Reg::rax, value);
+        break;
+    case Slot::InGpr:
+        if (m_gpr[value.reg].unboxed) {
+            a.mov32(Reg::rax, static_cast<Reg>(value.reg));
+            a.or_(Reg::rax, tag_reg);
+        } else {
+            a.mov(Reg::rax, static_cast<Reg>(value.reg));
+        }
+        break;
+    case Slot::InXmm:
+        box_number(static_cast<Xmm>(value.reg), scratch_xmm);
+        break;
+    }
+    Label const other = a.label();
+    a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_native_token));
+    a.cmp(Reg::rdx, Mem::at(Reg::rbp, token_slot));
+    a.j(Cond::NotEqual, other);
+    a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(m_layout.self));
+    a.sub32(Mem::at(Reg::r8, m_layout.self_call_depth), 1);
+    a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_caller_realm));
+    a.mov(Mem::at(Reg::r8, m_layout.self_realm), Reg::rdx);
+    a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_caller_script_realm));
+    a.mov(Mem::at(Reg::r8, m_layout.self_script_realm), Reg::rdx);
+    a.add(Mem::at(interpreter_reg, m_layout.stacks_depth), -1);
+    a.mov(frame_reg, Mem::at(frame_reg, m_layout.frame_below));
+    a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+    a.add(Reg::rsp, 8 + shadow_space);
+    a.ret();
+    a.bind(other);
+    a.mov(top_home(), Reg::rax);
+    a.lea(top_reg, stack_home(m_stack.size()));
+    a.mov32(Mem::at(frame_reg, m_layout.frame_pc), pc + 1);
+    a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
+    a.mov(arg0, interpreter_reg);
+    a.mov(arg1, frame_reg);
+    a.mov(arg2, Mem::at(Reg::rbp, next_slot));
+    a.call(m_ret);
+    a.jmp(m_left);
+    drop();
+    return true;
+}
+
+bool Optimizer::binary_native(std::uint32_t pc, Instruction const& ins)
+{
+    auto const op = static_cast<BinaryOp>(ins.a);
+    enum class Kind { Arithmetic, Divide, Bits, Shift, Order, Equality };
+    Kind kind = Kind::Arithmetic;
+    switch (op) {
+    case BinaryOp::Add:
+    case BinaryOp::Subtract:
+    case BinaryOp::Multiply:
+        break;
+    case BinaryOp::Divide:
+        kind = Kind::Divide;
+        break;
+    case BinaryOp::BitwiseAnd:
+    case BinaryOp::BitwiseOr:
+    case BinaryOp::BitwiseXor:
+        kind = Kind::Bits;
+        break;
+    case BinaryOp::LeftShift:
+    case BinaryOp::RightShift:
+    case BinaryOp::UnsignedRightShift:
+        kind = Kind::Shift;
+        break;
+    case BinaryOp::Less:
+    case BinaryOp::LessEqual:
+    case BinaryOp::Greater:
+    case BinaryOp::GreaterEqual:
+        kind = Kind::Order;
+        break;
+    case BinaryOp::Equal:
+    case BinaryOp::NotEqual:
+    case BinaryOp::StrictEqual:
+    case BinaryOp::StrictNotEqual:
+        kind = Kind::Equality;
+        break;
+    default:
+        return false;
+    }
+    if (pc + 1 >= m_count || m_stack.size() < 2)
+        return false;
+    std::uint8_t const seen = ins.site != no_site && m_feedback != nullptr ? m_feedback->operands(ins.site) : 0;
+    if ((seen & ~(OperandInt32 | OperandDouble)) != 0)
+        return false;
+    Slot& left = top(1);
+    Slot& right = top(0);
+    std::uint8_t const kl = known_of(left);
+    std::uint8_t const kr = known_of(right);
+    bool const both_numbers = (kl & KnownNumber) != 0 && (kr & KnownNumber) != 0;
+    // Never run, and the operands not known to be numbers: nothing to go by.
+    if (seen == 0 && !both_numbers)
+        return false;
+    if ((left.where == Slot::Constant && (kl & KnownNumber) == 0) || (right.where == Slot::Constant && (kr & KnownNumber) == 0))
+        return false;
+    bool const integers = kind == Kind::Bits || kind == Kind::Shift;
+    if (integers
+        && ((left.where == Slot::Constant && (kl & KnownInt32) == 0) || (right.where == Slot::Constant && (kr & KnownInt32) == 0)))
+        return false;
+    if (kind == Kind::Shift && !is_int32_constant(right))
+        return false;
+    auto const is_double = [](Slot const& slot, std::uint8_t known) {
+        return slot.where == Slot::InXmm || (slot.where == Slot::Constant && (known & KnownInt32) == 0);
+    };
+    bool const doubles = kind == Kind::Divide
+        || (!integers && ((seen & OperandDouble) != 0 || is_double(left, kl) || is_double(right, kr)));
+    std::uint8_t const int_known = KnownInt32 | KnownNumber | KnownNotHole;
+
+    if (kind == Kind::Arithmetic || kind == Kind::Divide) {
+        if (doubles) {
+            Xmm const l = as_double(left, top_home(1), pc);
+            Xmm const r = as_double(right, top_home(0), pc);
+            Xmm const result = take_xmm();
+            a.movsd(result, l);
+            switch (op) {
+            case BinaryOp::Add:
+                a.addsd(result, r);
+                break;
+            case BinaryOp::Subtract:
+                a.subsd(result, r);
+                break;
+            case BinaryOp::Multiply:
+                a.mulsd(result, r);
+                break;
+            default:
+                a.divsd(result, r);
+                break;
+            }
+            drop();
+            drop();
+            push_xmm(result);
+            return true;
+        }
+        Reg const l = as_int32(left, top_home(1), pc);
+        Reg const r = as_int32(right, top_home(0), pc);
+        Reg const result = take_gpr();
+        Label const exit = exit_at(pc);
+        a.mov32(result, l);
+        if (op == BinaryOp::Add) {
+            a.add32(result, r);
+            a.j(Cond::Overflow, exit);
+        } else if (op == BinaryOp::Subtract) {
+            a.sub32(result, r);
+            a.j(Cond::Overflow, exit);
+        } else {
+            // A zero product with a negative factor is −0, a double.
+            Label const done = a.label();
+            a.imul32(result, r);
+            a.j(Cond::Overflow, exit);
+            a.test32(result, result);
+            a.j(Cond::NotEqual, done);
+            a.mov32(Reg::rax, l);
+            a.or32(Reg::rax, r);
+            a.j(Cond::Sign, exit);
+            a.bind(done);
+        }
+        drop();
+        drop();
+        push_gpr(result, true, int_known);
+        return true;
+    }
+    if (kind == Kind::Bits) {
+        Reg const l = as_int32(left, top_home(1), pc);
+        Reg const r = as_int32(right, top_home(0), pc);
+        Reg const result = take_gpr();
+        a.mov32(result, l);
+        if (op == BinaryOp::BitwiseAnd)
+            a.and32(result, r);
+        else if (op == BinaryOp::BitwiseOr)
+            a.or32(result, r);
+        else
+            a.xor32(result, r);
+        drop();
+        drop();
+        push_gpr(result, true, int_known);
+        return true;
+    }
+    if (kind == Kind::Shift) {
+        // The count is the code's own, masked to five bits (§13.9.1).
+        auto const count = static_cast<std::uint8_t>(right.bits & 31);
+        Reg const l = as_int32(left, top_home(1), pc);
+        Reg const result = take_gpr();
+        a.mov32(result, l);
+        if (count != 0) {
+            if (op == BinaryOp::LeftShift)
+                a.shl32(result, count);
+            else if (op == BinaryOp::RightShift)
+                a.sar32(result, count);
+            else
+                a.shr32(result, count);
+        }
+        if (op == BinaryOp::UnsignedRightShift && count == 0) {
+            // A uint32, which may be past the int32s: kept as a double.
+            Xmm const wide = take_xmm();
+            a.xorpd(wide, wide);
+            a.cvtsi2sd64(wide, result);
+            drop();
+            drop();
+            push_xmm(wide);
+            return true;
+        }
+        drop();
+        drop();
+        push_gpr(result, true, int_known);
+        return true;
+    }
+
+    // A comparison: the flags set by one compare, then either the jump
+    // that follows taken on them, or the boolean made.
+    bool const equality = kind == Kind::Equality;
+    bool const negated = op == BinaryOp::NotEqual || op == BinaryOp::StrictNotEqual;
+    Reg li = Reg::rax;
+    Reg ri = Reg::rax;
+    Xmm ld = Xmm::xmm0;
+    Xmm rd = Xmm::xmm0;
+    if (doubles) {
+        ld = as_double(left, top_home(1), pc);
+        rd = as_double(right, top_home(0), pc);
+    } else {
+        li = as_int32(left, top_home(1), pc);
+        ri = as_int32(right, top_home(0), pc);
+    }
+    // The condition that holds when the comparison is true (for doubles,
+    // after the compare below: never true of a NaN).
+    Cond condition = Cond::Equal;
+    bool swapped = false;
+    switch (op) {
+    case BinaryOp::Less:
+        condition = doubles ? Cond::Above : Cond::Less;
+        swapped = doubles;
+        break;
+    case BinaryOp::LessEqual:
+        condition = doubles ? Cond::AboveOrEqual : Cond::LessOrEqual;
+        swapped = doubles;
+        break;
+    case BinaryOp::Greater:
+        condition = doubles ? Cond::Above : Cond::Greater;
+        break;
+    case BinaryOp::GreaterEqual:
+        condition = doubles ? Cond::AboveOrEqual : Cond::GreaterOrEqual;
+        break;
+    default:
+        break;
+    }
+    auto const compare = [&] {
+        if (!doubles)
+            a.cmp32(li, ri);
+        else if (swapped)
+            a.ucomisd(rd, ld);
+        else
+            a.ucomisd(ld, rd);
+    };
+    Instruction const* const next = pc + 2 < m_count ? &m_block.code[pc + 1] : nullptr;
+    if (next != nullptr && (next->op == Opcode::JumpIfFalse || next->op == Opcode::JumpIfTrue) && next->a < m_count && !m_leader[pc + 1]) {
+        bool const when_true = (next->op == Opcode::JumpIfTrue) != (equality && negated);
+        Label const target = m_at[next->a];
+        drop();
+        drop();
+        sync_all();
+        compare();
+        if (equality && doubles) {
+            // Equal: neither a NaN (parity) and the same.
+            if (when_true) {
+                Label const skip = a.label();
+                a.j(Cond::Parity, skip);
+                a.j(Cond::Equal, target);
+                a.bind(skip);
+            } else {
+                a.j(Cond::Parity, target);
+                a.j(Cond::NotEqual, target);
+            }
+        } else if (equality) {
+            a.j(when_true ? Cond::Equal : Cond::NotEqual, target);
+        } else {
+            a.j(when_true ? condition : inverse(condition), target);
+        }
+        m_skip = pc + 1;
+        return true;
+    }
+    Reg const result = take_gpr();
+    if (equality && doubles) {
+        Label const done = a.label();
+        a.mov32(result, static_cast<std::uint32_t>(negated ? Value::ValueTrue : Value::ValueFalse));
+        compare();
+        a.j(Cond::Parity, done);
+        a.j(Cond::NotEqual, done);
+        a.mov32(result, static_cast<std::uint32_t>(negated ? Value::ValueFalse : Value::ValueTrue));
+        a.bind(done);
+    } else {
+        compare();
+        a.set(equality ? (negated ? Cond::NotEqual : Cond::Equal) : condition, Reg::rax);
+        a.movzx8(Reg::rax, Reg::rax);
+        a.or_(Reg::rax, static_cast<std::int32_t>(Value::ValueFalse));
+        a.mov(result, Reg::rax);
+    }
+    drop();
+    drop();
+    push_gpr(result, false, KnownBoolean | KnownNotHole);
+    return true;
+}
+
+bool Optimizer::native(std::uint32_t pc)
+{
+    Instruction const& ins = m_block.code[pc];
+    switch (ins.op) {
+    case Opcode::PushUndefined:
+        push_constant(Value::ValueUndefined);
+        return true;
+    case Opcode::PushNull:
+        push_constant(Value::ValueNull);
+        return true;
+    case Opcode::PushTrue:
+        push_constant(Value::ValueTrue);
+        return true;
+    case Opcode::PushFalse:
+        push_constant(Value::ValueFalse);
+        return true;
+    case Opcode::PushEmpty:
+        push_constant(Value::ValueEmpty);
+        return true;
+    case Opcode::PushInt:
+        if (ins.a > 0x7FFFFFFFu)
+            return false;
+        if (ins.a <= 0xFFFFu)
+            push_constant(Value::NumberTag | ins.a);
+        else
+            push_constant(Value::NumberTag | ins.a, &ins.a, true);
+        return true;
+    case Opcode::PushConstant: {
+        if (ins.a >= m_block.constants.size())
+            return false;
+        Value const& constant = m_block.constants[ins.a];
+        if (constant.is_int32() && small(constant.as_int32()))
+            push_constant(constant.bits());
+        else
+            push_constant(constant.bits(), &constant, false);
+        return true;
+    }
+    case Opcode::Pop:
+        if (m_stack.empty())
+            return false;
+        drop();
+        return true;
+    case Opcode::Dup:
+        if (m_stack.empty())
+            return false;
+        push(copy_of(top(), top_home()));
+        return true;
+    case Opcode::Over:
+        if (m_stack.size() < 2)
+            return false;
+        push(copy_of(top(1), top_home(1)));
+        return true;
+    case Opcode::Swap:
+        if (m_stack.size() < 2)
+            return false;
+        if (top().where == Slot::InMemory)
+            bind(top(), top_home());
+        if (top(1).where == Slot::InMemory)
+            bind(top(1), top_home(1));
+        std::swap(top(), top(1));
+        top().synced = false;
+        top(1).synced = false;
+        touch();
+        return true;
+    case Opcode::LoadReg:
+        if (ins.a >= m_locals.size())
+            return false;
+        push(copy_of(m_locals[ins.a], local_home(ins.a)));
+        return true;
+    case Opcode::GetLocal:
+    case Opcode::SetLocal: {
+        // The dead zone (the hole) is the baseline's to report.
+        if (ins.a >= m_locals.size() || (ins.op == Opcode::SetLocal && ((ins.flags & 1) != 0 || m_stack.empty())))
+            return false;
+        Slot& local = m_locals[ins.a];
+        if (local.where == Slot::Constant && local.bits == Value::ValueEmpty)
+            return false;
+        if ((known_of(local) & KnownNotHole) == 0) {
+            if (local.where == Slot::InMemory)
+                bind(local, local_home(ins.a));
+            Label const exit = exit_at(pc);
+            a.test(static_cast<Reg>(local.reg), static_cast<Reg>(local.reg));
+            a.j(Cond::Equal, exit);
+            m_gpr[local.reg].known |= KnownNotHole;
+            touch();
+        }
+        if (ins.op == Opcode::GetLocal) {
+            push(copy_of(local, local_home(ins.a)));
+            return true;
+        }
+        Slot const copy = copy_of(top(), top_home());
+        release(local);
+        local = copy;
+        touch();
+        return true;
+    }
+    case Opcode::StoreReg: {
+        if (ins.a >= m_locals.size() || m_stack.empty())
+            return false;
+        if (top().where == Slot::InMemory)
+            bind(top(), top_home());
+        Slot value = top();
+        m_stack.pop_back(); // its register is the local's now
+        value.synced = false;
+        release(m_locals[ins.a]);
+        m_locals[ins.a] = value;
+        touch();
+        return true;
+    }
+    case Opcode::StoreRegKeep: {
+        if (ins.a >= m_locals.size() || m_stack.empty())
+            return false;
+        Slot const copy = copy_of(top(), top_home());
+        release(m_locals[ins.a]);
+        m_locals[ins.a] = copy;
+        touch();
+        return true;
+    }
+    case Opcode::LoadArgument: {
+        if (!m_layout.arguments || ins.a >= (1u << 24))
+            return false;
+        Reg const value = take_gpr();
+        Label const done = a.label();
+        a.mov32(value, static_cast<std::uint32_t>(Value::ValueUndefined));
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_incoming_size));
+        a.cmp(Reg::rax, static_cast<std::int32_t>(ins.a));
+        a.j(Cond::BelowOrEqual, done);
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_incoming_data));
+        a.mov(value, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(ins.a)));
+        a.bind(done);
+        push_gpr(value, false, KnownNotHole);
+        return true;
+    }
+    case Opcode::GetScoped: {
+        // A binding of an environment out from this one, read as the
+        // baseline reads it; its dead zone and a missing environment leave.
+        if (!m_layout.scopes || ins.a > 16 || ins.b >= (1u << 20) || ins.flags != 0)
+            return false;
+        Reg const value = take_gpr();
+        Label const exit = exit_at(pc);
+        std::int32_t const at = static_cast<std::int32_t>(ins.b) * m_layout.binding_size;
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
+        a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
+        a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8, -8));
+        for (std::uint32_t i = 0; i < ins.a; ++i) {
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, exit);
+            a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_outer));
+        }
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, exit);
+        a.mov(value, Mem::at(Reg::rax, m_layout.env_bindings_begin));
+        a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.env_bindings_end));
+        a.sub(Reg::rdx, value);
+        a.cmp(Reg::rdx, static_cast<std::int32_t>((ins.b + 1) * static_cast<std::uint32_t>(m_layout.binding_size)));
+        a.j(Cond::Below, exit);
+        a.cmp8(Mem::at(value, at + m_layout.binding_initialized), 0);
+        a.j(Cond::Equal, exit);
+        a.mov(value, Mem::at(value, at + m_layout.binding_value));
+        push_gpr(value, false, 0);
+        return true;
+    }
+    case Opcode::ToNumeric:
+        return !m_stack.empty() && (known_of(top()) & KnownNumber) != 0;
+    case Opcode::Inc:
+    case Opcode::Dec: {
+        if (m_stack.empty())
+            return false;
+        Slot& value = top();
+        if (value.where == Slot::InXmm) {
+            Xmm const x = as_double(value, top_home(), pc);
+            Xmm const result = take_xmm();
+            a.mov32(Reg::rax, 1u);
+            a.xorpd(scratch_xmm, scratch_xmm);
+            a.cvtsi2sd(scratch_xmm, Reg::rax);
+            a.movsd(result, x);
+            if (ins.op == Opcode::Inc)
+                a.addsd(result, scratch_xmm);
+            else
+                a.subsd(result, scratch_xmm);
+            drop();
+            push_xmm(result);
+            return true;
+        }
+        if ((known_of(value) & KnownInt32) == 0 || value.where == Slot::Constant)
+            return false;
+        Reg const r = as_int32(value, top_home(), pc);
+        Reg const result = take_gpr();
+        Label const exit = exit_at(pc);
+        a.mov32(result, r);
+        if (ins.op == Opcode::Inc)
+            a.add32(result, 1);
+        else
+            a.sub32(result, 1);
+        a.j(Cond::Overflow, exit);
+        drop();
+        push_gpr(result, true, KnownInt32 | KnownNumber | KnownNotHole);
+        return true;
+    }
+    case Opcode::Binary:
+        return binary_native(pc, ins);
+    case Opcode::Jump:
+        if (ins.a >= m_count)
+            return false;
+        sync_all();
+        a.jmp(m_at[ins.a]);
+        return true;
+    case Opcode::JumpIfFalse:
+    case Opcode::JumpIfTrue: {
+        // A boolean a comparison just made; the truth of anything else is
+        // the baseline's to work out.
+        if (m_stack.empty() || ins.a >= m_count)
+            return false;
+        Slot const& condition = top();
+        if (condition.where != Slot::InGpr || (m_gpr[condition.reg].known & KnownBoolean) == 0 || m_gpr[condition.reg].unboxed)
+            return false;
+        Reg const r = static_cast<Reg>(condition.reg);
+        drop();
+        sync_all();
+        a.cmp(r, static_cast<std::int32_t>(Value::ValueTrue));
+        a.j(ins.op == Opcode::JumpIfTrue ? Cond::Equal : Cond::NotEqual, m_at[ins.a]);
+        return true;
+    }
+    case Opcode::Return:
+        return return_native(pc);
+    case Opcode::Call:
+        return call_native(pc, ins);
+    case Opcode::GetName:
+        return global_native(pc, ins);
+    case Opcode::GetMemberNamed:
+        return m_stack.empty() ? false : member_native(pc, ins);
+    default:
+        return false;
+    }
 }
 
 }
@@ -2481,6 +4316,22 @@ std::unique_ptr<Code> compile(CodeBlock const& block, FeedbackVector* feedback, 
     }
 }
 
+std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
+{
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__linux__) || defined(_WIN32))
+    if (!block.jit || feedback == nullptr)
+        return nullptr;
+    return Optimizer(block, feedback, layout, helpers, space).write_optimized();
+#else
+    static_cast<void>(block);
+    static_cast<void>(feedback);
+    static_cast<void>(layout);
+    static_cast<void>(helpers);
+    static_cast<void>(space);
+    return nullptr;
+#endif
+}
+
 }
 
 namespace sashfold::js::jit {
@@ -2489,6 +4340,10 @@ namespace {
 
 std::atomic<int> chosen_mode { -1 };
 std::atomic<std::uint32_t> chosen_threshold { 0 };
+std::atomic<std::int64_t> chosen_optimize_threshold { -1 };
+// Calls of the code's own a function's baseline code takes before it is
+// given optimized code: enough for its sites to have seen what they see.
+constexpr std::uint32_t default_optimize_threshold = 1000;
 
 // Calls and back-edges a block takes in T0 before it is given machine
 // code (§5 "Tier-up": measured, not assumed; SpiderMonkey's baseline
@@ -2518,6 +4373,26 @@ Mode mode()
 void set_mode(Mode chosen)
 {
     chosen_mode.store(static_cast<int>(chosen), std::memory_order_relaxed);
+}
+
+std::uint32_t optimize_threshold()
+{
+    std::int64_t value = chosen_optimize_threshold.load(std::memory_order_relaxed);
+    if (value < 0) {
+        value = default_optimize_threshold;
+        if (char const* const asked = std::getenv("SASHFOLD_OPT_THRESHOLD")) {
+            long const parsed = std::strtol(asked, nullptr, 10);
+            if (parsed >= 0 && parsed < 1000000000)
+                value = parsed;
+        }
+        chosen_optimize_threshold.store(value, std::memory_order_relaxed);
+    }
+    return static_cast<std::uint32_t>(value);
+}
+
+void set_optimize_threshold(std::uint32_t count)
+{
+    chosen_optimize_threshold.store(count, std::memory_order_relaxed);
 }
 
 std::uint32_t threshold()

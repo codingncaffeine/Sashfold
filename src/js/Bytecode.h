@@ -230,6 +230,12 @@ struct CodeBlock {
     mutable bool jit_refused = false;
     // Its calls and loop back-edges in T0, counted toward the tier-up.
     mutable std::uint32_t hotness = 0;
+    // Its optimized code (js/jit, compile_optimized), made when its
+    // baseline code has been called often enough, and what that code and
+    // the baseline's move as they run. Refused: none is to be made.
+    mutable std::unique_ptr<jit::Code> jit_optimized;
+    mutable jit::Tier tier;
+    mutable bool optimize_refused = false;
 };
 
 // How a run of a frame ended.

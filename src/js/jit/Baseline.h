@@ -118,7 +118,29 @@ struct Helpers {
     // StringConcat over `operands` (two strings): the joined string's
     // bits, or 0 when it would be too long (the step's RangeError).
     std::uint64_t (*concat)(void* interpreter, Value const* operands) = nullptr;
+    // A block whose function has been called often enough (Tier::countdown
+    // ran out): the engine may give it optimized code and say where that
+    // is entered (Tier::optimized_entry). And optimized code that has left
+    // through its guards too often: the engine stops entering it.
+    void (*tier_up)(void* interpreter, CodeBlock const* block) = nullptr;
+    void (*drop_optimized)(void* interpreter, CodeBlock const* block) = nullptr;
 };
+
+// What a block's baseline code reads and moves each time its function is
+// called with the code's own call: how many more calls until the engine
+// is asked for optimized code, where that code is entered once there is
+// some (its Code::call_entry), and how often it has been left by a guard.
+struct Tier {
+    std::int32_t countdown = 0;
+    std::uint32_t unused = 0;
+    void const* optimized_entry = nullptr;
+    std::uint64_t exits = 0;
+    // The optimized code's entry for a frame already pushed (its
+    // Code::native_entry).
+    void const* optimized_native_entry = nullptr;
+};
+static_assert(offsetof(Tier, countdown) == 0 && offsetof(Tier, optimized_entry) == 8 && offsetof(Tier, exits) == 16
+    && offsetof(Tier, optimized_native_entry) == 24);
 
 // A status no RunStatus has: the code was entered at, or jumped to, a pc
 // outside the block — the engine's fault, reported as one.
@@ -217,6 +239,8 @@ struct Layout {
     std::int32_t function_quick = 0; // a built-in's common case (Function::quick), under `kernels` too
     double (*kernel_sqrt)(double) = nullptr;
     double (*kernel_imul)(double, double) = nullptr;
+    double (*kernel_floor)(double) = nullptr;
+    bool rounds = false; // the processor rounds a double in one instruction (SSE4.1)
     bool arrays = false;
     std::int32_t array_data = 0; // the dense storage (Value*)
     std::int32_t array_size = 0; // its length (uint32)
@@ -330,6 +354,20 @@ private:
 // vector (null when it has no sites): the code reads its records as they
 // change, by address.
 std::unique_ptr<Code> compile(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
+// T2, the optimizing compiler: code for a block that has baseline code and
+// has run enough for its sites to have seen what they will see. It is the
+// baseline's code with the common cases written against what the sites
+// saw: values kept in processor registers between instructions, numbers
+// as int32s and doubles rather than values, the type tests made once. A
+// case it did not expect leaves it for the baseline's code at the same
+// instruction (the frame is the same one, brought up to date on the way
+// out). Null when the block is not one it takes, or as compile.
+std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
+// How many calls of the code's own a function's baseline code takes
+// before the engine is asked for optimized code: SASHFOLD_OPT_THRESHOLD
+// (0: never), read once.
+std::uint32_t optimize_threshold();
+void set_optimize_threshold(std::uint32_t);
 // The AArch64 code generator's (BaselineA64.cpp), which compile uses on
 // that architecture; built and callable everywhere, so its output can be
 // written and checked on any machine (it runs only on AArch64).

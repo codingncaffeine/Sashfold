@@ -115,6 +115,7 @@ jobs:
       - run: ./build/tests/test262_runner test262 tests/test262/directories.txt tests/test262/passing.txt --revision tests/test262/REVISION
       - run: SASHFOLD_JIT=0 ./build/tests/test262_runner test262 tests/test262/directories.txt tests/test262/passing.txt --revision tests/test262/REVISION
       - run: SASHFOLD_JIT=eager ./build/tests/test262_runner test262 tests/test262/directories.txt tests/test262/passing.txt --revision tests/test262/REVISION
+      - run: SASHFOLD_JIT_THRESHOLD=2 SASHFOLD_OPT_THRESHOLD=3 ./build/tests/test262_runner test262 tests/test262/directories.txt tests/test262/passing.txt --revision tests/test262/REVISION
 
   # The WebAssembly specification's test suite, fetched at the revision
   # pinned in tests/wasm-spec/REVISION: every assertion the baseline names

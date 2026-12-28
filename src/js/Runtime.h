@@ -136,6 +136,7 @@ DefinedMethod define_marked_method(Interpreter&, Object& target, std::string_vie
 // knows by address: a call of either with numbers is computed where it
 // stands (js/jit).
 double math_sqrt_of(double);
+double math_floor_of(double);
 double math_imul_of(double, double);
 // A getter (and optional setter) pair, non-enumerable, configurable; or
 // with the attributes given.

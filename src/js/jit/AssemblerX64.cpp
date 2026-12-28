@@ -447,6 +447,37 @@ void AssemblerX64::imul32(Reg destination, Reg source)
     modrm_reg(number(destination), number(source));
 }
 
+void AssemblerX64::shl32(Reg reg, std::uint8_t count)
+{
+    rex(false, 0, 0, number(reg));
+    byte(0xC1);
+    modrm_reg(4, number(reg));
+    byte(count);
+}
+
+void AssemblerX64::sar32(Reg reg, std::uint8_t count)
+{
+    rex(false, 0, 0, number(reg));
+    byte(0xC1);
+    modrm_reg(7, number(reg));
+    byte(count);
+}
+
+void AssemblerX64::shr32(Reg reg, std::uint8_t count)
+{
+    rex(false, 0, 0, number(reg));
+    byte(0xC1);
+    modrm_reg(5, number(reg));
+    byte(count);
+}
+
+void AssemblerX64::cmp32(Reg reg, Mem memory)
+{
+    rex_mem(false, number(reg), memory);
+    byte(0x3B);
+    modrm_mem(number(reg), memory);
+}
+
 void AssemblerX64::shl32_cl(Reg reg)
 {
     rex(false, 0, 0, number(reg));
@@ -561,6 +592,17 @@ void AssemblerX64::cvtsi2sd(Xmm destination, Reg source32)
 void AssemblerX64::cvtsi2sd64(Xmm destination, Reg source64)
 {
     sse(0xF2, true, 0x2A, static_cast<std::uint8_t>(destination), number(source64));
+}
+
+void AssemblerX64::roundsd(Xmm destination, Xmm source, std::uint8_t mode)
+{
+    byte(0x66);
+    rex(false, static_cast<std::uint8_t>(destination), 0, static_cast<std::uint8_t>(source));
+    byte(0x0F);
+    byte(0x3A);
+    byte(0x0B);
+    modrm_reg(static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+    byte(static_cast<std::uint8_t>(mode | 8));
 }
 
 void AssemblerX64::cvttsd2si(Reg destination32, Xmm source)

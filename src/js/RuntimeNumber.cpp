@@ -46,6 +46,11 @@ double math_sqrt_of(double x)
     return std::sqrt(x);
 }
 
+double math_floor_of(double x)
+{
+    return std::floor(x);
+}
+
 // Math.imul of two numbers (Function::number_binary): what it answers when
 // both arguments are numbers already and there are just the two.
 double math_imul_of(double a, double b)
@@ -394,7 +399,7 @@ void install_math_library(Interpreter& in)
     define_unary(in, *math, "cosh", [](double x) { return std::cosh(x); });
     define_unary(in, *math, "exp", [](double x) { return std::exp(x); });
     define_unary(in, *math, "expm1", [](double x) { return std::expm1(x); });
-    define_unary(in, *math, "floor", [](double x) { return std::floor(x); });
+    define_unary(in, *math, "floor", math_floor_of);
     define_unary(in, *math, "fround", math_fround);
     define_unary(in, *math, "log", [](double x) { return std::log(x); });
     define_unary(in, *math, "log1p", [](double x) { return std::log1p(x); });

@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1259,7 +1260,7 @@ Frame* Interpreter::Impl::enter_plain_call(Frame& caller, Instruction const& cal
     // sixty-fourth level (a level of the code's own calls is a few words).
     if (self.m_call_depth >= self.m_call_depth_limit || self.m_budget <= 1)
         return nullptr;
-    if ((self.m_call_depth & 63) == 0 && !stack_half_free())
+    if ((self.m_call_depth & 63) == 63 && !stack_half_free())
         return nullptr;
     // try_push_frame's own steps, with the caller the frame below: a slot
     // there already (the long way makes a new one) and room above it.
@@ -3692,6 +3693,9 @@ Frame* machine_enter(void* interpreter, Frame* frame, Instruction const* call)
         // its body has machine code with an entry for that.
         if (callee->code->jit && callee->code->jit->call_entry != nullptr && callee->function->call_entry() == nullptr)
             callee->function->set_call_entry(callee->code->jit->call_entry);
+        // A call made this way counts toward optimized code like any other.
+        if (CodeBlock const& entered = *callee->code; entered.jit && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
+            impl.optimize(entered);
     }
     return callee;
 }
@@ -3772,6 +3776,23 @@ std::uint64_t machine_concat(void* interpreter, Value const* operands)
     if (left->length() + right->length() > h.max_string_length())
         return 0;
     return Value::string(h.concat(left, right)).bits();
+}
+
+// A block whose baseline code has been called often enough: optimized code
+// made for it, if it is a block the optimizing compiler takes, and said to
+// the baseline's entry. Asked once per block.
+void machine_tier_up(void* interpreter, CodeBlock const* block)
+{
+    static_cast<Interpreter::Impl*>(interpreter)->optimize(*block);
+}
+
+void machine_drop_optimized(void*, CodeBlock const* block)
+{
+    // Frames running the code go on running it (it stays where it is);
+    // no call enters it again.
+    block->tier.optimized_entry = nullptr;
+    block->tier.optimized_native_entry = nullptr;
+    block->optimize_refused = true;
 }
 
 }
@@ -3920,6 +3941,10 @@ struct MachineLayout {
         layout.kernels = true;
         layout.kernel_sqrt = &math_sqrt_of;
         layout.kernel_imul = &math_imul_of;
+        layout.kernel_floor = &math_floor_of;
+#if defined(__GNUC__) && defined(__x86_64__)
+        layout.rounds = __builtin_cpu_supports("sse4.1") != 0;
+#endif
         layout.shape_dictionary = Shape::Dictionary;
         layout.arrays = true;
         layout.array_data = elements + static_cast<std::int32_t>(offsetof(ElementBlock, m_data));
@@ -4017,10 +4042,56 @@ jit::Layout const& Interpreter::Impl::machine_layout()
     return *measured_layout;
 }
 
+namespace {
+
+constexpr jit::Helpers machine_helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed,
+    &machine_keyed_store, &machine_enter, &machine_leave, &machine_plain_iteration, &machine_walk_pristine, &machine_new_array,
+    &machine_new_object, &machine_define_named, &machine_number_to_string, &machine_concat, &machine_tier_up, &machine_drop_optimized };
+
+}
+
+void Interpreter::Impl::optimize(CodeBlock const& code)
+{
+    // Asked once: the count does not run out again.
+    code.tier.countdown = std::numeric_limits<std::int32_t>::max();
+    if (code.optimize_refused || code.jit_optimized || !code.jit || jit::optimize_threshold() == 0)
+        return;
+    auto const started = std::chrono::steady_clock::now();
+    code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space);
+    if (!code.jit_optimized || code.jit_optimized->call_entry == nullptr) {
+        code.jit_optimized.reset();
+        code.optimize_refused = true;
+        return;
+    }
+    self.note_machine_code(code.jit_optimized->size, code.jit_optimized->inline_instructions, code.jit_optimized->instructions, started);
+    code.tier.optimized_entry = code.jit_optimized->call_entry;
+    code.tier.optimized_native_entry = code.jit_optimized->native_entry;
+#if !defined(_WIN32)
+    static bool const perf_map = std::getenv("SASHFOLD_JIT_PERF") != nullptr;
+    if (perf_map) {
+        char path[64];
+        std::snprintf(path, sizeof path, "/tmp/perf-%ld.map", static_cast<long>(::getpid()));
+        if (std::FILE* const map = std::fopen(path, "a")) {
+            std::string name = "anonymous";
+            if (code.function != nullptr && code.function->name != nullptr)
+                name = code.function->name->to_utf8();
+            std::fprintf(map, "%zx %zx %s@%u|optimized\n", reinterpret_cast<std::uintptr_t>(code.jit_optimized->start), code.jit_optimized->size,
+                name.c_str(), code.function != nullptr ? code.function->source_start : 0u);
+            std::fclose(map);
+        }
+    }
+#endif
+}
+
 jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
 {
-    if (code.jit)
+    if (code.jit) {
+        // Its optimized code, while that is still to be entered (it takes
+        // an entry at any instruction, as the baseline's does).
+        if (code.jit_optimized && code.tier.optimized_entry != nullptr)
+            return code.jit_optimized.get();
         return code.jit.get();
+    }
     if (!jit::available || code.jit_refused)
         return nullptr;
     // A block past the size the baseline compiler takes stays in T0: a
@@ -4042,11 +4113,15 @@ jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
         break;
     }
     auto const started = std::chrono::steady_clock::now();
-    static constexpr jit::Helpers helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed, &machine_keyed_store,
-        &machine_enter, &machine_leave, &machine_plain_iteration, &machine_walk_pristine, &machine_new_array, &machine_new_object,
-        &machine_define_named, &machine_number_to_string, &machine_concat };
+    jit::Helpers const& helpers = machine_helpers;
     code.jit = jit::compile(code, feedback_for(code), machine_layout(), helpers, code_space);
     code.jit_refused = code.jit == nullptr;
+    // How many calls of the code's own until optimized code is asked for:
+    // the second in the eager mode, which every suite runs in as well.
+    if (std::uint32_t const calls = jit::mode() == jit::Mode::Eager ? 2 : jit::optimize_threshold(); calls != 0)
+        code.tier.countdown = static_cast<std::int32_t>(calls);
+    else
+        code.tier.countdown = std::numeric_limits<std::int32_t>::max();
     if (code.jit)
         self.note_machine_code(code.jit->size, code.jit->inline_instructions, code.jit->instructions, started);
     // SASHFOLD_JIT_A64_SHADOW=1, an instrument for the AArch64 backend on
@@ -4131,6 +4206,10 @@ __attribute__((no_sanitize("function")))
 #endif
 RunStatus Interpreter::Impl::run_frame(Frame& frame, Frame*& next, std::uint64_t* executed)
 {
+    // A body entered from here (a callback a built-in calls, an event's
+    // listener) counts toward optimized code as one the code calls does.
+    if (CodeBlock const& entered = *frame.code; frame.pc == 0 && entered.jit && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
+        optimize(entered);
     if (jit::Code const* compiled = machine_code(*frame.code)) {
         // The code may switch frames itself (a call, a return): `switched`
         // then names the frame it ended in; null, it never switched.

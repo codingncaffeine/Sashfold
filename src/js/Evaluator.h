@@ -511,6 +511,10 @@ struct Interpreter::Impl {
     // threshold (tiered) — else in the run loop.
     RunStatus run_frame(Frame& frame, Frame*& next, std::uint64_t* executed);
     jit::Code const* machine_code(CodeBlock const& code);
+    // Optimized code for a block whose baseline code has run enough
+    // (js/jit, compile_optimized), made once and said to the baseline's
+    // entry; a block the optimizing compiler does not take is marked so.
+    void optimize(CodeBlock const& code);
     // Where the machine code finds the engine's fields, measured once.
     jit::Layout const& machine_layout();
     std::optional<jit::Layout> measured_layout;
