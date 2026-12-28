@@ -1325,6 +1325,66 @@ bool Interpreter::Impl::call_plain(ScriptFunction& function, Value const& this_a
     // long way.
     if (self.m_call_depth == 0 || self.m_call_depth >= self.m_call_depth_limit || self.m_budget <= 1)
         return false;
+    // A body with machine code is called at that code's own entry for
+    // calls, which pushes the frame itself and comes back by the
+    // processor's return: what a call between two compiled functions
+    // costs, in place of a run of the loop for each call a built-in makes
+    // of its callback. The frame on top is the caller's, as there.
+    constexpr std::size_t most_arguments = 6;
+    if (code->jit && code->jit->call_entry != nullptr && arguments.size() <= most_arguments && vm_stacks.depth != 0) {
+        if (!invoke_tried) {
+            invoke_tried = true;
+            invoke = jit::write_invoke(machine_layout(), code_space);
+        }
+        if (invoke != nullptr) {
+            if (function.call_entry() == nullptr)
+                function.set_call_entry(code->jit->call_entry);
+            Value operands[most_arguments + 1];
+            operands[0] = this_argument;
+            std::copy(arguments.begin(), arguments.end(), operands + 1);
+            jit::Invocation invocation { function.call_entry(), &function, arguments.size(), operands, 0 };
+            Frame* const top = vm_stacks.frames[vm_stacks.depth - 1];
+            Frame* next = nullptr;
+            std::uint32_t const answer = invoke(this, top, &next, &invocation);
+            if (answer == jit::invoked) {
+                static_assert(sizeof(Value) == sizeof invocation.result, "a value is its 64 bits");
+                Value returned;
+                std::memcpy(static_cast<void*>(&returned), &invocation.result, sizeof returned);
+                result = returned;
+                return true;
+            }
+            if (answer != jit::invoke_declined) {
+                // The callee's code left some other way than by returning
+                // (a throw with no handler in the frame, a switch to a
+                // frame the loop runs): its frame, pushed above the
+                // caller's, is where this call ends, and the loop takes
+                // it from the status the code left with.
+                Frame* const frame = top->upper;
+                frame->inlined = false;
+                RunStatus status = RunStatus::Threw;
+                if (answer >= static_cast<std::uint32_t>(RunStatus::Stepped) || next == nullptr) {
+                    self.throw_type_error("internal: machine code left by an instruction it does not have");
+                    while (vm_stacks.depth != 0 && vm_stacks.frames[vm_stacks.depth - 1] != frame)
+                        leave_call(*vm_stacks.frames[vm_stacks.depth - 1]);
+                } else {
+                    ContextScope const context_scope(*this, frame_context(*frame));
+                    status = vm_loop(next, static_cast<RunStatus>(answer), true, nullptr);
+                }
+                --self.m_call_depth;
+                Value const value = frame->result.is_empty() ? Value::undefined() : frame->result;
+                self.m_realm = frame->caller_realm;
+                self.m_script_realm = frame->caller_script_realm;
+                pop_frame(*frame);
+                if (status == RunStatus::Completed)
+                    result = value;
+                else if (status == RunStatus::Threw)
+                    result = std::nullopt;
+                else
+                    result = self.throw_syntax_error("a plain function body suspended");
+                return true;
+            }
+        }
+    }
     --self.m_budget;
     RealmRecord* const caller_realm = self.m_realm;
     RealmRecord* const caller_script_realm = self.m_script_realm;
@@ -1802,15 +1862,22 @@ RunStatus Interpreter::Impl::vm_run(Frame& entry)
         entry.resume_pending = false;
         entry.resume_value = Value::undefined();
     }
+    return vm_loop(&entry, RunStatus::Completed, false, executed);
+}
+
+RunStatus Interpreter::Impl::vm_loop(Frame* current, RunStatus status, bool have, std::uint64_t* executed)
+{
     // The frame running: the one this run began with, or a call it made
     // itself (enter_call), pushed above it.
-    Frame* current = &entry;
     for (;;) {
         // The frame to run next (Switched), else the one the run ended in,
         // which machine code that switched frames itself may have changed.
-        Frame* next = nullptr;
-        RunStatus const status = run_frame(*current, next, executed);
-        current = next;
+        if (!have) {
+            Frame* next = nullptr;
+            status = run_frame(*current, next, executed);
+            current = next;
+        }
+        have = false;
         if (status == RunStatus::Switched)
             continue;
         if (status == RunStatus::Threw) {
@@ -3845,7 +3912,31 @@ void machine_drop_optimized(void*, CodeBlock const* block)
     // no call enters it again.
     block->tier.optimized_entry = nullptr;
     block->tier.optimized_native_entry = nullptr;
-    block->optimize_refused = true;
+    // The baseline's sites have since seen what the code guessed wrong, and
+    // the instructions it left at are marked: after some more calls it is
+    // written again. A block that keeps leaving however often it is
+    // rewritten stays with the baseline's code.
+    constexpr std::uint8_t most_rewrites = 12;
+    if (block->reoptimized < most_rewrites) {
+        ++block->reoptimized;
+        block->tier.exits = 0;
+        std::uint32_t const calls = jit::mode() == jit::Mode::Eager ? 2 : std::min<std::uint32_t>(jit::optimize_threshold(), 100);
+        block->tier.countdown = static_cast<std::int32_t>(calls == 0 ? 1 : calls);
+    } else {
+        block->optimize_refused = true;
+    }
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+    if (trace) {
+        std::fprintf(stderr, "opt: the optimized code of the function at %u is dropped (left too often)\n",
+            block->function != nullptr ? block->function->source_start : 0u);
+        if (block->jit_optimized) {
+            for (std::size_t i = 0; i < block->jit_optimized->exit_counts.size(); ++i) {
+                if (block->jit_optimized->exit_counts[i] != 0)
+                    std::fprintf(stderr, "opt:     %llu at %s\n", static_cast<unsigned long long>(block->jit_optimized->exit_counts[i]),
+                        block->jit_optimized->exit_names[i].c_str());
+            }
+        }
+    }
 }
 
 }
@@ -3992,6 +4083,15 @@ struct MachineLayout {
         layout.function_scope = static_cast<std::int32_t>(offsetof(ScriptFunction, m_scope));
         layout.function_private = static_cast<std::int32_t>(offsetof(ScriptFunction, m_private_environment));
         layout.realm_global_this = static_cast<std::int32_t>(offsetof(RealmRecord, global_this));
+        static_assert(sizeof(ElementType) == 1 && sizeof(std::size_t) == 8, "the machine code reads a typed array's fields as these");
+        layout.typed = true;
+        layout.class_typed_array = static_cast<std::uint8_t>(Object::Class::TypedArray);
+        layout.typed_type = static_cast<std::int32_t>(offsetof(TypedArrayObject, m_type));
+        layout.typed_buffer = static_cast<std::int32_t>(offsetof(TypedArrayObject, m_buffer));
+        layout.typed_offset = static_cast<std::int32_t>(offsetof(TypedArrayObject, m_byte_offset));
+        layout.typed_fixed_length = static_cast<std::int32_t>(offsetof(TypedArrayObject, m_fixed_length));
+        layout.buffer_data = static_cast<std::int32_t>(offsetof(ArrayBufferObject, m_data_now));
+        layout.buffer_length = static_cast<std::int32_t>(offsetof(ArrayBufferObject, m_length_now));
         layout.pushes = vectors_as_expected && layout.arguments;
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
@@ -4122,16 +4222,29 @@ void Interpreter::Impl::optimize(CodeBlock const& code)
 {
     // Asked once: the count does not run out again.
     code.tier.countdown = std::numeric_limits<std::int32_t>::max();
+    if (code.jit_optimized && code.tier.optimized_entry == nullptr && !code.optimize_refused) {
+        // Dropped, to be written again: frames may still be running the old code.
+        code.jit_retired.push_back(std::move(code.jit_optimized));
+    }
     if (code.optimize_refused || code.jit_optimized || !code.jit || jit::optimize_threshold() == 0)
         return;
+    if (!code.exit_flags)
+        code.exit_flags = std::make_unique<std::uint8_t[]>(code.code.size());
     auto const started = std::chrono::steady_clock::now();
     code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space);
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
     if (!code.jit_optimized || code.jit_optimized->call_entry == nullptr) {
         code.jit_optimized.reset();
         code.optimize_refused = true;
+        if (trace)
+            std::fprintf(stderr, "opt: the function at %u is refused\n", code.function != nullptr ? code.function->source_start : 0u);
         return;
     }
+    if (trace)
+        std::fprintf(stderr, "opt: the function at %u is optimized (%u of %u instructions its own)\n",
+            code.function != nullptr ? code.function->source_start : 0u, code.jit_optimized->inline_instructions, code.jit_optimized->instructions);
     self.note_machine_code(code.jit_optimized->size, code.jit_optimized->inline_instructions, code.jit_optimized->instructions, started);
+    optimized_cells.insert(optimized_cells.end(), code.jit_optimized->embedded.begin(), code.jit_optimized->embedded.end());
     code.tier.optimized_entry = code.jit_optimized->call_entry;
     code.tier.optimized_native_entry = code.jit_optimized->native_entry;
 }

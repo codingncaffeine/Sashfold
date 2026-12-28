@@ -2275,6 +2275,8 @@ JsString* Interpreter::Impl::enumerator_next(Enumerator& enumerator)
 // ---- tracing
 void Interpreter::Impl::trace(Tracer& tracer)
 {
+    for (Cell* cell : optimized_cells)
+        tracer.visit(cell);
     contexts.for_each([&tracer](Context const& context) {
         tracer.visit(context.lexical);
         tracer.visit(context.variable);

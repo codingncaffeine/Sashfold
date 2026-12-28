@@ -228,6 +228,13 @@ void FeedbackVector::clear_dead(Heap const& heap)
                 site.first = site.more[0];
                 site.state = PropertySite::Monomorphic;
             }
+        } else if (site.state == PropertySite::Megamorphic && site.more != nullptr) {
+            // A site of many still holds the few it had: optimized code
+            // looks at them first, so a dead one is emptied in its place.
+            for (std::uint8_t at = 0; at < site.count && at < PropertySite::width; ++at) {
+                if (site.more[at].shape != nullptr && !live(site.more[at]))
+                    site.more[at] = {};
+            }
         }
     }
     for (std::uint32_t i = 0; i < m_call_count; ++i) {

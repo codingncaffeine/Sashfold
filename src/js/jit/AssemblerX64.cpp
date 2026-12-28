@@ -340,6 +340,109 @@ void AssemblerX64::movzx8(Reg destination, Reg source)
     modrm_reg(number(destination), number(source));
 }
 
+void AssemblerX64::movzx8(Reg destination, Mem source)
+{
+    rex_mem(false, number(destination), source);
+    byte(0x0F);
+    byte(0xB6);
+    modrm_mem(number(destination), source);
+}
+
+void AssemblerX64::movsx8(Reg destination, Mem source)
+{
+    rex_mem(false, number(destination), source);
+    byte(0x0F);
+    byte(0xBE);
+    modrm_mem(number(destination), source);
+}
+
+void AssemblerX64::movzx16(Reg destination, Mem source)
+{
+    rex_mem(false, number(destination), source);
+    byte(0x0F);
+    byte(0xB7);
+    modrm_mem(number(destination), source);
+}
+
+void AssemblerX64::movsx16(Reg destination, Mem source)
+{
+    rex_mem(false, number(destination), source);
+    byte(0x0F);
+    byte(0xBF);
+    modrm_mem(number(destination), source);
+}
+
+void AssemblerX64::mov8(Mem destination, Reg source)
+{
+    // spl, bpl, sil and dil need a REX prefix, even an empty one.
+    std::uint8_t const r = number(source);
+    std::uint8_t const index = destination.indexed ? number(destination.index) : 0;
+    auto const prefix = static_cast<std::uint8_t>(0x40 | (((r >> 3) & 1) << 2) | (((index >> 3) & 1) << 1) | ((number(destination.base) >> 3) & 1));
+    if (prefix != 0x40 || (r & 7) >= 4)
+        byte(prefix);
+    byte(0x88);
+    modrm_mem(r, destination);
+}
+
+void AssemblerX64::mov16(Mem destination, Reg source)
+{
+    byte(0x66);
+    rex_mem(false, number(source), destination);
+    byte(0x89);
+    modrm_mem(number(source), destination);
+}
+
+void AssemblerX64::cvttsd2si64(Reg destination64, Xmm source)
+{
+    sse(0xF2, true, 0x2C, number(destination64), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::movsd(Xmm destination, Mem source)
+{
+    byte(0xF2);
+    rex_mem(false, static_cast<std::uint8_t>(destination), source);
+    byte(0x0F);
+    byte(0x10);
+    modrm_mem(static_cast<std::uint8_t>(destination), source);
+}
+
+void AssemblerX64::movsd(Mem destination, Xmm source)
+{
+    byte(0xF2);
+    rex_mem(false, static_cast<std::uint8_t>(source), destination);
+    byte(0x0F);
+    byte(0x11);
+    modrm_mem(static_cast<std::uint8_t>(source), destination);
+}
+
+void AssemblerX64::movss(Xmm destination, Mem source)
+{
+    byte(0xF3);
+    rex_mem(false, static_cast<std::uint8_t>(destination), source);
+    byte(0x0F);
+    byte(0x10);
+    modrm_mem(static_cast<std::uint8_t>(destination), source);
+}
+
+void AssemblerX64::movss(Mem destination, Xmm source)
+{
+    byte(0xF3);
+    rex_mem(false, static_cast<std::uint8_t>(source), destination);
+    byte(0x0F);
+    byte(0x11);
+    modrm_mem(static_cast<std::uint8_t>(source), destination);
+}
+
+void AssemblerX64::cvtss2sd(Xmm destination, Xmm source)
+{
+    sse(0xF3, false, 0x5A, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::cvtsd2ss(Xmm destination, Xmm source)
+{
+    sse(0xF2, false, 0x5A, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
 void AssemblerX64::add(Mem destination, std::int32_t value)
 {
     group1(0, true, destination, value);

@@ -219,7 +219,7 @@ outer().then(function (v) { log.push(v); });
 // −0, NaN, the infinities — and of the other kinds, as values and as
 // conditions; `walks.js`, for-of loops and array patterns over plain arrays
 // (walked in place) and over everything else, with the iteration protocol
-// left alone, replaced, and changed in the middle of a loop; and the six
+// left alone, replaced, and changed in the middle of a loop; and the ones
 // in `more_fixtures`, each a kind of hot site the code answers itself, run
 // while what the site found changes under it. Each `.txt` is the answer its
 // script must give.
@@ -233,6 +233,10 @@ constexpr std::string_view more_fixtures[] = {
     "functions", // calls between script functions, in every shape a call takes
     "collections", // Map and Set by every kind of key, literals, array patterns, template literals
     "inlining", // small functions written into their callers, and every way such a call turns out otherwise
+    "branches", // conditions of every kind of value, in loops and in functions written into their callers
+    "shapes", // one property read from objects of many shapes, and lengths
+    "elements", // arrays and every kind of typed array read and written by index
+    "invocations", // functions called by built-ins, in every way such a call can end
 };
 
 std::string fixture(std::string const& name)

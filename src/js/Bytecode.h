@@ -236,6 +236,15 @@ struct CodeBlock {
     mutable std::unique_ptr<jit::Code> jit_optimized;
     mutable jit::Tier tier;
     mutable bool optimize_refused = false;
+    // Optimized code that left through its guards too often is made again
+    // from what the sites have seen since: how many times that has been
+    // done, the code it replaced (frames may still be running it), and for
+    // each instruction whether optimized code has left at it (1) or inside
+    // a call written in at it (2), which the next writing does not guess
+    // the same way again.
+    mutable std::uint8_t reoptimized = 0;
+    mutable std::vector<std::unique_ptr<jit::Code>> jit_retired;
+    mutable std::unique_ptr<std::uint8_t[]> exit_flags;
 };
 
 // How a run of a frame ended.

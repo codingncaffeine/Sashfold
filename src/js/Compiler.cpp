@@ -3212,12 +3212,47 @@ private:
 
 } // namespace
 
+namespace {
+
+// A jump whose target is another jump that the same value would take (or
+// pass) goes where that one leads: `a && b && c` leaves from its first
+// false operand to its end in one jump instead of one per operand.
+void thread_jumps(CodeBlock& code)
+{
+    auto const count = static_cast<std::uint32_t>(code.code.size());
+    for (Instruction& ins : code.code) {
+        bool const keeps_false = ins.op == Opcode::JumpIfFalseKeep;
+        bool const keeps_true = ins.op == Opcode::JumpIfTrueKeep;
+        bool const plain = ins.op == Opcode::Jump || ins.op == Opcode::JumpIfTrue || ins.op == Opcode::JumpIfFalse;
+        if (!keeps_false && !keeps_true && !plain)
+            continue;
+        for (int hops = 0; hops < 16 && ins.a < count; ++hops) {
+            Instruction const& at = code.code[ins.a];
+            std::uint32_t next = ins.a;
+            if (at.op == Opcode::Jump)
+                next = at.a;
+            else if ((keeps_false && at.op == Opcode::JumpIfFalseKeep) || (keeps_true && at.op == Opcode::JumpIfTrueKeep))
+                next = at.a;
+            else if ((keeps_false && at.op == Opcode::JumpIfTrueKeep) || (keeps_true && at.op == Opcode::JumpIfFalseKeep))
+                next = ins.a + 1;
+            if (next == ins.a || next >= count)
+                break;
+            ins.a = next;
+        }
+    }
+}
+
+}
+
 std::unique_ptr<CodeBlock> compile_function_body(FunctionNode const& node, Heap& heap, std::string* error)
 {
     Compiler compiler(node, heap);
     if (node.is_program_body)
         compiler.track_completion();
-    return compiler.compile(error);
+    std::unique_ptr<CodeBlock> code = compiler.compile(error);
+    if (code)
+        thread_jumps(*code);
+    return code;
 }
 
 std::unique_ptr<CodeBlock> compile_parameter_list(FunctionNode const& node, Heap& heap, std::string* error)

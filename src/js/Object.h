@@ -1424,6 +1424,7 @@ public:
         , m_bytes(byte_length, 0)
         , m_max_byte_length(max_byte_length)
     {
+        refresh();
     }
 
     std::size_t byte_length() const
@@ -1448,6 +1449,7 @@ public:
         m_external = nullptr;
         m_external_length = 0;
         m_detached = true;
+        refresh();
     }
     // A resizable buffer's new length, within its maximum; new bytes are
     // zero. A buffer over another's bytes asks its owner (a WebAssembly
@@ -1456,10 +1458,14 @@ public:
     {
         if (m_block)
             return m_block->grow(byte_length);
-        if (m_external_owner != nullptr)
-            return external_resize_hook != nullptr && external_resize_hook(*this, byte_length);
+        if (m_external_owner != nullptr) {
+            bool const done = external_resize_hook != nullptr && external_resize_hook(*this, byte_length);
+            refresh();
+            return done;
+        }
         std::size_t const before = m_bytes.capacity();
         m_bytes.resize(byte_length, 0);
+        refresh();
         if (Heap* owner = heap(); owner != nullptr && m_bytes.capacity() > before)
             owner->grew(m_bytes.capacity() - before);
         return true;
@@ -1474,8 +1480,13 @@ public:
         m_external_owner = owner;
         m_external = bytes;
         m_external_length = length;
+        refresh();
     }
-    void set_external_length(std::size_t length) { m_external_length = length; }
+    void set_external_length(std::size_t length)
+    {
+        m_external_length = length;
+        refresh();
+    }
     // A SharedArrayBuffer's block, which other agents' buffers may share.
     // `fixed_length`: a fixed-length view of the block's first bytes (a
     // shared WebAssembly memory's `buffer`, which keeps the length it had
@@ -1487,6 +1498,7 @@ public:
         m_shared = true;
         m_block_length = fixed_length;
         m_max_byte_length = fixed_length ? std::nullopt : m_block->max();
+        refresh();
     }
     std::optional<std::size_t> fixed_block_length() const { return m_block_length; }
     std::shared_ptr<SharedBlock> const& shared_block() const { return m_block; }
@@ -1507,6 +1519,26 @@ private:
     Cell* m_external_owner = nullptr;
     std::uint8_t* m_external = nullptr;
     std::size_t m_external_length = 0;
+    // Where the bytes are and how many there are, as two plain words the
+    // machine code reads: kept by every change above. A shared block's
+    // (which another thread may grow) are not given: null and 0, as for a
+    // detached buffer, so the code takes neither.
+    std::uint8_t* m_data_now = nullptr;
+    std::size_t m_length_now = 0;
+    void refresh()
+    {
+        if (m_block) {
+            m_data_now = nullptr;
+            m_length_now = 0;
+        } else if (m_external_owner != nullptr) {
+            m_data_now = m_external;
+            m_length_now = m_external_length;
+        } else {
+            m_data_now = m_bytes.data();
+            m_length_now = m_bytes.size();
+        }
+    }
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
 };
 
 // A typed array (§10.4.5, §23.2): a view of elements of one type over an
@@ -1568,6 +1600,10 @@ private:
     std::size_t m_byte_offset;
     std::optional<std::size_t> m_length; // [[ArrayLength]]; absent = auto
     ElementType m_type;
+    // [[ArrayLength]] as a plain word the machine code reads: 0 for a
+    // length-tracking view, which that code leaves alone.
+    std::size_t m_fixed_length = 0;
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
 };
 
 // A DataView (§25.3): a window of bytes over an ArrayBuffer, read and

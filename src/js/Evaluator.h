@@ -371,6 +371,9 @@ struct Interpreter::Impl {
     void note_miss(PropertySite const&, PropertyEntry const* found, std::string_view label, char const* where, bool recorded);
     void note_keyed_generic(Object const* target, PropertyKey const& key, char const* where);
     void clear_dead_feedback();
+    // The cells optimized code names by address (jit::Code::embedded),
+    // kept alive: the code stays where it is, and a frame may be running it.
+    std::vector<Cell*> optimized_cells;
     // A literal's properties by the transitions their shapes took before
     // (DefinePropertyNamed), and the strings of small integers: two small
     // caches, each emptied at every collection.
@@ -498,6 +501,13 @@ struct Interpreter::Impl {
     Value keyed_hit(ElementSite* site, Value const* operands);
     bool keyed_store_hit(ElementSite* site, Value* operands);
     RunStatus vm_run(Frame& frame);
+    // vm_run's loop from a frame to run, or (`have`) from the status a
+    // run of `current` just ended with.
+    RunStatus vm_loop(Frame* current, RunStatus status, bool have, std::uint64_t* executed);
+    // The code that calls a function's compiled code from C++
+    // (jit::write_invoke), written at the first call that wants it.
+    jit::Invoke invoke = nullptr;
+    bool invoke_tried = false;
     // One frame's instructions, until it ends, suspends, throws past its own
     // handlers, or switches to another frame (`next`): a call the loop
     // makes itself, or such a call's return. vm_run goes from one to the

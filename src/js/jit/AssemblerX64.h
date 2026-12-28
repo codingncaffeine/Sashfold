@@ -159,6 +159,15 @@ public:
     void test8(Mem, std::uint8_t value);
     void or8(Mem, std::uint8_t value);
     void mov8(Mem destination, std::uint8_t value); // a byte stored
+    // Loads of a byte and of a 16-bit word, zero- or sign-extended to 32
+    // bits (the upper half cleared), and stores of a register's low byte
+    // and low word.
+    void movzx8(Reg destination, Mem source);
+    void movsx8(Reg destination, Mem source);
+    void movzx16(Reg destination, Mem source);
+    void movsx16(Reg destination, Mem source);
+    void mov8(Mem destination, Reg source);
+    void mov16(Mem destination, Reg source);
     void set(Cond, Reg); // the register's low byte, 1 when the condition holds
     // Doubles. A double's bits to and from a general register, an int32 to
     // a double and a double truncated to an int32 (0x80000000 for one out
@@ -172,6 +181,14 @@ public:
     void cvtsi2sd(Xmm destination, Reg source32);
     void cvtsi2sd64(Xmm destination, Reg source64);
     void cvttsd2si(Reg destination32, Xmm source);
+    void cvttsd2si64(Reg destination64, Xmm source); // 0x8000000000000000 for one out of range or a NaN
+    // A double and a float in memory, and one made the other.
+    void movsd(Xmm destination, Mem source);
+    void movsd(Mem destination, Xmm source);
+    void movss(Xmm destination, Mem source);
+    void movss(Mem destination, Xmm source);
+    void cvtss2sd(Xmm destination, Xmm source);
+    void cvtsd2ss(Xmm destination, Xmm source);
     void addsd(Xmm, Xmm);
     void subsd(Xmm, Xmm);
     void mulsd(Xmm, Xmm);

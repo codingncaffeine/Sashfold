@@ -445,6 +445,7 @@ TypedArrayObject::TypedArrayObject(Object* prototype, ElementType type, ArrayBuf
     , m_byte_offset(offset)
     , m_length(count)
     , m_type(type)
+    , m_fixed_length(count.value_or(0))
 {
 }
 
@@ -453,6 +454,7 @@ void TypedArrayObject::attach(ArrayBufferObject* the_buffer, std::size_t offset,
     m_buffer = the_buffer;
     m_byte_offset = offset;
     m_length = count;
+    m_fixed_length = count.value_or(0);
 }
 
 bool TypedArrayObject::is_out_of_bounds() const

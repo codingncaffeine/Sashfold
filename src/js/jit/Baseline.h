@@ -20,10 +20,12 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <string>
 #include <vector>
 
 namespace sashfold::js {
 
+class Cell;
 struct CodeBlock;
 struct ElementSite;
 class FeedbackVector;
@@ -273,6 +275,18 @@ struct Layout {
     std::int32_t entry_slot = 0; // uint32
     std::int32_t entry_accessor = 0; // a bool
     std::int32_t array_length = 0; // uint32
+    // A typed array: its element type (a byte), its buffer, its offset
+    // into it and its fixed count of elements (0 when it has none), and a
+    // buffer's bytes and how many there are now (null and 0 when the code
+    // is not to touch them).
+    bool typed = false;
+    std::uint8_t class_typed_array = 0;
+    std::int32_t typed_type = 0;
+    std::int32_t typed_buffer = 0;
+    std::int32_t typed_offset = 0;
+    std::int32_t typed_fixed_length = 0;
+    std::int32_t buffer_data = 0;
+    std::int32_t buffer_length = 0;
     std::uint32_t const* prototype_epoch = nullptr;
     // The interpreter's cache for sites of many shapes (StubCache): where
     // its slots lie, and in a slot its key, its answer and its being a
@@ -319,6 +333,14 @@ struct Code {
     Entry entry = nullptr;
     std::uint32_t instructions = 0;
     std::uint32_t inline_instructions = 0; // the ones with a template
+    // SASHFOLD_OPT_TRACE: how often optimized code left by each of its
+    // guards, and which instruction each guard is of.
+    std::vector<std::uint64_t> exit_counts;
+    std::vector<std::string> exit_names;
+    // The cells optimized code names by address (the shapes it compares an
+    // object's with, the prototypes it reads from): the engine keeps them
+    // alive for as long as the code may run.
+    std::vector<Cell*> embedded;
     std::size_t code_bytes = 0; // the instructions' code, without the table
     // Each instruction's address, by pc: where other code that switches to
     // a frame of this block jumps.
@@ -366,6 +388,28 @@ private:
     std::vector<platform::ExecutableMemory> m_chunks;
     std::size_t m_used = 0; // of the last chunk
 };
+
+// A call the engine makes of a function's compiled code from C++ (a
+// built-in calling the function it was handed): the function's own entry
+// for calls (Function::call_entry), the function, how many arguments, and
+// where `this` lies with the arguments after it. `invoke` is the code that
+// makes it, written once per interpreter (null where there is none): the
+// frame on top of the machine's stacks is the caller, as for a call from
+// machine code. It answers `invoked` with the result's bits in `result`
+// when the function returned to it; `invoke_declined`, with nothing done,
+// when the entry does not take the call; else the RunStatus the callee's
+// code left with (`next` as Code::Entry gives it), its frame still pushed.
+struct Invocation {
+    void const* entry = nullptr;
+    void* function = nullptr;
+    std::uint64_t argc = 0;
+    Value const* this_and_arguments = nullptr;
+    std::uint64_t result = 0;
+};
+inline constexpr std::uint32_t invoked = 0xFD;
+inline constexpr std::uint32_t invoke_declined = 0xFC;
+using Invoke = std::uint32_t (*)(void* interpreter, Frame* top, Frame** next, Invocation* invocation);
+Invoke write_invoke(Layout const&, CodeSpace&);
 
 // The block's machine code; null when this build has no backend, the OS
 // refuses the memory or the assembler fails. `feedback` is the block's
