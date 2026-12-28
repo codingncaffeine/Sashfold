@@ -1356,15 +1356,30 @@ void GraphWriter::emit_moves(std::vector<Move> moves)
         if (made)
             continue;
         // Every place written is still read: the first one's value kept
-        // aside, and read from there by the moves that wanted it.
+        // aside, and read from there by the moves that wanted it. Which
+        // spare register it is kept in goes by the value that lies there
+        // now, the one those moves read: a slot is given to one value
+        // after another, and the value about to be written to it may be
+        // a double where the one lying in it is not.
         Loc const place = moves.front().to;
-        bool const doubles = at(place.node).rep == Rep::Float64;
+        NodeId lying = no_node;
+        for (Move const& move : moves) {
+            if (move.from == place) {
+                lying = move.from.node;
+                break;
+            }
+        }
+        if (lying == no_node) {
+            fail();
+            return;
+        }
+        bool const doubles = at(lying).rep == Rep::Float64;
         Move aside;
         aside.from = place;
-        aside.from.node = place.node;
+        aside.from.node = lying;
         aside.to.kind = doubles ? Loc::Xmm : Loc::Gpr;
         aside.to.reg = doubles ? number(scratch_xmm) : number(Reg::rax);
-        aside.to.node = place.node;
+        aside.to.node = lying;
         emit_move(aside);
         bool turned = false;
         for (Move& move : moves) {

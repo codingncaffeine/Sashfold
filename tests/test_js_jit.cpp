@@ -496,6 +496,19 @@ int main(int argc, char** argv)
             else
                 CHECK_EQ(js::jit::graph_blocks_written(), written_before);
         }
+        // The moves between blocks when more values are held in slots than
+        // the processor has registers, and a slot goes from a boxed value
+        // to a double: a script that random testing found, run at the
+        // counts it was found with (which loops are taken up when decides
+        // which values come to share a slot).
+        if constexpr (js::jit::graph_available) {
+            js::jit::set_optimizing(js::jit::Optimizing::Graph);
+            js::jit::set_mode(js::jit::Mode::Tiered);
+            js::jit::set_threshold(3);
+            js::jit::set_optimize_threshold(5);
+            js::Interpreter in;
+            CHECK_EQ(test::eval_string(in, fixture("rings.js")), fixture("rings.txt"));
+        }
         js::jit::set_optimizing(js::jit::Optimizing::OnePass);
         if constexpr (js::jit::graph_available)
             check_loops_count_toward_optimizing();
