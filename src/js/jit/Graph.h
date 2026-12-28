@@ -55,6 +55,13 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(Int32Shl) X(Int32Sar) X(Int32Shr) /* the count is a constant: bits */                                     \
     X(Float64Add) X(Float64Sub) X(Float64Mul) X(Float64Div)                                                     \
     X(Int32Compare) X(Float64Compare) /* aux: the BinaryOp */                                                   \
+    /* an equality of two values taken for strings (aux: the BinaryOp): one string, or two atoms, is         \
+       answered at once; two of one length are the step's to read. bits: 1 the second input is a string    \
+       the code names, 2 that string is an atom, 4 the first is a string the code names too */            \
+    X(StringEqual)                                                                                             \
+    /* a strict equality with undefined, null, true or false (bits: which; aux: the BinaryOp): the same    \
+       value or not, whatever the input is */                                                               \
+    X(SameValue)                                                                                               \
     /* the frame */                                                                                            \
     X(StoreFrameSlot) /* bits: the slot; input: the value */                                                   \
     /* a call of a function of numbers alone (Math.sqrt, Math.imul): the callee checked, then its sum */     \

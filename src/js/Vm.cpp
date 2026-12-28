@@ -184,6 +184,7 @@ CodeBlock const* Interpreter::Impl::compiled_body(FunctionNode const& node)
         return nullptr;
     }
     CodeBlock const* raw = code.get();
+    node.compiled_code = raw;
     code_blocks.emplace(&node, std::move(code));
     return raw;
 }
@@ -1227,6 +1228,24 @@ Frame* Interpreter::Impl::enter_call(Value const& callee, Value const& this_argu
     return frame;
 }
 
+void Interpreter::Impl::prepare_closure(ScriptFunction& function)
+{
+    // A closure of a function whose body is compiled already (another
+    // closure of it was called): the body, after enter_call's tests, and
+    // the machine code's entry for a call, so that its first call is made
+    // like any later one and code that had the callee built in finds it
+    // to be the function it was written for. A callback written where it
+    // is passed is a new closure at every call of the function around it.
+    FunctionNode const& node = function.node();
+    CodeBlock const* const code = node.compiled_code;
+    if (code == nullptr || node.is_class_constructor || node.is_generator || node.is_async || node.scope == nullptr || node.dynamic
+        || node.is_default_constructor)
+        return;
+    function.set_compiled(code);
+    if (code->jit && code->jit->call_entry != nullptr)
+        function.set_call_entry(code->jit->call_entry);
+}
+
 Frame* Interpreter::Impl::enter_plain_call(Frame& caller, Instruction const& call)
 {
     std::uint32_t const argc = call.a;
@@ -1239,11 +1258,22 @@ Frame* Interpreter::Impl::enter_plain_call(Frame& caller, Instruction const& cal
         return nullptr;
     auto& function = *static_cast<ScriptFunction*>(object);
     // Its body compiled is enter_call's doing, after its tests: no class
-    // constructor, generator or async body, no names found by name.
-    CodeBlock const* const code = function.compiled();
-    if (code == nullptr)
-        return nullptr;
+    // constructor, generator or async body, no names found by name. A
+    // closure made a moment ago has not been through there, but its body
+    // has when another closure of the same function was called: taken
+    // from there, after the same tests. (Else the first call of every new
+    // closure went the long way, which hands the callee to the run loop
+    // and leaves the caller's optimized code for the rest of its run: a
+    // callback written where it is passed is a new closure each time.)
     FunctionNode const& node = function.node();
+    CodeBlock const* code = function.compiled();
+    if (code == nullptr) {
+        if (node.compiled_code == nullptr || node.is_class_constructor || node.is_generator || node.is_async || node.scope == nullptr || node.dynamic
+            || node.is_default_constructor)
+            return nullptr;
+        code = node.compiled_code;
+        function.set_compiled(code);
+    }
     // OrdinaryCallBindThis (§10.2.1.2), but a primitive's wrapper.
     Value this_value;
     bool global_this = false;

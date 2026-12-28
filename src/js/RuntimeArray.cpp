@@ -91,12 +91,16 @@ std::optional<ArrayObject*> array_create(Interpreter& in, double length)
 
 // ArraySpeciesCreate (§10.4.2.3): an array unless the original is one
 // whose constructor names a species, which is then constructed.
-std::optional<Value> array_species_create(Interpreter& in, Object& original, double length)
+std::optional<Value> array_species_create(Interpreter& in, Object& original, double length, bool* made_plain = nullptr)
 {
+    // (`made_plain`: the caller fills the engine's own array from the
+    // front, and is told when the answer is one, made empty.)
     auto const plain = [&]() -> std::optional<Value> {
-        std::optional<ArrayObject*> const array = array_create(in, length);
+        std::optional<ArrayObject*> const array = array_create(in, made_plain != nullptr && length <= max_array_length ? 0 : length);
         if (!array)
             return std::nullopt;
+        if (made_plain != nullptr)
+            *made_plain = true;
         return Value::object(*array);
     };
     std::optional<bool> const array = in.is_array(original);
@@ -126,6 +130,12 @@ std::optional<Value> array_species_create(Interpreter& in, Object& original, dou
             constructor = Value::undefined();
     }
     if (constructor->is_undefined())
+        return plain();
+    // This realm's own %Array%, as an array's species is unless a page
+    // has said otherwise: constructing it with the length is ArrayCreate
+    // of that length (a length is an integer here, so the constructor's
+    // one-number case makes exactly that array or that RangeError).
+    if (constructor->is_object() && constructor->as_object() == in.intrinsics().array_constructor)
         return plain();
     if (!Interpreter::is_constructor(*constructor))
         return in.throw_type_error("object.constructor[Symbol.species] is not a constructor");
@@ -881,6 +891,362 @@ std::optional<Value> construct_array(Interpreter& in, Args args, Object* new_tar
     return Value::object(array);
 }
 
+// The methods that call a function for each element, written in the
+// language itself: a call from script to script is one the machine code
+// makes on its own (and can build into the caller), where a native in
+// between pays for two crossings an element. Each follows its section of
+// §23.1.3 step for step. For an array (which no script sees a Get or a
+// HasProperty of) the element is read first and asked after only when it
+// is undefined, so a dense array costs one read an element; any other
+// object is asked HasProperty, then Get, as written.
+//
+// What the script is handed, none of it reachable from a page: whether a
+// value is an array object, whether it is callable, the TypeError for one
+// that is not, ToObject, LengthOfArrayLike, and Call with a `this`; and
+// for the two that answer an array: ArraySpeciesCreate, whether what it
+// just made is an array of the engine's own making that nothing else can
+// reach yet (then the script fills it from the front: a value appended,
+// or a hole left where the original had none, each step what
+// CreateDataPropertyOrThrow at the next index would do), and that
+// operation itself for any other object.
+constexpr std::string_view scripted_array_source = R"js(
+(function (isArray, callable, notCallable, toObject, lengthOf, callWith, create, plain, append, skip, define) {
+    "use strict";
+    return {
+        filter(callbackfn, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(callbackfn)) notCallable(callbackfn);
+            const A = create(O, 0);
+            if (!plain()) {
+                let to = 0;
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        if (thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O)) define(A, to++, v);
+                    }
+                }
+            } else if (isArray(O)) {
+                for (let k = 0; k < len; k++) {
+                    const v = O[k];
+                    if (v !== void 0 || k in O) {
+                        if (thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O)) append(A, v);
+                    }
+                }
+            } else {
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        if (thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O)) append(A, v);
+                    }
+                }
+            }
+            return A;
+        },
+        map(callbackfn, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(callbackfn)) notCallable(callbackfn);
+            const A = create(O, len);
+            if (!plain()) {
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        define(A, k, thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O));
+                    }
+                }
+            } else if (isArray(O)) {
+                for (let k = 0; k < len; k++) {
+                    const v = O[k];
+                    if (v !== void 0 || k in O) append(A, thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O));
+                    else skip(A);
+                }
+            } else {
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        append(A, thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O));
+                    } else {
+                        skip(A);
+                    }
+                }
+            }
+            return A;
+        },
+        forEach(callbackfn, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(callbackfn)) notCallable(callbackfn);
+            if (isArray(O)) {
+                for (let k = 0; k < len; k++) {
+                    const v = O[k];
+                    if (v !== void 0 || k in O) {
+                        if (thisArg === void 0) callbackfn(v, k, O); else callWith(callbackfn, thisArg, v, k, O);
+                    }
+                }
+            } else {
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        if (thisArg === void 0) callbackfn(v, k, O); else callWith(callbackfn, thisArg, v, k, O);
+                    }
+                }
+            }
+        },
+        some(callbackfn, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(callbackfn)) notCallable(callbackfn);
+            if (isArray(O)) {
+                for (let k = 0; k < len; k++) {
+                    const v = O[k];
+                    if (v !== void 0 || k in O) {
+                        if (thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O)) return true;
+                    }
+                }
+            } else {
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        if (thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O)) return true;
+                    }
+                }
+            }
+            return false;
+        },
+        every(callbackfn, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(callbackfn)) notCallable(callbackfn);
+            if (isArray(O)) {
+                for (let k = 0; k < len; k++) {
+                    const v = O[k];
+                    if (v !== void 0 || k in O) {
+                        if (!(thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O))) return false;
+                    }
+                }
+            } else {
+                for (let k = 0; k < len; k++) {
+                    if (k in O) {
+                        const v = O[k];
+                        if (!(thisArg === void 0 ? callbackfn(v, k, O) : callWith(callbackfn, thisArg, v, k, O))) return false;
+                    }
+                }
+            }
+            return true;
+        },
+        find(predicate, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(predicate)) notCallable(predicate);
+            for (let k = 0; k < len; k++) {
+                const v = O[k];
+                if (thisArg === void 0 ? predicate(v, k, O) : callWith(predicate, thisArg, v, k, O)) return v;
+            }
+            return void 0;
+        },
+        findIndex(predicate, thisArg) {
+            let O = this, len;
+            if (isArray(O)) len = O.length; else { O = toObject(O); len = lengthOf(O); }
+            if (!callable(predicate)) notCallable(predicate);
+            for (let k = 0; k < len; k++) {
+                const v = O[k];
+                if (thisArg === void 0 ? predicate(v, k, O) : callWith(predicate, thisArg, v, k, O)) return k;
+            }
+            return -1;
+        },
+    };
+})
+)js";
+
+bool is_array_object(Value const& value)
+{
+    return value.is_object() && value.as_object()->class_id() == Object::Class::Array;
+}
+
+bool scripted_is_array_quick(Value const* operands, Value* result)
+{
+    *result = Value::boolean(is_array_object(operands[1]));
+    return true;
+}
+
+bool scripted_callable_quick(Value const* operands, Value* result)
+{
+    *result = Value::boolean(Interpreter::is_callable(operands[1]));
+    return true;
+}
+
+// Whether the array ArraySpeciesCreate answered last was its own plain one
+// (read by the script at once, before anything else can run).
+thread_local bool scripted_made_plain = false;
+
+bool scripted_append_quick(Value const* operands, Value* result)
+{
+    if (!is_array_object(operands[1]))
+        return false;
+    auto& array = static_cast<ArrayObject&>(*operands[1].as_object());
+    // (Only where the write is one into the dense storage's end: no cell is made.)
+    if (array.length() != array.dense_size() || array.length() == 0xFFFFFFFFu)
+        return false;
+    array.push(operands[2]);
+    *result = Value::undefined();
+    return true;
+}
+
+bool scripted_skip_quick(Value const* operands, Value* result)
+{
+    if (!is_array_object(operands[1]))
+        return false;
+    auto& array = static_cast<ArrayObject&>(*operands[1].as_object());
+    if (array.length() == 0xFFFFFFFFu)
+        return false;
+    array.set_length(array.length() + 1);
+    *result = Value::undefined();
+    return true;
+}
+
+// The realm's object of those methods, made by running the script with
+// what it is handed; null when that fails (the natives serve then).
+Object* scripted_array_methods(Interpreter& in)
+{
+    if (Object* const made = in.intrinsics().scripted_array_methods)
+        return made;
+    Interpreter::Roots const roots(in);
+    Outcome const outcome = in.run_script(scripted_array_source, "array-methods", true);
+    if (!outcome.ok || !Interpreter::is_callable(outcome.value))
+        return nullptr;
+    in.root(outcome.value);
+    NativeFunction* const is_array = in.new_native("", 1, [](Interpreter&, Value const&, Args args) -> std::optional<Value> {
+        return Value::boolean(is_array_object(argument(args, 0)));
+    });
+    is_array->set_quick(scripted_is_array_quick, 1);
+    in.root(Value::object(is_array));
+    NativeFunction* const callable = in.new_native("", 1, [](Interpreter&, Value const&, Args args) -> std::optional<Value> {
+        return Value::boolean(Interpreter::is_callable(argument(args, 0)));
+    });
+    callable->set_quick(scripted_callable_quick, 1);
+    in.root(Value::object(callable));
+    NativeFunction* const not_callable = in.new_native("", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        return interp.throw_type_error(interp.describe(argument(args, 0)) + " is not a function");
+    });
+    in.root(Value::object(not_callable));
+    NativeFunction* const to_object = in.new_native("", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        std::optional<Object*> const object = interp.to_object(argument(args, 0));
+        if (!object)
+            return std::nullopt;
+        return Value::object(*object);
+    });
+    in.root(Value::object(to_object));
+    NativeFunction* const length_of = in.new_native("", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        std::optional<double> const length = interp.length_of_array_like(*argument(args, 0).as_object());
+        if (!length)
+            return std::nullopt;
+        return Value::number(*length);
+    });
+    in.root(Value::object(length_of));
+    NativeFunction* const call_with = in.new_native("", 5, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        Value const passed[3] = { argument(args, 2), argument(args, 3), argument(args, 4) };
+        return interp.call(argument(args, 0), argument(args, 1), passed);
+    });
+    in.root(Value::object(call_with));
+    NativeFunction* const create = in.new_native("", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        // ArraySpeciesCreate, with its answer noted as plain when it is
+        // the array of step 2 or 6: made empty then, whatever length was
+        // asked for, since the script fills it from the front (a length
+        // no array can have is still that step's RangeError).
+        scripted_made_plain = false;
+        Object& original = *argument(args, 0).as_object();
+        std::optional<double> const length = interp.to_number(argument(args, 1));
+        if (!length)
+            return std::nullopt;
+        bool plain = false;
+        std::optional<Value> const created = array_species_create(interp, original, *length, &plain);
+        if (!created)
+            return std::nullopt;
+        scripted_made_plain = plain;
+        return created;
+    });
+    in.root(Value::object(create));
+    NativeFunction* const plain = in.new_native("", 0, [](Interpreter&, Value const&, Args) -> std::optional<Value> {
+        bool const was = scripted_made_plain;
+        scripted_made_plain = false;
+        return Value::boolean(was);
+    });
+    in.root(Value::object(plain));
+    NativeFunction* const append = in.new_native("", 2, [](Interpreter&, Value const&, Args args) -> std::optional<Value> {
+        if (is_array_object(argument(args, 0)))
+            static_cast<ArrayObject&>(*argument(args, 0).as_object()).push(argument(args, 1));
+        return Value::undefined();
+    });
+    append->set_quick(scripted_append_quick, 2);
+    in.root(Value::object(append));
+    NativeFunction* const skip = in.new_native("", 1, [](Interpreter&, Value const&, Args args) -> std::optional<Value> {
+        if (is_array_object(argument(args, 0))) {
+            auto& array = static_cast<ArrayObject&>(*argument(args, 0).as_object());
+            if (array.length() != 0xFFFFFFFFu)
+                array.set_length(array.length() + 1);
+        }
+        return Value::undefined();
+    });
+    skip->set_quick(scripted_skip_quick, 1);
+    in.root(Value::object(skip));
+    NativeFunction* const define = in.new_native("", 3, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        // CreateDataPropertyOrThrow (§7.3.7).
+        std::optional<double> const index = interp.to_number(argument(args, 1));
+        if (!index)
+            return std::nullopt;
+        std::optional<bool> const made = create_at(interp, *argument(args, 0).as_object(), *index, argument(args, 2));
+        if (!made)
+            return std::nullopt;
+        if (!*made)
+            return interp.throw_type_error("Cannot define a property on the object: it is not extensible, or the property cannot be redefined");
+        return Value::undefined();
+    });
+    in.root(Value::object(define));
+    Value const handed[11] = { Value::object(is_array), Value::object(callable), Value::object(not_callable), Value::object(to_object),
+        Value::object(length_of), Value::object(call_with), Value::object(create), Value::object(plain), Value::object(append),
+        Value::object(skip), Value::object(define) };
+    std::optional<Value> const methods = in.call(outcome.value, Value::undefined(), handed);
+    if (!methods || !methods->is_object()) {
+        if (!methods)
+            in.take_exception();
+        return nullptr;
+    }
+    in.root(*methods);
+    // Each takes one argument as §23.1.3 counts them (`thisArg` is optional).
+    for (std::string_view const name : { "forEach", "some", "every", "find", "findIndex", "filter", "map" }) {
+        std::optional<Value> const method = methods->as_object()->get(in, in.key(name), *methods);
+        if (!method || !method->is_object()) {
+            if (!method)
+                in.take_exception();
+            return nullptr;
+        }
+        if (!method->as_object()->define_own_property(PropertyKey::atom(in.atoms().length), PropertyDescriptor::data(Value::int32(1), Configurable)))
+            return nullptr;
+    }
+    in.intrinsics().scripted_array_methods = methods->as_object();
+    return methods->as_object();
+}
+
+
+// One of those methods, for the property of the array prototype it is the
+// value of; the native in its place when the script could not be run.
+Value scripted_array_method(Object&, PropertyKey const& key, RealmRecord& realm)
+{
+    Interpreter& in = *realm.interpreter;
+    Interpreter::RealmScope const scope(in, &realm);
+    std::string const name = key.is_string() && key.as_cell() != nullptr ? key.as_atom()->to_utf8() : std::string();
+    if (Object* const methods = scripted_array_methods(in)) {
+        if (std::optional<Value> const method = methods->get(in, key, Value::object(methods)); method && method->is_object())
+            return *method;
+        if (in.has_exception())
+            in.take_exception();
+    }
+    Visit const kind = name == "forEach" ? Visit::ForEach : name == "some" ? Visit::Some : name == "every" ? Visit::Every : name == "find" ? Visit::Find
+        : name == "filter" ? Visit::Filter : name == "map" ? Visit::Map : Visit::FindIndex;
+    return Value::object(in.new_native(name, 1, [kind](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, kind); }));
+}
+
 void install_prototype(Interpreter& in, Object& prototype)
 {
     define_method(in, prototype, "at", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
@@ -996,7 +1362,7 @@ void install_prototype(Interpreter& in, Object& prototype)
         }
         return Value::object(&object);
     });
-    define_method(in, prototype, "every", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::Every); });
+    prototype.put_lazy_value(in.key("every"), scripted_array_method, *in.current_realm(), builtin_attributes);
     define_method(in, prototype, "fill", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         // §23.1.3.7.
         Interpreter::Roots const roots(interp);
@@ -1018,9 +1384,9 @@ void install_prototype(Interpreter& in, Object& prototype)
         }
         return Value::object(subject->object);
     });
-    define_method(in, prototype, "filter", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::Filter); });
-    define_method(in, prototype, "find", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::Find); });
-    define_method(in, prototype, "findIndex", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::FindIndex); });
+    prototype.put_lazy_value(in.key("filter"), scripted_array_method, *in.current_realm(), builtin_attributes);
+    prototype.put_lazy_value(in.key("find"), scripted_array_method, *in.current_realm(), builtin_attributes);
+    prototype.put_lazy_value(in.key("findIndex"), scripted_array_method, *in.current_realm(), builtin_attributes);
     define_method(in, prototype, "findLast", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::FindLast); });
     define_method(in, prototype, "findLastIndex", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::FindLastIndex); });
     define_method(in, prototype, "flat", 0, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
@@ -1061,7 +1427,7 @@ void install_prototype(Interpreter& in, Object& prototype)
             return std::nullopt;
         return *created;
     });
-    define_method(in, prototype, "forEach", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::ForEach); });
+    prototype.put_lazy_value(in.key("forEach"), scripted_array_method, *in.current_realm(), builtin_attributes);
     define_method(in, prototype, "includes", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, false, true); });
     define_method(in, prototype, "indexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, false, false); });
     define_method(in, prototype, "join", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
@@ -1079,7 +1445,7 @@ void install_prototype(Interpreter& in, Object& prototype)
         return join_elements(interp, *subject->object, subject->length, separator, false);
     });
     define_method(in, prototype, "lastIndexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) { return index_of(interp, this_value, args, true, false); });
-    define_method(in, prototype, "map", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::Map); });
+    prototype.put_lazy_value(in.key("map"), scripted_array_method, *in.current_realm(), builtin_attributes);
     define_method(in, prototype, "pop", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         // §23.1.3.22.
         Interpreter::Roots const roots(interp);
@@ -1245,7 +1611,7 @@ void install_prototype(Interpreter& in, Object& prototype)
             return std::nullopt;
         return *created;
     });
-    define_method(in, prototype, "some", 1, [](Interpreter& interp, Value const& this_value, Args args) { return visit_elements(interp, this_value, args, Visit::Some); });
+    prototype.put_lazy_value(in.key("some"), scripted_array_method, *in.current_realm(), builtin_attributes);
     define_method(in, prototype, "sort", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         // §23.1.3.30: the comparator is checked before `this` is touched.
         Value const comparefn = argument(args, 0);

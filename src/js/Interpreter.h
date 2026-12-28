@@ -143,6 +143,9 @@ struct Intrinsics {
     Object* shared_array_buffer_prototype = nullptr; // RuntimeShared.cpp
     Function* shared_array_buffer_constructor = nullptr;
     Object* atomics = nullptr;
+    // The array methods written in the language itself (RuntimeArray.cpp),
+    // made at the first use of one.
+    Object* scripted_array_methods = nullptr;
     Object* typed_array_prototype = nullptr; // %TypedArray.prototype%
     Function* typed_array_constructor = nullptr; // %TypedArray%
     Object* typed_array_prototypes[element_type_count] = {}; // by ElementType

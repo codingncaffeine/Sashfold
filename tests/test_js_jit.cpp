@@ -240,6 +240,8 @@ constexpr std::string_view more_fixtures[] = {
     "graph", // loop variables, joins, more values than registers, values kept across calls, and the ways out
     "callees", // callees built into the graph: their branches, their own calls, built-ins, and the ways out of each level
     "entries", // optimized code entered from outside its flow: at a catch after a callee threw, at a switch's cases, in mid-run
+    "strings", // equality with a string the code names, with strings made at run time, and with undefined, null, true and false
+    "hosted", // the array methods written in script: holes, arrays changed under them, species, proxies, `this`, what they are as functions
 };
 
 std::string fixture(std::string const& name)

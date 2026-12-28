@@ -673,6 +673,7 @@ private:
     }
     void load_element(NodeId id, Node const& node);
     void store_element(Node const& node);
+    void string_equal(NodeId id, Node const& node);
     // rdx the address a typed array's bytes begin at, for the view in
     // `object` of the type `type` and the index in `index` inside it;
     // else on to `slow`. rax and `spare` are used.
@@ -791,6 +792,8 @@ private:
     // Where each node's code begins (offsets, with the instruction it was
     // made for; the top bit for one left to the baseline), for the perf map.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> m_starts;
+    // Where each node's code begins (kept for SASHFOLD_JIT_DUMP alone).
+    std::vector<std::pair<std::uint32_t, NodeId>> m_node_starts;
     bool m_failed = false;
     std::uint32_t m_failed_at = 0;
 };
@@ -1820,6 +1823,7 @@ void GraphWriter::emit(BlockId b, NodeId id)
     bool const last = block.nodes.back() == id;
     if (node.op != Op::Constant && node.op != Op::Phi && node.inlined == no_inline && node.pc < m_count)
         m_starts.emplace_back(static_cast<std::uint32_t>(a.size()), node.pc | (node.op == Op::Generic ? 0x80000000u : 0u));
+    m_node_starts.emplace_back(static_cast<std::uint32_t>(a.size()), id);
     switch (node.op) {
     case Op::Constant:
     case Op::Phi:
@@ -2214,7 +2218,15 @@ void GraphWriter::emit(BlockId b, NodeId id)
         }
         Reg const object = gpr_of(node.inputs[0]);
         Label const exit = exit_for(node);
-        require_object(object, Reg::rax, exit);
+        // A cell (a value from sixteen up with nothing in its top sixteen
+        // bits: the numbers have those, and null, undefined, the booleans
+        // and the hole lie under sixteen), then the word an object keeps
+        // its shape in: no other kind of value keeps a shape's address
+        // there, and every cell is long enough to be read at it.
+        static_assert(sizeof(Cell) >= 24);
+        a.lea(Reg::rax, Mem::at(object, -16));
+        a.shr(Reg::rax, 48);
+        a.j(Cond::NotEqual, exit);
         a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
         a.cmp(Reg::rax, Mem::at(object, m_layout.object_shape));
         a.j(Cond::NotEqual, exit);
@@ -2228,13 +2240,13 @@ void GraphWriter::emit(BlockId b, NodeId id)
             fail();
             return;
         }
+        // (The object is of a shape the code named, which is no
+        // dictionary's: only a dictionary holds a value still to be made,
+        // Object::ready_for_lazy, so the slot's value is one.)
         Reg const object = gpr_of(node.inputs[0]);
-        Label const exit = exit_for(node);
-        a.mov(Reg::rax, Mem::at(object, m_layout.object_slots));
-        a.mov(Reg::rax, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(node.bits)));
-        require_made_value(Reg::rax, exit);
         Reg const out = out_gpr(id, node.inputs[0]);
-        a.mov(out, Reg::rax);
+        a.mov(Reg::rax, Mem::at(object, m_layout.object_slots));
+        a.mov(out, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(node.bits)));
         break;
     }
     case Op::LoadHeldSlot: {
@@ -2288,6 +2300,25 @@ void GraphWriter::emit(BlockId b, NodeId id)
     case Op::StoreElement:
         store_element(node);
         return;
+    case Op::StringEqual:
+        string_equal(id, node);
+        break;
+    case Op::SameValue: {
+        auto const op = static_cast<BinaryOp>(node.aux);
+        if (is_constant(node.inputs[0]) || (at(node.inputs[0]).rep != Rep::Tagged && at(node.inputs[0]).rep != Rep::Bool) || node.bits > 0xF) {
+            fail();
+            return;
+        }
+        Reg const in = gpr_of(node.inputs[0]);
+        a.cmp(in, static_cast<std::int32_t>(node.bits));
+        // (The flags stand while the register is chosen: nothing is written.)
+        Reg const out = out_gpr(id);
+        a.set(op == BinaryOp::StrictNotEqual ? Cond::NotEqual : Cond::Equal, Reg::rax);
+        a.movzx8(Reg::rax, Reg::rax);
+        a.or_(Reg::rax, static_cast<std::int32_t>(Value::ValueFalse));
+        a.mov(out, Reg::rax);
+        break;
+    }
     case Op::CheckKernel: {
         // The callee still the function with that kernel (a function of
         // two numbers has no kernel of one).
@@ -2825,6 +2856,83 @@ void GraphWriter::load_element(NodeId id, Node const& node)
         place(id, value);
 }
 
+void GraphWriter::string_equal(NodeId id, Node const& node)
+{
+    auto const op = static_cast<BinaryOp>(node.aux);
+    bool const strict = op == BinaryOp::StrictEqual || op == BinaryOp::StrictNotEqual;
+    bool const negated = op == BinaryOp::NotEqual || op == BinaryOp::StrictNotEqual;
+    bool const right_string = (node.bits & 1) != 0;
+    bool const right_atom = (node.bits & 2) != 0;
+    bool const left_string = (node.bits & 4) != 0;
+    if (is_constant(node.inputs[0]) || is_constant(node.inputs[1]) || at(node.inputs[0]).rep != Rep::Tagged || at(node.inputs[1]).rep != Rep::Tagged
+        || m_layout.string_length == 0 || m_layout.cell_kind == 0) {
+        fail();
+        return;
+    }
+    Reg const l = gpr_of(node.inputs[0]);
+    Reg const r = gpr_of(node.inputs[1]);
+    // (The answer in a register of its own: the operands stand for the step.)
+    Reg const out = take_gpr();
+    Exit slow = resumed(node);
+    if (slow.operands < 2) {
+        fail();
+        return;
+    }
+    slow.result = number(out);
+    slow.result_kind = Exit::Result::Boxed;
+    slow.result_slot = m_block.register_count + slow.operands - 2;
+    Label const step = slow.label;
+    Label const back = slow.back;
+    m_exits.push_back(std::move(slow));
+    Label const equal = a.label();
+    Label const unequal = a.label();
+    auto const string = [&](Reg value, Label other) {
+        a.lea(Reg::rax, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
+        a.test(value, Reg::rax);
+        a.j(Cond::NotEqual, other);
+        a.test(value, value);
+        a.j(Cond::Equal, other);
+        a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_string);
+        a.j(Cond::NotEqual, other);
+    };
+    if (right_string) {
+        // One value: that string. Otherwise the other operand is a string
+        // too, or (strictly) unequal to one.
+        a.cmp(l, r);
+        a.j(Cond::Equal, equal);
+        if (!left_string)
+            string(l, strict ? unequal : step);
+    } else {
+        string(r, step);
+        string(l, step);
+        a.cmp(l, r);
+        a.j(Cond::Equal, equal);
+    }
+    // Two strings that are not one string: unequal when both are atoms (an
+    // atom is the one string of its contents) or their lengths differ.
+    Label const by_length = a.label();
+    if (!right_atom) {
+        a.cmp8(Mem::at(r, m_layout.string_atom), 0);
+        a.j(Cond::Equal, by_length);
+    }
+    a.cmp8(Mem::at(l, m_layout.string_atom), 0);
+    a.j(Cond::NotEqual, unequal);
+    a.bind(by_length);
+    a.mov(Reg::rax, Mem::at(l, m_layout.string_length));
+    a.cmp(Reg::rax, Mem::at(r, m_layout.string_length));
+    a.j(Cond::Equal, step);
+    a.bind(unequal);
+    a.mov32(out, static_cast<std::uint32_t>(negated ? Value::ValueTrue : Value::ValueFalse));
+    a.bind(back);
+    m_late.push_back([this, equal, back, out, negated] {
+        a.bind(equal);
+        a.mov32(out, static_cast<std::uint32_t>(negated ? Value::ValueFalse : Value::ValueTrue));
+        a.jmp(back);
+    });
+    release_dead();
+    place(id, out);
+}
+
 void GraphWriter::store_element(Node const& node)
 {
     bool const typed = node.aux != 0;
@@ -3331,6 +3439,30 @@ void GraphWriter::tail()
 void GraphWriter::placed(std::byte const* base, std::size_t size)
 {
 #if !defined(_WIN32)
+    // SASHFOLD_JIT_DUMP=<dir>: the function's code written there as it is
+    // made (`objdump -D -b binary -m i386:x86-64`), and beside it where
+    // each instruction's code begins.
+    static char const* const dump = std::getenv("SASHFOLD_JIT_DUMP");
+    if (dump != nullptr) {
+        char stem[96];
+        std::snprintf(stem, sizeof stem, "/graph-%u-%p", m_block.function != nullptr ? m_block.function->source_start : 0u, static_cast<void const*>(base));
+        if (std::FILE* out = std::fopen((std::string(dump) + stem + ".bin").c_str(), "wb")) {
+            std::fwrite(base, 1, size, out);
+            std::fclose(out);
+        }
+        if (std::FILE* out = std::fopen((std::string(dump) + stem + ".map").c_str(), "w")) {
+            std::fprintf(out, "0 prologue\n");
+            for (auto const& [offset, id] : m_node_starts) {
+                Node const& node = at(id);
+                std::fprintf(out, "%x n%u %s pc %u%s %s\n", offset, id, op_name(node.op), node.pc, node.inlined == no_inline ? "" : " (built in)",
+                    opcode_name(code_of(node).code[node.pc].op));
+            }
+            std::fprintf(out, "%x late\n", m_body_end);
+            for (auto const& [offset, next] : m_marks)
+                std::fprintf(out, "%x %s\n", offset, next);
+            std::fclose(out);
+        }
+    }
     // SASHFOLD_JIT_PERF=1: the function's code in the map file perf reads.
     static bool const perf_map = std::getenv("SASHFOLD_JIT_PERF") != nullptr;
     if (!perf_map)
@@ -3400,6 +3532,33 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
     if (!graph)
         return refused("no graph", 0);
     graph::optimize(*graph);
+    if (trace) {
+        // What the graph has no nodes for, by instruction: each is the
+        // baseline's code with every value stored to the frame around it.
+        std::string left;
+        for (graph::Block const& b : graph->blocks) {
+            if (!b.reached)
+                continue;
+            for (graph::NodeId const id : b.nodes) {
+                graph::Node const& node = (*graph)[id];
+                if (node.op != graph::Op::Generic && node.op != graph::Op::Leave)
+                    continue;
+                CodeBlock const& code = node.inlined == graph::no_inline ? block : *graph->inlines[node.inlined].callee;
+                Instruction const& ins = code.code[node.pc];
+                left += ' ';
+                left += node.op == graph::Op::Leave ? "leave:" : "";
+                left += opcode_name(ins.op);
+                if (ins.op == Opcode::Binary || ins.op == Opcode::Unary)
+                    left += "." + std::to_string(ins.a);
+                left += node.inlined == graph::no_inline ? "@" : "@in:";
+                left += std::to_string(node.pc);
+            }
+        }
+        std::fprintf(stderr, "graph: the function at %u has no nodes for:%s\n", block.function != nullptr ? block.function->source_start : 0u, left.c_str());
+        static bool const whole = std::strcmp(std::getenv("SASHFOLD_OPT_TRACE"), "2") == 0;
+        if (whole)
+            std::fputs(graph->print().c_str(), stderr);
+    }
     // Written once to learn which values are read back from slots, then
     // for good with those values stored where they are made.
     GraphWriter first(block, feedback, layout, helpers, space, *graph, nullptr);

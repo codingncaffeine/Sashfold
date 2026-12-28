@@ -7,6 +7,7 @@
 #include "js/Value.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -577,6 +578,7 @@ private:
     void edge(std::uint32_t target);
     bool instruction(std::uint32_t pc);
     bool binary(std::uint32_t pc, Instruction const& ins);
+    bool string_equality(Instruction const& ins, std::uint8_t seen);
     bool named(std::uint32_t pc, Instruction const& ins);
     bool number_call(std::uint32_t pc, Instruction const& ins);
     bool quick_call(std::uint32_t pc, Instruction const& ins);
@@ -1116,6 +1118,9 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     // (Why a call stays a call, for SASHFOLD_OPT_TRACE.)
     auto const no = [&](char const* why) {
         m_call_why = why;
+        static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+        if (trace && m_inline == nullptr)
+            std::fprintf(stderr, "graph: the call at %u of the function at %u is not built in: %s\n", pc, m_at->function != nullptr ? m_at->function->source_start : 0u, why);
         return false;
     };
     if (m_sites == nullptr || ins.site == no_site)
@@ -1144,8 +1149,9 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         return no("no code yet");
     if (callee == &m_code)
         return no("itself");
-    if (!(made_from.is_strict || made_from.is_arrow))
-        return no("sloppy");
+    // (Sloppy code that reads `this` would want it made an object.)
+    if (!(made_from.is_strict || made_from.is_arrow) && made_from.uses_this)
+        return no("sloppy, and reads this");
     // (What a plain call does not enter either: a class constructor called
     // without new throws, a body with a `with` or a direct eval finds its
     // names by name.)
@@ -1707,6 +1713,62 @@ bool Builder::named(std::uint32_t pc, Instruction const& ins)
     return true;
 }
 
+bool Builder::string_equality(Instruction const& ins, std::uint8_t seen)
+{
+    // `x.kind === "door"`: a strict comparison with a string the code
+    // names is a comparison of strings whatever the other operand is (a
+    // value that is no string is unequal to one). Without such a string,
+    // the site must have seen strings alone; anything else is the step's.
+    auto const op = static_cast<BinaryOp>(ins.a);
+    bool const strict = op == BinaryOp::StrictEqual || op == BinaryOp::StrictNotEqual;
+    NodeId left = top_node(1);
+    NodeId right = top_node(0);
+    // `x === undefined`, `x !== null`: such a value is strictly equal to
+    // itself alone, so the comparison is one of the values' bits.
+    auto const plain = [&](NodeId id) {
+        Node const& node = m_graph[id];
+        return node.op == Op::Constant && node.rep == Rep::Tagged && node.source == nullptr
+            && (node.bits == Value::ValueUndefined || node.bits == Value::ValueNull || node.bits == Value::ValueTrue || node.bits == Value::ValueFalse);
+    };
+    if (strict && (plain(left) || plain(right))) {
+        NodeId const value = plain(right) ? left : right;
+        NodeId const named = plain(right) ? right : left;
+        Rep const rep = m_graph[value].rep;
+        if (is_constant(value) || (rep != Rep::Tagged && rep != Rep::Bool))
+            return false;
+        NodeId const result = add(Op::SameValue, Rep::Bool, m_pc, value, no_node, m_graph[named].bits, static_cast<std::uint8_t>(ins.a));
+        pop(2);
+        push(result);
+        return true;
+    }
+    if (m_graph[left].rep != Rep::Tagged || m_graph[right].rep != Rep::Tagged || is_constant(left) || is_constant(right))
+        return false;
+    auto const named = [&](NodeId id) -> JsString const* {
+        Node const& node = m_graph[id];
+        if (node.op != Op::LoadConstant || node.source == nullptr)
+            return nullptr;
+        Value const& value = *static_cast<Value const*>(node.source);
+        return value.is_string() ? value.as_string() : nullptr;
+    };
+    JsString const* l = named(left);
+    JsString const* r = named(right);
+    if (!(strict && (l != nullptr || r != nullptr)) && seen != OperandString)
+        return false;
+    if (l != nullptr && r == nullptr) {
+        std::swap(left, right);
+        std::swap(l, r);
+    }
+    std::uint64_t const bits = (r != nullptr ? 1u : 0u) | (r != nullptr && r->is_atom() ? 2u : 0u) | (l != nullptr ? 4u : 0u);
+    NodeId const result = checked(Op::StringEqual, Rep::Bool, left, right, bits, static_cast<std::uint8_t>(ins.a));
+    // (A loose comparison's step converts an operand that is no string,
+    // which can run script.)
+    if (!strict)
+        clobber();
+    pop(2);
+    push(result);
+    return true;
+}
+
 bool Builder::binary(std::uint32_t pc, Instruction const& ins)
 {
     auto const op = static_cast<BinaryOp>(ins.a);
@@ -1744,6 +1806,8 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
         return false;
     }
     std::uint8_t seen = ins.site != no_site && m_sites != nullptr ? m_sites->operands(ins.site) : 0;
+    if ((op == BinaryOp::StrictEqual || op == BinaryOp::StrictNotEqual || op == BinaryOp::Equal || op == BinaryOp::NotEqual) && string_equality(ins, seen))
+        return true;
     if ((seen & ~(OperandInt32 | OperandDouble)) != 0)
         return false;
     NodeId const left = top_node(1);
@@ -1799,7 +1863,23 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
     if (kind == Kind::Compare) {
         result = add(doubles ? Op::Float64Compare : Op::Int32Compare, Rep::Bool, pc, l, r, 0, ins.a);
     } else if (doubles) {
-        Op const made = op == BinaryOp::Add ? Op::Float64Add : op == BinaryOp::Subtract ? Op::Float64Sub : op == BinaryOp::Multiply ? Op::Float64Mul : Op::Float64Div;
+        Op made = op == BinaryOp::Add ? Op::Float64Add : op == BinaryOp::Subtract ? Op::Float64Sub : op == BinaryOp::Multiply ? Op::Float64Mul : Op::Float64Div;
+        if (made == Op::Float64Div && m_graph[r].op == Op::Constant && m_graph[r].rep == Rep::Float64) {
+            // A division by a power of two is a multiplication by its
+            // inverse, to the last bit (the inverse is exact), and the
+            // processor multiplies several times as fast as it divides.
+            double divisor = 0;
+            std::memcpy(&divisor, &m_graph[r].bits, sizeof divisor);
+            int exponent = 0;
+            double const fraction = std::frexp(divisor, &exponent);
+            if ((fraction == 0.5 || fraction == -0.5) && exponent > -1000 && exponent < 1000) {
+                double const inverse = 1.0 / divisor;
+                std::uint64_t bits = 0;
+                std::memcpy(&bits, &inverse, sizeof bits);
+                r = add(Op::Constant, Rep::Float64, pc, no_node, no_node, bits);
+                made = Op::Float64Mul;
+            }
+        }
         result = add(made, Rep::Float64, pc, l, r);
     } else if (kind == Kind::Arithmetic) {
         Op const made = op == BinaryOp::Add ? Op::Int32Add : op == BinaryOp::Subtract ? Op::Int32Sub : Op::Int32Mul;
@@ -2091,14 +2171,17 @@ bool Builder::instruction(std::uint32_t pc)
         return true;
     }
     case Opcode::Return: {
-        NodeId const value = tagged(top_node());
         if (m_inline != nullptr) {
-            // (On to what follows the call: where, the call's builder says.)
+            // (On to what follows the call: where, the call's builder
+            // says. The value as it is held: a number goes on to the
+            // caller's sums unboxed.)
+            NodeId const value = top_node();
             add(Op::Jump, Rep::None, pc);
             m_inline->returns.emplace_back(m_block, value);
             m_ended = true;
             return true;
         }
+        NodeId const value = tagged(top_node());
         add(Op::Return, Rep::None, pc, value, no_node, m_env.stack.size());
         m_ended = true;
         return true;

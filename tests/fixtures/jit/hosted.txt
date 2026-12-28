@@ -1,0 +1,647 @@
+ ,forEach,0,1
+ ,forEach,2,3
+ ,forEach,3,undefined
+ ,forEach,4,5
+forEach,undefined
+ ,forEach,0,1
+ ,forEach,1,proto
+ ,forEach,2,3
+forEach,undefined
+ ,0,1
+ ,1,2
+ ,2,3
+forEach,undefined
+ ,0,1
+ ,1,2
+ ,2,3
+forEach,undefined
+ ,0,1
+ ,1,2
+ ,3,new
+forEach,undefined
+ ,0
+ ,1
+ ,2
+ ,3
+forEach,undefined
+ ,0
+ ,1
+ ,2
+ ,3
+forEach,undefined
+forEach,undefined
+ ,0,a
+ ,2,c
+forEach,undefined
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+forEach,undefined
+ ,0,7
+ ,1,8
+forEach,undefined
+forEach,undefined
+ ,0,a
+ ,1,b
+forEach,undefined
+forEach,undefined
+ ,0,a
+ ,1,b
+forEach,undefined
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+forEach,undefined
+forEach,undefined
+get:length has:0 get:0 has:1 has:2 get:2
+forEach,undefined
+length 0 call 1 call
+ ,object,T
+ ,object,T
+forEach,undefined
+ ,undefined
+forEach,undefined
+ ,true
+forEach,undefined
+ ,number,7
+forEach,undefined
+ ,object,7
+forEach,undefined
+ ,arrow
+forEach,undefined
+ ,null
+forEach,undefined
+ ,length read
+forEach,threw,TypeError
+forEach,threw,TypeError
+forEach,threw,TypeError
+forEach,threw,TypeError
+forEach,threw,TypeError
+forEach,threw,RangeError
+forEach,undefined
+forEach,undefined
+ ,some,0,1
+ ,some,2,3
+ ,some,3,undefined
+ ,some,4,5
+some,false
+ ,some,0,1
+ ,some,1,proto
+ ,some,2,3
+some,false
+ ,0,1
+ ,1,2
+ ,2,3
+some,false
+ ,0,1
+ ,1,2
+ ,2,3
+some,false
+ ,0,1
+ ,1,2
+ ,3,new
+some,false
+ ,0
+ ,1
+ ,2
+some,true
+ ,0
+some,true
+some,false
+ ,0,a
+ ,2,c
+some,false
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+some,false
+ ,0,7
+ ,1,8
+some,false
+some,false
+ ,0,a
+ ,1,b
+some,false
+some,false
+ ,0,a
+ ,1,b
+some,false
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+some,false
+some,false
+get:length has:0 get:0 has:1 has:2 get:2
+some,false
+length 0 call 1 call
+ ,object,T
+ ,object,T
+some,false
+ ,undefined
+some,false
+ ,true
+some,false
+ ,number,7
+some,false
+ ,object,7
+some,false
+ ,arrow
+some,false
+ ,null
+some,false
+ ,length read
+some,threw,TypeError
+some,threw,TypeError
+some,threw,TypeError
+some,threw,TypeError
+some,threw,TypeError
+some,threw,RangeError
+some,false
+some,false
+ ,every,0,1
+ ,every,2,3
+ ,every,3,undefined
+ ,every,4,5
+every,true
+ ,every,0,1
+ ,every,1,proto
+ ,every,2,3
+every,true
+ ,0,1
+ ,1,2
+ ,2,3
+every,true
+ ,0,1
+ ,1,2
+ ,2,3
+every,true
+ ,0,1
+ ,1,2
+ ,3,new
+every,true
+ ,0
+every,false
+ ,0
+ ,1
+ ,2
+every,false
+every,true
+ ,0,a
+ ,2,c
+every,true
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+every,true
+ ,0,7
+ ,1,8
+every,true
+every,true
+ ,0,a
+ ,1,b
+every,true
+every,true
+ ,0,a
+ ,1,b
+every,true
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+every,true
+every,true
+get:length has:0 get:0 has:1 has:2 get:2
+every,true
+length 0 call 1 call
+ ,object,T
+ ,object,T
+every,true
+ ,undefined
+every,true
+ ,true
+every,true
+ ,number,7
+every,true
+ ,object,7
+every,true
+ ,arrow
+every,true
+ ,null
+every,true
+ ,length read
+every,threw,TypeError
+every,threw,TypeError
+every,threw,TypeError
+every,threw,TypeError
+every,threw,TypeError
+every,threw,RangeError
+every,false
+every,true
+ ,find,0,1
+ ,find,1,undefined
+ ,find,2,3
+ ,find,3,undefined
+ ,find,4,5
+find,undefined
+ ,find,0,1
+ ,find,1,proto
+ ,find,2,3
+find,undefined
+ ,0,1
+ ,1,2
+ ,2,3
+ ,3,undefined
+ ,4,undefined
+find,undefined
+ ,0,1
+ ,1,2
+ ,2,3
+find,undefined
+ ,0,1
+ ,1,2
+ ,2,undefined
+ ,3,new
+find,undefined
+ ,0
+ ,1
+ ,2
+find,7
+ ,0
+find,5
+find,undefined
+ ,0,a
+ ,1,undefined
+ ,2,c
+find,undefined
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+find,undefined
+ ,0,7
+ ,1,8
+find,undefined
+find,undefined
+ ,0,a
+ ,1,b
+find,undefined
+find,undefined
+ ,0,a
+ ,1,b
+find,undefined
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+find,undefined
+find,undefined
+get:length get:0 get:1 get:2
+find,undefined
+length 0 call 1 call
+ ,object,T
+ ,object,T
+find,undefined
+ ,undefined
+find,undefined
+ ,true
+find,undefined
+ ,number,7
+find,undefined
+ ,object,7
+find,undefined
+ ,arrow
+find,undefined
+ ,null
+find,undefined
+ ,length read
+find,threw,TypeError
+find,threw,TypeError
+find,threw,TypeError
+find,threw,TypeError
+find,threw,TypeError
+find,threw,RangeError
+find,undefined
+find,undefined
+ ,findIndex,0,1
+ ,findIndex,1,undefined
+ ,findIndex,2,3
+ ,findIndex,3,undefined
+ ,findIndex,4,5
+findIndex,-1
+ ,findIndex,0,1
+ ,findIndex,1,proto
+ ,findIndex,2,3
+findIndex,-1
+ ,0,1
+ ,1,2
+ ,2,3
+ ,3,undefined
+ ,4,undefined
+findIndex,-1
+ ,0,1
+ ,1,2
+ ,2,3
+findIndex,-1
+ ,0,1
+ ,1,2
+ ,2,undefined
+ ,3,new
+findIndex,-1
+ ,0
+ ,1
+ ,2
+findIndex,2
+ ,0
+findIndex,0
+findIndex,-1
+ ,0,a
+ ,1,undefined
+ ,2,c
+findIndex,-1
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+findIndex,-1
+ ,0,7
+ ,1,8
+findIndex,-1
+findIndex,-1
+ ,0,a
+ ,1,b
+findIndex,-1
+findIndex,-1
+ ,0,a
+ ,1,b
+findIndex,-1
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+findIndex,-1
+findIndex,-1
+get:length get:0 get:1 get:2
+findIndex,-1
+length 0 call 1 call
+ ,object,T
+ ,object,T
+findIndex,-1
+ ,undefined
+findIndex,-1
+ ,true
+findIndex,-1
+ ,number,7
+findIndex,-1
+ ,object,7
+findIndex,-1
+ ,arrow
+findIndex,-1
+ ,null
+findIndex,-1
+ ,length read
+findIndex,threw,TypeError
+findIndex,threw,TypeError
+findIndex,threw,TypeError
+findIndex,threw,TypeError
+findIndex,threw,TypeError
+findIndex,threw,RangeError
+findIndex,-1
+findIndex,-1
+ ,filter,0,1
+ ,filter,2,3
+ ,filter,3,undefined
+ ,filter,4,5
+filter,[0::]
+ ,filter,0,1
+ ,filter,1,proto
+ ,filter,2,3
+filter,[0::]
+ ,0,1
+ ,1,2
+ ,2,3
+filter,[0::]
+ ,0,1
+ ,1,2
+ ,2,3
+filter,[0::]
+ ,0,1
+ ,1,2
+ ,3,new
+filter,[0::]
+ ,0
+ ,1
+ ,2
+ ,3
+filter,[1:0:7]
+ ,0
+ ,1
+ ,2
+ ,3
+filter,[3:0/1/2:5;6;8]
+filter,[0::]
+ ,0,a
+ ,2,c
+filter,[0::]
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+filter,[0::]
+ ,0,7
+ ,1,8
+filter,[0::]
+filter,[0::]
+ ,0,a
+ ,1,b
+filter,[0::]
+filter,[0::]
+ ,0,a
+ ,1,b
+filter,[0::]
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+filter,[0::]
+filter,[0::]
+get:length get:constructor has:0 get:0 has:1 has:2 get:2
+filter,[0::]
+length 0 call 1 call
+ ,object,T
+ ,object,T
+filter,[0::]
+ ,undefined
+filter,[0::]
+ ,true
+filter,[0::]
+ ,number,7
+filter,[0::]
+ ,object,7
+filter,[0::]
+ ,arrow
+filter,[0::]
+ ,null
+filter,[0::]
+ ,length read
+filter,threw,TypeError
+filter,threw,TypeError
+filter,threw,TypeError
+filter,threw,TypeError
+filter,threw,TypeError
+filter,threw,RangeError
+filter,[0::]
+filter,[0::]
+ ,map,0,1
+ ,map,2,3
+ ,map,3,undefined
+ ,map,4,5
+map,[5:0/2/3/4:false;;false;false;false]
+ ,map,0,1
+ ,map,1,proto
+ ,map,2,3
+map,[3:0/1/2:false;false;false]
+ ,0,1
+ ,1,2
+ ,2,3
+map,[5:0/1/2:false;false;false;;]
+ ,0,1
+ ,1,2
+ ,2,3
+map,[3:0/1/2:false;false;false]
+ ,0,1
+ ,1,2
+ ,3,new
+map,[4:0/1/3:false;false;;false]
+ ,0
+ ,1
+ ,2
+ ,3
+map,[4:0/1/2/3:false;false;true;false]
+ ,0
+ ,1
+ ,2
+ ,3
+map,[4:0/1/2/3:true;true;false;true]
+map,[0::]
+ ,0,a
+ ,2,c
+map,[3:0/2:false;;false]
+ ,0,x,object
+ ,1,y,object
+ ,2,z,object
+map,[3:0/1/2:false;false;false]
+ ,0,7
+ ,1,8
+map,[2:0/1:false;false]
+map,[0::]
+ ,0,a
+ ,1,b
+map,[2:0/1:false;false]
+map,[0::]
+ ,0,a
+ ,1,b
+map,[2:0/1:false;false]
+ ,0,1
+ ,getter
+ ,1,got
+ ,2,3
+map,[3:0/1/2:false;false;false]
+map,[3:0/2:false;;false]
+get:length get:constructor has:0 get:0 has:1 has:2 get:2
+map,[2:0/1:false;false]
+length 0 call 1 call
+ ,object,T
+ ,object,T
+map,[2:0/1:false;false]
+ ,undefined
+map,[1:0:false]
+ ,true
+map,[1:0:false]
+ ,number,7
+map,[1:0:false]
+ ,object,7
+map,[1:0:false]
+ ,arrow
+map,[1:0:false]
+ ,null
+map,[1:0:false]
+ ,length read
+map,threw,TypeError
+map,threw,TypeError
+map,threw,TypeError
+map,threw,TypeError
+map,threw,TypeError
+map,threw,RangeError
+map,[2:0/1:0;]
+map,[2:0/1:NaN;NaN]
+filter,true,2,1,3
+ ,species called,0
+filter,0/1,6,7
+filter,true,3
+filter,2,3
+filter,TypeError
+filter,TypeError
+filter,2,0/1,true
+filter,1,2,3
+filter,2,0/1
+filter,2
+filter,b
+filter,SyntaxError
+filter,43,299
+map,true,4,2,4,6,8
+ ,species called,3
+map,0/1/2,6,7
+map,true,3
+map,false,true,true
+map,TypeError
+map,TypeError
+map,5,0/2,false
+map,1,2,3
+map,4,0/1
+map,3
+map,aa,bb
+map,long,RangeError
+map,SyntaxError
+map,300,300
+forEach,1,forEach,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+some,1,some,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+every,1,every,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+find,1,find,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+findIndex,1,findIndex,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+filter,1,filter,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+map,1,map,function,length+name,false,true
+true,false,true
+1,false,false,true
+TypeError
+TypeError
+true
+6041

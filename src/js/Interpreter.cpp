@@ -2495,6 +2495,7 @@ void RealmRecord::trace(Tracer& tracer)
     tracer.visit(i.shared_array_buffer_prototype);
     tracer.visit(i.shared_array_buffer_constructor);
     tracer.visit(i.atomics);
+    tracer.visit(i.scripted_array_methods);
     tracer.visit(i.typed_array_prototype);
     tracer.visit(i.typed_array_constructor);
     for (Object* prototype : i.typed_array_prototypes)
@@ -3414,6 +3415,7 @@ ScriptFunction* Interpreter::new_script_function(FunctionNode const& node, Envir
     // as every shipping engine does, since a closure is made far more often
     // than it is asked its length, its name or for the object `new` reads.
     function->defer_own_properties(true);
+    m_impl->prepare_closure(*function);
     return function;
 }
 

@@ -565,6 +565,10 @@ struct FunctionNode {
     bool is_constructable = true; // false for arrows, getters, setters
     bool is_getter = false;
     bool is_setter = false;
+    // The body compiled, once it has been (by the one engine the tree
+    // belongs to, which keeps the code as long as the tree): what a new
+    // closure of the function is given at once.
+    mutable struct CodeBlock const* compiled_code = nullptr;
     bool uses_arguments = false; // `arguments` appears in the body (not in a nested non-arrow function)
     bool uses_this = false;
     bool has_direct_eval = false; // a direct `eval(...)` call inside; everything must stay in scope

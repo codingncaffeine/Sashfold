@@ -469,6 +469,7 @@ struct Interpreter::Impl {
     // wrapper, with depth, budget and room to spare. Null with nothing
     // done and nothing thrown for any other call, which goes the long way.
     Frame* enter_plain_call(Frame& caller, Instruction const& call);
+    void prepare_closure(ScriptFunction& function);
     // A call from C++ of a plain script function that has run before (its
     // body compiled, no class constructor, generator or async body), whose
     // caller keeps the function, `this` and the arguments rooted while it
