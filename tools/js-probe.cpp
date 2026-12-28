@@ -93,16 +93,19 @@ void print_profile(js::Interpreter& in)
     in.set_vm_profiling(false); // said here; not again when the interpreter ends
 }
 
-// --dump-graph: the optimizing compiler's graph of every function that ran
+// --dump-graph: the optimizing compiler's graph of every function that ran,
 // (js/jit/Graph.h), made with what its sites saw during the run.
 static void print_graphs(js::Interpreter& in)
 {
     for (auto const& [node, code] : in.impl().code_blocks) {
         std::printf("=== %s ===\n", node->name ? node->name->to_utf8().c_str() : "(anonymous)");
-        if (std::optional<js::jit::graph::Graph> const graph = js::jit::graph::build(*code, code->feedback.get()))
+        // (As the code is written from it: after the passes.)
+        if (std::optional<js::jit::graph::Graph> graph = js::jit::graph::build(*code, code->feedback.get())) {
+            js::jit::graph::optimize(*graph);
             std::fputs(graph->print().c_str(), stdout);
-        else
+        } else {
             std::puts("(no graph)");
+        }
     }
 }
 

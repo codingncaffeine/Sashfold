@@ -126,11 +126,17 @@ bool is_modeled(Opcode op)
     case Opcode::JumpIfNotUndefined:
     case Opcode::JumpIfEmpty:
     case Opcode::Return:
+    case Opcode::Step:
     case Opcode::Nop:
         return true;
     default:
         return false;
     }
+}
+
+bool is_truth_jump(Opcode op)
+{
+    return op == Opcode::JumpIfTrue || op == Opcode::JumpIfFalse || op == Opcode::JumpIfTrueKeep || op == Opcode::JumpIfFalseKeep;
 }
 
 bool is_conditional_jump(Opcode op)
@@ -229,7 +235,21 @@ private:
             nodes.push_back(id);
         return id;
     }
-    NodeId constant(std::uint64_t bits) { return add(Op::Constant, Rep::Tagged, m_pc, no_node, no_node, bits); }
+    NodeId constant(std::uint64_t bits, void const* source = nullptr, bool source32 = false)
+    {
+        NodeId const id = add(Op::Constant, Rep::Tagged, m_pc, no_node, no_node, bits);
+        m_graph[id].source = source;
+        m_graph[id].source32 = source32;
+        return id;
+    }
+    // A constant made of another, held another way: read from the same place.
+    NodeId constant_like(Node const& from, BlockId block, bool before_end, Rep rep, std::uint64_t bits)
+    {
+        NodeId const id = add_to(block, before_end, Op::Constant, rep, from.pc, no_node, no_node, bits, 0);
+        m_graph[id].source = from.source;
+        m_graph[id].source32 = from.source32;
+        return id;
+    }
     // The frame as the baseline has it before the instruction at hand, for
     // a node that may leave there.
     std::uint32_t state()
@@ -302,13 +322,13 @@ private:
         switch (node.rep) {
         case Rep::Int32:
             if (node.op == Op::Constant)
-                return add_to(block, before_end, Op::Constant, Rep::Tagged, node.pc, no_node, no_node, Value::NumberTag | (node.bits & 0xFFFFFFFFu), 0);
+                return constant_like(node, block, before_end, Rep::Tagged, Value::NumberTag | (node.bits & 0xFFFFFFFFu));
             return add_to(block, before_end, Op::TagInt32, Rep::Tagged, node.pc, id, no_node, 0, 0);
         case Rep::Float64:
             if (node.op == Op::Constant) {
                 double number = 0;
                 std::memcpy(&number, &node.bits, sizeof number);
-                return add_to(block, before_end, Op::Constant, Rep::Tagged, node.pc, no_node, no_node, Value::number(number).bits(), 0);
+                return constant_like(node, block, before_end, Rep::Tagged, Value::number(number).bits());
             }
             return add_to(block, before_end, Op::TagFloat64, Rep::Tagged, node.pc, id, no_node, 0, 0);
         case Rep::Bool:
@@ -325,7 +345,7 @@ private:
         if (node.rep != Rep::Tagged)
             return no_node;
         if (node.op == Op::Constant)
-            return int32_bits(node.bits) ? add(Op::Constant, Rep::Int32, m_pc, no_node, no_node, node.bits & 0xFFFFFFFFu) : no_node;
+            return int32_bits(node.bits) ? constant_like(node, m_block, false, Rep::Int32, node.bits & 0xFFFFFFFFu) : no_node;
         if (node.op == Op::TagInt32)
             return node.inputs[0];
         if (node.op == Op::TagFloat64 || node.op == Op::TagBool)
@@ -342,7 +362,7 @@ private:
                 double const number = static_cast<double>(static_cast<std::int32_t>(node.bits));
                 std::uint64_t bits = 0;
                 std::memcpy(&bits, &number, sizeof bits);
-                return add(Op::Constant, Rep::Float64, m_pc, no_node, no_node, bits);
+                return constant_like(node, m_block, false, Rep::Float64, bits);
             }
             return add(Op::Int32ToFloat64, Rep::Float64, m_pc, id);
         }
@@ -356,7 +376,7 @@ private:
             double const number = value.as_number();
             std::uint64_t bits = 0;
             std::memcpy(&bits, &number, sizeof bits);
-            return add(Op::Constant, Rep::Float64, m_pc, no_node, no_node, bits);
+            return constant_like(node, m_block, false, Rep::Float64, bits);
         }
         if (node.op == Op::TagFloat64)
             return node.inputs[0];
@@ -432,7 +452,7 @@ private:
     void generic(std::uint32_t pc, int depth_after)
     {
         sync_all();
-        add(Op::Generic, Rep::None, pc);
+        add(Op::Generic, Rep::None, pc, no_node, no_node, m_env.stack.size());
         m_env.stack.assign(static_cast<std::size_t>(depth_after < 0 ? 0 : depth_after), Entry {});
         if (writes_registers(m_code.code[pc].op)) {
             for (Entry& entry : m_env.locals)
@@ -539,8 +559,12 @@ bool Builder::analyze()
             falls = false;
             break;
         case Opcode::ForOfNext:
+            // (Left to the baseline, which writes registers: both ways on
+            // find everything in the frame.)
             if (depth >= 0)
                 lead(ins.a, depth, true);
+            if (pc + 1 < m_count)
+                m_hard[pc + 1] = true;
             break;
         case Opcode::Switch:
             if (ins.b >= m_code.jump_tables.size())
@@ -556,8 +580,14 @@ bool Builder::analyze()
             falls = false;
             break;
         default:
-            if (is_conditional_jump(ins.op) && depth >= 0)
-                lead(ins.a, depth + effect, false);
+            if (is_conditional_jump(ins.op) && depth >= 0) {
+                // One optimized code left at is the baseline's own jump,
+                // which goes either way with everything in the frame.
+                bool const baseline = is_truth_jump(ins.op) && left_at(pc);
+                lead(ins.a, depth + effect, baseline);
+                if (baseline && pc + 1 < m_count)
+                    m_hard[pc + 1] = true;
+            }
             break;
         }
         if (effect == Var)
@@ -914,12 +944,18 @@ bool Builder::instruction(std::uint32_t pc)
     case Opcode::PushInt:
         if (ins.a > 0x7FFFFFFFu)
             return leave_to_baseline();
-        push(constant(Value::NumberTag | ins.a));
+        if (ins.a <= 0xFFFFu)
+            push(constant(Value::NumberTag | ins.a));
+        else
+            push(constant(Value::NumberTag | ins.a, &ins.a, true));
         return true;
     case Opcode::PushConstant:
         if (ins.a >= m_code.constants.size() || !m_code.constants[ins.a].is_number())
             return leave_to_baseline(); // (a cell's address in the code wants keeping alive: a later slice)
-        push(constant(m_code.constants[ins.a].bits()));
+        if (Value const& value = m_code.constants[ins.a]; value.is_int32() && value.as_int32() >= -0x8000 && value.as_int32() <= 0xFFFF)
+            push(constant(value.bits()));
+        else
+            push(constant(value.bits(), &value, false));
         return true;
     case Opcode::Pop:
         pop();
@@ -1073,10 +1109,15 @@ bool Builder::instruction(std::uint32_t pc)
     }
     case Opcode::Return: {
         NodeId const value = tagged(top_node());
-        add(Op::Return, Rep::None, pc, value);
+        add(Op::Return, Rep::None, pc, value, no_node, m_env.stack.size());
         m_ended = true;
         return true;
     }
+    case Opcode::Step:
+        // (Its last turn, and the interrupt that brings, are the engine's:
+        // made with the frame written and every register kept.)
+        checked(Op::Step, Rep::None, no_node);
+        return true;
     case Opcode::Throw:
     case Opcode::Switch:
         generic(pc, 0);
@@ -1163,6 +1204,7 @@ void print_node(Graph const& graph, NodeId id, std::string& out)
             out += (node.aux & 0x7F) == 0 ? " true" : (node.aux & 0x7F) == 1 ? " nullish" : (node.aux & 0x7F) == 2 ? " undefined" : " the hole";
             break;
         case Op::Generic:
+        case Op::Step:
             out += " pc " + std::to_string(node.pc);
             break;
         default:
@@ -1209,6 +1251,279 @@ std::string Graph::print() const
 std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback)
 {
     return Builder(block, feedback).run();
+}
+
+bool removable(Op op)
+{
+    switch (op) {
+    // What a value is taken for is part of what the code after it was
+    // written against, and a local's hole is the baseline's to report:
+    // these are made whether or not anything reads their answers.
+    case Op::CheckInt32:
+    case Op::CheckNumber:
+    case Op::CheckNotHole:
+    case Op::StoreFrameSlot:
+    case Op::Generic:
+    case Op::Step:
+    case Op::Jump:
+    case Op::Branch:
+    case Op::Return:
+        return false;
+    default:
+        return true;
+    }
+}
+
+namespace {
+
+// How a phi's value can be held, from how every way into it holds its own:
+// the least of these that takes them all.
+enum class Held : std::uint8_t { Int32, Float64, Tagged };
+
+NodeId insert_before_end(Graph& graph, BlockId block, Node node)
+{
+    node.block = block;
+    auto const id = static_cast<NodeId>(graph.nodes.size());
+    graph.nodes.push_back(node);
+    std::vector<NodeId>& nodes = graph.blocks[block].nodes;
+    if (nodes.empty())
+        nodes.push_back(id);
+    else
+        nodes.insert(nodes.end() - 1, id);
+    return id;
+}
+
+NodeId conversion(Graph& graph, BlockId block, Op op, Rep rep, NodeId input)
+{
+    Node node;
+    node.op = op;
+    node.rep = rep;
+    node.pc = graph[input].pc;
+    node.inputs[0] = input;
+    return insert_before_end(graph, block, node);
+}
+
+NodeId constant_as(Graph& graph, BlockId block, Node const& from, Rep rep)
+{
+    Value value;
+    std::memcpy(static_cast<void*>(&value), &from.bits, sizeof value);
+    Node node;
+    node.op = Op::Constant;
+    node.rep = rep;
+    node.pc = from.pc;
+    node.source = from.source;
+    node.source32 = from.source32;
+    if (rep == Rep::Int32) {
+        node.bits = from.bits & 0xFFFFFFFFu;
+    } else {
+        double const number = value.as_number();
+        std::memcpy(&node.bits, &number, sizeof number);
+    }
+    return insert_before_end(graph, block, node);
+}
+
+}
+
+void optimize(Graph& graph)
+{
+    std::size_t const before = graph.nodes.size();
+    // ---- phis: how each can be held. Every phi starts as an int32 and is
+    // widened by its inputs until nothing changes (a loop's counter is an
+    // input of itself, by way of the add).
+    std::vector<Held> held(before, Held::Tagged);
+    std::vector<NodeId> phis;
+    for (Block const& block : graph.blocks) {
+        if (!block.reached)
+            continue;
+        for (NodeId const id : block.nodes) {
+            if (graph[id].op == Op::Phi && graph[id].rep == Rep::Tagged) {
+                phis.push_back(id);
+                held[id] = Held::Int32;
+            }
+        }
+    }
+    // (A check for the hole says nothing of how its value is held.)
+    auto const behind = [&](NodeId id) {
+        while (id != no_node && graph[id].op == Op::CheckNotHole)
+            id = graph[id].inputs[0];
+        return id;
+    };
+    auto const held_of = [&](NodeId given) {
+        NodeId const id = behind(given);
+        if (id == no_node)
+            return Held::Tagged;
+        Node const& node = graph[id];
+        switch (node.op) {
+        case Op::TagInt32:
+            return Held::Int32;
+        case Op::TagFloat64:
+            return Held::Float64;
+        case Op::Phi:
+            return held[id];
+        case Op::Constant:
+            if (node.rep != Rep::Tagged)
+                return Held::Tagged;
+            if ((node.bits & Value::NumberTag) == Value::NumberTag)
+                return Held::Int32;
+            return (node.bits & Value::NumberTag) != 0 ? Held::Float64 : Held::Tagged;
+        default:
+            return Held::Tagged;
+        }
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (NodeId const id : phis) {
+            Node const& phi = graph[id];
+            Held all = held[id];
+            for (std::uint32_t i = 0; i < phi.count; ++i)
+                all = std::max(all, held_of(graph.phi_inputs[phi.first + i]));
+            if (phi.count != graph.blocks[phi.block].predecessors.size())
+                all = Held::Tagged; // (a way in the builder gave it nothing for)
+            if (all != held[id]) {
+                held[id] = all;
+                changed = true;
+            }
+        }
+    }
+    // Each input as the phi holds its value, made at the end of the block
+    // it comes from where it is not already at hand.
+    for (NodeId const id : phis) {
+        Held const kind = held[id];
+        for (std::uint32_t i = 0; i < graph[id].count; ++i) {
+            std::uint32_t const at = graph[id].first + i;
+            BlockId const from = graph.blocks[graph[id].block].predecessors[i];
+            NodeId input = graph.phi_inputs[at];
+            if (NodeId const past = behind(input); past != input && (kind != Held::Tagged || (graph[past].op == Op::Phi && held[past] != Held::Tagged)))
+                input = past; // (no number is the hole)
+            Node const value = graph[input];
+            NodeId made = input;
+            if (kind == Held::Tagged) {
+                if (value.op == Op::Phi && input < before && held[input] != Held::Tagged)
+                    made = conversion(graph, from, held[input] == Held::Int32 ? Op::TagInt32 : Op::TagFloat64, Rep::Tagged, input);
+            } else if (kind == Held::Int32) {
+                if (value.op == Op::TagInt32)
+                    made = value.inputs[0];
+                else if (value.op == Op::Constant)
+                    made = constant_as(graph, from, value, Rep::Int32);
+            } else {
+                if (value.op == Op::TagFloat64)
+                    made = value.inputs[0];
+                else if (value.op == Op::TagInt32)
+                    made = conversion(graph, from, Op::Int32ToFloat64, Rep::Float64, value.inputs[0]);
+                else if (value.op == Op::Constant)
+                    made = constant_as(graph, from, value, Rep::Float64);
+                else if (value.op == Op::Phi && held[input] == Held::Int32)
+                    made = conversion(graph, from, Op::Int32ToFloat64, Rep::Float64, input);
+            }
+            graph.phi_inputs[at] = made;
+        }
+    }
+    for (NodeId const id : phis)
+        graph[id].rep = held[id] == Held::Int32 ? Rep::Int32 : held[id] == Held::Float64 ? Rep::Float64 : Rep::Tagged;
+
+    // ---- nodes that stand for another: a check of what is now known
+    // without it, a check that leaves its value as it was, a boolean boxed
+    // (held as the value it is already).
+    std::vector<NodeId> forward(graph.nodes.size(), no_node);
+    std::vector<bool> gone(graph.nodes.size(), false);
+    auto const resolved = [&](NodeId id) {
+        while (id != no_node && forward[id] != no_node)
+            id = forward[id];
+        return id;
+    };
+    for (Block const& block : graph.blocks) {
+        if (!block.reached)
+            continue;
+        for (NodeId const id : block.nodes) {
+            Node& node = graph[id];
+            NodeId const input = resolved(node.inputs[0]);
+            Rep const of = input == no_node ? Rep::None : graph[input].rep;
+            switch (node.op) {
+            case Op::CheckInt32:
+                if (of == Rep::Int32) {
+                    forward[id] = input;
+                    gone[id] = true;
+                } else if (of == Rep::Float64) {
+                    node.op = Op::Float64ToInt32;
+                }
+                break;
+            case Op::CheckNumber:
+                if (of == Rep::Float64) {
+                    forward[id] = input;
+                    gone[id] = true;
+                } else if (of == Rep::Int32) {
+                    node.op = Op::Int32ToFloat64;
+                    node.state = no_state;
+                }
+                break;
+            case Op::CheckNotHole:
+                forward[id] = input;
+                if (of != Rep::Tagged)
+                    gone[id] = true;
+                else
+                    node.rep = Rep::None;
+                break;
+            case Op::TagBool:
+                forward[id] = input;
+                gone[id] = true;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    for (Node& node : graph.nodes) {
+        node.inputs[0] = resolved(node.inputs[0]);
+        node.inputs[1] = resolved(node.inputs[1]);
+        // A jump that has a test of its own for whatever it is given
+        // never leaves: it keeps no frame.
+        if (node.op == Op::Branch && node.inputs[0] != no_node
+            && (graph[node.inputs[0]].rep != Rep::Tagged || static_cast<Test>(node.aux & 0x7F) != Test::Truthy))
+            node.state = no_state;
+    }
+    for (NodeId& id : graph.phi_inputs)
+        id = resolved(id);
+    for (NodeId& id : graph.state_values)
+        id = resolved(id);
+
+    // ---- what nothing uses: everything reached from the nodes that are
+    // made for what they do stays, the rest goes.
+    std::vector<bool> used(graph.nodes.size(), false);
+    std::vector<NodeId> work;
+    auto const use = [&](NodeId id) {
+        if (id != no_node && !used[id]) {
+            used[id] = true;
+            work.push_back(id);
+        }
+    };
+    for (Block const& block : graph.blocks) {
+        if (!block.reached)
+            continue;
+        for (NodeId const id : block.nodes) {
+            if (!gone[id] && !removable(graph[id].op))
+                use(id);
+        }
+    }
+    while (!work.empty()) {
+        Node const& node = graph[work.back()];
+        work.pop_back();
+        use(node.inputs[0]);
+        use(node.inputs[1]);
+        if (node.op == Op::Phi) {
+            for (std::uint32_t i = 0; i < node.count; ++i)
+                use(graph.phi_inputs[node.first + i]);
+        }
+        if (node.state != no_state) {
+            FrameState const& state = graph.states[node.state];
+            for (std::uint32_t i = 0; i < state.locals + state.operands; ++i)
+                use(graph.state_values[state.first + i]);
+        }
+    }
+    for (Block& block : graph.blocks) {
+        if (!block.reached)
+            continue;
+        std::erase_if(block.nodes, [&](NodeId id) { return gone[id] || !used[id]; });
+    }
 }
 
 }

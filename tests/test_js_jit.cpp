@@ -237,6 +237,7 @@ constexpr std::string_view more_fixtures[] = {
     "shapes", // one property read from objects of many shapes, and lengths
     "elements", // arrays and every kind of typed array read and written by index
     "invocations", // functions called by built-ins, in every way such a call can end
+    "graph", // loop variables, joins, more values than registers, values kept across calls, and the ways out
 };
 
 std::string fixture(std::string const& name)
@@ -433,6 +434,31 @@ int main(int argc, char** argv)
         CHECK(tiered.blocks < eager.blocks); // a block run once is never compiled
         check_interrupt(js::jit::Mode::Tiered);
         check_lexical_shadow(js::jit::Mode::Tiered);
+        // The optimizing compilers asked after a few calls, so that nearly
+        // every function of the fixtures gets optimized code and is taken
+        // out of it again when what its sites saw stops holding: the
+        // one-pass one, then the one that works from a graph.
+        std::uint32_t const asked_after = js::jit::optimize_threshold();
+        js::jit::set_optimize_threshold(3);
+        for (js::jit::Optimizing const which : { js::jit::Optimizing::OnePass, js::jit::Optimizing::Graph }) {
+            js::jit::set_optimizing(which);
+            std::uint64_t const written_before = js::jit::graph_blocks_written();
+            Run const optimized = run(js::jit::Mode::Tiered);
+            CHECK_EQ(optimized.main, t0.main);
+            CHECK_EQ(optimized.edges, t0.edges);
+            CHECK_EQ(optimized.numbers, t0.numbers);
+            CHECK_EQ(optimized.walks, t0.walks);
+            for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
+                CHECK_EQ(optimized.more[i], t0.more[i]);
+            check_interrupt(js::jit::Mode::Tiered);
+            // (The graph compiler is reached, where this build has it.)
+            if (which == js::jit::Optimizing::Graph && js::jit::graph_available)
+                CHECK(js::jit::graph_blocks_written() - written_before > 100);
+            else
+                CHECK_EQ(js::jit::graph_blocks_written(), written_before);
+        }
+        js::jit::set_optimizing(js::jit::Optimizing::OnePass);
+        js::jit::set_optimize_threshold(asked_after);
         js::jit::set_threshold(0);
         check_interrupt(js::jit::Mode::Eager);
         check_lexical_shadow(js::jit::Mode::Eager);

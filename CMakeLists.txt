@@ -481,6 +481,7 @@ add_library(sashfold_core STATIC
   src/js/jit/AssemblerX64.cpp
   src/js/jit/Baseline.cpp
   src/js/jit/Graph.cpp
+  src/js/jit/GraphCode.cpp
   src/js/jit/BaselineA64.cpp
 )
 # Where Vulkan is spoken: the window's compositor, pages drawn on the GPU, WebGL.

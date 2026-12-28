@@ -1,0 +1,2139 @@
+#include "js/jit/Graph.h"
+
+#include "js/Ast.h"
+#include "js/Value.h"
+#include "js/jit/WriterX64.h"
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iterator>
+#include <optional>
+#include <string>
+
+// The optimizing compiler that works from the graph (_plans/js-JIT-DESIGN.md
+// §13): registers for the graph's values, and machine code for its nodes.
+//
+// Registers are given going forward through the blocks, as the code is
+// written. A value gets one where it is made and keeps it until its last
+// use, unless the register is wanted for another first: then it is read
+// back, where it is next used, from a slot of its own under the stack
+// pointer, which was written once, where the value was made. Which values
+// need such a slot is not known until the whole function has been written,
+// so it is written twice: the first writing is thrown away and only says
+// which values were read back from their slots.
+//
+// A block starts with the registers as the first way into it left them;
+// every later way in, and a loop's jump back, moves its values to match
+// before it jumps. A phi is a value like any other: each way in puts its
+// input where the first way in put it.
+//
+// The code runs on the baseline's frame. A check that fails writes the
+// values the frame does not yet hold to their places in it and goes on in
+// the baseline's code at the instruction, as the one-pass optimizer's exits
+// do; an instruction with no nodes (Generic) is the baseline's own code for
+// it, after which every register is taken to be lost.
+
+namespace sashfold::js::jit {
+
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__linux__) || defined(_WIN32))
+
+namespace {
+
+using namespace x64;
+using namespace graph;
+
+constexpr std::uint32_t never = 0xFFFFFFFFu;
+
+// A boolean is held as the value it is, so the two are moved alike.
+bool same_bits(Rep a, Rep b)
+{
+    auto const word = [](Rep rep) { return rep == Rep::Tagged || rep == Rep::Bool; };
+    return a == b || (word(a) && word(b));
+}
+
+// What the first writing finds out for the second: the values that are
+// given a slot, and of those the ones stored there where they are made
+// (the others are stored only by the code that wants them kept: a slow
+// path around its call, a way into a join for a phi that has no register).
+struct Spills {
+    std::vector<bool> slot;
+    std::vector<bool> at_definition;
+};
+
+class GraphWriter final : public Writer {
+public:
+    GraphWriter(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space, Graph const& graph,
+        Spills const* spills)
+        : Writer(block, feedback, layout, helpers, space)
+        , m_graph(graph)
+        , m_baseline(*block.jit)
+        , m_known(spills)
+    {
+        m_fuse = false;
+        m_exit_common = a.label();
+        m_return_tail = a.label();
+        m_block_label.resize(graph.blocks.size());
+        m_enter.resize(graph.blocks.size());
+        for (std::size_t b = 0; b < graph.blocks.size(); ++b) {
+            m_block_label[b] = a.label();
+            m_enter[b] = a.label();
+        }
+        m_found.slot.assign(graph.nodes.size(), false);
+        m_found.at_definition.assign(graph.nodes.size(), false);
+    }
+
+    // What is known of the graph before any code: where each node stands,
+    // where each value is last used, which comparisons a jump takes at
+    // once, and (the second writing) each kept value's slot. False for a
+    // function this compiler does not take.
+    bool prepare();
+    std::unique_ptr<Code> write_graph()
+    {
+        std::unique_ptr<Code> code = write();
+        if (code) {
+            code->exit_counts = std::move(m_exit_counts);
+            code->exit_names = std::move(m_exit_names);
+        }
+        return m_failed ? nullptr : std::move(code);
+    }
+    bool failed() const { return m_failed; }
+    Spills const& found() const { return m_found; }
+
+protected:
+    bool tiers() const override { return false; }
+    bool own_body_labels() const override { return true; }
+    Label function_entry() override { return m_enter[0]; }
+    bool body_only() const override { return m_known == nullptr || m_failed; }
+    void body() override;
+    void tail() override;
+    void placed(std::byte const* base, std::size_t size) override;
+    std::uint64_t table_entry(std::uint32_t pc, std::byte const* base) override
+    {
+        // A block that takes everything from the frame is entered here
+        // (through the code that makes its room); any other instruction in
+        // the baseline's code.
+        if (pc < m_entered_at.size() && m_entered_at[pc] != no_block)
+            return reinterpret_cast<std::uint64_t>(base + a.offset_of(m_enter[m_entered_at[pc]]));
+        return reinterpret_cast<std::uint64_t>(m_baseline.table[pc]);
+    }
+
+private:
+    // Where a value is: a register, its slot, or nowhere because it is a
+    // constant the code makes where it is wanted. `Scratch` is the place a
+    // set of moves keeps one value while it turns a ring of them.
+    struct Loc {
+        enum Kind : std::uint8_t { Gpr, Xmm, Slot, Constant, Scratch };
+        Kind kind = Gpr;
+        std::uint8_t reg = 0;
+        std::uint32_t slot = 0;
+        NodeId node = no_node; // the value: its representation says how it is held
+        bool operator==(Loc const& other) const
+        {
+            if (kind != other.kind)
+                return false;
+            return kind == Slot ? slot == other.slot : kind == Gpr || kind == Xmm ? reg == other.reg : kind == Scratch;
+        }
+    };
+    struct Move {
+        Loc to;
+        Loc from;
+    };
+    struct Regs {
+        NodeId gpr[16];
+        NodeId xmm[16];
+        Regs()
+        {
+            std::fill(std::begin(gpr), std::end(gpr), no_node);
+            std::fill(std::begin(xmm), std::end(xmm), no_node);
+        }
+    };
+    struct Write {
+        std::uint32_t slot = 0; // of the frame
+        Loc from;
+    };
+    // A way out of the instructions' code: the frame written as the
+    // baseline has it before the instruction at `pc`, then on in the
+    // baseline's code there. Or (`resume`) the engine's step for the
+    // instruction and back, the registers that held values kept across it.
+    struct Exit {
+        Label label;
+        std::uint32_t pc = 0;
+        std::uint32_t operands = 0;
+        std::vector<Write> writes;
+        bool resume = false;
+        Label back;
+        std::vector<Loc> kept; // (each a register, its node the value)
+    };
+    struct Stub {
+        Label label;
+        std::vector<Move> moves;
+        BlockId to = no_block;
+    };
+
+    static std::uint8_t number(Reg r) { return static_cast<std::uint8_t>(r); }
+    static std::uint8_t number(Xmm x) { return static_cast<std::uint8_t>(x); }
+    Node const& at(NodeId id) const { return m_graph[id]; }
+    bool is_constant(NodeId id) const { return at(id).op == Op::Constant; }
+    bool is_double(NodeId id) const { return at(id).rep == Rep::Float64; }
+    bool dry() const { return m_known == nullptr; }
+    bool fused_compare(NodeId id) const { return m_fused[id] && (at(id).op == Op::Int32Compare || at(id).op == Op::Float64Compare); }
+    void fail() { m_failed = true; }
+
+    // ---- slots
+    // A value is read from its slot, or will be: it needs one, written
+    // where the value is made.
+    void need_slot(NodeId id, bool at_definition = true)
+    {
+        m_found.slot[id] = true;
+        if (at_definition)
+            m_found.at_definition[id] = true;
+        if (!dry() && (m_slot[id] < 0 || (at_definition && !m_known->at_definition[id])))
+            fail(); // (the two writings did not agree)
+    }
+    std::uint32_t slot_of(NodeId id) const { return dry() || m_slot[id] < 0 ? id : static_cast<std::uint32_t>(m_slot[id]); }
+    Mem slot_mem(std::uint32_t slot) const { return Mem::at(Reg::rsp, shadow_space + 8 * static_cast<std::int32_t>(dry() ? 0 : slot)); }
+    bool stored_at_definition(NodeId id) const { return !dry() && m_slot[id] >= 0 && m_known->at_definition[id]; }
+    void store_to_slot(NodeId id)
+    {
+        if (m_reg[id] < 0)
+            return;
+        if (is_double(id))
+            a.movsd(slot_mem(slot_of(id)), static_cast<Xmm>(m_reg[id]));
+        else
+            a.mov(slot_mem(slot_of(id)), static_cast<Reg>(m_reg[id]));
+    }
+
+    // ---- registers
+    void place(NodeId id, Reg r)
+    {
+        m_regs.gpr[number(r)] = id;
+        m_reg[id] = static_cast<std::int8_t>(number(r));
+        m_locked_gpr |= 1u << number(r);
+    }
+    void place(NodeId id, Xmm x)
+    {
+        m_regs.xmm[number(x)] = id;
+        m_reg[id] = static_cast<std::int8_t>(number(x));
+        m_locked_xmm |= 1u << number(x);
+    }
+    void lose(NodeId id)
+    {
+        if (m_reg[id] < 0)
+            return;
+        if (is_double(id))
+            m_regs.xmm[m_reg[id]] = no_node;
+        else
+            m_regs.gpr[m_reg[id]] = no_node;
+        m_reg[id] = -1;
+    }
+    // The registers as `regs` has them, in place of the ones at hand.
+    void take_up(Regs const& regs)
+    {
+        for (NodeId const id : m_regs.gpr) {
+            if (id != no_node)
+                m_reg[id] = -1;
+        }
+        for (NodeId const id : m_regs.xmm) {
+            if (id != no_node)
+                m_reg[id] = -1;
+        }
+        m_regs = regs;
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            if (m_regs.gpr[r] != no_node)
+                m_reg[m_regs.gpr[r]] = static_cast<std::int8_t>(r);
+            if (m_regs.xmm[r] != no_node)
+                m_reg[m_regs.xmm[r]] = static_cast<std::int8_t>(r);
+        }
+    }
+    // A general register nothing is in: a free one, or the one whose value
+    // is used again latest (which is read back from its slot then).
+    Reg take_gpr()
+    {
+        for (Reg const r : value_gprs) {
+            if (m_regs.gpr[number(r)] == no_node && (m_locked_gpr & (1u << number(r))) == 0) {
+                m_locked_gpr |= 1u << number(r);
+                return r;
+            }
+        }
+        std::optional<Reg> victim;
+        for (Reg const r : value_gprs) {
+            if ((m_locked_gpr & (1u << number(r))) != 0)
+                continue;
+            if (!victim || m_last[m_regs.gpr[number(r)]] > m_last[m_regs.gpr[number(*victim)]])
+                victim = r;
+        }
+        if (!victim) {
+            fail();
+            return value_gprs[0];
+        }
+        NodeId const held = m_regs.gpr[number(*victim)];
+        need_slot(held);
+        lose(held);
+        m_locked_gpr |= 1u << number(*victim);
+        return *victim;
+    }
+    Xmm take_xmm()
+    {
+        for (std::uint8_t x = 0; x < value_xmms; ++x) {
+            if (m_regs.xmm[x] == no_node && (m_locked_xmm & (1u << x)) == 0) {
+                m_locked_xmm |= 1u << x;
+                return static_cast<Xmm>(x);
+            }
+        }
+        int victim = -1;
+        for (std::uint8_t x = 0; x < value_xmms; ++x) {
+            if ((m_locked_xmm & (1u << x)) != 0)
+                continue;
+            if (victim < 0 || m_last[m_regs.xmm[x]] > m_last[m_regs.xmm[victim]])
+                victim = x;
+        }
+        if (victim < 0) {
+            fail();
+            return Xmm::xmm0;
+        }
+        NodeId const held = m_regs.xmm[victim];
+        need_slot(held);
+        lose(held);
+        m_locked_xmm |= 1u << victim;
+        return static_cast<Xmm>(victim);
+    }
+    // A value that is no constant, in its register (read back from its
+    // slot when it has none), kept there for the node being written.
+    Reg gpr_of(NodeId id)
+    {
+        if (m_reg[id] < 0) {
+            Reg const r = take_gpr();
+            need_slot(id);
+            if (at(id).rep == Rep::Int32)
+                a.mov32(r, slot_mem(slot_of(id)));
+            else
+                a.mov(r, slot_mem(slot_of(id)));
+            place(id, r);
+        }
+        m_locked_gpr |= 1u << m_reg[id];
+        return static_cast<Reg>(m_reg[id]);
+    }
+    Xmm xmm_of(NodeId id)
+    {
+        if (m_reg[id] < 0) {
+            Xmm const x = take_xmm();
+            need_slot(id);
+            a.movsd(x, slot_mem(slot_of(id)));
+            place(id, x);
+        }
+        m_locked_xmm |= 1u << m_reg[id];
+        return static_cast<Xmm>(m_reg[id]);
+    }
+    // The registers of values not used after the node at hand given up.
+    void release_dead()
+    {
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            if (NodeId const id = m_regs.gpr[r]; id != no_node && m_last[id] <= m_now) {
+                lose(id);
+                m_locked_gpr &= ~(1u << r);
+            }
+            if (NodeId const id = m_regs.xmm[r]; id != no_node && m_last[id] <= m_now) {
+                lose(id);
+                m_locked_xmm &= ~(1u << r);
+            }
+        }
+    }
+    // The register the node's own value is made in: `like`'s, when that
+    // value ends here, else any. It may be the register of an input that
+    // ends here: the code for a node reads its inputs before it writes
+    // this, or writes it last.
+    Reg out_gpr(NodeId id, NodeId like = no_node)
+    {
+        int const hint = like != no_node && !is_constant(like) && !is_double(like) ? m_reg[like] : -1;
+        release_dead();
+        Reg r = Reg::rax;
+        if (hint >= 0 && m_regs.gpr[hint] == no_node && (m_locked_gpr & (1u << hint)) == 0)
+            r = static_cast<Reg>(hint);
+        else
+            r = take_gpr();
+        place(id, r);
+        return r;
+    }
+    Xmm out_xmm(NodeId id, NodeId like = no_node)
+    {
+        int const hint = like != no_node && !is_constant(like) && is_double(like) ? m_reg[like] : -1;
+        release_dead();
+        Xmm x = Xmm::xmm0;
+        if (hint >= 0 && m_regs.xmm[hint] == no_node && (m_locked_xmm & (1u << hint)) == 0)
+            x = static_cast<Xmm>(hint);
+        else
+            x = take_xmm();
+        place(id, x);
+        return x;
+    }
+
+    // ---- constants
+    // A constant as a value in `into` (whatever way the node holds it).
+    void constant_tagged(Reg into, Node const& node)
+    {
+        if (node.source != nullptr) {
+            a.mov_imm64(into, reinterpret_cast<std::uint64_t>(node.source));
+            if (node.source32) {
+                a.mov32(into, Mem::at(into));
+                a.or_(into, tag_reg);
+            } else {
+                a.mov(into, Mem::at(into));
+            }
+            return;
+        }
+        std::uint64_t bits = node.bits;
+        if (node.rep == Rep::Int32) {
+            bits = Value::NumberTag | (node.bits & 0xFFFFFFFFu);
+        } else if (node.rep == Rep::Float64) {
+            double held = 0;
+            std::memcpy(&held, &node.bits, sizeof held);
+            bits = Value::number(held).bits();
+        }
+        if ((bits & Value::NumberTag) == Value::NumberTag) {
+            a.mov32(into, static_cast<std::uint32_t>(bits));
+            a.or_(into, tag_reg);
+        } else if (bits <= 0xFFFFFFFFu) {
+            a.mov32(into, static_cast<std::uint32_t>(bits));
+        } else {
+            a.mov_imm64(into, bits);
+        }
+    }
+    void constant_int32(Reg into, Node const& node)
+    {
+        if (node.source != nullptr) {
+            a.mov_imm64(into, reinterpret_cast<std::uint64_t>(node.source));
+            a.mov32(into, Mem::at(into));
+        } else {
+            a.mov32(into, static_cast<std::uint32_t>(node.bits));
+        }
+    }
+    // (rax is used.)
+    void constant_double(Xmm into, Node const& node)
+    {
+        if (node.source != nullptr) {
+            bool const integer = node.source32 || static_cast<Value const*>(node.source)->is_int32();
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+            if (integer) {
+                a.mov32(Reg::rax, Mem::at(Reg::rax));
+                a.xorpd(into, into);
+                a.cvtsi2sd(into, Reg::rax);
+            } else {
+                a.mov(Reg::rax, Mem::at(Reg::rax));
+                a.lea(Reg::rax, Mem::at_index(Reg::rax, tag_reg, 1));
+                a.movq(into, Reg::rax);
+            }
+            return;
+        }
+        if (node.bits == 0) {
+            a.xorpd(into, into);
+            return;
+        }
+        a.mov_imm64(Reg::rax, node.bits);
+        a.movq(into, Reg::rax);
+    }
+    // An int32 a 32-bit instruction can take as its immediate.
+    bool immediate(NodeId id) const { return is_constant(id) && at(id).rep == Rep::Int32 && at(id).source == nullptr; }
+    // An operand in a register: a value's own, a constant's one taken for
+    // the node being written.
+    Reg int32_in_reg(NodeId id)
+    {
+        if (!is_constant(id))
+            return gpr_of(id);
+        Reg const r = take_gpr();
+        constant_int32(r, at(id));
+        return r;
+    }
+    Xmm double_in_reg(NodeId id)
+    {
+        if (!is_constant(id))
+            return xmm_of(id);
+        Xmm const x = take_xmm();
+        constant_double(x, at(id));
+        return x;
+    }
+    // Any value as the engine boxes it: in its own register when it is
+    // held that way, else made in rax (rdx and the spare double are used).
+    Reg tagged_any(NodeId id)
+    {
+        Node const& node = at(id);
+        if (node.op == Op::Constant) {
+            constant_tagged(Reg::rax, node);
+            return Reg::rax;
+        }
+        switch (node.rep) {
+        case Rep::Int32:
+            a.mov32(Reg::rax, gpr_of(id));
+            a.or_(Reg::rax, tag_reg);
+            return Reg::rax;
+        case Rep::Float64:
+            box_number(xmm_of(id), scratch_xmm);
+            return Reg::rax;
+        default:
+            return gpr_of(id);
+        }
+    }
+
+    // ---- ways out
+    Loc where(NodeId id)
+    {
+        Loc loc;
+        loc.node = id;
+        if (is_constant(id)) {
+            loc.kind = Loc::Constant;
+        } else if (m_reg[id] >= 0) {
+            loc.kind = is_double(id) ? Loc::Xmm : Loc::Gpr;
+            loc.reg = static_cast<std::uint8_t>(m_reg[id]);
+        } else {
+            need_slot(id);
+            loc.kind = Loc::Slot;
+            loc.slot = slot_of(id);
+        }
+        return loc;
+    }
+    Exit made_exit(std::uint32_t state)
+    {
+        Exit exit;
+        exit.label = a.label();
+        if (state == no_state) {
+            fail();
+            return exit;
+        }
+        FrameState const& frame = m_graph.states[state];
+        exit.pc = frame.pc;
+        exit.operands = frame.operands;
+        for (std::uint32_t i = 0; i < frame.locals + frame.operands; ++i) {
+            NodeId const value = m_graph.state_values[frame.first + i];
+            if (value != no_node)
+                exit.writes.push_back(Write { i, where(value) });
+        }
+        return exit;
+    }
+    // The way out for a check of the node at hand, as the registers stand.
+    Label exit_for(Node const& node)
+    {
+        m_exits.push_back(made_exit(node.state));
+        return m_exits.back().label;
+    }
+    void write_frame(Exit const& exit);
+
+    // ---- blocks and the ways between them
+    std::vector<NodeId> phis_of(BlockId b) const
+    {
+        std::vector<NodeId> phis;
+        for (NodeId const id : m_graph.blocks[b].nodes) {
+            if (at(id).op != Op::Phi)
+                break;
+            phis.push_back(id);
+        }
+        return phis;
+    }
+    BlockId next_reached(BlockId b) const
+    {
+        for (BlockId next = b + 1; next < m_graph.blocks.size(); ++next) {
+            if (m_graph.blocks[next].reached)
+                return next;
+        }
+        return no_block;
+    }
+    // The moves a way from the block at hand into `to` makes before it
+    // gets there (`occurrence`: which of this block's ways into it). The
+    // first way in decides where the block finds its values.
+    std::vector<Move> edge(BlockId from, BlockId to, std::uint32_t occurrence);
+    void emit_moves(std::vector<Move> moves);
+    void emit_move(Move const& move);
+    void begin(BlockId b);
+    void emit(BlockId b, NodeId id);
+    void jump(BlockId b);
+    void branch(BlockId b, Node const& node);
+    void finish(BlockId b, Node const& node);
+    void truth_branch(Reg r, bool when_true, Label target, Label exit);
+    void double_truth_branch(Xmm x, bool when_true, Label target);
+    void arithmetic(NodeId id, Node const& node);
+    void compare(NodeId id, Node const& node);
+    // A comparison's operands in registers (a constant's one taken for the
+    // node, unless the compare takes it as its immediate).
+    struct Operands {
+        Reg l = Reg::rax;
+        Reg r = Reg::rax;
+        Xmm lx = Xmm::xmm0;
+        Xmm rx = Xmm::xmm0;
+    };
+    Operands compare_operands(Node const& node);
+    // A comparison's flags set and the condition that holds when it is
+    // true; for doubles `equality` says the answer is in zero and parity.
+    struct Flags {
+        Cond condition = Cond::Equal;
+        bool doubles = false;
+        bool equality = false;
+        bool negated = false;
+    };
+    Flags compare_flags(Node const& node, Operands const& operands);
+    void jump_on(Flags const& flags, bool when_true, Label target);
+    // What a test of a constant answers; none for one the code cannot say.
+    static std::optional<bool> constant_test(Node const& node, Test test);
+
+    Graph const& m_graph;
+    Code const& m_baseline;
+    Spills const* m_known; // null: the first writing
+    Spills m_found;
+    std::vector<std::uint32_t> m_pos;
+    std::vector<std::uint32_t> m_last;
+    std::vector<std::uint32_t> m_uses;
+    std::vector<bool> m_fused;
+    std::vector<std::uint32_t> m_start; // by block
+    std::vector<std::uint32_t> m_end;
+    std::vector<std::int32_t> m_slot;
+    std::vector<std::int8_t> m_reg;
+    std::vector<BlockId> m_entered_at; // by pc: the block entered from the table there
+    std::uint32_t m_room = 0; // the slots' bytes
+    Regs m_regs;
+    std::uint32_t m_locked_gpr = 0;
+    std::uint32_t m_locked_xmm = 0;
+    std::uint32_t m_now = 0;
+    std::vector<std::optional<Regs>> m_entry;
+    std::vector<Label> m_block_label;
+    std::vector<Label> m_enter;
+    std::vector<Exit> m_exits;
+    std::vector<Stub> m_stubs;
+    std::vector<std::function<void()>> m_late;
+    std::vector<std::uint64_t> m_exit_counts;
+    std::vector<std::string> m_exit_names;
+    Label m_exit_common;
+    Label m_return_tail;
+    std::uint32_t m_body_start = 0;
+    std::uint32_t m_body_end = 0;
+    bool m_failed = false;
+};
+
+bool GraphWriter::prepare()
+{
+    if (!pushes() || m_helpers.ret == nullptr || !has_call_entry() || !m_layout.arguments || m_layout.budget == nullptr)
+        return false;
+    std::size_t const count = m_graph.nodes.size();
+    std::size_t const blocks = m_graph.blocks.size();
+    m_pos.assign(count, never);
+    m_last.assign(count, 0);
+    m_uses.assign(count, 0);
+    m_fused.assign(count, false);
+    m_reg.assign(count, -1);
+    m_slot.assign(count, -1);
+    m_start.assign(blocks, 0);
+    m_end.assign(blocks, 0);
+    m_entry.resize(blocks);
+    m_entered_at.assign(m_count, no_block);
+    std::uint32_t pos = 1;
+    for (BlockId b = 0; b < blocks; ++b) {
+        Block const& block = m_graph.blocks[b];
+        if (!block.reached)
+            continue;
+        if (block.nodes.empty() || block.pc >= m_count)
+            return false;
+        if (block.from_frame || block.pc == 0)
+            m_entered_at[block.pc] = b;
+        m_start[b] = pos;
+        for (NodeId const id : block.nodes)
+            m_pos[id] = pos++;
+        m_end[b] = pos - 1;
+    }
+    if (m_graph.blocks.empty() || !m_graph.blocks[0].reached || m_graph.blocks[0].pc != 0)
+        return false;
+    bool sound = true;
+    auto const counted = [&](NodeId value) {
+        if (value == no_node)
+            return;
+        if (m_pos[value] == never)
+            sound = false;
+        else
+            ++m_uses[value];
+    };
+    auto const each_use = [&](auto const& f) {
+        for (BlockId b = 0; b < blocks; ++b) {
+            Block const& block = m_graph.blocks[b];
+            if (!block.reached)
+                continue;
+            for (NodeId const id : block.nodes) {
+                Node const& node = at(id);
+                if (node.op == Op::Phi) {
+                    if (node.count != block.predecessors.size()) {
+                        sound = false;
+                        continue;
+                    }
+                    for (std::uint32_t i = 0; i < node.count; ++i)
+                        f(id, m_graph.phi_inputs[node.first + i], m_end[block.predecessors[i]]);
+                    continue;
+                }
+                f(id, node.inputs[0], m_pos[id]);
+                f(id, node.inputs[1], m_pos[id]);
+                if (node.state != no_state) {
+                    FrameState const& state = m_graph.states[node.state];
+                    for (std::uint32_t i = 0; i < state.locals + state.operands; ++i)
+                        f(id, m_graph.state_values[state.first + i], m_pos[id]);
+                }
+            }
+        }
+    };
+    each_use([&](NodeId, NodeId value, std::uint32_t) { counted(value); });
+    if (!sound)
+        return false;
+    // A comparison only the jump that ends its block reads is made by that
+    // jump, as one compare and one conditional jump; a `!` between them
+    // turns the jump round.
+    for (BlockId b = 0; b < blocks; ++b) {
+        Block const& block = m_graph.blocks[b];
+        if (!block.reached)
+            continue;
+        Node const& last = at(block.nodes.back());
+        if (last.op != Op::Branch || static_cast<Test>(last.aux & 0x7F) != Test::Truthy)
+            continue;
+        NodeId value = last.inputs[0];
+        auto const own = [&](NodeId id) { return id != no_node && at(id).block == b && m_uses[id] == 1; };
+        if (own(value) && at(value).op == Op::BoolNot) {
+            m_fused[value] = true;
+            value = at(value).inputs[0];
+        }
+        if (own(value) && (at(value).op == Op::Int32Compare || at(value).op == Op::Float64Compare))
+            m_fused[value] = true;
+    }
+    for (std::size_t id = 0; id < count; ++id)
+        m_last[id] = m_pos[id] == never ? 0 : m_pos[id];
+    each_use([&](NodeId user, NodeId value, std::uint32_t where_used) {
+        if (value == no_node)
+            return;
+        // (What a comparison made by the jump reads is read at the jump.)
+        if (m_fused[user])
+            where_used = m_end[at(user).block];
+        m_last[value] = std::max(m_last[value], where_used);
+    });
+    // A value made before a loop and used in it is used every time round:
+    // until the loop's last jump back.
+    struct Loop {
+        std::uint32_t start = 0;
+        std::uint32_t end = 0;
+    };
+    std::vector<Loop> loops;
+    for (BlockId b = 0; b < blocks; ++b) {
+        Block const& block = m_graph.blocks[b];
+        if (!block.reached || !block.loop_header)
+            continue;
+        std::uint32_t end = 0;
+        for (BlockId const from : block.predecessors) {
+            if (from >= b && m_graph.blocks[from].reached)
+                end = std::max(end, m_end[from]);
+        }
+        if (end != 0)
+            loops.push_back(Loop { m_start[b], end });
+    }
+    for (bool changed = !loops.empty(); changed;) {
+        changed = false;
+        for (std::size_t id = 0; id < count; ++id) {
+            if (m_pos[id] == never)
+                continue;
+            for (Loop const& loop : loops) {
+                if (m_pos[id] < loop.start && m_last[id] >= loop.start && m_last[id] < loop.end) {
+                    m_last[id] = loop.end;
+                    changed = true;
+                }
+            }
+        }
+    }
+    if (dry())
+        return true;
+    // Slots: each kept value its own from where it is made to its last
+    // use, one slot serving values whose spans do not meet.
+    std::vector<NodeId> kept;
+    for (std::size_t id = 0; id < count; ++id) {
+        if (m_known->slot[id] && m_pos[id] != never)
+            kept.push_back(static_cast<NodeId>(id));
+    }
+    std::sort(kept.begin(), kept.end(), [&](NodeId x, NodeId y) { return m_pos[x] < m_pos[y]; });
+    std::vector<std::pair<std::uint32_t, std::int32_t>> live; // (last use, slot)
+    std::vector<std::int32_t> spare;
+    std::int32_t slots = 0;
+    for (NodeId const id : kept) {
+        for (std::size_t i = 0; i < live.size();) {
+            if (live[i].first < m_pos[id]) {
+                spare.push_back(live[i].second);
+                live[i] = live.back();
+                live.pop_back();
+            } else {
+                ++i;
+            }
+        }
+        std::int32_t slot = slots;
+        if (spare.empty()) {
+            ++slots;
+        } else {
+            slot = spare.back();
+            spare.pop_back();
+        }
+        m_slot[id] = slot;
+        live.emplace_back(m_last[id], slot);
+    }
+    if (slots > 4096)
+        return false;
+    m_room = static_cast<std::uint32_t>((slots * 8 + 15) & ~15);
+    return true;
+}
+
+void GraphWriter::body()
+{
+    m_body_start = static_cast<std::uint32_t>(a.size());
+    for (BlockId b = 0; b < m_graph.blocks.size() && !m_failed; ++b) {
+        Block const& block = m_graph.blocks[b];
+        if (!block.reached)
+            continue;
+        begin(b);
+        for (std::size_t i = 0; i < block.nodes.size() && !m_failed; ++i) {
+            m_now = m_pos[block.nodes[i]];
+            emit(b, block.nodes[i]);
+            m_locked_gpr = 0;
+            m_locked_xmm = 0;
+        }
+    }
+    // (Nothing runs past the last block.)
+    a.jmp(m_body_dispatch);
+    m_body_end = static_cast<std::uint32_t>(a.size());
+    for (std::size_t i = 0; i < m_late.size(); ++i)
+        m_late[i]();
+    for (std::size_t i = 0; i < m_stubs.size(); ++i) {
+        a.bind(m_stubs[i].label);
+        emit_moves(m_stubs[i].moves);
+        a.jmp(m_block_label[m_stubs[i].to]);
+    }
+    std::uint32_t generic = 0;
+    for (Block const& block : m_graph.blocks) {
+        if (!block.reached)
+            continue;
+        for (NodeId const id : block.nodes)
+            generic += at(id).op == Op::Generic ? 1 : 0;
+    }
+    m_inline = m_count > generic ? m_count - generic : 0;
+}
+
+void GraphWriter::begin(BlockId b)
+{
+    Block const& block = m_graph.blocks[b];
+    m_locked_gpr = 0;
+    m_locked_xmm = 0;
+    m_now = m_start[b];
+    if (block.from_frame || b == 0) {
+        take_up(Regs {});
+    } else if (m_entry[b]) {
+        take_up(*m_entry[b]);
+    } else {
+        fail();
+        return;
+    }
+    a.bind(m_block_label[b]);
+    if (block.from_frame && !a.bound(m_at[block.pc]))
+        a.bind(m_at[block.pc]);
+    // What the way in left in a register and this block has no use for.
+    for (std::uint8_t r = 0; r < 16; ++r) {
+        if (NodeId const id = m_regs.gpr[r]; id != no_node && m_last[id] < m_start[b])
+            lose(id);
+        if (NodeId const id = m_regs.xmm[r]; id != no_node && m_last[id] < m_start[b])
+            lose(id);
+    }
+    // A phi that is read back from its slot later is written there now.
+    for (NodeId const phi : phis_of(b)) {
+        if (stored_at_definition(phi))
+            store_to_slot(phi);
+    }
+}
+
+std::vector<GraphWriter::Move> GraphWriter::edge(BlockId from, BlockId to, std::uint32_t occurrence)
+{
+    std::vector<Move> moves;
+    Block const& target = m_graph.blocks[to];
+    if (target.from_frame)
+        return moves; // (the builder stored everything before the block's end)
+    // Which of the target's ways in this is.
+    std::uint32_t index = never;
+    for (std::uint32_t i = 0, seen = 0; i < target.predecessors.size(); ++i) {
+        if (target.predecessors[i] != from)
+            continue;
+        if (seen++ == occurrence) {
+            index = i;
+            break;
+        }
+    }
+    if (index == never) {
+        fail();
+        return moves;
+    }
+    std::vector<NodeId> const phis = phis_of(to);
+    auto const input_of = [&](NodeId phi) {
+        Node const& node = at(phi);
+        NodeId const input = index < node.count ? m_graph.phi_inputs[node.first + index] : no_node;
+        if (input == no_node || !same_bits(at(input).rep, node.rep))
+            fail();
+        return input;
+    };
+    if (!m_entry[to]) {
+        // The first way in: the registers as they are, less what the block
+        // has no use for; each phi in its input's register when that value
+        // ends here, else in a free one, else in its slot.
+        Regs want = m_regs;
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            if (want.gpr[r] != no_node && m_last[want.gpr[r]] < m_start[to])
+                want.gpr[r] = no_node;
+            if (want.xmm[r] != no_node && m_last[want.xmm[r]] < m_start[to])
+                want.xmm[r] = no_node;
+        }
+        std::vector<bool> settled(phis.size(), false);
+        for (std::size_t i = 0; i < phis.size() && !m_failed; ++i) {
+            NodeId const input = input_of(phis[i]);
+            if (m_failed || is_constant(input) || m_reg[input] < 0)
+                continue;
+            NodeId* const held = is_double(input) ? want.xmm : want.gpr;
+            if (held[m_reg[input]] == no_node) {
+                held[m_reg[input]] = phis[i];
+                settled[i] = true;
+            }
+        }
+        for (std::size_t i = 0; i < phis.size() && !m_failed; ++i) {
+            if (settled[i])
+                continue;
+            NodeId const phi = phis[i];
+            NodeId const input = input_of(phi);
+            if (m_failed)
+                break;
+            Move move;
+            move.from = where(input);
+            move.to.node = phi;
+            bool found = false;
+            if (is_double(phi)) {
+                for (std::uint8_t x = 0; x < value_xmms && !found; ++x) {
+                    if (want.xmm[x] == no_node) {
+                        want.xmm[x] = phi;
+                        move.to.kind = Loc::Xmm;
+                        move.to.reg = x;
+                        found = true;
+                    }
+                }
+            } else {
+                for (Reg const r : value_gprs) {
+                    if (want.gpr[number(r)] == no_node) {
+                        want.gpr[number(r)] = phi;
+                        move.to.kind = Loc::Gpr;
+                        move.to.reg = number(r);
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                need_slot(phi, false);
+                move.to.kind = Loc::Slot;
+                move.to.slot = slot_of(phi);
+            }
+            moves.push_back(move);
+        }
+        m_entry[to] = want;
+        return moves;
+    }
+    // A later way in (a loop's jump back among them): every value where
+    // the first one left it.
+    Regs const& want = *m_entry[to];
+    std::vector<bool> in_register(phis.size(), false);
+    auto const phi_index = [&](NodeId id) {
+        for (std::size_t i = 0; i < phis.size(); ++i) {
+            if (phis[i] == id)
+                return static_cast<int>(i);
+        }
+        return -1;
+    };
+    auto const wanted = [&](NodeId value, Loc::Kind kind, std::uint8_t which) {
+        if (value == no_node || m_failed)
+            return;
+        Move move;
+        move.to.kind = kind;
+        move.to.reg = which;
+        move.to.node = value;
+        NodeId source = value;
+        if (int const phi = phi_index(value); phi >= 0) {
+            in_register[static_cast<std::size_t>(phi)] = true;
+            source = input_of(value);
+            if (m_failed)
+                return;
+        }
+        move.from = where(source);
+        if (!(move.from == move.to))
+            moves.push_back(move);
+    };
+    for (std::uint8_t r = 0; r < 16; ++r) {
+        wanted(want.gpr[r], Loc::Gpr, r);
+        wanted(want.xmm[r], Loc::Xmm, r);
+    }
+    for (std::size_t i = 0; i < phis.size() && !m_failed; ++i) {
+        if (in_register[i])
+            continue;
+        NodeId const input = input_of(phis[i]);
+        if (m_failed)
+            break;
+        need_slot(phis[i], false);
+        Move move;
+        move.to.kind = Loc::Slot;
+        move.to.slot = slot_of(phis[i]);
+        move.to.node = phis[i];
+        move.from = where(input);
+        if (!(move.from == move.to))
+            moves.push_back(move);
+    }
+    return moves;
+}
+
+void GraphWriter::emit_move(Move const& move)
+{
+    Node const& value = at(move.from.node);
+    bool const doubles = value.rep == Rep::Float64;
+    Mem const to_slot = slot_mem(move.to.slot);
+    Mem const from_slot = slot_mem(move.from.slot);
+    switch (move.to.kind) {
+    case Loc::Gpr: {
+        Reg const to = static_cast<Reg>(move.to.reg);
+        switch (move.from.kind) {
+        case Loc::Gpr:
+            a.mov(to, static_cast<Reg>(move.from.reg));
+            break;
+        case Loc::Slot:
+            a.mov(to, from_slot);
+            break;
+        case Loc::Constant:
+            if (value.rep == Rep::Int32)
+                constant_int32(to, value);
+            else
+                constant_tagged(to, value);
+            break;
+        case Loc::Scratch:
+            a.mov(to, Reg::rax);
+            break;
+        default:
+            fail();
+            break;
+        }
+        break;
+    }
+    case Loc::Xmm: {
+        Xmm const to = static_cast<Xmm>(move.to.reg);
+        switch (move.from.kind) {
+        case Loc::Xmm:
+            a.movsd(to, static_cast<Xmm>(move.from.reg));
+            break;
+        case Loc::Slot:
+            a.movsd(to, from_slot);
+            break;
+        case Loc::Constant:
+            constant_double(to, value);
+            break;
+        case Loc::Scratch:
+            a.movsd(to, scratch_xmm);
+            break;
+        default:
+            fail();
+            break;
+        }
+        break;
+    }
+    case Loc::Slot:
+        switch (move.from.kind) {
+        case Loc::Gpr:
+            a.mov(to_slot, static_cast<Reg>(move.from.reg));
+            break;
+        case Loc::Xmm:
+            a.movsd(to_slot, static_cast<Xmm>(move.from.reg));
+            break;
+        case Loc::Slot:
+            a.mov(Reg::rdx, from_slot);
+            a.mov(to_slot, Reg::rdx);
+            break;
+        case Loc::Constant:
+            if (doubles) {
+                constant_double(scratch_xmm, value);
+                a.movsd(to_slot, scratch_xmm);
+            } else {
+                if (value.rep == Rep::Int32)
+                    constant_int32(Reg::rdx, value);
+                else
+                    constant_tagged(Reg::rdx, value);
+                a.mov(to_slot, Reg::rdx);
+            }
+            break;
+        case Loc::Scratch:
+            if (doubles)
+                a.movsd(to_slot, scratch_xmm);
+            else
+                a.mov(to_slot, Reg::rax);
+            break;
+        }
+        break;
+    default:
+        fail();
+        break;
+    }
+}
+
+void GraphWriter::emit_moves(std::vector<Move> moves)
+{
+    // All at once, as far as the values go: a move is made when nothing
+    // still to be moved reads the place it writes; a ring of them is
+    // turned through a spare register. The constants last (they read
+    // nothing, and making one uses the spare registers).
+    std::vector<Move> constants;
+    std::erase_if(moves, [&](Move const& move) {
+        if (move.from.kind != Loc::Constant)
+            return false;
+        constants.push_back(move);
+        return true;
+    });
+    while (!moves.empty() && !m_failed) {
+        bool made = false;
+        for (std::size_t i = 0; i < moves.size();) {
+            bool read = false;
+            for (std::size_t j = 0; j < moves.size() && !read; ++j)
+                read = j != i && moves[j].from == moves[i].to;
+            if (read) {
+                ++i;
+                continue;
+            }
+            emit_move(moves[i]);
+            moves.erase(moves.begin() + static_cast<std::ptrdiff_t>(i));
+            made = true;
+        }
+        if (made)
+            continue;
+        // Every place written is still read: the first one's value kept
+        // aside, and read from there by the moves that wanted it.
+        Loc const place = moves.front().to;
+        bool const doubles = at(place.node).rep == Rep::Float64;
+        Move aside;
+        aside.from = place;
+        aside.from.node = place.node;
+        aside.to.kind = doubles ? Loc::Xmm : Loc::Gpr;
+        aside.to.reg = doubles ? number(scratch_xmm) : number(Reg::rax);
+        aside.to.node = place.node;
+        emit_move(aside);
+        bool turned = false;
+        for (Move& move : moves) {
+            if (move.from == place) {
+                move.from.kind = Loc::Scratch;
+                turned = true;
+            }
+        }
+        if (!turned) {
+            fail();
+            return;
+        }
+    }
+    for (Move const& move : constants)
+        emit_move(move);
+}
+
+void GraphWriter::truth_branch(Reg r, bool when_true, Label target, Label exit)
+{
+    // The booleans and the int32s here; the rest after the instructions.
+    Label const on = a.label();
+    Label const truthy = when_true ? target : on;
+    Label const falsy = when_true ? on : target;
+    Label const other = a.label();
+    a.cmp(r, static_cast<std::int32_t>(Value::ValueTrue));
+    a.j(Cond::Equal, truthy);
+    a.cmp(r, static_cast<std::int32_t>(Value::ValueFalse));
+    a.j(Cond::Equal, falsy);
+    a.cmp(r, tag_reg);
+    a.j(Cond::Below, other);
+    a.test32(r, r);
+    a.j(when_true ? Cond::NotEqual : Cond::Equal, target);
+    a.bind(on);
+    m_late.push_back([this, r, truthy, falsy, other, exit] {
+        a.bind(other);
+        // null and undefined, which differ in the undefined tag alone.
+        Label const not_a_number = a.label();
+        a.mov(Reg::rdx, r);
+        a.and_(Reg::rdx, ~static_cast<std::int32_t>(Value::UndefinedTag));
+        a.cmp(Reg::rdx, static_cast<std::int32_t>(Value::ValueNull));
+        a.j(Cond::Equal, falsy);
+        a.test(r, tag_reg);
+        a.j(Cond::Equal, not_a_number);
+        // A double: false when it is zero (its bits but the sign all
+        // clear) or a NaN (past the infinities with the sign shifted out).
+        a.lea(Reg::rdx, Mem::at_index(r, tag_reg, 1));
+        a.shl(Reg::rdx, 1);
+        a.j(Cond::Equal, falsy);
+        a.mov_imm64(Reg::rax, 0xFFE0000000000000ull);
+        a.cmp(Reg::rdx, Reg::rax);
+        a.j(Cond::Above, falsy);
+        a.jmp(truthy);
+        a.bind(not_a_number);
+        // An object: true, but for the one that stands for undefined.
+        // Strings and the rest are the baseline's.
+        require_object(r, Reg::rdx, exit);
+        a.cmp8(Mem::at(r, m_layout.object_html_dda), 0);
+        a.j(Cond::NotEqual, exit);
+        a.jmp(truthy);
+    });
+}
+
+void GraphWriter::double_truth_branch(Xmm x, bool when_true, Label target)
+{
+    // False when it is zero (of either sign) or a NaN.
+    a.xorpd(scratch_xmm, scratch_xmm);
+    a.ucomisd(x, scratch_xmm);
+    if (when_true) {
+        Label const skip = a.label();
+        a.j(Cond::Parity, skip);
+        a.j(Cond::NotEqual, target);
+        a.bind(skip);
+    } else {
+        a.j(Cond::Parity, target);
+        a.j(Cond::Equal, target);
+    }
+}
+
+GraphWriter::Flags GraphWriter::compare_flags(Node const& node, Operands const& operands)
+{
+    auto const op = static_cast<BinaryOp>(node.aux);
+    Flags flags;
+    flags.doubles = node.op == Op::Float64Compare;
+    flags.equality = op == BinaryOp::Equal || op == BinaryOp::NotEqual || op == BinaryOp::StrictEqual || op == BinaryOp::StrictNotEqual;
+    flags.negated = op == BinaryOp::NotEqual || op == BinaryOp::StrictNotEqual;
+    bool swapped = false;
+    switch (op) {
+    case BinaryOp::Less:
+        flags.condition = flags.doubles ? Cond::Above : Cond::Less;
+        swapped = flags.doubles;
+        break;
+    case BinaryOp::LessEqual:
+        flags.condition = flags.doubles ? Cond::AboveOrEqual : Cond::LessOrEqual;
+        swapped = flags.doubles;
+        break;
+    case BinaryOp::Greater:
+        flags.condition = flags.doubles ? Cond::Above : Cond::Greater;
+        break;
+    case BinaryOp::GreaterEqual:
+        flags.condition = flags.doubles ? Cond::AboveOrEqual : Cond::GreaterOrEqual;
+        break;
+    default:
+        flags.condition = flags.negated ? Cond::NotEqual : Cond::Equal;
+        break;
+    }
+    if (flags.doubles) {
+        if (swapped)
+            a.ucomisd(operands.rx, operands.lx);
+        else
+            a.ucomisd(operands.lx, operands.rx);
+        return flags;
+    }
+    if (immediate(node.inputs[1]))
+        a.cmp32(operands.l, static_cast<std::int32_t>(at(node.inputs[1]).bits));
+    else
+        a.cmp32(operands.l, operands.r);
+    return flags;
+}
+
+GraphWriter::Operands GraphWriter::compare_operands(Node const& node)
+{
+    Operands operands;
+    if (node.op == Op::Float64Compare) {
+        operands.lx = double_in_reg(node.inputs[0]);
+        operands.rx = double_in_reg(node.inputs[1]);
+        return operands;
+    }
+    operands.l = int32_in_reg(node.inputs[0]);
+    if (!immediate(node.inputs[1]))
+        operands.r = int32_in_reg(node.inputs[1]);
+    return operands;
+}
+
+std::optional<bool> GraphWriter::constant_test(Node const& node, Test test)
+{
+    if (node.rep == Rep::Float64) {
+        double held = 0;
+        std::memcpy(&held, &node.bits, sizeof held);
+        return test == Test::Truthy && held != 0 && held == held;
+    }
+    std::uint64_t const bits = node.rep == Rep::Int32 ? Value::NumberTag | (node.bits & 0xFFFFFFFFu) : node.bits;
+    Value value;
+    std::memcpy(static_cast<void*>(&value), &bits, sizeof value);
+    switch (test) {
+    case Test::Truthy:
+        if (value.is_number())
+            return value.as_number() != 0 && value.as_number() == value.as_number();
+        if (bits == Value::ValueTrue)
+            return true;
+        if (bits == Value::ValueFalse || value.is_nullish())
+            return false;
+        return std::nullopt;
+    case Test::Nullish:
+        return value.is_nullish();
+    case Test::Undefined:
+        return bits == Value::ValueUndefined;
+    case Test::Empty:
+        return bits == Value::ValueEmpty;
+    }
+    return std::nullopt;
+}
+
+void GraphWriter::jump_on(Flags const& flags, bool when_true, Label target)
+{
+    if (flags.doubles && flags.equality) {
+        // Equal: neither a NaN (parity) and the same.
+        if (when_true != flags.negated) {
+            Label const skip = a.label();
+            a.j(Cond::Parity, skip);
+            a.j(Cond::Equal, target);
+            a.bind(skip);
+        } else {
+            a.j(Cond::Parity, target);
+            a.j(Cond::NotEqual, target);
+        }
+        return;
+    }
+    a.j(when_true ? flags.condition : inverse(flags.condition), target);
+}
+
+void GraphWriter::compare(NodeId id, Node const& node)
+{
+    Operands const operands = compare_operands(node);
+    Flags const flags = compare_flags(node, operands);
+    // (The flags stand while the register is chosen: nothing is written.)
+    Reg const out = out_gpr(id);
+    if (flags.doubles && flags.equality) {
+        Label const done = a.label();
+        a.mov32(Reg::rax, static_cast<std::uint32_t>(flags.negated ? Value::ValueTrue : Value::ValueFalse));
+        a.j(Cond::Parity, done);
+        a.j(Cond::NotEqual, done);
+        a.mov32(Reg::rax, static_cast<std::uint32_t>(flags.negated ? Value::ValueFalse : Value::ValueTrue));
+        a.bind(done);
+    } else {
+        a.set(flags.condition, Reg::rax);
+        a.movzx8(Reg::rax, Reg::rax);
+        a.or_(Reg::rax, static_cast<std::int32_t>(Value::ValueFalse));
+    }
+    a.mov(out, Reg::rax);
+}
+
+void GraphWriter::arithmetic(NodeId id, Node const& node)
+{
+    switch (node.op) {
+    case Op::Int32Add:
+    case Op::Int32Sub: {
+        // Made in rax, so that the operands stand when the answer is no
+        // int32 and the way out writes them to the frame.
+        Reg const l = int32_in_reg(node.inputs[0]);
+        bool const direct = immediate(node.inputs[1]);
+        Reg const r = direct ? Reg::rax : int32_in_reg(node.inputs[1]);
+        Label const exit = exit_for(node);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov32(Reg::rax, l);
+        if (direct) {
+            auto const value = static_cast<std::int32_t>(at(node.inputs[1]).bits);
+            if (node.op == Op::Int32Add)
+                a.add32(Reg::rax, value);
+            else
+                a.sub32(Reg::rax, value);
+        } else if (node.op == Op::Int32Add) {
+            a.add32(Reg::rax, r);
+        } else {
+            a.sub32(Reg::rax, r);
+        }
+        a.j(Cond::Overflow, exit);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::Int32Mul: {
+        Reg const l = int32_in_reg(node.inputs[0]);
+        Reg const r = int32_in_reg(node.inputs[1]);
+        Label const exit = exit_for(node);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        // A zero product with a negative factor is −0, a double.
+        Label const done = a.label();
+        a.mov32(Reg::rax, l);
+        a.imul32(Reg::rax, r);
+        a.j(Cond::Overflow, exit);
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::NotEqual, done);
+        a.mov32(Reg::rdx, l);
+        a.or32(Reg::rdx, r);
+        a.j(Cond::Sign, exit);
+        a.bind(done);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::Int32And:
+    case Op::Int32Or:
+    case Op::Int32Xor: {
+        Reg const l = int32_in_reg(node.inputs[0]);
+        Reg const r = int32_in_reg(node.inputs[1]);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        Reg other = r;
+        if (out == r)
+            other = l; // (either order gives the same)
+        else if (out != l)
+            a.mov32(out, l);
+        if (node.op == Op::Int32And)
+            a.and32(out, other);
+        else if (node.op == Op::Int32Or)
+            a.or32(out, other);
+        else
+            a.xor32(out, other);
+        break;
+    }
+    case Op::Int32Shl:
+    case Op::Int32Sar:
+    case Op::Int32Shr: {
+        Reg const l = int32_in_reg(node.inputs[0]);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        auto const count = static_cast<std::uint8_t>(node.bits & 31);
+        if (out != l)
+            a.mov32(out, l);
+        if (count != 0) {
+            if (node.op == Op::Int32Shl)
+                a.shl32(out, count);
+            else if (node.op == Op::Int32Sar)
+                a.sar32(out, count);
+            else
+                a.shr32(out, count);
+        }
+        break;
+    }
+    default: {
+        Xmm const l = double_in_reg(node.inputs[0]);
+        Xmm const r = double_in_reg(node.inputs[1]);
+        Xmm const out = out_xmm(id, node.inputs[0]);
+        bool const either_order = node.op == Op::Float64Add || node.op == Op::Float64Mul;
+        auto const apply = [&](Xmm to, Xmm with) {
+            if (node.op == Op::Float64Add)
+                a.addsd(to, with);
+            else if (node.op == Op::Float64Sub)
+                a.subsd(to, with);
+            else if (node.op == Op::Float64Mul)
+                a.mulsd(to, with);
+            else
+                a.divsd(to, with);
+        };
+        if (out == l) {
+            apply(out, r);
+        } else if (out == r && either_order) {
+            apply(out, l);
+        } else if (out == r) {
+            a.movsd(scratch_xmm, l);
+            apply(scratch_xmm, r);
+            a.movsd(out, scratch_xmm);
+        } else {
+            a.movsd(out, l);
+            apply(out, r);
+        }
+        break;
+    }
+    }
+}
+
+void GraphWriter::jump(BlockId b)
+{
+    Block const& block = m_graph.blocks[b];
+    if (block.successors.size() != 1) {
+        fail();
+        return;
+    }
+    BlockId const to = block.successors[0];
+    emit_moves(edge(b, to, 0));
+    if (to != next_reached(b))
+        a.jmp(m_block_label[to]);
+}
+
+void GraphWriter::branch(BlockId b, Node const& node)
+{
+    Block const& block = m_graph.blocks[b];
+    if (block.successors.empty() || block.successors.size() > 2) {
+        fail();
+        return;
+    }
+    BlockId const taken = block.successors[0];
+    BlockId const next = block.successors.size() > 1 ? block.successors[1] : no_block;
+    auto const test = static_cast<Test>(node.aux & 0x7F);
+    // The jump is taken when the test holds, or (bit 7) when it does not.
+    bool when = (node.aux & 0x80) == 0;
+    // What is tested, in its register, before the ways on are settled
+    // (they go by the registers as the jump finds them).
+    NodeId value = node.inputs[0];
+    while (m_fused[value] && at(value).op == Op::BoolNot) {
+        when = !when;
+        value = at(value).inputs[0];
+    }
+    Node const& tested = at(value);
+    enum class How { Never, Always, Compared, Boolean, Int32, Double, Tagged, Nullish, Undefined, Empty } how = How::Tagged;
+    Reg r = Reg::rax;
+    Xmm x = Xmm::xmm0;
+    Flags flags;
+    Label exit;
+    if (!fused_compare(value) && tested.op != Op::Constant && tested.rep == Rep::None) {
+        fail();
+        return;
+    }
+    if (fused_compare(value)) {
+        how = How::Compared;
+    } else if (tested.op == Op::Constant) {
+        // Known as the code is written.
+        std::optional<bool> const holds = constant_test(tested, test);
+        if (!holds) {
+            fail();
+            return;
+        }
+        how = *holds ? How::Always : How::Never;
+    } else if (test != Test::Truthy) {
+        if (tested.rep != Rep::Tagged) {
+            how = How::Never; // a number or a boolean is none of these
+        } else {
+            how = test == Test::Nullish ? How::Nullish : test == Test::Undefined ? How::Undefined : How::Empty;
+            r = gpr_of(value);
+        }
+    } else if (tested.rep == Rep::Float64) {
+        how = How::Double;
+        x = xmm_of(value);
+    } else {
+        how = tested.rep == Rep::Bool ? How::Boolean : tested.rep == Rep::Int32 ? How::Int32 : How::Tagged;
+        r = gpr_of(value);
+        if (how == How::Tagged)
+            exit = exit_for(node);
+    }
+    // (A comparison's operands in their registers now; the compare itself
+    // after the ways on are settled, the last thing before the jump.)
+    Operands operands;
+    if (how == How::Compared)
+        operands = compare_operands(tested);
+    if (m_failed)
+        return;
+    std::vector<Move> const moves = edge(b, taken, 0);
+    Label target = m_block_label[taken];
+    if (!moves.empty()) {
+        Stub stub;
+        stub.label = a.label();
+        stub.moves = moves;
+        stub.to = taken;
+        target = stub.label;
+        m_stubs.push_back(std::move(stub));
+    }
+    if (how == How::Never)
+        when = !when, how = How::Always;
+    switch (how) {
+    case How::Always:
+        if (when)
+            a.jmp(target);
+        break;
+    case How::Compared:
+        flags = compare_flags(tested, operands);
+        jump_on(flags, when, target);
+        break;
+    case How::Boolean:
+        a.cmp(r, static_cast<std::int32_t>(Value::ValueTrue));
+        a.j(when ? Cond::Equal : Cond::NotEqual, target);
+        break;
+    case How::Int32:
+        a.test32(r, r);
+        a.j(when ? Cond::NotEqual : Cond::Equal, target);
+        break;
+    case How::Double:
+        double_truth_branch(x, when, target);
+        break;
+    case How::Tagged:
+        truth_branch(r, when, target, exit);
+        break;
+    case How::Nullish:
+        a.mov(Reg::rax, r);
+        a.and_(Reg::rax, ~static_cast<std::int32_t>(Value::UndefinedTag));
+        a.cmp(Reg::rax, static_cast<std::int32_t>(Value::ValueNull));
+        a.j(when ? Cond::Equal : Cond::NotEqual, target);
+        break;
+    case How::Undefined:
+        a.cmp(r, static_cast<std::int32_t>(Value::ValueUndefined));
+        a.j(when ? Cond::Equal : Cond::NotEqual, target);
+        break;
+    case How::Empty:
+        a.test(r, r);
+        a.j(when ? Cond::Equal : Cond::NotEqual, target);
+        break;
+    case How::Never:
+        break;
+    }
+    if (next == no_block)
+        return;
+    emit_moves(edge(b, next, next == taken ? 1 : 0));
+    if (next != next_reached(b))
+        a.jmp(m_block_label[next]);
+}
+
+void GraphWriter::finish(BlockId b, Node const& node)
+{
+    // The value boxed in rax. A frame this run of the code called itself
+    // is taken down here; any other returns as the baseline's does.
+    Reg const value = tagged_any(node.inputs[0]);
+    if (value != Reg::rax)
+        a.mov(Reg::rax, value);
+    static_cast<void>(b);
+    Label const other = a.label();
+    a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_native_token));
+    a.cmp(Reg::rdx, Mem::at(Reg::rbp, token_slot));
+    a.j(Cond::NotEqual, other);
+    a.mov_imm64(Reg::r8, reinterpret_cast<std::uint64_t>(m_layout.self));
+    a.sub32(Mem::at(Reg::r8, m_layout.self_call_depth), 1);
+    a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_caller_realm));
+    a.mov(Mem::at(Reg::r8, m_layout.self_realm), Reg::rdx);
+    a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_caller_script_realm));
+    a.mov(Mem::at(Reg::r8, m_layout.self_script_realm), Reg::rdx);
+    a.add(Mem::at(interpreter_reg, m_layout.stacks_depth), -1);
+    a.mov(frame_reg, Mem::at(frame_reg, m_layout.frame_below));
+    a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+    a.jmp(m_return_tail);
+    auto const depth = static_cast<std::uint32_t>(node.bits);
+    std::uint32_t const pc = node.pc;
+    if (depth == 0) {
+        fail();
+        return;
+    }
+    m_late.push_back([this, other, depth, pc] {
+        a.bind(other);
+        a.mov(reg(m_block.register_count + depth - 1), Reg::rax);
+        a.lea(top_reg, reg(m_block.register_count + depth));
+        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), pc + 1);
+        a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
+        a.mov(arg0, interpreter_reg);
+        a.mov(arg1, frame_reg);
+        a.mov(arg2, Mem::at(Reg::rbp, next_slot));
+        a.call(m_ret);
+        a.jmp(m_body_left);
+    });
+}
+
+void GraphWriter::emit(BlockId b, NodeId id)
+{
+    Node const& node = at(id);
+    Block const& block = m_graph.blocks[b];
+    bool const last = block.nodes.back() == id;
+    switch (node.op) {
+    case Op::Constant:
+    case Op::Phi:
+        return;
+    case Op::Argument: {
+        // The call's argument, or undefined past the last.
+        if (node.bits >= (1u << 24)) {
+            fail();
+            return;
+        }
+        Reg const out = out_gpr(id);
+        Label const done = a.label();
+        a.mov32(out, static_cast<std::uint32_t>(Value::ValueUndefined));
+        a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_incoming_size));
+        a.cmp(Reg::rdx, static_cast<std::int32_t>(node.bits));
+        a.j(Cond::BelowOrEqual, done);
+        a.mov(Reg::rdx, Mem::at(frame_reg, m_layout.frame_incoming_data));
+        a.mov(out, Mem::at(Reg::rdx, 8 * static_cast<std::int32_t>(node.bits)));
+        a.bind(done);
+        break;
+    }
+    case Op::FrameSlot: {
+        Reg const out = out_gpr(id);
+        a.mov(out, reg(static_cast<std::uint32_t>(node.bits)));
+        break;
+    }
+    case Op::StoreFrameSlot: {
+        Reg const value = tagged_any(node.inputs[0]);
+        a.mov(reg(static_cast<std::uint32_t>(node.bits)), value);
+        return;
+    }
+    case Op::CheckInt32: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        Reg const in = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.cmp(in, tag_reg);
+        a.j(Cond::Below, exit);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov32(out, in);
+        break;
+    }
+    case Op::CheckNumber: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        Reg const in = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        Xmm const out = out_xmm(id);
+        Label const is_int = a.label();
+        Label const done = a.label();
+        a.cmp(in, tag_reg);
+        a.j(Cond::AboveOrEqual, is_int);
+        a.test(in, tag_reg);
+        a.j(Cond::Equal, exit);
+        a.lea(Reg::rax, Mem::at_index(in, tag_reg, 1));
+        a.movq(out, Reg::rax);
+        a.jmp(done);
+        a.bind(is_int);
+        a.xorpd(out, out);
+        a.cvtsi2sd(out, in);
+        a.bind(done);
+        break;
+    }
+    case Op::CheckNotHole: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        Reg const in = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.test(in, in);
+        a.j(Cond::Equal, exit);
+        return;
+    }
+    case Op::Float64ToInt32: {
+        // Its 32 bits when it is an int32's worth (and not −0, which is a
+        // double); else out.
+        if (is_constant(node.inputs[0]) || !is_double(node.inputs[0])) {
+            fail();
+            return;
+        }
+        Xmm const in = xmm_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        Reg const out = out_gpr(id);
+        Label const whole = a.label();
+        a.cvttsd2si(Reg::rax, in);
+        a.xorpd(scratch_xmm, scratch_xmm);
+        a.cvtsi2sd(scratch_xmm, Reg::rax);
+        a.ucomisd(scratch_xmm, in);
+        a.j(Cond::NotEqual, exit);
+        a.j(Cond::Parity, exit);
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::NotEqual, whole);
+        a.movq(Reg::rdx, in);
+        a.test(Reg::rdx, Reg::rdx);
+        a.j(Cond::NotEqual, exit);
+        a.bind(whole);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::Int32ToFloat64: {
+        Reg const in = int32_in_reg(node.inputs[0]);
+        Xmm const out = out_xmm(id);
+        a.xorpd(out, out);
+        a.cvtsi2sd(out, in);
+        break;
+    }
+    case Op::TagInt32: {
+        Reg const in = int32_in_reg(node.inputs[0]);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        if (out != in)
+            a.mov32(out, in);
+        a.or_(out, tag_reg);
+        break;
+    }
+    case Op::TagFloat64: {
+        Xmm const in = double_in_reg(node.inputs[0]);
+        Reg const out = out_gpr(id);
+        box_number(in, scratch_xmm);
+        a.mov(out, Reg::rax);
+        break;
+    }
+    case Op::TagBool: {
+        if (is_constant(node.inputs[0])) {
+            fail();
+            return;
+        }
+        Reg const in = gpr_of(node.inputs[0]);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        if (out != in)
+            a.mov(out, in);
+        break;
+    }
+    case Op::ToBool: {
+        Node const& value = at(node.inputs[0]);
+        if (value.op == Op::Constant) {
+            fail();
+            return;
+        }
+        Label const truthy = a.label();
+        Label const done = a.label();
+        if (value.rep == Rep::Float64) {
+            Xmm const in = xmm_of(node.inputs[0]);
+            double_truth_branch(in, true, truthy);
+        } else {
+            Reg const in = gpr_of(node.inputs[0]);
+            if (value.rep == Rep::Int32) {
+                a.test32(in, in);
+                a.j(Cond::NotEqual, truthy);
+            } else if (value.rep == Rep::Bool) {
+                a.cmp(in, static_cast<std::int32_t>(Value::ValueTrue));
+                a.j(Cond::Equal, truthy);
+            } else {
+                Label const exit = exit_for(node);
+                truth_branch(in, true, truthy, exit);
+            }
+        }
+        // (Made in rax: the register chosen may be the operand's own.)
+        Reg const out = out_gpr(id);
+        a.mov32(Reg::rax, static_cast<std::uint32_t>(Value::ValueFalse));
+        a.jmp(done);
+        a.bind(truthy);
+        a.mov32(Reg::rax, static_cast<std::uint32_t>(Value::ValueTrue));
+        a.bind(done);
+        a.mov(out, Reg::rax);
+        break;
+    }
+    case Op::BoolNot: {
+        if (m_fused[id])
+            return;
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Bool) {
+            fail();
+            return;
+        }
+        Reg const in = gpr_of(node.inputs[0]);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        // (true and false differ in their lowest bit alone.)
+        a.mov32(Reg::rax, 1u);
+        if (out != in)
+            a.mov(out, in);
+        a.xor_(out, Reg::rax);
+        break;
+    }
+    case Op::Int32Add:
+    case Op::Int32Sub:
+    case Op::Int32Mul:
+    case Op::Int32And:
+    case Op::Int32Or:
+    case Op::Int32Xor:
+    case Op::Int32Shl:
+    case Op::Int32Sar:
+    case Op::Int32Shr:
+    case Op::Float64Add:
+    case Op::Float64Sub:
+    case Op::Float64Mul:
+    case Op::Float64Div:
+        arithmetic(id, node);
+        break;
+    case Op::Int32Compare:
+    case Op::Float64Compare:
+        if (m_fused[id])
+            return;
+        compare(id, node);
+        break;
+    case Op::Generic: {
+        // The baseline's code: every register is lost to it, so each value
+        // used after it is one that is read back from its slot.
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
+                if (held == no_node)
+                    continue;
+                if (m_last[held] > m_now)
+                    need_slot(held);
+                lose(held);
+            }
+        }
+        a.lea(top_reg, reg(m_block.register_count + static_cast<std::uint32_t>(node.bits)));
+        std::uint32_t const pc = node.pc;
+        if (!instruction(pc)) {
+            call_step(pc);
+            if (pc + 1 < m_count) {
+                a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(pc + 1));
+                a.j(Cond::NotEqual, m_body_dispatch);
+            }
+        }
+        // Where its paths out of line come back to: the code after it.
+        Opcode const op = m_block.code[pc].op;
+        bool const goes_on = op != Opcode::Throw && op != Opcode::Switch;
+        if (goes_on && pc + 1 < m_count && !a.bound(m_at[pc + 1]))
+            a.bind(m_at[pc + 1]);
+        if (last) {
+            // It ends its block. Every block it goes to takes everything
+            // from the frame: reached by its own jump, or by its going on
+            // (which wants a jump when that block is not written next).
+            for (BlockId const to : block.successors) {
+                if (!m_graph.blocks[to].from_frame) {
+                    fail();
+                    return;
+                }
+                if (goes_on && m_graph.blocks[to].pc == pc + 1 && to != next_reached(b))
+                    a.jmp(m_block_label[to]);
+            }
+        }
+        return;
+    }
+    case Op::Step: {
+        // The interrupt budget: spent here while more than one is left;
+        // the last one, and the interrupt it brings, by the engine's step
+        // with the frame written and every register kept.
+        Exit slow = made_exit(node.state);
+        slow.resume = true;
+        slow.back = a.label();
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
+                if (held == no_node || m_last[held] <= m_now)
+                    continue;
+                need_slot(held, false);
+                Loc loc;
+                loc.kind = is_double(held) ? Loc::Xmm : Loc::Gpr;
+                loc.reg = r;
+                loc.slot = slot_of(held);
+                loc.node = held;
+                slow.kept.push_back(loc);
+            }
+        }
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(m_layout.budget));
+        a.cmp32(Mem::at(Reg::rax), 1);
+        a.j(Cond::LessOrEqual, slow.label);
+        a.sub32(Mem::at(Reg::rax), 1);
+        a.bind(slow.back);
+        m_exits.push_back(std::move(slow));
+        return;
+    }
+    case Op::Jump:
+        jump(b);
+        return;
+    case Op::Branch:
+        branch(b, node);
+        return;
+    case Op::Return:
+        finish(b, node);
+        return;
+    default:
+        fail();
+        return;
+    }
+    // The node's own value, in its register: written to its slot when it
+    // is one that is read back from there.
+    if (stored_at_definition(id))
+        store_to_slot(id);
+}
+
+void GraphWriter::write_frame(Exit const& exit)
+{
+    // The values in registers first, then the ones in slots (a double
+    // from its slot is boxed through a register of its own, which by then
+    // nothing else is read from).
+    for (int pass = 0; pass < 2; ++pass) {
+        for (Write const& write : exit.writes) {
+            Node const& value = at(write.from.node);
+            Mem const home = reg(write.slot);
+            bool const from_slot = write.from.kind == Loc::Slot;
+            if (from_slot != (pass == 1))
+                continue;
+            switch (write.from.kind) {
+            case Loc::Constant:
+                constant_tagged(Reg::rax, value);
+                a.mov(home, Reg::rax);
+                break;
+            case Loc::Gpr:
+                if (value.rep == Rep::Int32) {
+                    a.mov32(Reg::rax, static_cast<Reg>(write.from.reg));
+                    a.or_(Reg::rax, tag_reg);
+                    a.mov(home, Reg::rax);
+                } else {
+                    a.mov(home, static_cast<Reg>(write.from.reg));
+                }
+                break;
+            case Loc::Xmm:
+                box_number(static_cast<Xmm>(write.from.reg), scratch_xmm);
+                a.mov(home, Reg::rax);
+                break;
+            case Loc::Slot:
+                if (value.rep == Rep::Float64) {
+                    a.movsd(Xmm::xmm0, slot_mem(write.from.slot));
+                    box_number(Xmm::xmm0, scratch_xmm);
+                } else if (value.rep == Rep::Int32) {
+                    a.mov32(Reg::rax, slot_mem(write.from.slot));
+                    a.or_(Reg::rax, tag_reg);
+                } else {
+                    a.mov(Reg::rax, slot_mem(write.from.slot));
+                }
+                a.mov(home, Reg::rax);
+                break;
+            default:
+                fail();
+                break;
+            }
+        }
+    }
+}
+
+void GraphWriter::tail()
+{
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+    if (trace)
+        m_exit_counts.assign(m_exits.size(), 0);
+    auto const room = static_cast<std::int32_t>(m_room);
+    for (Exit const& exit : m_exits) {
+        a.bind(exit.label);
+        if (exit.resume) {
+            // The registers that hold values kept in their slots (the ones
+            // not written there where they were made), the frame written,
+            // the step, and the registers read back.
+            for (Loc const& kept : exit.kept) {
+                if (m_known != nullptr && m_known->at_definition[kept.node])
+                    continue;
+                if (kept.kind == Loc::Xmm)
+                    a.movsd(slot_mem(kept.slot), static_cast<Xmm>(kept.reg));
+                else
+                    a.mov(slot_mem(kept.slot), static_cast<Reg>(kept.reg));
+            }
+            write_frame(exit);
+            a.lea(top_reg, reg(m_block.register_count + exit.operands));
+            a.mov32(Reg::rax, exit.pc);
+            a.call_to(m_step_stub);
+            a.cmp32(Mem::at(frame_reg, m_layout.frame_pc), static_cast<std::int32_t>(exit.pc + 1));
+            a.j(Cond::NotEqual, m_body_dispatch);
+            for (Loc const& kept : exit.kept) {
+                if (kept.kind == Loc::Xmm)
+                    a.movsd(static_cast<Xmm>(kept.reg), slot_mem(kept.slot));
+                else
+                    a.mov(static_cast<Reg>(kept.reg), slot_mem(kept.slot));
+            }
+            a.jmp(exit.back);
+            if (trace)
+                m_exit_names.push_back("(a step)");
+            continue;
+        }
+        // The instruction marked as one this code left at.
+        if (m_block.exit_flags) {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.exit_flags[exit.pc]));
+            a.or8(Mem::at(Reg::rax), 1);
+        }
+        if (trace) {
+            auto const index = static_cast<std::size_t>(&exit - m_exits.data());
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_exit_counts[index]));
+            a.add(Mem::at(Reg::rax), 1);
+            m_exit_names.push_back("pc " + std::to_string(exit.pc) + " " + opcode_name(m_block.code[exit.pc].op));
+        }
+        write_frame(exit);
+        a.lea(top_reg, reg(m_block.register_count + exit.operands));
+        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.pc);
+        a.jmp(m_exit_common);
+    }
+    // A Return of a frame this run of the code called: the room given
+    // back, with what the call's entry took under the return address.
+    a.bind(m_return_tail);
+    a.add(Reg::rsp, 8 + shadow_space + room);
+    a.ret();
+    // The ways in: the room made under the stack pointer, then the block.
+    for (BlockId b = 0; b < m_graph.blocks.size(); ++b) {
+        Block const& block = m_graph.blocks[b];
+        if (!block.reached || !(block.from_frame || block.pc == 0))
+            continue;
+        a.bind(m_enter[b]);
+        if (room != 0)
+            a.sub(Reg::rsp, room);
+        a.jmp(m_block_label[b]);
+    }
+    // And the ways out the baseline's templates take: the room given back
+    // first, since what they go to is written for the stack without it.
+    a.bind(m_body_dispatch);
+    if (room != 0)
+        a.add(Reg::rsp, room);
+    a.jmp(m_dispatch);
+    a.bind(m_body_left);
+    if (room != 0)
+        a.add(Reg::rsp, room);
+    a.jmp(m_left);
+    // An instruction's place a template names and this code has none for
+    // (it is never gone to: the template's own test says so).
+    bool unplaced = false;
+    for (std::uint32_t pc = 0; pc < m_count; ++pc) {
+        if (!a.bound(m_at[pc])) {
+            a.bind(m_at[pc]);
+            unplaced = true;
+        }
+    }
+    if (unplaced)
+        a.jmp(m_body_dispatch);
+    // On in the baseline's code at the frame's instruction, by way of the
+    // count kept of exits.
+    a.bind(m_exit_common);
+    if (room != 0)
+        a.add(Reg::rsp, room);
+    constexpr auto exits = static_cast<std::int32_t>(offsetof(Tier, exits));
+    Label const go = a.label();
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(&m_block.tier));
+    a.add(Mem::at(Reg::rdx, exits), 1);
+    if (m_helpers.drop_optimized != nullptr) {
+        // Left this way too often, the code was written against what no
+        // longer holds: the engine stops entering it.
+        a.cmp32(Mem::at(Reg::rdx, exits), exits_before_rewrite);
+        a.j(Cond::NotEqual, go);
+        a.mov(arg0, interpreter_reg);
+        a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+        a.call(address_of(m_helpers.drop_optimized));
+    }
+    a.bind(go);
+    a.mov32(Reg::rax, Mem::at(frame_reg, m_layout.frame_pc));
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_baseline.table));
+    a.jmp(Mem::at_index(Reg::rdx, Reg::rax, 8));
+}
+
+void GraphWriter::placed(std::byte const* base, std::size_t size)
+{
+#if !defined(_WIN32)
+    // SASHFOLD_JIT_PERF=1: the function's code in the map file perf reads.
+    static bool const perf_map = std::getenv("SASHFOLD_JIT_PERF") != nullptr;
+    if (!perf_map)
+        return;
+    char path[64];
+    std::snprintf(path, sizeof path, "/tmp/perf-%ld.map", static_cast<long>(::getpid()));
+    std::FILE* const map = std::fopen(path, "a");
+    if (map == nullptr)
+        return;
+    std::string name = "anonymous";
+    if (m_block.function != nullptr && m_block.function->name != nullptr)
+        name = m_block.function->name->to_utf8();
+    name += "@" + std::to_string(m_block.function != nullptr ? m_block.function->source_start : 0u);
+    auto const start = reinterpret_cast<std::uintptr_t>(base);
+    std::fprintf(map, "%zx %zx %s|graph-prologue\n", start, static_cast<std::size_t>(m_body_start), name.c_str());
+    std::fprintf(map, "%zx %zx %s|graph\n", start + m_body_start, static_cast<std::size_t>(m_body_end - m_body_start), name.c_str());
+    if (size > m_body_end)
+        std::fprintf(map, "%zx %zx %s|graph-rest\n", start + m_body_end, size - m_body_end, name.c_str());
+    std::fclose(map);
+#else
+    static_cast<void>(base);
+    static_cast<void>(size);
+#endif
+}
+
+}
+
+std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
+{
+    if (!block.jit || block.register_count > 48)
+        return nullptr;
+    std::optional<graph::Graph> graph = graph::build(block, feedback);
+    if (!graph)
+        return nullptr;
+    graph::optimize(*graph);
+    // Written once to learn which values are read back from slots, then
+    // for good with those values stored where they are made.
+    GraphWriter first(block, feedback, layout, helpers, space, *graph, nullptr);
+    if (!first.prepare())
+        return nullptr;
+    first.write();
+    if (first.failed())
+        return nullptr;
+    Spills const spills = first.found();
+    GraphWriter second(block, feedback, layout, helpers, space, *graph, &spills);
+    if (!second.prepare())
+        return nullptr;
+    return second.write_graph();
+}
+
+#else
+
+std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&)
+{
+    return nullptr;
+}
+
+#endif
+
+}

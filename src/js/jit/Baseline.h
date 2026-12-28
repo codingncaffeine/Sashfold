@@ -425,6 +425,26 @@ std::unique_ptr<Code> compile(CodeBlock const&, FeedbackVector*, Layout const&, 
 // instruction (the frame is the same one, brought up to date on the way
 // out). Null when the block is not one it takes, or as compile.
 std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
+// The optimizing compiler that works from a graph of the function
+// (js/jit/Graph, GraphCode.cpp), as compile_optimized: null for a block it
+// does not take.
+std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
+// Which of the two writes a function's optimized code: the one-pass one,
+// or the graph one with the one-pass one for the functions it does not
+// take. SASHFOLD_OPT=graph in the environment chooses the second, read
+// once; a test sets it.
+enum class Optimizing : std::uint8_t { OnePass, Graph };
+Optimizing optimizing();
+void set_optimizing(Optimizing);
+// Whether this build has the graph compiler (x86-64 for now), and how many
+// blocks it has written code for in this process: what a test reads to
+// know it was reached.
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__linux__) || defined(_WIN32))
+inline constexpr bool graph_available = true;
+#else
+inline constexpr bool graph_available = false;
+#endif
+std::uint64_t graph_blocks_written();
 // How many calls of the code's own a function's baseline code takes
 // before the engine is asked for optimized code: SASHFOLD_OPT_THRESHOLD
 // (0: never), read once.

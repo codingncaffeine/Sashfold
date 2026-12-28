@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace sashfold;
 namespace graph = sashfold::js::jit::graph;
@@ -49,6 +50,50 @@ std::size_t count(graph::Graph const& g, graph::Op op)
             found += g[id].op == op ? 1 : 0;
     }
     return found;
+}
+
+std::size_t count_held(graph::Graph const& g, graph::Op op, graph::Rep rep)
+{
+    std::size_t found = 0;
+    for (graph::Block const& block : g.blocks) {
+        if (!block.reached)
+            continue;
+        for (graph::NodeId const id : block.nodes)
+            found += g[id].op == op && g[id].rep == rep ? 1 : 0;
+    }
+    return found;
+}
+
+// After the passes: whatever a node of a block reads — an input, a phi's,
+// a value of the frame it would leave with — is itself still in a block.
+void check_closed(graph::Graph const& g)
+{
+    std::vector<bool> placed(g.nodes.size(), false);
+    for (graph::Block const& block : g.blocks) {
+        if (!block.reached)
+            continue;
+        for (graph::NodeId const id : block.nodes)
+            placed[id] = true;
+    }
+    auto const there = [&](graph::NodeId id) { return id == graph::no_node || (id < g.nodes.size() && placed[id]); };
+    for (graph::Block const& block : g.blocks) {
+        if (!block.reached)
+            continue;
+        for (graph::NodeId const id : block.nodes) {
+            graph::Node const& node = g[id];
+            CHECK(there(node.inputs[0]));
+            CHECK(there(node.inputs[1]));
+            if (node.op == graph::Op::Phi) {
+                for (std::uint32_t i = 0; i < node.count; ++i)
+                    CHECK(there(g.phi_inputs[node.first + i]));
+            }
+            if (node.state != graph::no_state) {
+                graph::FrameState const& state = g.states[node.state];
+                for (std::uint32_t i = 0; i < state.locals + state.operands; ++i)
+                    CHECK(there(g.state_values[state.first + i]));
+            }
+        }
+    }
 }
 
 std::size_t loops(graph::Graph const& g)
@@ -136,6 +181,64 @@ int main()
         CHECK_EQ(count(*named, graph::Op::Generic), std::size_t { 1 });
         CHECK(count(*named, graph::Op::StoreFrameSlot) >= 1);
         CHECK(sum->print().find("loop") != std::string::npos);
+    }
+
+    // The passes between the builder and the code.
+    if (sum) {
+        graph::Graph passed = *sum;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        // The counter and the total are int32s round the loop: the phis
+        // hold them so, nothing boxes them for the jump back, and the one
+        // check left is of the argument. The loop's turn is a node.
+        CHECK_EQ(count(passed, graph::Op::Phi), std::size_t { 2 });
+        CHECK_EQ(count_held(passed, graph::Op::Phi, graph::Rep::Int32), std::size_t { 2 });
+        CHECK_EQ(count(passed, graph::Op::TagInt32), std::size_t { 0 });
+        CHECK_EQ(count(passed, graph::Op::CheckInt32), std::size_t { 1 });
+        CHECK_EQ(count(passed, graph::Op::Int32Add), std::size_t { 2 });
+        CHECK_EQ(count(passed, graph::Op::Step), std::size_t { 1 });
+        CHECK_EQ(count(passed, graph::Op::Generic), std::size_t { 0 });
+        CHECK_EQ(count(passed, graph::Op::StoreFrameSlot), std::size_t { 0 });
+    }
+    if (half) {
+        graph::Graph passed = *half;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        // The total is a double round the loop and the counter an int32;
+        // where ?: joins an int32 and a fraction the value is a double.
+        CHECK_EQ(count_held(passed, graph::Op::Phi, graph::Rep::Int32), std::size_t { 1 });
+        CHECK_EQ(count_held(passed, graph::Op::Phi, graph::Rep::Float64), std::size_t { 2 });
+        CHECK_EQ(count(passed, graph::Op::CheckNumber), std::size_t { 0 });
+        CHECK_EQ(count(passed, graph::Op::TagFloat64), std::size_t { 0 });
+    }
+    if (clamp) {
+        graph::Graph passed = *clamp;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        // Nothing to take out: the three checks are what the comparisons were written against.
+        CHECK_EQ(count(passed, graph::Op::CheckInt32), std::size_t { 3 });
+        CHECK_EQ(count(passed, graph::Op::Return), std::size_t { 3 });
+    }
+    if (both) {
+        graph::Graph passed = *both;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        // A boolean is held as the value it is: none is boxed for the join.
+        CHECK_EQ(count(passed, graph::Op::TagBool), std::size_t { 0 });
+        CHECK_EQ(count(passed, graph::Op::Phi), std::size_t { 1 });
+    }
+    if (named) {
+        graph::Graph passed = *named;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        // What is left to the baseline stays, with the store of what it reads.
+        CHECK_EQ(count(passed, graph::Op::Generic), std::size_t { 1 });
+        CHECK(count(passed, graph::Op::StoreFrameSlot) >= 1);
     }
     return test::report("js_graph");
 }

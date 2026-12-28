@@ -9,8 +9,8 @@
 // baseline's own code for it, with what it reads stored to the frame first
 // — so every function has a graph.
 //
-// This file is the graph and its builder. Nothing runs from it yet: the
-// register allocator and the code for each node are the next slices.
+// This file is the graph, its builder and the passes over it. The code for
+// it is written by js/jit/GraphCode.cpp.
 
 #include "js/Bytecode.h"
 
@@ -44,6 +44,7 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(Phi) /* inputs: one per predecessor, in the block's order of them */                                    \
     /* a value held another way; the checks leave when it is not that */                                      \
     X(CheckInt32) X(CheckNumber) X(CheckNotHole) X(Int32ToFloat64) X(TagInt32) X(TagFloat64) X(TagBool)        \
+    X(Float64ToInt32) /* a double that is an int32's worth, else it leaves */                                 \
     X(ToBool) /* a tagged value's truth */ X(BoolNot)                                                          \
     /* arithmetic on int32s (the first three leave when the answer is no int32) and on doubles */             \
     X(Int32Add) X(Int32Sub) X(Int32Mul) X(Int32And) X(Int32Or) X(Int32Xor)                                      \
@@ -52,10 +53,12 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(Int32Compare) X(Float64Compare) /* aux: the BinaryOp */                                                   \
     /* the frame */                                                                                            \
     X(StoreFrameSlot) /* bits: the slot; input: the value */                                                   \
-    X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads */          \
+    X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads;          \
+                  bits: how many operands the instruction finds */                                            \
+    X(Step) /* a loop's turn counted against the interrupt budget */                                          \
     /* the ends of blocks */                                                                                   \
     X(Jump) X(Branch) /* input: the condition; aux: a Test, bit 7 set when the jump is taken on false */       \
-    X(Return)
+    X(Return) /* input: the value; bits: how many operands the frame has, the value among them */
 
 enum class Op : std::uint8_t {
 #define SASHFOLD_GRAPH_OP_ENUM(name) name,
@@ -82,6 +85,11 @@ struct Node {
     // baseline has it before the node's instruction.
     std::uint32_t state = no_state;
     BlockId block = no_block;
+    // A constant the page chose more than sixteen bits of: where the block
+    // keeps it (the code reads it from there and holds none of it), as a
+    // value's 64 bits or, `source32`, an int32's 32.
+    void const* source = nullptr;
+    bool source32 = false;
 };
 
 // The frame at an instruction: for each local, then each operand, the node
@@ -127,5 +135,15 @@ struct Graph {
 // take (a generator's or an async function's, one whose operand counts it
 // cannot follow). `feedback` may be null: nothing is then speculated.
 std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback);
+
+// The passes between the builder and the code: a phi every input of which
+// is an int32 (or a double) made one itself, with the checks of it gone; a
+// check that only says more of a value it leaves as it is read through; and
+// the nodes nothing uses taken out of their blocks.
+void optimize(Graph&);
+
+// Whether a node's value is the same however often it is made and making
+// it changes nothing: one that nothing uses is taken out.
+bool removable(Op);
 
 }
