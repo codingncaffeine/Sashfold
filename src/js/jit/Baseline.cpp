@@ -4607,13 +4607,15 @@ void Optimizer::typed_place(Reg object, bool is_object, Reg index, Reg spare, st
     a.cmp8(Mem::at(object, m_layout.typed_type), type);
     a.j(Cond::NotEqual, slow);
     // Inside the view's fixed count (a negative index is a large one),
-    // and the element's last byte inside what the buffer has now.
+    // and the whole view inside what the buffer has now: a view whose
+    // buffer has shrunk under its end is out of bounds at every index,
+    // the ones still inside the buffer too.
     a.mov(Reg::rax, Mem::at(object, m_layout.typed_fixed_length));
     a.cmp(index, Reg::rax);
     a.j(Cond::AboveOrEqual, slow);
     a.mov(spare, Mem::at(object, m_layout.typed_buffer));
     a.mov(Reg::rdx, Mem::at(object, m_layout.typed_offset));
-    a.lea(Reg::rax, Mem::at_index(Reg::rdx, index, static_cast<std::uint8_t>(size), size));
+    a.lea(Reg::rax, Mem::at_index(Reg::rdx, Reg::rax, static_cast<std::uint8_t>(size), 0));
     a.cmp(Reg::rax, Mem::at(spare, m_layout.buffer_length));
     a.j(Cond::Above, slow);
     a.mov(spare, Mem::at(spare, m_layout.buffer_data));
