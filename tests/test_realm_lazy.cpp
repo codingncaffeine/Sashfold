@@ -196,8 +196,10 @@ int main()
         // touch; 18 with SharedArrayBuffer and Atomics (the window then takes
         // SharedArrayBuffer off its global, unmade); 32 on 2026-12-14 with the
         // compression streams, the task scheduling and XPath interfaces and
-        // two second names.
-        CHECK_EQ(census.values_described, std::uint64_t { 32 });
+        // two second names; 41 on 2026-12-28 with the seven array methods
+        // written in script and the two interfaces whose forEach is the
+        // array's.
+        CHECK_EQ(census.values_described, std::uint64_t { 41 });
         CHECK(census.natives_described >= 4000);
         // 477 on 2026-10-11, after the SVG DOM's 85 interfaces, WebSocket,
         // CryptoKey, ValidityState and FileReader joined (420 before); 504

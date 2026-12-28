@@ -1208,6 +1208,11 @@ public:
     // page its functions are native — their text is "[native code]" and
     // no stack trace shows their frames.
     bool internal = false;
+    // Its functions take a function to call for each element of something
+    // (the array methods written in script): optimized code calls a copy
+    // of such a function per call site, so that the copy's own sites see
+    // one caller's callback.
+    bool specialize_calls = false;
     // The Module goal (§16.2): strict throughout, its own environment,
     // and the tables below for the module record built over it. Top-level
     // function declarations are lexical here and sit in

@@ -4128,10 +4128,14 @@ void install_style(Realm::Internals& in)
     // the list's length and indices, and so answering any array-like.
     {
         js::Object* const array_prototype = interpreter.intrinsics().array_prototype;
-        for (std::string_view const name : { "entries", "keys", "values", "forEach" }) {
+        for (std::string_view const name : { "entries", "keys", "values" }) {
             if (std::optional<js::PropertyDescriptor> const own = array_prototype->get_own_property(interpreter.key(name)); own && own->value)
                 token_list->put(interpreter.key(name), *own->value, js::Writable | js::Enumerable | js::Configurable);
         }
+        // (forEach is written in script, which runs at the first use of
+        // one of its methods: the same function then, not made now.)
+        token_list->put_lazy_value(interpreter.key("forEach"), js::array_method_in_script, *interpreter.current_realm(),
+            js::Writable | js::Enumerable | js::Configurable);
         if (std::optional<js::PropertyDescriptor> const values = array_prototype->get_own_property(interpreter.key("values")); values && values->value)
             token_list->put(js::PropertyKey::symbol(interpreter.atoms().symbol_iterator), *values->value, js::Writable | js::Configurable);
     }

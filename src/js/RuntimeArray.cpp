@@ -1116,6 +1116,9 @@ Object* scripted_array_methods(Interpreter& in)
     if (!outcome.ok || !Interpreter::is_callable(outcome.value))
         return nullptr;
     in.root(outcome.value);
+    // (Each of them is copied per call site by optimized callers.)
+    if (auto* const made = dynamic_cast<ScriptFunction*>(outcome.value.as_object()); made != nullptr && made->node().program != nullptr)
+        const_cast<Program*>(made->node().program)->specialize_calls = true;
     NativeFunction* const is_array = in.new_native("", 1, [](Interpreter&, Value const&, Args args) -> std::optional<Value> {
         return Value::boolean(is_array_object(argument(args, 0)));
     });
@@ -1920,6 +1923,11 @@ void install_prototype(Interpreter& in, Object& prototype)
 }
 
 } // namespace
+
+Value array_method_in_script(Object& holder, PropertyKey const& key, RealmRecord& realm)
+{
+    return scripted_array_method(holder, key, realm);
+}
 
 void install_array(Interpreter& in)
 {

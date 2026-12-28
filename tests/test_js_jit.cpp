@@ -242,6 +242,8 @@ constexpr std::string_view more_fixtures[] = {
     "entries", // optimized code entered from outside its flow: at a catch after a callee threw, at a switch's cases, in mid-run
     "strings", // equality with a string the code names, with strings made at run time, and with undefined, null, true and false
     "hosted", // the array methods written in script: holes, arrays changed under them, species, proxies, `this`, what they are as functions
+    "copies", // hot callers of those methods: the copy each call site calls, callbacks built into it, a method replaced under a caller
+    "remainder", // the remainder of int32s, and where it is no int32: a zero or negative divisor, minus zero
 };
 
 std::string fixture(std::string const& name)

@@ -402,10 +402,26 @@ void note_call(CallSite& site, Value const& callee)
     if (site.many)
         return;
     Object* const target = callee.is_object() ? callee.as_object() : nullptr;
-    if (site.target == nullptr)
+    // (The site's own copy of its target, called in the target's place.)
+    if (target != nullptr && target == site.clone)
+        return;
+    if (site.target == nullptr) {
         site.target = target;
-    else if (site.target != target)
-        site.many = true;
+    } else if (site.target != target) {
+        // Another closure of the same function is the same callee: what
+        // is built in is the body, and the check made of it is the body's
+        // (a callback written where it is passed is a new closure each
+        // time). The newer one is kept: the older is likely dead.
+        auto const body = [](Object* object) -> CodeBlock const* {
+            if (object == nullptr || object->class_id() != Object::Class::Function || !static_cast<Function*>(object)->is_script())
+                return nullptr;
+            return static_cast<ScriptFunction*>(object)->compiled();
+        };
+        if (CodeBlock const* const had = body(site.target); had != nullptr && had == body(target))
+            site.target = target;
+        else
+            site.many = true;
+    }
 }
 
 // An element site's base and key, past the dense read the loop answers.
@@ -1226,6 +1242,50 @@ Frame* Interpreter::Impl::enter_call(Value const& callee, Value const& this_argu
     }
     ++self.m_call_depth;
     return frame;
+}
+
+void Interpreter::Impl::specialize_calls(CodeBlock const& code)
+{
+    // A method that calls a function for each element has one call site
+    // for that function, which sees every callback any caller passes: no
+    // one callee to build in. A copy of the method per call site (its own
+    // code block, so its own sites and its own machine code) sees one
+    // caller's callback there. Made when the caller is hot enough to be
+    // optimized; the caller's optimized code calls the copy after checking
+    // that the callee is still the method.
+    FeedbackVector* const sites = feedback_for(code);
+    if (sites == nullptr)
+        return;
+    for (Instruction const& ins : code.code) {
+        if (ins.op != Opcode::Call || ins.site == no_site)
+            continue;
+        CallSite& site = sites->call(ins.site);
+        if (site.many || site.target == nullptr || site.clone != nullptr || site.target->class_id() != Object::Class::Function
+            || !static_cast<Function*>(site.target)->is_script())
+            continue;
+        auto& function = *static_cast<ScriptFunction*>(site.target);
+        FunctionNode const& node = function.node();
+        // (Only the method itself: a copy is never copied.)
+        if (node.program == nullptr || !node.program->specialize_calls || node.compiled_code == nullptr || function.compiled() != node.compiled_code)
+            continue;
+        Heap::NoCollect const guard(heap());
+        std::string error;
+        std::unique_ptr<CodeBlock> block = compile_function_body(node, heap(), &error);
+        if (!block)
+            continue;
+        // (Its first call compiles it: the method it stands in for is hot.)
+        if (std::uint32_t const at = jit::threshold(); at > 1)
+            block->hotness = at - 1;
+        auto* const clone = heap().allocate<ScriptFunction>(function.prototype(), node, function.scope(), false);
+        clone->set_realm(function.realm());
+        clone->set_private_environment(function.private_environment());
+        clone->set_home_object(function.home_object());
+        clone->defer_own_properties(true);
+        clone->set_compiled(block.get());
+        cloned_blocks.push_back(std::move(block));
+        optimized_cells.push_back(clone);
+        site.clone = clone;
+    }
 }
 
 void Interpreter::Impl::prepare_closure(ScriptFunction& function)
@@ -4260,6 +4320,7 @@ void Interpreter::Impl::optimize(CodeBlock const& code)
         return;
     if (!code.exit_flags)
         code.exit_flags = std::make_unique<std::uint8_t[]>(code.code.size());
+    specialize_calls(code);
     auto const started = std::chrono::steady_clock::now();
     code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space);
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;

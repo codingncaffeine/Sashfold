@@ -89,6 +89,10 @@ static_assert(sizeof(PropertySite) == 48 && offsetof(PropertySite, first) == 0 &
 struct CallSite {
     Object* target = nullptr;
     bool many = false;
+    // A copy of `target` that this site alone calls from optimized code
+    // (Interpreter::Impl::specialize_calls): the sites inside the copy see
+    // what this caller passes and nothing else. Kept alive by the engine.
+    Object* clone = nullptr;
 };
 
 // Operand kinds an arithmetic or comparison site has seen (bits).

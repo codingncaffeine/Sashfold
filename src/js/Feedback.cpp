@@ -239,8 +239,10 @@ void FeedbackVector::clear_dead(Heap const& heap)
     }
     for (std::uint32_t i = 0; i < m_call_count; ++i) {
         CallSite& site = m_calls[i];
-        if (site.target != nullptr && !heap.reached(site.target))
+        if (site.target != nullptr && !heap.reached(site.target)) {
             site.target = nullptr;
+            site.clone = nullptr;
+        }
     }
 }
 

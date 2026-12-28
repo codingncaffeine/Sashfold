@@ -117,6 +117,12 @@ private:
 // is kept in the current realm's table (RealmRecord::native_closures) and
 // described by its place there, so it too waits for a first use.
 DefinedMethod define_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback);
+// The realm's Array.prototype method of that name among the ones written
+// in script (forEach, some, every, find, findIndex, filter, map), as the
+// maker of a property made at its first use: for an interface whose
+// member is that very function (a value iterator's forEach, WebIDL
+// §3.7.10.1), without the script being run when the realm is born.
+Value array_method_in_script(Object& holder, PropertyKey const& key, RealmRecord& realm);
 DefinedMethod define_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback,
     std::uint8_t attributes);
 // A method that is, besides, a function of numbers alone — what it answers

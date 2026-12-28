@@ -2039,6 +2039,31 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.xor_(out, Reg::rax);
         break;
     }
+    case Op::Int32Mod: {
+        if (at(node.inputs[0]).rep != Rep::Int32 || at(node.inputs[1]).rep != Rep::Int32) {
+            fail();
+            return;
+        }
+        Reg const l = int32_in_reg(node.inputs[0]);
+        Reg const r = int32_in_reg(node.inputs[1]);
+        Label const exit = exit_for(node);
+        Label const fine = a.label();
+        // (A divisor above zero: the division neither traps nor overflows.)
+        a.test32(r, r);
+        a.j(Cond::LessOrEqual, exit);
+        a.mov32(Reg::rax, l);
+        a.cdq();
+        a.idiv32(r);
+        // Zero from a dividend below zero is minus zero: no int32.
+        a.test32(Reg::rdx, Reg::rdx);
+        a.j(Cond::NotEqual, fine);
+        a.test32(l, l);
+        a.j(Cond::Sign, exit);
+        a.bind(fine);
+        Reg const out = out_gpr(id);
+        a.mov32(out, Reg::rdx);
+        break;
+    }
     case Op::Int32Add:
     case Op::Int32Sub:
     case Op::Int32Mul:
@@ -2153,6 +2178,18 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.lea(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8));
         a.cmp(Reg::rax, Mem::at(interpreter_reg, m_layout.stacks_env_end));
         a.j(Cond::AboveOrEqual, exit);
+        return;
+    }
+    case Op::CheckSame: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || node.bits == 0) {
+            fail();
+            return;
+        }
+        Reg const value = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.mov_imm64(Reg::rax, node.bits);
+        a.cmp(value, Reg::rax);
+        a.j(Cond::NotEqual, exit);
         return;
     }
     case Op::CheckQuick: {

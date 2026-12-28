@@ -582,6 +582,7 @@ private:
     bool named(std::uint32_t pc, Instruction const& ins);
     bool number_call(std::uint32_t pc, Instruction const& ins);
     bool quick_call(std::uint32_t pc, Instruction const& ins);
+    void specialized_call(std::uint32_t pc, Instruction const& ins);
     bool element(std::uint32_t pc, Instruction const& ins);
     // Whether a value can be taken for a number (an int32, for
     // `integer`) without anything being added to find out it cannot.
@@ -1404,6 +1405,29 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     return true;
 }
 
+void Builder::specialized_call(std::uint32_t pc, Instruction const& ins)
+{
+    // A call that stays a call, of the one function its site has called,
+    // when the engine has made the site a copy of that function to call
+    // instead (CallSite::clone: the methods that take a callback, whose
+    // own sites then see this caller's callback alone): the callee is
+    // checked to be that function still, and the copy is put in its place
+    // for the baseline's call to find.
+    if (m_inline != nullptr || m_sites == nullptr || ins.site == no_site || left_at(pc))
+        return;
+    CallSite const& site = m_sites->call(ins.site);
+    std::size_t const argc = ins.a;
+    if (site.many || site.target == nullptr || site.clone == nullptr || m_env.stack.size() < argc + 2)
+        return;
+    NodeId const callee = top_node(argc + 1);
+    if (m_graph[callee].rep != Rep::Tagged || is_constant(callee))
+        return;
+    checked(Op::CheckSame, Rep::None, callee, no_node, Value::object(site.target).bits());
+    NodeId const copy = add(Op::Constant, Rep::Tagged, pc, no_node, no_node, Value::object(site.clone).bits());
+    m_env.stack[m_env.stack.size() - argc - 2] = Entry { copy, false };
+    touch();
+}
+
 bool Builder::quick_call(std::uint32_t pc, Instruction const& ins)
 {
     // A call of the one built-in its site has called, when that has a
@@ -1772,7 +1796,7 @@ bool Builder::string_equality(Instruction const& ins, std::uint8_t seen)
 bool Builder::binary(std::uint32_t pc, Instruction const& ins)
 {
     auto const op = static_cast<BinaryOp>(ins.a);
-    enum class Kind { Arithmetic, Divide, Bits, Shift, Compare };
+    enum class Kind { Arithmetic, Divide, Remainder, Bits, Shift, Compare };
     Kind kind = Kind::Arithmetic;
     switch (op) {
     case BinaryOp::Add:
@@ -1781,6 +1805,9 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
         break;
     case BinaryOp::Divide:
         kind = Kind::Divide;
+        break;
+    case BinaryOp::Remainder:
+        kind = Kind::Remainder;
         break;
     case BinaryOp::BitwiseAnd:
     case BinaryOp::BitwiseOr:
@@ -1822,6 +1849,11 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
     if (seen == 0 && !(numeric(left, left_rep) && numeric(right, right_rep)))
         return false;
     bool const integers = kind == Kind::Bits || kind == Kind::Shift;
+    // A remainder of int32s alone (a double's is the baseline's), and one
+    // the optimized code has not left at: by a divisor of zero or below,
+    // or with minus zero for its answer.
+    if (kind == Kind::Remainder && (seen != OperandInt32 || left_at(pc) || left_rep == Rep::Float64 || right_rep == Rep::Float64))
+        return false;
     if (left_at(pc)) {
         // Optimized code left here before: with int32s alone seen since,
         // the answer was no int32. A bit operator that left takes its
@@ -1835,6 +1867,8 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
         return rep == Rep::Float64 || m_graph[id].op == Op::TagFloat64 || (is_constant(id) && number_bits(m_graph[id].bits) && !int32_bits(m_graph[id].bits));
     };
     bool const doubles = kind == Kind::Divide || (!integers && ((seen & OperandDouble) != 0 || is_double(left, left_rep) || is_double(right, right_rep)));
+    if (kind == Kind::Remainder && doubles)
+        return false;
     if (kind == Kind::Shift && !(is_constant(right) && int32_bits(m_graph[right].bits)))
         return false;
     NodeId l = no_node;
@@ -1881,6 +1915,8 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
             }
         }
         result = add(made, Rep::Float64, pc, l, r);
+    } else if (kind == Kind::Remainder) {
+        result = checked(Op::Int32Mod, Rep::Int32, l, r);
     } else if (kind == Kind::Arithmetic) {
         Op const made = op == BinaryOp::Add ? Op::Int32Add : op == BinaryOp::Subtract ? Op::Int32Sub : Op::Int32Mul;
         result = checked(made, Rep::Int32, l, r);
@@ -2246,6 +2282,7 @@ bool Builder::instruction(std::uint32_t pc)
     case Opcode::Call:
         if (number_call(pc, ins) || quick_call(pc, ins) || inline_call(pc, ins))
             return true;
+        specialized_call(pc, ins);
         return leave_to_baseline();
     case Opcode::GetMember:
     case Opcode::PutMember:
@@ -2410,6 +2447,7 @@ bool removable(Op op)
     case Op::CheckNumber:
     case Op::CheckNotHole:
     case Op::CheckShape:
+    case Op::CheckSame:
     case Op::CheckCallee:
     case Op::CheckKernel:
     case Op::CheckQuick:

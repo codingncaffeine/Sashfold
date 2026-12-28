@@ -1729,10 +1729,14 @@ bool Writer::instruction(std::uint32_t pc)
                         // written.
                         constexpr auto site_target = static_cast<std::int32_t>(offsetof(CallSite, target));
                         constexpr auto site_many = static_cast<std::int32_t>(offsetof(CallSite, many));
+                        constexpr auto site_clone = static_cast<std::int32_t>(offsetof(CallSite, clone));
                         Label const noted = a.label();
                         Label const another = a.label();
                         a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(&m_feedback->call(ins.site)));
                         a.cmp(Reg::rax, Mem::at(Reg::rcx, site_target));
+                        a.j(Cond::Equal, noted);
+                        // (The site's own copy of its target stands for the target.)
+                        a.cmp(Reg::rax, Mem::at(Reg::rcx, site_clone));
                         a.j(Cond::Equal, noted);
                         a.mov(Reg::rdx, Mem::at(Reg::rcx, site_target));
                         a.test(Reg::rdx, Reg::rdx);
@@ -1740,6 +1744,26 @@ bool Writer::instruction(std::uint32_t pc)
                         a.mov(Mem::at(Reg::rcx, site_target), Reg::rax);
                         a.jmp(noted);
                         a.bind(another);
+                        if (m_layout.function_script != 0 && m_layout.function_compiled != 0) {
+                            // Another closure of the same function is the
+                            // same callee (note_call): one body. The newer
+                            // closure is kept.
+                            Label const several = a.label();
+                            a.cmp8(Mem::at(Reg::rdx, m_layout.object_class), m_layout.class_function);
+                            a.j(Cond::NotEqual, several);
+                            a.cmp8(Mem::at(Reg::rdx, m_layout.function_script), 0);
+                            a.j(Cond::Equal, several);
+                            a.cmp8(Mem::at(Reg::rax, m_layout.function_script), 0);
+                            a.j(Cond::Equal, several);
+                            a.mov(Reg::r9, Mem::at(Reg::rdx, m_layout.function_compiled));
+                            a.test(Reg::r9, Reg::r9);
+                            a.j(Cond::Equal, several);
+                            a.cmp(Reg::r9, Mem::at(Reg::rax, m_layout.function_compiled));
+                            a.j(Cond::NotEqual, several);
+                            a.mov(Mem::at(Reg::rcx, site_target), Reg::rax);
+                            a.jmp(noted);
+                            a.bind(several);
+                        }
                         a.mov8(Mem::at(Reg::rcx, site_many), 1);
                         a.bind(noted);
                     }

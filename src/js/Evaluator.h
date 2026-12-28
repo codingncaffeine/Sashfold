@@ -470,6 +470,11 @@ struct Interpreter::Impl {
     // done and nothing thrown for any other call, which goes the long way.
     Frame* enter_plain_call(Frame& caller, Instruction const& call);
     void prepare_closure(ScriptFunction& function);
+    // The copies optimized code calls in place of a function whose
+    // program asks for one per call site, made for `code`'s sites before
+    // its optimized code is written.
+    void specialize_calls(CodeBlock const& code);
+    std::vector<std::unique_ptr<CodeBlock>> cloned_blocks;
     // A call from C++ of a plain script function that has run before (its
     // body compiled, no class constructor, generator or async body), whose
     // caller keeps the function, `this` and the arguments rooted while it

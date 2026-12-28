@@ -258,7 +258,7 @@ void test_deep_recursion_on_a_small_budget()
         in.set_stack_budget(512u * 1024u);
         test::JsRun const a = test::run_js(in, "function f(n) { return n ? 1 + f(n - 1) : 0; } f(10000)");
         plain = a.ok && a.value.is_number() ? static_cast<int>(a.value.as_number()) : -1;
-        test::JsRun const b = test::run_js(in, "var n = 0; function g() { ++n; [0].forEach(g); } try { g(); } catch (e) { e instanceof RangeError ? n : -1 }");
+        test::JsRun const b = test::run_js(in, "var n = 0; function g() { ++n; [0, 0].reduce(g); } try { g(); } catch (e) { e instanceof RangeError ? n : -1 }");
         through_native = b.ok && b.value.is_number() ? static_cast<int>(b.value.as_number()) : -1;
     });
     thread.join();
