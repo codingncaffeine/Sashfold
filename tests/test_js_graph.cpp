@@ -30,9 +30,12 @@ function area(o) { return o.w * o.h + o.w; }
 var pack = (x, y) => x * 256 + y; // (an arrow: no `this` to wrap, so it can be built into a caller)
 function packed(a, b) { return pack(a, b) + pack(b, a); }
 function push(a, v) { a.push(v); return a.length; }
+var mid = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
+var twice = (x) => mid(x, 1, 9) * 2;
+function bounded(a) { return twice(a) + mid(a + 1, 2, 8); }
 var r = 0;
 for (let k = 0; k < 300; k++) r += sum(k % 20) + half(k % 9) + clamp(k, 3, 100) + (both(k, k - 5) ? 1 : 0) + name({ name: 1 });
-for (let k = 0; k < 300; k++) r += area({ w: k % 7, h: 2 }) + packed(k % 5, 3) + push([], k);
+for (let k = 0; k < 300; k++) r += area({ w: k % 7, h: 2 }) + packed(k % 5, 3) + push([], k) + bounded(k % 13);
 String(r);
 )JS";
 
@@ -92,8 +95,9 @@ void check_closed(graph::Graph const& g)
                 for (std::uint32_t i = 0; i < node.count; ++i)
                     CHECK(there(g.phi_inputs[node.first + i]));
             }
-            if (node.state != graph::no_state) {
-                graph::FrameState const& state = g.states[node.state];
+            // (… and of the frames below it, inside a callee built in.)
+            for (std::uint32_t at = node.state; at != graph::no_state; at = g.states[at].parent) {
+                graph::FrameState const& state = g.states[at];
                 for (std::uint32_t i = 0; i < state.locals + state.operands; ++i)
                     CHECK(there(g.state_values[state.first + i]));
             }
@@ -136,7 +140,7 @@ void check_well_formed(graph::Graph const& g)
 int main()
 {
     js::Interpreter in;
-    CHECK_EQ(test::eval_string(in, script), std::string("432314"));
+    CHECK_EQ(test::eval_string(in, script), std::string("437447"));
 
     std::optional<graph::Graph> const sum = graph_of(in, "sum");
     CHECK(sum.has_value());
@@ -208,6 +212,40 @@ int main()
         CHECK_EQ(count(*packed, graph::Op::Int32Mul), std::size_t { 2 });
         CHECK_EQ(count(*packed, graph::Op::Generic), std::size_t { 0 });
         CHECK_EQ(count(*packed, graph::Op::Return), std::size_t { 1 });
+    }
+    std::optional<graph::Graph> const bounded = graph_of(in, "bounded");
+    CHECK(bounded.has_value());
+    if (bounded) {
+        check_well_formed(*bounded);
+        // A callee that jumps, built in twice, once inside another callee
+        // built in: blocks of its own for its branches, its three Returns
+        // joined by a phi after each call, the frames a way out would make
+        // named in order, and no call left to the baseline.
+        CHECK_EQ(bounded->inlines.size(), std::size_t { 3 });
+        if (bounded->inlines.size() == 3) {
+            CHECK_EQ(bounded->inlines[0].outer, graph::no_inline);
+            CHECK_EQ(bounded->inlines[1].outer, std::uint32_t { 0 });
+            CHECK_EQ(bounded->inlines[2].outer, graph::no_inline);
+            CHECK(bounded->inlines[1].base > bounded->inlines[0].base);
+        }
+        CHECK_EQ(count(*bounded, graph::Op::CheckCallee), std::size_t { 3 });
+        CHECK_EQ(count(*bounded, graph::Op::Generic), std::size_t { 0 });
+        CHECK_EQ(count(*bounded, graph::Op::Phi), std::size_t { 2 });
+        CHECK_EQ(count(*bounded, graph::Op::Return), std::size_t { 1 });
+        std::size_t inner = 0;
+        std::size_t chained = 0;
+        for (graph::Block const& block : bounded->blocks)
+            inner += block.reached && block.inner ? 1 : 0;
+        for (graph::FrameState const& state : bounded->states)
+            chained += state.inlined != graph::no_inline && state.parent != graph::no_state ? 1 : 0;
+        CHECK(inner >= 6);
+        CHECK(chained >= 2);
+        graph::Graph passed = *bounded;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        // The joined values are int32s on every way in: the phis hold them so.
+        CHECK_EQ(count_held(passed, graph::Op::Phi, graph::Rep::Int32), std::size_t { 2 });
     }
     std::optional<graph::Graph> const pushed = graph_of(in, "push");
     CHECK(pushed.has_value());

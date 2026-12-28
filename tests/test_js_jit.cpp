@@ -238,6 +238,7 @@ constexpr std::string_view more_fixtures[] = {
     "elements", // arrays and every kind of typed array read and written by index
     "invocations", // functions called by built-ins, in every way such a call can end
     "graph", // loop variables, joins, more values than registers, values kept across calls, and the ways out
+    "callees", // callees built into the graph: their branches, their own calls, built-ins, and the ways out of each level
 };
 
 std::string fixture(std::string const& name)

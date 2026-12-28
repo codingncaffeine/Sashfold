@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -78,6 +79,7 @@ public:
         m_fuse = false;
         m_exit_common = a.label();
         m_return_tail = a.label();
+        m_trampoline = a.label();
         m_block_label.resize(graph.blocks.size());
         m_enter.resize(graph.blocks.size());
         for (std::size_t b = 0; b < graph.blocks.size(); ++b) {
@@ -163,11 +165,23 @@ private:
     // baseline has it before the instruction at `pc`, then on in the
     // baseline's code there. Or (`resume`) the engine's step for the
     // instruction and back, the registers that held values kept across it.
+    //
+    // Inside a callee built in, `frames` names the frames to be made: the
+    // function's own first (as it stands at the call), then each callee's,
+    // the last one the frame the instruction is in. `pc` and `operands`
+    // are the function's own frame's.
     struct Exit {
+        struct Frame {
+            std::uint32_t inlined = no_inline;
+            std::uint32_t pc = 0;
+            std::uint32_t operands = 0;
+        };
         Label label;
         std::uint32_t pc = 0;
         std::uint32_t operands = 0;
         std::vector<Write> writes;
+        std::vector<Frame> frames;
+        std::uint8_t flag = ExitLeft; // what the instruction is marked with
         bool resume = false;
         Label back;
         std::vector<Loc> kept; // (each a register, its node the value)
@@ -521,16 +535,35 @@ private:
             fail();
             return exit;
         }
-        FrameState const& frame = m_graph.states[state];
-        exit.pc = frame.pc;
-        exit.operands = frame.operands;
-        for (std::uint32_t i = 0; i < frame.locals + frame.operands; ++i) {
-            NodeId const value = m_graph.state_values[frame.first + i];
-            if (value != no_node)
-                exit.writes.push_back(Write { i, where(value) });
+        // Each frame's values where that frame keeps them: a callee's
+        // above the function's own, where its frame would lie.
+        for (std::uint32_t s = state; s != no_state; s = m_graph.states[s].parent) {
+            FrameState const& frame = m_graph.states[s];
+            std::uint32_t const base = frame.inlined == no_inline ? 0u : m_graph.inlines[frame.inlined].base;
+            for (std::uint32_t i = 0; i < frame.locals + frame.operands; ++i) {
+                NodeId const value = m_graph.state_values[frame.first + i];
+                if (value != no_node)
+                    exit.writes.push_back(Write { base + i, where(value) });
+            }
+            exit.frames.insert(exit.frames.begin(), Exit::Frame { frame.inlined, frame.pc, frame.operands });
         }
+        if (exit.frames.empty() || exit.frames.front().inlined != no_inline) {
+            fail();
+            return exit;
+        }
+        exit.pc = exit.frames.front().pc;
+        exit.operands = exit.frames.front().operands;
+        if (exit.frames.size() > 1 && (m_helpers.inline_frame == nullptr || !m_layout.scopes))
+            fail();
         return exit;
     }
+    // The code a node's instruction is of, and its sites: the function's
+    // own, or those of the callee it was built in from.
+    CodeBlock const& code_of(Node const& node) const { return node.inlined == no_inline ? m_block : *m_graph.inlines[node.inlined].callee; }
+    FeedbackVector* sites_of(Node const& node) const { return node.inlined == no_inline ? m_feedback : m_graph.inlines[node.inlined].callee->feedback.get(); }
+    // A place under the stack pointer for a built-in's common case to
+    // read its operands from and write its answer to.
+    Mem area(std::uint32_t index) const { return Mem::at(Reg::rsp, shadow_space + 8 * static_cast<std::int32_t>(m_area + index)); }
     // The way out for a check of the node at hand, as the registers stand.
     Label exit_for(Node const& node)
     {
@@ -538,14 +571,20 @@ private:
         return m_exits.back().label;
     }
     void write_frame(Exit const& exit);
+    void leave_callee(Exit const& exit, bool trace);
     // The way round for an instruction of the node at hand that the
     // engine's step makes: the frame as before the instruction, every
     // register that holds a value used later kept across it.
+    //
+    // In a callee built in there is no frame for the step to run on: the
+    // way round is a way out, which makes the frame and does not come back.
     Exit resumed(Node const& node)
     {
         Exit slow = made_exit(node.state);
-        slow.resume = true;
         slow.back = a.label();
+        if (slow.frames.size() > 1)
+            return slow;
+        slow.resume = true;
         for (std::uint8_t r = 0; r < 16; ++r) {
             for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
                 if (held == no_node || m_last[held] <= m_now)
@@ -730,6 +769,8 @@ private:
     std::vector<std::int8_t> m_reg;
     std::vector<BlockId> m_entered_at; // by pc: the block entered from the table there
     std::uint32_t m_room = 0; // the slots' bytes
+    std::uint32_t m_area = 0; // the first slot past the values' own: a common case's operands
+    Label m_trampoline;
     Regs m_regs;
     std::uint32_t m_locked_gpr = 0;
     std::uint32_t m_locked_xmm = 0;
@@ -775,9 +816,9 @@ bool GraphWriter::prepare()
         Block const& block = m_graph.blocks[b];
         if (!block.reached)
             continue;
-        if (block.nodes.empty() || block.pc >= m_count)
+        if (block.nodes.empty() || (!block.inner && block.pc >= m_count) || (block.inner && block.from_frame))
             return false;
-        if (block.from_frame || block.pc == 0)
+        if (!block.inner && (block.from_frame || block.pc == 0))
             m_entered_at[block.pc] = b;
         m_start[b] = pos;
         for (NodeId const id : block.nodes)
@@ -813,8 +854,10 @@ bool GraphWriter::prepare()
                 }
                 for (NodeId const input : node.inputs)
                     f(id, input, m_pos[id]);
-                if (node.state != no_state) {
-                    FrameState const& state = m_graph.states[node.state];
+                // (The frame it leaves with, and the frames below that one
+                // when it is inside a callee built in.)
+                for (std::uint32_t at_state = node.state; at_state != no_state; at_state = m_graph.states[at_state].parent) {
+                    FrameState const& state = m_graph.states[at_state];
                     for (std::uint32_t i = 0; i < state.locals + state.operands; ++i)
                         f(id, m_graph.state_values[state.first + i], m_pos[id]);
                 }
@@ -920,12 +963,27 @@ bool GraphWriter::prepare()
     }
     if (slots > 4096)
         return false;
+    // Above the values' slots, room for the operands and the answer of a
+    // built-in's common case, when one is called.
+    m_area = static_cast<std::uint32_t>(slots);
+    for (Node const& node : m_graph.nodes) {
+        if (node.op == Op::CallQuick) {
+            slots += 4;
+            break;
+        }
+    }
     m_room = static_cast<std::uint32_t>((slots * 8 + 15) & ~15);
     return true;
 }
 
 void GraphWriter::body()
 {
+    // A function whose body is built in is named by its code's address:
+    // kept alive, so that no other body comes to lie there.
+    for (InlinedCall const& in : m_graph.inlines) {
+        if (in.target != nullptr)
+            m_embedded.push_back(const_cast<Cell*>(static_cast<Cell const*>(in.target)));
+    }
     m_body_start = static_cast<std::uint32_t>(a.size());
     for (BlockId b = 0; b < m_graph.blocks.size() && !m_failed; ++b) {
         Block const& block = m_graph.blocks[b];
@@ -1760,7 +1818,7 @@ void GraphWriter::emit(BlockId b, NodeId id)
     Node const& node = at(id);
     Block const& block = m_graph.blocks[b];
     bool const last = block.nodes.back() == id;
-    if (node.op != Op::Constant && node.op != Op::Phi && !node.inlined && node.pc < m_count)
+    if (node.op != Op::Constant && node.op != Op::Phi && node.inlined == no_inline && node.pc < m_count)
         m_starts.emplace_back(static_cast<std::uint32_t>(a.size()), node.pc | (node.op == Op::Generic ? 0x80000000u : 0u));
     switch (node.op) {
     case Op::Constant:
@@ -1863,6 +1921,26 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.test(Reg::rdx, Reg::rdx);
         a.j(Cond::NotEqual, exit);
         a.bind(whole);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::Float64Truncate: {
+        // The double cut to its integer, as a bit operator takes it: one
+        // that is no int32 then (too far from zero, or no number) leaves,
+        // and marks the instruction as one that had such an operand.
+        if (is_constant(node.inputs[0]) || !is_double(node.inputs[0])) {
+            fail();
+            return;
+        }
+        Xmm const in = xmm_of(node.inputs[0]);
+        Exit wide = made_exit(node.state);
+        wide.flag = ExitLeft | ExitWide;
+        Label const exit = wide.label;
+        m_exits.push_back(std::move(wide));
+        Reg const out = out_gpr(id);
+        a.cvttsd2si(Reg::rax, in);
+        a.cmp32(Reg::rax, std::numeric_limits<std::int32_t>::min());
+        a.j(Cond::Equal, exit);
         a.mov32(out, Reg::rax);
         break;
     }
@@ -2057,7 +2135,77 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.cmp(Reg::rax, Mem::at(Reg::rdx));
         a.j(Cond::NotEqual, exit);
         a.bind(same_realm);
+        // Room above this frame for the frame a way out of the callee
+        // would make (bits: where it would end), and for its environments.
+        if (m_helpers.inline_frame == nullptr || !m_layout.scopes || node.bits == 0 || node.bits > 0xFFFFu) {
+            fail();
+            return;
+        }
+        a.lea(Reg::rax, reg(static_cast<std::uint32_t>(node.bits)));
+        a.cmp(Reg::rax, Mem::at(interpreter_reg, m_layout.stacks_value_end));
+        a.j(Cond::Above, exit);
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
+        a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
+        a.lea(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8));
+        a.cmp(Reg::rax, Mem::at(interpreter_reg, m_layout.stacks_env_end));
+        a.j(Cond::AboveOrEqual, exit);
         return;
+    }
+    case Op::CheckQuick: {
+        // The callee still the built-in whose common case that is.
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.kernels || m_layout.function_quick == 0
+            || node.source == nullptr) {
+            fail();
+            return;
+        }
+        Reg const f = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        require_object(f, Reg::rax, exit);
+        a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.cmp(Reg::rax, Mem::at(f, m_layout.function_quick));
+        a.j(Cond::NotEqual, exit);
+        return;
+    }
+    case Op::CallQuick: {
+        // The common case called: the receiver and the arguments where it
+        // reads them, under the stack pointer. It neither throws nor
+        // collects nor runs script, so nothing is written to the frame;
+        // every register is lost to it. Its refusal leaves at the call,
+        // nothing having been done.
+        if (node.source == nullptr || node.aux < 1 || node.aux > 2) {
+            fail();
+            return;
+        }
+        for (std::uint32_t i = 0; i <= node.aux; ++i) {
+            Reg const value = tagged_any(node.inputs[i]);
+            a.mov(area(1 + i), value);
+        }
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
+                if (held == no_node)
+                    continue;
+                if (m_last[held] >= m_now)
+                    need_slot(held);
+                lose(held);
+            }
+        }
+        m_locked_gpr = 0;
+        m_locked_xmm = 0;
+        // (The way out reads every value from its slot: made now.)
+        Label const refused = exit_for(node);
+        a.lea(arg0, area(1));
+        a.lea(arg1, area(0));
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.call(Reg::rax);
+        a.movzx8(Reg::rax, Reg::rax);
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, refused);
+        Reg const out = take_gpr();
+        a.mov(out, area(0));
+        place(id, out);
+        break;
     }
     case Op::CheckShape: {
         if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.lookups || node.source == nullptr) {
@@ -2322,6 +2470,29 @@ void GraphWriter::emit(BlockId b, NodeId id)
         m_exits.push_back(std::move(slow));
         return;
     }
+    case Op::LoadConstant: {
+        if (node.source == nullptr) {
+            fail();
+            return;
+        }
+        Reg const out = out_gpr(id);
+        a.mov_imm64(out, reinterpret_cast<std::uint64_t>(node.source));
+        a.mov(out, Mem::at(out));
+        break;
+    }
+    case Op::Leave: {
+        // Out, always: the instruction had never run. It is marked so,
+        // and the next writing does not leave at it again.
+        Exit cold = made_exit(node.state);
+        cold.flag = ExitCold;
+        if (cold.frames.size() < 2) {
+            fail();
+            return;
+        }
+        a.jmp(cold.label);
+        m_exits.push_back(std::move(cold));
+        return;
+    }
     case Op::Jump:
         jump(b);
         return;
@@ -2348,14 +2519,20 @@ void GraphWriter::load_named(NodeId id, Node const& node)
     // compared by their shapes' addresses, then the ones it has come by
     // since, then the interpreter's cache for sites of many shapes; an own
     // or an inherited data property read here, anything else by the step.
-    Instruction const& ins = m_block.code[node.pc];
-    if (m_feedback == nullptr || ins.site == no_site || ins.a >= m_block.names.size() || !m_layout.lookups || m_layout.stub_slots == nullptr
+    CodeBlock const& code = code_of(node);
+    FeedbackVector* const sites = sites_of(node);
+    if (node.pc >= code.code.size()) {
+        fail();
+        return;
+    }
+    Instruction const& ins = code.code[node.pc];
+    if (sites == nullptr || ins.site == no_site || ins.a >= code.names.size() || !m_layout.lookups || m_layout.stub_slots == nullptr
         || m_layout.prototype_epoch == nullptr || is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
         fail();
         return;
     }
-    PropertySite& site = m_feedback->property(ins.site);
-    JsString* const name = m_block.names[ins.a];
+    PropertySite& site = sites->property(ins.site);
+    JsString* const name = code.names[ins.a];
     Reg const object = gpr_of(node.inputs[0]);
     // (The value in a register of its own, not the object's: the object
     // stands for the step to read.)
@@ -2906,6 +3083,87 @@ void GraphWriter::write_frame(Exit const& exit)
     }
 }
 
+void GraphWriter::leave_callee(Exit const& exit, bool trace)
+{
+    // A way out inside a callee built in. The instruction is marked in the
+    // callee's code as one optimized code left at, and each call around it
+    // as one left inside. Then every frame's values are written where
+    // that frame keeps them, the frames the calls would have pushed are
+    // made, innermost last, and the innermost goes on in its baseline
+    // code at the instruction, entered by a call as the Call would have
+    // entered it. Its Return comes back here with the value, which takes
+    // the place of the call's operands in the frame below; that frame
+    // goes on after its Call the same way, down to the function's own,
+    // which goes on in its baseline code like any way out.
+    std::size_t const last = exit.frames.size() - 1;
+    auto const code_at = [&](std::size_t level) -> CodeBlock const& {
+        return level == 0 ? m_block : *m_graph.inlines[exit.frames[level].inlined].callee;
+    };
+    if (CodeBlock const& innermost = code_at(last); innermost.exit_flags) {
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&innermost.exit_flags[exit.frames[last].pc]));
+        a.or8(Mem::at(Reg::rax), exit.flag);
+    }
+    for (std::size_t level = 0; level < last; ++level) {
+        if (CodeBlock const& code = code_at(level); code.exit_flags) {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&code.exit_flags[exit.frames[level].pc]));
+            a.or8(Mem::at(Reg::rax), ExitInside);
+        }
+    }
+    if (trace) {
+        auto const index = static_cast<std::size_t>(&exit - m_exits.data());
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_exit_counts[index]));
+        a.add(Mem::at(Reg::rax), 1);
+        std::string name = "pc " + std::to_string(exit.frames[last].pc) + " " + opcode_name(code_at(last).code[exit.frames[last].pc].op);
+        for (std::size_t level = last; level-- > 0;)
+            name += " (in the call at pc " + std::to_string(exit.frames[level].pc) + ")";
+        m_exit_names.push_back(std::move(name));
+    }
+    write_frame(exit);
+    // The function's own frame as it stands at its call.
+    a.lea(top_reg, reg(m_block.register_count + exit.frames[0].operands));
+    a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.frames[0].pc + 1);
+    a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
+    for (std::size_t level = 1; level <= last; ++level) {
+        InlinedCall const& in = m_graph.inlines[exit.frames[level].inlined];
+        a.mov(arg0, interpreter_reg);
+        a.mov(arg1, frame_reg);
+        a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(in.call));
+        a.mov32(arg3, exit.frames[level].operands);
+        a.call(address_of(m_helpers.inline_frame));
+        // (A frame that has a call of its own built in goes on after it.)
+        a.mov32(Mem::at(Reg::rax, m_layout.frame_pc), level == last ? exit.frames[level].pc : exit.frames[level].pc + 1);
+        a.mov(Reg::rdx, Mem::at(Reg::rbp, token_slot));
+        a.mov(Mem::at(Reg::rax, m_layout.frame_native_token), Reg::rdx);
+        a.mov(frame_reg, Reg::rax);
+    }
+    for (std::size_t level = last; level >= 1; --level) {
+        InlinedCall const& in = m_graph.inlines[exit.frames[level].inlined];
+        a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+        a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+        std::uint32_t pc = exit.frames[level].pc;
+        if (level != last) {
+            // The value of the call that was built in here, in place of
+            // its operands.
+            auto const operands = static_cast<std::int32_t>(m_graph.inlines[exit.frames[level + 1].inlined].argc + 2);
+            a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
+            a.sub(top_reg, 8 * (operands - 1));
+            ++pc;
+        }
+        if (!in.callee->jit || pc >= in.callee->code.size()) {
+            fail();
+            return;
+        }
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(in.callee->jit->table[pc]));
+        a.call_to(m_trampoline);
+    }
+    auto const operands = static_cast<std::int32_t>(m_graph.inlines[exit.frames[1].inlined].argc + 2);
+    a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+    a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
+    a.sub(top_reg, 8 * (operands - 1));
+    a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.frames[0].pc + 1);
+    a.jmp(m_exit_common);
+}
+
 void GraphWriter::tail()
 {
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
@@ -2983,10 +3241,14 @@ void GraphWriter::tail()
                 m_exit_names.push_back("(a step)");
             continue;
         }
+        if (exit.frames.size() > 1) {
+            leave_callee(exit, trace);
+            continue;
+        }
         // The instruction marked as one this code left at.
         if (m_block.exit_flags) {
             a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.exit_flags[exit.pc]));
-            a.or8(Mem::at(Reg::rax), 1);
+            a.or8(Mem::at(Reg::rax), exit.flag);
         }
         if (trace) {
             auto const index = static_cast<std::size_t>(&exit - m_exits.data());
@@ -3000,6 +3262,11 @@ void GraphWriter::tail()
         a.jmp(m_exit_common);
     }
     }
+    // The way into a callee's baseline code for a way out inside a callee
+    // built in: the room its Return gives back, then the instruction (rax).
+    a.bind(m_trampoline);
+    a.sub(Reg::rsp, 8 + shadow_space);
+    a.jmp(Reg::rax);
     // A Return of a frame this run of the code called: the room given
     // back, with what the call's entry took under the return address.
     mark("ways");
@@ -3009,7 +3276,7 @@ void GraphWriter::tail()
     // The ways in: the room made under the stack pointer, then the block.
     for (BlockId b = 0; b < m_graph.blocks.size(); ++b) {
         Block const& block = m_graph.blocks[b];
-        if (!block.reached || !(block.from_frame || block.pc == 0))
+        if (!block.reached || block.inner || !(block.from_frame || block.pc == 0))
             continue;
         a.bind(m_enter[b]);
         if (room != 0)
@@ -3120,6 +3387,7 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
         kernels.max = reinterpret_cast<void const*>(layout.kernel_max);
         kernels.min = reinterpret_cast<void const*>(layout.kernel_min);
         kernels.rounds = layout.rounds;
+        kernels.quick = layout.function_quick != 0;
     }
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
     auto const refused = [&](char const* why, std::uint32_t line) {

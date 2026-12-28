@@ -429,10 +429,10 @@ std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layou
 // (js/jit/Graph, GraphCode.cpp), as compile_optimized: null for a block it
 // does not take.
 std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
-// Which of the two writes a function's optimized code: the one-pass one,
-// or the graph one with the one-pass one for the functions it does not
-// take. SASHFOLD_OPT=graph in the environment chooses the second, read
-// once; a test sets it.
+// Which of the two writes a function's optimized code: the graph one,
+// with the one-pass one for the functions it does not take, or the
+// one-pass one alone. SASHFOLD_OPT=onepass in the environment chooses the
+// second, read once; a test sets it.
 enum class Optimizing : std::uint8_t { OnePass, Graph };
 Optimizing optimizing();
 void set_optimizing(Optimizing);

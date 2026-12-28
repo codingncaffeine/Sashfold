@@ -32,6 +32,7 @@ using BlockId = std::uint32_t;
 inline constexpr NodeId no_node = 0xFFFFFFFFu;
 inline constexpr BlockId no_block = 0xFFFFFFFFu;
 inline constexpr std::uint32_t no_state = 0xFFFFFFFFu;
+inline constexpr std::uint32_t no_inline = 0xFFFFFFFFu;
 
 // How a node's value is held: a value as the engine boxes it, an int32's
 // 32 bits, a double, the outcome of a comparison; or the node has no value.
@@ -45,6 +46,8 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     /* a value held another way; the checks leave when it is not that */                                      \
     X(CheckInt32) X(CheckNumber) X(CheckNotHole) X(Int32ToFloat64) X(TagInt32) X(TagFloat64) X(TagBool)        \
     X(Float64ToInt32) /* a double that is an int32's worth, else it leaves */                                 \
+    X(Float64Truncate) /* a double cut to its integer, as the bit operators take one; one too far from     \
+                          zero for an int32, and one that is no number, leave */                             \
     X(Uint32ToFloat64) /* an int32's 32 bits read as unsigned (what `>>> 0` answers) */                       \
     X(ToBool) /* a tagged value's truth */ X(BoolNot)                                                          \
     /* arithmetic on int32s (the first three leave when the answer is no int32) and on doubles */             \
@@ -59,6 +62,11 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(Float64Sqrt) X(Float64Abs) X(Float64Floor) X(Float64Max) X(Float64Min)                                    \
     X(Int32Imul) /* the product's low 32 bits */                                                              \
     X(CallNumber) /* source: the kernel, called with its one or two doubles; every register is lost */        \
+    /* a call of a built-in by its common case (Map.prototype.get): the callee checked, then that case      \
+       called with the receiver and the arguments; its refusal leaves with nothing done */                   \
+    X(CheckQuick) /* input: a value, taken for the function whose common case is `source` */                  \
+    X(CallQuick) /* source: the common case; inputs: the receiver, then its one or two arguments (aux: how  \
+                    many); every register is lost */                                                         \
     /* reads the sites answered (each leaves when the answer no longer holds) */                              \
     X(CheckShape) /* input: a value, taken for an object of the shape `source` */                             \
     X(LoadSlot) /* input: an object; bits: which slot of its own */                                           \
@@ -78,6 +86,9 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads;          \
                   bits: how many operands the instruction finds */                                            \
     X(Step) /* a loop's turn counted against the interrupt budget */                                          \
+    X(LoadConstant) /* a constant that is a cell (a string): read where the block keeps it, `source` */       \
+    X(Leave) /* in a callee built in, an instruction that had never run when the graph was made: the way   \
+                out, always (it ends its block, and nothing follows it) */                                   \
     /* the ends of blocks */                                                                                   \
     X(Jump) X(Branch) /* input: the condition; aux: a Test, bit 7 set when the jump is taken on false */       \
     X(Return) /* input: the value; bits: how many operands the frame has, the value among them */
@@ -112,19 +123,40 @@ struct Node {
     // value's 64 bits or, `source32`, an int32's 32.
     void const* source = nullptr;
     bool source32 = false;
-    // Made for an instruction of a callee built into this graph (`pc` is
-    // then the callee's, and the frame it leaves with is the call's).
-    bool inlined = false;
+    // Made for an instruction of a callee built into this graph: which
+    // one, in Graph::inlines (`pc` is then the callee's).
+    std::uint32_t inlined = no_inline;
 };
 
 // The frame at an instruction: for each local, then each operand, the node
 // that holds its value (no_node: the frame's own slot holds it and no node
 // does), from `first` in Graph::state_values.
+//
+// Inside a callee built into the graph the frame is the one the callee
+// would have had: `inlined` says which callee's, and `parent` is the
+// caller's frame at the call, the call's operands still on it. A way out
+// there makes the callee's frame after all (and its caller's, when that
+// is built in too) and goes on in the callee's baseline code.
 struct FrameState {
     std::uint32_t pc = 0;
     std::uint32_t first = 0;
     std::uint32_t locals = 0;
     std::uint32_t operands = 0;
+    std::uint32_t inlined = no_inline;
+    std::uint32_t parent = no_state;
+};
+
+// A call built into the graph in the call's place.
+struct InlinedCall {
+    CodeBlock const* callee = nullptr;
+    void const* target = nullptr; // the function the site had called (kept alive by the code: the body is its)
+    Instruction const* call = nullptr; // in the caller's code
+    std::uint32_t call_pc = 0;
+    std::uint32_t argc = 0;
+    std::uint32_t outer = no_inline; // the built-in call whose body the call is in (none: the function's own)
+    // Where the callee's frame would lie, in slots from the function's own
+    // first register: its registers, then its operands.
+    std::uint32_t base = 0;
 };
 
 struct Block {
@@ -140,11 +172,19 @@ struct Block {
     // switch): every value is in the frame when it is entered.
     bool from_frame = false;
     bool reached = false;
+    // Not one of the function's own runs of instructions: a part of a
+    // callee built in (`pc` is the callee's), or what follows such a call
+    // in its caller. Nothing outside the graph's edges comes to it.
+    bool inner = false;
 };
 
 struct Graph {
     std::vector<Node> nodes;
-    std::vector<Block> blocks; // in the order of their first instructions
+    // In the order their code is written: the function's own in the order
+    // of their first instructions, a built-in callee's after the block
+    // its call is in.
+    std::vector<Block> blocks;
+    std::vector<InlinedCall> inlines;
     std::vector<NodeId> phi_inputs;
     std::vector<FrameState> states;
     std::vector<NodeId> state_values;
@@ -167,6 +207,8 @@ struct Kernels {
     void const* max = nullptr;
     void const* min = nullptr;
     bool rounds = false;
+    // Whether a built-in's common case (Function::quick) can be called.
+    bool quick = false;
 };
 
 // The graph of a block's code, or none for a block the builder does not

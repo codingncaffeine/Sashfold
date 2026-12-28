@@ -239,13 +239,21 @@ struct CodeBlock {
     // Optimized code that left through its guards too often is made again
     // from what the sites have seen since: how many times that has been
     // done, the code it replaced (frames may still be running it), and for
-    // each instruction whether optimized code has left at it (1) or inside
-    // a call written in at it (2), which the next writing does not guess
-    // the same way again.
+    // each instruction whether optimized code has left at it (ExitLeft),
+    // inside a call written in at it (ExitInside), at it with a double
+    // too far from zero for the int32 it was to be cut to (ExitWide), or
+    // at it because it had never run (ExitCold), which the next writing
+    // does not guess the same way again.
     mutable std::uint8_t reoptimized = 0;
     mutable std::vector<std::unique_ptr<jit::Code>> jit_retired;
     mutable std::unique_ptr<std::uint8_t[]> exit_flags;
 };
+
+// CodeBlock::exit_flags, by instruction.
+inline constexpr std::uint8_t ExitLeft = 1;
+inline constexpr std::uint8_t ExitInside = 2;
+inline constexpr std::uint8_t ExitWide = 4;
+inline constexpr std::uint8_t ExitCold = 8; // … it had never run when the code was written (a callee built in)
 
 // How a run of a frame ended.
 enum class RunStatus : std::uint8_t {

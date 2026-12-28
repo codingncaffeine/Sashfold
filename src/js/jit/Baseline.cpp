@@ -1698,6 +1698,30 @@ bool Writer::instruction(std::uint32_t pc)
                     a.mov(Reg::r8, Mem::at(Reg::rax, m_layout.function_entry));
                     a.test(Reg::r8, Reg::r8);
                     a.j(Cond::Equal, through_enter);
+                    if (ins.site != no_site && m_feedback != nullptr) {
+                        // The site's target noted as the engine's own call
+                        // notes it (note_call), which this way round never
+                        // reaches: the one function called here, or that
+                        // there have been several. Without it the
+                        // optimizing compiler knows nothing of a call
+                        // whose callee already had code when this was
+                        // written.
+                        constexpr auto site_target = static_cast<std::int32_t>(offsetof(CallSite, target));
+                        constexpr auto site_many = static_cast<std::int32_t>(offsetof(CallSite, many));
+                        Label const noted = a.label();
+                        Label const another = a.label();
+                        a.mov_imm64(Reg::rcx, reinterpret_cast<std::uint64_t>(&m_feedback->call(ins.site)));
+                        a.cmp(Reg::rax, Mem::at(Reg::rcx, site_target));
+                        a.j(Cond::Equal, noted);
+                        a.mov(Reg::rdx, Mem::at(Reg::rcx, site_target));
+                        a.test(Reg::rdx, Reg::rdx);
+                        a.j(Cond::NotEqual, another);
+                        a.mov(Mem::at(Reg::rcx, site_target), Reg::rax);
+                        a.jmp(noted);
+                        a.bind(another);
+                        a.mov8(Mem::at(Reg::rcx, site_many), 1);
+                        a.bind(noted);
+                    }
                     a.mov32(Reg::rcx, ins.a);
                     a.lea(Reg::rdx, operand(ins.a));
                     a.lea(Reg::r11, through_enter);
@@ -6129,7 +6153,7 @@ Optimizing optimizing()
     int value = chosen_optimizing.load(std::memory_order_relaxed);
     if (value < 0) {
         char const* const asked = std::getenv("SASHFOLD_OPT");
-        value = static_cast<int>(asked != nullptr && std::strcmp(asked, "graph") == 0 ? Optimizing::Graph : Optimizing::OnePass);
+        value = static_cast<int>(asked != nullptr && std::strcmp(asked, "onepass") == 0 ? Optimizing::OnePass : Optimizing::Graph);
         chosen_optimizing.store(value, std::memory_order_relaxed);
     }
     return static_cast<Optimizing>(value);
