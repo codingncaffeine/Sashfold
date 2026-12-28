@@ -135,6 +135,7 @@ bool is_modeled(Opcode op)
     case Opcode::Nop:
     case Opcode::LoadThis:
     case Opcode::GetScoped:
+    case Opcode::SetScoped:
     case Opcode::GetName:
     case Opcode::GetMemberNamed:
     case Opcode::Call:
@@ -503,9 +504,10 @@ private:
             if (node.op == Op::Constant) {
                 double number = 0;
                 std::memcpy(&number, &node.bits, sizeof number);
-                if (!(number > -2147483649.0 && number < 2147483648.0))
+                // (Its low 32 bits, as the code cuts one at run time.)
+                if (!(number > -9007199254740992.0 && number < 9007199254740992.0))
                     return no_node;
-                return add(Op::Constant, Rep::Int32, m_pc, no_node, no_node, static_cast<std::uint32_t>(static_cast<std::int32_t>(number)));
+                return add(Op::Constant, Rep::Int32, m_pc, no_node, no_node, static_cast<std::uint32_t>(static_cast<std::uint64_t>(static_cast<std::int64_t>(number))));
             }
             return checked(Op::Float64Truncate, Rep::Int32, id);
         }
@@ -629,6 +631,7 @@ private:
     void forget() { m_reads.clear(); }
     // … because script may have run or a property been written (and not
     // only because another block begins).
+    bool m_call_cold = false; // the call being looked at has a callee with no code of its own yet
     void clobber()
     {
         m_reads.clear();
@@ -1146,8 +1149,11 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     auto const& function = *static_cast<ScriptFunction const*>(site.target);
     CodeBlock const* const callee = function.compiled();
     FunctionNode const& made_from = function.node();
-    if (callee == nullptr || !callee->jit || !callee->feedback)
+    if (callee == nullptr || !callee->jit || !callee->feedback) {
+        // (Cold, unless it is one that never gets code however often it runs.)
+        m_call_cold = callee == nullptr || !callee->jit_refused;
         return no("no code yet");
+    }
     if (callee == &m_code)
         return no("itself");
     // (Sloppy code that reads `this` would want it made an object.)
@@ -2259,6 +2265,23 @@ bool Builder::instruction(std::uint32_t pc)
         push(value);
         return true;
     }
+    case Opcode::SetScoped: {
+        // A closure's variable written (the value stays on the stack):
+        // the binding found as a read finds it, written when it has been
+        // initialized and is no constant; anything else leaves. Another
+        // name of this graph may be the same binding (a callee built in
+        // counts its environments from its own function), so nothing
+        // read from an environment before is known after, but this.
+        if (left_at(pc) || ins.a > 16 || ins.b >= (1u << 20) || ins.flags != 0 || m_env.stack.empty())
+            return leave_to_baseline();
+        std::uint64_t const key = static_cast<std::uint64_t>(ins.a) << 24 | ins.b;
+        NodeId const of = m_inline != nullptr ? m_inline->function : no_node;
+        NodeId const value = tagged(top_node());
+        checked(Op::StoreScoped, Rep::None, of, value, key);
+        std::erase_if(m_reads, [](Read const& read) { return read.kind == Read::Scoped; });
+        note(Read::Scoped, of, nullptr, key, value);
+        return true;
+    }
     case Opcode::GetName: {
         if (left_at(pc) || m_sites == nullptr || ins.site == no_site || ins.a >= m_at->names.size())
             return leave_to_baseline();
@@ -2280,8 +2303,21 @@ bool Builder::instruction(std::uint32_t pc)
             return true;
         return leave_to_baseline();
     case Opcode::Call:
+        m_call_cold = false;
         if (number_call(pc, ins) || quick_call(pc, ins) || inline_call(pc, ins))
             return true;
+        if (m_inline != nullptr && m_call_cold) {
+            // In a callee built in, a call of a function that has no
+            // code of its own yet: one called a time or two, down a path
+            // the callee seldom takes (the making of what a getter keeps).
+            // The way out, as for an instruction that never ran. Each
+            // time it is taken the function is called once more, so a
+            // path taken often after all soon has a callee with code,
+            // and the next writing sees a call like any other.
+            checked(Op::Leave, Rep::None, no_node);
+            m_ended = true;
+            return true;
+        }
         specialized_call(pc, ins);
         return leave_to_baseline();
     case Opcode::GetMember:
@@ -2455,6 +2491,7 @@ bool removable(Op op)
     case Op::LoadNamed:
     case Op::LoadElement:
     case Op::StoreElement:
+    case Op::StoreScoped:
     case Op::StoreFrameSlot:
     case Op::Generic:
     case Op::Leave:

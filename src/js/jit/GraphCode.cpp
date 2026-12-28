@@ -1963,9 +1963,12 @@ void GraphWriter::emit(BlockId b, NodeId id)
         break;
     }
     case Op::Float64Truncate: {
-        // The double cut to its integer, as a bit operator takes it: one
-        // that is no int32 then (too far from zero, or no number) leaves,
-        // and marks the instruction as one that had such an operand.
+        // The double cut to its integer, as a bit operator takes it
+        // (ToInt32, §7.1.6): the integer's low 32 bits, which is that
+        // for every double the processor can make a 64-bit integer of (a
+        // uint32 past the int32s among them: a hash's running value).
+        // One too far from zero for that, or no number, leaves, and
+        // marks the instruction as one that had such an operand.
         if (is_constant(node.inputs[0]) || !is_double(node.inputs[0])) {
             fail();
             return;
@@ -1976,8 +1979,9 @@ void GraphWriter::emit(BlockId b, NodeId id)
         Label const exit = wide.label;
         m_exits.push_back(std::move(wide));
         Reg const out = out_gpr(id);
-        a.cvttsd2si(Reg::rax, in);
-        a.cmp32(Reg::rax, std::numeric_limits<std::int32_t>::min());
+        a.cvttsd2si64(Reg::rax, in);
+        a.mov_imm64(Reg::rdx, 0x8000000000000000ull);
+        a.cmp(Reg::rax, Reg::rdx);
         a.j(Cond::Equal, exit);
         a.mov32(out, Reg::rax);
         break;
@@ -2173,6 +2177,49 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.j(Cond::Equal, exit);
         a.mov(out, Mem::at(Reg::rax, where_kept + m_layout.binding_value));
         break;
+    }
+    case Op::StoreScoped: {
+        // The binding LoadScoped reads, written: one in its dead zone,
+        // a constant and a missing environment leave (the baseline's
+        // step throws what they throw).
+        if (!m_layout.scopes || is_constant(node.inputs[1]) || at(node.inputs[1]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        auto const hops = static_cast<std::uint32_t>(node.bits >> 24);
+        auto const slot = static_cast<std::uint32_t>(node.bits & 0xFFFFFFu);
+        Label const exit = exit_for(node);
+        Reg const value = gpr_of(node.inputs[1]);
+        std::int32_t const where_kept = static_cast<std::int32_t>(slot) * m_layout.binding_size;
+        if (node.inputs[0] != no_node) {
+            if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+                fail();
+                return;
+            }
+            a.mov(Reg::rax, Mem::at(gpr_of(node.inputs[0]), m_layout.function_scope));
+        } else {
+            a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
+            a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
+            a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8, -8));
+        }
+        for (std::uint32_t i = 0; i < hops; ++i) {
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, exit);
+            a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_outer));
+        }
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, exit);
+        a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.env_bindings_end));
+        a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_bindings_begin));
+        a.sub(Reg::rdx, Reg::rax);
+        a.cmp(Reg::rdx, static_cast<std::int32_t>((slot + 1) * static_cast<std::uint32_t>(m_layout.binding_size)));
+        a.j(Cond::Below, exit);
+        a.cmp8(Mem::at(Reg::rax, where_kept + m_layout.binding_initialized), 0);
+        a.j(Cond::Equal, exit);
+        a.cmp8(Mem::at(Reg::rax, where_kept + m_layout.binding_mutable), 0);
+        a.j(Cond::Equal, exit);
+        a.mov(Mem::at(Reg::rax, where_kept + m_layout.binding_value), value);
+        return;
     }
     case Op::CheckCallee: {
         // The callee still a function of that body, of this realm.

@@ -92,6 +92,8 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     /* base[index], the index an int32: aux 0 for a plain array's element, else 1 + a typed array's element  \
        type. What the code has no test for (another base, an index outside it, a hole) is the step's. */     \
     X(LoadElement) /* inputs: the base, the index */                                                          \
+    X(StoreScoped) /* a write of what LoadScoped reads: bits and the first input as there; the second     \
+                      input the value */                                                                     \
     X(StoreElement) /* inputs: the base, the index, the value */                                              \
     X(LoadGlobal) /* a global name by its site's one answer: `source` the site, bits the name */              \
     X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads;          \
