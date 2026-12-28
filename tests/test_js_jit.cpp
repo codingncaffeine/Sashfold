@@ -249,6 +249,7 @@ constexpr std::string_view more_fixtures[] = {
     "registers", // a function of more locals than fit the machine's registers many times over, optimized and called deep
     "dictionaries", // the global object and Math read by their count of changes: names replaced, added and deleted under optimized code
     "scopes", // closures' variables written from optimized code and from callees built in, constants and dead zones among them; doubles past the int32s under the bit operators; a callee built in around a call it seldom makes
+    "splices", // splice and fill where an array's elements lie, and every array that wants the steps one by one: holes, frozen and non-extensible arrays, a species, a constructor getter that shortens the array
 };
 
 std::string fixture(std::string const& name)

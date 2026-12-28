@@ -1485,6 +1485,64 @@ bool ArrayObject::pop_in_place(Value& value)
     return true;
 }
 
+bool ArrayObject::splice_in_place(std::uint32_t start, std::uint32_t count, std::span<Value const> values, ArrayObject& removed)
+{
+    std::uint32_t const length = m_length;
+    if (&removed == this || length != m_elements.size() || start > length || count > length - start || !m_length_writable
+        || removed.m_length != 0 || !removed.m_elements.empty() || !is_simple_dense())
+        return false;
+    std::uint64_t const longer = static_cast<std::uint64_t>(length) - count + values.size();
+    if (longer > 0xFFFFFFFFull)
+        return false;
+    if (values.size() > count) {
+        // New indices are made: what OrdinarySet asks of the chain for
+        // an index the array lacks must have no one to answer it.
+        if (!is_extensible())
+            return false;
+        for (Object const* link = prototype(); link != nullptr; link = link->prototype()) {
+            if (link->is_proxy() || link->class_id() == Class::ModuleNamespace)
+                return false;
+        }
+    }
+    removed.m_elements.resize(count, Value::empty());
+    std::copy_n(m_elements.data() + start, count, removed.m_elements.data());
+    removed.m_length = count;
+    Value* const data_before = m_elements.data();
+    std::uint32_t const tail = length - start - count;
+    auto const after = static_cast<std::uint32_t>(longer);
+    if (values.size() > count) {
+        m_elements.resize(after, Value::empty());
+        Value* const data = m_elements.data();
+        std::copy_backward(data + start + count, data + start + count + tail, data + after);
+    } else {
+        std::copy(data_before + start + count, data_before + start + count + tail, data_before + start + values.size());
+        m_elements.resize(after);
+    }
+    std::copy(values.begin(), values.end(), m_elements.data() + start);
+    m_length = after;
+    if (Heap* const owner = heap())
+        owner->grew((static_cast<std::size_t>(count) + (after > length ? after - length : 0)) * sizeof(Value));
+    return true;
+}
+
+bool ArrayObject::fill_in_place(std::uint32_t from, std::uint32_t to, Value const& value)
+{
+    auto const size = static_cast<std::uint32_t>(m_elements.size());
+    if (to > m_length || from > to || from > size || has_index_key(*this) || !is_extensible())
+        return false;
+    for (Object const* link = prototype(); link != nullptr; link = link->prototype()) {
+        if (link->is_proxy() || link->class_id() == Class::ModuleNamespace || has_indexed_properties(*link))
+            return false;
+    }
+    if (to > size) {
+        m_elements.resize(to, Value::empty());
+        if (Heap* const owner = heap())
+            owner->grew(static_cast<std::size_t>(to - size) * sizeof(Value));
+    }
+    std::fill(m_elements.data() + from, m_elements.data() + to, value);
+    return true;
+}
+
 bool ArrayObject::is_simple_dense() const
 {
     if (m_length > m_elements.size())

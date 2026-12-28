@@ -530,6 +530,16 @@ public:
     // writable (an empty array answers undefined). False when it did
     // nothing.
     bool pop_in_place(Value& value);
+    // `a.splice(start, count, ...values)` and `a.fill(value, from, to)`
+    // done where the elements lie, when no step of either could be
+    // watched: every index below the length a dense element that is no
+    // hole (for fill: holes too, from the dense elements' end on), no
+    // index answered up the chain, and for an array that gets longer an
+    // extensible one of writable length. `removed`, the engine's own
+    // empty array, takes the elements a splice takes out. False when
+    // they did nothing.
+    bool splice_in_place(std::uint32_t start, std::uint32_t count, std::span<Value const> values, ArrayObject& removed);
+    bool fill_in_place(std::uint32_t from, std::uint32_t to, Value const& value);
 
     std::optional<PropertyDescriptor> get_own_property(PropertyKey const&) const override;
     bool define_own_property(PropertyKey const&, PropertyDescriptor const&) override;

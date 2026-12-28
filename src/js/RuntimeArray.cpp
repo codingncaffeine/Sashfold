@@ -1468,6 +1468,14 @@ void install_prototype(Interpreter& in, Object& prototype)
             return std::nullopt;
         Value const value = argument(args, 0);
         interp.root(value);
+        // An array whose elements in question are dense ones or holes at
+        // their end is filled where they lie (the conversions above may
+        // have run script: the array is looked at as it is now).
+        if (subject->object->is_array() && *start < *end) {
+            auto& array = static_cast<ArrayObject&>(*subject->object);
+            if (array.length() == length && array.fill_in_place(static_cast<std::uint32_t>(*start), static_cast<std::uint32_t>(*end), value))
+                return Value::object(subject->object);
+        }
         for (double k = *start; k < *end; ++k) {
             if (!set_at(interp, *subject->object, k, value))
                 return std::nullopt;
@@ -1753,11 +1761,23 @@ void install_prototype(Interpreter& in, Object& prototype)
         }
         if (length + insert_count - delete_count > max_safe_integer)
             return interp.throw_type_error("array too long");
-        std::optional<Value> const created = array_species_create(interp, object, delete_count);
+        bool plain = false;
+        std::optional<Value> const created = array_species_create(interp, object, delete_count, &plain);
         if (!created)
             return std::nullopt;
         interp.root(*created);
         Object& removed = *created->as_object();
+        // An array of dense elements alone, and the engine's own array
+        // for what is taken out: spliced where the elements lie (making
+        // the answer may have run script, so the array is looked at as
+        // it is now).
+        if (plain && object.is_array() && removed.is_array()) {
+            auto& array = static_cast<ArrayObject&>(object);
+            if (array.length() == length
+                && array.splice_in_place(static_cast<std::uint32_t>(*start), static_cast<std::uint32_t>(delete_count),
+                    args.size() > 2 ? args.subspan(2) : Args {}, static_cast<ArrayObject&>(removed)))
+                return *created;
+        }
         for (double k = 0; k < delete_count; ++k) {
             double const from = *start + k;
             std::optional<bool> const present = has_at(interp, object, from);
