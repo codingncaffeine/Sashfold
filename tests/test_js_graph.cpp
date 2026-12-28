@@ -1,0 +1,141 @@
+// The optimizing compiler's graph (js/jit/Graph): functions run until their
+// sites have seen their operands, then built, and the graphs asked what the
+// builder is there to get right — a loop's variables as phis at its header,
+// arithmetic on the numbers the sites saw, a value that is the same on
+// every way into a join left as it is, and an instruction with no nodes of
+// its own left to the baseline with the frame written first.
+
+#include "JsTest.h"
+#include "js/Bytecode.h"
+#include "js/Evaluator.h"
+#include "js/jit/Graph.h"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+
+using namespace sashfold;
+namespace graph = sashfold::js::jit::graph;
+
+namespace {
+
+constexpr std::string_view script = R"JS(
+function sum(n) { let s = 0; for (let i = 0; i < n; i++) { s += i; } return s; }
+function half(n) { let s = 0; for (let i = 0; i < n; i++) { s += i > 5 ? i : 0.5; } return s; }
+function clamp(v, lo, hi) { if (v < lo) return lo; if (v > hi) return hi; return v; }
+function both(a, b) { return a > 0 && b > 0; }
+function name(o) { return o.name; }
+var r = 0;
+for (let k = 0; k < 300; k++) r += sum(k % 20) + half(k % 9) + clamp(k, 3, 100) + (both(k, k - 5) ? 1 : 0) + name({ name: 1 });
+String(r);
+)JS";
+
+std::optional<graph::Graph> graph_of(js::Interpreter& in, std::string_view name)
+{
+    for (auto const& [node, code] : in.impl().code_blocks) {
+        if (node->name != nullptr && node->name->to_utf8() == name)
+            return graph::build(*code, code->feedback.get());
+    }
+    return std::nullopt;
+}
+
+std::size_t count(graph::Graph const& g, graph::Op op)
+{
+    std::size_t found = 0;
+    for (graph::Block const& block : g.blocks) {
+        if (!block.reached)
+            continue;
+        for (graph::NodeId const id : block.nodes)
+            found += g[id].op == op ? 1 : 0;
+    }
+    return found;
+}
+
+std::size_t loops(graph::Graph const& g)
+{
+    std::size_t found = 0;
+    for (graph::Block const& block : g.blocks)
+        found += block.reached && block.loop_header ? 1 : 0;
+    return found;
+}
+
+// Every node's inputs are nodes made before it or phis, every phi has an
+// input for each way into its block, and every block ends.
+void check_well_formed(graph::Graph const& g)
+{
+    for (graph::Block const& block : g.blocks) {
+        if (!block.reached)
+            continue;
+        CHECK(!block.nodes.empty());
+        for (graph::NodeId const id : block.nodes) {
+            graph::Node const& node = g[id];
+            if (node.op == graph::Op::Phi) {
+                CHECK_EQ(static_cast<std::size_t>(node.count), block.predecessors.size());
+                for (std::uint32_t i = 0; i < node.count; ++i)
+                    CHECK(g.phi_inputs[node.first + i] < g.nodes.size());
+                continue;
+            }
+            for (graph::NodeId const input : node.inputs)
+                CHECK(input == graph::no_node || input < g.nodes.size());
+        }
+    }
+}
+
+}
+
+int main()
+{
+    js::Interpreter in;
+    CHECK_EQ(test::eval_string(in, script), std::string("43823"));
+
+    std::optional<graph::Graph> const sum = graph_of(in, "sum");
+    CHECK(sum.has_value());
+    if (sum) {
+        check_well_formed(*sum);
+        // One loop, its counter and its total as phis, both added as int32s.
+        CHECK_EQ(loops(*sum), std::size_t { 1 });
+        CHECK_EQ(count(*sum, graph::Op::Phi), std::size_t { 2 });
+        CHECK_EQ(count(*sum, graph::Op::Int32Add), std::size_t { 2 });
+        CHECK_EQ(count(*sum, graph::Op::Float64Add), std::size_t { 0 });
+        CHECK_EQ(count(*sum, graph::Op::Return), std::size_t { 1 });
+    }
+    std::optional<graph::Graph> const half = graph_of(in, "half");
+    CHECK(half.has_value());
+    if (half) {
+        check_well_formed(*half);
+        // The total has been a fraction: added as doubles; the counter stays an int32.
+        CHECK_EQ(loops(*half), std::size_t { 1 });
+        CHECK_EQ(count(*half, graph::Op::Float64Add), std::size_t { 1 });
+        CHECK_EQ(count(*half, graph::Op::Int32Add), std::size_t { 1 });
+        // (the loop's two, and the one where ?: joins)
+        CHECK_EQ(count(*half, graph::Op::Phi), std::size_t { 3 });
+    }
+    std::optional<graph::Graph> const clamp = graph_of(in, "clamp");
+    CHECK(clamp.has_value());
+    if (clamp) {
+        check_well_formed(*clamp);
+        // Three ways out and no join: each argument checked once, nothing left to the baseline.
+        CHECK_EQ(count(*clamp, graph::Op::Return), std::size_t { 3 });
+        CHECK_EQ(count(*clamp, graph::Op::CheckInt32), std::size_t { 3 });
+        CHECK_EQ(count(*clamp, graph::Op::Phi), std::size_t { 0 });
+        CHECK_EQ(count(*clamp, graph::Op::Generic), std::size_t { 0 });
+    }
+    std::optional<graph::Graph> const both = graph_of(in, "both");
+    CHECK(both.has_value());
+    if (both) {
+        check_well_formed(*both);
+        // The && joins two booleans; `b`, checked on one way in alone, is still `b`.
+        CHECK_EQ(count(*both, graph::Op::Phi), std::size_t { 1 });
+        CHECK_EQ(count(*both, graph::Op::Int32Compare), std::size_t { 2 });
+    }
+    std::optional<graph::Graph> const named = graph_of(in, "name");
+    CHECK(named.has_value());
+    if (named) {
+        check_well_formed(*named);
+        // A named read has no nodes of its own yet: the baseline's code, its operand stored first.
+        CHECK_EQ(count(*named, graph::Op::Generic), std::size_t { 1 });
+        CHECK(count(*named, graph::Op::StoreFrameSlot) >= 1);
+        CHECK(sum->print().find("loop") != std::string::npos);
+    }
+    return test::report("js_graph");
+}

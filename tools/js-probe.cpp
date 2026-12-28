@@ -21,6 +21,7 @@
 // fulfilled), 1 when it threw (a module: the promise rejected), 2 for a
 // syntax error or a usage error.
 #include "js/Bytecode.h"
+#include "js/jit/Graph.h"
 #include "js/Evaluator.h"
 #include "js/Interpreter.h"
 #include "js/Module.h"
@@ -92,11 +93,25 @@ void print_profile(js::Interpreter& in)
     in.set_vm_profiling(false); // said here; not again when the interpreter ends
 }
 
+// --dump-graph: the optimizing compiler's graph of every function that ran
+// (js/jit/Graph.h), made with what its sites saw during the run.
+static void print_graphs(js::Interpreter& in)
+{
+    for (auto const& [node, code] : in.impl().code_blocks) {
+        std::printf("=== %s ===\n", node->name ? node->name->to_utf8().c_str() : "(anonymous)");
+        if (std::optional<js::jit::graph::Graph> const graph = js::jit::graph::build(*code, code->feedback.get()))
+            std::fputs(graph->print().c_str(), stdout);
+        else
+            std::puts("(no graph)");
+    }
+}
+
 int main(int argc, char** argv)
 {
     bool want_ast = false;
     bool want_scopes = false;
     bool want_bytecode = false;
+    bool want_graph = false;
     bool want_module = false;
     bool stress = true;
     bool want_profile = false;
@@ -117,6 +132,8 @@ int main(int argc, char** argv)
             want_scopes = true;
         } else if (std::strcmp(argv[i], "--dump-bytecode") == 0) {
             want_bytecode = true;
+        } else if (std::strcmp(argv[i], "--dump-graph") == 0) {
+            want_graph = true;
         } else if (std::strcmp(argv[i], "--module") == 0) {
             want_module = true;
         } else if (std::strcmp(argv[i], "--no-stress") == 0) {
@@ -200,6 +217,8 @@ int main(int argc, char** argv)
                 std::fputs(js::disassemble(*code).c_str(), stdout);
             }
         }
+        if (want_graph)
+            print_graphs(in);
         return ok ? 0 : 1;
     }
     js::Outcome const outcome = in.run_script(std::string_view(source), "<probe>");
@@ -215,5 +234,7 @@ int main(int argc, char** argv)
             std::fputs(js::disassemble(*code).c_str(), stdout);
         }
     }
+    if (want_graph)
+        print_graphs(in);
     return outcome.ok ? 0 : 1;
 }
