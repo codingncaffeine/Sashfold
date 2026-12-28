@@ -179,11 +179,12 @@ bool ends_block(Opcode op)
 
 class Builder {
 public:
-    Builder(CodeBlock const& code, FeedbackVector* feedback, Kernels const* kernels)
+    Builder(CodeBlock const& code, FeedbackVector* feedback, Kernels const* kernels, bool loop_entries)
         : m_code(code)
         , m_feedback(feedback)
         , m_kernels(kernels)
         , m_count(static_cast<std::uint32_t>(code.code.size()))
+        , m_loop_entries(loop_entries)
     {
     }
 
@@ -236,6 +237,45 @@ private:
         m_has_out.resize(m_graph.blocks.size(), false);
         m_loop_phis.resize(m_graph.blocks.size());
         m_out_reads.resize(m_graph.blocks.size());
+        return id;
+    }
+    // The way into the loop whose header is being entered (m_block, at
+    // `pc`, with `depth` operands) for a frame that is running the loop in
+    // the baseline's code: a block that has everything in the frame and
+    // jumps to the header. The header's phis read their values on that
+    // way from the frame.
+    BlockId entry_block(std::uint32_t pc, std::uint32_t depth)
+    {
+        BlockId const header = m_block;
+        BlockId const id = new_block(pc, false);
+        Block& block = m_graph.blocks[id];
+        block.from_frame = true;
+        block.reached = true;
+        block.entry = true;
+        block.successors.push_back(header);
+        if (!left_at(pc)) {
+            FrameState state;
+            state.pc = pc;
+            state.first = static_cast<std::uint32_t>(m_graph.state_values.size());
+            state.locals = m_code.register_count;
+            state.operands = depth;
+            m_graph.state_values.insert(m_graph.state_values.end(), state.locals + state.operands, no_node);
+            block.entry_state = static_cast<std::uint32_t>(m_graph.states.size());
+            m_graph.states.push_back(state);
+        }
+        Node jump;
+        jump.op = Op::Jump;
+        jump.pc = pc;
+        jump.block = id;
+        block.nodes.push_back(static_cast<NodeId>(m_graph.nodes.size()));
+        m_graph.nodes.push_back(jump);
+        m_graph.blocks[header].predecessors.push_back(id);
+        Environment env;
+        env.locals.assign(m_code.register_count, Entry {});
+        env.stack.assign(depth, Entry {});
+        m_out[id] = std::move(env);
+        m_has_out[id] = true;
+        m_order.push_back(id);
         return id;
     }
     struct Loop {
@@ -639,6 +679,55 @@ private:
     }
     // (`before`: the frame with the jump's operand still on it.)
     void branch(std::uint32_t pc, Instruction const& ins, NodeId condition, Test test, bool on_false, std::uint32_t before);
+    // Whether the instruction at `pc` of the function's own code (a
+    // for-of's or an array pattern's GetIterator, a step, a close) is
+    // built as a plain array's walk in place: while the realm's array
+    // iteration is as it was born, and until the code has been left there.
+    bool walks(std::uint32_t pc) const
+    {
+        if (m_kernels == nullptr || m_kernels->walk == nullptr || m_at != &m_code || left_at(pc))
+            return false;
+        Instruction const& ins = m_code.code[pc];
+        std::uint32_t base = 0;
+        switch (ins.op) {
+        case Opcode::GetIterator:
+            return (ins.flags & 1) != 0;
+        case Opcode::ForOfNext:
+            if (ins.b + 2 >= m_code.register_count || ins.a >= m_code.code.size() || pc + 1 >= m_code.code.size())
+                return false;
+            base = ins.b;
+            break;
+        case Opcode::IteratorStep:
+        case Opcode::IteratorClose:
+            if (ins.a + 2 >= m_code.register_count)
+                return false;
+            base = ins.a;
+            break;
+        default:
+            return false;
+        }
+        // The walk's GetIterator (the nearest one before that stores into
+        // these registers): where the code was left there, what it walked
+        // was no plain array, and its steps are the baseline's too.
+        for (std::uint32_t at = pc; at-- > 0;) {
+            Instruction const& before = m_code.code[at];
+            if (before.op != Opcode::GetIterator || at + 2 >= m_code.code.size())
+                continue;
+            Instruction const& flag = m_code.code[at + 1];
+            Instruction const& walked = m_code.code[at + 2];
+            if (flag.op == Opcode::StoreReg && flag.a == base + 1 && walked.op == Opcode::StoreReg && walked.a == base)
+                return (before.flags & 1) != 0 && !left_at(at);
+        }
+        return true;
+    }
+    // The walk's flag taken for Empty (a real iterator leaves).
+    void walk_flag(std::uint32_t base)
+    {
+        NodeId const flag = node_of(m_env.locals[base + 1], slot_of_local(base + 1));
+        if (!(is_constant(flag) && m_graph[flag].bits == Value::ValueEmpty))
+            checked(Op::CheckEmpty, Rep::None, flag);
+    }
+    bool walk(std::uint32_t pc, Instruction const& ins);
 
     CodeBlock const& m_code;
     FeedbackVector* m_feedback;
@@ -674,6 +763,7 @@ private:
     bool inline_call(std::uint32_t pc, Instruction const& ins);
     Kernels const* m_kernels;
     std::uint32_t m_count;
+    bool m_loop_entries = false;
     Graph m_graph;
     // By pc: the block that starts there, how many operands the
     // instruction finds, whether it is entered from outside the graph's
@@ -761,8 +851,14 @@ bool Builder::analyze(bool inner)
             falls = false;
             break;
         case Opcode::ForOfNext:
-            // (Left to the baseline, which writes registers: both ways on
-            // find everything in the frame.)
+            // A plain array's walk is the graph's own. Any other is left
+            // to the baseline, which writes registers: both ways on find
+            // everything in the frame.
+            if (!inner && walks(pc)) {
+                if (depth >= 0)
+                    lead(ins.a, depth, false);
+                break;
+            }
             if (depth >= 0)
                 lead(ins.a, depth, true);
             if (pc + 1 < m_count)
@@ -849,6 +945,19 @@ bool Builder::analyze(bool inner)
             case Opcode::SetLocal:
                 if (ins.a < loop.assigned.size())
                     loop.assigned[ins.a] = true;
+                break;
+            case Opcode::ForOfNext:
+            case Opcode::IteratorStep:
+                // (A walk the graph makes itself writes its place alone.)
+                if (std::uint32_t const base = ins.op == Opcode::ForOfNext ? ins.b : ins.a; walks(at) && base + 2 < loop.assigned.size())
+                    loop.assigned[base + 2] = true;
+                else
+                    loop.clobbered = true;
+                break;
+            case Opcode::GetIterator:
+            case Opcode::IteratorClose:
+                if (!walks(at))
+                    loop.clobbered = true;
                 break;
             default:
                 if (!is_modeled(ins.op) && writes_registers(ins.op))
@@ -963,7 +1072,7 @@ bool Builder::enter(std::uint32_t pc)
     env.stack.assign(static_cast<std::size_t>(depth), Entry {});
     // The edges made so far all come from before it (a loop's jumps back
     // are made later).
-    std::vector<BlockId> const before = block.predecessors;
+    std::vector<BlockId> before = block.predecessors;
     if (pc == 0 && !block.from_frame && m_inline == nullptr) {
         // The function's entry: every register undefined, as the frame
         // was pushed.
@@ -986,6 +1095,12 @@ bool Builder::enter(std::uint32_t pc)
     m_env = env;
     m_pc = pc;
     Loop const* const loop = block.loop_header ? &m_loops[static_cast<std::size_t>(m_loop_at[pc])] : nullptr;
+    // A loop is entered from the baseline's code as well, by a frame that
+    // has been turning in it there: one more way in, on which every value
+    // is in the frame. (`block` is not to be read after this.)
+    bool const entered = loop != nullptr && m_inline == nullptr && m_loop_entries;
+    if (entered)
+        before.push_back(entry_block(pc, static_cast<std::uint32_t>(depth)));
     // How many jumps back the loop's header still expects: its phis are
     // given room for them.
     std::uint32_t back = 0;
@@ -1000,7 +1115,7 @@ bool Builder::enter(std::uint32_t pc)
     for (std::size_t slot = 0; slot < slots; ++slot) {
         bool const local = slot < env.locals.size();
         auto const entry_of = [&](Environment& in) -> Entry& { return local ? in.locals[slot] : in.stack[slot - in.locals.size()]; };
-        bool const wants_phi = loop != nullptr && (!local || loop->assigned[slot]);
+        bool wants_phi = loop != nullptr && (!local || loop->assigned[slot]);
         bool same = true;
         bool any_frame = false;
         bool all_synced = true;
@@ -1012,6 +1127,26 @@ bool Builder::enter(std::uint32_t pc)
             same_origin = same_origin && entry.node != no_node && first != no_node && origin(entry.node) == origin(first);
             any_frame = any_frame || entry.node == no_node;
             all_synced = all_synced && entry.synced;
+        }
+        // With a way in from the baseline's code, a value made before the
+        // loop is not made on that way: a phi, which the jumps back give
+        // its own value again. The frame holds that value on the way in
+        // from the baseline's code; on the other ways in it is stored
+        // there too (once, before the loop), so that the phi stands for
+        // what the frame's slot holds and nothing in the loop has to
+        // store it again before each instruction left to the baseline.
+        bool kept_in_frame = false;
+        if (entered && !same && !wants_phi) {
+            wants_phi = true;
+            kept_in_frame = true;
+            for (BlockId const from : before) {
+                Entry& entry = entry_of(m_out[from]);
+                if (entry.node != no_node && !entry.synced)
+                    add_to(from, true, Op::StoreFrameSlot, Rep::None, m_graph.blocks[from].pc, entry.node, no_node, static_cast<std::uint32_t>(slot), 0);
+                entry.synced = true;
+            }
+        } else if (entered && !same) {
+            wants_phi = true;
         }
         Entry& merged = entry_of(m_env);
         if (!wants_phi && same) {
@@ -1065,7 +1200,7 @@ bool Builder::enter(std::uint32_t pc)
         m_graph.blocks[m_block].nodes.push_back(id);
         if (wants_phi)
             m_loop_phis[m_block].emplace_back(static_cast<std::uint32_t>(slot), id);
-        merged = Entry { id, false };
+        merged = Entry { id, kept_in_frame };
     }
     touch();
     return true;
@@ -1117,14 +1252,25 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     // has nodes for may be built in, a call built into the callee too.
     // What it has none for (the baseline's own code wants a frame) leaves
     // the call a call.
-    constexpr std::uint32_t deepest = 3;
-    constexpr std::uint32_t most_built_in = 400;
+    constexpr std::uint32_t deepest = 5;
+    constexpr std::uint32_t most_built_in = 1200;
+    constexpr std::uint32_t largest = 150;
     // (Why a call stays a call, for SASHFOLD_OPT_TRACE.)
     auto const no = [&](char const* why) {
         m_call_why = why;
         static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
-        if (trace && m_inline == nullptr)
-            std::fprintf(stderr, "graph: the call at %u of the function at %u is not built in: %s\n", pc, m_at->function != nullptr ? m_at->function->source_start : 0u, why);
+        if (trace) {
+            // (The callee by where its source begins, when the site has one.)
+            long callee_at = -1;
+            if (m_sites != nullptr && ins.site != no_site) {
+                CallSite const& seen = m_sites->call(ins.site);
+                if (!seen.many && seen.target != nullptr && seen.target->class_id() == Object::Class::Function
+                    && static_cast<Function const*>(seen.target)->is_script())
+                    callee_at = static_cast<long>(static_cast<ScriptFunction const*>(seen.target)->node().source_start);
+            }
+            std::fprintf(stderr, "graph: the call at %u of the function at %u is not built in: %s (callee %ld, level %u)\n", pc,
+                m_at->function != nullptr ? m_at->function->source_start : 0u, why, callee_at, m_inline != nullptr ? m_inline->depth + 1 : 1u);
+        }
         return false;
     };
     if (m_sites == nullptr || ins.site == no_site)
@@ -1166,7 +1312,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         return no("no plain body");
     if (callee->is_generator || callee->is_async || !callee->handlers.empty())
         return no("a generator, async or with handlers");
-    if (callee->code.size() < 2 || callee->code.size() > 96 || callee->register_count > 24 || callee->max_stack > 24
+    if (callee->code.size() < 2 || callee->code.size() > largest || callee->register_count > 24 || callee->max_stack > 24
         || callee->code.back().op != Opcode::Return)
         return no("too large");
     for (Inline const* in = m_inline; in != nullptr; in = in->outer) {
@@ -1559,6 +1705,106 @@ bool Builder::element(std::uint32_t pc, Instruction const& ins)
     pop(3);
     if (ins.op == Opcode::PutMemberKeep)
         push(kept);
+    return true;
+}
+
+bool Builder::walk(std::uint32_t pc, Instruction const& ins)
+{
+    // A plain array walked in place (Interpreter::Impl::array_walk_step
+    // and the functions beside it): the walk's three registers hold the array,
+    // Empty, and the place. Every check leaves with the frame as the
+    // instruction found it, for the baseline to make the step.
+    void const* const facts = m_kernels->walk;
+    if (ins.op == Opcode::GetIterator) {
+        if (m_env.stack.empty())
+            return false;
+        NodeId const value = top_node(0);
+        if (m_graph[value].rep != Rep::Tagged || is_constant(value))
+            return false;
+        NodeId const check = checked(Op::CheckPlainWalk, Rep::None, value);
+        m_graph[check].source = facts;
+        push(constant(Value::ValueEmpty));
+        return true;
+    }
+    std::uint32_t const base = ins.op == Opcode::ForOfNext ? ins.b : ins.a;
+    if (ins.op == Opcode::IteratorClose) {
+        // Nothing to close while array iteration is as it was born.
+        walk_flag(base);
+        NodeId const check = checked(Op::CheckPlainWalk, Rep::None, no_node);
+        m_graph[check].source = facts;
+        return true;
+    }
+    NodeId const array = node_of(m_env.locals[base], slot_of_local(base));
+    if (m_graph[array].rep != Rep::Tagged || is_constant(array))
+        return false;
+    walk_flag(base);
+    NodeId const place = node_of(m_env.locals[base + 2], slot_of_local(base + 2));
+    NodeId index = no_node;
+    if (m_graph[place].rep == Rep::Int32) {
+        index = place;
+    } else if (m_graph[place].op == Op::TagInt32) {
+        index = m_graph[place].inputs[0];
+    } else if (is_constant(place)) {
+        if (m_graph[place].bits != Value::ValueFalse)
+            return false;
+        index = add(Op::Constant, Rep::Int32, pc, no_node, no_node, 0);
+    } else if (m_graph[place].rep == Rep::Tagged) {
+        index = checked(Op::WalkIndex, Rep::Int32, place);
+    } else {
+        return false;
+    }
+    auto const stepped = [&](NodeId at) {
+        // The element, and the place moved on by one (an index is below
+        // the array's length, so the sum is an int32).
+        NodeId const element = checked(Op::WalkElement, Rep::Tagged, array, at);
+        NodeId next = no_node;
+        if (m_graph[at].op == Op::Constant) {
+            // (A pattern's first steps: the place is known.)
+            next = add(Op::Constant, Rep::Int32, pc, no_node, no_node, (m_graph[at].bits & 0xFFFFFFFFu) + 1);
+        } else {
+            NodeId const one = add(Op::Constant, Rep::Int32, pc, no_node, no_node, 1);
+            next = checked(Op::Int32Add, Rep::Int32, at, one);
+        }
+        m_env.locals[base + 2] = Entry { tagged(next), false };
+        push(element);
+    };
+    if (ins.op == Opcode::IteratorStep) {
+        // A pattern's step: the element when there is one (a walk at its
+        // end, or over, is the baseline's to answer undefined for).
+        stepped(index);
+        return true;
+    }
+    // A for-of's step: on at the next instruction with the element, or
+    // at `a` with the walk over. Each way is a block of its own, since
+    // the two leave the frame differently.
+    NodeId const length = checked(Op::ArrayLength, Rep::Int32, array);
+    NodeId const more = add(Op::Int32Compare, Rep::Bool, pc, index, length, 0, static_cast<std::uint8_t>(BinaryOp::Less));
+    add(Op::Branch, Rep::None, pc, more, no_node, 0, static_cast<std::uint8_t>(static_cast<std::uint8_t>(Test::Truthy) | 0x80));
+    BlockId const here = m_block;
+    m_out[here] = m_env;
+    m_has_out[here] = true;
+    m_out_reads[here] = m_reads;
+    BlockId const over = new_block(pc, true);
+    BlockId const on = new_block(pc, true);
+    for (BlockId const made : { over, on }) {
+        m_graph.blocks[made].reached = true;
+        m_graph.blocks[made].predecessors.push_back(here);
+        m_graph.blocks[here].successors.push_back(made);
+    }
+    auto const where = std::find(m_order.begin(), m_order.end(), here);
+    m_order.insert(where == m_order.end() ? where : where + 1, { on, over });
+    Environment const before = m_env;
+    std::vector<Read> const reads = m_reads;
+    m_block = over;
+    m_env.locals[base + 2] = Entry { constant(Value::ValueTrue), false };
+    touch();
+    add(Op::Jump, Rep::None, pc);
+    edge(ins.a);
+    m_block = on;
+    m_env = before;
+    m_reads = reads;
+    touch();
+    stepped(index);
     return true;
 }
 
@@ -2331,7 +2577,15 @@ bool Builder::instruction(std::uint32_t pc)
         generic(pc, 0);
         m_ended = true;
         return true;
+    case Opcode::GetIterator:
+    case Opcode::IteratorStep:
+    case Opcode::IteratorClose:
+        if (m_inline == nullptr && walks(pc) && walk(pc, ins))
+            return true;
+        return leave_to_baseline();
     case Opcode::ForOfNext:
+        if (m_inline == nullptr && walks(pc) && walk(pc, ins))
+            return true;
         // The baseline's step of the walk, which goes on at the next
         // instruction with the value or leaves the loop at `a`.
         generic(pc, m_depth[pc] + 1);
@@ -2446,7 +2700,9 @@ std::string Graph::print() const
         out += "b" + std::to_string(b) + " (pc " + std::to_string(block.pc) + ")";
         if (block.loop_header)
             out += " loop";
-        if (block.from_frame)
+        if (block.entry)
+            out += " entry";
+        else if (block.from_frame)
             out += " from the frame";
         if (block.inner)
             out += " built in";
@@ -2468,9 +2724,9 @@ std::string Graph::print() const
     return out;
 }
 
-std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback, Kernels const* kernels)
+std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback, Kernels const* kernels, bool loop_entries)
 {
-    return Builder(block, feedback, kernels).run();
+    return Builder(block, feedback, kernels, loop_entries).run();
 }
 
 bool removable(Op op)
@@ -2484,6 +2740,10 @@ bool removable(Op op)
     case Op::CheckNotHole:
     case Op::CheckShape:
     case Op::CheckSame:
+    case Op::CheckPlainWalk:
+    case Op::CheckEmpty:
+    case Op::WalkIndex:
+    case Op::WalkElement:
     case Op::CheckCallee:
     case Op::CheckKernel:
     case Op::CheckQuick:
@@ -2601,13 +2861,57 @@ void optimize(Graph& graph)
             return Held::Tagged;
         }
     };
+    // What a loop's entry from the baseline's code reads from the frame
+    // says nothing by itself of how its phi is held: the phi goes by its
+    // other inputs, and the entry checks that the frame's value is one
+    // such (and leaves, with nothing done, when it is not). A phi with
+    // nothing but such reads behind it stays boxed.
+    auto const entry_read = [&](NodeId id) {
+        if (id == no_node)
+            return false;
+        Node const& node = graph[id];
+        return node.op == Op::FrameSlot && node.block != no_block && graph.blocks[node.block].entry_state != no_state;
+    };
+    {
+        std::vector<bool> grounded(before, false);
+        std::vector<bool> read(before, false);
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (NodeId const id : phis) {
+                if (grounded[id])
+                    continue;
+                Node const& phi = graph[id];
+                for (std::uint32_t i = 0; i < phi.count; ++i) {
+                    NodeId const input = behind(graph.phi_inputs[phi.first + i]);
+                    if (entry_read(input)) {
+                        read[id] = true;
+                        continue;
+                    }
+                    if (input == no_node || input == id)
+                        continue;
+                    if (graph[input].op == Op::Phi && graph[input].rep == Rep::Tagged && input < before && !grounded[input])
+                        continue;
+                    grounded[id] = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        for (NodeId const id : phis) {
+            if (read[id] && !grounded[id])
+                held[id] = Held::Tagged;
+        }
+    }
     for (bool changed = true; changed;) {
         changed = false;
         for (NodeId const id : phis) {
             Node const& phi = graph[id];
             Held all = held[id];
-            for (std::uint32_t i = 0; i < phi.count; ++i)
+            for (std::uint32_t i = 0; i < phi.count; ++i) {
+                if (entry_read(behind(graph.phi_inputs[phi.first + i])))
+                    continue;
                 all = std::max(all, held_of(graph.phi_inputs[phi.first + i]));
+            }
             if (phi.count != graph.blocks[phi.block].predecessors.size())
                 all = Held::Tagged; // (a way in the builder gave it nothing for)
             if (all != held[id]) {
@@ -2628,7 +2932,10 @@ void optimize(Graph& graph)
                 input = past; // (no number is the hole)
             Node const value = graph[input];
             NodeId made = input;
-            if (kind == Held::Tagged) {
+            if (kind != Held::Tagged && entry_read(input)) {
+                made = conversion(graph, from, kind == Held::Int32 ? Op::CheckInt32 : Op::CheckNumber, kind == Held::Int32 ? Rep::Int32 : Rep::Float64, input);
+                graph[made].state = graph.blocks[from].entry_state;
+            } else if (kind == Held::Tagged) {
                 if (value.op == Op::Phi && input < before && held[input] != Held::Tagged)
                     made = conversion(graph, from, held[input] == Held::Int32 ? Op::TagInt32 : Op::TagFloat64, Rep::Tagged, input);
             } else if (kind == Held::Int32) {
@@ -2687,6 +2994,13 @@ void optimize(Graph& graph)
                     node.state = no_state;
                 }
                 break;
+            case Op::WalkIndex:
+                // (A place that turned out an int32's is its own index.)
+                if (of == Rep::Int32) {
+                    forward[id] = input;
+                    gone[id] = true;
+                }
+                break;
             case Op::CheckNotHole:
                 forward[id] = input;
                 if (of != Rep::Tagged)
@@ -2738,6 +3052,10 @@ void optimize(Graph& graph)
         if (!block.reached)
             continue;
         for (NodeId const id : block.nodes) {
+            // (A loop's entry checks what it reads for the phis alone: a
+            // check for a phi nothing uses goes with it.)
+            if (block.entry && (graph[id].op == Op::CheckInt32 || graph[id].op == Op::CheckNumber))
+                continue;
             if (!gone[id] && !removable(graph[id].op))
                 use(id);
         }

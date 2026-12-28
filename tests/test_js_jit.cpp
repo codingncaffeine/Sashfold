@@ -250,6 +250,8 @@ constexpr std::string_view more_fixtures[] = {
     "dictionaries", // the global object and Math read by their count of changes: names replaced, added and deleted under optimized code
     "scopes", // closures' variables written from optimized code and from callees built in, constants and dead zones among them; doubles past the int32s under the bit operators; a callee built in around a call it seldom makes
     "splices", // splice and fill where an array's elements lie, and every array that wants the steps one by one: holes, frozen and non-extensible arrays, a species, a constructor getter that shortens the array
+    "loopheads", // loops a frame is taken up in at their heads by optimized code: every kind of value on the way in, loops inside loops, handlers, more values than registers
+    "arraywalks", // for-of and array patterns over plain arrays, and over everything that is not one; the realm's array iteration changed while such code exists
     "shrinking", // the callback methods over typed arrays whose buffers shrink under them mid-walk
 };
 

@@ -3408,6 +3408,15 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
                 frame.push(Value::empty());
                 VM_NEXT;
             }
+            if ((ins->flags & 1) != 0) {
+                // Something else is walked here (a Map's values, a string,
+                // a generator): said to the optimizing compiler, which
+                // then leaves this walk's steps to the baseline rather
+                // than write them for a plain array.
+                if (!code.exit_flags)
+                    code.exit_flags = std::make_unique<std::uint8_t[]>(code.code.size());
+                code.exit_flags[static_cast<std::size_t>(ins - code.code.data())] |= ExitLeft;
+            }
             std::optional<IteratorRecord> const record
                 = ins->op == Opcode::GetIterator ? self.get_iterator(frame.top()) : self.get_async_iterator(frame.top());
             if (!record) {
@@ -3900,7 +3909,7 @@ Frame* machine_enter(void* interpreter, Frame* frame, Instruction const* call)
         if (callee->code->jit && callee->code->jit->call_entry != nullptr && callee->function->call_entry() == nullptr)
             callee->function->set_call_entry(callee->code->jit->call_entry);
         // A call made this way counts toward optimized code like any other.
-        if (CodeBlock const& entered = *callee->code; entered.jit && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
+        if (CodeBlock const& entered = *callee->code; entered.jit && entered.tier.optimized_entry == nullptr && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
             impl.optimize(entered);
     }
     return callee;
@@ -3995,6 +4004,80 @@ Frame* machine_inline_frame(void* interpreter, Frame* caller, Instruction const*
 void machine_tier_up(void* interpreter, CodeBlock const* block)
 {
     static_cast<Interpreter::Impl*>(interpreter)->optimize(*block);
+}
+
+// A loop's turn in the baseline's code that ran the block's count out.
+// The count runs out once before there is optimized code (which is then
+// made), and after that at every turn a frame makes in the baseline's
+// code: one that was in its loop while the code was made, or one the
+// optimized code was left by. Such a frame goes on in the optimized code
+// at the loop's head when the code has a way in there.
+void const* machine_loop_turn(void* interpreter, Frame* frame, CodeBlock const* block, std::uint32_t pc)
+{
+    CodeBlock const& code = *block;
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+    auto const stays = [&](char const* why) -> void const* {
+        if (trace)
+            std::fprintf(stderr, "opt: a loop's turn at %u of the function at %u (%p) stays in the baseline's code: %s\n", pc,
+                code.function != nullptr ? code.function->source_start : 0u, static_cast<void const*>(block), why);
+        return nullptr;
+    };
+    if (!code.jit_optimized || code.tier.optimized_entry == nullptr)
+        static_cast<Interpreter::Impl*>(interpreter)->optimize(code);
+    if (!code.jit || !code.jit_optimized || code.tier.optimized_entry == nullptr || code.jit_optimized->table == nullptr || code.jit->table == nullptr)
+        return stays("no optimized code");
+    // The loop: the one the jump after the Step goes back to the head of.
+    constexpr std::int32_t ask_seldom = 4096;
+    code.tier.countdown = ask_seldom;
+    if (pc + 1 >= code.code.size() || !jit::loop_entries())
+        return stays("no loop entries");
+    Instruction const& back = code.code[pc + 1];
+    if (back.op != Opcode::Jump || back.a > pc)
+        return stays("no jump back after the Step");
+    void const* const entry = code.jit_optimized->table[back.a];
+    if (entry == code.jit->table[back.a])
+        return stays("the optimized code has no way in at the loop's head");
+    code.tier.countdown = 1;
+    if (trace) {
+        for (std::uint32_t r = 0; r < code.register_count; ++r) {
+            if (frame->registers[r].is_empty())
+                std::fprintf(stderr, "opt: entering the function at %u at pc %u (after the Step at %u): register %u is empty\n",
+                    code.function != nullptr ? code.function->source_start : 0u, back.a, pc, r);
+        }
+    }
+    return entry;
+}
+
+// What a plain array's walk in place rests on in the realm now running,
+// for code about to be written: false when its array iteration is no
+// longer as it was born.
+bool array_walk_facts(Interpreter::Impl& impl, jit::ArrayWalk* out)
+{
+    RealmRecord& current = impl.realm();
+    if (!impl.array_iteration_pristine(current))
+        return false;
+    RealmRecord::ArrayIteration const& state = current.array_iteration;
+    Intrinsics const& i = current.intrinsics;
+    if (!state.known || !state.pristine || state.epoch != impl.heap().prototype_epoch() || i.array_prototype == nullptr
+        || i.array_iterator_prototype == nullptr || state.values == nullptr || state.next == nullptr)
+        return false;
+    // The shape an array of this realm has while it has no property of
+    // its own: the one a new array is given (ArrayObject's constructor
+    // asks for the same root).
+    Shape* const shape = Shape::root(impl.heap(), i.array_prototype, Shape::Indexed);
+    if (shape == nullptr || shape->is_dictionary() || shape->count() != 0 || shape->prototype() != i.array_prototype)
+        return false;
+    out->realm = &current;
+    out->shape = shape;
+    out->array_prototype = i.array_prototype;
+    out->iterator_prototype = i.array_iterator_prototype;
+    out->values = state.values;
+    out->next = state.next;
+    out->values_slot = state.values_slot;
+    out->next_slot = state.next_slot;
+    // (Taken last: the array made above may itself have moved it.)
+    out->epoch = impl.heap().prototype_epoch();
+    return impl.array_iteration_pristine(current) && current.array_iteration.epoch == out->epoch;
 }
 
 void machine_drop_optimized(void*, CodeBlock const* block)
@@ -4306,7 +4389,7 @@ namespace {
 constexpr jit::Helpers machine_helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed,
     &machine_keyed_store, &machine_enter, &machine_leave, &machine_plain_iteration, &machine_walk_pristine, &machine_new_array,
     &machine_new_object, &machine_define_named, &machine_number_to_string, &machine_concat, &machine_inline_frame, &machine_tier_up,
-    &machine_drop_optimized };
+    &machine_drop_optimized, &machine_loop_turn };
 
 }
 
@@ -4324,7 +4407,18 @@ void Interpreter::Impl::optimize(CodeBlock const& code)
         code.exit_flags = std::make_unique<std::uint8_t[]>(code.code.size());
     specialize_calls(code);
     auto const started = std::chrono::steady_clock::now();
-    code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space);
+    // (Asked only for code that has a walk in it: the asking makes the
+    // realm's two iterator methods, which are otherwise made at their
+    // first use.)
+    jit::ArrayWalk walk;
+    bool walks = false;
+    for (Instruction const& ins : code.code) {
+        if (ins.op == Opcode::GetIterator && (ins.flags & 1) != 0) {
+            walks = array_walk_facts(*this, &walk);
+            break;
+        }
+    }
+    code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space, walks ? &walk : nullptr);
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
     if (!code.jit_optimized || code.jit_optimized->call_entry == nullptr) {
         code.jit_optimized.reset();
@@ -4340,6 +4434,11 @@ void Interpreter::Impl::optimize(CodeBlock const& code)
     optimized_cells.insert(optimized_cells.end(), code.jit_optimized->embedded.begin(), code.jit_optimized->embedded.end());
     code.tier.optimized_entry = code.jit_optimized->call_entry;
     code.tier.optimized_native_entry = code.jit_optimized->native_entry;
+    // Calls enter the optimized code from now on and count no more. A
+    // frame still turning in a loop of the baseline's code asks at its
+    // next turn to be taken up (machine_loop_turn).
+    if (jit::loop_entries())
+        code.tier.countdown = 1;
 }
 
 jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
@@ -4467,7 +4566,7 @@ RunStatus Interpreter::Impl::run_frame(Frame& frame, Frame*& next, std::uint64_t
 {
     // A body entered from here (a callback a built-in calls, an event's
     // listener) counts toward optimized code as one the code calls does.
-    if (CodeBlock const& entered = *frame.code; frame.pc == 0 && entered.jit && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
+    if (CodeBlock const& entered = *frame.code; frame.pc == 0 && entered.jit && entered.tier.optimized_entry == nullptr && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
         optimize(entered);
     if (jit::Code const* compiled = machine_code(*frame.code)) {
         // The code may switch frames itself (a call, a return): `switched`

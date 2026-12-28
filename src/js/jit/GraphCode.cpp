@@ -216,6 +216,7 @@ private:
         std::vector<Write> writes;
         std::vector<Frame> frames;
         std::uint8_t flag = ExitLeft; // what the instruction is marked with
+        char const* what = ""; // the node that leaves by it (for SASHFOLD_OPT_TRACE)
         bool resume = false;
         Label back;
         std::vector<Loc> kept; // (each a register, its node the value)
@@ -602,6 +603,7 @@ private:
     Label exit_for(Node const& node)
     {
         m_exits.push_back(made_exit(node.state));
+        m_exits.back().what = op_name(node.op);
         return m_exits.back().label;
     }
     void write_frame(Exit const& exit);
@@ -821,6 +823,7 @@ private:
     std::vector<std::uint64_t> m_exit_counts;
     std::vector<std::string> m_exit_names;
     std::vector<Cell*> m_embedded;
+    bool m_walk_kept = false; // the cells a plain array's walk rests on are among them
     Label m_exit_common;
     Label m_return_tail;
     std::uint32_t m_body_start = 0;
@@ -1072,7 +1075,10 @@ void GraphWriter::begin(BlockId b)
         return;
     }
     a.bind(m_block_label[b]);
-    if (block.from_frame && !a.bound(m_at[block.pc]))
+    // (A loop's entry from the baseline's code is no instruction's place:
+    // a template inside this code that jumps to the loop's head goes by
+    // the frame's pc to the baseline's code, as before there were entries.)
+    if (block.from_frame && !block.entry && !a.bound(m_at[block.pc]))
         a.bind(m_at[block.pc]);
     // What the way in left in a register and this block has no use for.
     for (std::uint8_t r = 0; r < 16; ++r) {
@@ -2263,6 +2269,106 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.j(Cond::AboveOrEqual, exit);
         return;
     }
+    case Op::CheckEmpty: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        Reg const value = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.test(value, value);
+        a.j(Cond::NotEqual, exit);
+        return;
+    }
+    case Op::CheckPlainWalk: {
+        auto const* const walk = static_cast<ArrayWalk const*>(node.source);
+        if (walk == nullptr || !m_layout.arrays || !m_layout.lookups || m_layout.realm == nullptr || m_layout.prototype_epoch == nullptr
+            || (node.inputs[0] != no_node && (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged))) {
+            fail();
+            return;
+        }
+        Label const exit = exit_for(node);
+        if (node.inputs[0] != no_node) {
+            // An array with no properties of its own, of that realm's
+            // Array.prototype (one shape says both).
+            Reg const value = gpr_of(node.inputs[0]);
+            require_object(value, Reg::rax, exit);
+            a.cmp8(Mem::at(value, m_layout.object_class), m_layout.class_array);
+            a.j(Cond::NotEqual, exit);
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(walk->shape));
+            a.cmp(Reg::rax, Mem::at(value, m_layout.object_shape));
+            a.j(Cond::NotEqual, exit);
+        }
+        // That realm the one running, no prototype reshaped since the
+        // facts were found, and the two methods still the ones born.
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(m_layout.realm));
+        a.mov(Reg::rax, Mem::at(Reg::rax));
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(walk->realm));
+        a.cmp(Reg::rax, Reg::rdx);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(m_layout.prototype_epoch));
+        a.cmp32(Mem::at(Reg::rax), static_cast<std::int32_t>(walk->epoch));
+        a.j(Cond::NotEqual, exit);
+        struct Held {
+            void* object;
+            std::uint32_t slot;
+            void* function;
+        };
+        for (Held const held : { Held { walk->array_prototype, walk->values_slot, walk->values }, Held { walk->iterator_prototype, walk->next_slot, walk->next } }) {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(held.object));
+            a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.object_slots));
+            a.mov_imm64(Reg::rdx, Value::object(static_cast<Object*>(held.function)).bits());
+            a.cmp(Reg::rdx, Mem::at(Reg::rax, static_cast<std::int32_t>(8 * held.slot)));
+            a.j(Cond::NotEqual, exit);
+        }
+        if (!m_walk_kept) {
+            m_walk_kept = true;
+            for (void* const cell : { walk->shape, walk->array_prototype, walk->iterator_prototype, walk->values, walk->next })
+                m_embedded.push_back(static_cast<Cell*>(cell));
+        }
+        return;
+    }
+    case Op::WalkIndex: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        // false before the first step, then an int32.
+        Reg const in = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        Label const first = a.label();
+        a.xor32(Reg::rax, Reg::rax);
+        a.cmp(in, static_cast<std::int32_t>(Value::ValueFalse));
+        a.j(Cond::Equal, first);
+        a.cmp(in, tag_reg);
+        a.j(Cond::Below, exit);
+        a.mov32(Reg::rax, in);
+        a.bind(first);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::WalkElement: {
+        if (!m_layout.arrays || is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || at(node.inputs[1]).rep != Rep::Int32) {
+            fail();
+            return;
+        }
+        Reg const object = gpr_of(node.inputs[0]);
+        Reg const index = int32_in_reg(node.inputs[1]);
+        Label const exit = exit_for(node);
+        require_object(object, Reg::rax, exit);
+        a.cmp8(Mem::at(object, m_layout.object_class), m_layout.class_array);
+        a.j(Cond::NotEqual, exit);
+        a.cmp32(index, Mem::at(object, m_layout.array_size));
+        a.j(Cond::AboveOrEqual, exit);
+        a.mov(Reg::rax, Mem::at(object, m_layout.array_data));
+        a.mov(Reg::rax, Mem::at_index(Reg::rax, index, 8));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, exit);
+        Reg const out = out_gpr(id);
+        a.mov(out, Reg::rax);
+        break;
+    }
     case Op::CheckSame: {
         if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || node.bits == 0) {
             fail();
@@ -3390,7 +3496,7 @@ void GraphWriter::leave_callee(Exit const& exit, bool trace)
         std::string name = "pc " + std::to_string(exit.frames[last].pc) + " " + opcode_name(code_at(last).code[exit.frames[last].pc].op);
         for (std::size_t level = last; level-- > 0;)
             name += " (in the call at pc " + std::to_string(exit.frames[level].pc) + ")";
-        m_exit_names.push_back(std::move(name));
+        m_exit_names[index] = std::move(name);
     }
     write_frame(exit);
     // The function's own frame as it stands at its call.
@@ -3441,8 +3547,12 @@ void GraphWriter::leave_callee(Exit const& exit, bool trace)
 void GraphWriter::tail()
 {
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
-    if (trace)
+    if (trace) {
+        // (The names by the exits' own order, as the counts are: the
+        // exits are written in two passes.)
         m_exit_counts.assign(m_exits.size(), 0);
+        m_exit_names.assign(m_exits.size(), std::string());
+    }
     auto const room = static_cast<std::int32_t>(m_room);
     for (int pass = 0; pass < 2; ++pass) {
     if (pass == 1)
@@ -3512,7 +3622,7 @@ void GraphWriter::tail()
                 a.jmp(m_exit_common);
             }
             if (trace)
-                m_exit_names.push_back("(a step)");
+                m_exit_names[static_cast<std::size_t>(&exit - m_exits.data())] = std::string("pc ") + std::to_string(exit.pc) + " (a step)";
             continue;
         }
         if (exit.frames.size() > 1) {
@@ -3528,7 +3638,7 @@ void GraphWriter::tail()
             auto const index = static_cast<std::size_t>(&exit - m_exits.data());
             a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_exit_counts[index]));
             a.add(Mem::at(Reg::rax), 1);
-            m_exit_names.push_back("pc " + std::to_string(exit.pc) + " " + opcode_name(m_block.code[exit.pc].op));
+            m_exit_names[index] = "pc " + std::to_string(exit.pc) + " " + opcode_name(m_block.code[exit.pc].op) + " by " + exit.what;
         }
         write_frame(exit);
         a.lea(top_reg, reg(m_block.register_count + exit.operands));
@@ -3679,7 +3789,23 @@ void GraphWriter::placed(std::byte const* base, std::size_t size)
 
 }
 
-std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
+namespace {
+
+// SASHFOLD_WALK_NODES=0: a for-of's and an array pattern's walk of a plain
+// array left to the baseline's code, as before there were nodes for it.
+bool walk_nodes()
+{
+    static bool const on = [] {
+        char const* const asked = std::getenv("SASHFOLD_WALK_NODES");
+        return asked == nullptr || asked[0] != '0';
+    }();
+    return on;
+}
+
+}
+
+std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space,
+    ArrayWalk const* walk)
 {
     if (!block.jit || block.register_count > 255)
         return nullptr;
@@ -3694,6 +3820,10 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
         kernels.rounds = layout.rounds;
         kernels.quick = layout.function_quick != 0;
     }
+    // A plain array's walk in place, while the realm's array iteration is
+    // as it was born.
+    if (walk != nullptr && layout.arrays && layout.lookups && layout.realm != nullptr && layout.prototype_epoch != nullptr && walk_nodes())
+        kernels.walk = walk;
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
     auto const refused = [&](char const* why, std::uint32_t line) {
         if (trace)
@@ -3701,10 +3831,15 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
                 block.function != nullptr ? block.function->source_start : 0u, why, line);
         return nullptr;
     };
-    std::optional<graph::Graph> graph = graph::build(block, feedback, layout.kernels ? &kernels : nullptr);
+    std::optional<graph::Graph> graph = graph::build(block, feedback, layout.kernels ? &kernels : nullptr, loop_entries());
     if (!graph)
         return refused("no graph", 0);
     graph::optimize(*graph);
+    // SASHFOLD_GRAPH_PRINT=<where a function's source begins>: its graph
+    // as text, each time code is written for it.
+    static char const* const print_at = std::getenv("SASHFOLD_GRAPH_PRINT");
+    if (print_at != nullptr && block.function != nullptr && std::strtoul(print_at, nullptr, 10) == block.function->source_start)
+        std::fprintf(stderr, "graph of the function at %u:\n%s", block.function->source_start, graph->print().c_str());
     if (trace) {
         // What the graph has no nodes for, by instruction: each is the
         // baseline's code with every value stored to the frame around it.

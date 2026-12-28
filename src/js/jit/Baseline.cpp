@@ -1486,21 +1486,34 @@ bool Writer::instruction(std::uint32_t pc)
             // A loop's turn counts toward optimized code as a call does:
             // a function called a few hundred times that loops long each
             // time would otherwise never have any. At the count the
-            // engine is asked for it, once; this run goes on here, and
-            // the function's next call enters the optimized code.
+            // engine is asked for it, and for where that code takes this
+            // frame up at the loop's head: a function called once that
+            // loops for long goes on there. With no such place this run
+            // goes on here, and the function's next call enters the
+            // optimized code.
             Label const ask = a.label();
             Label const counted = a.label();
             a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.tier));
             a.sub32(Mem::at(Reg::rax), 1);
             a.j(Cond::Equal, ask);
             a.bind(counted);
-            m_warm.push_back([this, ask, counted] {
+            m_warm.push_back([this, ask, counted, pc] {
                 a.bind(ask);
                 sync_top();
                 a.mov(arg0, interpreter_reg);
-                a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
-                a.call(address_of(m_helpers.tier_up));
-                a.jmp(counted);
+                if (m_helpers.loop_turn != nullptr) {
+                    a.mov(arg1, frame_reg);
+                    a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(&m_block));
+                    a.mov32(arg3, pc);
+                    a.call(address_of(m_helpers.loop_turn));
+                    a.test(Reg::rax, Reg::rax);
+                    a.j(Cond::Equal, counted);
+                    a.jmp(Reg::rax);
+                } else {
+                    a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+                    a.call(address_of(m_helpers.tier_up));
+                    a.jmp(counted);
+                }
             });
         }
         return true;
@@ -6183,14 +6196,14 @@ std::uint64_t graph_blocks_written()
     return graph_written.load(std::memory_order_relaxed);
 }
 
-std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
+std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space, ArrayWalk const* walk)
 {
 #if (defined(__x86_64__) || defined(_M_X64)) && (defined(__linux__) || defined(_WIN32))
     if (!block.jit)
         return nullptr;
     if (optimizing() == Optimizing::Graph) {
         static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
-        std::unique_ptr<Code> code = compile_graph(block, feedback, layout, helpers, space);
+        std::unique_ptr<Code> code = compile_graph(block, feedback, layout, helpers, space, walk);
         if (trace)
             std::fprintf(stderr, "opt: the function at %u is %s by the graph compiler\n", block.function != nullptr ? block.function->source_start : 0u,
                 code ? "written" : "not taken");
@@ -6270,6 +6283,15 @@ Optimizing optimizing()
 void set_optimizing(Optimizing chosen)
 {
     chosen_optimizing.store(static_cast<int>(chosen), std::memory_order_relaxed);
+}
+
+bool loop_entries()
+{
+    static bool const on = [] {
+        char const* const asked = std::getenv("SASHFOLD_LOOP_ENTRY");
+        return asked == nullptr || asked[0] != '0';
+    }();
+    return on;
 }
 
 std::uint32_t optimize_threshold()

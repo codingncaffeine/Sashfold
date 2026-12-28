@@ -25,6 +25,12 @@ class FeedbackVector;
 
 }
 
+namespace sashfold::js::jit {
+
+struct ArrayWalk;
+
+}
+
 namespace sashfold::js::jit::graph {
 
 using NodeId = std::uint32_t;
@@ -96,6 +102,16 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
                       input the value */                                                                     \
     X(StoreElement) /* inputs: the base, the index, the value */                                              \
     X(LoadGlobal) /* a global name by its site's one answer: `source` the site, bits the name */              \
+    /* a plain array walked in place by a for-of or an array pattern (the walk's three registers: the     \
+       array, Empty where a real iterator's next method would be, the place) */                             \
+    X(CheckPlainWalk) /* input: a value, taken for an array that is walked in place (one with no          \
+                         properties of its own, of the realm's Array.prototype, while array iteration is   \
+                         as the realm was born with it: `source` those facts); with no input, the facts    \
+                         alone, which a walk that ends early has nothing to close under */                 \
+    X(CheckEmpty) /* input: a value, taken for Empty (the walk's flag) */                                    \
+    X(WalkIndex) /* input: a walk's place, false before its first step and then an int32: that index */     \
+    X(WalkElement) /* inputs: a value, taken for an array, and an index: the element there; one that is   \
+                      outside its storage or a hole leaves */                                               \
     X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads;          \
                   bits: how many operands the instruction finds */                                            \
     X(Step) /* a loop's turn counted against the interrupt budget */                                          \
@@ -189,6 +205,14 @@ struct Block {
     // callee built in (`pc` is the callee's), or what follows such a call
     // in its caller. Nothing outside the graph's edges comes to it.
     bool inner = false;
+    // A way into a loop from the baseline's code, for a frame that began
+    // its loop there (`pc` is the loop's first instruction): it reads from
+    // the frame what the loop's phis hold and jumps to the loop's header.
+    // `entry_state` is the frame as it finds it, every value in its slot;
+    // the checks of what it reads leave with that. Without one the reads
+    // are taken as they come, boxed.
+    bool entry = false;
+    std::uint32_t entry_state = no_state;
 };
 
 struct Graph {
@@ -222,13 +246,19 @@ struct Kernels {
     bool rounds = false;
     // Whether a built-in's common case (Function::quick) can be called.
     bool quick = false;
+    // What a walk of a plain array in place rests on, when the realm's
+    // array iteration is as it was born (null: every walk is the
+    // baseline's).
+    ArrayWalk const* walk = nullptr;
 };
 
 // The graph of a block's code, or none for a block the builder does not
 // take (a generator's or an async function's, one whose operand counts it
 // cannot follow). `feedback` may be null: nothing is then speculated.
 // Without `kernels` a call of a function of numbers is the baseline's.
-std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback, Kernels const* kernels = nullptr);
+// With `loop_entries` every loop that keeps its values in phis gets a way
+// in from the baseline's code (Block::entry).
+std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback, Kernels const* kernels = nullptr, bool loop_entries = false);
 
 // The passes between the builder and the code: a phi every input of which
 // is an int32 (or a double) made one itself, with the checks of it gone; a

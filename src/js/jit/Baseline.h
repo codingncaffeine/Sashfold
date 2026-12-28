@@ -50,6 +50,25 @@ inline constexpr bool available = true;
 inline constexpr bool available = false;
 #endif
 
+// What a walk of a plain array in place rests on (a for-of's, an array
+// pattern's: Interpreter::Impl::iterates_as_plain_array), for code that
+// makes the walk itself: the realm, the shape of its arrays that have no
+// properties of their own, and where its Array.prototype keeps its
+// iterator method and its array iterators' prototype their `next`, with
+// the functions those were born as and the heap's prototype epoch at which
+// they were found so. The five cells are kept alive by the code.
+struct ArrayWalk {
+    void const* realm = nullptr; // RealmRecord*
+    void* shape = nullptr; // Shape*
+    void* array_prototype = nullptr; // Object*
+    void* iterator_prototype = nullptr; // Object*
+    void* values = nullptr; // Object*
+    void* next = nullptr; // Object*
+    std::uint32_t values_slot = 0;
+    std::uint32_t next_slot = 0;
+    std::uint32_t epoch = 0;
+};
+
 // What the code calls for an instruction it has no template for, or whose
 // fast path missed: runs the instruction at frame.pc and answers its
 // RunStatus, zero-extended.
@@ -132,6 +151,13 @@ struct Helpers {
     Frame* (*inline_frame)(void* interpreter, Frame* caller, Instruction const* call, std::uint32_t depth) = nullptr;
     void (*tier_up)(void* interpreter, CodeBlock const* block) = nullptr;
     void (*drop_optimized)(void* interpreter, CodeBlock const* block) = nullptr;
+    // A loop's turn in the baseline's code that ran the block's count out
+    // (`frame` the one running, its top written back; `pc` the Step): the
+    // engine may give the block optimized code, as tier_up does, and
+    // answers where that code takes up this frame at the loop's head
+    // (everything it reads is in the frame, as it is here), or null for
+    // the baseline's code to go on.
+    void const* (*loop_turn)(void* interpreter, Frame* frame, CodeBlock const* block, std::uint32_t pc) = nullptr;
 };
 
 // What a block's baseline code reads and moves each time its function is
@@ -425,11 +451,11 @@ std::unique_ptr<Code> compile(CodeBlock const&, FeedbackVector*, Layout const&, 
 // case it did not expect leaves it for the baseline's code at the same
 // instruction (the frame is the same one, brought up to date on the way
 // out). Null when the block is not one it takes, or as compile.
-std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
+std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const* walk = nullptr);
 // The optimizing compiler that works from a graph of the function
 // (js/jit/Graph, GraphCode.cpp), as compile_optimized: null for a block it
 // does not take.
-std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&);
+std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const* walk = nullptr);
 // Which of the two writes a function's optimized code: the graph one,
 // with the one-pass one for the functions it does not take, or the
 // one-pass one alone. SASHFOLD_OPT=onepass in the environment chooses the
@@ -450,6 +476,10 @@ std::uint64_t graph_blocks_written();
 // before the engine is asked for optimized code: SASHFOLD_OPT_THRESHOLD
 // (0: never), read once.
 std::uint32_t optimize_threshold();
+// Whether optimized code takes up a frame that is turning in a loop of the
+// baseline's code (SASHFOLD_LOOP_ENTRY=0 says no: such a frame then stays
+// where it is until its function returns).
+bool loop_entries();
 void set_optimize_threshold(std::uint32_t);
 // The AArch64 code generator's (BaselineA64.cpp), which compile uses on
 // that architecture; built and callable everywhere, so its output can be
