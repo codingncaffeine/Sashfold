@@ -45,6 +45,7 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     /* a value held another way; the checks leave when it is not that */                                      \
     X(CheckInt32) X(CheckNumber) X(CheckNotHole) X(Int32ToFloat64) X(TagInt32) X(TagFloat64) X(TagBool)        \
     X(Float64ToInt32) /* a double that is an int32's worth, else it leaves */                                 \
+    X(Uint32ToFloat64) /* an int32's 32 bits read as unsigned (what `>>> 0` answers) */                       \
     X(ToBool) /* a tagged value's truth */ X(BoolNot)                                                          \
     /* arithmetic on int32s (the first three leave when the answer is no int32) and on doubles */             \
     X(Int32Add) X(Int32Sub) X(Int32Mul) X(Int32And) X(Int32Or) X(Int32Xor)                                      \
@@ -53,6 +54,27 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(Int32Compare) X(Float64Compare) /* aux: the BinaryOp */                                                   \
     /* the frame */                                                                                            \
     X(StoreFrameSlot) /* bits: the slot; input: the value */                                                   \
+    /* a call of a function of numbers alone (Math.sqrt, Math.imul): the callee checked, then its sum */     \
+    X(CheckKernel) /* input: a value, taken for the function whose kernel is `source`; aux: its arguments */  \
+    X(Float64Sqrt) X(Float64Abs) X(Float64Floor) X(Float64Max) X(Float64Min)                                    \
+    X(Int32Imul) /* the product's low 32 bits */                                                              \
+    X(CallNumber) /* source: the kernel, called with its one or two doubles; every register is lost */        \
+    /* reads the sites answered (each leaves when the answer no longer holds) */                              \
+    X(CheckShape) /* input: a value, taken for an object of the shape `source` */                             \
+    X(LoadSlot) /* input: an object; bits: which slot of its own */                                           \
+    X(LoadHeldSlot) /* source: an object the code names; bits: its slot, and above it the prototype epoch */ \
+    X(ArrayLength) /* input: a value, taken for an array: its length, an int32 */                             \
+    X(LoadNamed) /* input: a value; the named read at `pc` by whatever its site knows, the step's the rest */ \
+    X(LoadNamedOne) /* input: a value; the read by a site's one answer, read from the site: `source` the   \
+                       site, bits the name */                                                                \
+    X(CheckCallee) /* input: a value, taken for a function of this realm whose body is `source` */            \
+    X(LoadScoped) /* bits: the slot, and above bit 24 how many environments out; input: the function     \
+                     whose scope they are counted from (none: this frame's innermost) */                     \
+    /* base[index], the index an int32: aux 0 for a plain array's element, else 1 + a typed array's element  \
+       type. What the code has no test for (another base, an index outside it, a hole) is the step's. */     \
+    X(LoadElement) /* inputs: the base, the index */                                                          \
+    X(StoreElement) /* inputs: the base, the index, the value */                                              \
+    X(LoadGlobal) /* a global name by its site's one answer: `source` the site, bits the name */              \
     X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads;          \
                   bits: how many operands the instruction finds */                                            \
     X(Step) /* a loop's turn counted against the interrupt budget */                                          \
@@ -76,7 +98,7 @@ struct Node {
     Rep rep = Rep::None;
     std::uint8_t aux = 0;
     std::uint32_t pc = 0; // the instruction it was made for
-    NodeId inputs[2] = { no_node, no_node };
+    NodeId inputs[3] = { no_node, no_node, no_node };
     std::uint64_t bits = 0;
     // A phi's inputs: `count` of them from `first` in Graph::phi_inputs.
     std::uint32_t first = 0;
@@ -90,6 +112,9 @@ struct Node {
     // value's 64 bits or, `source32`, an int32's 32.
     void const* source = nullptr;
     bool source32 = false;
+    // Made for an instruction of a callee built into this graph (`pc` is
+    // then the callee's, and the frame it leaves with is the call's).
+    bool inlined = false;
 };
 
 // The frame at an instruction: for each local, then each operand, the node
@@ -131,10 +156,24 @@ struct Graph {
     std::string print() const;
 };
 
+// The functions of numbers the code computes itself rather than call, by
+// the addresses of their kernels, and whether the processor rounds a
+// double in one instruction (else a floor is called like any other).
+struct Kernels {
+    void const* sqrt = nullptr;
+    void const* abs = nullptr;
+    void const* floor = nullptr;
+    void const* imul = nullptr;
+    void const* max = nullptr;
+    void const* min = nullptr;
+    bool rounds = false;
+};
+
 // The graph of a block's code, or none for a block the builder does not
 // take (a generator's or an async function's, one whose operand counts it
 // cannot follow). `feedback` may be null: nothing is then speculated.
-std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback);
+// Without `kernels` a call of a function of numbers is the baseline's.
+std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback, Kernels const* kernels = nullptr);
 
 // The passes between the builder and the code: a phi every input of which
 // is an int32 (or a double) made one itself, with the checks of it gone; a

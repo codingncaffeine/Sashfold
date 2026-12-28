@@ -26,8 +26,13 @@ function half(n) { let s = 0; for (let i = 0; i < n; i++) { s += i > 5 ? i : 0.5
 function clamp(v, lo, hi) { if (v < lo) return lo; if (v > hi) return hi; return v; }
 function both(a, b) { return a > 0 && b > 0; }
 function name(o) { return o.name; }
+function area(o) { return o.w * o.h + o.w; }
+var pack = (x, y) => x * 256 + y; // (an arrow: no `this` to wrap, so it can be built into a caller)
+function packed(a, b) { return pack(a, b) + pack(b, a); }
+function push(a, v) { a.push(v); return a.length; }
 var r = 0;
 for (let k = 0; k < 300; k++) r += sum(k % 20) + half(k % 9) + clamp(k, 3, 100) + (both(k, k - 5) ? 1 : 0) + name({ name: 1 });
+for (let k = 0; k < 300; k++) r += area({ w: k % 7, h: 2 }) + packed(k % 5, 3) + push([], k);
 String(r);
 )JS";
 
@@ -81,8 +86,8 @@ void check_closed(graph::Graph const& g)
             continue;
         for (graph::NodeId const id : block.nodes) {
             graph::Node const& node = g[id];
-            CHECK(there(node.inputs[0]));
-            CHECK(there(node.inputs[1]));
+            for (graph::NodeId const input : node.inputs)
+                CHECK(there(input));
             if (node.op == graph::Op::Phi) {
                 for (std::uint32_t i = 0; i < node.count; ++i)
                     CHECK(there(g.phi_inputs[node.first + i]));
@@ -131,7 +136,7 @@ void check_well_formed(graph::Graph const& g)
 int main()
 {
     js::Interpreter in;
-    CHECK_EQ(test::eval_string(in, script), std::string("43823"));
+    CHECK_EQ(test::eval_string(in, script), std::string("432314"));
 
     std::optional<graph::Graph> const sum = graph_of(in, "sum");
     CHECK(sum.has_value());
@@ -177,10 +182,40 @@ int main()
     CHECK(named.has_value());
     if (named) {
         check_well_formed(*named);
-        // A named read has no nodes of its own yet: the baseline's code, its operand stored first.
-        CHECK_EQ(count(*named, graph::Op::Generic), std::size_t { 1 });
-        CHECK(count(*named, graph::Op::StoreFrameSlot) >= 1);
+        // A named read at a site of one shape: the shape checked, the slot read, nothing left to the baseline.
+        CHECK_EQ(count(*named, graph::Op::Generic), std::size_t { 0 });
+        CHECK_EQ(count(*named, graph::Op::CheckShape), std::size_t { 1 });
+        CHECK_EQ(count(*named, graph::Op::LoadSlot), std::size_t { 1 });
         CHECK(sum->print().find("loop") != std::string::npos);
+    }
+
+    std::optional<graph::Graph> const area = graph_of(in, "area");
+    CHECK(area.has_value());
+    if (area) {
+        check_well_formed(*area);
+        // Three reads of one object in a row: its shape checked once, `w` read once.
+        CHECK_EQ(count(*area, graph::Op::CheckShape), std::size_t { 1 });
+        CHECK_EQ(count(*area, graph::Op::LoadSlot), std::size_t { 2 });
+        CHECK_EQ(count(*area, graph::Op::Generic), std::size_t { 0 });
+    }
+    std::optional<graph::Graph> const packed = graph_of(in, "packed");
+    CHECK(packed.has_value());
+    if (packed) {
+        check_well_formed(*packed);
+        // Both calls of the small function are built in: the callee checked once, its two
+        // multiplications and four additions here, no call left to the baseline.
+        CHECK_EQ(count(*packed, graph::Op::CheckCallee), std::size_t { 1 });
+        CHECK_EQ(count(*packed, graph::Op::Int32Mul), std::size_t { 2 });
+        CHECK_EQ(count(*packed, graph::Op::Generic), std::size_t { 0 });
+        CHECK_EQ(count(*packed, graph::Op::Return), std::size_t { 1 });
+    }
+    std::optional<graph::Graph> const pushed = graph_of(in, "push");
+    CHECK(pushed.has_value());
+    if (pushed) {
+        check_well_formed(*pushed);
+        // A call of a built-in stays the baseline's, and nothing read before it is known after it.
+        CHECK(count(*pushed, graph::Op::Generic) >= 1);
+        CHECK_EQ(count(*pushed, graph::Op::CheckCallee), std::size_t { 0 });
     }
 
     // The passes between the builder and the code.
@@ -236,9 +271,10 @@ int main()
         graph::optimize(passed);
         check_well_formed(passed);
         check_closed(passed);
-        // What is left to the baseline stays, with the store of what it reads.
-        CHECK_EQ(count(passed, graph::Op::Generic), std::size_t { 1 });
-        CHECK(count(passed, graph::Op::StoreFrameSlot) >= 1);
+        // The check and the read stay: the check is what the read was written against.
+        CHECK_EQ(count(passed, graph::Op::CheckShape), std::size_t { 1 });
+        CHECK_EQ(count(passed, graph::Op::LoadSlot), std::size_t { 1 });
+        CHECK_EQ(count(passed, graph::Op::StoreFrameSlot), std::size_t { 0 });
     }
     return test::report("js_graph");
 }

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <iterator>
 #include <optional>
+#include <source_location>
 #include <string>
 
 // The optimizing compiler that works from the graph (_plans/js-JIT-DESIGN.md
@@ -98,10 +99,12 @@ public:
         if (code) {
             code->exit_counts = std::move(m_exit_counts);
             code->exit_names = std::move(m_exit_names);
+            code->embedded = std::move(m_embedded);
         }
         return m_failed ? nullptr : std::move(code);
     }
     bool failed() const { return m_failed; }
+    std::uint32_t failed_at() const { return m_failed_at; }
     Spills const& found() const { return m_found; }
 
 protected:
@@ -168,6 +171,14 @@ private:
         bool resume = false;
         Label back;
         std::vector<Loc> kept; // (each a register, its node the value)
+        // … and what the step left on the frame's operands read into a
+        // register (none: -1), from the frame's slot `result_slot`.
+        int result = -1;
+        std::uint32_t result_slot = 0;
+        // … as it is, as an int32's 32 bits, or as a double in a
+        // floating-point register (an answer that is neither goes on in
+        // the baseline's code after the instruction, which is marked).
+        enum class Result : std::uint8_t { Boxed, Int32, Double } result_kind = Result::Boxed;
     };
     struct Stub {
         Label label;
@@ -182,7 +193,14 @@ private:
     bool is_double(NodeId id) const { return at(id).rep == Rep::Float64; }
     bool dry() const { return m_known == nullptr; }
     bool fused_compare(NodeId id) const { return m_fused[id] && (at(id).op == Op::Int32Compare || at(id).op == Op::Float64Compare); }
-    void fail() { m_failed = true; }
+    // The function is not this compiler's after all (SASHFOLD_OPT_TRACE
+    // says at which line of this file that was found out).
+    void fail(std::source_location const& where = std::source_location::current())
+    {
+        if (!m_failed)
+            m_failed_at = where.line();
+        m_failed = true;
+    }
 
     // ---- slots
     // A value is read from its slot, or will be: it needs one, written
@@ -520,6 +538,127 @@ private:
         return m_exits.back().label;
     }
     void write_frame(Exit const& exit);
+    // The way round for an instruction of the node at hand that the
+    // engine's step makes: the frame as before the instruction, every
+    // register that holds a value used later kept across it.
+    Exit resumed(Node const& node)
+    {
+        Exit slow = made_exit(node.state);
+        slow.resume = true;
+        slow.back = a.label();
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
+                if (held == no_node || m_last[held] <= m_now)
+                    continue;
+                need_slot(held, false);
+                Loc loc;
+                loc.kind = is_double(held) ? Loc::Xmm : Loc::Gpr;
+                loc.reg = r;
+                loc.slot = slot_of(held);
+                loc.node = held;
+                slow.kept.push_back(loc);
+            }
+        }
+        return slow;
+    }
+    // rax-free test that `value` is no description waiting to be made (a
+    // lazy property's mark), else to `out`; rdx is used.
+    void require_made_value(Reg value, Label out)
+    {
+        Label const made = a.label();
+        a.lea(Reg::rdx, Mem::at(tag_reg, 1));
+        a.test(value, Reg::rdx);
+        a.j(Cond::NotEqual, made);
+        a.mov(Reg::rdx, value);
+        a.and_(Reg::rdx, static_cast<std::int32_t>(Value::OtherTag));
+        a.j(Cond::Equal, made);
+        a.cmp(value, 0xf);
+        a.j(Cond::Above, out);
+        a.bind(made);
+    }
+    bool embeddable(PropertyEntry const& entry) const
+    {
+        if (entry.shape == nullptr || entry.shape->is_dictionary())
+            return false;
+        if (entry.kind == CacheKind::OwnData)
+            return true;
+        return entry.kind == CacheKind::ProtoData && entry.other != nullptr && m_layout.prototype_epoch != nullptr;
+    }
+    // The value an answer names, of the object in `object` (whose shape
+    // has been found to be the answer's), in `value`; an inherited one
+    // whose prototypes have changed since goes to `stale`. rdx is used.
+    void read_answer(PropertyEntry const& entry, Reg object, Reg value, Label stale)
+    {
+        m_embedded.push_back(entry.shape);
+        auto const where_kept = static_cast<std::int32_t>(8 * entry.slot);
+        if (entry.kind == CacheKind::OwnData) {
+            a.mov(value, Mem::at(object, m_layout.object_slots));
+            a.mov(value, Mem::at(value, where_kept));
+            return;
+        }
+        m_embedded.push_back(entry.other);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.prototype_epoch));
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx));
+        a.cmp32(Reg::rdx, static_cast<std::int32_t>(entry.stamp));
+        a.j(Cond::NotEqual, stale);
+        a.mov_imm64(value, reinterpret_cast<std::uint64_t>(entry.other));
+        a.mov(value, Mem::at(value, m_layout.object_slots));
+        a.mov(value, Mem::at(value, where_kept));
+    }
+    void load_named(NodeId id, Node const& node);
+    void load_named_one(NodeId id, Node const& node);
+    // The place (in rdx, used) of a dictionary's table (the shape in
+    // `shape`, used) still holding `name` as a data property at the slot
+    // the site's answer (rax) names, else out. `spare` is used.
+    void require_place(Reg shape, Reg spare, JsString const* name, Label out)
+    {
+        constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+        constexpr auto entry_version = static_cast<std::int32_t>(offsetof(PropertyEntry, version));
+        a.mov(shape, Mem::at(shape, m_layout.shape_table));
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_version));
+        a.lea(Reg::rdx, Mem::at_index(Reg::rdx, Reg::rdx, 2));
+        a.mov(spare, Mem::at(shape, m_layout.table_entries_begin));
+        a.lea(spare, Mem::at_index(spare, Reg::rdx, 8));
+        a.cmp(spare, Mem::at(shape, m_layout.table_entries_end));
+        a.j(Cond::AboveOrEqual, out);
+        a.cmp8(Mem::at(spare, m_layout.entry_key_kind), m_layout.key_kind_atom);
+        a.j(Cond::NotEqual, out);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(name));
+        a.cmp(Reg::rdx, Mem::at(spare, m_layout.entry_key_cell));
+        a.j(Cond::NotEqual, out);
+        a.cmp8(Mem::at(spare, m_layout.entry_accessor), 0);
+        a.j(Cond::NotEqual, out);
+        a.mov32(Reg::rdx, Mem::at(spare, m_layout.entry_slot));
+        a.cmp32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.j(Cond::NotEqual, out);
+    }
+    void load_element(NodeId id, Node const& node);
+    void store_element(Node const& node);
+    // rdx the address a typed array's bytes begin at, for the view in
+    // `object` of the type `type` and the index in `index` inside it;
+    // else on to `slow`. rax and `spare` are used.
+    void typed_place(Reg object, Reg index, Reg spare, std::uint8_t type, Label slow)
+    {
+        auto const size = static_cast<std::int32_t>(element_size(static_cast<ElementType>(type)));
+        require_object(object, Reg::rax, slow);
+        a.cmp8(Mem::at(object, m_layout.object_class), m_layout.class_typed_array);
+        a.j(Cond::NotEqual, slow);
+        a.cmp8(Mem::at(object, m_layout.typed_type), type);
+        a.j(Cond::NotEqual, slow);
+        // Inside the view's fixed count (a negative index is a large one),
+        // and the element's last byte inside what the buffer has now.
+        a.mov(Reg::rax, Mem::at(object, m_layout.typed_fixed_length));
+        a.cmp(index, Reg::rax);
+        a.j(Cond::AboveOrEqual, slow);
+        a.mov(spare, Mem::at(object, m_layout.typed_buffer));
+        a.mov(Reg::rdx, Mem::at(object, m_layout.typed_offset));
+        a.lea(Reg::rax, Mem::at_index(Reg::rdx, index, static_cast<std::uint8_t>(size), size));
+        a.cmp(Reg::rax, Mem::at(spare, m_layout.buffer_length));
+        a.j(Cond::Above, slow);
+        a.mov(spare, Mem::at(spare, m_layout.buffer_data));
+        a.add(Reg::rdx, spare);
+    }
+    void load_global(NodeId id, Node const& node);
 
     // ---- blocks and the ways between them
     std::vector<NodeId> phis_of(BlockId b) const
@@ -603,11 +742,16 @@ private:
     std::vector<std::function<void()>> m_late;
     std::vector<std::uint64_t> m_exit_counts;
     std::vector<std::string> m_exit_names;
+    std::vector<Cell*> m_embedded;
     Label m_exit_common;
     Label m_return_tail;
     std::uint32_t m_body_start = 0;
     std::uint32_t m_body_end = 0;
+    // Where each node's code begins (offsets, with the instruction it was
+    // made for; the top bit for one left to the baseline), for the perf map.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_starts;
     bool m_failed = false;
+    std::uint32_t m_failed_at = 0;
 };
 
 bool GraphWriter::prepare()
@@ -667,8 +811,8 @@ bool GraphWriter::prepare()
                         f(id, m_graph.phi_inputs[node.first + i], m_end[block.predecessors[i]]);
                     continue;
                 }
-                f(id, node.inputs[0], m_pos[id]);
-                f(id, node.inputs[1], m_pos[id]);
+                for (NodeId const input : node.inputs)
+                    f(id, input, m_pos[id]);
                 if (node.state != no_state) {
                     FrameState const& state = m_graph.states[node.state];
                     for (std::uint32_t i = 0; i < state.locals + state.operands; ++i)
@@ -800,6 +944,7 @@ void GraphWriter::body()
     m_body_end = static_cast<std::uint32_t>(a.size());
     for (std::size_t i = 0; i < m_late.size(); ++i)
         m_late[i]();
+    mark("edges");
     for (std::size_t i = 0; i < m_stubs.size(); ++i) {
         a.bind(m_stubs[i].label);
         emit_moves(m_stubs[i].moves);
@@ -1615,6 +1760,8 @@ void GraphWriter::emit(BlockId b, NodeId id)
     Node const& node = at(id);
     Block const& block = m_graph.blocks[b];
     bool const last = block.nodes.back() == id;
+    if (node.op != Op::Constant && node.op != Op::Phi && !node.inlined && node.pc < m_count)
+        m_starts.emplace_back(static_cast<std::uint32_t>(a.size()), node.pc | (node.op == Op::Generic ? 0x80000000u : 0u));
     switch (node.op) {
     case Op::Constant:
     case Op::Phi:
@@ -1726,6 +1873,14 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.cvtsi2sd(out, in);
         break;
     }
+    case Op::Uint32ToFloat64: {
+        Reg const in = int32_in_reg(node.inputs[0]);
+        Xmm const out = out_xmm(id);
+        a.mov32(Reg::rax, in);
+        a.xorpd(out, out);
+        a.cvtsi2sd64(out, Reg::rax);
+        break;
+    }
     case Op::TagInt32: {
         Reg const in = int32_in_reg(node.inputs[0]);
         Reg const out = out_gpr(id, node.inputs[0]);
@@ -1823,6 +1978,296 @@ void GraphWriter::emit(BlockId b, NodeId id)
             return;
         compare(id, node);
         break;
+    case Op::This: {
+        // The frame's own; one kept in the function's environment, and a
+        // derived constructor's before super(), are the baseline's.
+        Label const exit = exit_for(node);
+        Reg const out = out_gpr(id);
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_function_env));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::NotEqual, exit);
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_this));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, exit);
+        a.mov(out, Reg::rax);
+        break;
+    }
+    case Op::LoadScoped: {
+        // A binding of an environment out from this one, read as the
+        // baseline reads it; its dead zone and a missing environment leave.
+        if (!m_layout.scopes) {
+            fail();
+            return;
+        }
+        auto const hops = static_cast<std::uint32_t>(node.bits >> 24);
+        auto const slot = static_cast<std::uint32_t>(node.bits & 0xFFFFFFu);
+        Label const exit = exit_for(node);
+        Reg const out = out_gpr(id);
+        std::int32_t const where_kept = static_cast<std::int32_t>(slot) * m_layout.binding_size;
+        if (node.inputs[0] != no_node) {
+            // (Counted from a function's scope: a callee built in.)
+            if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+                fail();
+                return;
+            }
+            a.mov(Reg::rax, Mem::at(gpr_of(node.inputs[0]), m_layout.function_scope));
+        } else {
+            a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
+            a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
+            a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8, -8));
+        }
+        for (std::uint32_t i = 0; i < hops; ++i) {
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, exit);
+            a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_outer));
+        }
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, exit);
+        a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.env_bindings_end));
+        a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_bindings_begin));
+        a.sub(Reg::rdx, Reg::rax);
+        a.cmp(Reg::rdx, static_cast<std::int32_t>((slot + 1) * static_cast<std::uint32_t>(m_layout.binding_size)));
+        a.j(Cond::Below, exit);
+        a.cmp8(Mem::at(Reg::rax, where_kept + m_layout.binding_initialized), 0);
+        a.j(Cond::Equal, exit);
+        a.mov(out, Mem::at(Reg::rax, where_kept + m_layout.binding_value));
+        break;
+    }
+    case Op::CheckCallee: {
+        // The callee still a function of that body, of this realm.
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.pushes || !m_layout.lookups || node.source == nullptr) {
+            fail();
+            return;
+        }
+        Reg const f = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        Label const same_realm = a.label();
+        require_object(f, Reg::rax, exit);
+        a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
+        a.j(Cond::NotEqual, exit);
+        a.cmp8(Mem::at(f, m_layout.function_script), 0);
+        a.j(Cond::Equal, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.cmp(Reg::rax, Mem::at(f, m_layout.function_compiled));
+        a.j(Cond::NotEqual, exit);
+        a.mov(Reg::rax, Mem::at(f, m_layout.function_realm));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, same_realm);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+        a.cmp(Reg::rax, Mem::at(Reg::rdx));
+        a.j(Cond::NotEqual, exit);
+        a.bind(same_realm);
+        return;
+    }
+    case Op::CheckShape: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.lookups || node.source == nullptr) {
+            fail();
+            return;
+        }
+        Reg const object = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        require_object(object, Reg::rax, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.cmp(Reg::rax, Mem::at(object, m_layout.object_shape));
+        a.j(Cond::NotEqual, exit);
+        m_embedded.push_back(static_cast<Cell*>(const_cast<void*>(node.source)));
+        return;
+    }
+    case Op::LoadSlot: {
+        // (Made in rax: the object stands until the value is known to be
+        // one, for the way out to write it to the frame.)
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+            fail();
+            return;
+        }
+        Reg const object = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.mov(Reg::rax, Mem::at(object, m_layout.object_slots));
+        a.mov(Reg::rax, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(node.bits)));
+        require_made_value(Reg::rax, exit);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov(out, Reg::rax);
+        break;
+    }
+    case Op::LoadHeldSlot: {
+        // A prototype's: good while the heap's prototype epoch stands
+        // where the answer was made.
+        if (m_layout.prototype_epoch == nullptr || node.source == nullptr) {
+            fail();
+            return;
+        }
+        Label const exit = exit_for(node);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.prototype_epoch));
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx));
+        a.cmp32(Reg::rdx, static_cast<std::int32_t>(node.bits >> 32));
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.object_slots));
+        a.mov(Reg::rax, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(node.bits & 0xFFFFFFFFu)));
+        require_made_value(Reg::rax, exit);
+        m_embedded.push_back(static_cast<Cell*>(const_cast<void*>(node.source)));
+        Reg const out = out_gpr(id);
+        a.mov(out, Reg::rax);
+        break;
+    }
+    case Op::ArrayLength: {
+        // An array's length: an int32 while it is in their range.
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.arrays || !m_layout.lookups) {
+            fail();
+            return;
+        }
+        Reg const object = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        require_object(object, Reg::rax, exit);
+        a.cmp8(Mem::at(object, m_layout.object_class), m_layout.class_array);
+        a.j(Cond::NotEqual, exit);
+        a.mov32(Reg::rax, Mem::at(object, m_layout.array_length));
+        a.test32(Reg::rax, Reg::rax);
+        a.j(Cond::Sign, exit);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::LoadNamed:
+        load_named(id, node);
+        break;
+    case Op::LoadNamedOne:
+        load_named_one(id, node);
+        break;
+    case Op::LoadElement:
+        load_element(id, node);
+        break;
+    case Op::StoreElement:
+        store_element(node);
+        return;
+    case Op::CheckKernel: {
+        // The callee still the function with that kernel (a function of
+        // two numbers has no kernel of one).
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.kernels || node.source == nullptr) {
+            fail();
+            return;
+        }
+        Reg const f = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        require_object(f, Reg::rax, exit);
+        a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        if (node.aux == 1) {
+            a.cmp(Reg::rax, Mem::at(f, m_layout.function_number_unary));
+            a.j(Cond::NotEqual, exit);
+        } else {
+            a.cmp(Reg::rax, Mem::at(f, m_layout.function_number_binary));
+            a.j(Cond::NotEqual, exit);
+            a.mov(Reg::rax, Mem::at(f, m_layout.function_number_unary));
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::NotEqual, exit);
+        }
+        return;
+    }
+    case Op::Int32Imul: {
+        Reg const l = int32_in_reg(node.inputs[0]);
+        Reg const r = int32_in_reg(node.inputs[1]);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        Reg other = r;
+        if (out == r)
+            other = l;
+        else if (out != l)
+            a.mov32(out, l);
+        a.imul32(out, other);
+        break;
+    }
+    case Op::Float64Sqrt:
+    case Op::Float64Abs:
+    case Op::Float64Floor: {
+        Xmm const in = double_in_reg(node.inputs[0]);
+        Xmm const out = out_xmm(id, node.inputs[0]);
+        if (node.op == Op::Float64Sqrt) {
+            a.sqrtsd(out, in);
+        } else if (node.op == Op::Float64Floor) {
+            a.roundsd(out, in, 1);
+        } else {
+            // The sign bit cleared (a NaN stays one, −0 becomes +0).
+            a.mov_imm64(Reg::rax, 0x7FFFFFFFFFFFFFFFull);
+            a.movq(scratch_xmm, Reg::rax);
+            if (out != in)
+                a.movsd(out, in);
+            a.andpd(out, scratch_xmm);
+        }
+        break;
+    }
+    case Op::Float64Max:
+    case Op::Float64Min: {
+        // The larger (or the smaller) of the two; a NaN when either is
+        // one; and of two zeros the positive one for max, the negative
+        // one for min (their bits anded, or ored). Made in the spare
+        // register: the one chosen may be either operand's own.
+        bool const is_max = node.op == Op::Float64Max;
+        Xmm const x = double_in_reg(node.inputs[0]);
+        Xmm const y = double_in_reg(node.inputs[1]);
+        Xmm const out = out_xmm(id, node.inputs[0]);
+        Label const done = a.label();
+        Label const first = a.label();
+        Label const nan = a.label();
+        a.ucomisd(x, y);
+        a.j(Cond::Parity, nan);
+        a.j(is_max ? Cond::Above : Cond::Below, first);
+        a.movsd(scratch_xmm, y);
+        a.j(Cond::NotEqual, done);
+        if (is_max)
+            a.andpd(scratch_xmm, x);
+        else
+            a.orpd(scratch_xmm, x);
+        a.jmp(done);
+        a.bind(nan);
+        a.mov_imm64(Reg::rax, Value::CanonicalNaN);
+        a.movq(scratch_xmm, Reg::rax);
+        a.jmp(done);
+        a.bind(first);
+        a.movsd(scratch_xmm, x);
+        a.bind(done);
+        a.movsd(out, scratch_xmm);
+        break;
+    }
+    case Op::CallNumber: {
+        // The kernel called: it neither throws nor collects, so nothing
+        // is written to the frame, but every register is lost to it.
+        if (node.source == nullptr) {
+            fail();
+            return;
+        }
+        Xmm const x = double_in_reg(node.inputs[0]);
+        Xmm const y = node.aux == 2 ? double_in_reg(node.inputs[1]) : Xmm::xmm1;
+        if (node.aux == 2 && y == Xmm::xmm0) {
+            a.movsd(scratch_xmm, y);
+            if (x != Xmm::xmm0)
+                a.movsd(Xmm::xmm0, x);
+            a.movsd(Xmm::xmm1, scratch_xmm);
+        } else {
+            if (x != Xmm::xmm0)
+                a.movsd(Xmm::xmm0, x);
+            if (node.aux == 2 && y != Xmm::xmm1)
+                a.movsd(Xmm::xmm1, y);
+        }
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
+                if (held == no_node)
+                    continue;
+                if (m_last[held] > m_now)
+                    need_slot(held);
+                lose(held);
+            }
+        }
+        m_locked_gpr = 0;
+        m_locked_xmm = 0;
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.call(Reg::rax);
+        place(id, Xmm::xmm0);
+        break;
+    }
+    case Op::LoadGlobal:
+        load_global(id, node);
+        break;
     case Op::Generic: {
         // The baseline's code: every register is lost to it, so each value
         // used after it is one that is read back from its slot.
@@ -1868,22 +2313,7 @@ void GraphWriter::emit(BlockId b, NodeId id)
         // The interrupt budget: spent here while more than one is left;
         // the last one, and the interrupt it brings, by the engine's step
         // with the frame written and every register kept.
-        Exit slow = made_exit(node.state);
-        slow.resume = true;
-        slow.back = a.label();
-        for (std::uint8_t r = 0; r < 16; ++r) {
-            for (NodeId const held : { m_regs.gpr[r], m_regs.xmm[r] }) {
-                if (held == no_node || m_last[held] <= m_now)
-                    continue;
-                need_slot(held, false);
-                Loc loc;
-                loc.kind = is_double(held) ? Loc::Xmm : Loc::Gpr;
-                loc.reg = r;
-                loc.slot = slot_of(held);
-                loc.node = held;
-                slow.kept.push_back(loc);
-            }
-        }
+        Exit slow = resumed(node);
         a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(m_layout.budget));
         a.cmp32(Mem::at(Reg::rax), 1);
         a.j(Cond::LessOrEqual, slow.label);
@@ -1909,6 +2339,521 @@ void GraphWriter::emit(BlockId b, NodeId id)
     // is one that is read back from there.
     if (stored_at_definition(id))
         store_to_slot(id);
+}
+
+void GraphWriter::load_named(NodeId id, Node const& node)
+{
+    // A named read whose site has seen several shapes, or whose one shape
+    // turned out not to be the only one: the answers the site has now
+    // compared by their shapes' addresses, then the ones it has come by
+    // since, then the interpreter's cache for sites of many shapes; an own
+    // or an inherited data property read here, anything else by the step.
+    Instruction const& ins = m_block.code[node.pc];
+    if (m_feedback == nullptr || ins.site == no_site || ins.a >= m_block.names.size() || !m_layout.lookups || m_layout.stub_slots == nullptr
+        || m_layout.prototype_epoch == nullptr || is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+        fail();
+        return;
+    }
+    PropertySite& site = m_feedback->property(ins.site);
+    JsString* const name = m_block.names[ins.a];
+    Reg const object = gpr_of(node.inputs[0]);
+    // (The value in a register of its own, not the object's: the object
+    // stands for the step to read.)
+    Reg const value = take_gpr();
+    Reg const shape = take_gpr();
+    Reg const spare = take_gpr();
+    Exit slow = resumed(node);
+    slow.result = number(value);
+    slow.result_slot = m_block.register_count + slow.operands - 1;
+    Label const slow_label = slow.label;
+    Label const back = slow.back;
+    if (slow.operands == 0) {
+        fail();
+        return;
+    }
+    m_exits.push_back(std::move(slow));
+    constexpr auto entry_shape = static_cast<std::int32_t>(offsetof(PropertyEntry, shape));
+    constexpr auto entry_other = static_cast<std::int32_t>(offsetof(PropertyEntry, other));
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_stamp = static_cast<std::int32_t>(offsetof(PropertyEntry, stamp));
+    constexpr auto entry_kind = static_cast<std::int32_t>(offsetof(PropertyEntry, kind));
+    constexpr auto site_more = static_cast<std::int32_t>(offsetof(PropertySite, more));
+    constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
+    constexpr auto site_count = static_cast<std::int32_t>(offsetof(PropertySite, count));
+    // The site's answers as it stands.
+    PropertyEntry now[PropertySite::width];
+    std::uint8_t had = 0;
+    if (site.state == PropertySite::Monomorphic) {
+        now[had++] = site.first;
+    } else if (site.more != nullptr) {
+        for (std::uint8_t i = 0; i < site.count && i < PropertySite::width; ++i)
+            now[had++] = site.more[i];
+    }
+    Label const found = a.label();
+    Label const probe = a.label();
+    Label const second = a.label();
+    Label const other_kind = a.label();
+    Label const made = a.label();
+    require_object(object, Reg::rax, slow_label);
+    a.mov(shape, Mem::at(object, m_layout.object_shape));
+    for (std::uint8_t i = 0; i < had; ++i) {
+        if (!embeddable(now[i]))
+            continue;
+        Label const next = a.label();
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(now[i].shape));
+        a.cmp(shape, Reg::rax);
+        a.j(Cond::NotEqual, next);
+        read_answer(now[i], object, value, slow_label);
+        a.jmp(made);
+        a.bind(next);
+    }
+    // The answers the site has come by since (past the ones above; only
+    // the ones it counts are answers).
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&site));
+    if (site.state == PropertySite::Monomorphic || had == 0) {
+        Label const several = a.label();
+        a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Monomorphic);
+        a.j(Cond::NotEqual, several);
+        a.mov(spare, Reg::rax);
+        a.cmp(shape, Mem::at(spare, entry_shape));
+        a.j(Cond::Equal, found);
+        a.jmp(slow_label);
+        a.bind(several);
+    }
+    a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Polymorphic);
+    a.j(Cond::NotEqual, probe);
+    a.mov(spare, Mem::at(Reg::rax, site_more));
+    std::uint8_t const from = site.state == PropertySite::Polymorphic ? had : std::uint8_t { 0 };
+    if (from != 0 && from < PropertySite::width)
+        a.add(spare, static_cast<std::int32_t>(from * sizeof(PropertyEntry)));
+    for (std::uint8_t i = from; i < PropertySite::width; ++i) {
+        a.cmp8(Mem::at(Reg::rax, site_count), i);
+        a.j(Cond::BelowOrEqual, probe);
+        if (i != from)
+            a.add(spare, static_cast<std::int32_t>(sizeof(PropertyEntry)));
+        a.cmp(shape, Mem::at(spare, entry_shape));
+        a.j(Cond::Equal, found);
+    }
+    a.bind(probe);
+    // StubCache::find: the spot by the shape and the name, then either of
+    // its two slots.
+    a.mov(spare, shape);
+    a.shr(spare, 3);
+    a.mov_imm64(Reg::rax, StubCache::shape_multiplier);
+    a.imul(spare, Reg::rax);
+    a.mov_imm64(Reg::rax, StubCache::key_multiplier * static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(name)));
+    a.xor_(spare, Reg::rax);
+    a.shr(spare, StubCache::spot_shift);
+    a.and_(spare, static_cast<std::int32_t>(StubCache::size - 2));
+    a.lea(spare, Mem::at_index(spare, spare, 2));
+    a.shl(spare, 4);
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(m_layout.stub_slots));
+    a.add(spare, Reg::rax);
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(name));
+    for (int slot = 0; slot < 2; ++slot) {
+        std::int32_t const where_kept = 48 * slot;
+        Label const next = slot == 0 ? second : slow_label;
+        a.cmp(Reg::rdx, Mem::at(spare, where_kept + m_layout.stub_key));
+        a.j(Cond::NotEqual, next);
+        a.cmp(shape, Mem::at(spare, where_kept + m_layout.stub_entry + entry_shape));
+        a.j(Cond::NotEqual, next);
+        a.cmp8(Mem::at(spare, where_kept + m_layout.stub_store), 0);
+        a.j(Cond::NotEqual, next);
+        a.lea(spare, Mem::at(spare, where_kept + m_layout.stub_entry));
+        if (slot == 0) {
+            a.jmp(found);
+            a.bind(second);
+        }
+    }
+    a.bind(found);
+    // The answer (spare): a property of the object's own, of a shared shape.
+    a.test8(Mem::at(shape, m_layout.shape_flags), m_layout.shape_dictionary);
+    a.j(Cond::NotEqual, slow_label);
+    a.cmp8(Mem::at(spare, entry_kind), static_cast<std::uint8_t>(CacheKind::OwnData));
+    a.j(Cond::NotEqual, other_kind);
+    a.mov32(Reg::rdx, Mem::at(spare, entry_slot));
+    a.mov(value, Mem::at(object, m_layout.object_slots));
+    a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+    a.bind(made);
+    require_made_value(value, slow_label);
+    a.bind(back);
+    void const* const epoch = m_layout.prototype_epoch;
+    std::int32_t const slots = m_layout.object_slots;
+    m_late.push_back([this, other_kind, slow_label, made, value, spare, epoch, slots] {
+        // A prototype's: good while the heap's prototype epoch stands
+        // where the answer was made.
+        a.bind(other_kind);
+        a.cmp8(Mem::at(spare, entry_kind), static_cast<std::uint8_t>(CacheKind::ProtoData));
+        a.j(Cond::NotEqual, slow_label);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(epoch));
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx));
+        a.cmp32(Reg::rdx, Mem::at(spare, entry_stamp));
+        a.j(Cond::NotEqual, slow_label);
+        a.mov(value, Mem::at(spare, entry_other));
+        a.mov32(Reg::rdx, Mem::at(spare, entry_slot));
+        a.mov(value, Mem::at(value, slots));
+        a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+        a.jmp(made);
+    });
+    // The node's value is in `value`, which was taken as a spare: the
+    // registers of what ends here given up, then it is the node's.
+    release_dead();
+    place(id, value);
+}
+
+void GraphWriter::load_named_one(NodeId id, Node const& node)
+{
+    // A named read whose site has one answer, the object's own data
+    // property (of a shared shape, or at its place in a dictionary's) or
+    // a prototype's: the site still saying so, and the answer's tests.
+    if (node.source == nullptr || node.bits == 0 || !m_layout.lookups || is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged) {
+        fail();
+        return;
+    }
+    auto const& site = *static_cast<PropertySite const*>(node.source);
+    auto const* const name = reinterpret_cast<JsString const*>(static_cast<std::uintptr_t>(node.bits));
+    CacheKind const kind = site.first.kind;
+    bool const inherited = kind == CacheKind::ProtoData;
+    if (site.state != PropertySite::Monomorphic || (kind != CacheKind::OwnData && !inherited) || (inherited && m_layout.prototype_epoch == nullptr)) {
+        fail();
+        return;
+    }
+    constexpr auto entry_shape = static_cast<std::int32_t>(offsetof(PropertyEntry, shape));
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_kind = static_cast<std::int32_t>(offsetof(PropertyEntry, kind));
+    constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
+    Reg const object = gpr_of(node.inputs[0]);
+    Reg const value = take_gpr();
+    Reg const shape = take_gpr();
+    Reg const spare = take_gpr();
+    Label const exit = exit_for(node);
+    Label const shared = a.label();
+    require_object(object, Reg::rax, exit);
+    a.mov(shape, Mem::at(object, m_layout.object_shape));
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&site));
+    a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Monomorphic);
+    a.j(Cond::NotEqual, exit);
+    a.cmp(shape, Mem::at(Reg::rax, entry_shape));
+    a.j(Cond::NotEqual, exit);
+    a.cmp8(Mem::at(Reg::rax, entry_kind), static_cast<std::uint8_t>(kind));
+    a.j(Cond::NotEqual, exit);
+    if (inherited) {
+        // A prototype's property: good while the heap's prototype epoch
+        // stands where the answer was made and the object is no
+        // dictionary (which may have come by the name itself).
+        a.test8(Mem::at(shape, m_layout.shape_flags), m_layout.shape_dictionary);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.prototype_epoch));
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx));
+        a.cmp32(Reg::rdx, Mem::at(Reg::rax, static_cast<std::int32_t>(offsetof(PropertyEntry, stamp))));
+        a.j(Cond::NotEqual, exit);
+        a.mov(value, Mem::at(Reg::rax, static_cast<std::int32_t>(offsetof(PropertyEntry, other))));
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.mov(value, Mem::at(value, m_layout.object_slots));
+        a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+    } else {
+        a.test8(Mem::at(shape, m_layout.shape_flags), m_layout.shape_dictionary);
+        a.j(Cond::Equal, shared);
+        require_place(shape, spare, name, exit);
+        a.bind(shared);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.mov(value, Mem::at(object, m_layout.object_slots));
+        a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+    }
+    require_made_value(value, exit);
+    release_dead();
+    place(id, value);
+}
+
+void GraphWriter::load_element(NodeId id, Node const& node)
+{
+    bool const typed = node.aux != 0;
+    auto const type = static_cast<ElementType>(typed ? node.aux - 1 : 0);
+    if (!m_layout.arrays || !m_layout.lookups || (typed && !m_layout.typed) || is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged
+        || at(node.inputs[1]).rep != Rep::Int32) {
+        fail();
+        return;
+    }
+    bool const wide = typed && (type == ElementType::Uint32 || type == ElementType::Float32 || type == ElementType::Float64);
+    Reg const object = gpr_of(node.inputs[0]);
+    Reg const index = int32_in_reg(node.inputs[1]);
+    // (The value in a register of its own: the base and the index stand
+    // for the step to read.)
+    Reg const value = wide ? Reg::rax : take_gpr();
+    Xmm const number_in = wide ? take_xmm() : Xmm::xmm0;
+    Reg const spare = typed ? take_gpr() : Reg::rax;
+    Exit slow = resumed(node);
+    if (slow.operands < 2) {
+        fail();
+        return;
+    }
+    slow.result = wide ? number(number_in) : number(value);
+    slow.result_kind = wide ? Exit::Result::Double : typed ? Exit::Result::Int32 : Exit::Result::Boxed;
+    slow.result_slot = m_block.register_count + slow.operands - 2;
+    Label const out = slow.label;
+    Label const back = slow.back;
+    m_exits.push_back(std::move(slow));
+    if (!typed) {
+        require_object(object, Reg::rax, out);
+        a.cmp8(Mem::at(object, m_layout.object_class), m_layout.class_array);
+        a.j(Cond::NotEqual, out);
+        a.cmp32(index, Mem::at(object, m_layout.array_size));
+        a.j(Cond::AboveOrEqual, out);
+        a.mov(Reg::rax, Mem::at(object, m_layout.array_data));
+        a.mov(value, Mem::at_index(Reg::rax, index, 8));
+        a.test(value, value);
+        a.j(Cond::Equal, out);
+        a.bind(back);
+        release_dead();
+        place(id, value);
+        return;
+    }
+    typed_place(object, index, spare, static_cast<std::uint8_t>(type), out);
+    Mem const place_of = Mem::at_index(Reg::rdx, index, static_cast<std::uint8_t>(element_size(type)));
+    switch (type) {
+    case ElementType::Int8:
+        a.movsx8(value, place_of);
+        break;
+    case ElementType::Uint8:
+    case ElementType::Uint8Clamped:
+        a.movzx8(value, place_of);
+        break;
+    case ElementType::Int16:
+        a.movsx16(value, place_of);
+        break;
+    case ElementType::Uint16:
+        a.movzx16(value, place_of);
+        break;
+    case ElementType::Int32:
+        a.mov32(value, place_of);
+        break;
+    case ElementType::Uint32:
+        a.mov32(Reg::rax, place_of);
+        a.xorpd(number_in, number_in);
+        a.cvtsi2sd64(number_in, Reg::rax);
+        break;
+    case ElementType::Float32:
+        a.movss(number_in, place_of);
+        a.cvtss2sd(number_in, number_in);
+        break;
+    default:
+        a.movsd(number_in, place_of);
+        break;
+    }
+    a.bind(back);
+    release_dead();
+    if (wide)
+        place(id, number_in);
+    else
+        place(id, value);
+}
+
+void GraphWriter::store_element(Node const& node)
+{
+    bool const typed = node.aux != 0;
+    auto const type = static_cast<ElementType>(typed ? node.aux - 1 : 0);
+    NodeId const given = node.inputs[2];
+    if (!m_layout.arrays || !m_layout.lookups || (typed && !m_layout.typed) || is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged
+        || at(node.inputs[1]).rep != Rep::Int32 || given == no_node) {
+        fail();
+        return;
+    }
+    bool const floats = typed && (type == ElementType::Float32 || type == ElementType::Float64);
+    Rep const rep = at(given).rep;
+    Reg const object = gpr_of(node.inputs[0]);
+    Reg const index = int32_in_reg(node.inputs[1]);
+    // The value as the store wants it, made before anything can go to the
+    // step (which finds the operands as the frame state has them).
+    Reg stored = Reg::rax;
+    Xmm stored_number = Xmm::xmm0;
+    bool cut = false; // a double, cut to its integer once the way is clear
+    if (!typed) {
+        if (!is_constant(given) && (rep == Rep::Tagged || rep == Rep::Bool)) {
+            stored = gpr_of(given);
+        } else {
+            stored = take_gpr();
+            Reg const boxed = tagged_any(given);
+            a.mov(stored, boxed);
+        }
+    } else if (floats) {
+        if (rep != Rep::Float64) {
+            fail();
+            return;
+        }
+        stored_number = double_in_reg(given);
+    } else if (rep == Rep::Float64) {
+        if (type == ElementType::Uint8Clamped) {
+            fail();
+            return;
+        }
+        stored_number = double_in_reg(given);
+        stored = take_gpr();
+        cut = true;
+    } else if (rep == Rep::Int32) {
+        stored = int32_in_reg(given);
+    } else {
+        fail();
+        return;
+    }
+    Reg const spare = typed ? take_gpr() : Reg::rax;
+    Exit slow = resumed(node);
+    if (slow.operands < 3) {
+        fail();
+        return;
+    }
+    Label const out = slow.label;
+    Label const back = slow.back;
+    m_exits.push_back(std::move(slow));
+    if (cut) {
+        // ToInt32 and its kin keep the low bits of the integer part,
+        // which a 64-bit truncation has for every double it can hold.
+        a.cvttsd2si64(stored, stored_number);
+        a.mov_imm64(Reg::rax, 0x8000000000000000ull);
+        a.cmp(stored, Reg::rax);
+        a.j(Cond::Equal, out);
+    }
+    if (!typed) {
+        require_object(object, Reg::rax, out);
+        a.cmp8(Mem::at(object, m_layout.object_class), m_layout.class_array);
+        a.j(Cond::NotEqual, out);
+        a.cmp32(index, Mem::at(object, m_layout.array_size));
+        a.j(Cond::AboveOrEqual, out);
+        a.mov(Reg::rax, Mem::at(object, m_layout.array_data));
+        a.mov(Reg::rdx, Mem::at_index(Reg::rax, index, 8));
+        a.test(Reg::rdx, Reg::rdx);
+        a.j(Cond::Equal, out);
+        a.mov(Mem::at_index(Reg::rax, index, 8), stored);
+    } else {
+        typed_place(object, index, spare, static_cast<std::uint8_t>(type), out);
+        Mem const place_of = Mem::at_index(Reg::rdx, index, static_cast<std::uint8_t>(element_size(type)));
+        switch (type) {
+        case ElementType::Int8:
+        case ElementType::Uint8:
+            a.mov8(place_of, stored);
+            break;
+        case ElementType::Uint8Clamped: {
+            Label const store = a.label();
+            a.mov32(Reg::rax, stored);
+            a.cmp32(Reg::rax, 255);
+            a.j(Cond::BelowOrEqual, store);
+            a.test32(stored, stored);
+            a.mov32(Reg::rax, 0u);
+            a.j(Cond::Sign, store);
+            a.mov32(Reg::rax, 255u);
+            a.bind(store);
+            a.mov8(place_of, Reg::rax);
+            break;
+        }
+        case ElementType::Int16:
+        case ElementType::Uint16:
+            a.mov16(place_of, stored);
+            break;
+        case ElementType::Int32:
+        case ElementType::Uint32:
+            a.mov32(place_of, stored);
+            break;
+        case ElementType::Float32:
+            a.cvtsd2ss(scratch_xmm, stored_number);
+            a.movss(place_of, scratch_xmm);
+            break;
+        default:
+            a.movsd(place_of, stored_number);
+            break;
+        }
+    }
+    a.bind(back);
+}
+
+void GraphWriter::load_global(NodeId id, Node const& node)
+{
+    // A global name whose site has one answer: the answer's own tests, in
+    // line; anything they do not pass leaves for the baseline.
+    if (node.source == nullptr || node.bits == 0 || !m_layout.lookups) {
+        fail();
+        return;
+    }
+    auto const& site = *static_cast<PropertySite const*>(node.source);
+    auto const* const name = reinterpret_cast<JsString const*>(static_cast<std::uintptr_t>(node.bits));
+    CacheKind const kind = site.first.kind;
+    if (site.state != PropertySite::Monomorphic || (kind != CacheKind::GlobalData && kind != CacheKind::GlobalLexical)) {
+        fail();
+        return;
+    }
+    constexpr auto entry_shape = static_cast<std::int32_t>(offsetof(PropertyEntry, shape));
+    constexpr auto entry_other = static_cast<std::int32_t>(offsetof(PropertyEntry, other));
+    constexpr auto entry_slot = static_cast<std::int32_t>(offsetof(PropertyEntry, slot));
+    constexpr auto entry_stamp = static_cast<std::int32_t>(offsetof(PropertyEntry, stamp));
+    constexpr auto entry_version = static_cast<std::int32_t>(offsetof(PropertyEntry, version));
+    constexpr auto entry_kind = static_cast<std::int32_t>(offsetof(PropertyEntry, kind));
+    constexpr auto site_state = static_cast<std::int32_t>(offsetof(PropertySite, state));
+    Reg const value = take_gpr();
+    Reg const shape = take_gpr();
+    Reg const spare = take_gpr();
+    Label const exit = exit_for(node);
+    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&site));
+    a.cmp8(Mem::at(Reg::rax, site_state), PropertySite::Monomorphic);
+    a.j(Cond::NotEqual, exit);
+    a.cmp8(Mem::at(Reg::rax, entry_kind), static_cast<std::uint8_t>(kind));
+    a.j(Cond::NotEqual, exit);
+    a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+    a.mov(Reg::rdx, Mem::at(Reg::rdx));
+    a.mov(value, Mem::at(Reg::rdx, m_layout.realm_global));
+    a.mov(shape, Mem::at(value, m_layout.object_shape));
+    a.cmp(shape, Mem::at(Reg::rax, entry_shape));
+    a.j(Cond::NotEqual, exit);
+    if (kind == CacheKind::GlobalData) {
+        Label const shared = a.label();
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx, m_layout.realm_lexical_generation));
+        a.cmp32(Reg::rdx, Mem::at(Reg::rax, entry_stamp));
+        a.j(Cond::NotEqual, exit);
+        a.test8(Mem::at(shape, m_layout.shape_flags), m_layout.shape_dictionary);
+        a.j(Cond::Equal, shared);
+        // A dictionary's: the place the answer names still holding the
+        // name as a data property at the answer's slot.
+        a.mov(shape, Mem::at(shape, m_layout.shape_table));
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_version));
+        a.lea(Reg::rdx, Mem::at_index(Reg::rdx, Reg::rdx, 2));
+        a.mov(spare, Mem::at(shape, m_layout.table_entries_begin));
+        a.lea(spare, Mem::at_index(spare, Reg::rdx, 8));
+        a.cmp(spare, Mem::at(shape, m_layout.table_entries_end));
+        a.j(Cond::AboveOrEqual, exit);
+        a.cmp8(Mem::at(spare, m_layout.entry_key_kind), m_layout.key_kind_atom);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(name));
+        a.cmp(Reg::rdx, Mem::at(spare, m_layout.entry_key_cell));
+        a.j(Cond::NotEqual, exit);
+        a.cmp8(Mem::at(spare, m_layout.entry_accessor), 0);
+        a.j(Cond::NotEqual, exit);
+        a.mov32(Reg::rdx, Mem::at(spare, m_layout.entry_slot));
+        a.cmp32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.j(Cond::NotEqual, exit);
+        a.bind(shared);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.mov(value, Mem::at(value, m_layout.object_slots));
+        a.mov(value, Mem::at_index(value, Reg::rdx, 8));
+        require_made_value(value, exit);
+    } else {
+        a.mov(value, Mem::at(Reg::rdx, m_layout.realm_global_lexical));
+        a.cmp(value, Mem::at(Reg::rax, entry_other));
+        a.j(Cond::NotEqual, exit);
+        a.mov32(Reg::rdx, Mem::at(Reg::rax, entry_slot));
+        a.mov32(spare, static_cast<std::uint32_t>(m_layout.binding_size));
+        a.imul32(Reg::rdx, spare);
+        a.mov(spare, Mem::at(value, m_layout.env_bindings_begin));
+        a.lea(spare, Mem::at_index(spare, Reg::rdx, 1));
+        a.cmp(spare, Mem::at(value, m_layout.env_bindings_end));
+        a.j(Cond::AboveOrEqual, exit);
+        a.cmp8(Mem::at(spare, m_layout.binding_initialized), 0);
+        a.j(Cond::Equal, exit);
+        a.mov(value, Mem::at(spare, m_layout.binding_import));
+        a.test(value, value);
+        a.j(Cond::NotEqual, exit);
+        a.mov(value, Mem::at(spare, m_layout.binding_value));
+        a.test(value, value);
+        a.j(Cond::Equal, exit);
+    }
+    release_dead();
+    place(id, value);
 }
 
 void GraphWriter::write_frame(Exit const& exit)
@@ -1967,7 +2912,12 @@ void GraphWriter::tail()
     if (trace)
         m_exit_counts.assign(m_exits.size(), 0);
     auto const room = static_cast<std::int32_t>(m_room);
+    for (int pass = 0; pass < 2; ++pass) {
+    if (pass == 1)
+        mark("steps");
     for (Exit const& exit : m_exits) {
+        if (exit.resume != (pass == 1))
+            continue;
         a.bind(exit.label);
         if (exit.resume) {
             // The registers that hold values kept in their slots (the ones
@@ -1993,7 +2943,42 @@ void GraphWriter::tail()
                 else
                     a.mov(static_cast<Reg>(kept.reg), slot_mem(kept.slot));
             }
+            Label const leave = a.label();
+            if (exit.result >= 0 && exit.result_kind == Exit::Result::Boxed) {
+                a.mov(static_cast<Reg>(exit.result), reg(exit.result_slot));
+            } else if (exit.result >= 0 && exit.result_kind == Exit::Result::Int32) {
+                a.mov(Reg::rax, reg(exit.result_slot));
+                a.cmp(Reg::rax, tag_reg);
+                a.j(Cond::Below, leave);
+                a.mov32(static_cast<Reg>(exit.result), Reg::rax);
+            } else if (exit.result >= 0) {
+                Xmm const x = static_cast<Xmm>(exit.result);
+                Label const is_int = a.label();
+                Label const done = a.label();
+                a.mov(Reg::rax, reg(exit.result_slot));
+                a.cmp(Reg::rax, tag_reg);
+                a.j(Cond::AboveOrEqual, is_int);
+                a.test(Reg::rax, tag_reg);
+                a.j(Cond::Equal, leave);
+                a.lea(Reg::rax, Mem::at_index(Reg::rax, tag_reg, 1));
+                a.movq(x, Reg::rax);
+                a.jmp(done);
+                a.bind(is_int);
+                a.xorpd(x, x);
+                a.cvtsi2sd(x, Reg::rax);
+                a.bind(done);
+            }
             a.jmp(exit.back);
+            if (exit.result >= 0 && exit.result_kind != Exit::Result::Boxed) {
+                // (The frame has everything and stands after the
+                // instruction: the step left it so.)
+                a.bind(leave);
+                if (m_block.exit_flags) {
+                    a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.exit_flags[exit.pc]));
+                    a.or8(Mem::at(Reg::rax), 1);
+                }
+                a.jmp(m_exit_common);
+            }
             if (trace)
                 m_exit_names.push_back("(a step)");
             continue;
@@ -2014,8 +2999,10 @@ void GraphWriter::tail()
         a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.pc);
         a.jmp(m_exit_common);
     }
+    }
     // A Return of a frame this run of the code called: the room given
     // back, with what the call's entry took under the return address.
+    mark("ways");
     a.bind(m_return_tail);
     a.add(Reg::rsp, 8 + shadow_space + room);
     a.ret();
@@ -2092,9 +3079,25 @@ void GraphWriter::placed(std::byte const* base, std::size_t size)
     name += "@" + std::to_string(m_block.function != nullptr ? m_block.function->source_start : 0u);
     auto const start = reinterpret_cast<std::uintptr_t>(base);
     std::fprintf(map, "%zx %zx %s|graph-prologue\n", start, static_cast<std::size_t>(m_body_start), name.c_str());
-    std::fprintf(map, "%zx %zx %s|graph\n", start + m_body_start, static_cast<std::size_t>(m_body_end - m_body_start), name.c_str());
-    if (size > m_body_end)
-        std::fprintf(map, "%zx %zx %s|graph-rest\n", start + m_body_end, size - m_body_end, name.c_str());
+    for (std::size_t i = 0; i < m_starts.size(); ++i) {
+        std::uint32_t const from = m_starts[i].first;
+        std::uint32_t const to = i + 1 < m_starts.size() ? m_starts[i + 1].first : m_body_end;
+        std::uint32_t const pc = m_starts[i].second & 0x7FFFFFFFu;
+        if (to > from)
+            std::fprintf(map, "%zx %zx %s|%u|%c%s\n", start + from, static_cast<std::size_t>(to - from), name.c_str(), pc,
+                (m_starts[i].second & 0x80000000u) != 0 ? '~' : '+', opcode_name(m_block.code[pc].op));
+    }
+    // What follows the instructions' code, part by part.
+    std::uint32_t from = m_body_end;
+    char const* part = "late";
+    for (auto const& [offset, next] : m_marks) {
+        if (offset > from)
+            std::fprintf(map, "%zx %zx %s|graph-%s\n", start + from, static_cast<std::size_t>(offset - from), name.c_str(), part);
+        from = std::max(from, offset);
+        part = next;
+    }
+    if (size > from)
+        std::fprintf(map, "%zx %zx %s|graph-%s\n", start + from, size - from, name.c_str(), part);
     std::fclose(map);
 #else
     static_cast<void>(base);
@@ -2108,23 +3111,43 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
 {
     if (!block.jit || block.register_count > 48)
         return nullptr;
-    std::optional<graph::Graph> graph = graph::build(block, feedback);
-    if (!graph)
+    graph::Kernels kernels;
+    if (layout.kernels) {
+        kernels.sqrt = reinterpret_cast<void const*>(layout.kernel_sqrt);
+        kernels.abs = reinterpret_cast<void const*>(layout.kernel_abs);
+        kernels.floor = reinterpret_cast<void const*>(layout.kernel_floor);
+        kernels.imul = reinterpret_cast<void const*>(layout.kernel_imul);
+        kernels.max = reinterpret_cast<void const*>(layout.kernel_max);
+        kernels.min = reinterpret_cast<void const*>(layout.kernel_min);
+        kernels.rounds = layout.rounds;
+    }
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+    auto const refused = [&](char const* why, std::uint32_t line) {
+        if (trace)
+            std::fprintf(stderr, "opt: the graph compiler does not take the function at %u: %s (%u)\n",
+                block.function != nullptr ? block.function->source_start : 0u, why, line);
         return nullptr;
+    };
+    std::optional<graph::Graph> graph = graph::build(block, feedback, layout.kernels ? &kernels : nullptr);
+    if (!graph)
+        return refused("no graph", 0);
     graph::optimize(*graph);
     // Written once to learn which values are read back from slots, then
     // for good with those values stored where they are made.
     GraphWriter first(block, feedback, layout, helpers, space, *graph, nullptr);
     if (!first.prepare())
-        return nullptr;
+        return refused("not prepared", 0);
     first.write();
     if (first.failed())
-        return nullptr;
+        return refused("the first writing", first.failed_at());
     Spills const spills = first.found();
     GraphWriter second(block, feedback, layout, helpers, space, *graph, &spills);
     if (!second.prepare())
-        return nullptr;
-    return second.write_graph();
+        return refused("not prepared again", 0);
+    std::unique_ptr<Code> code = second.write_graph();
+    if (!code)
+        return refused("the second writing", second.failed_at());
+    return code;
 }
 
 #else

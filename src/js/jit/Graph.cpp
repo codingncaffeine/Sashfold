@@ -2,6 +2,8 @@
 
 #include "js/Ast.h"
 #include "js/Feedback.h"
+#include "js/Object.h"
+#include "js/Shape.h"
 #include "js/Value.h"
 
 #include <algorithm>
@@ -128,6 +130,14 @@ bool is_modeled(Opcode op)
     case Opcode::Return:
     case Opcode::Step:
     case Opcode::Nop:
+    case Opcode::LoadThis:
+    case Opcode::GetScoped:
+    case Opcode::GetName:
+    case Opcode::GetMemberNamed:
+    case Opcode::Call:
+    case Opcode::GetMember:
+    case Opcode::PutMember:
+    case Opcode::PutMemberKeep:
         return true;
     default:
         return false;
@@ -165,9 +175,10 @@ bool ends_block(Opcode op)
 
 class Builder {
 public:
-    Builder(CodeBlock const& code, FeedbackVector* feedback)
+    Builder(CodeBlock const& code, FeedbackVector* feedback, Kernels const* kernels)
         : m_code(code)
         , m_feedback(feedback)
+        , m_kernels(kernels)
         , m_count(static_cast<std::uint32_t>(code.code.size()))
     {
     }
@@ -226,6 +237,7 @@ private:
         node.inputs[1] = second;
         node.bits = bits;
         node.block = block;
+        node.inlined = m_inline != nullptr;
         auto const id = static_cast<NodeId>(m_graph.nodes.size());
         m_graph.nodes.push_back(node);
         std::vector<NodeId>& nodes = m_graph.blocks[block].nodes;
@@ -254,6 +266,8 @@ private:
     // a node that may leave there.
     std::uint32_t state()
     {
+        if (m_inline != nullptr)
+            return m_inline->state;
         if (m_state != no_state && m_state_pc == m_pc && m_state_version == m_version)
             return m_state;
         FrameState made;
@@ -287,6 +301,11 @@ private:
     // only the frame has it.
     NodeId node_of(Entry& entry, std::uint32_t slot)
     {
+        if (entry.node == no_node && m_inline != nullptr) {
+            // (A callee built in has no frame to read from.)
+            m_inline->failed = true;
+            entry.node = constant(Value::ValueUndefined);
+        }
         if (entry.node == no_node) {
             entry.node = add(Op::FrameSlot, Rep::Tagged, m_pc, no_node, no_node, slot);
             entry.synced = true;
@@ -415,7 +434,7 @@ private:
         }
         return id;
     }
-    bool left_at(std::uint32_t pc) const { return m_code.exit_flags && m_code.exit_flags[pc] != 0; }
+    bool left_at(std::uint32_t pc) const { return m_at->exit_flags && m_at->exit_flags[pc] != 0; }
     // Whether a node's value can be the hole a local holds before its
     // declaration has run.
     bool may_be_hole(NodeId id) const
@@ -451,7 +470,12 @@ private:
     // when the instruction may have written one.
     void generic(std::uint32_t pc, int depth_after)
     {
+        if (m_inline != nullptr) {
+            m_inline->failed = true;
+            return;
+        }
         sync_all();
+        forget();
         add(Op::Generic, Rep::None, pc, no_node, no_node, m_env.stack.size());
         m_env.stack.assign(static_cast<std::size_t>(depth_after < 0 ? 0 : depth_after), Entry {});
         if (writes_registers(m_code.code[pc].op)) {
@@ -470,11 +494,78 @@ private:
     void edge(std::uint32_t target);
     bool instruction(std::uint32_t pc);
     bool binary(std::uint32_t pc, Instruction const& ins);
+    bool named(std::uint32_t pc, Instruction const& ins);
+    bool number_call(std::uint32_t pc, Instruction const& ins);
+    bool element(std::uint32_t pc, Instruction const& ins);
+    // Whether a value can be taken for a number (an int32, for
+    // `integer`) without anything being added to find out it cannot.
+    bool may_be_number(NodeId id, bool integer) const
+    {
+        Node const& given = m_graph[id];
+        switch (given.rep) {
+        case Rep::Int32:
+            return true;
+        case Rep::Float64:
+            return !integer;
+        case Rep::Tagged:
+            if (given.op == Op::Constant)
+                return integer ? int32_bits(given.bits) : number_bits(given.bits);
+            if (given.op == Op::TagFloat64)
+                return !integer;
+            return given.op != Op::TagBool;
+        default:
+            return false;
+        }
+    }
+    // What is known within a run of instructions that runs no script and
+    // writes no property: the shape an object was found to have, and what
+    // a read answered. Forgotten at anything that could change either.
+    struct Read {
+        enum Kind : std::uint8_t { Shape, Slot, Held, Scoped, Global, Kernel, Named, Callee } kind = Shape;
+        NodeId object = no_node;
+        void const* cell = nullptr;
+        std::uint64_t key = 0;
+        NodeId value = no_node;
+    };
+    NodeId known(Read::Kind kind, NodeId object, void const* cell, std::uint64_t key) const
+    {
+        for (Read const& read : m_reads) {
+            if (read.kind == kind && read.object == object && read.cell == cell && read.key == key)
+                return read.value;
+        }
+        return no_node;
+    }
+    void note(Read::Kind kind, NodeId object, void const* cell, std::uint64_t key, NodeId value)
+    {
+        m_reads.push_back(Read { kind, object, cell, key, value });
+    }
+    void forget() { m_reads.clear(); }
     // (`before`: the frame with the jump's operand still on it.)
     void branch(std::uint32_t pc, Instruction const& ins, NodeId condition, Test test, bool on_false, std::uint32_t before);
 
     CodeBlock const& m_code;
     FeedbackVector* m_feedback;
+    // The code whose instruction is being built, and its sites: the
+    // function's own, or those of a callee built into it.
+    CodeBlock const* m_at = &m_code;
+    FeedbackVector* m_sites = m_feedback;
+    // A call being built into this graph in the call's place: the nodes
+    // for the callee's instructions go where the call's would. What the
+    // callee is given, and the frame as it stands before the call, which
+    // is where any check inside it leaves to (the call is then made
+    // whole by the baseline, so nothing inside may have done anything
+    // but read).
+    struct Inline {
+        NodeId function = no_node;
+        NodeId receiver = no_node;
+        std::vector<NodeId> arguments;
+        std::uint32_t state = no_state;
+        bool failed = false;
+        NodeId result = no_node;
+    };
+    Inline* m_inline = nullptr;
+    bool inline_call(std::uint32_t pc, Instruction const& ins);
+    Kernels const* m_kernels;
     std::uint32_t m_count;
     Graph m_graph;
     // By pc: the block that starts there, how many operands the
@@ -494,6 +585,7 @@ private:
     Environment m_env;
     std::uint32_t m_pc = 0;
     bool m_ended = false;
+    std::vector<Read> m_reads;
     std::uint32_t m_state = no_state;
     std::uint32_t m_state_pc = 0;
     std::uint64_t m_state_version = 0;
@@ -691,6 +783,7 @@ bool Builder::enter(std::uint32_t pc)
     int const depth = m_depth[pc];
     m_ended = false;
     m_state = no_state;
+    forget();
     if (depth < 0)
         return false;
     Environment env;
@@ -811,6 +904,407 @@ void Builder::branch(std::uint32_t pc, Instruction const& ins, NodeId condition,
     m_ended = true;
 }
 
+bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
+{
+    // A call of the one small plain function its site has called, built
+    // here in the call's place. The body is one run of instructions that
+    // only read and compute, ending in its one Return: any check inside it
+    // that fails leaves to the baseline's code AT THE CALL, which makes
+    // the call whole, so nothing built for the body may do anything a
+    // second run of it would repeat.
+    if (m_inline != nullptr || m_sites == nullptr || ins.site == no_site || left_at(pc))
+        return false;
+    std::uint32_t const argc = ins.a;
+    if (argc > 8 || m_env.stack.size() < static_cast<std::size_t>(argc) + 2)
+        return false;
+    CallSite const& site = m_sites->call(ins.site);
+    if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function
+        || !static_cast<Function const*>(site.target)->is_script())
+        return false;
+    auto const& function = *static_cast<ScriptFunction const*>(site.target);
+    CodeBlock const* const callee = function.compiled();
+    FunctionNode const& made_from = function.node();
+    if (callee == nullptr || callee == &m_code || !callee->jit || !(made_from.is_strict || made_from.is_arrow) || callee->is_generator
+        || callee->is_async || !callee->handlers.empty() || callee->code.size() < 2 || callee->code.size() > 96 || callee->register_count > 24
+        || callee->max_stack > 24)
+        return false;
+    auto const size = static_cast<std::uint32_t>(callee->code.size());
+    for (std::uint32_t i = 0; i < size; ++i) {
+        switch (callee->code[i].op) {
+        case Opcode::PushUndefined:
+        case Opcode::PushNull:
+        case Opcode::PushTrue:
+        case Opcode::PushFalse:
+        case Opcode::PushEmpty:
+        case Opcode::PushInt:
+        case Opcode::PushConstant:
+        case Opcode::Pop:
+        case Opcode::Dup:
+        case Opcode::Over:
+        case Opcode::Swap:
+        case Opcode::LoadReg:
+        case Opcode::StoreReg:
+        case Opcode::StoreRegKeep:
+        case Opcode::GetLocal:
+        case Opcode::SetLocal:
+        case Opcode::LoadArgument:
+        case Opcode::GetScoped:
+        case Opcode::ToNumeric:
+        case Opcode::Inc:
+        case Opcode::Dec:
+        case Opcode::Binary:
+        case Opcode::Call:
+        case Opcode::GetName:
+        case Opcode::GetMemberNamed:
+        case Opcode::Nop:
+            break;
+        case Opcode::Unary:
+            if (static_cast<UnaryOp>(callee->code[i].a) != UnaryOp::Not)
+                return false;
+            break;
+        case Opcode::LoadThis:
+            if (made_from.is_arrow || !made_from.is_strict)
+                return false;
+            break;
+        case Opcode::Return:
+            if (i + 1 != size)
+                return false;
+            break;
+        default:
+            return false;
+        }
+    }
+    if (callee->code.back().op != Opcode::Return)
+        return false;
+    NodeId const target = top_node(argc + 1);
+    if (m_graph[target].rep != Rep::Tagged || is_constant(target))
+        return false;
+    // From here nodes are added; given up, they are all taken back.
+    std::size_t const nodes_before = m_graph.nodes.size();
+    std::size_t const placed_before = m_graph.blocks[m_block].nodes.size();
+    std::size_t const states_before = m_graph.states.size();
+    std::size_t const values_before = m_graph.state_values.size();
+    Environment const env_before = m_env;
+    std::vector<Read> const reads_before = m_reads;
+    std::uint32_t const state_before = m_state;
+    std::uint32_t const state_pc_before = m_state_pc;
+    std::uint64_t const state_version_before = m_state_version;
+    Inline in;
+    in.function = target;
+    in.receiver = top_node(argc);
+    for (std::uint32_t i = 0; i < argc; ++i)
+        in.arguments.push_back(top_node(argc - 1 - i));
+    in.state = state();
+    // The callee still a function of that body, of this realm.
+    if (known(Read::Callee, target, callee, 0) == no_node) {
+        NodeId const check = checked(Op::CheckCallee, Rep::None, target);
+        m_graph[check].source = callee;
+        note(Read::Callee, target, callee, 0, check);
+    }
+    if (!callee->exit_flags)
+        callee->exit_flags = std::make_unique<std::uint8_t[]>(callee->code.size());
+    std::uint32_t const pc_before = m_pc;
+    m_inline = &in;
+    m_at = callee;
+    m_sites = callee->feedback.get();
+    // Its registers start undefined, as a pushed frame's do.
+    m_pc = 0;
+    NodeId const undefined = constant(Value::ValueUndefined);
+    m_env.locals.assign(callee->register_count, Entry { undefined, false });
+    m_env.stack.clear();
+    for (std::uint32_t at = 0; at < size && !in.failed && in.result == no_node; ++at) {
+        if (!instruction(at))
+            in.failed = true;
+    }
+    m_inline = nullptr;
+    m_at = &m_code;
+    m_sites = m_feedback;
+    m_pc = pc_before;
+    m_env = env_before;
+    if (in.failed || in.result == no_node) {
+        m_graph.nodes.resize(nodes_before);
+        m_graph.blocks[m_block].nodes.resize(placed_before);
+        m_graph.states.resize(states_before);
+        m_graph.state_values.resize(values_before);
+        m_reads = reads_before;
+        m_state = state_before;
+        m_state_pc = state_pc_before;
+        m_state_version = state_version_before;
+        touch();
+        return false;
+    }
+    pop(argc + 2);
+    push(in.result);
+    return true;
+}
+
+bool Builder::element(std::uint32_t pc, Instruction const& ins)
+{
+    // base[key], read or written, where the site has seen an array's dense
+    // elements alone or one type of typed array's alone.
+    bool const store = ins.op != Opcode::GetMember;
+    std::size_t const operands = store ? 3 : 2;
+    if (m_inline != nullptr || m_sites == nullptr || ins.site == no_site || left_at(pc) || m_env.stack.size() < operands)
+        return false;
+    ElementSite const& site = m_sites->element(ins.site);
+    auto const type = static_cast<ElementType>(site.typed);
+    bool typed = false;
+    if (site.kinds == ElementTyped) {
+        switch (type) {
+        case ElementType::Int8:
+        case ElementType::Uint8:
+        case ElementType::Uint8Clamped:
+        case ElementType::Int16:
+        case ElementType::Uint16:
+        case ElementType::Int32:
+        case ElementType::Uint32:
+        case ElementType::Float32:
+        case ElementType::Float64:
+            typed = true;
+            break;
+        default:
+            return false;
+        }
+    } else if (site.kinds != ElementDense) {
+        return false;
+    }
+    bool const floats = typed && (type == ElementType::Float32 || type == ElementType::Float64);
+    NodeId const object = top_node(operands - 1);
+    NodeId const key = top_node(operands - 2);
+    if (m_graph[object].rep != Rep::Tagged || is_constant(object))
+        return false;
+    // Everything asked first, so that nothing is added for an access
+    // that turns out the baseline's.
+    Rep const key_rep = m_graph[key].rep;
+    if (key_rep != Rep::Float64 && !may_be_number(key, true))
+        return false;
+    NodeId stored = no_node;
+    if (store) {
+        stored = top_node(0);
+        Rep const rep = m_graph[stored].rep;
+        if (floats && !may_be_number(stored, false))
+            return false;
+        // An integer element takes an int32 as it is and a double cut to
+        // its integer; a clamped one the int32 alone.
+        if (typed && !floats && !(rep == Rep::Float64 && type != ElementType::Uint8Clamped) && !may_be_number(stored, true))
+            return false;
+    }
+    NodeId index = no_node;
+    if (key_rep == Rep::Float64) {
+        index = checked(Op::Float64ToInt32, Rep::Int32, key);
+    } else {
+        index = int32_of(key);
+        if (index == no_node)
+            return false;
+        rename(key, index);
+    }
+    auto const aux = static_cast<std::uint8_t>(typed ? 1 + site.typed : 0);
+    if (!store) {
+        bool const wide = typed && (type == ElementType::Uint32 || floats);
+        NodeId const value = checked(Op::LoadElement, typed ? (wide ? Rep::Float64 : Rep::Int32) : Rep::Tagged, object, index, 0, aux);
+        forget(); // (a hole's read may go up the prototypes and run script)
+        pop(2);
+        push(value);
+        return true;
+    }
+    NodeId value = stored;
+    if (floats) {
+        value = float64_of(stored);
+    } else if (typed && m_graph[stored].rep != Rep::Float64) {
+        value = int32_of(stored);
+    }
+    if (value == no_node)
+        return false;
+    if (value != stored)
+        rename(stored, value);
+    NodeId const kept = top_node(0);
+    NodeId const made = checked(Op::StoreElement, Rep::None, object, index, 0, aux);
+    m_graph[made].inputs[2] = value;
+    forget();
+    pop(3);
+    if (ins.op == Opcode::PutMemberKeep)
+        push(kept);
+    return true;
+}
+
+bool Builder::number_call(std::uint32_t pc, Instruction const& ins)
+{
+    // A call of the one function its site has called, when that is a
+    // function of numbers alone: the callee checked to be that function
+    // still (once in a run of calls of it), its arguments taken for
+    // numbers, and the sum done here or by a plain call of its kernel.
+    if (m_kernels == nullptr || m_sites == nullptr || ins.site == no_site || left_at(pc))
+        return false;
+    std::uint32_t const argc = ins.a;
+    if (argc < 1 || argc > 2 || m_env.stack.size() < static_cast<std::size_t>(argc) + 2)
+        return false;
+    CallSite const& site = m_sites->call(ins.site);
+    if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
+        return false;
+    auto const& function = *static_cast<Function const*>(site.target);
+    void const* kernel = nullptr;
+    if (argc == 1 && function.number_unary() != nullptr)
+        kernel = reinterpret_cast<void const*>(function.number_unary());
+    else if (argc == 2 && function.number_unary() == nullptr && function.number_binary() != nullptr)
+        kernel = reinterpret_cast<void const*>(function.number_binary());
+    if (kernel == nullptr)
+        return false;
+    NodeId const callee = top_node(argc + 1);
+    if (m_graph[callee].rep != Rep::Tagged || is_constant(callee))
+        return false;
+    // Whether every argument can be the number the kernel takes, before
+    // anything is added (a value that cannot is the baseline's call).
+    bool const integers = kernel == m_kernels->imul;
+    for (std::uint32_t i = 0; i < argc; ++i) {
+        Node const& given = m_graph[top_node(i)];
+        bool can = false;
+        switch (given.rep) {
+        case Rep::Int32:
+            can = true;
+            break;
+        case Rep::Float64:
+            can = !integers;
+            break;
+        case Rep::Tagged:
+            if (given.op == Op::Constant)
+                can = integers ? int32_bits(given.bits) : number_bits(given.bits);
+            else if (given.op == Op::TagFloat64)
+                can = !integers;
+            else
+                can = given.op != Op::TagBool;
+            break;
+        default:
+            break;
+        }
+        if (!can)
+            return false;
+    }
+    if (known(Read::Kernel, callee, kernel, argc) == no_node) {
+        NodeId const check = checked(Op::CheckKernel, Rep::None, callee, no_node, 0, static_cast<std::uint8_t>(argc));
+        m_graph[check].source = kernel;
+        note(Read::Kernel, callee, kernel, argc, check);
+    }
+    NodeId result = no_node;
+    if (integers) {
+        NodeId const left = top_node(1);
+        NodeId const right = top_node(0);
+        NodeId const l = int32_of(left);
+        NodeId const r = l == no_node ? no_node : right == left ? l : int32_of(right);
+        if (l == no_node || r == no_node)
+            return false;
+        rename(left, l);
+        rename(right, r);
+        result = add(Op::Int32Imul, Rep::Int32, pc, l, r);
+    } else {
+        NodeId const first = top_node(argc - 1);
+        NodeId const x = float64_of(first);
+        if (x == no_node)
+            return false;
+        rename(first, x);
+        NodeId y = no_node;
+        if (argc == 2) {
+            NodeId const second = top_node(0);
+            y = second == first ? x : float64_of(second);
+            if (y == no_node)
+                return false;
+            rename(second, y);
+        }
+        Op made = Op::CallNumber;
+        if (kernel == m_kernels->sqrt)
+            made = Op::Float64Sqrt;
+        else if (kernel == m_kernels->abs)
+            made = Op::Float64Abs;
+        else if (kernel == m_kernels->floor && m_kernels->rounds)
+            made = Op::Float64Floor;
+        else if (kernel == m_kernels->max)
+            made = Op::Float64Max;
+        else if (kernel == m_kernels->min)
+            made = Op::Float64Min;
+        result = add(made, Rep::Float64, pc, x, y, 0, static_cast<std::uint8_t>(argc));
+        if (made == Op::CallNumber)
+            m_graph[result].source = kernel;
+    }
+    pop(argc + 2);
+    push(result);
+    return true;
+}
+
+bool Builder::named(std::uint32_t pc, Instruction const& ins)
+{
+    if (m_sites == nullptr || ins.site == no_site || ins.a >= m_at->names.size())
+        return false;
+    PropertySite const& site = m_sites->property(ins.site);
+    NodeId const object = top_node();
+    if (m_graph[object].rep != Rep::Tagged || is_constant(object))
+        return false;
+    // A site of several shapes, or one whose one shape turned out not to
+    // be the only one (optimized code left here): the read that looks
+    // through all the site knows and takes the rest to the step. That may
+    // run script, so nothing read before it is known after it.
+    auto const many = [&] {
+        if (m_inline != nullptr)
+            return false; // (its step would want the callee's frame)
+        NodeId const value = checked(Op::LoadNamed, Rep::Tagged, object);
+        forget();
+        pop();
+        push(value);
+        return true;
+    };
+    if (left_at(pc))
+        return site.state != PropertySite::Empty && many();
+    if (site.state == PropertySite::Polymorphic || site.state == PropertySite::Megamorphic)
+        return many();
+    if (site.state != PropertySite::Monomorphic)
+        return false;
+    PropertyEntry const& answer = site.first;
+    if (answer.kind == CacheKind::ArrayLength) {
+        NodeId const length = checked(Op::ArrayLength, Rep::Int32, object);
+        pop();
+        push(length);
+        return true;
+    }
+    // One shape, the property its own or a prototype's: the shape
+    // compared by its address (once in a run of reads of the object), the
+    // value read from where that shape keeps it (once too).
+    bool const own = answer.kind == CacheKind::OwnData;
+    if (!own && answer.kind != CacheKind::ProtoData)
+        return false;
+    if (answer.shape == nullptr || answer.shape->is_dictionary() || (!own && answer.other == nullptr)) {
+        // An object that keeps its properties in a table of its own (one
+        // with many, as Math has): the site's answer read where the site
+        // keeps it, with the tests the answer wants.
+        void const* const name = m_at->names[ins.a];
+        NodeId value = known(Read::Named, object, name, 0);
+        if (value == no_node) {
+            value = checked(Op::LoadNamedOne, Rep::Tagged, object, no_node, reinterpret_cast<std::uint64_t>(name));
+            m_graph[value].source = &site;
+            note(Read::Named, object, name, 0, value);
+        }
+        pop();
+        push(value);
+        return true;
+    }
+    if (known(Read::Shape, object, answer.shape, 0) == no_node) {
+        NodeId const check = checked(Op::CheckShape, Rep::None, object);
+        m_graph[check].source = answer.shape;
+        note(Read::Shape, object, answer.shape, 0, check);
+    }
+    NodeId value = own ? known(Read::Slot, object, nullptr, answer.slot) : known(Read::Held, no_node, answer.other, answer.slot);
+    if (value == no_node) {
+        if (own) {
+            value = checked(Op::LoadSlot, Rep::Tagged, object, no_node, answer.slot);
+            note(Read::Slot, object, nullptr, answer.slot, value);
+        } else {
+            value = checked(Op::LoadHeldSlot, Rep::Tagged, no_node, no_node, static_cast<std::uint64_t>(answer.stamp) << 32 | answer.slot);
+            m_graph[value].source = answer.other;
+            note(Read::Held, no_node, answer.other, answer.slot, value);
+        }
+    }
+    pop();
+    push(value);
+    return true;
+}
+
 bool Builder::binary(std::uint32_t pc, Instruction const& ins)
 {
     auto const op = static_cast<BinaryOp>(ins.a);
@@ -847,7 +1341,7 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
     default:
         return false;
     }
-    std::uint8_t seen = ins.site != no_site && m_feedback != nullptr ? m_feedback->operands(ins.site) : 0;
+    std::uint8_t seen = ins.site != no_site && m_sites != nullptr ? m_sites->operands(ins.site) : 0;
     if ((seen & ~(OperandInt32 | OperandDouble)) != 0)
         return false;
     NodeId const left = top_node(1);
@@ -904,8 +1398,13 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
         result = add(made, Rep::Int32, pc, l, r);
     } else {
         std::uint64_t const count = m_graph[right].bits & 31;
-        if (op == BinaryOp::UnsignedRightShift && count == 0)
-            return false; // a uint32, which may be past the int32s
+        if (op == BinaryOp::UnsignedRightShift && count == 0) {
+            // A uint32, which may be past the int32s: kept as a double.
+            result = add(Op::Uint32ToFloat64, Rep::Float64, pc, l);
+            pop(2);
+            push(result);
+            return true;
+        }
         Op const made = op == BinaryOp::LeftShift ? Op::Int32Shl : op == BinaryOp::RightShift ? Op::Int32Sar : Op::Int32Shr;
         result = add(made, Rep::Int32, pc, l, no_node, count);
     }
@@ -916,9 +1415,9 @@ bool Builder::binary(std::uint32_t pc, Instruction const& ins)
 
 bool Builder::instruction(std::uint32_t pc)
 {
-    Instruction const& ins = m_code.code[pc];
+    Instruction const& ins = m_at->code[pc];
     m_pc = pc;
-    int const after = pc + 1 < m_count ? m_depth[pc + 1] : 0;
+    int const after = m_inline == nullptr && pc + 1 < m_count ? m_depth[pc + 1] : 0;
     auto const leave_to_baseline = [&] {
         generic(pc, after);
         return true;
@@ -950,9 +1449,9 @@ bool Builder::instruction(std::uint32_t pc)
             push(constant(Value::NumberTag | ins.a, &ins.a, true));
         return true;
     case Opcode::PushConstant:
-        if (ins.a >= m_code.constants.size() || !m_code.constants[ins.a].is_number())
+        if (ins.a >= m_at->constants.size() || !m_at->constants[ins.a].is_number())
             return leave_to_baseline(); // (a cell's address in the code wants keeping alive: a later slice)
-        if (Value const& value = m_code.constants[ins.a]; value.is_int32() && value.as_int32() >= -0x8000 && value.as_int32() <= 0xFFFF)
+        if (Value const& value = m_at->constants[ins.a]; value.is_int32() && value.as_int32() >= -0x8000 && value.as_int32() <= 0xFFFF)
             push(constant(value.bits()));
         else
             push(constant(value.bits(), &value, false));
@@ -1016,7 +1515,10 @@ bool Builder::instruction(std::uint32_t pc)
         touch();
         return true;
     case Opcode::LoadArgument:
-        push(add(Op::Argument, Rep::Tagged, pc, no_node, no_node, ins.a));
+        if (m_inline != nullptr)
+            push(ins.a < m_inline->arguments.size() ? m_inline->arguments[ins.a] : constant(Value::ValueUndefined));
+        else
+            push(add(Op::Argument, Rep::Tagged, pc, no_node, no_node, ins.a));
         return true;
     case Opcode::ToNumeric: {
         NodeId const held = top_node();
@@ -1062,6 +1564,23 @@ bool Builder::instruction(std::uint32_t pc)
         if (static_cast<UnaryOp>(ins.a) != UnaryOp::Not || left_at(pc))
             return leave_to_baseline();
         NodeId const value = top_node();
+        if (is_constant(value)) {
+            // `!0` and `!1`, as shortened code writes true and false:
+            // known as the graph is made.
+            Value held;
+            std::uint64_t const bits = m_graph[value].bits;
+            std::memcpy(static_cast<void*>(&held), &bits, sizeof held);
+            bool truthy = false;
+            if (held.is_number())
+                truthy = held.as_number() != 0 && held.as_number() == held.as_number();
+            else if (bits == Value::ValueTrue)
+                truthy = true;
+            else if (bits != Value::ValueFalse && !held.is_nullish())
+                return leave_to_baseline();
+            pop();
+            push(constant(truthy ? Value::ValueFalse : Value::ValueTrue));
+            return true;
+        }
         NodeId const truth = m_graph[value].rep == Rep::Bool ? value : checked(Op::ToBool, Rep::Bool, value);
         NodeId const result = add(Op::BoolNot, Rep::Bool, pc, truth);
         pop();
@@ -1109,6 +1628,10 @@ bool Builder::instruction(std::uint32_t pc)
     }
     case Opcode::Return: {
         NodeId const value = tagged(top_node());
+        if (m_inline != nullptr) {
+            m_inline->result = value;
+            return true;
+        }
         add(Op::Return, Rep::None, pc, value, no_node, m_env.stack.size());
         m_ended = true;
         return true;
@@ -1116,8 +1639,64 @@ bool Builder::instruction(std::uint32_t pc)
     case Opcode::Step:
         // (Its last turn, and the interrupt that brings, are the engine's:
         // made with the frame written and every register kept.)
+        forget();
         checked(Op::Step, Rep::None, no_node);
         return true;
+    case Opcode::LoadThis:
+        // The frame's own (one kept in the function's environment, and a
+        // derived constructor's before super(), leave).
+        if (left_at(pc))
+            return leave_to_baseline();
+        if (m_inline != nullptr)
+            push(m_inline->receiver); // (strict code: taken as the call gave it)
+        else
+            push(checked(Op::This, Rep::Tagged, no_node));
+        return true;
+    case Opcode::GetScoped: {
+        if (left_at(pc) || ins.a > 16 || ins.b >= (1u << 20) || ins.flags != 0)
+            return leave_to_baseline();
+        std::uint64_t const key = static_cast<std::uint64_t>(ins.a) << 24 | ins.b;
+        // (A callee built in makes no environment: its innermost is its
+        // function's scope.)
+        NodeId const of = m_inline != nullptr ? m_inline->function : no_node;
+        NodeId value = known(Read::Scoped, of, nullptr, key);
+        if (value == no_node) {
+            value = checked(Op::LoadScoped, Rep::Tagged, of, no_node, key);
+            note(Read::Scoped, of, nullptr, key, value);
+        }
+        push(value);
+        return true;
+    }
+    case Opcode::GetName: {
+        if (left_at(pc) || m_sites == nullptr || ins.site == no_site || ins.a >= m_at->names.size())
+            return leave_to_baseline();
+        PropertySite const& site = m_sites->property(ins.site);
+        if (site.state != PropertySite::Monomorphic || (site.first.kind != CacheKind::GlobalData && site.first.kind != CacheKind::GlobalLexical))
+            return leave_to_baseline();
+        void const* const name = m_at->names[ins.a];
+        NodeId value = known(Read::Global, no_node, name, 0);
+        if (value == no_node) {
+            value = checked(Op::LoadGlobal, Rep::Tagged, no_node, no_node, reinterpret_cast<std::uint64_t>(name));
+            m_graph[value].source = &site;
+            note(Read::Global, no_node, name, 0, value);
+        }
+        push(value);
+        return true;
+    }
+    case Opcode::GetMemberNamed:
+        if (!m_env.stack.empty() && named(pc, ins))
+            return true;
+        return leave_to_baseline();
+    case Opcode::Call:
+        if (number_call(pc, ins) || inline_call(pc, ins))
+            return true;
+        return leave_to_baseline();
+    case Opcode::GetMember:
+    case Opcode::PutMember:
+    case Opcode::PutMemberKeep:
+        if (element(pc, ins))
+            return true;
+        return leave_to_baseline();
     case Opcode::Throw:
     case Opcode::Switch:
         generic(pc, 0);
@@ -1205,7 +1784,17 @@ void print_node(Graph const& graph, NodeId id, std::string& out)
             break;
         case Op::Generic:
         case Op::Step:
+        case Op::LoadNamed:
             out += " pc " + std::to_string(node.pc);
+            break;
+        case Op::LoadSlot:
+            out += " #" + std::to_string(node.bits);
+            break;
+        case Op::LoadHeldSlot:
+            out += " #" + std::to_string(node.bits & 0xFFFFFFFFu);
+            break;
+        case Op::LoadScoped:
+            out += " #" + std::to_string(node.bits & 0xFFFFFFu) + " out " + std::to_string(node.bits >> 24);
             break;
         default:
             break;
@@ -1248,9 +1837,9 @@ std::string Graph::print() const
     return out;
 }
 
-std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback)
+std::optional<Graph> build(CodeBlock const& block, FeedbackVector* feedback, Kernels const* kernels)
 {
-    return Builder(block, feedback).run();
+    return Builder(block, feedback, kernels).run();
 }
 
 bool removable(Op op)
@@ -1262,6 +1851,12 @@ bool removable(Op op)
     case Op::CheckInt32:
     case Op::CheckNumber:
     case Op::CheckNotHole:
+    case Op::CheckShape:
+    case Op::CheckCallee:
+    case Op::CheckKernel:
+    case Op::LoadNamed:
+    case Op::LoadElement:
+    case Op::StoreElement:
     case Op::StoreFrameSlot:
     case Op::Generic:
     case Op::Step:
@@ -1473,8 +2068,8 @@ void optimize(Graph& graph)
         }
     }
     for (Node& node : graph.nodes) {
-        node.inputs[0] = resolved(node.inputs[0]);
-        node.inputs[1] = resolved(node.inputs[1]);
+        for (NodeId& input : node.inputs)
+            input = resolved(input);
         // A jump that has a test of its own for whatever it is given
         // never leaves: it keeps no frame.
         if (node.op == Op::Branch && node.inputs[0] != no_node
@@ -1507,8 +2102,8 @@ void optimize(Graph& graph)
     while (!work.empty()) {
         Node const& node = graph[work.back()];
         work.pop_back();
-        use(node.inputs[0]);
-        use(node.inputs[1]);
+        for (NodeId const input : node.inputs)
+            use(input);
         if (node.op == Op::Phi) {
             for (std::uint32_t i = 0; i < node.count; ++i)
                 use(graph.phi_inputs[node.first + i]);
