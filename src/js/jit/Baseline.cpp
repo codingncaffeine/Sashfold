@@ -1470,6 +1470,27 @@ bool Writer::instruction(std::uint32_t pc)
         a.cmp32(Mem::at(Reg::rax), 1);
         a.j(Cond::LessOrEqual, miss);
         a.sub32(Mem::at(Reg::rax), 1);
+        if (tiers()) {
+            // A loop's turn counts toward optimized code as a call does:
+            // a function called a few hundred times that loops long each
+            // time would otherwise never have any. At the count the
+            // engine is asked for it, once; this run goes on here, and
+            // the function's next call enters the optimized code.
+            Label const ask = a.label();
+            Label const counted = a.label();
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.tier));
+            a.sub32(Mem::at(Reg::rax), 1);
+            a.j(Cond::Equal, ask);
+            a.bind(counted);
+            m_warm.push_back([this, ask, counted] {
+                a.bind(ask);
+                sync_top();
+                a.mov(arg0, interpreter_reg);
+                a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+                a.call(address_of(m_helpers.tier_up));
+                a.jmp(counted);
+            });
+        }
         return true;
     }
 

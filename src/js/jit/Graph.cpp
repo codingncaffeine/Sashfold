@@ -849,6 +849,32 @@ bool Builder::analyze(bool inner)
             }
         }
     }
+    // A block that takes its values from the frame is a place the code is
+    // entered at from outside (the engine goes on there after a throw is
+    // caught, or with a frame that began in the baseline's code), and then
+    // nothing made earlier in the function has been made in this run of
+    // the code. Where ways meet, the builder settles that slot by slot;
+    // a loop's header alone goes by the ways into the loop and takes its
+    // jumps back to agree. So a loop with such a block inside it takes
+    // everything from the frame at its header too.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::uint32_t pc = 0; pc < m_count; ++pc) {
+            if (m_loop_at[pc] < 0)
+                continue;
+            Loop& loop = m_loops[static_cast<std::size_t>(m_loop_at[pc])];
+            if (m_hard[pc] || loop.clobbered)
+                continue;
+            for (std::uint32_t at = pc + 1; at <= loop.end && at < m_count; ++at) {
+                bool const entered = m_hard[at] || (m_loop_at[at] >= 0 && m_loops[static_cast<std::size_t>(m_loop_at[at])].clobbered);
+                if (entered && starts[at]) {
+                    m_hard[pc] = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
     m_block_at.assign(m_count, no_block);
     for (std::uint32_t pc = 0; pc < m_count; ++pc) {
         if (!starts[pc])

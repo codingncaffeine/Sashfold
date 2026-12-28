@@ -239,6 +239,7 @@ constexpr std::string_view more_fixtures[] = {
     "invocations", // functions called by built-ins, in every way such a call can end
     "graph", // loop variables, joins, more values than registers, values kept across calls, and the ways out
     "callees", // callees built into the graph: their branches, their own calls, built-ins, and the ways out of each level
+    "entries", // optimized code entered from outside its flow: at a catch after a callee threw, at a switch's cases, in mid-run
 };
 
 std::string fixture(std::string const& name)
@@ -314,6 +315,30 @@ void check_lexical_shadow(js::jit::Mode mode)
     test::run_js(in, "let shadowed = 'lexical';");
     CHECK_EQ(test::eval_string(in, "var seenAfter = ''; for (var j = 0; j < 50; j++) seenAfter = readShadowed(); seenBefore + ',' + seenAfter"),
         "property,lexical");
+}
+
+// A function called only a few times whose loop runs long gets optimized
+// code all the same: a loop's turn counts toward it as a call does. One
+// whose loop is short, called as often, gets none.
+[[maybe_unused]] void check_loops_count_toward_optimizing() // only where the graph compiler is
+{
+    js::jit::set_mode(js::jit::Mode::Tiered);
+    js::jit::set_threshold(2);
+    js::jit::set_optimize_threshold(500);
+    js::jit::set_optimizing(js::jit::Optimizing::Graph);
+    {
+        js::Interpreter in;
+        std::uint64_t const before = js::jit::graph_blocks_written();
+        CHECK_EQ(test::eval_string(in, "function spin(n) { let s = 0; for (let i = 0; i < n; i++) s += i & 3; return s; }"
+                                       " var r = 0; for (var k = 0; k < 6; k++) r += spin(8); String(r)"),
+            "72");
+        CHECK_EQ(js::jit::graph_blocks_written(), before);
+        // The fourth call's loop takes the count to its end; the calls
+        // after it run the optimized code, and answer the same.
+        CHECK_EQ(test::eval_string(in, "r = spin(3000); for (var k = 0; k < 6; k++) r += spin(8); String(r)"), "4572");
+        CHECK(js::jit::graph_blocks_written() > before);
+    }
+    js::jit::set_optimizing(js::jit::Optimizing::OnePass);
 }
 
 // A block past the baseline compiler's size stays in T0, even in eager mode:
@@ -459,6 +484,8 @@ int main(int argc, char** argv)
                 CHECK_EQ(js::jit::graph_blocks_written(), written_before);
         }
         js::jit::set_optimizing(js::jit::Optimizing::OnePass);
+        if constexpr (js::jit::graph_available)
+            check_loops_count_toward_optimizing();
         js::jit::set_optimize_threshold(asked_after);
         js::jit::set_threshold(0);
         check_interrupt(js::jit::Mode::Eager);
