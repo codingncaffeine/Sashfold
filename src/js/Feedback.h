@@ -183,7 +183,17 @@ public:
     }
     void clear() { m_slots.fill(Slot {}); }
 
+    // What machine code needs to look an answer up as find does (js/jit):
+    // the slots' address, a slot's size and the places of its key, its
+    // answer and its being a write's, and the two multipliers and the
+    // shift of the spot.
+    void const* slots() const { return m_slots.data(); }
+    static constexpr std::uint64_t shape_multiplier = 0x9e3779b97f4a7c15ull;
+    static constexpr std::uint64_t key_multiplier = 0x2545f4914f6cdd1dull;
+    static constexpr std::uint8_t spot_shift = 20;
+
 private:
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
     struct Slot {
         StubKey key = 0;
         PropertyEntry entry;
@@ -196,8 +206,8 @@ private:
     // The first of the spot's two slots.
     static std::size_t index(Shape const* shape, StubKey key, bool store)
     {
-        auto const mixed = (reinterpret_cast<std::uintptr_t>(shape) >> 3) * 0x9e3779b97f4a7c15ull ^ key * 0x2545f4914f6cdd1dull ^ (store ? 0x5bd1e995u : 0u);
-        return static_cast<std::size_t>(mixed >> 20) & (size - 2);
+        auto const mixed = (reinterpret_cast<std::uintptr_t>(shape) >> 3) * shape_multiplier ^ key * key_multiplier ^ (store ? 0x5bd1e995u : 0u);
+        return static_cast<std::size_t>(mixed >> spot_shift) & (size - 2);
     }
     std::array<Slot, size> m_slots {};
 };

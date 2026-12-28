@@ -247,6 +247,9 @@ struct Layout {
     double (*kernel_sqrt)(double) = nullptr;
     double (*kernel_imul)(double, double) = nullptr;
     double (*kernel_floor)(double) = nullptr;
+    double (*kernel_abs)(double) = nullptr;
+    double (*kernel_max)(double, double) = nullptr;
+    double (*kernel_min)(double, double) = nullptr;
     bool rounds = false; // the processor rounds a double in one instruction (SSE4.1)
     bool arrays = false;
     std::int32_t array_data = 0; // the dense storage (Value*)
@@ -271,6 +274,14 @@ struct Layout {
     std::int32_t entry_accessor = 0; // a bool
     std::int32_t array_length = 0; // uint32
     std::uint32_t const* prototype_epoch = nullptr;
+    // The interpreter's cache for sites of many shapes (StubCache): where
+    // its slots lie, and in a slot its key, its answer and its being a
+    // write's (the slot's size is 48: the code multiplies by it). Null
+    // leaves such sites to the helper.
+    void const* stub_slots = nullptr;
+    std::int32_t stub_key = 0;
+    std::int32_t stub_entry = 0;
+    std::int32_t stub_store = 0;
     void const* realm = nullptr; // RealmRecord* const*
     std::int32_t realm_global = 0; // Object*
     std::int32_t realm_global_lexical = 0; // Environment*

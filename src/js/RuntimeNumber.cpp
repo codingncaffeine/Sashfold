@@ -51,6 +51,30 @@ double math_floor_of(double x)
     return std::floor(x);
 }
 
+double math_abs_of(double x)
+{
+    return std::abs(x);
+}
+
+// Math.max and Math.min of two numbers (Function::number_binary).
+double math_max_of(double a, double b)
+{
+    if (std::isnan(a) || std::isnan(b))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (a == 0 && b == 0)
+        return std::signbit(a) ? b : a; // +0 beats -0
+    return a > b ? a : b;
+}
+double math_min_of(double a, double b)
+{
+    if (std::isnan(a) || std::isnan(b))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (a == 0 && b == 0)
+        return std::signbit(a) ? a : b; // -0 beats +0
+    return a < b ? a : b;
+}
+
+
 // Math.imul of two numbers (Function::number_binary): what it answers when
 // both arguments are numbers already and there are just the two.
 double math_imul_of(double a, double b)
@@ -308,24 +332,6 @@ double hypot_of(double a, double b)
     sum += second * second;
     return std::sqrt(sum) * largest;
 }
-// Math.max and min of two numbers, the same way.
-double max_of(double a, double b)
-{
-    if (std::isnan(a) || std::isnan(b))
-        return std::numeric_limits<double>::quiet_NaN();
-    if (a == 0 && b == 0)
-        return std::signbit(a) ? b : a; // +0 beats -0
-    return a > b ? a : b;
-}
-double min_of(double a, double b)
-{
-    if (std::isnan(a) || std::isnan(b))
-        return std::numeric_limits<double>::quiet_NaN();
-    if (a == 0 && b == 0)
-        return std::signbit(a) ? a : b; // -0 beats +0
-    return a < b ? a : b;
-}
-
 double math_round(double x)
 {
     // §21.3.2.28: halves round toward +∞, and the sign of a zero result
@@ -369,7 +375,7 @@ void install_math_library(Interpreter& in)
     define_value(in, *math, "SQRT1_2", Value::number(0.7071067811865476), frozen_attributes);
     define_value(in, *math, "SQRT2", Value::number(1.4142135623730951), frozen_attributes);
 
-    define_unary(in, *math, "abs", [](double x) { return std::abs(x); });
+    define_unary(in, *math, "abs", math_abs_of);
     define_unary(in, *math, "acos", [](double x) { return std::acos(x); });
     define_unary(in, *math, "acosh", [](double x) { return std::acosh(x); });
     define_unary(in, *math, "asin", [](double x) { return std::asin(x); });
@@ -597,7 +603,7 @@ void install_math_library(Interpreter& in)
                 }
             }
             return Value::number(result);
-        }, nullptr, is_max ? max_of : min_of);
+        }, nullptr, is_max ? math_max_of : math_min_of);
     }
     define_method(in, *math, "pow", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<double> const base = interp.to_number(argument(args, 0));

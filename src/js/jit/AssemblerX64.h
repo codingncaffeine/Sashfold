@@ -141,6 +141,9 @@ public:
     void cmp32(Reg, Reg);
     void test32(Reg, Reg);
     void imul32(Reg destination, Reg source);
+    void imul(Reg destination, Reg source); // 64-bit, the low half of the product
+    void shl(Reg, std::uint8_t count); // 64-bit, by a count the code knows
+    void shr(Reg, std::uint8_t count); // 64-bit, zeros shifted in
     void shl32(Reg, std::uint8_t count); // by a count the code knows
     void sar32(Reg, std::uint8_t count);
     void shr32(Reg, std::uint8_t count); // zeros shifted in
@@ -181,6 +184,7 @@ public:
     void ucomisd(Xmm, Xmm);
     void xorpd(Xmm, Xmm);
     void andpd(Xmm, Xmm);
+    void orpd(Xmm, Xmm);
     void call(Reg);
     void call(Label); // through a 64-bit address at the label, rip-relative
     void call_to(Label); // to the label itself, rel32

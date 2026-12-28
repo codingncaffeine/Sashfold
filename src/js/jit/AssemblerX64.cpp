@@ -447,6 +447,30 @@ void AssemblerX64::imul32(Reg destination, Reg source)
     modrm_reg(number(destination), number(source));
 }
 
+void AssemblerX64::imul(Reg destination, Reg source)
+{
+    rex(true, number(destination), 0, number(source));
+    byte(0x0F);
+    byte(0xAF);
+    modrm_reg(number(destination), number(source));
+}
+
+void AssemblerX64::shl(Reg reg, std::uint8_t count)
+{
+    rex(true, 0, 0, number(reg));
+    byte(0xC1);
+    modrm_reg(4, number(reg));
+    byte(count);
+}
+
+void AssemblerX64::shr(Reg reg, std::uint8_t count)
+{
+    rex(true, 0, 0, number(reg));
+    byte(0xC1);
+    modrm_reg(5, number(reg));
+    byte(count);
+}
+
 void AssemblerX64::shl32(Reg reg, std::uint8_t count)
 {
     rex(false, 0, 0, number(reg));
@@ -643,6 +667,11 @@ void AssemblerX64::ucomisd(Xmm first, Xmm second)
 void AssemblerX64::xorpd(Xmm destination, Xmm source)
 {
     sse(0x66, false, 0x57, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
+}
+
+void AssemblerX64::orpd(Xmm destination, Xmm source)
+{
+    sse(0x66, false, 0x56, static_cast<std::uint8_t>(destination), static_cast<std::uint8_t>(source));
 }
 
 void AssemblerX64::andpd(Xmm destination, Xmm source)

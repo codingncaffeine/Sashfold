@@ -3857,6 +3857,15 @@ void machine_drop_optimized(void*, CodeBlock const* block)
 // it); the frame's own fields are measured on a frame instead, since its
 // state is a base class.
 struct MachineLayout {
+    static void stubs(jit::Layout& layout, StubCache const& cache)
+    {
+        static_assert(sizeof(StubCache::Slot) == 48 && StubCache::size == 4096 && sizeof(StubCache::Slot::store) == 1,
+            "the machine code finds a slot of the stub cache by these");
+        layout.stub_slots = cache.slots();
+        layout.stub_key = static_cast<std::int32_t>(offsetof(StubCache::Slot, key));
+        layout.stub_entry = static_cast<std::int32_t>(offsetof(StubCache::Slot, entry));
+        layout.stub_store = static_cast<std::int32_t>(offsetof(StubCache::Slot, store));
+    }
     static jit::Layout measure()
     {
         static_assert(sizeof(Cell::m_kind) == 1 && sizeof(Object::m_class) == 1 && sizeof(Shape::m_flags) == 1
@@ -3996,6 +4005,9 @@ struct MachineLayout {
         layout.kernel_sqrt = &math_sqrt_of;
         layout.kernel_imul = &math_imul_of;
         layout.kernel_floor = &math_floor_of;
+        layout.kernel_abs = &math_abs_of;
+        layout.kernel_max = &math_max_of;
+        layout.kernel_min = &math_min_of;
 #if defined(__GNUC__) && defined(__x86_64__)
         layout.rounds = __builtin_cpu_supports("sse4.1") != 0;
 #endif
@@ -4073,6 +4085,7 @@ jit::Layout const& Interpreter::Impl::machine_layout()
         layout.activation_serial = &activation_serial;
         layout.native_calls = layout.switches;
         layout.realm = &self.m_realm;
+        MachineLayout::stubs(layout, stubs());
         auto const from_this = [this](void const* field) {
             return static_cast<std::int32_t>(static_cast<std::byte const*>(field) - reinterpret_cast<std::byte const*>(this));
         };
@@ -4121,21 +4134,6 @@ void Interpreter::Impl::optimize(CodeBlock const& code)
     self.note_machine_code(code.jit_optimized->size, code.jit_optimized->inline_instructions, code.jit_optimized->instructions, started);
     code.tier.optimized_entry = code.jit_optimized->call_entry;
     code.tier.optimized_native_entry = code.jit_optimized->native_entry;
-#if !defined(_WIN32)
-    static bool const perf_map = std::getenv("SASHFOLD_JIT_PERF") != nullptr;
-    if (perf_map) {
-        char path[64];
-        std::snprintf(path, sizeof path, "/tmp/perf-%ld.map", static_cast<long>(::getpid()));
-        if (std::FILE* const map = std::fopen(path, "a")) {
-            std::string name = "anonymous";
-            if (code.function != nullptr && code.function->name != nullptr)
-                name = code.function->name->to_utf8();
-            std::fprintf(map, "%zx %zx %s@%u|optimized\n", reinterpret_cast<std::uintptr_t>(code.jit_optimized->start), code.jit_optimized->size,
-                name.c_str(), code.function != nullptr ? code.function->source_start : 0u);
-            std::fclose(map);
-        }
-    }
-#endif
 }
 
 jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)

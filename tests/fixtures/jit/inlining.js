@@ -42,4 +42,31 @@ var u = 0; var fs = [make(1), make(10), make(100)];
 for (var i = 0; i < 1500; i++) u += use(fs[i % 3], i);
 for (var i = 0; i < 1500; i++) u += use(fs[0], i);
 out.push(u);
+// methods with `this`, inherited reads, and the Math functions written out, in callees and in callers
+class Grid {
+  constructor(w, h) { this.originX = 2; this.originY = 3; this.width = w; this.height = h; this.cells = new Map(); this.flags = new Set(); }
+  inBounds(n, o) { let t = n - this.originX, r = o - this.originY; return t >= 0 && r >= 0 && t < this.width && r < this.height; }
+  key(n, o) { return Math.floor(n / 4) * 256 + Math.floor(o / 4); }
+  cell(n, o) { return this.cells.get(this.key(n, o)); }
+  has(n) { return this.flags.has(n); }
+  span(a, b) { return Math.max(a, b) - Math.min(a, b) + Math.abs(a - b); }
+}
+var grid = new Grid(40, 30);
+for (var i = 0; i < 200; i++) { grid.cells.set(grid.key(i, i * 2), i); if (i % 3 == 0) grid.flags.add(i); }
+function probe(gr, n, o) { return (gr.inBounds(n, o) ? 1 : 0) + (gr.cell(n, o) === undefined ? 0 : 2) + (gr.has(n) ? 4 : 0) + gr.span(n, o); }
+var pr = 0; for (var i = 0; i < 4000; i++) pr += probe(grid, i % 50, (i * 7) % 60);
+out.push(pr);
+var edge = []; var specials = [0, -0, NaN, 1.5, -1.5, Infinity, -Infinity, 2147483648, "7", undefined];
+for (var x of specials) for (var y of specials) edge.push([grid.span(x, y), Math.max(x, y), Math.min(x, y), Math.abs(x)].map(v => Object.is(v, -0) ? "-0" : String(v)).join("/"));
+out.push(edge.join(","));
+// the receiver's collections swapped for things that are no Map and no Set; the method replaced under the loop
+var fake = new Grid(4, 4); fake.cells = { get(k) { return k + 1; } }; fake.flags = { has(k) { return k % 2 == 0; } };
+var fk = 0; for (var i = 0; i < 300; i++) fk += probe(i % 2 ? fake : grid, i % 9, i % 5);
+out.push(fk);
+Grid.prototype.inBounds = function (n, o) { return n > o; };
+var after = 0; for (var i = 0; i < 300; i++) after += probe(grid, i % 50, (i * 7) % 60);
+out.push(after);
+Object.defineProperty(grid, "originX", { get() { return 5; } });
+var getter = 0; for (var i = 0; i < 300; i++) getter += Grid.prototype.key.call(grid, i, 3) + (grid.originX + i);
+out.push(getter);
 out.join("\n");

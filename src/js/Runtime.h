@@ -137,6 +137,9 @@ DefinedMethod define_marked_method(Interpreter&, Object& target, std::string_vie
 // stands (js/jit).
 double math_sqrt_of(double);
 double math_floor_of(double);
+double math_abs_of(double);
+double math_max_of(double, double);
+double math_min_of(double, double);
 double math_imul_of(double, double);
 // A getter (and optional setter) pair, non-enumerable, configurable; or
 // with the attributes given.
