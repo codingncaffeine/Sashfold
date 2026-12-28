@@ -3887,7 +3887,7 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
 
 #else
 
-std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&)
+std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const*)
 {
     return nullptr;
 }

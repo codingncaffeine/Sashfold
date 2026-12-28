@@ -6221,6 +6221,7 @@ std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* 
     static_cast<void>(layout);
     static_cast<void>(helpers);
     static_cast<void>(space);
+    static_cast<void>(walk);
     return nullptr;
 #endif
 }
