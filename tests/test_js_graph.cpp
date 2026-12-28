@@ -33,9 +33,10 @@ function push(a, v) { a.push(v); return a.length; }
 var mid = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
 var twice = (x) => mid(x, 1, 9) * 2;
 function bounded(a) { return twice(a) + mid(a + 1, 2, 8); }
+function inside(o, x) { return x >= o.lo && x <= o.hi && o.lo < o.hi; }
 var r = 0;
 for (let k = 0; k < 300; k++) r += sum(k % 20) + half(k % 9) + clamp(k, 3, 100) + (both(k, k - 5) ? 1 : 0) + name({ name: 1 });
-for (let k = 0; k < 300; k++) r += area({ w: k % 7, h: 2 }) + packed(k % 5, 3) + push([], k) + bounded(k % 13);
+for (let k = 0; k < 300; k++) r += area({ w: k % 7, h: 2 }) + packed(k % 5, 3) + push([], k) + bounded(k % 13) + (inside({ lo: 1, hi: 5 }, k % 7) ? 1 : 0);
 String(r);
 )JS";
 
@@ -140,7 +141,7 @@ void check_well_formed(graph::Graph const& g)
 int main()
 {
     js::Interpreter in;
-    CHECK_EQ(test::eval_string(in, script), std::string("437447"));
+    CHECK_EQ(test::eval_string(in, script), std::string("437662"));
 
     std::optional<graph::Graph> const sum = graph_of(in, "sum");
     CHECK(sum.has_value());
@@ -246,6 +247,17 @@ int main()
         check_closed(passed);
         // The joined values are int32s on every way in: the phis hold them so.
         CHECK_EQ(count_held(passed, graph::Op::Phi, graph::Rep::Int32), std::size_t { 2 });
+    }
+    std::optional<graph::Graph> const inside = graph_of(in, "inside");
+    CHECK(inside.has_value());
+    if (inside) {
+        check_well_formed(*inside);
+        // What one block found out the blocks after it know: the object's
+        // shape is checked once for the three blocks that read it, and
+        // each of its two properties is read once.
+        CHECK_EQ(count(*inside, graph::Op::CheckShape), std::size_t { 1 });
+        CHECK_EQ(count(*inside, graph::Op::LoadSlot), std::size_t { 2 });
+        CHECK_EQ(count(*inside, graph::Op::Generic), std::size_t { 0 });
     }
     std::optional<graph::Graph> const pushed = graph_of(in, "push");
     CHECK(pushed.has_value());

@@ -233,6 +233,7 @@ private:
         m_out.resize(m_graph.blocks.size());
         m_has_out.resize(m_graph.blocks.size(), false);
         m_loop_phis.resize(m_graph.blocks.size());
+        m_out_reads.resize(m_graph.blocks.size());
         return id;
     }
     struct Loop {
@@ -680,6 +681,7 @@ private:
     // header the phis that wait for the jumps back: the slot and the node.
     std::vector<Environment> m_out;
     std::vector<bool> m_has_out;
+    std::vector<std::vector<Read>> m_out_reads; // … and what it knew of reads and checks then
     std::vector<std::vector<std::pair<std::uint32_t, NodeId>>> m_loop_phis;
     BlockId m_block = 0;
     Environment m_env;
@@ -889,6 +891,7 @@ bool Builder::analyze(bool inner)
     m_out.resize(m_graph.blocks.size());
     m_has_out.assign(m_graph.blocks.size(), false);
     m_loop_phis.resize(m_graph.blocks.size());
+    m_out_reads.resize(m_graph.blocks.size());
     return true;
 }
 
@@ -920,6 +923,7 @@ void Builder::edge(std::uint32_t target)
     block.predecessors.push_back(m_block);
     m_out[m_block] = m_env;
     m_has_out[m_block] = true;
+    m_out_reads[m_block] = m_reads;
 }
 
 bool Builder::enter(std::uint32_t pc)
@@ -931,6 +935,23 @@ bool Builder::enter(std::uint32_t pc)
     forget();
     if (depth < 0)
         return false;
+    // What is known as the block begins: what every way into it knew as
+    // it ended (the same answer, by the same node, which was then made
+    // before all of them). Nothing at a loop's header, whose jumps back
+    // are not made yet, nor at a block entered from outside the graph.
+    if (!block.loop_header && !block.from_frame && !block.predecessors.empty()) {
+        m_reads = m_out_reads[block.predecessors.front()];
+        for (std::size_t i = 1; i < block.predecessors.size() && !m_reads.empty(); ++i) {
+            std::vector<Read> const& other = m_out_reads[block.predecessors[i]];
+            std::erase_if(m_reads, [&](Read const& read) {
+                for (Read const& held : other) {
+                    if (held.kind == read.kind && held.object == read.object && held.cell == read.cell && held.key == read.key)
+                        return held.value != read.value;
+                }
+                return true;
+            });
+        }
+    }
     Environment env;
     env.locals.assign(m_at->register_count, Entry {});
     env.stack.assign(static_cast<std::size_t>(depth), Entry {});
@@ -1296,6 +1317,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         m_out.resize(mark.blocks);
         m_has_out.resize(mark.blocks);
         m_loop_phis.resize(mark.blocks);
+        m_out_reads.resize(mark.blocks);
         m_graph.blocks[call_block].nodes.resize(mark.placed);
         m_graph.blocks[call_block].successors.resize(mark.successors);
         m_has_out[call_block] = false;
