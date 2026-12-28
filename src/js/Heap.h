@@ -272,6 +272,97 @@ struct WellKnownAtoms {
 class Persistent;
 class Shape;
 
+// Where cells' storage comes from. A script makes and drops objects by the
+// million, and what the general allocator does for that (a short list of
+// free blocks a thread, then its bins, joined and split again) was a tenth
+// of a script-heavy page's time. Here a block's size is rounded up to a
+// class and a chunk of memory holds blocks of one class: taking a block is
+// a few instructions, giving one back a few more.
+//
+// A chunk begins at a multiple of its size and starts with a header that
+// names its pool, so a block finds its chunk and its pool from its own
+// address. Each chunk keeps the list of its own blocks that were given
+// back and counts the ones in use; a class takes from one chunk at a time
+// and moves on to another that has room when that one is full. A chunk
+// with no block left in use serves any class next, and past a few of
+// those kept at hand it goes back to the process's store of chunks, which
+// lets the system have its memory.
+//
+// A heap's pool is used by whichever thread is using the heap, and its
+// chunks go back to the store when the heap goes. The shared pool serves
+// cells no heap is making, from any thread, under a lock.
+class CellPool {
+public:
+    CellPool() = default;
+    ~CellPool();
+    CellPool(CellPool const&) = delete;
+    CellPool& operator=(CellPool const&) = delete;
+
+    void* take(std::size_t bytes)
+    {
+        if (bytes > largest) [[unlikely]]
+            return take_large(bytes);
+        std::size_t const size_class = class_of(bytes);
+        if (Chunk* const chunk = m_current[size_class]; chunk != nullptr) {
+            if (Free* const block = chunk->free; block != nullptr) {
+                chunk->free = block->next;
+                ++chunk->live;
+                return block;
+            }
+            if (chunk->unused != chunk->end) {
+                void* const block = chunk->unused;
+                chunk->unused += size_of_class(size_class);
+                ++chunk->live;
+                return block;
+            }
+        }
+        return take_from_another(size_class);
+    }
+    // Back to the pool the block came from.
+    static void give(void* block) noexcept;
+    static void* take_shared(std::size_t bytes);
+    // How many bytes the pool's chunks hold (what a census reads).
+    std::size_t bytes_held() const { return m_chunk_count * chunk_size; }
+
+    static constexpr std::size_t chunk_size = std::size_t { 1 } << 16;
+    static constexpr std::size_t largest = 2048;
+
+private:
+    struct Free {
+        Free* next;
+    };
+    struct Chunk {
+        CellPool* pool; // null: one block too large for a class, alone in its storage
+        // In its class's list of chunks that have room, or the pool's
+        // list of chunks with nothing in use.
+        Chunk* next;
+        Chunk* previous;
+        Free* free; // its blocks that were given back
+        char* unused; // its end that was never handed out
+        char* end;
+        std::uint32_t size_class;
+        std::uint32_t live; // its blocks in use
+        bool listed; // in its class's list
+    };
+    static constexpr std::size_t header = 64;
+    static_assert(sizeof(Chunk) <= header);
+    // Classes: every 16 bytes up to 512, every 64 from there.
+    static constexpr std::size_t classes = 57;
+    static constexpr std::size_t kept_empty = 16;
+    static std::size_t class_of(std::size_t bytes) { return bytes <= 512 ? (bytes + 15) / 16 : 32 + (bytes - 512 + 63) / 64; }
+    static std::size_t size_of_class(std::size_t size_class) { return size_class <= 32 ? size_class * 16 : 512 + (size_class - 32) * 64; }
+    void* take_from_another(std::size_t size_class);
+    static void* take_large(std::size_t bytes);
+    void give_to(Chunk& chunk, void* block) noexcept;
+
+    Chunk* m_current[classes] {}; // the chunk each class takes from
+    Chunk* m_with_room[classes] {}; // its other chunks that have room
+    Chunk* m_empty = nullptr;
+    std::size_t m_empty_count = 0;
+    std::size_t m_chunk_count = 0;
+    bool m_shared = false;
+};
+
 class Heap {
 public:
     Heap();
@@ -294,6 +385,8 @@ public:
     }
     // The heap whose allocate() is constructing a cell on this thread now.
     static Heap* constructing() { return s_constructing; }
+    // Where its cells' storage comes from.
+    CellPool& pool() { return m_pool; }
     // A cell that holds others weakly: told by clear_weak() at every
     // collection, once marking is done, for as long as it lives.
     void hold_weakly(Cell* cell) { m_weak_holders.push_back(cell); }
@@ -529,6 +622,8 @@ private:
         Heap* m_outer;
     };
     static inline thread_local Heap* s_constructing = nullptr;
+    // (Before everything that owns cells: it is the last to go.)
+    CellPool m_pool;
     // The atom for contents whose hash() is `hash`: the recent atoms first,
     // then the table under its lock.
     JsString* atom_hashed(std::u16string_view, std::size_t hash);

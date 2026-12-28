@@ -1273,14 +1273,24 @@ ElementBlock::ElementBlock(std::span<Value const> values)
 
 ElementBlock::~ElementBlock()
 {
-    std::free(static_cast<void*>(m_data));
+    if (m_data != m_inline)
+        std::free(static_cast<void*>(m_data));
 }
 
 void ElementBlock::reserve(std::size_t capacity)
 {
     if (capacity <= m_capacity)
         return;
-    auto* const block = static_cast<Value*>(std::realloc(static_cast<void*>(m_data), capacity * sizeof(Value)));
+    Value* block = nullptr;
+    if (m_data == m_inline) {
+        // Out of its own room: the elements move to a block of the
+        // allocator's.
+        block = static_cast<Value*>(std::malloc(capacity * sizeof(Value)));
+        if (block != nullptr)
+            std::memcpy(static_cast<void*>(block), static_cast<void const*>(m_inline), m_length * sizeof(Value));
+    } else {
+        block = static_cast<Value*>(std::realloc(static_cast<void*>(m_data), capacity * sizeof(Value)));
+    }
     if (block == nullptr)
         std::abort();
     m_data = block;

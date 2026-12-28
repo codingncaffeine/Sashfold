@@ -6,11 +6,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace sashfold;
 using namespace std::literals;
@@ -184,6 +186,57 @@ int main()
         CHECK(heap.atom(u"length") == a.length);
         CHECK(heap.atom(std::string_view("Symbol.iterator")) == a.symbol_iterator->description());
         CHECK_EQ(heap.cell_count(), base);
+    }
+
+    // Where cells' storage comes from. A block given back is the next one
+    // handed out for its size; a block too large for a size class has
+    // storage of its own; and a heap that made a burst of cells and swept
+    // them holds a few chunks afterwards, not the burst's (under the
+    // address sanitizer cells bypass the pool, and it holds nothing).
+    {
+        js::CellPool pool;
+        void* const first = pool.take(100);
+        void* const second = pool.take(100);
+        CHECK(first != second);
+        CHECK_EQ(reinterpret_cast<std::uintptr_t>(first) % 16, std::uintptr_t { 0 });
+        js::CellPool::give(first);
+        void* const again = pool.take(97);
+        CHECK(again == first);
+        void* const other_size = pool.take(40);
+        CHECK(other_size != first && other_size != second);
+        void* const large = pool.take(5000);
+        CHECK(large != nullptr);
+        std::memset(large, 0x5a, 5000);
+        js::CellPool::give(large);
+        // Many more than a chunk holds, all given back: the pool keeps
+        // what it was handed, and hands the same blocks out again.
+        std::vector<void*> blocks;
+        for (int i = 0; i < 20000; ++i)
+            blocks.push_back(pool.take(200));
+        std::size_t const held = pool.bytes_held();
+        CHECK(held >= 20000 * 200);
+        for (void* const block : blocks)
+            js::CellPool::give(block);
+        CHECK(pool.bytes_held() < held);
+        blocks.clear();
+        for (int i = 0; i < 20000; ++i)
+            blocks.push_back(pool.take(120));
+        CHECK(pool.bytes_held() <= held);
+        for (void* const block : blocks)
+            js::CellPool::give(block);
+        js::CellPool::give(again);
+        js::CellPool::give(second);
+        js::CellPool::give(other_size);
+
+        js::Heap heap;
+        heap.collect();
+        std::size_t const before = heap.pool().bytes_held();
+        for (int round = 0; round < 3; ++round) {
+            for (int i = 0; i < 200000; ++i)
+                heap.string(std::u16string(u"garbage"));
+            heap.collect();
+            CHECK(heap.pool().bytes_held() <= before + 24 * js::CellPool::chunk_size);
+        }
     }
 
     // cell_count follows allocation; a collection frees what nothing

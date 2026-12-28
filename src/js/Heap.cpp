@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <typeinfo>
@@ -17,6 +19,9 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/mman.h>
+#endif
 #if __has_include(<cxxabi.h>)
 #include <cxxabi.h>
 #endif
@@ -135,6 +140,250 @@ bool Heap::lazy_census_asked()
         return value != nullptr && value[0] == '1';
     }();
     return asked;
+}
+
+namespace {
+
+// Storage that begins at a multiple of `alignment`.
+void* aligned_storage(std::size_t alignment, std::size_t bytes)
+{
+#if defined(_WIN32)
+    void* const storage = _aligned_malloc(bytes, alignment);
+#else
+    void* const storage = std::aligned_alloc(alignment, bytes);
+#endif
+    if (storage == nullptr)
+        std::abort();
+    return storage;
+}
+
+void release_aligned(void* storage)
+{
+#if defined(_WIN32)
+    _aligned_free(storage);
+#else
+    std::free(storage);
+#endif
+}
+
+// The process's store of chunks: memory taken from the system in slabs of
+// thirty-two, the chunks no pool is using kept for the next that asks. A
+// chunk that comes back is told to the system as memory it may take (its
+// address stays ours), so a page that made a great many objects and let
+// them go does not hold their memory for good.
+class ChunkStore {
+public:
+    void* take()
+    {
+        std::lock_guard<std::mutex> const guard(m_lock);
+        if (m_free.empty()) {
+            constexpr std::size_t slab = 32;
+            auto* const storage = static_cast<char*>(aligned_storage(CellPool::chunk_size, slab * CellPool::chunk_size));
+            for (std::size_t i = slab; i-- > 0;)
+                m_free.push_back(storage + i * CellPool::chunk_size);
+        }
+        void* const chunk = m_free.back();
+        m_free.pop_back();
+        return chunk;
+    }
+    void give(void* chunk)
+    {
+#if defined(__linux__) || defined(__APPLE__)
+        ::madvise(chunk, CellPool::chunk_size, MADV_DONTNEED);
+#endif
+        std::lock_guard<std::mutex> const guard(m_lock);
+        m_free.push_back(chunk);
+    }
+
+private:
+    std::mutex m_lock;
+    std::vector<void*> m_free;
+};
+
+// Never taken down: a cell may be dropped as the process ends.
+ChunkStore& chunk_store()
+{
+    static ChunkStore* const store = new ChunkStore;
+    return *store;
+}
+
+// The pool of cells no heap is making, and its lock.
+std::mutex& shared_pool_lock()
+{
+    static std::mutex* const lock = new std::mutex;
+    return *lock;
+}
+
+}
+
+CellPool::~CellPool()
+{
+    // Every cell of it has gone: each chunk is the class's current one,
+    // in a list of chunks with room, in the list of empty ones, or full
+    // and in none. The last kind cannot be: a full chunk has cells.
+    ChunkStore& store = chunk_store();
+    for (std::size_t size_class = 0; size_class < classes; ++size_class) {
+        if (m_current[size_class] != nullptr)
+            store.give(m_current[size_class]);
+        for (Chunk* chunk = m_with_room[size_class]; chunk != nullptr;) {
+            Chunk* const next = chunk->next;
+            store.give(chunk);
+            chunk = next;
+        }
+    }
+    for (Chunk* chunk = m_empty; chunk != nullptr;) {
+        Chunk* const next = chunk->next;
+        store.give(chunk);
+        chunk = next;
+    }
+}
+
+void* CellPool::take_from_another(std::size_t size_class)
+{
+    // The class's chunk is full (it is in no list until one of its blocks
+    // comes back) or there is none yet: on to another of its chunks that
+    // has room, then to one nothing is using, then to a new one.
+    if (Chunk* const full = m_current[size_class]; full != nullptr)
+        full->listed = false;
+    Chunk* chunk = m_with_room[size_class];
+    if (chunk != nullptr) {
+        m_with_room[size_class] = chunk->next;
+        if (chunk->next != nullptr)
+            chunk->next->previous = nullptr;
+    } else {
+        char* storage = nullptr;
+        if (m_empty != nullptr) {
+            storage = reinterpret_cast<char*>(m_empty);
+            m_empty = m_empty->next;
+            --m_empty_count;
+        } else {
+            storage = static_cast<char*>(chunk_store().take());
+            ++m_chunk_count;
+        }
+        chunk = new (storage) Chunk { this, nullptr, nullptr, nullptr, storage + header, nullptr, static_cast<std::uint32_t>(size_class), 0, false };
+        // (As many whole blocks as fit.)
+        std::size_t const size = size_of_class(size_class);
+        chunk->end = chunk->unused + (chunk_size - header) / size * size;
+    }
+    chunk->next = nullptr;
+    chunk->previous = nullptr;
+    chunk->listed = false;
+    m_current[size_class] = chunk;
+    ++chunk->live;
+    if (Free* const block = chunk->free; block != nullptr) {
+        chunk->free = block->next;
+        return block;
+    }
+    void* const block = chunk->unused;
+    chunk->unused += size_of_class(size_class);
+    return block;
+}
+
+void* CellPool::take_large(std::size_t bytes)
+{
+    std::size_t const whole = (bytes + header + chunk_size - 1) & ~(chunk_size - 1);
+    auto* const storage = static_cast<char*>(aligned_storage(chunk_size, whole));
+    new (storage) Chunk { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 1, false };
+    return storage + header;
+}
+
+void* CellPool::take_shared(std::size_t bytes)
+{
+    static CellPool* const shared = [] {
+        auto* const pool = new CellPool;
+        pool->m_shared = true;
+        return pool;
+    }();
+    std::lock_guard<std::mutex> const guard(shared_pool_lock());
+    return shared->take(bytes);
+}
+
+void CellPool::give_to(Chunk& chunk, void* block) noexcept
+{
+    auto* const freed = static_cast<Free*>(block);
+    freed->next = chunk.free;
+    chunk.free = freed;
+    --chunk.live;
+    std::size_t const size_class = chunk.size_class;
+    if (&chunk == m_current[size_class])
+        return;
+    if (chunk.live != 0) {
+        // It has room now: where its class looks next.
+        if (!chunk.listed) {
+            chunk.previous = nullptr;
+            chunk.next = m_with_room[size_class];
+            if (chunk.next != nullptr)
+                chunk.next->previous = &chunk;
+            m_with_room[size_class] = &chunk;
+            chunk.listed = true;
+        }
+        return;
+    }
+    // Nothing of it in use: out of its class's list, and kept for
+    // whichever class wants a chunk next, or given back.
+    if (chunk.listed) {
+        if (chunk.previous != nullptr)
+            chunk.previous->next = chunk.next;
+        else
+            m_with_room[size_class] = chunk.next;
+        if (chunk.next != nullptr)
+            chunk.next->previous = chunk.previous;
+        chunk.listed = false;
+    }
+    if (m_empty_count < kept_empty) {
+        chunk.next = m_empty;
+        m_empty = &chunk;
+        ++m_empty_count;
+        return;
+    }
+    --m_chunk_count;
+    chunk_store().give(&chunk);
+}
+
+void CellPool::give(void* block) noexcept
+{
+    auto* const chunk = reinterpret_cast<Chunk*>(reinterpret_cast<std::uintptr_t>(block) & ~static_cast<std::uintptr_t>(chunk_size - 1));
+    CellPool* const pool = chunk->pool;
+    if (pool == nullptr) {
+        release_aligned(chunk);
+        return;
+    }
+    if (pool->m_shared) {
+        std::lock_guard<std::mutex> const guard(shared_pool_lock());
+        pool->give_to(*chunk, block);
+        return;
+    }
+    pool->give_to(*chunk, block);
+}
+
+// Under the address sanitizer a cell's storage is the general allocator's,
+// so that a cell used after it was dropped is still reported.
+#if defined(__SANITIZE_ADDRESS__)
+#define SASHFOLD_PLAIN_CELLS 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SASHFOLD_PLAIN_CELLS 1
+#endif
+#endif
+
+void* Cell::operator new(std::size_t size)
+{
+#if defined(SASHFOLD_PLAIN_CELLS)
+    return ::operator new(size);
+#else
+    Heap* const heap = Heap::constructing();
+    return heap != nullptr ? heap->pool().take(size) : CellPool::take_shared(size);
+#endif
+}
+
+void Cell::operator delete(void* block) noexcept
+{
+#if defined(SASHFOLD_PLAIN_CELLS)
+    ::operator delete(block);
+#else
+    if (block != nullptr)
+        CellPool::give(block);
+#endif
 }
 
 Heap::~Heap()

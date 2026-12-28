@@ -51,6 +51,15 @@ public:
     // never a script value (an environment, a frame, a realm).
     CellKind kind() const { return m_kind; }
 
+    // A cell's storage is a block of the pool of the heap that is making
+    // it (CellPool, Heap.h), or of the pool every thread shares when no
+    // heap is (a shape an object owns, an atom made on another thread),
+    // and goes back to the pool it came from.
+    static void* operator new(std::size_t size);
+    static void operator delete(void* block) noexcept;
+    static void* operator new(std::size_t, void* place) noexcept { return place; }
+    static void operator delete(void*, void*) noexcept { }
+
 protected:
     // For the four value kinds' constructors alone.
     explicit Cell(CellKind kind)

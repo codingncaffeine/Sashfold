@@ -423,6 +423,9 @@ bool is_compatible_property_descriptor(bool extensible, PropertyDescriptor const
 // the room — at fixed offsets, which machine code reads (std::vector's
 // layout differs between the standard libraries). A hole is
 // Value::empty(); the room grows by half again, as std::vector's would.
+// The first few elements have room in the block itself, so a pair or a
+// short tuple — what scripts make most arrays for — asks the allocator for
+// nothing; the pointer leads there until the array outgrows it.
 class ElementBlock {
 public:
     ElementBlock() = default;
@@ -452,15 +455,17 @@ public:
             reserve(m_capacity + m_capacity / 2 + 4);
         m_data[m_length++] = value;
     }
+    static constexpr std::uint32_t inline_capacity = 4;
 
 private:
     friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
-    Value* m_data = nullptr;
+    Value* m_data = m_inline;
     std::uint32_t m_length = 0;
-    std::uint32_t m_capacity = 0;
+    std::uint32_t m_capacity = inline_capacity;
+    Value m_inline[inline_capacity];
 };
 
-static_assert(sizeof(ElementBlock) == 16);
+static_assert(sizeof(ElementBlock) == 16 + 8 * ElementBlock::inline_capacity);
 
 // An Array exotic object (§10.4.2). Indices below dense_size() live in its
 // element block, holes as Value::empty(); anything sparse beyond it is an
