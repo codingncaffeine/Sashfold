@@ -122,6 +122,12 @@ struct Helpers {
     // ran out): the engine may give it optimized code and say where that
     // is entered (Tier::optimized_entry). And optimized code that has left
     // through its guards too often: the engine stops entering it.
+    // The frame of a call that optimized code had written into its caller
+    // (the callee's registers and `depth` operands already lie where its
+    // frame's go, the caller's pc and top written back as after the Call):
+    // pushed as Interpreter::Impl::enter_plain_call pushes one, but for
+    // those values, which stay.
+    Frame* (*inline_frame)(void* interpreter, Frame* caller, Instruction const* call, std::uint32_t depth) = nullptr;
     void (*tier_up)(void* interpreter, CodeBlock const* block) = nullptr;
     void (*drop_optimized)(void* interpreter, CodeBlock const* block) = nullptr;
 };
@@ -173,6 +179,7 @@ struct Layout {
     // leaves the push and the pop to the helpers.
     bool pushes = false;
     std::int32_t function_entry = 0; // void const*
+    std::int32_t function_script = 0; // a byte: a script function
     std::int32_t function_realm = 0; // RealmRecord*
     std::int32_t function_compiled = 0; // CodeBlock const*
     std::int32_t function_scope = 0; // Environment*

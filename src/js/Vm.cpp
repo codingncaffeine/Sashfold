@@ -984,7 +984,7 @@ namespace {
 #endif
 inline void begin_frame(Frame& frame, CodeBlock const& code, Environment* lexical, Environment* variable, Program const* program,
     ScriptFunction* function, bool strict, PrivateEnvironment* private_environment, Value* value_base, Environment** env_base,
-    Value const* value_end, Environment* const* env_end)
+    Value const* value_end, Environment* const* env_end, bool keep_registers = false)
 {
     frame.code = &code;
     frame.pc = 0;
@@ -1007,7 +1007,7 @@ inline void begin_frame(Frame& frame, CodeBlock const& code, Environment* lexica
     // has been pushed to, and traced to its depth. It is the area the
     // compiler counted, and one more for the value a resumed body is handed.
     frame.registers.reset(value_base, code.register_count);
-    for (std::size_t i = 0; i < code.register_count; ++i)
+    for (std::size_t i = 0; i < code.register_count && !keep_registers; ++i)
         value_base[i] = Value::undefined();
     frame.stack.reset(value_base + code.register_count, static_cast<std::uint32_t>(code.max_stack) + 1, value_end);
     frame.envs.reset(env_base, env_end);
@@ -1352,6 +1352,54 @@ bool Interpreter::Impl::call_plain(ScriptFunction& function, Value const& this_a
     else
         result = self.throw_syntax_error("a plain function body suspended");
     return true;
+}
+
+Frame* Interpreter::Impl::inline_frame(Frame& caller, Instruction const& call, std::uint32_t depth)
+{
+    // The call optimized code made without a frame, given one after all:
+    // what the code checked before it began (the callee a plain strict or
+    // arrow function with its body compiled, room on both stacks) is not
+    // asked again, and what could not be checked then is the engine's
+    // fault if it fails now.
+    std::uint32_t const argc = call.a;
+    Value const* const operands = caller.stack.data() + caller.stack.size() - argc - 2;
+    auto& function = *static_cast<ScriptFunction*>(operands[0].as_object());
+    CodeBlock const* const code = function.compiled();
+    FunctionNode const& node = function.node();
+    VmStacks& stacks = vm_stacks;
+    if (stacks.depth == stacks.frames.size()) {
+        Frame* const made = new Frame();
+        made->lower = stacks.frames.back();
+        stacks.frames.back()->upper = made;
+        stacks.frames.push_back(made);
+    }
+    Value* const value_base = caller.stack.data() + caller.stack.extent();
+    Environment** const env_base = caller.envs.data() + caller.envs.size();
+    Value const* const value_end = stacks.values + stacks.value_capacity;
+    Environment* const* const env_end = stacks.envs + stacks.env_capacity;
+    std::size_t const slots = std::size_t { code->register_count } + std::size_t { code->max_stack } + 1;
+    if (code == nullptr || stacks.frames[stacks.depth - 1] != &caller || static_cast<std::size_t>(value_end - value_base) < slots
+        || env_base >= env_end) {
+        std::fprintf(stderr, "internal: a call written into its caller has no frame to go back to\n");
+        std::abort();
+    }
+    Frame& frame = *stacks.frames[stacks.depth];
+    ++stacks.depth;
+    Environment* const scope = function.scope();
+    begin_frame(frame, *code, scope, scope, node.program, &function, node.is_strict, function.private_environment(), value_base, env_base,
+        value_end, env_end, true);
+    frame.stack.assume(depth);
+    frame.inlined = true;
+    frame.caller_realm = self.m_realm;
+    frame.caller_script_realm = self.m_script_realm;
+    if (RealmRecord* const realm = function.realm())
+        self.m_realm = realm;
+    self.m_script_realm = self.m_realm;
+    frame.incoming = Args(operands + 2, argc);
+    if (!node.is_arrow)
+        frame.this_value = operands[1];
+    ++self.m_call_depth;
+    return &frame;
 }
 
 Frame* Interpreter::Impl::leave_call(Frame& frame)
@@ -3781,6 +3829,11 @@ std::uint64_t machine_concat(void* interpreter, Value const* operands)
 // A block whose baseline code has been called often enough: optimized code
 // made for it, if it is a block the optimizing compiler takes, and said to
 // the baseline's entry. Asked once per block.
+Frame* machine_inline_frame(void* interpreter, Frame* caller, Instruction const* call, std::uint32_t depth)
+{
+    return static_cast<Interpreter::Impl*>(interpreter)->inline_frame(*caller, *call, depth);
+}
+
 void machine_tier_up(void* interpreter, CodeBlock const* block)
 {
     static_cast<Interpreter::Impl*>(interpreter)->optimize(*block);
@@ -3924,6 +3977,7 @@ struct MachineLayout {
         layout.function_number_binary = static_cast<std::int32_t>(offsetof(Function, m_number_binary));
         layout.function_quick = static_cast<std::int32_t>(offsetof(Function, m_quick));
         layout.function_entry = static_cast<std::int32_t>(offsetof(Function, m_call_entry));
+        layout.function_script = static_cast<std::int32_t>(offsetof(Function, m_script));
         layout.function_realm = static_cast<std::int32_t>(offsetof(Function, m_realm));
         layout.function_compiled = static_cast<std::int32_t>(offsetof(ScriptFunction, m_compiled));
         layout.function_scope = static_cast<std::int32_t>(offsetof(ScriptFunction, m_scope));
@@ -4046,7 +4100,8 @@ namespace {
 
 constexpr jit::Helpers machine_helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed,
     &machine_keyed_store, &machine_enter, &machine_leave, &machine_plain_iteration, &machine_walk_pristine, &machine_new_array,
-    &machine_new_object, &machine_define_named, &machine_number_to_string, &machine_concat, &machine_tier_up, &machine_drop_optimized };
+    &machine_new_object, &machine_define_named, &machine_number_to_string, &machine_concat, &machine_inline_frame, &machine_tier_up,
+    &machine_drop_optimized };
 
 }
 

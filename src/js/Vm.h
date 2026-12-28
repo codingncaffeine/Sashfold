@@ -89,6 +89,9 @@ public:
         m_top = m_base + count;
     }
     void clear() { m_top = m_base; }
+    // The first `count` slots taken as they stand: what machine code
+    // wrote there before the frame was made around it.
+    void assume(std::size_t count) { m_top = m_base + count; }
     // The slots the frame's extent covers: the area reserved for it, or
     // more if pushes went past it.
     std::size_t extent() const { return size() > m_capacity ? size() : m_capacity; }

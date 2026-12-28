@@ -77,6 +77,21 @@ public:
     bool bound(Label) const;
     std::uint32_t offset_of(Label) const; // once bound
     std::size_t size() const { return m_bytes.size(); }
+    // A place to come back to: everything written, and every label made,
+    // since a mark is forgotten by rewind (labels made before it must not
+    // have been bound since).
+    struct Mark {
+        std::size_t bytes = 0;
+        std::size_t labels = 0;
+        std::size_t uses = 0;
+    };
+    Mark mark() const { return Mark { m_bytes.size(), m_labels.size(), m_uses.size() }; }
+    void rewind(Mark const& to)
+    {
+        m_bytes.resize(to.bytes);
+        m_labels.resize(to.labels);
+        m_uses.resize(to.uses);
+    }
     std::vector<std::uint8_t> const& bytes() const { return m_bytes; }
     // Every use of every label patched; false when one used was never
     // bound, or a distance does not fit 32 bits.

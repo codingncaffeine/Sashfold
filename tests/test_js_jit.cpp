@@ -232,6 +232,7 @@ constexpr std::string_view more_fixtures[] = {
     "callbacks", // every, some, forEach, map, filter and the finds
     "functions", // calls between script functions, in every shape a call takes
     "collections", // Map and Set by every kind of key, literals, array patterns, template literals
+    "inlining", // small functions written into their callers, and every way such a call turns out otherwise
 };
 
 std::string fixture(std::string const& name)

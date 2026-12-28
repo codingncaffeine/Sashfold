@@ -472,6 +472,9 @@ struct Interpreter::Impl {
     // runs: the frame pushed and run with none of Interpreter::call's
     // rooting. False with nothing done when the call is not that kind;
     // true with the result, or with none and the exception pending.
+    // The frame of a call optimized code wrote into its caller, made when
+    // that code leaves in the middle of it (jit::Helpers::inline_frame).
+    Frame* inline_frame(Frame& caller, Instruction const& call, std::uint32_t depth);
     bool call_plain(ScriptFunction& function, Value const& this_argument, std::span<Value const> arguments, std::optional<Value>& result);
     // Counts the runs of machine code: each takes the next number as its
     // token (Frame::native_token).

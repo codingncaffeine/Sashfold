@@ -5,11 +5,14 @@
 #include "js/Object.h"
 #include "js/jit/AssemblerX64.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <type_traits>
 #include <vector>
 
@@ -2537,8 +2540,11 @@ public:
     Optimizer(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space)
         : Writer(block, feedback, layout, helpers, space)
         , m_baseline(*block.jit)
+        , m_code(&block)
+        , m_sites(feedback)
     {
         m_exit_common = a.label();
+        m_trampoline = a.label();
     }
 
     std::unique_ptr<Code> write_optimized()
@@ -2589,12 +2595,30 @@ private:
         bool locked = false;
         std::uint32_t stamp = 0;
     };
+    // A call being written into this code in place of the call: the
+    // callee's instructions are written here as this block's are, its
+    // locals and operands in registers like any others. Their homes are
+    // the places its own frame would give them — the frame a call would
+    // push next above this one — so that an exit in the middle of it has
+    // only to write them there and have the frame made around them.
+    struct Inlined {
+        bool active = false;
+        std::uint32_t call_pc = 0; // the Call, in this block
+        std::uint32_t argc = 0;
+        std::size_t split = 0; // m_stack below it is this block's operands, the call's last
+        std::uint32_t base = 0; // the callee's first register, counted in this frame's
+        std::uint32_t registers = 0; // how many it has
+        Code const* baseline = nullptr; // the callee's baseline code
+        Instruction const* call = nullptr;
+    };
     struct Exit {
         Label label;
         std::uint32_t pc = 0;
         std::uint64_t version = 0;
         std::vector<Slot> stack;
         std::vector<Slot> locals;
+        std::vector<Slot> outer_locals; // this block's, when the exit is inside a call written into it
+        Inlined inlined;
         bool unboxed[16] = {};
     };
     // A name's value read before in this run of instructions, still in a register.
@@ -2607,10 +2631,35 @@ private:
         std::uint32_t stamp = 0;
     };
 
+    // Everything an attempt to write a call into its caller may change,
+    // put back when the attempt is given up.
+    struct Saved {
+        AssemblerX64::Mark mark;
+        std::vector<Slot> stack;
+        std::vector<Slot> locals;
+        GprState gpr[16];
+        XmmState xmm[16];
+        std::vector<Remembered> remembered;
+        std::size_t exits = 0;
+        std::uint64_t version = 0;
+        std::uint32_t clock = 0;
+        bool synced = false;
+    };
     static std::uint8_t number(Reg r) { return static_cast<std::uint8_t>(r); }
     static std::uint8_t number(Xmm x) { return static_cast<std::uint8_t>(x); }
-    Mem stack_home(std::size_t index) const { return reg(m_block.register_count + static_cast<std::uint32_t>(index)); }
-    Mem local_home(std::size_t index) const { return reg(static_cast<std::uint32_t>(index)); }
+    std::size_t count() const { return m_code->code.size(); }
+    // Where the frame keeps an operand and a local: this block's in its
+    // own frame, a written-in callee's where its frame would be.
+    Mem outer_stack_home(std::size_t index) const { return reg(m_block.register_count + static_cast<std::uint32_t>(index)); }
+    Mem stack_home(std::size_t index, Inlined const& in) const
+    {
+        if (!in.active || index < in.split)
+            return outer_stack_home(index);
+        return reg(in.base + in.registers + static_cast<std::uint32_t>(index - in.split));
+    }
+    Mem local_home(std::size_t index, Inlined const& in) const { return reg((in.active ? in.base : 0u) + static_cast<std::uint32_t>(index)); }
+    Mem stack_home(std::size_t index) const { return stack_home(index, m_inlined); }
+    Mem local_home(std::size_t index) const { return local_home(index, m_inlined); }
     void touch()
     {
         m_synced = false;
@@ -2623,6 +2672,8 @@ private:
             f(m_stack[i], stack_home(i));
         for (std::size_t i = 0; i < m_locals.size(); ++i)
             f(m_locals[i], local_home(i));
+        for (std::size_t i = 0; i < m_outer_locals.size(); ++i)
+            f(m_outer_locals[i], reg(static_cast<std::uint32_t>(i)));
     }
     static std::uint8_t known_of(std::uint64_t bits)
     {
@@ -2761,6 +2812,11 @@ private:
     bool native(std::uint32_t pc);
     bool binary_native(std::uint32_t pc, Instruction const& ins);
     bool call_native(std::uint32_t pc, Instruction const& ins);
+    // A call of the one small plain function its site has called, written
+    // here in the call's place; false, with nothing written, when the
+    // callee is not one for that or any instruction of it has no way of
+    // this compiler's own.
+    bool inline_call(std::uint32_t pc, Instruction const& ins);
     bool global_native(std::uint32_t pc, Instruction const& ins);
     bool member_native(std::uint32_t pc, Instruction const& ins);
     bool return_native(std::uint32_t pc);
@@ -2774,6 +2830,13 @@ private:
     void require_place(Reg shape, Reg spare, JsString const* name, Label exit);
 
     Code const& m_baseline;
+    // The block whose instruction is being written, and its sites: this
+    // one's, or those of a callee written into it.
+    CodeBlock const* m_code;
+    FeedbackVector* m_sites;
+    Inlined m_inlined;
+    std::vector<Slot> m_outer_locals;
+    Label m_trampoline;
     std::vector<bool> m_leader;
     std::vector<int> m_depth_at;
     std::vector<bool> m_entered;
@@ -3146,6 +3209,8 @@ Label Optimizer::exit_at(std::uint32_t pc)
     exit.version = m_version;
     exit.stack = m_stack;
     exit.locals = m_locals;
+    exit.outer_locals = m_outer_locals;
+    exit.inlined = m_inlined;
     for (std::size_t i = 0; i < 16; ++i)
         exit.unboxed[i] = m_gpr[i].unboxed;
     m_exits.push_back(std::move(exit));
@@ -3187,14 +3252,54 @@ void Optimizer::tail()
                 break;
             }
         };
+        Inlined const& in = exit.inlined;
         for (std::size_t i = 0; i < exit.stack.size(); ++i)
-            write(exit.stack[i], stack_home(i));
+            write(exit.stack[i], stack_home(i, in));
         for (std::size_t i = 0; i < exit.locals.size(); ++i)
-            write(exit.locals[i], local_home(i));
-        a.lea(top_reg, stack_home(exit.stack.size()));
-        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.pc);
+            write(exit.locals[i], local_home(i, in));
+        for (std::size_t i = 0; i < exit.outer_locals.size(); ++i)
+            write(exit.outer_locals[i], reg(static_cast<std::uint32_t>(i)));
+        if (!in.active) {
+            a.lea(top_reg, stack_home(exit.stack.size(), in));
+            a.mov32(Mem::at(frame_reg, m_layout.frame_pc), exit.pc);
+            a.jmp(m_exit_common);
+            continue;
+        }
+        // Inside a call written into this code: this frame as it stands
+        // after the Call's operands, the callee's frame made around what
+        // was just written, and the callee's baseline code entered at the
+        // instruction by a call, as the Call would have entered it. Its
+        // Return comes back here with the result, which takes the place
+        // of the call's operands; then on in this block's baseline code
+        // after the Call.
+        auto const operands = static_cast<std::int32_t>(in.argc + 2);
+        a.lea(top_reg, outer_stack_home(in.split));
+        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), in.call_pc + 1);
+        a.mov(Mem::at(frame_reg, m_layout.frame_stack_top), top_reg);
+        a.mov(arg0, interpreter_reg);
+        a.mov(arg1, frame_reg);
+        a.mov_imm64(arg2, reinterpret_cast<std::uint64_t>(in.call));
+        a.mov32(arg3, static_cast<std::uint32_t>(exit.stack.size() - in.split));
+        a.call(address_of(m_helpers.inline_frame));
+        a.mov32(Mem::at(Reg::rax, m_layout.frame_pc), exit.pc);
+        a.mov(Reg::rdx, Mem::at(Reg::rbp, token_slot));
+        a.mov(Mem::at(Reg::rax, m_layout.frame_native_token), Reg::rdx);
+        a.mov(frame_reg, Reg::rax);
+        a.mov(registers_reg, Mem::at(frame_reg, m_layout.frame_registers));
+        a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(in.baseline->table[exit.pc]));
+        a.call_to(m_trampoline);
+        a.mov(top_reg, Mem::at(frame_reg, m_layout.frame_stack_top));
+        a.mov(Mem::at(top_reg, -8 * operands), Reg::rax);
+        a.sub(top_reg, 8 * (operands - 1));
+        a.mov32(Mem::at(frame_reg, m_layout.frame_pc), in.call_pc + 1);
         a.jmp(m_exit_common);
     }
+    // The way into a callee's baseline code for the call above: the room
+    // its Return gives back, then the instruction (rax).
+    a.bind(m_trampoline);
+    a.sub(Reg::rsp, 8 + shadow_space);
+    a.jmp(Reg::rax);
     a.bind(m_exit_common);
     constexpr auto exits = static_cast<std::int32_t>(offsetof(Tier, exits));
     Label const go = a.label();
@@ -3479,10 +3584,10 @@ bool Optimizer::global_native(std::uint32_t pc, Instruction const& ins)
     // line; anything they do not pass leaves for the baseline. The value
     // is remembered, so that the next read of the name in this run of
     // instructions (which runs nothing that could change it) is no read.
-    if (!m_layout.lookups || ins.site == no_site || m_feedback == nullptr || ins.a >= m_block.names.size())
+    if (!m_layout.lookups || ins.site == no_site || m_sites == nullptr || ins.a >= m_code->names.size())
         return false;
-    PropertySite& site = m_feedback->property(ins.site);
-    JsString* const name = m_block.names[ins.a];
+    PropertySite& site = m_sites->property(ins.site);
+    JsString* const name = m_code->names[ins.a];
     if (site.state != PropertySite::Monomorphic)
         return false;
     CacheKind const kind = site.first.kind;
@@ -3556,10 +3661,10 @@ bool Optimizer::member_native(std::uint32_t pc, Instruction const& ins)
 {
     // A named read whose site has one answer, the object's own data
     // property (of a shared shape, or at its place in a dictionary's).
-    if (!m_layout.lookups || ins.site == no_site || m_feedback == nullptr || ins.a >= m_block.names.size())
+    if (!m_layout.lookups || ins.site == no_site || m_sites == nullptr || ins.a >= m_code->names.size())
         return false;
-    PropertySite& site = m_feedback->property(ins.site);
-    JsString* const name = m_block.names[ins.a];
+    PropertySite& site = m_sites->property(ins.site);
+    JsString* const name = m_code->names[ins.a];
     if (site.state != PropertySite::Monomorphic || site.first.kind != CacheKind::OwnData)
         return false;
     Slot& base = top();
@@ -3616,12 +3721,12 @@ bool Optimizer::call_native(std::uint32_t pc, Instruction const& ins)
 {
     // A call of a function of numbers alone (the site's one callee), as
     // the baseline writes it, with the arguments where they already are.
-    if (!m_layout.kernels || ins.site == no_site || m_feedback == nullptr)
+    if (!m_layout.kernels || ins.site == no_site || m_sites == nullptr)
         return false;
     std::uint32_t const argc = ins.a;
     if (m_stack.size() < static_cast<std::size_t>(argc) + 2)
         return false;
-    CallSite const& site = m_feedback->call(ins.site);
+    CallSite const& site = m_sites->call(ins.site);
     if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function)
         return false;
     auto const& function = *static_cast<Function const*>(site.target);
@@ -3636,6 +3741,10 @@ bool Optimizer::call_native(std::uint32_t pc, Instruction const& ins)
             && (known_of(top(i)) & (of_two != nullptr && of_two == m_layout.kernel_imul ? KnownInt32 : KnownNumber)) == 0)
             return false;
     }
+    bool const in_place = of_one != nullptr ? (of_one == m_layout.kernel_sqrt || (of_one == m_layout.kernel_floor && m_layout.rounds))
+                                            : of_two == m_layout.kernel_imul;
+    if (m_inlined.active && !in_place)
+        return false; // a kernel that is called puts everything back in the frame first
     void const* const kernel = of_one != nullptr ? reinterpret_cast<void const*>(of_one) : reinterpret_cast<void const*>(of_two);
     Reg const f = as_boxed(top(argc + 1), top_home(argc + 1));
     GprState& fs = m_gpr[number(f)];
@@ -3716,6 +3825,190 @@ bool Optimizer::call_native(std::uint32_t pc, Instruction const& ins)
     a.call(Reg::rax);
     m_xmm[0].stamp = ++m_clock;
     push_xmm(Xmm::xmm0);
+    return true;
+}
+
+bool Optimizer::inline_call(std::uint32_t pc, Instruction const& ins)
+{
+    if (m_inlined.active || !pushes() || m_helpers.inline_frame == nullptr || !m_layout.scopes || ins.site == no_site || m_sites == nullptr)
+        return false;
+    std::uint32_t const argc = ins.a;
+    if (m_stack.size() < static_cast<std::size_t>(argc) + 2 || argc > 8)
+        return false;
+    CallSite const& site = m_sites->call(ins.site);
+    if (site.many || site.target == nullptr || site.target->class_id() != Object::Class::Function
+        || !static_cast<Function const*>(site.target)->is_script())
+        return false;
+    auto const& function = *static_cast<ScriptFunction const*>(site.target);
+    CodeBlock const* const callee = function.compiled();
+    FunctionNode const& node = function.node();
+    // A small plain body that has baseline code and sites of its own, of
+    // strict code or an arrow (no `this` to wrap), every instruction of
+    // which is one this compiler writes with nothing put back in the
+    // frame, and which ends in its one Return.
+    if (callee == nullptr || callee == &m_block || !callee->jit || !callee->feedback || !(node.is_strict || node.is_arrow)
+        || callee->is_generator || callee->is_async || !callee->handlers.empty() || callee->code.size() < 2 || callee->code.size() > 96
+        || callee->register_count > 24 || callee->max_stack > 24)
+        return false;
+    for (std::size_t i = 0; i < callee->code.size(); ++i) {
+        switch (callee->code[i].op) {
+        case Opcode::PushUndefined:
+        case Opcode::PushNull:
+        case Opcode::PushTrue:
+        case Opcode::PushFalse:
+        case Opcode::PushEmpty:
+        case Opcode::PushInt:
+        case Opcode::PushConstant:
+        case Opcode::Pop:
+        case Opcode::Dup:
+        case Opcode::Over:
+        case Opcode::Swap:
+        case Opcode::LoadReg:
+        case Opcode::StoreReg:
+        case Opcode::StoreRegKeep:
+        case Opcode::GetLocal:
+        case Opcode::SetLocal:
+        case Opcode::LoadArgument:
+        case Opcode::GetScoped:
+        case Opcode::ToNumeric:
+        case Opcode::Inc:
+        case Opcode::Dec:
+        case Opcode::Binary:
+        case Opcode::Call:
+        case Opcode::GetName:
+        case Opcode::GetMemberNamed:
+            break;
+        case Opcode::Return:
+            if (i + 1 != callee->code.size())
+                return false;
+            break;
+        default:
+            return false;
+        }
+    }
+    Slot const& target = top(argc + 1);
+    if (target.where != Slot::InMemory && !(target.where == Slot::InGpr && !m_gpr[target.reg].unboxed))
+        return false;
+
+    // From here the attempt writes code; given up, it is all taken back.
+    Saved saved;
+    saved.mark = a.mark();
+    saved.stack = m_stack;
+    saved.locals = m_locals;
+    std::copy(std::begin(m_gpr), std::end(m_gpr), std::begin(saved.gpr));
+    std::copy(std::begin(m_xmm), std::end(m_xmm), std::begin(saved.xmm));
+    saved.remembered = m_remembered;
+    saved.exits = m_exits.size();
+    saved.version = m_version;
+    saved.clock = m_clock;
+    saved.synced = m_synced;
+    auto const give_up = [&] {
+        a.rewind(saved.mark);
+        m_stack = saved.stack;
+        m_locals = saved.locals;
+        m_outer_locals.clear();
+        std::copy(std::begin(saved.gpr), std::end(saved.gpr), std::begin(m_gpr));
+        std::copy(std::begin(saved.xmm), std::end(saved.xmm), std::begin(m_xmm));
+        m_remembered = saved.remembered;
+        m_exits.resize(saved.exits);
+        m_version = saved.version + 1;
+        m_clock = saved.clock;
+        m_synced = saved.synced;
+        m_inlined = Inlined {};
+        m_code = &m_block;
+        m_sites = m_feedback;
+        return false;
+    };
+
+    // The callee still the function of that body, of this realm; and room
+    // above this frame for the frame an exit would have made.
+    std::uint32_t const base = m_block.register_count + m_block.max_stack + 1;
+    {
+        Reg const f = as_boxed(top(argc + 1), top_home(argc + 1));
+        Label const exit = exit_at(pc);
+        Label const same_realm = a.label();
+        if ((m_gpr[number(f)].known & KnownObject) == 0)
+            require_object(f, Reg::rax, exit);
+        a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
+        a.j(Cond::NotEqual, exit);
+        a.cmp8(Mem::at(f, m_layout.function_script), 0);
+        a.j(Cond::Equal, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(callee));
+        a.cmp(Reg::rax, Mem::at(f, m_layout.function_compiled));
+        a.j(Cond::NotEqual, exit);
+        a.mov(Reg::rax, Mem::at(f, m_layout.function_realm));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, same_realm);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+        a.cmp(Reg::rax, Mem::at(Reg::rdx));
+        a.j(Cond::NotEqual, exit);
+        a.bind(same_realm);
+        a.lea(Reg::rax, reg(base + callee->register_count + callee->max_stack + 1));
+        a.cmp(Reg::rax, Mem::at(interpreter_reg, m_layout.stacks_value_end));
+        a.j(Cond::Above, exit);
+        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
+        a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
+        a.lea(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8));
+        a.cmp(Reg::rax, Mem::at(interpreter_reg, m_layout.stacks_env_end));
+        a.j(Cond::AboveOrEqual, exit);
+        m_gpr[number(f)].known |= KnownObject | KnownNotHole;
+        unlock_all();
+    }
+
+    m_inlined.active = true;
+    m_inlined.call_pc = pc;
+    m_inlined.argc = argc;
+    m_inlined.split = m_stack.size();
+    m_inlined.base = base;
+    m_inlined.registers = callee->register_count;
+    m_inlined.baseline = callee->jit.get();
+    m_inlined.call = &ins;
+    m_outer_locals = std::move(m_locals);
+    // Its registers start undefined, as a pushed frame's do.
+    Slot fresh;
+    fresh.where = Slot::Constant;
+    fresh.synced = false;
+    fresh.bits = Value::ValueUndefined;
+    m_locals.assign(callee->register_count, fresh);
+    m_code = callee;
+    m_sites = callee->feedback.get();
+    touch();
+    // SASHFOLD_OPT_TRACE=1: each call written into its caller, and each
+    // attempt given up with the instruction that had no way, on stderr.
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+    auto const where = [](CodeBlock const& block) { return block.function != nullptr ? block.function->source_start : 0u; };
+    for (std::uint32_t at = 0; at + 1 < callee->code.size(); ++at) {
+        bool const written = native(at);
+        unlock_all();
+        if (!written || m_failed || m_stack.size() < m_inlined.split) {
+            if (trace)
+                std::fprintf(stderr, "opt: the call at %u of the function at %u is not written in: instruction %u (%s) of the function at %u\n", pc,
+                    where(m_block), at, opcode_name(callee->code[at].op), where(*callee));
+            m_failed = false;
+            return give_up();
+        }
+    }
+    if (m_stack.size() != m_inlined.split + 1)
+        return give_up();
+    if (trace)
+        std::fprintf(stderr, "opt: the call at %u of the function at %u has the function at %u written in\n", pc, where(m_block), where(*callee));
+    // Its Return: the value takes the place of the call's operands.
+    if (top().where == Slot::InMemory)
+        bind(top(), top_home());
+    Slot result = top();
+    m_stack.pop_back();
+    result.synced = false;
+    for (Slot const& local : m_locals)
+        release(local);
+    m_locals = std::move(m_outer_locals);
+    m_outer_locals.clear();
+    m_inlined = Inlined {};
+    m_code = &m_block;
+    m_sites = m_feedback;
+    for (std::uint32_t i = 0; i < argc + 2; ++i)
+        drop();
+    m_stack.push_back(result);
+    touch();
     return true;
 }
 
@@ -3813,9 +4106,9 @@ bool Optimizer::binary_native(std::uint32_t pc, Instruction const& ins)
     default:
         return false;
     }
-    if (pc + 1 >= m_count || m_stack.size() < 2)
+    if (pc + 1 >= count() || m_stack.size() < 2)
         return false;
-    std::uint8_t const seen = ins.site != no_site && m_feedback != nullptr ? m_feedback->operands(ins.site) : 0;
+    std::uint8_t const seen = ins.site != no_site && m_sites != nullptr ? m_sites->operands(ins.site) : 0;
     if ((seen & ~(OperandInt32 | OperandDouble)) != 0)
         return false;
     Slot& left = top(1);
@@ -3985,8 +4278,9 @@ bool Optimizer::binary_native(std::uint32_t pc, Instruction const& ins)
         else
             a.ucomisd(ld, rd);
     };
-    Instruction const* const next = pc + 2 < m_count ? &m_block.code[pc + 1] : nullptr;
-    if (next != nullptr && (next->op == Opcode::JumpIfFalse || next->op == Opcode::JumpIfTrue) && next->a < m_count && !m_leader[pc + 1]) {
+    Instruction const* const next = pc + 2 < count() ? &m_code->code[pc + 1] : nullptr;
+    if (!m_inlined.active && next != nullptr && (next->op == Opcode::JumpIfFalse || next->op == Opcode::JumpIfTrue) && next->a < count()
+        && !m_leader[pc + 1]) {
         bool const when_true = (next->op == Opcode::JumpIfTrue) != (equality && negated);
         Label const target = m_at[next->a];
         drop();
@@ -4036,7 +4330,7 @@ bool Optimizer::binary_native(std::uint32_t pc, Instruction const& ins)
 
 bool Optimizer::native(std::uint32_t pc)
 {
-    Instruction const& ins = m_block.code[pc];
+    Instruction const& ins = m_code->code[pc];
     switch (ins.op) {
     case Opcode::PushUndefined:
         push_constant(Value::ValueUndefined);
@@ -4062,9 +4356,9 @@ bool Optimizer::native(std::uint32_t pc)
             push_constant(Value::NumberTag | ins.a, &ins.a, true);
         return true;
     case Opcode::PushConstant: {
-        if (ins.a >= m_block.constants.size())
+        if (ins.a >= m_code->constants.size())
             return false;
-        Value const& constant = m_block.constants[ins.a];
+        Value const& constant = m_code->constants[ins.a];
         if (constant.is_int32() && small(constant.as_int32()))
             push_constant(constant.bits());
         else
@@ -4153,6 +4447,16 @@ bool Optimizer::native(std::uint32_t pc)
         return true;
     }
     case Opcode::LoadArgument: {
+        if (m_inlined.active) {
+            // The call's own operand, where this code already has it.
+            if (ins.a >= m_inlined.argc) {
+                push_constant(Value::ValueUndefined);
+                return true;
+            }
+            std::size_t const at = m_inlined.split - m_inlined.argc + ins.a;
+            push(copy_of(m_stack[at], stack_home(at)));
+            return true;
+        }
         if (!m_layout.arguments || ins.a >= (1u << 24))
             return false;
         Reg const value = take_gpr();
@@ -4172,12 +4476,23 @@ bool Optimizer::native(std::uint32_t pc)
         // baseline reads it; its dead zone and a missing environment leave.
         if (!m_layout.scopes || ins.a > 16 || ins.b >= (1u << 20) || ins.flags != 0)
             return false;
+        Reg function = Reg::rax;
+        if (m_inlined.active) {
+            // A written-in callee's innermost environment is its
+            // function's scope (it makes none of its own).
+            std::size_t const at = m_inlined.split - m_inlined.argc - 2;
+            function = as_boxed(m_stack[at], stack_home(at));
+        }
         Reg const value = take_gpr();
         Label const exit = exit_at(pc);
         std::int32_t const at = static_cast<std::int32_t>(ins.b) * m_layout.binding_size;
-        a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
-        a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
-        a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8, -8));
+        if (m_inlined.active) {
+            a.mov(Reg::rax, Mem::at(function, m_layout.function_scope));
+        } else {
+            a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_envs_base));
+            a.mov32(Reg::rdx, Mem::at(frame_reg, m_layout.frame_envs_size));
+            a.mov(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8, -8));
+        }
         for (std::uint32_t i = 0; i < ins.a; ++i) {
             a.test(Reg::rax, Reg::rax);
             a.j(Cond::Equal, exit);
@@ -4236,7 +4551,7 @@ bool Optimizer::native(std::uint32_t pc)
     case Opcode::Binary:
         return binary_native(pc, ins);
     case Opcode::Jump:
-        if (ins.a >= m_count)
+        if (ins.a >= count() || m_inlined.active)
             return false;
         sync_all();
         a.jmp(m_at[ins.a]);
@@ -4245,7 +4560,7 @@ bool Optimizer::native(std::uint32_t pc)
     case Opcode::JumpIfTrue: {
         // A boolean a comparison just made; the truth of anything else is
         // the baseline's to work out.
-        if (m_stack.empty() || ins.a >= m_count)
+        if (m_stack.empty() || ins.a >= count() || m_inlined.active)
             return false;
         Slot const& condition = top();
         if (condition.where != Slot::InGpr || (m_gpr[condition.reg].known & KnownBoolean) == 0 || m_gpr[condition.reg].unboxed)
@@ -4258,9 +4573,9 @@ bool Optimizer::native(std::uint32_t pc)
         return true;
     }
     case Opcode::Return:
-        return return_native(pc);
+        return !m_inlined.active && return_native(pc);
     case Opcode::Call:
-        return call_native(pc, ins);
+        return call_native(pc, ins) || inline_call(pc, ins);
     case Opcode::GetName:
         return global_native(pc, ins);
     case Opcode::GetMemberNamed:
