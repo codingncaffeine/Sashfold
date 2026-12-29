@@ -90,8 +90,8 @@ std::string addons_page(AddonsPageContent const& content)
         body += "</p>\n";
     }
     if (!content.runs) {
-        body += "<p class=\"notice\">This build installs and lists extensions. It does not run them yet: "
-                "that part is still being built.</p>\n";
+        body += "<p class=\"notice\">This build installs extensions and opens their own pages, such as their options. "
+                "It does not run them in the pages you visit yet: that part is still being built.</p>\n";
     }
 
     std::size_t on = 0;
@@ -150,6 +150,8 @@ std::string addons_page(AddonsPageContent const& content)
                     ? "<a class=\"button\" href=\"" + escaped(asking("private-off", entry.id)) + "\">Keep out of private tabs</a>"
                     : "<a class=\"button\" href=\"" + escaped(asking("private-on", entry.id)) + "\">Allow in private tabs</a>";
             }
+            if (entry.enabled && !entry.options_page.empty())
+                body += "<a class=\"button\" href=\"" + escaped(entry.base_address() + entry.options_page) + "\">Options</a>";
             if (entry.unpacked())
                 body += "<a class=\"button\" href=\"" + escaped(addons_install_address(entry.path)) + "\">Reload</a>";
             body += "<a class=\"button danger\" href=\"" + escaped(asking("remove", entry.id)) + "\">Remove</a></div>";

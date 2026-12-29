@@ -1159,6 +1159,13 @@ std::string Url::port_string() const
     return port ? std::to_string(*port) : "";
 }
 
+std::string Url::serialize_standard_origin() const
+{
+    if (scheme == "chrome-extension" || scheme == "moz-extension")
+        return "null";
+    return serialize_origin();
+}
+
 std::string Url::serialize_origin() const
 {
     if (scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss"
@@ -1176,6 +1183,10 @@ std::string Url::serialize_origin() const
         if (inner && (inner->scheme == "http" || inner->scheme == "https"))
             return inner->serialize_origin();
     }
+    // An extension's pages share an origin of its own, as in the browsers
+    // the schemes come from.
+    if ((scheme == "chrome-extension" || scheme == "moz-extension") && !host.empty())
+        return scheme + "://" + serialize_host();
     return "null"; // file and non-special schemes: opaque origin
 }
 

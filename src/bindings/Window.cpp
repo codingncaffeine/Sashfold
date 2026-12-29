@@ -2017,6 +2017,10 @@ void install_window(Realm::Internals& in)
             std::optional<UrlObject*> const url = this_url(interp, this_value);
             if (!url)
                 return std::nullopt;
+            // (A URL's own origin is the standard's, whatever a document
+            // at that address would have: an extension's scheme has none.)
+            if (part_name == "origin")
+                return internals_of(interp).string((*url)->url.serialize_standard_origin());
             return internals_of(interp).string(url_part((*url)->url, part_name));
         };
         if (part == "origin") { // read-only (URL §6.4)

@@ -8,7 +8,7 @@ extensions-folder
 open about:addons
 assert-title Add-ons
 assert-text No extensions are installed.
-assert-text It does not run them yet
+assert-text This build installs extensions and opens their own pages
 
 # A Chrome package: its signature is checked, and the page says who it is.
 install-extension ../fixtures/extensions/sample.crx
@@ -18,6 +18,22 @@ assert-text Keeps a note for every page.
 assert-text A Chrome package · Manifest V3 · Signed by its publisher
 assert-text 1 of 1 on
 assert-no-text No extensions are installed.
+
+# Its own pages open from its own origin, and run its scripts there: the
+# options page from the list, the popup's page by its address. A file it
+# does not have is an error page, and so is an address no extension is at.
+click-text Options
+assert-title Notes options
+assert-url chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/options.html
+open chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/popup.html
+assert-title Notes
+page-script console.log("count:" + document.getElementById("count").textContent + ":" + location.origin)
+assert-console count:0:chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe
+open chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/missing.html
+assert-text has no file missing.html
+open chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html
+assert-text no extension is installed at that address
+open about:addons
 
 # Out of private tabs until it is let in.
 assert-text Kept out of private tabs.

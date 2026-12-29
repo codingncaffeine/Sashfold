@@ -226,6 +226,7 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
     entry.version = manifest->version;
     entry.installed_at = now;
     entry.private_refused = manifest->incognito == "not_allowed";
+    entry.options_page = manifest->options_page;
     // Whose package it is: a .crx is Chrome's and an .xpi Firefox's; a
     // folder is Firefox's when its manifest names a Firefox identity and
     // gives no Chrome key.
@@ -407,6 +408,7 @@ std::string Store::json() const
         out += ", \"version\": " + json_string(entry.version);
         out += ", \"description\": " + json_string(entry.description);
         out += ", \"path\": " + json_string(entry.path);
+        out += ", \"options\": " + json_string(entry.options_page);
         out += ", \"container\": \"" + std::string(container_name(entry.container)) + "\"";
         out += ", \"signature\": \"" + std::string(signature_name(entry.signature)) + "\"";
         out += ", \"manifest_version\": " + std::to_string(entry.manifest_version);
@@ -439,6 +441,7 @@ bool Store::restore(std::string_view json)
         entry.name = text_of(item, "name");
         entry.version = text_of(item, "version");
         entry.description = text_of(item, "description");
+        entry.options_page = text_of(item, "options");
         std::string const container = text_of(item, "container");
         entry.container = container == "xpi" ? Container::Xpi : container == "crx" ? Container::Crx : Container::Folder;
         std::string const signature = text_of(item, "signature");

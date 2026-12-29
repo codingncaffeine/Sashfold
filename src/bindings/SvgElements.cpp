@@ -2276,7 +2276,7 @@ void install_svg(Realm::Internals& in)
                 return internals.string(url->search());
             if (which == "hash")
                 return internals.string(url->hash());
-            return internals.string(url->serialize_origin());
+            return internals.string(url->serialize_standard_origin());
         };
     };
     for (std::string_view const name : { "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash" }) {

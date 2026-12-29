@@ -519,7 +519,7 @@ struct Runner {
         if (std::optional<net::Url> const url = net::parse_url(text)) {
             std::string const& scheme = url->scheme;
             if (scheme == "http" || scheme == "https" || scheme == "data" || scheme == "about"
-                || scheme == "file" || scheme == "view-source")
+                || scheme == "file" || scheme == "view-source" || scheme == "chrome-extension" || scheme == "moz-extension")
                 return url;
         }
         std::string generic = resolve(text).generic_string();

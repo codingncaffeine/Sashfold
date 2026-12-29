@@ -6,6 +6,7 @@
 // blocklists are asked before any request leaves: a refused request costs
 // no connection at all.
 
+#include "ext/Store.h"
 #include "net/Cache.h"
 #include "net/Connections.h"
 #include "net/Cookies.h"
@@ -82,6 +83,9 @@ public:
     // lists judge nothing and hide nothing. The sites to keep away from are
     // kept away from either way. Safe from any thread.
     void set_filtering(bool on) { m_filtering.store(on); }
+    // The reader's extensions, whose own addresses (chrome-extension:,
+    // moz-extension:) this answers from their packages (ext/Resources.h).
+    void set_extensions(std::shared_ptr<ext::Store> extensions) { m_extensions = std::move(extensions); }
     bool filtering() const { return m_filtering.load(); }
     net::Blocklists const& blocklists() const { return m_blocklists; }
 
@@ -150,6 +154,8 @@ public:
     net::TransportSecurity& transport_security() { return m_transport_security; }
 
 private:
+    std::shared_ptr<ext::Store> m_extensions;
+    net::FetchResult load_extension(net::Url const& url, net::Url const* requester) const;
     static net::FetchResult checked_response(net::FetchResult result, net::RequestGuard const& guard);
     // load(), with the body told to `tap` as it arrives when one is given,
     // and offered to `sink`, with a download's own headers, when one is.

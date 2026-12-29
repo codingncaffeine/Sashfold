@@ -43,7 +43,14 @@ struct Url {
     std::string serialize(bool exclude_fragment = false) const;
     std::string serialize_host() const; // brackets around IPv6
     std::string serialize_path() const;
-    std::string serialize_origin() const; // "null" for opaque origins
+    // The origin of a document at this URL: "null" for an opaque one. An
+    // extension's own addresses (chrome-extension:, moz-extension:) are an
+    // origin each, as in the browsers the schemes come from.
+    std::string serialize_origin() const;
+    // The origin as the URL Standard gives it for the URL alone, which is
+    // what URL.origin and a link's origin answer: "null" for every scheme
+    // the standard does not name, an extension's among them.
+    std::string serialize_standard_origin() const;
 
     // The WPT/CSSOM-shaped component views.
     std::string protocol() const { return scheme + ":"; }

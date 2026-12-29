@@ -42,6 +42,7 @@ struct Installed {
     std::string version;
     std::string description;
     std::string path; // the archive in the profile, or the folder it is read from
+    std::string options_page; // its page of settings, as a path of its own; empty when it has none
     Container container = Container::Folder;
     Signature signature = Signature::None;
     int manifest_version = 0;

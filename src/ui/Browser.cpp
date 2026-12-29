@@ -423,7 +423,7 @@ bool is_web_scheme(std::string const& scheme)
 bool is_navigable_scheme(std::string const& scheme)
 {
     return is_web_scheme(scheme) || scheme == "file" || scheme == "data" || scheme == "about"
-        || scheme == "view-source" || scheme == "reader";
+        || scheme == "view-source" || scheme == "reader" || scheme == "chrome-extension" || scheme == "moz-extension";
 }
 
 // strict-origin-when-cross-origin, the default: the full URL to the same
@@ -25301,6 +25301,7 @@ void Browser::set_extensions_directory(std::string directory)
 {
     m_impl->extensions->set_directory(std::move(directory));
 }
+std::shared_ptr<ext::Store> Browser::extension_store() const { return m_impl->extensions; }
 
 void Browser::set_user_themes_directory(std::string directory)
 {

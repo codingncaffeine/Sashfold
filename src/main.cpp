@@ -2232,6 +2232,7 @@ int run_script_mode(std::string const& script, bool update_goldens, int width, i
         ui::ShellLoader loader;
         loader.set_blocklists(load_blocklists(blocklists_path));
         ui::Browser browser(loader, load_theme(theme_path), width, height);
+        loader.set_extensions(browser.extension_store());
         browser.set_layered(layered);
         browser.set_pages_in_engines(in_engines);
         report_theme_pictures(browser);
@@ -2337,6 +2338,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     platform::Window* const waker = window.get();
     bindings::WorkerThreads worker_threads;
     ui::Browser browser(loader, load_theme(theme_file), window->width(), window->height());
+    loader.set_extensions(browser.extension_store());
     browser.set_theme_files(theme_path, theme_file);
     browser.set_profile_folder(profile);
     browser.set_filter_lists(loader.blocklists().summary(), blocklists_path);

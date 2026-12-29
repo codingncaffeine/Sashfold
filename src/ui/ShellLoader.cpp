@@ -1,5 +1,6 @@
 #include "ui/ShellLoader.h"
 
+#include "ext/Resources.h"
 #include "ui/PdfViewer.h"
 #include "ui/UpdatePackage.h"
 
@@ -532,6 +533,28 @@ std::vector<std::string> ShellLoader::container_names() const
     return names;
 }
 
+net::FetchResult ShellLoader::load_extension(net::Url const& url, net::Url const* requester) const
+{
+    if (!m_extensions)
+        return { std::nullopt, "no extension is installed at that address" };
+    std::string refusal;
+    std::optional<ext::Resource> resource = ext::serve(*m_extensions, url, requester, &refusal);
+    if (!resource)
+        return { std::nullopt, std::move(refusal) };
+    net::FetchResponse response;
+    response.status = 200;
+    response.status_text = "OK";
+    response.headers.push_back({ "Content-Type", std::move(resource->content_type) });
+    if (!resource->policy.empty())
+        response.headers.push_back({ "Content-Security-Policy", std::move(resource->policy) });
+    // Its pages may read its files from scripts (fetch, XMLHttpRequest).
+    if (requester && ext::is_extension_scheme(requester->scheme))
+        response.headers.push_back({ "Access-Control-Allow-Origin", requester->serialize_origin() });
+    response.body = std::move(resource->body);
+    response.final_url = url;
+    return { std::move(response), "" };
+}
+
 net::FetchResult ShellLoader::load(net::Url const& url, std::string const& referrer,
     bool bypass_cache, std::string_view container)
 {
@@ -620,6 +643,13 @@ net::FetchResult ShellLoader::load_document(net::Url const& url, std::string con
         return { std::nullopt, std::move(*refused) };
     if (url.scheme == "file")
         return load_file(url);
+    if (ext::is_extension_scheme(url.scheme)) {
+        // The reader's own navigation reads any page of an extension; one a
+        // page of the web sent the tab on reads only what is offered to it.
+        std::optional<net::Url> const from = referrer.empty() ? std::nullopt : net::parse_url(referrer);
+        bool const sent = from && (from->scheme == "http" || from->scheme == "https" || ext::is_extension_scheme(from->scheme));
+        return load_extension(url, sent ? &*from : nullptr);
+    }
     net::FetchOptions options;
     options.cookie_jar = &cookies(container);
     options.first_party = nullptr; // a navigation is its own first party
@@ -724,6 +754,8 @@ net::FetchResult ShellLoader::load_subresource(net::Url const& requested, net::U
             return { std::nullopt, "a web page cannot read local files" };
         return load_file(url);
     }
+    if (ext::is_extension_scheme(url.scheme))
+        return load_extension(url, &first_party);
     // Asked for ahead: what came, or what is on its way, is the answer. Its
     // redirects were judged by the lists alone — the page's policy was not
     // to hand then — so where it ended up is judged by the guard now.
@@ -962,6 +994,11 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
         if (request.method != "GET" && request.method != "HEAD")
             return { std::nullopt, "a local file takes no " + request.method };
         return load_file(url);
+    }
+    if (ext::is_extension_scheme(url.scheme)) {
+        if (request.method != "GET" && request.method != "HEAD")
+            return { std::nullopt, "an extension's file takes no " + request.method };
+        return load_extension(url, &first_party);
     }
     // A script asked for ahead of the parse or of its module graph — a
     // plain GET with the page's cookies, which is what was asked; the Accept

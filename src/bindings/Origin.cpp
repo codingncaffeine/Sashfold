@@ -52,7 +52,9 @@ std::optional<Origin> tuple_origin_of(net::Url const& url)
             return tuple_origin_of(*inner);
         return std::nullopt;
     }
-    if (url.scheme != "ftp" && url.scheme != "http" && url.scheme != "https" && url.scheme != "ws" && url.scheme != "wss")
+    // An extension's own pages are one origin: its scheme and its host.
+    bool const extension = (url.scheme == "chrome-extension" || url.scheme == "moz-extension") && !url.host.empty();
+    if (!extension && url.scheme != "ftp" && url.scheme != "http" && url.scheme != "https" && url.scheme != "ws" && url.scheme != "wss")
         return std::nullopt;
     Origin origin;
     origin.scheme = url.scheme;

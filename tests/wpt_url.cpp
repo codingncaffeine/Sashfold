@@ -101,7 +101,7 @@ int main(int argc, char** argv)
         bool ok = href && href->is_string() && serialized == href->as_string();
         if (ok) {
             if (JsonValue const* origin = entry.get("origin"); origin && origin->is_string())
-                ok = url->serialize_origin() == origin->as_string();
+                ok = url->serialize_standard_origin() == origin->as_string();
         }
         if (ok) {
             ++passed;

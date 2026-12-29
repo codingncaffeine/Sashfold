@@ -7,6 +7,7 @@
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
 #include "ext/Package.h"
+#include "ext/Resources.h"
 #include "ext/Store.h"
 #include "Test.h"
 
@@ -566,6 +567,88 @@ int main(int argc, char** argv)
         CHECK(!store.install(fixtures + "/missing.xpi", 4000, &why).has_value());
         CHECK(!why.empty());
         CHECK_EQ(store.list().size(), std::size_t { 2 });
+
+        // --- An extension's own origin -------------------------------------------
+        CHECK(store.set_enabled(sample_id, true));
+        {
+            auto const url = [](std::string const& address) { return *net::parse_url(address); };
+            std::string const base = "chrome-extension://" + sample_id + "/";
+            std::string reason;
+            // The reader's own navigation: a page, under the manifest's policy.
+            std::optional<Resource> const popup = serve(store, url(base + "popup.html?tab=3#top"), nullptr, &reason);
+            CHECK(popup.has_value());
+            if (popup) {
+                CHECK_EQ(popup->content_type, std::string("text/html; charset=utf-8"));
+                CHECK_EQ(popup->policy, std::string("script-src 'self'; object-src 'none'"));
+                CHECK(std::string(popup->body.begin(), popup->body.end()).find("<title>Notes</title>") != std::string::npos);
+            }
+            // Its own pages read everything, a picture and a script included.
+            net::Url const own = url(base + "popup.html");
+            std::optional<Resource> const script = serve(store, url(base + "scripts/popup.js"), &own, &reason);
+            CHECK(script && script->content_type == "text/javascript; charset=utf-8" && script->policy.empty());
+            CHECK(serve(store, url(base + "manifest.json"), &own).has_value());
+            // A style sheet has its words filled in.
+            std::optional<Resource> const sheet = serve(store, url(base + "content.css"), &own);
+            CHECK(sheet.has_value());
+            if (sheet)
+                CHECK_EQ(std::string(sheet->body.begin(), sheet->body.end()), std::string(".sample-note { outline: 1px solid left; }\n"));
+            // A page of the web reads what is offered to its site, and nothing else.
+            net::Url const listed = url("https://www.example.org/article");
+            net::Url const stranger = url("https://example.com/");
+            CHECK(serve(store, url(base + "icons/16.png"), &listed).has_value());
+            CHECK(!serve(store, url(base + "icons/16.png"), &stranger, &reason).has_value());
+            CHECK(reason.find("does not offer") != std::string::npos);
+            CHECK(!serve(store, url(base + "popup.html"), &listed).has_value());
+            CHECK(!serve(store, url(base + "scripts/popup.js"), &listed).has_value());
+            // Another extension is a stranger too.
+            net::Url const other = url("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/page.html");
+            CHECK(!serve(store, url(base + "popup.html"), &other).has_value());
+            // What is not there, what leaves the package, the other store's scheme.
+            CHECK(!serve(store, url(base + "missing.html"), nullptr, &reason).has_value());
+            CHECK(reason.find("has no file") != std::string::npos);
+            CHECK(!serve(store, url(base), nullptr).has_value());
+            CHECK(!serve(store, url("moz-extension://" + sample_id + "/popup.html"), nullptr).has_value());
+            CHECK(!serve(store, url("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html"), nullptr, &reason).has_value());
+            CHECK(reason.find("no extension is installed") != std::string::npos);
+            CHECK(!serve(store, url("https://example.org/popup.html"), nullptr).has_value());
+            // The Firefox one answers at its own origin, by the host no site can guess.
+            std::optional<Installed> const fox = store.find("notes@example.org");
+            if (fox) {
+                CHECK(serve(store, url(fox->base_address() + "options.html"), nullptr).has_value());
+                CHECK(!serve(store, url("moz-extension://notes@example.org/options.html"), nullptr).has_value());
+            }
+            // Off: nothing answers, for its own pages either.
+            CHECK(store.set_enabled(sample_id, false));
+            CHECK(!serve(store, url(base + "popup.html"), nullptr, &reason).has_value());
+            CHECK(reason.find("turned off") != std::string::npos);
+            CHECK(!serve(store, url(base + "scripts/popup.js"), &own).has_value());
+            CHECK(store.set_enabled(sample_id, true));
+
+            CHECK(is_extension_scheme("chrome-extension") && is_extension_scheme("moz-extension") && !is_extension_scheme("https"));
+            CHECK_EQ(content_type_of("a/b/font.WOFF2"), std::string("font/woff2"));
+            CHECK_EQ(content_type_of("module.wasm"), std::string("application/wasm"));
+            CHECK_EQ(content_type_of("a.b/LICENSE"), std::string("application/octet-stream"));
+            CHECK_EQ(content_type_of("x.unknown"), std::string("application/octet-stream"));
+
+            // A Manifest V2 list of background scripts gets a page of its own.
+            std::optional<Manifest> const old_style = parse_manifest(R"({ "manifest_version": 2, "name": "Old", "version": "1",
+                "background": { "scripts": ["a.js", "lib/b\"c.js"] } })");
+            CHECK(old_style.has_value());
+            if (old_style) {
+                std::string const page = background_page_for(*old_style);
+                CHECK(page.find("<script src=\"/a.js\"></script>") != std::string::npos);
+                CHECK(page.find("src=\"/lib/b&quot;c.js\"") != std::string::npos);
+                CHECK(page.find("type=\"module\"") == std::string::npos);
+            }
+            // The sample has a service worker beside its scripts: both browsers'
+            // forms in one manifest, and the generated page is there for it.
+            std::optional<Resource> const background = serve(store, url(base + std::string(generated_background_page)), nullptr);
+            CHECK(background.has_value());
+            if (background)
+                CHECK(std::string(background->body.begin(), background->body.end()).find("type=\"module\" src=\"/scripts/background.js\"") != std::string::npos);
+            CHECK(!serve(store, url(base + std::string(generated_background_page)), &listed).has_value());
+        }
+        CHECK(store.set_enabled(sample_id, false));
 
         // Removed: off the list, its copy gone; the developer's folder stays.
         std::string const copy = store.find(sample_id)->path;

@@ -55,6 +55,10 @@ namespace sashfold::dom {
 class Element; // dom/Dom.h
 }
 
+namespace sashfold::ext {
+class Store;
+}
+
 namespace sashfold::ui {
 
 class SpellService;
@@ -727,6 +731,9 @@ public:
     // Where the extensions the reader installs are kept (ext/Store.h): a
     // folder of the profile. Empty (as unsaid): none can be installed.
     void set_extensions_directory(std::string directory);
+    // The list itself, for the loader that answers for extensions' own
+    // addresses: one object, shared with every page's engine.
+    std::shared_ptr<ext::Store> extension_store() const;
     // Where about:themes reads Firefox's themes from: the add-ons site's
     // search endpoint, unless a harness names a file of the same shape.
     void set_theme_gallery_source(std::string address);
