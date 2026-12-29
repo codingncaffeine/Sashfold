@@ -5802,6 +5802,168 @@ std::shared_ptr<Bitmap> paint_scroller_contents(layout::LayoutResult const& page
 namespace {
 
 // The page recorded into a list that holds nothing yet.
+// Whether every pixel of a picture is opaque: looked at once for a picture
+// and remembered while the picture lives (a thread's own memory, as its
+// scaled pictures are).
+bool every_pixel_opaque(std::shared_ptr<Bitmap const> const& picture)
+{
+    if (!picture || picture->width() <= 0 || picture->height() <= 0)
+        return false;
+    struct Known {
+        std::weak_ptr<Bitmap const> picture;
+        bool opaque = false;
+    };
+    thread_local std::unordered_map<Bitmap const*, Known> known;
+    if (auto const found = known.find(picture.get()); found != known.end()) {
+        if (found->second.picture.lock() == picture)
+            return found->second.opaque;
+        known.erase(found);
+    }
+    if (known.size() >= 256)
+        std::erase_if(known, [](auto const& entry) { return entry.second.picture.expired(); });
+    if (known.size() >= 1024)
+        known.clear();
+    std::vector<std::uint8_t> const& pixels = picture->pixels();
+    bool opaque = true;
+    for (std::size_t at = 3; at < pixels.size(); at += 4) {
+        if (pixels[at] != 255) {
+            opaque = false;
+            break;
+        }
+    }
+    known.emplace(picture.get(), Known { picture, opaque });
+    return opaque;
+}
+
+// What is drawn and then covered whole is not drawn (occlusion, as every
+// compositor culls what an opaque layer hides): an item of the list's own
+// level — or a group, with all that is in it — whose every pixel a later
+// item paints over opaquely is made an item that draws nothing, and an
+// item covered at one end is drawn through a clip that leaves the covered
+// end out. The later item is a color with no clearness in it, or a picture
+// with none, drawn through a plain rectangle of a clip; only those that
+// cover a good part of the picture are looked at.
+//
+// Left alone: a list in which something reads what is painted around it (a
+// backdrop filter) or under a box being watched; and, behind a group that
+// is not itself covered whole, everything — a group may blend with what
+// lies under it.
+void hide_covered(DisplayList& list)
+{
+    using Kind = DisplayList::Kind;
+    if (list.reads_around || list.watched || list.items.size() < 2 || list.width <= 0 || list.height <= 0)
+        return;
+    struct Entry {
+        std::uint32_t first = 0;
+        std::uint32_t last = 0;
+        bool group = false;
+        bool hidden = false;
+        Rect touched;
+    };
+    auto const through_clip = [&list](DisplayList::Item const& item) {
+        DisplayList::Clip const& clip = list.clips[item.clip];
+        return clip.rect ? intersect(item.bounds, *clip.rect) : item.bounds;
+    };
+    std::vector<Entry> entries;
+    entries.reserve(list.items.size());
+    for (std::uint32_t at = 0; at < list.items.size();) {
+        DisplayList::Item const& item = list.items[at];
+        if (item.kind == Kind::End || item.clip >= list.clips.size())
+            return; // not a list this pass understands
+        Entry entry;
+        entry.first = at;
+        entry.group = DisplayList::is_group(item.kind);
+        entry.last = entry.group ? list.groups[item.data].end : at;
+        if (entry.last < at || entry.last >= list.items.size())
+            return;
+        entry.touched = through_clip(item);
+        entries.push_back(entry);
+        at = entry.last + 1;
+    }
+    // What an item covers with no clearness left in it, if anything.
+    auto const covered_by = [&](DisplayList::Item const& item) -> Rect {
+        if (list.clips[item.clip].rounds != 0)
+            return {};
+        switch (item.kind) {
+        case Kind::FillRect:
+            return item.color.a == 255 ? through_clip(item) : Rect {};
+        case Kind::Picture: {
+            DisplayList::Picture const& picture = list.pictures[item.data];
+            return picture.video || every_pixel_opaque(picture.bitmap) ? through_clip(item) : Rect {};
+        }
+        case Kind::Tiles: {
+            DisplayList::Tiles const& tiles = list.tiles[item.data];
+            if (!tiles.picture || !(tiles.start_x < tiles.end_x) || !(tiles.start_y < tiles.end_y))
+                return {};
+            // (The first tile, which is always drawn; the rest are more.)
+            Rect const tile = intersect(snap(tiles.start_x, tiles.start_y, tiles.width, tiles.height), through_clip(item));
+            return !tile.is_empty() && every_pixel_opaque(tiles.picture) ? tile : Rect {};
+        }
+        default:
+            return {};
+        }
+    };
+    auto const holds = [](Rect const& outer, Rect const& inner) {
+        return inner.x >= outer.x && inner.y >= outer.y && inner.right() <= outer.right() && inner.bottom() <= outer.bottom();
+    };
+    long long const enough = static_cast<long long>(list.width) * list.height / 16;
+    int looked = 0;
+    for (std::size_t k = entries.size(); k-- > 1 && looked < 16;) {
+        Entry const& over = entries[k];
+        if (over.group || over.hidden || static_cast<long long>(over.touched.width) * over.touched.height < enough)
+            continue;
+        Rect const covered = covered_by(list.items[over.first]);
+        if (static_cast<long long>(covered.width) * covered.height < enough)
+            continue;
+        ++looked;
+        for (std::size_t j = k; j-- > 0;) {
+            Entry& under = entries[j];
+            if (under.hidden || under.touched.is_empty())
+                continue;
+            if (holds(covered, under.touched)) {
+                under.hidden = true;
+                for (std::uint32_t at = under.first; at <= under.last; ++at) {
+                    DisplayList::Item& item = list.items[at];
+                    item.kind = Kind::FillRect;
+                    item.color = Color::rgba(0, 0, 0, 0);
+                    item.bounds = Rect {};
+                    item.data = 0;
+                }
+            } else if (under.group) {
+                break;
+            } else if (Rect const hidden = intersect(covered, under.touched);
+                       static_cast<long long>(hidden.width) * hidden.height >= enough) {
+                // Covered in part, and what is left of it is one rectangle
+                // (the cover takes it from side to side at one end, or from
+                // top to bottom at one side: a strip of a page painted
+                // taller than the picture over it): drawn through a clip
+                // that is what is left.
+                Rect const& all = under.touched;
+                Rect rest;
+                if (hidden.x == all.x && hidden.right() == all.right() && hidden.y == all.y)
+                    rest = Rect { all.x, hidden.bottom(), all.width, all.bottom() - hidden.bottom() };
+                else if (hidden.x == all.x && hidden.right() == all.right() && hidden.bottom() == all.bottom())
+                    rest = Rect { all.x, all.y, all.width, hidden.y - all.y };
+                else if (hidden.y == all.y && hidden.bottom() == all.bottom() && hidden.x == all.x)
+                    rest = Rect { hidden.right(), all.y, all.right() - hidden.right(), all.height };
+                else if (hidden.y == all.y && hidden.bottom() == all.bottom() && hidden.right() == all.right())
+                    rest = Rect { all.x, all.y, hidden.x - all.x, all.height };
+                else
+                    continue;
+                DisplayList::Item& item = list.items[under.first];
+                DisplayList::Clip narrowed = list.clips[item.clip];
+                narrowed.rect = rest;
+                list.clips.push_back(narrowed);
+                item.clip = static_cast<std::uint32_t>(list.clips.size() - 1);
+                // (A gradient is cut to a rectangle of its own.)
+                if (item.kind == Kind::Tiles && !list.tiles[item.data].picture)
+                    list.tiles[item.data].clip = intersect(list.tiles[item.data].clip, rest);
+                under.touched = rest;
+            }
+        }
+    }
+}
+
 void record_page_into(DisplayList& list, int width, int height, std::optional<Rect> clip, layout::LayoutResult const& page,
     float offset_x, float offset_y, layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls,
     std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart,
@@ -5850,6 +6012,7 @@ void record_page_into(DisplayList& list, int width, int height, std::optional<Re
         return;
     }
     paint_page_over(target, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes, apart);
+    hide_covered(list);
 }
 
 // The list a thread's last painting was recorded in, emptied: the next is

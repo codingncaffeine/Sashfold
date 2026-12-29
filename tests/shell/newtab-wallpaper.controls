@@ -29,5 +29,5 @@ plant s~            new_tab_look = std::move\(look\);\n            refresh_new_t
 # A tab takes another wallpaper every time its page is made again: seen when its panel is opened. (Every such turn of the shuffle moves the folder's pictures later on too.)
 control kept
 file src/ui/Browser.cpp
-fails 33 104 106 108 112
+fails 33 104 106 108 110 112
 plant s~        if \(tab && tab->wallpaper_for == chosen_from~        if (false \&\& tab \&\& tab->wallpaper_for == chosen_from~
