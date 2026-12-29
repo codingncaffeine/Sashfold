@@ -443,6 +443,11 @@ int main(int argc, char** argv)
             CHECK(manifest->options_in_tab);
             CHECK_EQ(manifest->gecko_id, std::string("{c0ffee00-1111-2222-3333-444455556666}"));
             CHECK_EQ(manifest->side_panel, std::string("side.html"));
+            // Where a sign-in it starts ends: Chrome's by the id, Firefox's by the id's SHA-1.
+            CHECK_EQ(identity_redirect_address("degkfnehkilfheoamlbfkpdcbdjcpgbe", false),
+                std::string("https://degkfnehkilfheoamlbfkpdcbdjcpgbe.chromiumapp.org/"));
+            CHECK_EQ(identity_redirect_address("margin@fixtures.example", true),
+                std::string("https://2f7b0bc415a71b302a38aa266da41c862719d105.extensions.allizom.org/"));
             // A sidebar opens when its extension is installed unless the manifest says not to.
             CHECK(manifest->side_panel_at_install);
             CHECK(manifest->side_panel_title.empty());

@@ -99,6 +99,7 @@ void install_extension_api(Realm::Internals& in)
     auto const put = [&](std::string_view name, js::Value value) { bridge->put(interpreter.key(name), value, js::builtin_attributes); };
     put("id", in.string(context->id));
     put("base", in.string(context->base_address));
+    put("redirect", in.string(context->redirect_address));
     put("manifest", in.string(context->manifest_json));
     put("locale", in.string(context->ui_locale));
     put("version", in.string(SASHFOLD_VERSION));

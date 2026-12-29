@@ -31,6 +31,11 @@ struct ApiAnswer {
 // with an error that names it.
 ApiAnswer answer_call(Store& store, std::uint64_t caller, std::string_view method, std::string_view args_json);
 
+// The address a sign-in an extension starts (identity.launchWebAuthFlow) is
+// sent back to: no site's, and read by the browser alone. Chrome names it
+// by the extension's id; Firefox by the SHA-1 of the id, in hexadecimal.
+std::string identity_redirect_address(std::string_view id, bool firefox);
+
 // Whether the method is one the shell that keeps the tabs answers (its
 // tabs and windows), which the page's host hands on to it.
 bool is_shell_method(std::string_view method);

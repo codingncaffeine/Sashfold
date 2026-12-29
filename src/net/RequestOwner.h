@@ -17,6 +17,9 @@ struct RequestOwner {
     // for a frame of the page's own document, -1 for the page's document.
     std::int64_t frame = 0;
     std::int64_t parent_frame = -1;
+    // The sign-in an extension began in the page that asks (its number,
+    // ext/Requests.h); 0 for none. A page shown in no tab has one too.
+    std::uint64_t flow = 0;
 };
 
 namespace detail {

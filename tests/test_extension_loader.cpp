@@ -30,7 +30,8 @@ using namespace sashfold::ext;
 namespace {
 
 // Answers every request with its own head as the body, so that what was
-// sent can be read back; /moved sends the asker on.
+// sent can be read back; /moved sends the asker on, and /signin sends it
+// to an address that is an extension's and no site's.
 class EchoServer {
 public:
     EchoServer()
@@ -91,6 +92,9 @@ private:
         std::string response;
         if (path == "/moved") {
             response = "HTTP/1.1 303 See Other\r\nLocation: /plain?after\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        } else if (path == "/signin") {
+            response = "HTTP/1.1 302 Found\r\nLocation: https://sign-in-end.test/back?code=7#token=9\r\n"
+                       "Content-Length: 0\r\nConnection: close\r\n\r\n";
         } else {
             std::string lowered = head;
             for (char& c : lowered)
@@ -427,6 +431,34 @@ int main(int argc, char** argv)
         heard = listening.take();
         if (heard.size() == 6)
             CHECK(text_in(heard[2].details, "requestHeaders").find("{\"name\":\"X-Listener\",\"value\":\"was here\"}") != std::string::npos); // as it was sent
+        // --- A sign-in's end ------------------------------------------------------------
+        // The page a sign-in was opened in is sent by the service to the
+        // extension's own address: the request for it is refused where it
+        // stands, and the address kept whole, with what follows its `#`.
+        // A page of another sign-in, or of none, is not watched, and
+        // neither is anything but the page's own document.
+        {
+            std::string const end = "https://sign-in-end.test/";
+            store->requests().watch_flow(5, { end });
+            CHECK(store->requests().active());
+            {
+                net::RequestOwnerScope const other(net::RequestOwner { 42, 0, -1, 6 });
+                CHECK(body_of(loader.load(server.url("/signin"), "", false)).find("blocked by an extension") == std::string::npos);
+            }
+            {
+                net::RequestOwnerScope const signing(net::RequestOwner { 42, 0, -1, 5 });
+                (void)fetch("/signin"); // a request of the page's, and not its document
+                CHECK(!store->requests().flow_ended(5).has_value());
+                CHECK_EQ(body_of(loader.load(server.url("/signin"), "", false)), std::string("(blocked by an extension: the sign-in it was opened for)"));
+            }
+            CHECK_EQ(store->requests().flow_ended(5).value_or("(not ended)"), end + "back?code=7#token=9");
+            CHECK(!store->requests().flow_ended(5).has_value()); // handed over once
+            store->requests().watch_flow(7, { end });
+            store->requests().forget_flow(7);
+            net::RequestOwnerScope const forgotten(net::RequestOwner { 42, 0, -1, 7 });
+            CHECK(body_of(loader.load(server.url("/signin"), "", false)).find("the sign-in") == std::string::npos);
+            heard = listening.take();
+        }
         // A server's redirect is told of, and what it leads to is the same request.
         CHECK(body_of(fetch("/moved")).find("get /plain?after") != std::string::npos);
         heard = listening.take();

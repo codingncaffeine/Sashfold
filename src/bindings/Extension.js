@@ -1582,6 +1582,35 @@ if (manifest().sidebar_action) {
     };
 }
 
+// --- identity -----------------------------------------------------------------------
+// Signing in to a service for the extension: the page of the service is
+// opened by the shell, which watches it for the address the service sends
+// the reader back to — an address of the extension's own that is no site.
+// Chrome's own account (getAuthToken and the rest) is not here: there is
+// no account the browser is signed in to, which is what those then say.
+if (asksFor("identity")) {
+    const identity = {
+        getRedirectURL: function (path) {
+            const rest = path === undefined || path === null ? "" : String(path);
+            return bridge.redirect + (rest.charAt(0) === "/" ? rest.slice(1) : rest);
+        },
+        launchWebAuthFlow: method(function (details) {
+            return ask("identity.launchWebAuthFlow", { details: details === null || details === undefined ? {} : details });
+        }),
+    };
+    if (!gecko) {
+        ObjectAssign(identity, silentEvents(["onSignInChanged"]), {
+            getAuthToken: method(function () { return Promise_.reject(new Error_("The user is not signed in.")); }),
+            getProfileUserInfo: method(function () { return { email: "", id: "" }; }),
+            removeCachedAuthToken: method(function () {}),
+            clearAllCachedAuthTokens: method(function () {}),
+            getAccounts: method(function () { return []; }),
+            AccountStatus: names("SYNC", "ANY"),
+        });
+    }
+    waiting_namespaces.identity = identity;
+}
+
 // --- userScripts, contentScripts ---------------------------------------------------
 // Scripts whose source the extension holds, registered to run in pages
 // (ext/Scripts.h). Chrome keeps this API off until the reader turns on a

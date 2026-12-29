@@ -225,6 +225,7 @@ double coarse_clock_ms();
 struct ExtensionContext {
     std::string id;
     std::string base_address; // "chrome-extension://<id>/"
+    std::string redirect_address; // where a sign-in it starts is sent back to (identity.getRedirectURL)
     std::string manifest_json; // its manifest as plain JSON
     std::string ui_locale; // "en-US"
     bool private_tab = false;

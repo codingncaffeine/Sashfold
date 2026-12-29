@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/extension-identity.script: the address that ends a sign-in is caught, a Firefox sign-in may end only at an address of the extension's, a tab the reader closes is their no, and a sign-in tried without the reader ends when its page has loaded.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-identity.script
+
+# A sign-in's page sent to the extension's address is let go there.
+control caught
+file src/ext/Requests.cpp
+fails 49 50 51 56 59 60 65 68 73 80
+plant s~                if \(address\.starts_with\(end\)\) \{~                if (address.starts_with(end) \&\& info.flow == 0) {~
+
+# A Firefox sign-in may name any address to end at.
+control ends
+file src/ui/Browser.cpp
+fails 24
+plant s~                if \(!end\.starts_with\(own\) && !end\.starts_with\(loopback\)\) \{~                if (false) {~
+
+# The tab of a sign-in closed by the reader is waited for all the same.
+control closed
+file src/ui/Browser.cpp
+fails 74
+plant s~                    if \(!its_tab\)\n                        refusal = flow\.firefox~                    if (false)\n                        refusal = flow.firefox~
+
+# A sign-in tried without the reader waits out its whole time, whatever it was asked.
+control quiet
+file src/ui/Browser.cpp
+fails 81
+plant s~flow\.ends_at_load = flag\("abortOnLoadForNonInteractive", true\);~flow.ends_at_load = flag("abortOnLoadForNonInteractive", false) \&\& false;~
+
+# A sign-in told to wait for its time ends as soon as its page has loaded.
+control timed
+file src/ui/Browser.cpp
+fails 96
+plant s~flow\.ends_at_load = flag\("abortOnLoadForNonInteractive", true\);~flow.ends_at_load = flag("abortOnLoadForNonInteractive", true) || true;~

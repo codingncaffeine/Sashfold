@@ -1,5 +1,7 @@
 #include "ext/Api.h"
 
+#include "crypto/Sha1.h"
+
 #include "core/Json.h"
 #include "ext/Storage.h"
 #include "net/Cookies.h"
@@ -465,6 +467,20 @@ ApiAnswer management_call(Store& store, Context const& caller, std::string_view 
     return failed("management." + std::string(verb) + " is not supported yet.");
 }
 
+std::string identity_redirect_address(std::string_view id, bool firefox)
+{
+    if (!firefox)
+        return "https://" + std::string(id) + ".chromiumapp.org/";
+    crypto::Sha1::Digest const digest
+        = crypto::Sha1::hash(std::span<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(id.data()), id.size()));
+    std::string name;
+    for (std::uint8_t const byte : digest) {
+        name += "0123456789abcdef"[byte >> 4];
+        name += "0123456789abcdef"[byte & 15];
+    }
+    return "https://" + name + ".extensions.allizom.org/";
+}
+
 bool is_shell_method(std::string_view method)
 {
     if (method == "tabs.sendMessage" || method == "tabs.connect")
@@ -476,7 +492,7 @@ bool is_shell_method(std::string_view method)
     if (Scripts::answers(method))
         return false; // the scripts an extension registers: the store's
     if (method.starts_with("downloads.") || method.starts_with("offscreen.") || method.starts_with("notifications.")
-        || method.starts_with("sidePanel."))
+        || method.starts_with("sidePanel.") || method.starts_with("identity."))
         return true; // the downloads are the shell's, the pages shown nowhere and the desktop's notices
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }

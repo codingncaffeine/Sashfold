@@ -320,9 +320,43 @@ void Requests::write(Extension const& extension) const
     std::filesystem::rename(scratch, extension.file, ignored);
 }
 
+// (Under m_flow_mutex.)
+void Requests::count_flows()
+{
+    m_flow_count.store(m_flows.size());
+    m_flows_ended.store(static_cast<std::size_t>(
+        std::count_if(m_flows.begin(), m_flows.end(), [](auto const& flow) { return flow.second.ended.has_value(); })));
+}
+
+void Requests::watch_flow(std::uint64_t flow, std::vector<std::string> ends)
+{
+    std::lock_guard lock(m_flow_mutex);
+    m_flows[flow] = Flow { std::move(ends), std::nullopt };
+    count_flows();
+}
+
+std::optional<std::string> Requests::flow_ended(std::uint64_t flow)
+{
+    std::lock_guard lock(m_flow_mutex);
+    auto const found = m_flows.find(flow);
+    if (found == m_flows.end() || !found->second.ended)
+        return std::nullopt;
+    std::optional<std::string> ended = std::move(found->second.ended);
+    m_flows.erase(found);
+    count_flows();
+    return ended;
+}
+
+void Requests::forget_flow(std::uint64_t flow)
+{
+    std::lock_guard lock(m_flow_mutex);
+    m_flows.erase(flow);
+    count_flows();
+}
+
 bool Requests::active()
 {
-    if (m_listener_count.load() != 0)
+    if (m_listener_count.load() != 0 || m_flow_count.load() != 0)
         return true;
     std::lock_guard lock(m_mutex);
     sync();
@@ -463,7 +497,27 @@ void Requests::note(Extension& extension, NetRule const& rule, std::string const
 RequestVerdict Requests::before_request(RequestInfo const& info)
 {
     RequestVerdict verdict;
-    if (!info.url || !judged_scheme(info.url->scheme))
+    if (!info.url)
+        return verdict;
+    // A sign-in's page sent to the address that ends it: before any rule,
+    // for no extension has a say over where another's sign-in ends.
+    if (info.flow != 0 && info.type == RequestType::MainFrame && m_flow_count.load() != 0) {
+        std::lock_guard lock(m_flow_mutex);
+        auto const flow = m_flows.find(info.flow);
+        if (flow != m_flows.end() && !flow->second.ended) {
+            std::string const address = info.url->serialize();
+            for (std::string const& end : flow->second.ends) {
+                if (address.starts_with(end)) {
+                    flow->second.ended = address;
+                    count_flows();
+                    verdict.kind = RequestVerdict::Kind::Block;
+                    verdict.by = "the sign-in it was opened for";
+                    return verdict;
+                }
+            }
+        }
+    }
+    if (!judged_scheme(info.url->scheme))
         return verdict;
     if ((info.initiator && is_extension_scheme(info.initiator->scheme)) || (info.top && is_extension_scheme(info.top->scheme)))
         return verdict;

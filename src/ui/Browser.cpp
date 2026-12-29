@@ -678,6 +678,8 @@ struct Browser::Impl {
         // A side page an extension asked for to do what its service worker
         // cannot (the offscreen API): shown nowhere, and no background.
         bool offscreen = false;
+        // The sign-in an extension opened the page for (AuthFlow); 0: none.
+        std::uint64_t flow = 0;
         // An extension's popup: a side page that is shown, in a panel under
         // the extension's button. `panel_room` is the room its page is laid
         // out in, and the two after it what its document asks for, as the
@@ -2662,6 +2664,7 @@ struct Browser::Impl {
     {
         net::RequestOwner owner;
         owner.tab = tab.side ? std::int64_t { -1 } : static_cast<std::int64_t>(tab_id(tab));
+        owner.flow = tab.flow;
         return owner;
     }
     // The number of the frame an element of the tab's page holds.
@@ -2700,6 +2703,7 @@ struct Browser::Impl {
         bool panel = false; // the extension's popup, and not its background
         bool offscreen = false; // a document it asked for through the offscreen API
         bool dock = false; // its side panel, open beside the page in front
+        std::uint64_t flow = 0; // a sign-in of its that needs no reader, tried where nothing is shown (AuthFlow)
         // Who is waiting to hear that an offscreen document has loaded: the
         // context that asked for it, and the reply it waits for.
         std::uint64_t asked_by = 0;
@@ -2745,6 +2749,232 @@ struct Browser::Impl {
     {
         return !engine_self && extensions && extensions->changes() != extensions_seen;
     }
+    // --- An extension's sign-in (identity.launchWebAuthFlow) ----------------------
+    // The extension names a page of a service, where the reader signs in
+    // and lets the extension act for them; the service then sends the
+    // browser to an address that is the extension's alone and no site at
+    // all (ext::identity_redirect_address), with the outcome written in
+    // it. The page is opened in a tab — or, where the extension asks for no
+    // reader, in a page shown nowhere — and its requests are watched for
+    // that address (ext::Requests::watch_flow). Reached, the page is closed
+    // and the extension handed the address; a tab the reader closes first
+    // is their no, and a page shown nowhere that loads and is not sent
+    // there needs the reader.
+    struct AuthFlow {
+        std::uint64_t number = 0;
+        std::string extension;
+        std::uint64_t caller = 0; // who waits for the answer, and under which number
+        std::uint64_t reply = 0;
+        std::uint64_t tab = 0; // the tab it is in; 0: a page shown nowhere
+        std::uint64_t came_from = 0; // the tab that was in front, which is in front again after
+        bool firefox = false;
+        bool ends_at_load = true; // of one shown nowhere: it has failed once its page has loaded
+        double until = 0; // and in any case by then, on the window's clock (script_now)
+    };
+    std::vector<AuthFlow> auth_flows;
+    std::optional<std::uint64_t> pending_flow; // the one just begun, whose reply's number comes next
+    std::uint64_t next_flow = 1;
+    // Whether the page of a sign-in tried where nothing is shown has come
+    // to rest.
+    bool flow_page_loaded(AuthFlow const& flow) const
+    {
+        auto const its_page = std::find_if(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return page.flow == flow.number; });
+        if (its_page == side_pages.end())
+            return true; // gone: there is nothing to wait for
+        Engine const* const engine = its_page->tab->engine.get();
+        return engine && !(engine->threaded ? its_page->tab->page_loading : engine->browser->has_pending_load()) && its_page->tab->current()
+            && its_page->tab->current()->url.scheme != "about";
+    }
+    // Whether a sign-in has a step owed now: one that reached its end, or
+    // one tried where nothing is shown that has failed — its page loaded,
+    // or its time ran out. (The time itself is a timer of the window's:
+    // next_flow_ms.)
+    bool flows_waiting() const
+    {
+        if (engine_self || auth_flows.empty())
+            return false;
+        if (extensions->requests().flows_ended() != 0)
+            return true;
+        return std::any_of(auth_flows.begin(), auth_flows.end(), [&](AuthFlow const& flow) {
+            return flow.tab == 0 && flow.reply != 0 && ((flow.ends_at_load && flow_page_loaded(flow)) || script_now() >= flow.until);
+        });
+    }
+    std::optional<double> next_flow_ms() const
+    {
+        std::optional<double> due;
+        for (AuthFlow const& flow : auth_flows) {
+            if (flow.tab != 0)
+                continue;
+            double const left = std::max(0.0, flow.until - script_now());
+            if (!due || left < *due)
+                due = left;
+        }
+        return due;
+    }
+
+    ext::ApiAnswer identity_call(ext::Installed const& installed, std::uint64_t caller, std::string const& method, JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        if (method != "identity.launchWebAuthFlow") {
+            answer.error = method + " is not supported yet.";
+            return answer;
+        }
+        bool const firefox = installed.flavor == ext::Flavor::Firefox;
+        JsonValue const* const details = args.get("details");
+        JsonValue const* const given = details ? details->get("url") : nullptr;
+        std::optional<net::Url> const url = given && given->is_string() ? net::parse_url(given->as_string()) : std::nullopt;
+        if (!url || (url->scheme != "https" && url->scheme != "http")) {
+            answer.error = firefox ? "details.url is invalid" : "Authorization page could not be loaded.";
+            return answer;
+        }
+        // Where it ends: the extension's own address, and for Firefox the
+        // one the page's address names (`redirect_uri`) where that is the
+        // extension's, or the loopback address some services insist on.
+        std::string const own = ext::identity_redirect_address(installed.id, firefox);
+        std::vector<std::string> ends { own };
+        if (firefox) {
+            std::string const loopback = "http://127.0.0.1/mozoauth2/" + own.substr(8, 40);
+            for (auto const& [name, value] : query_fields(url->query.value_or(std::string()))) {
+                if (name != "redirect_uri")
+                    continue;
+                std::optional<net::Url> const named = net::parse_url(value);
+                if (!named) {
+                    answer.error = "redirect_uri is invalid";
+                    return answer;
+                }
+                std::string const end = named->serialize();
+                if (!end.starts_with(own) && !end.starts_with(loopback)) {
+                    answer.error = "redirect_uri not allowed";
+                    return answer;
+                }
+                ends = { end };
+                break;
+            }
+        }
+        auto const flag = [&](std::string_view key, bool otherwise) {
+            JsonValue const* const value = details ? details->get(key) : nullptr;
+            return value && value->is_bool() ? value->as_bool() : otherwise;
+        };
+        AuthFlow flow;
+        flow.number = next_flow++;
+        flow.extension = installed.id;
+        flow.caller = caller;
+        flow.firefox = firefox;
+        flow.came_from = active < tabs.size() ? tab_id(tabs[active]) : 0;
+        extensions->requests().watch_flow(flow.number, std::move(ends));
+        if (flag("interactive", false)) {
+            // In a tab of its own, in front: the reader has something to do.
+            std::vector<std::uint64_t> before;
+            for (Tab& tab : tabs)
+                before.push_back(tab_id(tab));
+            std::string container;
+            if (active < tabs.size())
+                container = tabs[active].container;
+            open_tab_beside(container, *net::parse_url("about:blank"), std::min(active, tabs.empty() ? 0 : tabs.size() - 1), true);
+            for (Tab& tab : tabs) {
+                if (std::find(before.begin(), before.end(), tab_id(tab)) != before.end())
+                    continue;
+                // The tab is the sign-in's before its page goes anywhere:
+                // its first request is watched like every later one.
+                tab.flow = flow.number;
+                flow.tab = tab.id;
+                if (engine_of(tab))
+                    ask(tab, [number = flow.number](Browser& its_page) { its_page.m_impl->tabs.front().flow = number; });
+                queue(index_of(tab), *url, Mode::Push);
+                break;
+            }
+            if (flow.tab == 0) {
+                extensions->requests().forget_flow(flow.number);
+                answer.error = firefox ? "Invalid request" : "Authorization page could not be loaded.";
+                return answer;
+            }
+        } else {
+            // Without the reader: tried where nothing is shown, with the
+            // reader's cookies. A service that knows them sends the page on
+            // at once; one that would ask something has the answer no.
+            SidePage page;
+            page.extension = installed.id;
+            page.revision = installed.revision;
+            page.flow = flow.number;
+            page.tab = std::make_unique<Tab>();
+            page.tab->side = true;
+            page.tab->flow = flow.number;
+            page.tab->history.push_back(blank_entry());
+            Tab& tab = *page.tab;
+            side_pages.push_back(std::move(page));
+            ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+            flow.ends_at_load = flag("abortOnLoadForNonInteractive", true);
+            JsonValue const* const wait = details ? details->get("timeoutMsForNonInteractive") : nullptr;
+            double const milliseconds = wait && wait->is_number() ? std::clamp(wait->as_number(), 0.0, 60000.0) : 60000.0;
+            flow.until = script_now() + milliseconds;
+        }
+        pending_flow = flow.number;
+        auth_flows.push_back(std::move(flow));
+        answer.pending = ~std::uint64_t { 0 };
+        dirty.mark();
+        return answer;
+    }
+
+    // One step of the sign-ins under way: one that reached its end is
+    // answered with the address and its page closed; one whose tab the
+    // reader closed, or whose page shown nowhere came to rest elsewhere,
+    // is answered with the refusal. Whether anything was done.
+    bool tend_flows()
+    {
+        if (engine_self || auth_flows.empty())
+            return false;
+        for (std::size_t i = 0; i < auth_flows.size(); ++i) {
+            AuthFlow& flow = auth_flows[i];
+            if (flow.reply == 0)
+                continue;
+            std::optional<std::string> result = extensions->requests().flow_ended(flow.number);
+            std::string refusal;
+            Tab* its_tab = nullptr;
+            for (Tab& tab : tabs) {
+                if (flow.tab != 0 && tab.id == flow.tab)
+                    its_tab = &tab;
+            }
+            auto const its_page = std::find_if(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return page.flow == flow.number; });
+            bool const running = static_cast<bool>(extensions->bus().context(flow.caller));
+            if (!result) {
+                if (!running) {
+                    refusal = "gone"; // nobody is left to tell
+                } else if (flow.tab != 0) {
+                    if (!its_tab)
+                        refusal = flow.firefox ? "User cancelled or denied access." : "The user did not approve access.";
+                } else if (its_page == side_pages.end()) {
+                    refusal = flow.firefox ? "Invalid request" : "Authorization page could not be loaded.";
+                } else if ((flow.ends_at_load && flow_page_loaded(flow)) || script_now() >= flow.until) {
+                    refusal = flow.firefox ? "Requires user interaction" : "User interaction required.";
+                }
+                if (refusal.empty())
+                    continue;
+            }
+            AuthFlow const done = std::move(flow);
+            auth_flows.erase(auth_flows.begin() + static_cast<std::ptrdiff_t>(i));
+            extensions->requests().forget_flow(done.number);
+            if (its_page != side_pages.end()) {
+                stop_side_page(*its_page);
+                side_pages.erase(its_page);
+            }
+            if (its_tab) {
+                // Its tab goes, and the tab the reader was on is in front again.
+                close_tab(index_of(*its_tab));
+                for (std::size_t at = 0; at < tabs.size(); ++at) {
+                    if (done.came_from != 0 && tabs[at].id == done.came_from && at != active)
+                        select_tab(at);
+                }
+            }
+            if (running) {
+                extensions->bus().post(done.caller, "{\"type\":\"reply\",\"id\":" + std::to_string(done.reply)
+                    + (result ? ",\"result\":" + ext::json_quoted(*result) : ",\"error\":" + ext::json_quoted(refusal)) + "}");
+            }
+            dirty.mark();
+            return true;
+        }
+        return false;
+    }
+
     // Whether an offscreen document's coming has yet to be told.
     bool offscreen_untold() const
     {
@@ -2850,7 +3080,7 @@ struct Browser::Impl {
         });
         for (ext::Installed const& entry : list) {
             if (!entry.enabled
-                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.dock && !page.offscreen && page.extension == entry.id; }))
+                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.dock && !page.offscreen && page.flow == 0 && page.extension == entry.id; }))
                 continue;
             std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
             std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
@@ -4232,6 +4462,8 @@ struct Browser::Impl {
             return extension_button_call(*installed, *extension, method, *args);
         if (method.starts_with("sidePanel."))
             return side_panel_call(*installed, *extension, method, *args);
+        if (method.starts_with("identity."))
+            return identity_call(*installed, caller_id, method, *args);
         if (method == "tabs.captureVisibleTab") {
             // A picture of the page in front (or of the tab that is named),
             // for an extension that has the page's site, was let onto the
@@ -4825,6 +5057,15 @@ struct Browser::Impl {
             }
             return;
         }
+        if (pending_flow) {
+            // The sign-in just begun answers when it ends.
+            for (AuthFlow& flow : auth_flows) {
+                if (flow.number == *pending_flow)
+                    flow.reply = reply;
+            }
+            pending_flow.reset();
+            return;
+        }
         if (pending_frames) {
             FramesQuery query = std::move(*pending_frames);
             pending_frames.reset();
@@ -5161,6 +5402,7 @@ struct Browser::Impl {
         context.user_script = user_world.has_value();
         context.id = installed.id;
         context.base_address = installed.base_address();
+        context.redirect_address = ext::identity_redirect_address(installed.id, installed.flavor == ext::Flavor::Firefox);
         context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
         context.ui_locale = loaded->messages.ui_locale();
         context.private_tab = is_private(tab.container);
@@ -11006,11 +11248,12 @@ struct Browser::Impl {
                 bindings::ExtensionContext context;
                 context.id = installed->id;
                 context.base_address = installed->base_address();
+                context.redirect_address = ext::identity_redirect_address(installed->id, installed->flavor == ext::Flavor::Firefox);
                 context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
                 context.ui_locale = loaded->messages.ui_locale();
                 context.private_tab = is_private(container);
                 context.private_allowed = installed->private_allowed;
-                bool const background = tab.side && !tab.panel && !tab.offscreen;
+                bool const background = tab.side && !tab.panel && !tab.offscreen && tab.flow == 0;
                 context.background = background;
                 context.service_worker = background && !manifest.background.service_worker.empty()
                     && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
@@ -17780,6 +18023,8 @@ struct Browser::Impl {
             due = turn;
         if (std::optional<double> const opens = next_carry_ms(); opens && (!due || *opens < *due))
             due = opens;
+        if (std::optional<double> const ends = next_flow_ms(); ends && (!due || *ends < *due))
+            due = ends;
         return due;
     }
 
@@ -28344,6 +28589,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     first.side = tab.side;
     first.panel = tab.panel;
     first.offscreen = tab.offscreen;
+    first.flow = tab.flow;
     first.panel_room = tab.panel_room;
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
@@ -29375,7 +29621,7 @@ bool Browser::has_pending_load() const
     // with a step to take, something a page asked of the shell it is, and
     // news of the tabs that extensions have not been told.
     if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
-        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->dock_unsettled() || m_impl->offscreen_untold() || m_impl->extensions_unsynced())
+        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->dock_unsettled() || m_impl->offscreen_untold() || m_impl->flows_waiting() || m_impl->extensions_unsynced())
         return true;
     // The same of each tab's page, where the pages are in engines without
     // threads of their own.
@@ -29453,6 +29699,8 @@ bool Browser::tick()
     m_impl->tell_extensions_of_tabs();
     m_impl->tell_extensions_of_downloads();
     m_impl->tend_offscreen_pages();
+    if (m_impl->tend_flows())
+        return true;
     if (m_impl->tend_panel())
         return true;
     if (m_impl->tend_dock())

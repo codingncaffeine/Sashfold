@@ -1,0 +1,99 @@
+# An extension signs the reader in to a service (identity.launchWebAuthFlow):
+# the service's page opens in a tab, and when it is sent to the address
+# that is the extension's alone — no site's — the tab closes and the
+# extension is handed that address, with what the service wrote in it. A
+# tab the reader closes first is their no. Asked for without the reader,
+# the page is tried where nothing is shown, and one that comes to rest
+# anywhere else needs the reader. The fixtures are
+# tests/fixtures/extensions/keyring (Chrome's names) and margin (Firefox's);
+# every host here is one that never answers.
+resize 1000 700
+extensions-folder
+open about:addons
+
+# Firefox's names: the address is named by a hash of the extension's id,
+# a sign-in may end only at an address of the extension's, and the page it
+# starts at has to be an address.
+install-extension ../fixtures/extensions/margin
+assert-text Installed Margin 1.0.
+advance 200
+in-side-panel page-script console.log("ends at:" + browser.identity.getRedirectURL("done"))
+in-side-panel assert-console ends at:https://2f7b0bc415a71b302a38aa266da41c862719d105.extensions.allizom.org/done
+in-side-panel page-script browser.identity.launchWebAuthFlow({url: "https://signin.test/?redirect_uri=https%3A%2F%2Felsewhere.test%2F"}).catch(e => console.log("refused:" + e.message + " (end)"))
+advance 50
+in-side-panel assert-console refused:redirect_uri not allowed (end)
+in-side-panel page-script browser.identity.launchWebAuthFlow({url: "nowhere"}).catch(e => console.log("refused:" + e.message + " (end)"))
+advance 50
+in-side-panel assert-console refused:details.url is invalid (end)
+in-side-panel page-script console.log("only these:" + Object.keys(browser.identity).sort().join())
+in-side-panel assert-console only these:getRedirectURL,launchWebAuthFlow
+
+# Chrome's names: the address is named by the extension's id.
+install-extension ../fixtures/extensions/keyring
+assert-text Installed Keyring 1.0.
+side-panel 0
+advance 200
+assert-side-panel Keyring: Keys 359x587
+in-side-panel page-script console.log("ends at:" + chrome.identity.getRedirectURL("/done"))
+in-side-panel assert-console ends at:https://oggnmmdaimpmhjgceiielhglindeibmp.chromiumapp.org/done
+
+# With the reader: the service's page opens in a tab in front. Sent to the
+# extension's address, the tab closes, the tab the reader was on is in
+# front again, and the extension has the address whole.
+in-side-panel page-script flow({url: "http://signin.test/start?client=keyring", interactive: true})
+advance 100
+assert-tabs 2
+assert-url http://signin.test/start?client=keyring
+navigate https://oggnmmdaimpmhjgceiielhglindeibmp.chromiumapp.org/done?code=41#state=7
+advance 100
+assert-tabs 1
+assert-url about:addons
+in-side-panel assert-console back at:https://oggnmmdaimpmhjgceiielhglindeibmp.chromiumapp.org/done?code=41#state=7 (end)
+
+# The page's own script sends it there just as well.
+in-side-panel page-script flow({url: "http://signin.test/again", interactive: true})
+advance 100
+assert-tabs 2
+page-script location.href = "https://oggnmmdaimpmhjgceiielhglindeibmp.chromiumapp.org/scripted#token=9"
+advance 100
+assert-tabs 1
+in-side-panel assert-console back at:https://oggnmmdaimpmhjgceiielhglindeibmp.chromiumapp.org/scripted#token=9 (end)
+
+# An address that is not the extension's ends nothing: the tab stays.
+in-side-panel page-script flow({url: "http://signin.test/third", interactive: true})
+advance 100
+assert-tabs 2
+navigate https://elsewhere.test/done
+advance 100
+assert-tabs 2
+
+# The reader closes the tab: that is their no.
+close-tab 1
+advance 100
+assert-tabs 1
+in-side-panel assert-console refused:The user did not approve access. (end)
+
+# Without the reader: a page that comes to rest anywhere but the
+# extension's address needs them, and nothing was shown.
+in-side-panel page-script flow({url: "http://signin.test/quiet"})
+advance 300
+assert-tabs 1
+in-side-panel assert-console refused:User interaction required. (end)
+
+# Chrome's own account is not here, and says so.
+in-side-panel page-script chrome.identity.getAuthToken({interactive: true}).catch(e => console.log("token:" + e.message + " (end)"))
+advance 50
+in-side-panel assert-console token:The user is not signed in. (end)
+in-side-panel page-script chrome.identity.getProfileUserInfo().then(info => console.log("who:" + JSON.stringify(info) + " (end)"))
+advance 50
+in-side-panel assert-console who:{"email":"","id":""} (end)
+
+# One told to wait for its time and not for its page ends when the time is
+# up, and not before.
+in-side-panel page-script mark(); flow({url: "http://signin.test/slow", abortOnLoadForNonInteractive: false, timeoutMsForNonInteractive: 2000})
+advance 500
+in-side-panel page-script ended()
+in-side-panel assert-console ended since the mark:0 (end)
+advance 2000
+in-side-panel page-script ended()
+in-side-panel assert-console ended since the mark:1 (end)

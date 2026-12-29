@@ -761,6 +761,7 @@ struct ShellLoader::ExtensionWatch {
     std::int64_t tab = -1;
     std::int64_t frame = 0;
     std::int64_t parent_frame = -1;
+    std::uint64_t flow = 0; // the sign-in the page that asks is for
     bool private_tab = false;
     std::uint64_t request = 0; // the number its events carry, the same through every redirect
     // An extension sent the request to an address that is not of the web
@@ -820,6 +821,7 @@ std::shared_ptr<ShellLoader::ExtensionWatch> ShellLoader::extension_watch(net::U
     watch->tab = net::current_request_owner().tab;
     watch->frame = net::current_request_owner().frame;
     watch->parent_frame = net::current_request_owner().parent_frame;
+    watch->flow = net::current_request_owner().flow;
     watch->private_tab = container == private_container_name;
     return watch;
 }
@@ -840,6 +842,7 @@ std::optional<std::string> ShellLoader::extension_say(ExtensionWatch& watch, net
         info.request = watch.request;
         info.frame = watch.frame;
         info.parent_frame = watch.parent_frame;
+        info.flow = watch.flow;
         ext::RequestVerdict verdict = m_extensions->requests().before_request(info);
         watch.pass = std::move(verdict.pass);
         if (watch.pass)

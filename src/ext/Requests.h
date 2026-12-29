@@ -61,6 +61,8 @@ struct RequestInfo {
     // own document, which is in none (-1).
     std::int64_t frame = 0;
     std::int64_t parent_frame = -1;
+    // The sign-in the page that asks was opened for (watch_flow); 0: none.
+    std::uint64_t flow = 0;
 };
 
 // What stays with a request that was let go, for the steps it has still to
@@ -122,6 +124,19 @@ public:
     // A tab goes to a new page: what was counted for the page it had is
     // let go.
     void page_begins(std::int64_t tab);
+
+    // A sign-in an extension began (identity.launchWebAuthFlow) ends when
+    // the page it was opened in is sent to an address that is the
+    // extension's alone and no site's: one that begins with one of `ends`.
+    // The page's documents are watched for it here, where every request
+    // and every redirect passes: the request for that address is refused —
+    // there is nothing to fetch — and the address kept, for `flow_ended`
+    // to hand over once.
+    void watch_flow(std::uint64_t flow, std::vector<std::string> ends);
+    std::optional<std::string> flow_ended(std::uint64_t flow);
+    // How many sign-ins have reached their end and not been taken yet.
+    std::size_t flows_ended() const { return m_flows_ended.load(); }
+    void forget_flow(std::uint64_t flow);
 
     // The webRequest API's own calls: a listener added or taken away, and
     // a listener's answer to an event it was waited on for.
@@ -242,6 +257,15 @@ private:
     std::vector<Answered> tell(std::string_view event, RequestPass const& pass, net::Url const& url, std::string const& more,
         std::vector<net::Header> const* request_headers, std::vector<net::Header> const* response_headers);
     void describe(RequestPass& pass, RequestInfo const& info, NetRequest const& request);
+    struct Flow {
+        std::vector<std::string> ends;
+        std::optional<std::string> ended;
+    };
+    std::mutex m_flow_mutex;
+    void count_flows();
+    std::map<std::uint64_t, Flow> m_flows; // under m_flow_mutex
+    std::atomic<std::size_t> m_flow_count { 0 };
+    std::atomic<std::size_t> m_flows_ended { 0 };
     std::vector<Listener> m_listeners; // under the lock
     std::atomic<std::size_t> m_listener_count { 0 };
     std::map<std::uint64_t, Wait> m_waits; // by the reply's number; under the lock

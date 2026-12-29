@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Keyring",
+  "version": "1.0",
+  "description": "A fixture that signs the reader in to a service, from its side panel.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0nnEbkgUGqWU5M0cUXbU4KzXDHbUm2XUiarkFTWyOybvncl7rJhnfpLuityb4weRiv7j0ktKHMS6bqIlEidmNP09JOJXbiwwpWZcjV+DV4KExg32WsHEJ+M2+uZBSJ05VzrSdoOXa8stHuFaoYUd61KYZnNl8K+FDS8rlmf+7ayYSzlt9pJVhrPwVaRtB/OhcrgVuT7Xss/TVGrX1I0OOPn+s9tgv1j9oXR4cG5aGPAB4fWmDtRPMwdkHONf10nYmAwrlU4v3GTP4k76ZbkSQ0ovvdZdPBbOGYtoVfgUecTRq/IxtAQVhpmw4vizugrmMBvCMUyS/JzZbTSgbdAnwQIDAQAB",
+  "permissions": ["identity", "sidePanel"],
+  "action": { "default_title": "Keyring" },
+  "side_panel": { "default_path": "panel.html" }
+}
