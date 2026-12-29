@@ -683,6 +683,16 @@ add_test(NAME shell_animated_theme
 add_test(NAME shell_newtab_wallpaper
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The new-tab page's clocks for other places: added by a city's or a zone's
+# name, four at most, taken away again, and ticking with the page's own.
+add_test(NAME shell_newtab_clocks
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-clocks.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The cog's panel in a short window: its rows scroll under its title and
+# over its Done button, and stay where they were after a choice.
+add_test(NAME shell_newtab_panel
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-panel.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # A page's pictures that move — animated GIF, PNG and WebP, as an <img> and
 # as a background — each frame in its time, painted where it lies with no
 # layout; none for a picture out of view, a tab not shown or a window not

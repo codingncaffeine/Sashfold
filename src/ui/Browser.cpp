@@ -86,6 +86,7 @@
 #include "ui/ThemeGallery.h"
 #include "ui/ThemeImport.h"
 #include "ui/UpdateCheck.h"
+#include "ui/WorldClocks.h"
 
 #include <iostream>
 #include <algorithm>
@@ -868,6 +869,9 @@ struct Browser::Impl {
         // choice of the reader's takes another.
         std::string wallpaper;
         std::string wallpaper_for;
+        // How far down the rows of its new-tab page's panel were scrolled
+        // when a choice was last made there.
+        int new_tab_panel_scroll = 0;
         MovingPictures moving;
         struct MovingView {
             int scroll_y = -1;
@@ -2533,6 +2537,9 @@ struct Browser::Impl {
     // How the new-tab page is set (its settings' values, one after another),
     // as the open new-tab pages were last told of it.
     std::string new_tab_look;
+    // The tab whose new-tab page is being made at this moment: a change it
+    // makes to the settings on the way is in the page it is making.
+    Tab const* new_tab_drawing = nullptr;
     bool settings_drawing = false; // a settings page is being drawn, with what its address asked being done
     std::string settings_said; // what the settings page last said at its top, and when
     bool settings_said_problem = false;
@@ -14015,7 +14022,7 @@ struct Browser::Impl {
                     ask(tab, [](Browser& page) { page.m_impl->refresh_new_tab_pages(); });
                 continue;
             }
-            if (tab.new_tab_drawn == changes || tab.navigating
+            if (&tab == new_tab_drawing || tab.new_tab_drawn == changes || tab.navigating
                 || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
                 continue;
             queue(i, net::Url(entry->url), Mode::Replace);
@@ -15622,10 +15629,20 @@ struct Browser::Impl {
         static constexpr char const* months[] = { "January", "February", "March", "April", "May", "June", "July",
             "August", "September", "October", "November", "December" };
         NewTabPage page;
+        struct Drawing {
+            Impl& shell;
+            Tab const* before;
+            ~Drawing() { shell.new_tab_drawing = before; }
+        } const drawing { *this, new_tab_drawing };
+        new_tab_drawing = tab;
         if (url && url->query) {
             std::string key;
             std::string value;
             std::string choose;
+            std::string clock_add;
+            std::string clock_name;
+            std::string clock_remove;
+            std::string clock_problem;
             for (auto const& [name, text] : query_fields(*url->query)) {
                 if (name == "customize")
                     page.customizing = text == "1";
@@ -15635,6 +15652,42 @@ struct Browser::Impl {
                     value = text;
                 else if (name == "choose")
                     choose = text;
+                else if (name == "panel-at" && tab)
+                    tab->new_tab_panel_scroll = std::clamp(std::atoi(text.c_str()), 0, 100000);
+                else if (name == "clock-add")
+                    clock_add = text;
+                else if (name == "clock-name")
+                    clock_name = text;
+                else if (name == "clock-remove")
+                    clock_remove = text;
+            }
+            // A clock for another place added, by a city's or a zone's
+            // name, or taken away, by its place in the row: the setting
+            // that lists them is written again.
+            if (!clock_add.empty() || !clock_remove.empty()) {
+                key = "new-tab-world-clocks";
+                std::vector<WorldClock> clocks = world_clocks_of(settings().new_tab_world_clocks);
+                if (!clock_remove.empty()) {
+                    std::size_t const at = static_cast<std::size_t>(std::atoi(clock_remove.c_str()));
+                    if (at >= 1 && at <= clocks.size())
+                        clocks.erase(clocks.begin() + static_cast<std::ptrdiff_t>(at - 1));
+                } else if (clocks.size() < max_world_clocks) {
+                    ZoneAnswer const answer = find_time_zone(clock_add);
+                    if (answer.zone) {
+                        clocks.push_back({ *answer.zone, clock_name });
+                    } else {
+                        clock_problem = "No time zone is called \"" + clock_add + "\".";
+                        if (!answer.near.empty()) {
+                            clock_problem += " Did you mean ";
+                            for (std::size_t i = 0; i < answer.near.size(); ++i)
+                                clock_problem += (i == 0 ? "" : i + 1 == answer.near.size() ? " or " : ", ") + answer.near[i];
+                            clock_problem += "?";
+                        } else {
+                            clock_problem += " Try a city, such as Tokyo, or a zone, such as Europe/Paris.";
+                        }
+                    }
+                }
+                value = world_clocks_text(clocks);
             }
             if (own_page && (choose == "picture" || choose == "folder")) {
                 // The system's file chooser, the shell's to open; its answer
@@ -15655,8 +15708,8 @@ struct Browser::Impl {
             if (!key.empty() || !choose.empty()) {
                 new_tab_notice.clear();
                 if (!key.empty() && own_page && is_new_tab_setting(key)) {
-                    std::string why_not;
-                    bool taken = settings_store->set_value(key, value, why_not);
+                    std::string why_not = clock_problem;
+                    bool taken = clock_problem.empty() && settings_store->set_value(key, value, why_not);
                     // One of Sashfold's, a picture or a folder chosen is
                     // also the kind of wallpaper wanted from now on.
                     static constexpr std::string_view of_wallpaper = "new-tab-wallpaper-";
@@ -15677,6 +15730,14 @@ struct Browser::Impl {
         }
         if (!page.customizing)
             new_tab_notice.clear();
+        // The panel opens where its rows were scrolled to when the choice
+        // that made this page was taken. (Kept with the tab: the page is
+        // made again from its plain address as soon as it is shown.)
+        if (tab) {
+            if (!page.customizing)
+                tab->new_tab_panel_scroll = 0;
+            page.panel_scroll = tab->new_tab_panel_scroll;
+        }
         page.notice = new_tab_notice;
         Settings const set = settings();
         WallTime const now = wall_clock ? wall_clock() : local_now();
@@ -15705,6 +15766,17 @@ struct Browser::Impl {
             : set.new_tab_wallpaper == Settings::NewTabWallpaper::Picture ? NewTabPage::Wallpaper::Picture
             : set.new_tab_wallpaper == Settings::NewTabWallpaper::Folder ? NewTabPage::Wallpaper::Folder
             : set.new_tab_wallpaper == Settings::NewTabWallpaper::None ? NewTabPage::Wallpaper::None : NewTabPage::Wallpaper::Default;
+        // The clocks for other places, each as it stands at this moment.
+        {
+            std::int64_t const moment = unix_now();
+            WallTime const& here = now; // the reader's own date, as the page's clock has it
+            std::vector<WorldClock> const clocks = world_clocks_of(set.new_tab_world_clocks);
+            for (WorldClock const& kept : clocks) {
+                if (std::optional<WorldClockTime> const there = world_clock_time(kept.zone, moment, here.year, here.month, here.day))
+                    page.zone_clocks.push_back({ label_of(kept), kept.zone, there->hour, there->minute, there->day_offset });
+            }
+            page.zone_clocks_full = clocks.size() >= max_world_clocks;
+        }
         page.sashfold_choice = set.new_tab_wallpaper_sashfold;
         page.wallpaper_picture = set.new_tab_wallpaper_picture;
         page.wallpaper_folder = set.new_tab_wallpaper_folder;

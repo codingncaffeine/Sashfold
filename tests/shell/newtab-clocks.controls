@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/newtab-clocks.script: a clock for another place says which day it is there, follows the page's choice of twelve hours, and ticks with the page's own.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/newtab-clocks.script
+
+# Every place is taken to be on the reader's own day.
+control day
+file src/ui/WorldClocks.cpp
+fails 25
+plant s~days_from_civil\(local_year, local_month, local_day\), -2, 2\)\);~days_from_civil(local_year, local_month, local_day), 0, 0));~
+
+# The clocks for other places stand still while the page's own goes on.
+control tick
+file src/ui/InternalPages.cpp
+fails 78 79 80
+plant s~ tickZones\(hour === 0 && minute === 0\); show\(\); "~ show(); "~
+
+# They are written in twenty-four hours whatever the page's clock is set to (until their first tick, which the page's script writes).
+control twelve
+file src/ui/InternalPages.cpp
+fails 70 71 73 75
+plant s~            return page\.twelve_hour \? std::to_string\(of_twelve\)~            return page.twelve_hour \&\& false ? std::to_string(of_twelve)~

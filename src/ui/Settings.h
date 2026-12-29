@@ -122,6 +122,9 @@ struct Settings {
     std::string new_tab_wallpaper_sashfold = "shuffle";
     std::string new_tab_wallpaper_picture;
     std::string new_tab_wallpaper_folder;
+    // Its clocks for other places (ui/WorldClocks.h): time zones, each
+    // with a name of the reader's own, as "Asia/Tokyo=Home|Europe/London".
+    std::string new_tab_world_clocks;
 
     bool operator==(Settings const&) const = default;
 };

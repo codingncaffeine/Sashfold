@@ -1,5 +1,7 @@
 #include "ui/Settings.h"
 
+#include "ui/WorldClocks.h"
+
 #include "core/Json.h"
 #include "net/Http.h"
 #include "ui/Search.h"
@@ -21,7 +23,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 53> keys {
+constexpr std::array<std::string_view, 54> keys {
     "startup",
     "home-page",
     "home-button",
@@ -75,6 +77,7 @@ constexpr std::array<std::string_view, 53> keys {
     "new-tab-wallpaper-sashfold",
     "new-tab-wallpaper-picture",
     "new-tab-wallpaper-folder",
+    "new-tab-world-clocks",
 };
 
 std::string trimmed(std::string_view text)
@@ -502,6 +505,13 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
         (key == "new-tab-wallpaper-picture" ? settings.new_tab_wallpaper_picture : settings.new_tab_wallpaper_folder) = std::move(path);
         return true;
     }
+    if (key == "new-tab-world-clocks") {
+        if (!valid_world_clocks(value, why_not))
+            return false;
+        // (Kept as the database spells each zone.)
+        settings.new_tab_world_clocks = world_clocks_text(world_clocks_of(value));
+        return true;
+    }
     if (key == "proxy") {
         if (value != "none" && value != "system" && value != "manual" && value != "script") {
             why_not = "The proxy is none, the system's, the servers named here, or a proxy script.";
@@ -601,6 +611,8 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return settings.new_tab_wallpaper_picture;
     if (key == "new-tab-wallpaper-folder")
         return settings.new_tab_wallpaper_folder;
+    if (key == "new-tab-world-clocks")
+        return settings.new_tab_world_clocks;
     if (key == "proxy")
         return std::string(settings.proxy == Settings::Proxy::None ? "none" : settings.proxy == Settings::Proxy::Manual ? "manual"
                 : settings.proxy == Settings::Proxy::Script ? "script" : "system");

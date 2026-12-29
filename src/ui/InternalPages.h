@@ -60,6 +60,9 @@ struct NewTabPage {
     // when that could not be taken, and how the date's parts are set (the
     // panel has a switch for each).
     bool customizing = false;
+    // How far down its rows the panel was scrolled when the choice that
+    // made this page was taken: it opens there again, not at its top.
+    int panel_scroll = 0;
     std::string notice;
     bool day = true;
     bool month_and_day = true;
@@ -86,6 +89,19 @@ struct NewTabPage {
     std::string wallpaper_picture;
     std::string wallpaper_folder;
     std::string wallpaper_note;
+    // Clocks for other places, in the reader's order: what each is called,
+    // the zone it keeps (said in the panel), the time there as the page
+    // opens, and how many days its date is from the reader's own.
+    struct ZoneClock {
+        std::string label;
+        std::string zone;
+        int hour = 0;
+        int minute = 0;
+        int day_offset = 0;
+    };
+    std::vector<ZoneClock> zone_clocks;
+    // Whether another may be added (there are as many as the page shows).
+    bool zone_clocks_full = false;
     Color background;
     Color background_end;
     Color text;

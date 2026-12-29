@@ -4,6 +4,7 @@
 #include "net/Http.h"
 #include "ui/InternalPages.h"
 #include "ui/Settings.h"
+#include "ui/WorldClocks.h"
 #include "ui/SettingsPage.h"
 
 #include <string>
@@ -641,6 +642,78 @@ int main()
         CHECK(walls_back && *walls_back == walls);
         CHECK(is_new_tab_setting("new-tab-wallpaper"));
         CHECK(is_new_tab_setting("new-tab-wallpaper-folder"));
+
+        // Its clocks for other places: what a reader's words mean as a time
+        // zone, the setting that lists the clocks, and what each says.
+        CHECK_EQ(find_time_zone("tokyo").zone.value_or("?"), std::string("Asia/Tokyo"));
+        CHECK_EQ(find_time_zone("  New York ").zone.value_or("?"), std::string("America/New_York"));
+        CHECK_EQ(find_time_zone("europe/paris").zone.value_or("?"), std::string("Europe/Paris"));
+        CHECK_EQ(find_time_zone("america/new york").zone.value_or("?"), std::string("America/New_York"));
+        CHECK_EQ(find_time_zone("Mumbai").zone.value_or("?"), std::string("Asia/Kolkata"));
+        CHECK_EQ(find_time_zone("san francisco").zone.value_or("?"), std::string("America/Los_Angeles"));
+        CHECK_EQ(find_time_zone("St. Louis").zone.value_or("?"), std::string("America/Chicago"));
+        // (Another name the database keeps for a zone is a zone to the reader,
+        // called what they asked for.)
+        CHECK_EQ(find_time_zone("Saigon").zone.value_or("?"), std::string("Asia/Saigon"));
+        CHECK_EQ(label_of(WorldClock { "Asia/Saigon", "" }), std::string("Saigon"));
+        // (The beginning of a place's name, when only one begins so.)
+        CHECK_EQ(find_time_zone("reykj").zone.value_or("?"), std::string("Atlantic/Reykjavik"));
+        CHECK(find_time_zone("UTC").zone.has_value());
+        ZoneAnswer const nowhere = find_time_zone("Atlantis");
+        CHECK(!nowhere.zone && nowhere.near.empty());
+        ZoneAnswer const several = find_time_zone("san");
+        CHECK(!several.zone && several.near.size() >= 2 && several.near.size() <= 6);
+        CHECK(!find_time_zone("").zone && !find_time_zone("../../etc/passwd").zone);
+        // Every large city filed under another's zone names a zone that is there.
+        for (std::string_view const city : { "abu dhabi", "beijing", "boston", "cape town", "delhi", "frankfurt", "geneva", "montreal",
+                 "osaka", "rio de janeiro", "seattle", "tel aviv", "washington dc", "wellington" }) {
+            std::optional<std::string> const zone = find_time_zone(city).zone;
+            CHECK(zone.has_value());
+            if (zone)
+                CHECK(world_clock_time(*zone, 1767631280, 2026, 1, 5).has_value());
+        }
+
+        std::vector<WorldClock> const listed = world_clocks_of("asia/tokyo=Home | Europe/London|Nowhere/Land|Asia/Kolkata=a=b");
+        CHECK_EQ(listed.size(), std::size_t { 3 });
+        if (listed.size() == 3) {
+            CHECK(listed[0] == (WorldClock { "Asia/Tokyo", "Home" }));
+            CHECK(listed[1] == (WorldClock { "Europe/London", "" }));
+            CHECK(listed[2] == (WorldClock { "Asia/Kolkata", "a=b" }));
+            CHECK_EQ(label_of(listed[0]), std::string("Home"));
+            CHECK_EQ(label_of(listed[1]), std::string("London"));
+        }
+        CHECK_EQ(world_clocks_text(listed), std::string("Asia/Tokyo=Home|Europe/London|Asia/Kolkata=a=b"));
+        CHECK_EQ(place_of("America/Argentina/Buenos_Aires"), std::string("Buenos Aires"));
+        CHECK_EQ(world_clocks_of("UTC|UTC|UTC|UTC|UTC|UTC").size(), max_world_clocks);
+        Settings clocks;
+        CHECK(set_setting(clocks, "new-tab-world-clocks", "asia/tokyo=Home|europe/london", why));
+        CHECK_EQ(clocks.new_tab_world_clocks, std::string("Asia/Tokyo=Home|Europe/London"));
+        CHECK(!set_setting(clocks, "new-tab-world-clocks", "Asia/Tokyo|Moon/Tranquility", why));
+        CHECK_EQ(why, std::string("\"Moon/Tranquility\" is not a time zone. Write one as Europe/Paris or Asia/Tokyo."));
+        CHECK(!set_setting(clocks, "new-tab-world-clocks", "UTC|UTC|UTC|UTC|UTC", why));
+        CHECK_EQ(why, std::string("The new-tab page shows four clocks for other places at most."));
+        CHECK(!set_setting(clocks, "new-tab-world-clocks", "UTC=a name that goes on and on and on, well past forty letters", why));
+        CHECK_EQ(clocks.new_tab_world_clocks, std::string("Asia/Tokyo=Home|Europe/London"));
+        std::optional<Settings> const clocks_back = parse_settings(settings_json(clocks));
+        CHECK(clocks_back && *clocks_back == clocks);
+        CHECK(set_setting(clocks, "new-tab-world-clocks", "", why));
+        CHECK(is_new_tab_setting("new-tab-world-clocks"));
+
+        // 2026-01-05 16:41:20 UTC, read by someone whose own date is the 5th.
+        auto const says = [](std::string const& zone, std::int64_t moment, int year, int month, int day) {
+            std::optional<WorldClockTime> const time = world_clock_time(zone, moment, year, month, day);
+            return time ? std::to_string(time->hour) + ":" + std::to_string(time->minute) + " " + std::to_string(time->day_offset) : std::string("none");
+        };
+        CHECK_EQ(says("Europe/London", 1767631280, 2026, 1, 5), std::string("16:41 0"));
+        CHECK_EQ(says("Asia/Tokyo", 1767631280, 2026, 1, 5), std::string("1:41 1"));
+        CHECK_EQ(says("Asia/Kolkata", 1767631280, 2026, 1, 5), std::string("22:11 0"));
+        CHECK_EQ(says("Pacific/Honolulu", 1767631280, 2026, 1, 5), std::string("6:41 0"));
+        CHECK_EQ(says("America/New_York", 1767631280, 2026, 1, 5), std::string("11:41 0"));
+        // (Read from where it is already the 6th, Honolulu is a day behind.)
+        CHECK_EQ(says("Pacific/Honolulu", 1767631280, 2026, 1, 6), std::string("6:41 -1"));
+        // (In July New York keeps daylight time: four hours behind, not five.)
+        CHECK_EQ(says("America/New_York", 1782907200, 2026, 7, 1), std::string("8:0 0"));
+        CHECK_EQ(says("Moon/Tranquility", 1767631280, 2026, 1, 5), std::string("none"));
         CHECK(!is_new_tab_setting("proxy"));
         CHECK(!is_new_tab_setting("home-page"));
 
@@ -758,6 +831,29 @@ int main()
         html = new_tab_page(page);
         CHECK(holds(html, "<p class=path>/home/reader/Pictures</p>"));
         CHECK(holds(html, "<a class=pick href=\"about:newtab?customize=1&amp;choose=folder\">"));
+        // Clocks for other places: a row under the date, each with the
+        // time there, its name and the day where that is not the reader's;
+        // in the panel each can be taken away, and a form adds one.
+        page = NewTabPage {};
+        page.zone_clocks = { { "Home <1>", "Asia/Tokyo", 1, 41, 1 }, { "London", "Europe/London", 16, 41, 0 } };
+        html = new_tab_page(page);
+        CHECK(holds(html, "<div class=zt data-minutes=\"101\" data-day=\"1\">01:41</div><div class=zn>Home &lt;1&gt;</div><div class=zd>Tomorrow</div>"));
+        CHECK(holds(html, "<div class=zt data-minutes=\"1001\" data-day=\"0\">16:41</div><div class=zn>London</div><div class=zd></div>"));
+        page.twelve_hour = true;
+        html = new_tab_page(page);
+        CHECK(holds(html, ">1:41 AM</div>") && holds(html, ">4:41 PM</div>"));
+        CHECK(!holds(html, "WORLD CLOCKS"));
+        page.customizing = true;
+        html = new_tab_page(page);
+        CHECK(holds(html, "<h3>WORLD CLOCKS</h3>"));
+        CHECK(holds(html, "<span>Home &lt;1&gt;<small>Asia/Tokyo</small></span><a class=plain href=\"about:newtab?customize=1&amp;clock-remove=1\""));
+        CHECK(holds(html, "clock-remove=2"));
+        CHECK(holds(html, "<input name=clock-add ") && holds(html, "<input name=clock-name "));
+        page.zone_clocks_full = true;
+        html = new_tab_page(page);
+        CHECK(!holds(html, "<input name=clock-add ") && holds(html, "Four clocks at most."));
+        CHECK(!holds(new_tab_page(NewTabPage {}), "class=zones"));
+
         // Over a wallpaper the words carry a shadow; over the theme's own
         // pictures and colors they do not.
         page = NewTabPage {};

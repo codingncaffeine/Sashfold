@@ -462,6 +462,13 @@ std::string new_tab_page(NewTabPage const& page)
     html += ".date { font-size: 16px; color: " + hex(page.text_muted) + "; margin-top: 8px }\n";
     if (page.over_wallpaper)
         html += ".center { text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6) }\n";
+    if (!page.zone_clocks.empty()) {
+        html += ".zones { display: flex; justify-content: center; margin-top: 26px }\n";
+        html += ".zone { margin: 0 18px }\n";
+        html += ".zone .zt { font-size: 28px; font-weight: bold; line-height: 1.2 }\n";
+        html += ".zone .zn { font-size: 14px; margin-top: 2px }\n";
+        html += ".zone .zd { font-size: 12px; color: " + hex(page.text_muted) + "; min-height: 15px }\n";
+    }
     if (analog) {
         // A face with a mark for each hour and two hands, each turned about
         // the middle of the face. (The face is 220 px across with a border
@@ -484,11 +491,14 @@ std::string new_tab_page(NewTabPage const& page)
     html += ".cog:hover, .cog.open { opacity: 1 }\n";
     html += ".cog svg { display: block }\n";
     if (page.customizing) {
-        html += ".panel { position: absolute; right: 16px; top: 52px; width: 304px; box-sizing: border-box; padding: 14px 16px 14px 16px; "
+        // (In a short window the panel's rows scroll between its title and
+        // its Done button, which stay where they are.)
+        html += ".panel { position: absolute; right: 16px; top: 52px; width: 304px; box-sizing: border-box; padding: 14px 0 14px 0; "
                 "border-radius: 10px; background-color: rgba(22, 24, 30, 0.9); color: #f2f3f5; font-size: 14px; text-align: left; "
-                // (In a short window the panel scrolls, so its last rows can be reached.)
-                "max-height: calc(100% - 68px); overflow-y: auto }\n";
-        html += ".panel h2 { margin: 0 0 4px 0; font-size: 15px }\n";
+                "max-height: calc(100% - 68px); display: flex; flex-direction: column }\n";
+        html += ".panel h2 { margin: 0 16px 4px 16px; font-size: 15px; flex: none }\n";
+        html += ".panel .rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px 2px 16px }\n";
+        html += ".panel .foot { flex: none; padding: 0 16px }\n";
         html += ".panel h3 { margin: 14px 0 2px 0; font-size: 12px; font-weight: normal; color: #a9afbb; letter-spacing: 1px }\n";
         html += ".panel .row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px }\n";
         html += ".panel .seg a, .panel .seg b { display: inline-block; margin-left: 4px; padding: 4px 9px; border: 1px solid #5b6270; "
@@ -508,6 +518,14 @@ std::string new_tab_page(NewTabPage const& page)
         html += ".panel .pick { display: inline-block; margin-top: 8px; padding: 4px 9px; border: 1px solid #5b6270; border-radius: 6px; "
                 "color: #f2f3f5; text-decoration: none }\n";
         html += ".panel .pick:hover { border-color: #f2f3f5 }\n";
+        html += ".panel .row small { color: #a9afbb; font-size: 12px; margin-left: 6px }\n";
+        html += ".panel .row .plain { color: #a9afbb }\n";
+        html += ".panel .row .plain:hover { color: #f2f3f5 }\n";
+        html += ".panel form { display: flex; flex-wrap: wrap; margin: 8px 0 0 -6px }\n";
+        html += ".panel form input { flex: 1 1 100px; min-width: 0; margin: 4px 0 0 6px; padding: 4px 7px; border: 1px solid #5b6270; "
+                "border-radius: 6px; background-color: #16181e; color: #f2f3f5; font-size: 13px }\n";
+        html += ".panel form button { margin: 4px 0 0 6px; padding: 4px 12px; border: 1px solid #f2f3f5; border-radius: 6px; "
+                "background-color: #f2f3f5; color: #16181e; font-size: 13px }\n";
         html += ".panel .done { display: inline-block; margin-top: 16px; padding: 5px 14px; border-radius: 6px; background-color: #f2f3f5; "
                 "color: #16181e; text-decoration: none }\n";
     }
@@ -544,6 +562,23 @@ std::string new_tab_page(NewTabPage const& page)
         html += "<div class=greeting id=greeting>" + greeting_for(page.hour) + "</div>";
     if (!page.date.empty())
         html += "<div class=date>" + html_escape(page.date) + "</div>";
+    if (!page.zone_clocks.empty()) {
+        // The clocks for other places: the time there, what the reader
+        // calls the place, and the day where it is not the reader's own.
+        auto const figures_of = [&page](int hour, int minute) {
+            int const of_twelve = hour % 12 == 0 ? 12 : hour % 12;
+            return page.twelve_hour ? std::to_string(of_twelve) + ":" + two_digits(minute) + (hour < 12 ? " AM" : " PM")
+                                    : two_digits(hour) + ":" + two_digits(minute);
+        };
+        html += "<div class=zones>";
+        for (NewTabPage::ZoneClock const& clock : page.zone_clocks) {
+            html += "<div class=zone><div class=zt data-minutes=\"" + std::to_string(clock.hour * 60 + clock.minute) + "\" data-day=\""
+                + std::to_string(clock.day_offset) + "\">" + figures_of(clock.hour, clock.minute) + "</div><div class=zn>"
+                + html_escape(clock.label) + "</div><div class=zd>"
+                + std::string(clock.day_offset < 0 ? "Yesterday" : clock.day_offset > 0 ? "Tomorrow" : "") + "</div></div>";
+        }
+        html += "</div>";
+    }
     html += "</div>";
     // The cog: it opens the panel, and closes it when it is open.
     html += "<a class=\"cog" + std::string(page.customizing ? " open" : "") + "\" href=\""
@@ -567,7 +602,7 @@ std::string new_tab_page(NewTabPage const& page)
         auto const on_off = [&choice](std::string_view key, bool on) {
             return "<span class=seg>" + choice(key, "on", "On", on) + choice(key, "off", "Off", !on) + "</span>";
         };
-        html += "<div class=panel role=dialog aria-label=\"Customize this page\"><h2>Customize this page</h2>";
+        html += "<div class=panel role=dialog aria-label=\"Customize this page\"><h2>Customize this page</h2><div class=rows id=rows>";
         if (!page.notice.empty())
             html += "<p class=note>" + html_escape(page.notice) + "</p>";
         html += "<h3>CLOCK</h3>";
@@ -630,7 +665,24 @@ std::string new_tab_page(NewTabPage const& page)
         } else if (page.wallpaper == Wallpaper::Default) {
             html += "<p class=hint>Your theme\xE2\x80\x99s pictures when it has some, and one of Sashfold\xE2\x80\x99s when it has none.</p>";
         }
-        html += "<a class=done href=\"about:newtab\">Done</a></div>";
+        // The clocks for other places: each with the way to take it away,
+        // and a form that adds one by a city's or a zone's name.
+        html += "<h3>WORLD CLOCKS</h3>";
+        for (std::size_t index = 0; index < page.zone_clocks.size(); ++index) {
+            NewTabPage::ZoneClock const& clock = page.zone_clocks[index];
+            html += "<div class=row><span>" + html_escape(clock.label) + "<small>" + html_escape(clock.zone) + "</small></span>"
+                "<a class=plain href=\"about:newtab?customize=1&amp;clock-remove=" + std::to_string(index + 1) + "\" aria-label=\"Remove the clock for "
+                + html_escape(clock.label) + "\">Remove</a></div>";
+        }
+        if (page.zone_clocks_full) {
+            html += "<p class=hint>Four clocks at most. Remove one to add another.</p>";
+        } else {
+            html += "<form action=\"about:newtab\"><input type=hidden name=customize value=1><input type=hidden name=panel-at value=0>"
+                    "<input name=clock-add aria-label=\"A city or a time zone\" placeholder=\"City or time zone\">"
+                    "<input name=clock-name aria-label=\"What to call it (optional)\" placeholder=\"Name (optional)\">"
+                    "<button>Add</button></form>";
+        }
+        html += "</div><div class=foot><a class=done href=\"about:newtab\">Done</a></div></div>";
     }
     // The page keeps its own time from the minute it opened, on the page's
     // timers: no Date, so the replay's virtual clock drives it too.
@@ -644,10 +696,19 @@ std::string new_tab_page(NewTabPage const& page)
           "function pad(n) { return (n < 10 ? '0' : '') + n; }\n"
           "function greet(h) { return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night'; }\n"
           "function figures() { return twelve ? (hour % 12 === 0 ? 12 : hour % 12) + ':' + pad(minute) + (hour < 12 ? ' AM' : ' PM') : pad(hour) + ':' + pad(minute); }\n"
+          "var zones = document.querySelectorAll('.zt');\n"
+          "function zoneFigures(m) { var h = Math.floor(m / 60), n = m % 60; return twelve ? (h % 12 === 0 ? 12 : h % 12) + ':' + pad(n) + (h < 12 ? ' AM' : ' PM') : pad(h) + ':' + pad(n); }\n"
+          // Each other place's clock a minute on with the page's own; its
+          // day moves when midnight passes there, or here.
+          "function tickZones(midnightHere) { for (var i = 0; i < zones.length; i += 1) { var z = zones[i], m = Number(z.getAttribute('data-minutes')) + 1, "
+          "d = Number(z.getAttribute('data-day')) - (midnightHere ? 1 : 0);\n"
+          "    if (m === 1440) { m = 0; d += 1; } z.setAttribute('data-minutes', m); z.setAttribute('data-day', d); z.textContent = zoneFigures(m);\n"
+          "    z.parentNode.querySelector('.zd').textContent = d < 0 ? 'Yesterday' : d > 0 ? 'Tomorrow' : ''; } }\n"
           "function show() { if (clock) clock.textContent = figures(); if (greeting) greeting.textContent = greet(hour);\n"
           "  if (hourHand) { hourHand.setAttribute('style', 'transform: rotate(' + ((hour % 12) * 30 + minute / 2) + 'deg)'); "
           "minuteHand.setAttribute('style', 'transform: rotate(' + (minute * 6) + 'deg)'); } }\n"
-          "function tick() { minute += 1; if (minute === 60) { minute = 0; hour = (hour + 1) % 24; } show(); setTimeout(tick, 60000); }\n"
+          "function tick() { minute += 1; if (minute === 60) { minute = 0; hour = (hour + 1) % 24; } tickZones(hour === 0 && minute === 0); show(); "
+          "setTimeout(tick, 60000); }\n"
           "setTimeout(tick, Number(body.getAttribute('data-next-minute-ms')));\n";
     if (page.pictures.size() > 1 && page.rotate_ms > 0) {
         html += "var pictures = [";
@@ -666,6 +727,20 @@ std::string new_tab_page(NewTabPage const& page)
                                                "  setTimeout(fade, 40); }\n"
                                                "setTimeout(rotate, "
             + std::to_string(page.rotate_ms) + ");\n";
+    }
+    if (page.customizing) {
+        // The panel stays where the reader had scrolled it: a choice made
+        // in it says how far down its rows were, and the page it makes
+        // opens there.
+        html += "var rows = document.getElementById('rows'), panel = rows ? rows.parentNode : null;\n"
+                "if (rows) { rows.scrollTop = "
+            + std::to_string(std::max(0, page.panel_scroll))
+            + ";\n"
+              "  panel.addEventListener('click', function (event) { var a = event.target; while (a && a.nodeName !== 'A') a = a.parentNode;\n"
+              "    var to = a ? a.getAttribute('href') : null; if (to && to.indexOf('customize=1') > 0 && to.indexOf('panel-at=') < 0) "
+              "a.setAttribute('href', to + '&panel-at=' + Math.round(rows.scrollTop)); }, true);\n"
+              "  var form = panel.querySelector('form'); if (form) form.addEventListener('submit', function () { "
+              "var at = form.querySelector('[name=panel-at]'); if (at) at.value = Math.round(rows.scrollTop); }); }\n";
     }
     html += "})();</script></body></html>";
     return html;

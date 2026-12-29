@@ -1062,6 +1062,41 @@ struct Runner {
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
             browser.set_user_themes_directory(folder.string());
+        } else if (command == "time-source") {
+            // `time-source <unix seconds> <minutes east of UTC>`: the moment
+            // it is in the world, and the reader's own zone as an offset,
+            // for what reads either (the new-tab page's clocks for other
+            // places). It stands still, as the new-tab page's own time does.
+            auto const moment = args.size() > 0 ? std::optional<long long>(std::atoll(args[0].c_str())) : std::nullopt;
+            auto const east = int_arg(1);
+            if (!moment || *moment <= 0 || !east)
+                return fail("time-source: needs unix seconds and minutes east of UTC");
+            browser.set_time_source([at = static_cast<std::int64_t>(*moment)] { return at; },
+                [offset = static_cast<std::int64_t>(*east) * 60](std::int64_t when) {
+                    std::int64_t const local = when + offset;
+                    std::int64_t days = local / 86400;
+                    std::int64_t second = local % 86400;
+                    if (second < 0) {
+                        second += 86400;
+                        --days;
+                    }
+                    // (Days to a date: the civil-from-days arithmetic.)
+                    std::int64_t const z = days + 719468;
+                    std::int64_t const era = (z >= 0 ? z : z - 146096) / 146097;
+                    std::int64_t const doe = z - era * 146097;
+                    std::int64_t const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+                    std::int64_t const doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+                    std::int64_t const mp = (5 * doy + 2) / 153;
+                    WallTime time;
+                    time.day = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
+                    time.month = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
+                    time.year = static_cast<int>(yoe + era * 400 + (time.month <= 2 ? 1 : 0));
+                    time.weekday = static_cast<int>(((days % 7) + 11) % 7);
+                    time.hour = static_cast<int>(second / 3600);
+                    time.minute = static_cast<int>(second % 3600 / 60);
+                    time.second = static_cast<int>(second % 60);
+                    return time;
+                });
         } else if (command == "wallpapers-folder") {
             // `wallpapers-folder <folder>`: the shell is given a folder of
             // Sashfold's own wallpapers, as the window gives it the one

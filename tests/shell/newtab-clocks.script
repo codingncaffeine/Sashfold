@@ -1,0 +1,87 @@
+# The new-tab page's clocks for other places. The moment is 2026-01-05
+# 16:41:20 UTC, and the reader is seven hours west of it: 9:41 on Monday
+# morning, which is also what the replay's own clock says.
+#   Tokyo      nine hours east of UTC      01:41, tomorrow
+#   London     UTC in winter               16:41
+#   Honolulu   ten hours west              06:41
+#   Kolkata    five and a half east        22:11
+resize 1000 760
+time-source 1767631280 -420
+key ctrl+t
+assert-text 09:41
+assert-no-text Tokyo
+
+# A clock is added from the cog's panel by a city's name, whatever the
+# letters' case; it is called by the place its zone is named after.
+open about:newtab?customize=1
+assert-text WORLD CLOCKS
+click-text City
+type tokyo
+key Enter
+assert-url about:newtab?customize=1
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo"
+assert-text 01:41
+assert-text Tokyo
+assert-text Tomorrow
+assert-text Asia/Tokyo
+
+# One by a zone's own name, with a name of the reader's for it.
+open about:newtab?customize=1&clock-add=europe/london&clock-name=The%20office
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Europe/London=The office"
+assert-text 16:41
+assert-text The office
+
+# A city the zones are not named after, and a place half typed.
+open about:newtab?customize=1&clock-add=Mumbai
+assert-text 22:11
+assert-text Kolkata
+open about:newtab?customize=1&clock-add=honol
+assert-text 06:41
+assert-text Honolulu
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Europe/London=The office|Asia/Kolkata|Pacific/Honolulu"
+
+# Four is as many as there are: the form is gone, and a fifth asked for by
+# its address is not added.
+assert-text Four clocks at most.
+open about:newtab?customize=1&clock-add=Paris
+assert-no-text Paris
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Europe/London=The office|Asia/Kolkata|Pacific/Honolulu"
+
+# One is taken away, by its place in the row; the others keep their order.
+open about:newtab?customize=1&clock-remove=2
+assert-no-text The office
+assert-no-text 16:41
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Asia/Kolkata|Pacific/Honolulu"
+
+# Words that are no place: said, and nothing added. Words that could be
+# several: the page asks which.
+open about:newtab?customize=1&clock-add=Atlantis
+assert-text No time zone is called
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Asia/Kolkata|Pacific/Honolulu"
+open about:newtab?customize=1&clock-add=san
+assert-text No time zone is called
+assert-text Santiago
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Asia/Kolkata|Pacific/Honolulu"
+
+# The clocks follow the page's choice of twelve hours, and tick with it:
+# 39 seconds on it is 9:42 here and a minute later everywhere.
+open about:newtab?customize=1&set=new-tab-clock-12h&to=on
+assert-text 9:41 AM
+assert-text 1:41 AM
+assert-text 10:11 PM
+open about:newtab
+assert-text 6:41 AM
+advance 39000
+assert-text 6:41 AM
+advance 1000
+assert-text 9:42 AM
+assert-text 1:42 AM
+assert-text 10:12 PM
+assert-text 6:42 AM
+
+# Only the page itself can add one: asked for from a page of the web, the
+# address opens the page and nothing more.
+open data:text/html,<title>Elsewhere</title>a page of the web
+open about:newtab?customize=1&clock-add=Paris
+assert-text WORLD CLOCKS
+assert-profile-file settings.json "new-tab-world-clocks": "Asia/Tokyo|Asia/Kolkata|Pacific/Honolulu"
