@@ -1,15 +1,17 @@
 #pragma once
 
-// A picture that moves: an animated GIF or an animated PNG. It is held as
+// A picture that moves: an animated GIF, PNG or WebP. It is held as
 // the file's bytes and one canvas — the picture as it now stands — and a
 // frame is decoded when it is due, so seventy frames the size of a window's
 // header cost one of them in memory, not seventy. The frames are composed the
 // way each format says: a GIF's by their disposal and their transparent
-// index, an animated PNG's by its dispose and blend operations.
+// index, an animated PNG's by its dispose and blend operations, an animated
+// WebP's by its disposal and blending methods.
 
 #include "core/Bitmap.h"
 #include "core/Gif.h"
 #include "core/Png.h"
+#include "core/Webp.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -20,10 +22,15 @@ namespace sashfold {
 
 class AnimatedImage {
 public:
-    // nullopt unless the bytes are a GIF or an animated PNG with more than
-    // one frame to show: a picture that does not move is decoded as one.
+    // nullopt unless the bytes are a GIF, an animated PNG or an animated
+    // WebP with more than one frame to show: a picture that does not move
+    // is decoded as one.
     static std::optional<AnimatedImage> open(std::vector<std::uint8_t> bytes,
         std::size_t max_pixels = 32u * 1024u * 1024u);
+    // Whether the bytes may be such a picture, told from how they begin
+    // and without copying them: what a caller asks before it hands a still
+    // picture's bytes to open() for nothing.
+    static bool may_move(std::vector<std::uint8_t> const& bytes);
 
     int width() const { return m_canvas.width(); }
     int height() const { return m_canvas.height(); }
@@ -44,6 +51,9 @@ public:
     bool advance();
     bool finished() const { return m_finished; }
 
+    // The file itself, as it was opened.
+    std::vector<std::uint8_t> const& bytes() const { return m_bytes; }
+
 private:
     enum class Dispose : std::uint8_t { Keep, Background, Previous };
     struct Step {
@@ -61,6 +71,7 @@ private:
     std::vector<std::uint8_t> m_bytes;
     std::optional<GifAnimation> m_gif;
     std::optional<Apng> m_apng;
+    std::optional<WebpAnimation> m_webp;
     std::vector<Step> m_steps;
     std::uint32_t m_loops = 0; // 0 is without end
     std::uint32_t m_played = 0;

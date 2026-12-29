@@ -2154,6 +2154,65 @@ bool looks_like_webp(std::vector<std::uint8_t> const& bytes)
     return bytes.size() >= 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0;
 }
 
+std::optional<WebpAnimation> scan_webp_animation(std::vector<std::uint8_t> const& bytes, std::size_t max_pixels)
+{
+    if (!looks_like_webp(bytes))
+        return std::nullopt;
+    std::size_t const riff_size = std::min<std::size_t>(le32(bytes.data() + 4), bytes.size() - 8);
+    if (riff_size < 4)
+        return std::nullopt;
+    std::vector<Chunk> const chunks = chunks_of(bytes.data() + 12, riff_size - 4);
+    // The extended header says whether the file is an animation (its
+    // second bit), and how large the canvas is.
+    if (chunks.empty() || chunks.front().fourcc != fourcc("VP8X") || chunks.front().size < 10 || (chunks.front().data[0] & 0x02) == 0)
+        return std::nullopt;
+    WebpAnimation animation;
+    animation.width = static_cast<int>(le24(chunks.front().data + 4)) + 1;
+    animation.height = static_cast<int>(le24(chunks.front().data + 7)) + 1;
+    if (static_cast<std::size_t>(animation.width) * static_cast<std::size_t>(animation.height) > max_pixels)
+        return std::nullopt;
+    for (Chunk const& chunk : chunks) {
+        if (chunk.fourcc == fourcc("ANIM") && chunk.size >= 6) {
+            // (Its background color is a hint no browser follows: the
+            // canvas starts, and is cleared to, transparent.)
+            animation.loops = static_cast<std::uint32_t>(chunk.data[4]) | (static_cast<std::uint32_t>(chunk.data[5]) << 8);
+        } else if (chunk.fourcc == fourcc("ANMF")) {
+            if (chunk.size < 16)
+                return std::nullopt;
+            WebpFrame frame;
+            frame.x = static_cast<int>(le24(chunk.data)) * 2;
+            frame.y = static_cast<int>(le24(chunk.data + 3)) * 2;
+            frame.width = static_cast<int>(le24(chunk.data + 6)) + 1;
+            frame.height = static_cast<int>(le24(chunk.data + 9)) + 1;
+            frame.delay_ms = le24(chunk.data + 12);
+            frame.clear_after = (chunk.data[15] & 0x01) != 0;
+            frame.lay_over = (chunk.data[15] & 0x02) == 0;
+            if (frame.x + frame.width > animation.width || frame.y + frame.height > animation.height)
+                return std::nullopt;
+            frame.offset = static_cast<std::size_t>(chunk.data + 16 - bytes.data());
+            frame.size = chunk.size - 16;
+            animation.frames.push_back(frame);
+        }
+    }
+    if (animation.frames.empty())
+        return std::nullopt;
+    return animation;
+}
+
+std::optional<Bitmap> decode_webp_frame(std::vector<std::uint8_t> const& bytes, WebpAnimation const& animation, std::size_t index)
+{
+    if (index >= animation.frames.size())
+        return std::nullopt;
+    WebpFrame const& frame = animation.frames[index];
+    if (frame.offset > bytes.size() || frame.size > bytes.size() - frame.offset)
+        return std::nullopt;
+    std::optional<Bitmap> picture = decode_frame(chunks_of(bytes.data() + frame.offset, frame.size),
+        static_cast<std::size_t>(animation.width) * static_cast<std::size_t>(animation.height));
+    if (!picture || picture->width() != frame.width || picture->height() != frame.height)
+        return std::nullopt;
+    return picture;
+}
+
 std::optional<Bitmap> decode_webp(std::vector<std::uint8_t> const& bytes, std::size_t max_pixels)
 {
     if (!looks_like_webp(bytes))

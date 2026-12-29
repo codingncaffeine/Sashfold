@@ -4,6 +4,7 @@
 #include "core/Bitmap.h"
 #include "core/Gif.h"
 #include "core/Png.h"
+#include "core/Webp.h"
 
 #include <cstdint>
 #include <fstream>
@@ -19,7 +20,10 @@
 // (the animated PNGs: truecolor and palette). Beside each is every frame as
 // the other decoder composes it (`magick -coalesce`, `ffmpeg -i`), read here
 // as still PNGs: the canvas must equal them pixel for pixel, frame after
-// frame and again after the last.
+// frame and again after the last. The animated WebPs — the GIF again,
+// lossless; the PNG's frames, lossy; and blocks over nothing, some of them
+// half clear, in frames that are cleared away and frames that replace what
+// they cover — are held to the frames another decoder composes from them.
 
 using namespace sashfold;
 
@@ -128,6 +132,62 @@ int main(int argc, char** argv)
         std::vector<std::uint8_t> cut(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(bytes.size() * 2 / 3));
         std::optional<Apng> const partial = scan_apng(cut);
         CHECK(!partial.has_value() || partial->frames.size() < 4);
+        // Over the pixel budget.
+        CHECK(!AnimatedImage::open(bytes, 100).has_value());
+    }
+
+    // The animated WebPs. Lossless, the GIF's own frames come back.
+    plays_as(folder, "moving.webp", "gif-frame-", 0, 4);
+    // Lossy frames, smaller than the canvas, laid over what is there.
+    plays_as(folder, "lossy.webp", "webp-lossy-", 0, 3);
+    // Frames cleared away when the next is due, and frames that replace
+    // what they cover, half-clear pixels and all.
+    plays_as(folder, "clear.webp", "webp-clear-", 0, 4);
+    {
+        std::vector<std::uint8_t> const bytes = read_file(folder + "/clear.webp");
+        std::optional<WebpAnimation> const scanned = scan_webp_animation(bytes);
+        CHECK(scanned.has_value());
+        if (scanned) {
+            CHECK_EQ(scanned->width, 16);
+            CHECK_EQ(scanned->height, 12);
+            CHECK_EQ(scanned->loops, 3u);
+            CHECK_EQ(scanned->frames.size(), std::size_t { 4 });
+            CHECK_EQ(scanned->frames[1].x, 6);
+            CHECK_EQ(scanned->frames[1].y, 2);
+            CHECK_EQ(scanned->frames[1].width, 5);
+            CHECK_EQ(scanned->frames[1].delay_ms, 120u);
+            CHECK(scanned->frames[0].clear_after);
+            CHECK(!scanned->frames[1].clear_after);
+            CHECK(!scanned->frames[0].lay_over);
+            CHECK(scanned->frames[3].lay_over);
+        }
+        // Three times through and no more: the last frame stays.
+        std::optional<AnimatedImage> image = AnimatedImage::open(bytes);
+        CHECK(image.has_value());
+        if (image) {
+            for (int step = 0; step < 11; ++step)
+                CHECK(image->advance());
+            CHECK(!image->advance());
+            CHECK(image->finished());
+            CHECK_EQ(image->frame_index(), std::size_t { 3 });
+        }
+        // What may move is told without opening it; a still picture is not
+        // taken for one.
+        CHECK(AnimatedImage::may_move(bytes));
+        CHECK(AnimatedImage::may_move(read_file(folder + "/moving.gif")));
+        CHECK(AnimatedImage::may_move(read_file(folder + "/moving.png")));
+        CHECK(!AnimatedImage::may_move(read_file(folder + "/gif-frame-0.png")));
+        CHECK(!scan_webp_animation(read_file(folder + "/gif-frame-0.png")).has_value());
+        // The still decoder's picture is the first frame on its canvas.
+        std::optional<Bitmap> const still = decode_webp(bytes);
+        std::optional<Bitmap> const first = decode_png(read_file(folder + "/webp-clear-0.png"));
+        CHECK(still.has_value() && first.has_value());
+        if (still && first)
+            CHECK_EQ(differing(*still, *first), 0L);
+        // Cut short inside a later frame, the frames that came whole remain.
+        std::vector<std::uint8_t> cut(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(bytes.size() * 2 / 3));
+        std::optional<WebpAnimation> const partial = scan_webp_animation(cut);
+        CHECK(partial.has_value() && partial->frames.size() < 4);
         // Over the pixel budget.
         CHECK(!AnimatedImage::open(bytes, 100).has_value());
     }

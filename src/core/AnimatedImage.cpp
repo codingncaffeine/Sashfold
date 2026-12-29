@@ -60,6 +60,16 @@ std::optional<AnimatedImage> AnimatedImage::open(std::vector<std::uint8_t> bytes
         if (image.m_steps.front().dispose == Dispose::Previous)
             image.m_steps.front().dispose = Dispose::Background;
         image.m_canvas = Bitmap(image.m_apng->width, image.m_apng->height, Color::rgba(0, 0, 0, 0));
+    } else if (looks_like_webp(bytes)) {
+        image.m_webp = scan_webp_animation(bytes, max_pixels);
+        if (!image.m_webp || image.m_webp->frames.size() < 2)
+            return std::nullopt;
+        image.m_loops = image.m_webp->loops;
+        for (WebpFrame const& frame : image.m_webp->frames) {
+            image.m_steps.push_back({ frame.x, frame.y, frame.width, frame.height, frame.delay_ms,
+                frame.clear_after ? Dispose::Background : Dispose::Keep });
+        }
+        image.m_canvas = Bitmap(image.m_webp->width, image.m_webp->height, Color::rgba(0, 0, 0, 0));
     } else {
         return std::nullopt;
     }
@@ -67,6 +77,17 @@ std::optional<AnimatedImage> AnimatedImage::open(std::vector<std::uint8_t> bytes
     if (!image.draw(0))
         return std::nullopt;
     return image;
+}
+
+bool AnimatedImage::may_move(std::vector<std::uint8_t> const& bytes)
+{
+    if (looks_like_gif(bytes))
+        return true;
+    if (looks_like_png(bytes))
+        return scan_apng(bytes).has_value();
+    // (An extended WebP whose header has its animation bit set.)
+    return looks_like_webp(bytes) && bytes.size() > 20 && bytes[12] == 'V' && bytes[13] == 'P' && bytes[14] == '8' && bytes[15] == 'X'
+        && (bytes[20] & 0x02) != 0;
 }
 
 std::uint32_t AnimatedImage::delay_ms() const
@@ -85,10 +106,10 @@ bool AnimatedImage::draw(std::size_t index)
         if (!draw_gif_frame(m_bytes, *m_gif, index, m_canvas))
             return false;
     } else {
-        std::optional<Bitmap> const frame = decode_apng_frame(m_bytes, *m_apng, index);
+        std::optional<Bitmap> const frame = m_apng ? decode_apng_frame(m_bytes, *m_apng, index) : decode_webp_frame(m_bytes, *m_webp, index);
         if (!frame)
             return false;
-        bool const lay_over = m_apng->frames[index].blend == 1;
+        bool const lay_over = m_apng ? m_apng->frames[index].blend == 1 : m_webp->frames[index].lay_over;
         for (int y = 0; y < frame->height(); ++y) {
             for (int x = 0; x < frame->width(); ++x) {
                 int const cx = step.x + x;
