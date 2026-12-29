@@ -726,14 +726,42 @@ function declared()
     return { permissions: names, origins };
 }
 
+// Whether a host pattern the extension has gives everything another asks
+// for: the same scheme or every web scheme, the same host or one above it.
+// (A host permission is for a site: its paths are not compared.)
+function covers(granted, wanted)
+{
+    if (granted === wanted || granted === "<all_urls>")
+        return true;
+    const parts = function (pattern) {
+        const found = /^(\*|[a-z][a-z0-9+.-]*):\/\/([^/]*)/i.exec(String(pattern));
+        return found === null ? null : { scheme: found[1].toLowerCase(), host: found[2].toLowerCase() };
+    };
+    const has = parts(granted);
+    const asks = parts(wanted);
+    if (has === null || asks === null)
+        return false;
+    if (has.scheme !== asks.scheme && !(has.scheme === "*" && (asks.scheme === "http" || asks.scheme === "https")))
+        return false;
+    if (has.host === "*" || has.host === asks.host)
+        return true;
+    if (has.host.indexOf("*.") !== 0)
+        return false;
+    const base = has.host.slice(2);
+    const asked = asks.host.indexOf("*.") === 0 ? asks.host.slice(2) : asks.host;
+    return asked === base || asked.slice(-(base.length + 1)) === "." + base;
+}
+
 const permissions = {
     getAll: method(declared),
     contains: method(function (wanted) {
         const have = declared();
-        const all = function (list, among) {
-            return (ArrayIsArray(list) ? list : []).every(function (entry) { return among.indexOf(entry) >= 0; });
-        };
-        return wanted !== null && typeof wanted === "object" && all(wanted.permissions, have.permissions) && all(wanted.origins, have.origins);
+        if (wanted === null || typeof wanted !== "object")
+            return false;
+        const names = ArrayIsArray(wanted.permissions) ? wanted.permissions : [];
+        const origins = ArrayIsArray(wanted.origins) ? wanted.origins : [];
+        return names.every(function (name) { return have.permissions.indexOf(name) >= 0; })
+            && origins.every(function (origin) { return have.origins.some(function (held) { return covers(held, origin); }); });
     }),
     // Asking the reader for more is not built yet: nothing more is granted.
     request: method(function () { return false; }),

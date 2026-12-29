@@ -150,3 +150,8 @@ assert-console cleared:true:false (end)
 assert-notices 0 2
 page-script chrome.notifications.create({ type: "basic", title: "No message" }).catch(error => console.log("refused:" + error.message + " (end)"))
 assert-console refused:Some of the required properties are missing: type, iconUrl, title and message. (end)
+
+# What it has is asked by pattern: a site under a host it was given, and
+# no site it was not.
+page-script Promise.all([{ origins: ["file:///somewhere/else.html"] }, { origins: ["https://example.com/*"] }, { permissions: ["storage"], origins: ["file:///*"] }, { permissions: ["bookmarks"] }].map(asked => chrome.permissions.contains(asked))).then(answers => console.log("has:" + answers + " (end)"))
+assert-console has:true,false,true,false (end)
