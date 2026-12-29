@@ -79,6 +79,38 @@ assert-console refused:Illegal URL:No tab with id: 987654.
 page-script chrome.windows.getCurrent({populate: true}).then(w => chrome.windows.getAll().then(all => console.log("window:" + w.id + ":" + w.type + ":" + w.tabs.length + ":" + all.length)))
 assert-console window:1:normal:1:1
 
+# Its button on the toolbar. Pressed, its page opens as a tab over the one
+# in front — which is still the tab its script means by the one in front —
+# and closes when the reader goes elsewhere.
+assert-extension-buttons Runner
+press-extension 0
+assert-tabs 2
+assert-title Runner popup
+page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.tabs.query({}).then(all => console.log("over:" + t.length + ":" + t[0].index + ":" + all.length)))
+assert-console over:1:0:1
+# What its scripts say of the button shows on it: for every tab, or for one.
+page-script chrome.action.setBadgeText({text: "3"}).then(() => chrome.action.setTitle({title: "Three"})).then(() => chrome.action.getBadgeText({})).then(b => chrome.browserAction.getTitle({}).then(t => console.log("button:" + b + ":" + t + ":" + (chrome.action === chrome.browserAction))))
+assert-console button:3:Three:true
+assert-extension-buttons Three[3]
+page-script chrome.tabs.query({active: true}).then(t => chrome.action.setBadgeText({text: "here", tabId: t[0].id})).then(() => chrome.action.getPopup({})).then(p => console.log("popup:" + p))
+assert-console popup:chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
+assert-extension-buttons Three[here]
+select-tab 0
+assert-tabs 1
+assert-extension-buttons Three[here]
+# With no page to open, a press is an event for its background.
+page-script chrome.action.setPopup({popup: ""}).then(() => chrome.runtime.sendMessage({kind: "events"})).then(() => console.log("no popup"))
+assert-console no popup
+press-extension 0
+assert-tabs 1
+page-script chrome.runtime.sendMessage({kind: "events"}).then(e => console.log("press:" + e.join(" ")))
+assert-console press:pressed:Runner popup
+page-script chrome.action.disable().then(() => chrome.action.isEnabled()).then(on => console.log("enabled:" + on))
+assert-console enabled:false
+assert-extension-buttons Three[here] (off)
+page-script chrome.action.enable().then(() => chrome.action.setPopup({popup: "popup.html"})).then(() => console.log("restored"))
+assert-console restored
+
 # Its scripts in a page of the web. The first ran before the page's own
 # first script and before the rest of the page was there; the others once
 # the page was whole — one in a world of its own, which has the extension's

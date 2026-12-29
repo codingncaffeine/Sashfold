@@ -462,6 +462,10 @@ struct ChromeLayout {
     Rect reader_button;
     Rect star_button; // bookmark the page in front, before the reader's button
     Rect downloads_button; // before the star once something has been downloaded; empty until then
+    // The buttons of the extensions that have one, before those, in the
+    // order the extensions were installed: as many as the toolbar has room
+    // for beside an address bar worth typing in.
+    std::vector<Rect> extension_buttons;
     // The bookmarks bar under the toolbar — empty while it is not shown —
     // with the bookmarks of it that fit, left to right, by their ids, and
     // the chevrons at its right end when some did not.
@@ -734,6 +738,11 @@ public:
     // The list itself, for the loader that answers for extensions' own
     // addresses: one object, shared with every page's engine.
     std::shared_ptr<ext::Store> extension_store() const;
+    // The extensions' buttons as the toolbar has them for the tab in front,
+    // for a test to read: each one's title, with its badge in brackets
+    // where it has one, joined by " | ". And a press of the nth.
+    std::string extension_buttons() const;
+    void press_extension_button(std::size_t index);
     // Where about:themes reads Firefox's themes from: the add-ons site's
     // search endpoint, unless a harness names a file of the same shape.
     void set_theme_gallery_source(std::string address);

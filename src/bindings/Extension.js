@@ -20,6 +20,7 @@ const TypeError_ = TypeError;
 const ObjectKeys = Object.keys;
 const ObjectFreeze = Object.freeze;
 const ObjectDefineProperty = Object.defineProperty;
+const ObjectAssign = Object.assign;
 const ArrayIsArray = Array.isArray;
 const Map_ = Map;
 const queueMicrotask_ = global.queueMicrotask;
@@ -669,11 +670,35 @@ const windows = {
     WINDOW_ID_CURRENT: -2,
 };
 
+// --- action ------------------------------------------------------------------------
+// The extension's button on the toolbar, under the three names the two
+// manifest versions give it.
+function buttonCall(name)
+{
+    return method(function (details) {
+        return ask("action." + name, { details: details === null || details === undefined ? {} : details });
+    });
+}
+const action = { onClicked: namedEvent("action.onClicked") };
+for (const name of ["setTitle", "getTitle", "setBadgeText", "getBadgeText", "setBadgeBackgroundColor", "getBadgeBackgroundColor",
+    "setBadgeTextColor", "setPopup", "getPopup", "setIcon", "openPopup"])
+    action[name] = buttonCall(name);
+// enable(tabId), disable(tabId), isEnabled(tabId): the tab is their one argument.
+for (const name of ["enable", "disable", "isEnabled"]) {
+    action[name] = method(function (tabId) {
+        return ask("action." + name, { details: typeof tabId === "number" ? { tabId } : {} });
+    });
+}
+const pageAction = ObjectAssign({}, action, {
+    show: action.enable,
+    hide: action.disable,
+});
+
 // A script in a page of the web has the part of the API both stores give
 // one: messages to its extension, its storage and its words.
 const api = bridge.content
     ? { runtime, i18n, storage, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
-    : { runtime, i18n, storage, permissions, extension, tabs, windows };
+    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction };
 if (bridge.content) {
     for (const name of ["getPlatformInfo", "getBrowserInfo", "openOptionsPage", "setUninstallURL", "reload", "connectNative", "sendNativeMessage",
         "onInstalled", "onStartup", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onConnectExternal", "onMessageExternal"])

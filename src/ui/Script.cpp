@@ -1018,6 +1018,19 @@ struct Runner {
             if (std::find(folders.made.begin(), folders.made.end(), folder) == folders.made.end())
                 folders.made.push_back(folder);
             browser.set_extensions_directory(folder.string());
+        } else if (command == "assert-extension-buttons") {
+            // `assert-extension-buttons <titles>`: the extensions' buttons on
+            // the toolbar, each by its title — its badge after it in
+            // brackets — joined by " | "; nothing for none.
+            if (browser.extension_buttons() != argument)
+                fail("assert-extension-buttons: the toolbar has \"" + browser.extension_buttons() + "\", expected \"" + argument + "\"");
+        } else if (command == "press-extension") {
+            // `press-extension <n>`: the nth of those buttons pressed, from 0.
+            auto const index = int_arg(0);
+            if (!index || *index < 0)
+                return fail("press-extension: needs an index");
+            browser.press_extension_button(static_cast<std::size_t>(*index));
+            settle();
         } else if (command == "install-extension") {
             // `install-extension <path>`: the tab is sent to the address the
             // add-ons page has for installing a folder, an .xpi or a .crx,

@@ -45,3 +45,4 @@ chrome.tabs.onUpdated.addListener(function (id, change, tab) {
 });
 chrome.tabs.onActivated.addListener(function (info) { seen.push("activated:" + typeof info.tabId); });
 chrome.tabs.onRemoved.addListener(function (id, info) { seen.push("removed:" + info.isWindowClosing); });
+chrome.action.onClicked.addListener(function (tab) { seen.push("pressed:" + tab.title); });

@@ -1658,6 +1658,7 @@ struct Browser::Impl {
         SiteButton, // the dot at the address bar's left end: what is known of the site
         Reader,
         Star, // bookmark this page
+        ExtensionButton, // an extension's button on the toolbar, by hover_index
         NewTab,
         Tab,
         TabClose,
@@ -2646,6 +2647,7 @@ struct Browser::Impl {
         extensions_seen = now;
         startup_greeted = true;
         std::vector<ext::Installed> const list = extensions->list();
+        sync_extension_buttons(list);
         std::erase_if(side_pages, [&](SidePage& page) {
             auto const entry = std::find_if(list.begin(), list.end(), [&](ext::Installed const& one) { return one.id == page.extension; });
             bool const stays = entry != list.end() && entry->enabled && entry->revision == page.revision;
@@ -2683,6 +2685,261 @@ struct Browser::Impl {
             side_pages.push_back(std::move(page));
             ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
         }
+    }
+
+    // --- The extensions' buttons on the toolbar -----------------------------------
+    // An extension whose manifest gives it one (`action`, `browser_action`,
+    // `page_action`) has a button: its picture, its title, a page to open
+    // when it is pressed or else an event for its background, and what its
+    // scripts have since said of each — for every tab, or for one.
+    struct ExtensionButton {
+        std::string extension;
+        std::uint64_t revision = 0;
+        std::string name;
+        std::shared_ptr<Bitmap const> icon; // null: none this draws
+        struct Said {
+            std::optional<std::string> title;
+            std::optional<std::string> popup; // a path of the extension's; empty: none
+            std::optional<std::string> badge;
+            std::optional<bool> enabled;
+        };
+        Said everywhere; // the manifest's, and what a script set for every tab
+        std::map<std::uint64_t, Said> in_tab;
+        Color badge_color { 0x55, 0x5e, 0x70, 0xff };
+
+        template<typename Value>
+        std::optional<Value> said(std::uint64_t tab, std::optional<Value> Said::* member) const
+        {
+            if (auto const one = in_tab.find(tab); one != in_tab.end() && (one->second.*member))
+                return one->second.*member;
+            return everywhere.*member;
+        }
+        std::string title_for(std::uint64_t tab) const { return said(tab, &Said::title).value_or(name); }
+        std::string popup_for(std::uint64_t tab) const { return said(tab, &Said::popup).value_or(std::string()); }
+        std::string badge_for(std::uint64_t tab) const { return said(tab, &Said::badge).value_or(std::string()); }
+        bool enabled_for(std::uint64_t tab) const { return said(tab, &Said::enabled).value_or(true); }
+    };
+    std::vector<ExtensionButton> extension_buttons;
+
+    // An extension's picture for its button, from its package: a PNG of the
+    // size nearest the button's. Null for none, or one this does not draw.
+    static std::shared_ptr<Bitmap const> extension_picture(ext::Loaded const& extension, std::string const& path)
+    {
+        if (path.empty())
+            return nullptr;
+        std::optional<std::vector<std::uint8_t>> const bytes = extension.package.read(path, 4u << 20);
+        if (!bytes)
+            return nullptr;
+        std::optional<Bitmap> decoded = decode_png(*bytes, 1024u * 1024u);
+        if (!decoded)
+            return nullptr;
+        return std::make_shared<Bitmap const>(std::move(*decoded));
+    }
+
+    // The buttons brought in line with the extensions that are on; one that
+    // stays keeps what its scripts said of it.
+    void sync_extension_buttons(std::vector<ext::Installed> const& list)
+    {
+        std::vector<ExtensionButton> now;
+        for (ext::Installed const& entry : list) {
+            if (!entry.enabled)
+                continue;
+            auto const had = std::find_if(extension_buttons.begin(), extension_buttons.end(),
+                [&](ExtensionButton const& one) { return one.extension == entry.id && one.revision == entry.revision; });
+            if (had != extension_buttons.end()) {
+                now.push_back(std::move(*had));
+                continue;
+            }
+            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
+            if (!loaded)
+                continue;
+            ext::ToolbarButton const* const declared = loaded->manifest.action ? &*loaded->manifest.action
+                : loaded->manifest.page_action                                  ? &*loaded->manifest.page_action
+                                                                                : nullptr;
+            if (!declared)
+                continue;
+            ExtensionButton button;
+            button.extension = entry.id;
+            button.revision = entry.revision;
+            button.name = entry.name;
+            std::string const title = loaded->messages.localize(declared->title);
+            button.everywhere.title = title.empty() ? entry.name : title;
+            button.everywhere.popup = declared->popup;
+            std::string picture = ext::pick_icon(declared->icons, 32);
+            if (picture.empty())
+                picture = ext::pick_icon(loaded->manifest.icons, 32);
+            button.icon = extension_picture(*loaded, picture);
+            now.push_back(std::move(button));
+        }
+        if (now.size() != extension_buttons.size() || !extension_buttons.empty())
+            dirty.mark();
+        extension_buttons = std::move(now);
+    }
+
+    static std::optional<std::size_t> extension_button_at(ChromeLayout const& c, int x, int y)
+    {
+        for (std::size_t i = 0; i < c.extension_buttons.size(); ++i) {
+            if (c.extension_buttons[i].contains(x, y))
+                return i;
+        }
+        return std::nullopt;
+    }
+
+    // The button pressed: its page opens — as a tab over the one in front,
+    // which is the tab its script means by the one in front — or, with no
+    // page, its extension is told it was pressed. Pressed again while its
+    // page is the tab in front, the page closes.
+    void press_extension_button(std::size_t which)
+    {
+        if (which >= extension_buttons.size() || tabs.empty())
+            return;
+        ExtensionButton const& button = extension_buttons[which];
+        std::optional<ext::Installed> const installed = extensions->find(button.extension);
+        std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
+        if (!loaded)
+            return;
+        Tab& front = tabs[active];
+        if (front.popup_over != 0 && front.current() && front.current()->url.host == installed->host) {
+            close_tab(active);
+            return;
+        }
+        std::uint64_t const over = front_tab_for_extensions();
+        if (!button.enabled_for(over))
+            return;
+        std::string const popup = button.popup_for(over);
+        if (popup.empty()) {
+            for (Tab& tab : tabs) {
+                if (tab.id == over) {
+                    extensions->bus().post_all(installed->id,
+                        "{\"type\":\"event\",\"name\":\"action.onClicked\",\"args\":[" + tab_json(tab, *loaded, over) + "]}",
+                        [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+                }
+            }
+            return;
+        }
+        std::optional<net::Url> const url = extension_destination(*loaded, popup);
+        if (!url)
+            return;
+        std::vector<std::uint64_t> before;
+        for (Tab& tab : tabs)
+            before.push_back(tab_id(tab));
+        open_tab_beside(front.container, *url, active, true);
+        for (Tab& tab : tabs) {
+            if (std::find(before.begin(), before.end(), tab_id(tab)) == before.end())
+                tab.popup_over = over;
+        }
+    }
+
+    // A popup's page that is no longer the tab in front has been left, as a
+    // popup is by a press anywhere else: it closes. One a turn.
+    bool popup_left() const
+    {
+        if (engine_self)
+            return false;
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            if (tabs[i].popup_over != 0 && i != active)
+                return true;
+        }
+        return false;
+    }
+    bool close_left_popups()
+    {
+        if (engine_self)
+            return false;
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            if (tabs[i].popup_over != 0 && i != active) {
+                close_tab(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // What a script says of its extension's button (the `action` API).
+    ext::ApiAnswer extension_button_call(ext::Installed const& installed, ext::Loaded const& loaded, std::string const& method,
+        JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        auto const found = std::find_if(extension_buttons.begin(), extension_buttons.end(),
+            [&](ExtensionButton const& one) { return one.extension == installed.id; });
+        if (found == extension_buttons.end()) {
+            answer.error = "The extension has no button: its manifest names no action.";
+            return answer;
+        }
+        ExtensionButton& button = *found;
+        JsonValue const* const details = args.get("details");
+        JsonValue const* const named = details ? details->get("tabId") : nullptr;
+        std::uint64_t const tab = named && named->is_number() && named->as_number() > 0 ? static_cast<std::uint64_t>(named->as_number()) : 0;
+        ExtensionButton::Said& said = tab != 0 ? button.in_tab[tab] : button.everywhere;
+        std::uint64_t const asked_of = tab != 0 ? tab : front_tab_for_extensions();
+        auto const text = [&](std::string_view key) -> std::optional<std::string> {
+            JsonValue const* const value = details ? details->get(key) : nullptr;
+            if (value && value->is_string())
+                return value->as_string();
+            return std::nullopt;
+        };
+        if (method == "action.setTitle") {
+            said.title = text("title"); // none given: back to what it was
+        } else if (method == "action.getTitle") {
+            answer.json = ext::json_quoted(button.title_for(asked_of));
+        } else if (method == "action.setBadgeText") {
+            said.badge = text("text");
+        } else if (method == "action.getBadgeText") {
+            answer.json = ext::json_quoted(button.badge_for(asked_of));
+        } else if (method == "action.setPopup") {
+            said.popup = text("popup");
+        } else if (method == "action.getPopup") {
+            std::string const popup = button.popup_for(asked_of);
+            std::optional<net::Url> const url = popup.empty() ? std::nullopt : extension_destination(loaded, popup);
+            answer.json = ext::json_quoted(url ? url->serialize() : std::string());
+        } else if (method == "action.setBadgeBackgroundColor") {
+            JsonValue const* const color = details ? details->get("color") : nullptr;
+            if (color && color->is_string()) {
+                if (std::optional<Color> const parsed = css::parse_color_text(color->as_string()))
+                    button.badge_color = *parsed;
+            } else if (color && color->is_array() && color->as_array().size() >= 3) {
+                auto const part = [&](std::size_t at, int otherwise) {
+                    return at < color->as_array().size() && color->as_array()[at].is_number()
+                        ? static_cast<std::uint8_t>(std::clamp(color->as_array()[at].as_number(), 0.0, 255.0))
+                        : static_cast<std::uint8_t>(otherwise);
+                };
+                button.badge_color = Color { part(0, 0), part(1, 0), part(2, 0), part(3, 255) };
+            }
+        } else if (method == "action.getBadgeBackgroundColor") {
+            answer.json = "[" + std::to_string(button.badge_color.r) + "," + std::to_string(button.badge_color.g) + ","
+                + std::to_string(button.badge_color.b) + "," + std::to_string(button.badge_color.a) + "]";
+        } else if (method == "action.setBadgeTextColor") {
+            // (The badge's words are drawn in white on its color.)
+        } else if (method == "action.setIcon") {
+            // A path, or paths by size; a picture handed over as pixels is
+            // not taken yet, and the button keeps the one it has.
+            JsonValue const* const path = details ? details->get("path") : nullptr;
+            std::string chosen;
+            if (path && path->is_string()) {
+                chosen = path->as_string();
+            } else if (path && path->is_object()) {
+                ext::IconSet sizes;
+                for (JsonValue::Member const& member : path->as_object()) {
+                    if (member.second.is_string())
+                        sizes[std::atoi(member.first.c_str())] = member.second.as_string();
+                }
+                chosen = ext::pick_icon(sizes, 32);
+            }
+            if (!chosen.empty()) {
+                if (std::shared_ptr<Bitmap const> picture = extension_picture(loaded, chosen))
+                    button.icon = std::move(picture);
+            }
+        } else if (method == "action.enable" || method == "action.disable") {
+            said.enabled = method == "action.enable";
+        } else if (method == "action.isEnabled") {
+            answer.json = button.enabled_for(asked_of) ? "true" : "false";
+        } else if (method == "action.openPopup") {
+            press_extension_button(static_cast<std::size_t>(found - extension_buttons.begin()));
+        } else {
+            answer.error = method + " is not supported yet.";
+        }
+        dirty.mark();
+        return answer;
     }
 
     // A step of loading for the first background that has one to take, where
@@ -2902,6 +3159,8 @@ struct Browser::Impl {
         };
         JsonValue const* const props = args->get("props");
 
+        if (method.starts_with("action."))
+            return extension_button_call(*installed, *extension, method, *args);
         if (method == "tabs.query") {
             JsonValue const* const query = args->get("query");
             std::vector<ext::MatchPattern> patterns;
@@ -5970,6 +6229,20 @@ struct Browser::Impl {
         if (download_list->size() > 0) {
             c.downloads_button = Rect { std::max(address_x, c.star_button.x - step), button_y, t.button_size, t.button_size };
             address_end = c.downloads_button.x;
+        }
+        // The extensions' buttons stand before those: as many as leave the
+        // address bar a third of the toolbar.
+        if (!extension_buttons.empty()) {
+            int const least_address = std::max(width / 3, 6 * t.button_size);
+            int const room = address_end - 2 * t.padding - address_x - least_address;
+            std::size_t const shown = std::min(extension_buttons.size(), static_cast<std::size_t>(std::max(0, room) / std::max(1, step)));
+            int button_x = address_end - static_cast<int>(shown) * step;
+            for (std::size_t i = 0; i < shown; ++i) {
+                c.extension_buttons.push_back(Rect { button_x, button_y, t.button_size, t.button_size });
+                button_x += step;
+            }
+            if (shown != 0)
+                address_end = c.extension_buttons.front().x;
         }
         c.address = Rect { address_x, c.toolbar.y + (t.toolbar_height - t.address_height) / 2,
             std::max(0, address_end - 2 * t.padding - address_x), t.address_height };
@@ -14601,7 +14874,10 @@ struct Browser::Impl {
                 next = Hover::Reader;
             else if (c.downloads_button.contains(x, y))
                 next = Hover::Downloads;
-            else if (c.star_button.contains(x, y))
+            else if (std::optional<std::size_t> const button = extension_button_at(c, x, y)) {
+                next = Hover::ExtensionButton;
+                index = *button;
+            } else if (c.star_button.contains(x, y))
                 next = Hover::Star;
             else if (!c.bookmarks_bar.is_empty() && c.bookmarks_bar.contains(x, y)) {
                 next = Hover::BookmarksBar;
@@ -22127,6 +22403,7 @@ struct Browser::Impl {
             case Hover::Reader: toggle_reader(); break;
             case Hover::Star: bookmark_page(); break;
             case Hover::Downloads: open_downloads_menu(); break;
+            case Hover::ExtensionButton: press_extension_button(hover_index); break;
             case Hover::Bookmark: {
                 // A bookmark opens when the button comes up on it, and is
                 // carried when the pointer moves first; a folder's menu
@@ -23304,6 +23581,45 @@ struct Browser::Impl {
     // a button of twenty-eight, and in step with it at any scale.
     int icon_size() const { return std::max(8, theme.button_size * 4 / 7); }
 
+    // The extensions' buttons: each its extension's own picture — the
+    // first letter of its name where it has none this draws — and over its
+    // foot the few characters its script badged it with for this tab.
+    void paint_extension_buttons(ChromeLayout const& c)
+    {
+        Theme const& t = theme;
+        std::uint64_t const front = front_tab_for_extensions();
+        for (std::size_t i = 0; i < c.extension_buttons.size() && i < extension_buttons.size(); ++i) {
+            ExtensionButton const& button = extension_buttons[i];
+            Rect const rect = c.extension_buttons[i];
+            bool const on = button.enabled_for(front);
+            if (hover == Hover::ExtensionButton && hover_index == i && on) {
+                frame.fill_round_rect(rect, t.button_corner_radius,
+                    pressed == Hover::ExtensionButton ? t.button_active_background : t.button_hover_background);
+            }
+            int const size = icon_size();
+            Rect const where { rect.x + (rect.width - size) / 2, rect.y + (rect.height - size) / 2, size, size };
+            if (button.icon) {
+                frame.draw_scaled(*button.icon, where);
+            } else {
+                std::u32string const letter = decode_utf8(button.name).substr(0, 1);
+                float const font = static_cast<float>(size);
+                draw_text(frame, letter, static_cast<float>(where.x) + (static_cast<float>(size) - text_width(letter, font)) / 2,
+                    centered_baseline(rect, font), font, on ? t.toolbar_icon : t.button_disabled_text);
+            }
+            std::string const badge = button.badge_for(front);
+            if (!badge.empty()) {
+                std::u32string const words = decode_utf8(badge).substr(0, 4);
+                float const font = std::max(8.0f, t.font_size * 0.62f);
+                int const badge_width = std::min(rect.width, static_cast<int>(text_width(words, font)) + 2 * std::max(2, t.padding / 3));
+                int const badge_height = static_cast<int>(font) + 2;
+                Rect const pill { rect.right() - badge_width, rect.bottom() - badge_height, badge_width, badge_height };
+                frame.fill_round_rect(pill, std::max(2, badge_height / 4), button.badge_color);
+                draw_text(frame, words, static_cast<float>(pill.x) + (static_cast<float>(pill.width) - text_width(words, font)) / 2,
+                    centered_baseline(pill, font), font, Color { 255, 255, 255, 255 });
+            }
+        }
+    }
+
     void paint_button(Rect const& rect, Icon icon, bool enabled, bool hovered, bool held = false)
     {
         if (hovered && enabled)
@@ -23577,6 +23893,7 @@ struct Browser::Impl {
         paint_button(c.reader_button, Icon::Reader, reader_available(), hover == Hover::Reader, pressed == Hover::Reader);
         paint_button(c.star_button, page_bookmarked() ? Icon::StarFilled : Icon::Star, can_bookmark_page(), hover == Hover::Star,
             pressed == Hover::Star);
+        paint_extension_buttons(c);
         if (!c.downloads_button.is_empty()) {
             // In the accent while a download has arrived that the reader has
             // not looked at yet.
@@ -26251,6 +26568,22 @@ void Browser::set_extensions_directory(std::string directory)
     m_impl->extensions->set_directory(std::move(directory));
 }
 std::shared_ptr<ext::Store> Browser::extension_store() const { return m_impl->extensions; }
+std::string Browser::extension_buttons() const
+{
+    std::string out;
+    std::uint64_t const front = m_impl->front_tab_for_extensions();
+    for (Impl::ExtensionButton const& button : m_impl->extension_buttons) {
+        if (!out.empty())
+            out += " | ";
+        out += button.title_for(front);
+        if (std::string const badge = button.badge_for(front); !badge.empty())
+            out += "[" + badge + "]";
+        if (!button.enabled_for(front))
+            out += " (off)";
+    }
+    return out;
+}
+void Browser::press_extension_button(std::size_t index) { m_impl->press_extension_button(index); }
 
 void Browser::set_user_themes_directory(std::string directory)
 {
@@ -26696,7 +27029,7 @@ bool Browser::has_pending_load() const
     // with a step to take, something a page asked of the shell it is, and
     // news of the tabs that extensions have not been told.
     if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
-        || m_impl->extension_tabs_news())
+        || m_impl->extension_tabs_news() || m_impl->popup_left())
         return true;
     // The same of each tab's page, where the pages are in engines without
     // threads of their own.
@@ -26772,6 +27105,8 @@ bool Browser::tick()
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
     m_impl->sync_extension_pages();
     m_impl->tell_extensions_of_tabs();
+    if (m_impl->close_left_popups())
+        return true;
     if (m_impl->do_own_requests())
         return true;
     if (m_impl->page_threads) {
