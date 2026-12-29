@@ -9,7 +9,7 @@
   "options_ui": { "page": "options.html" },
   "commands": {
     "mark": { "suggested_key": { "default": "Ctrl+Shift+Y" }, "description": "Mark the page" },
-    "_execute_action": { "suggested_key": { "default": "Alt+Shift+R", "mac": "MacCtrl+Shift+R" } },
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+D", "linux": "Alt+Shift+R", "windows": "Alt+Shift+R", "mac": "Alt+Shift+R", "chromeos": "Alt+Shift+R" } },
     "unbound": { "description": "A command with no shortcut" }
   },
   "permissions": ["storage", "tabs", "activeTab", "scripting", "alarms", "contextMenus", "webRequest"],
