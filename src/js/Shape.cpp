@@ -276,7 +276,9 @@ Shape* Shape::with_prototype(Heap& heap, Object* prototype)
     // The same properties, added again in their order from the new
     // prototype's root: an object of this shape keeps its slots.
     Heap::NoCollect const no_collect(heap);
-    Shape* shape = root(heap, prototype, static_cast<std::uint8_t>(m_flags & (PendingMask | Uncacheable)));
+    // What the object is goes with it: an array given another prototype is
+    // still an array, whose elements no shape lists.
+    Shape* shape = root(heap, prototype, static_cast<std::uint8_t>(m_flags & (PendingMask | Uncacheable | Indexed)));
     for (std::uint32_t i = 0; i < m_count; ++i) {
         ShapeEntry const& entry = at(i);
         shape = shape->adding(heap, entry.key, entry.attributes, entry.accessor);

@@ -64,6 +64,16 @@ int main()
         CHECK_JS_TRUE(in, "function Q() {} Q.prototype.w = 1; var q = new Q(); function rw(o) { return o.w; } rw(q); rw(q);"
                           " Object.setPrototypeOf(Q.prototype, { w: 2, z: 3 }); delete Q.prototype.w; rw(q) === 2");
         CHECK_JS_TRUE(in, "Object.setPrototypeOf(q, { w: 9 }); rw(q) === 9");
+        // An array given another prototype is still an array: its elements
+        // are no properties of its shape, read by a number or by the
+        // number's text. A string object's units and a typed array's
+        // elements the same.
+        CHECK_JS_TRUE(in, "function el(proto) { var a = [7]; Object.setPrototypeOf(a, proto); var k = '0';"
+                          " return a[0] === 7 && a[k] === 7 && a['0'] === 7 && a[k] === 7 && a['0'] === 7; }"
+                          " el({}) && el(null) && el(Object.prototype) && el({}) && el(Object.create(Array.prototype))");
+        CHECK_JS_TRUE(in, "var kept = '0'; var text = new String('xy'); Object.setPrototypeOf(text, {});"
+                          " var bytes = new Uint8Array([9]); Object.setPrototypeOf(bytes, {});"
+                          " text[kept] === 'x' && text['0'] === 'x' && bytes[kept] === 9 && bytes['0'] === 9");
         // A method replaced on the prototype a call site's load cached.
         CHECK_JS_TRUE(in, "function M() {} M.prototype.f = function () { return 1; }; var m = new M(); function call(o) { return o.f(); }"
                           " call(m) + call(m) === 2 && (M.prototype.f = function () { return 5; }, call(m) === 5)");
