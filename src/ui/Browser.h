@@ -1239,6 +1239,10 @@ public:
     // The clock the pages' timers run on, in ms; wall time unless set. The
     // replay gives a virtual one so a timer fires when the script says.
     void set_clock(std::function<double()> now);
+    // The clock a host keeps itself has jumped, as a replay's does: a page
+    // on a thread of its own, asleep until its next timer was due by the
+    // clock as it stood, looks again now.
+    void clock_moved();
     // The local time the new-tab page opens on; the OS's unless set. The
     // replay gives a fixed one so the page is the same on every machine.
     void set_wall_clock(std::function<WallTime()> now);

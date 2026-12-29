@@ -2094,6 +2094,7 @@ struct Runner {
                 return fail("advance: the second number is how many times to advance");
             for (int i = 0; i < *times; ++i) {
                 clock_ms += *ms;
+                browser.clock_moved();
                 settle();
             }
         } else if (command == "wait") {
@@ -2113,6 +2114,7 @@ struct Runner {
             for (;;) {
                 auto const passed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
                 clock_ms = clock_began + static_cast<double>(std::min<long long>(passed, *ms));
+                browser.clock_moved();
                 settle();
                 if (passed >= *ms)
                     break;

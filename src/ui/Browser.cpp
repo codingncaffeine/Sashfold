@@ -31283,6 +31283,12 @@ void Browser::set_clock(std::function<double()> now)
     m_impl->tell_pages([told = m_impl->clock](Browser& page) { page.set_clock(told); });
 }
 
+void Browser::clock_moved()
+{
+    if (m_impl->page_threads)
+        m_impl->tell_pages([](Browser&) { }); // (being asked anything wakes a page's thread, which then looks at its timers)
+}
+
 void Browser::set_wall_clock(std::function<WallTime()> now)
 {
     m_impl->wall_clock = std::move(now);
