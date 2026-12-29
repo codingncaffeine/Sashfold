@@ -370,60 +370,103 @@ RoundedRect rounded_area(Context const& context, Fragment const& fragment, css::
     return shape;
 }
 
-// The color at `t` along a gradient whose stops are settled at positions
-// in [0, 1] (repeating ones wrap over their span).
-Color gradient_color(std::vector<std::pair<float, Color>> const& stops, float t, bool repeating)
-{
-    if (stops.empty())
-        return Color::rgba(0, 0, 0, 0);
-    if (repeating) {
-        float const first = stops.front().first;
-        float const last = stops.back().first;
-        float const span = last - first;
-        if (span > 0) {
-            t = first + std::fmod(t - first, span);
-            if (t < first)
-                t += span;
-        } else {
-            // Stops all at one place repeat over no length at all: the
-            // color the last of them leaves (css-images-3 §3.5).
-            return stops.back().second;
+// The color of a gradient at a place along its stops (css-images-3 §3.5),
+// for many places one after another: what does not depend on the place is
+// worked out once for each pair of stops, and the pair is looked for only
+// when a place has left the one the last place was in. Between two stops
+// the colors are mixed premultiplied (§3.5.2): a stop going transparent
+// fades its neighbor's color out, not toward black. A position past what a
+// float holds leaves no fraction to mix by: the far stop.
+class GradientRamp {
+public:
+    GradientRamp(std::vector<std::pair<float, Color>> const& stops, bool repeating)
+        : m_stops(stops)
+        , m_repeating(repeating)
+    {
+        m_pairs.resize(stops.size());
+        for (std::size_t i = 1; i < stops.size(); ++i) {
+            auto const& [p0, c0] = stops[i - 1];
+            auto const& [p1, c1] = stops[i];
+            Pair& pair = m_pairs[i];
+            pair.p0 = p0;
+            pair.rising = p1 > p0;
+            pair.span = p1 - p0;
+            pair.a0 = static_cast<float>(c0.a);
+            pair.alpha_step = static_cast<float>(c1.a) - pair.a0;
+            std::uint8_t const from[3] = { c0.r, c0.g, c0.b };
+            std::uint8_t const to[3] = { c1.r, c1.g, c1.b };
+            float const a1 = static_cast<float>(c1.a);
+            for (int channel = 0; channel < 3; ++channel) {
+                pair.weighted[channel] = static_cast<float>(from[channel]) * pair.a0;
+                pair.weighted_step[channel] = static_cast<float>(to[channel]) * a1 - static_cast<float>(from[channel]) * pair.a0;
+                pair.plain[channel] = static_cast<float>(from[channel]);
+                pair.plain_step[channel] = static_cast<float>(to[channel]) - static_cast<float>(from[channel]);
+            }
         }
     }
-    if (t <= stops.front().first)
-        return stops.front().second;
-    if (t >= stops.back().first)
-        return stops.back().second;
-    // The first stop at or past t, found by halving: a gradient mixed in
-    // another space carries many.
-    auto const past = std::lower_bound(stops.begin() + 1, stops.end(), t,
-        [](std::pair<float, Color> const& stop, float at) { return stop.first < at; });
-    for (auto i = static_cast<std::size_t>(past - stops.begin()); i < stops.size(); ++i) {
-        if (t > stops[i].first)
-            continue;
-        auto const& [p0, c0] = stops[i - 1];
-        auto const& [p1, c1] = stops[i];
-        float f = p1 > p0 ? (t - p0) / (p1 - p0) : 1.0f;
-        // A position past what a float holds (a length or a calc() that
-        // overflowed) leaves no fraction to blend by: the far stop.
+
+    Color at(float t)
+    {
+        std::vector<std::pair<float, Color>> const& stops = m_stops;
+        if (stops.empty())
+            return Color::rgba(0, 0, 0, 0);
+        if (m_repeating) {
+            float const first = stops.front().first;
+            float const last = stops.back().first;
+            float const span = last - first;
+            if (span > 0) {
+                t = first + std::fmod(t - first, span);
+                if (t < first)
+                    t += span;
+            } else {
+                return stops.back().second;
+            }
+        }
+        if (t <= stops.front().first)
+            return stops.front().second;
+        if (t >= stops.back().first)
+            return stops.back().second;
+        // The first stop at or past t, after the first of them all: the
+        // one the last place found, when t still lies in its pair.
+        std::size_t i = m_last;
+        if (!(i >= 1 && i < stops.size() && stops[i].first >= t && (i == 1 || stops[i - 1].first < t))) {
+            auto const past = std::lower_bound(stops.begin() + 1, stops.end(), t,
+                [](std::pair<float, Color> const& stop, float place) { return stop.first < place; });
+            i = static_cast<std::size_t>(past - stops.begin());
+            if (i >= stops.size())
+                return stops.back().second;
+            m_last = i;
+        }
+        Pair const& pair = m_pairs[i];
+        float f = pair.rising ? (t - pair.p0) / pair.span : 1.0f;
         if (!(f >= 0.0f && f <= 1.0f))
             f = f < 0.0f ? 0.0f : 1.0f;
-        // Premultiplied (css-images-3 §3.5.2): a stop going transparent
-        // fades its neighbor's color out, not toward black.
-        float const a0 = static_cast<float>(c0.a);
-        float const a1 = static_cast<float>(c1.a);
-        float const alpha = a0 + (a1 - a0) * f;
-        auto const mix = [&](std::uint8_t a, std::uint8_t b) {
-            float const value = alpha > 0
-                ? (static_cast<float>(a) * a0 + (static_cast<float>(b) * a1 - static_cast<float>(a) * a0) * f) / alpha
-                : static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * f;
+        float const alpha = pair.a0 + pair.alpha_step * f;
+        auto const mix = [&](int channel) {
+            float const value = alpha > 0 ? (pair.weighted[channel] + pair.weighted_step[channel] * f) / alpha
+                                          : pair.plain[channel] + pair.plain_step[channel] * f;
             return static_cast<std::uint8_t>(std::clamp(static_cast<int>(value + 0.5f), 0, 255));
         };
-        return Color::rgba(mix(c0.r, c1.r), mix(c0.g, c1.g), mix(c0.b, c1.b),
-            static_cast<std::uint8_t>(std::clamp(static_cast<int>(alpha + 0.5f), 0, 255)));
+        return Color::rgba(mix(0), mix(1), mix(2), static_cast<std::uint8_t>(std::clamp(static_cast<int>(alpha + 0.5f), 0, 255)));
     }
-    return stops.back().second;
-}
+
+private:
+    struct Pair {
+        float p0 = 0;
+        float span = 0;
+        bool rising = false;
+        float a0 = 0;
+        float alpha_step = 0;
+        float weighted[3] = {};
+        float weighted_step[3] = {};
+        float plain[3] = {};
+        float plain_step[3] = {};
+    };
+    std::vector<std::pair<float, Color>> const& m_stops;
+    bool m_repeating;
+    std::vector<Pair> m_pairs;
+    std::size_t m_last = 0;
+};
 
 // The stops' positions along a line of `length` px, as fractions: written
 // ones resolved, the first at 0 and the last at 1 when unwritten, the rest
@@ -616,13 +659,31 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
         std::vector<std::pair<float, Color>> const stops = settle_stops(gradient, length);
         float const cx = tile.x + w / 2;
         float const cy = tile.y + h / 2;
+        GradientRamp ramp(stops, gradient.repeating);
+        std::vector<Color> row(static_cast<std::size_t>(bounds.width));
+        auto const place = [&](int px, int py) {
+            float const rx = static_cast<float>(px) + 0.5f - cx;
+            float const ry = static_cast<float>(py) + 0.5f - cy;
+            return length > 0 ? (rx * dir_x + ry * dir_y) / length + 0.5f : 0.0f;
+        };
+        // Straight down or straight across — most gradients — every pixel
+        // of a row, or of a column, lies at the same place along the line
+        // (the other axis adds nothing to the sum): one color for the row,
+        // or one row of colors for them all.
+        bool const rows_alike = dir_x == 0.0f || !(length > 0);
+        bool const columns_alike = !rows_alike && dir_y == 0.0f;
+        if (columns_alike) {
+            for (int px = bounds.x; px < bounds.right(); ++px)
+                row[static_cast<std::size_t>(px - bounds.x)] = ramp.at(place(px, bounds.y));
+        }
         for (int py = bounds.y; py < bounds.bottom(); ++py) {
-            for (int px = bounds.x; px < bounds.right(); ++px) {
-                float const rx = static_cast<float>(px) + 0.5f - cx;
-                float const ry = static_cast<float>(py) + 0.5f - cy;
-                float const t = length > 0 ? (rx * dir_x + ry * dir_y) / length + 0.5f : 0.0f;
-                target.blend_pixel(px - left, py - top, gradient_color(stops, t, gradient.repeating));
+            if (rows_alike) {
+                std::fill(row.begin(), row.end(), ramp.at(place(bounds.x, py)));
+            } else if (!columns_alike) {
+                for (int px = bounds.x; px < bounds.right(); ++px)
+                    row[static_cast<std::size_t>(px - bounds.x)] = ramp.at(place(px, py));
             }
+            target.blend_row(bounds.x - left, py - top, row);
         }
         return;
     }
@@ -634,14 +695,17 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
         std::vector<std::pair<float, Color>> const stops = settle_stops(gradient, 1);
         constexpr double turn = 6.28318530717958647692;
         double const start = static_cast<double>(gradient.angle) / 360.0;
+        GradientRamp ramp(stops, gradient.repeating);
+        std::vector<Color> row(static_cast<std::size_t>(bounds.width));
         for (int py = bounds.y; py < bounds.bottom(); ++py) {
             for (int px = bounds.x; px < bounds.right(); ++px) {
                 double const rx = static_cast<double>(px) + 0.5 - static_cast<double>(cx);
                 double const ry = static_cast<double>(py) + 0.5 - static_cast<double>(cy);
                 double t = canvas::portable_atan2(rx, -ry) / turn - start;
                 t -= std::floor(t);
-                target.blend_pixel(px - left, py - top, gradient_color(stops, static_cast<float>(t), gradient.repeating));
+                row[static_cast<std::size_t>(px - bounds.x)] = ramp.at(static_cast<float>(t));
             }
+            target.blend_row(bounds.x - left, py - top, row);
         }
         return;
     }
@@ -683,13 +747,16 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
     rx = std::max(rx, 1e-4f);
     ry = std::max(ry, 1e-4f);
     std::vector<std::pair<float, Color>> const stops = settle_stops(gradient, rx);
+    GradientRamp ramp(stops, gradient.repeating);
+    std::vector<Color> row(static_cast<std::size_t>(bounds.width));
     for (int py = bounds.y; py < bounds.bottom(); ++py) {
         for (int px = bounds.x; px < bounds.right(); ++px) {
             float const dx = (static_cast<float>(px) + 0.5f - cx) / rx;
             float const dy = (static_cast<float>(py) + 0.5f - cy) / ry;
             float const t = std::sqrt(dx * dx + dy * dy);
-            target.blend_pixel(px - left, py - top, gradient_color(stops, t, gradient.repeating));
+            row[static_cast<std::size_t>(px - bounds.x)] = ramp.at(t);
         }
+        target.blend_row(bounds.x - left, py - top, row);
     }
 }
 

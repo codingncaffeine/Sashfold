@@ -104,6 +104,32 @@ void Bitmap::blend_pixel(int x, int y, Color color)
     blend_raw(x, y, color);
 }
 
+void Bitmap::blend_row(int x, int y, std::span<Color const> colors)
+{
+    if (y < 0 || y >= m_height || colors.empty())
+        return;
+    int from = std::max(x, 0);
+    int to = std::min(x + static_cast<int>(colors.size()), m_width);
+    if (m_clip) {
+        if (y < m_clip->y || y >= m_clip->bottom())
+            return;
+        from = std::max(from, m_clip->x);
+        to = std::min(to, m_clip->right());
+    }
+    if (!m_round_clips.empty()) {
+        for (int at = from; at < to; ++at)
+            blend_pixel(at, y, colors[static_cast<std::size_t>(at - x)]);
+        return;
+    }
+    for (int at = from; at < to; ++at) {
+        Color const color = colors[static_cast<std::size_t>(at - x)];
+        if (color.a == 255)
+            write_raw(at, y, color);
+        else if (color.a != 0)
+            blend_raw(at, y, color);
+    }
+}
+
 void Bitmap::blend_raw(int x, int y, Color color)
 {
     if (color.a == 0)

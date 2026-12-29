@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace sashfold {
@@ -153,6 +154,10 @@ public:
 
     // Source-over compositing against the existing destination pixel.
     void blend_pixel(int x, int y, Color color);
+
+    // blend_pixel for a run of pixels along a row, the first at (x, y):
+    // what each call would have written, without each call's tests.
+    void blend_row(int x, int y, std::span<Color const> colors);
 
     // Lays a color over a pixel by a rule of its own (a blend mode): the
     // clips fade the color as they do any other, then `mixed(under, color)`
