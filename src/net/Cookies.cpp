@@ -260,8 +260,18 @@ void CookieJar::store(Url const& url, Url const* first_party,
                 bool const negative = digits.starts_with("-");
                 if (negative)
                     digits.remove_prefix(1);
-                int seconds = 0;
-                if (!digits.empty() && parse_int(digits, seconds))
+                // (However many digits: a lifetime too long to count is as
+                // long as can be counted, and no session cookie.)
+                std::int64_t seconds = 0;
+                bool numeric = !digits.empty();
+                for (char const c : digits) {
+                    if (c < '0' || c > '9') {
+                        numeric = false;
+                        break;
+                    }
+                    seconds = std::min<std::int64_t>(seconds * 10 + (c - '0'), 100'000'000'000);
+                }
+                if (numeric)
                     max_age_expiry = negative || seconds <= 0 ? std::int64_t { 0 }
                                                               : now + seconds;
             } else if (ascii_ci_equals(attr_name, "domain")) {

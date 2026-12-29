@@ -105,6 +105,13 @@ int main()
         jar.store(page, nullptr, set_cookie({ "t=1; Max-Age=100" }), now);
         jar.store(page, nullptr, set_cookie({ "t=gone; Max-Age=0" }), now);
         CHECK_EQ(jar.cookie_header(page, nullptr, now + 1), std::string(""));
+        // A lifetime of more seconds than an int counts is a long one: the
+        // cookie is kept past the session, not for the session alone.
+        jar.store(page, nullptr, set_cookie({ "long=1; Max-Age=3000000000", "longer=1; Max-Age=99999999999999999999" }), now);
+        std::vector<Cookie> const kept = jar.list();
+        CHECK_EQ(kept.size(), std::size_t { 2 });
+        for (Cookie const& cookie : kept)
+            CHECK(cookie.expires.has_value() && *cookie.expires >= now + 3000000000);
     }
 
     // Replacement: same (name, domain, path) overwrites in place.
