@@ -279,6 +279,25 @@ void test_a_worlds_changes_are_the_pages()
     CHECK_EQ(page.world("ext").mutation_count(), page.realm->mutation_count());
 }
 
+void test_an_inserted_script_is_the_pages()
+{
+    Page page("<!doctype html><title>Scripts</title><body><p id=a>first</p></body>");
+    // A script element a world puts into the document runs as the page's
+    // own: it sees the page's globals and none of the world's, and what it
+    // declares is the page's.
+    page.in_page("var who = 'the page';");
+    page.in_world("ext", "var who = 'the world'; const made = document.createElement('script'); "
+                         "made.textContent = 'console.log(who); var left = 1;'; document.documentElement.appendChild(made); "
+                         "console.log(typeof left);");
+    CHECK_EQ(page.said(), std::string("page:the page|ext:undefined|"));
+    page.in_page("console.log(typeof left)");
+    CHECK_EQ(page.said(), std::string("page:number|"));
+    // Markup a world parses never runs, there or in the page.
+    page.in_world("ext", "const box = document.createElement('div'); box.innerHTML = '<script>console.log(1)</' + 'script>'; "
+                         "document.body.appendChild(box); console.log('quiet');");
+    CHECK_EQ(page.said(), std::string("ext:quiet|"));
+}
+
 void test_a_world_ends_with_its_page()
 {
     // The page goes while the world holds nodes, listeners, an observer and
@@ -304,6 +323,7 @@ int main()
     test_no_way_across();
     test_what_is_the_documents_is_shared();
     test_a_worlds_changes_are_the_pages();
+    test_an_inserted_script_is_the_pages();
     test_a_world_ends_with_its_page();
     return test::report("test_script_worlds");
 }

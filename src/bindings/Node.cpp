@@ -299,8 +299,11 @@ void insert_one(Realm::Internals& in, dom::Node& parent, dom::Node& node, dom::N
     if (parent.is_connected()) {
         std::vector<dom::Element*> scripts;
         collect_scripts(node, scripts);
+        // As the document's own script, whoever put it there: a script
+        // element an extension's world inserts runs in the page, with the
+        // page's globals and none of the world's.
         for (dom::Element* script : scripts)
-            in.realm.run_inserted_script(*script);
+            in.main_world().realm.run_inserted_script(*script);
         in.frames_inserted(node);
         custom_elements_inserted(in, node);
         note_autofocus_candidates(in, node);
@@ -433,7 +436,7 @@ std::vector<dom::Node*> parse_markup(Realm::Internals& in, dom::Element& context
             std::vector<dom::Element*> scripts;
             collect_scripts(child, scripts);
             for (dom::Element* script : scripts)
-                in.started_scripts.insert(script);
+                in.main_world().started_scripts.insert(script);
         }
         context.document().adopt(child); // detaches from the parse root too
     };
