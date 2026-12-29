@@ -183,3 +183,9 @@ assert-text Turned on Runner.
 open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
 page-script chrome.storage.local.set({installed: "cleared"}).then(() => chrome.runtime.sendMessage({kind: "echo", text: "again"})).then(r => chrome.storage.local.get(null).then(v => console.log("again:" + r.echo + ":" + v.installed + ":" + v.note)))
 assert-console again:again:cleared:kept
+
+# Its background is a service worker's script: what it imported had run by
+# its next line, a script that is not in the package fails where it is
+# asked for, and the worker heard that it was installed and activated.
+page-script chrome.runtime.sendMessage({kind: "imports"}).then(r => console.log("imports:" + JSON.stringify(r)))
+assert-console imports:{"first":"first import","second":"second after first import","failure":"Failed to execute 'importScripts': The script at 'chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/lib/missing.js' failed to load.","worker":"install:function,activate","skip":"function"}

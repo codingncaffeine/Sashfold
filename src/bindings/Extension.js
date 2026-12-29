@@ -29,6 +29,8 @@ const clearTimeout_ = global.clearTimeout;
 const DateNow = Date.now;
 const queueMicrotask_ = global.queueMicrotask;
 const console_ = global.console;
+const URL_ = global.URL;
+const Event_ = global.Event;
 
 const id = bridge.id;
 const base = bridge.base;
@@ -1068,6 +1070,36 @@ if (bridge.content) {
         "onInstalled", "onStartup", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onConnectExternal", "onMessageExternal"])
         delete runtime[name];
 }
+// A service worker's script runs here in a page: what such a script has
+// that a page has not is given to it. importScripts fetches and runs each
+// script, in order, before it returns; the worker is installed and
+// activated as soon as its scripts have run.
+if (bridge.serviceWorker) {
+    const workerAddress = urlOf(String(manifest().background.service_worker));
+    const define = function (name, value) {
+        ObjectDefineProperty(global, name, { value, writable: true, enumerable: false, configurable: true });
+    };
+    define("importScripts", function importScripts(...addresses) {
+        for (const address of addresses)
+            bridge.run(new URL_(String(address), workerAddress).href);
+    });
+    define("skipWaiting", function skipWaiting() { return Promise_.resolve(); });
+    define("clients", {
+        claim() { return Promise_.resolve(); },
+        matchAll() { return Promise_.resolve([]); },
+        get() { return Promise_.resolve(undefined); },
+        openWindow(address) { return ask("tabs.create", { props: { url: String(address) } }).then(function () { return null; }); },
+    });
+    define("registration", { scope: base, active: null, installing: null, waiting: null, update() { return Promise_.resolve(); } });
+    global.addEventListener("load", function () {
+        for (const name of ["install", "activate"]) {
+            const event = new Event_(name);
+            event.waitUntil = function () {};
+            global.dispatchEvent(event);
+        }
+    }, { once: true });
+}
+
 ObjectDefineProperty(global, "chrome", { value: api, writable: true, enumerable: false, configurable: true });
 ObjectDefineProperty(global, "browser", { value: api, writable: true, enumerable: false, configurable: true });
 })

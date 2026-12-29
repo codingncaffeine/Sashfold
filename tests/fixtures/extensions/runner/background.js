@@ -1,5 +1,17 @@
 // The fixture's background: it notes how it came to be running, answers its
 // pages' messages in each of the ways a listener may, and echoes on a port.
+// It is a service worker: what it imports has run by the next line, and it
+// hears that it was installed and activated.
+const workerEvents = [];
+self.addEventListener("install", function (event) { workerEvents.push("install:" + typeof event.waitUntil); });
+self.addEventListener("activate", function () { workerEvents.push("activate"); });
+importScripts("lib/imported.js", "/lib/second.js");
+let importFailure = "none";
+try {
+    importScripts("lib/missing.js");
+} catch (error) {
+    importFailure = error.message;
+}
 chrome.runtime.onInstalled.addListener(function (details) {
     chrome.storage.local.set({ installed: details.reason });
 });
@@ -21,6 +33,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         return true;
     } else if (message.kind === "events") {
         sendResponse(seen.splice(0));
+    } else if (message.kind === "imports") {
+        sendResponse({ first: importedFirst, second: importedSecond(), failure: importFailure, worker: workerEvents.join(","), skip: typeof skipWaiting });
     } else if (message.kind === "where") {
         sendResponse({ background: typeof document, url: location.pathname });
     }

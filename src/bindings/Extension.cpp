@@ -131,6 +131,26 @@ void install_extension_api(Realm::Internals& in)
         return internals.string("{\"result\":" + (answer.json.empty() ? std::string("null") : answer.json) + "}");
     })));
 
+    // run(address): one of the extension's own scripts, fetched and run
+    // here as a script of the page's before this returns — what a service
+    // worker's importScripts does. What the script throws is thrown on.
+    put("run", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        std::optional<std::string> const address = internals.to_utf8(js::argument(args, 0));
+        if (!address)
+            return std::nullopt;
+        std::optional<ExtensionContext> const whose = internals.hooks.extension ? internals.hooks.extension() : std::nullopt;
+        std::optional<net::Url> const own = whose ? net::parse_url(whose->base_address) : std::nullopt;
+        std::optional<net::Url> const url = net::parse_url(*address);
+        std::optional<std::string> text;
+        if (own && url && url->scheme == own->scheme && url->host == own->host && internals.hooks.fetch_script)
+            text = internals.hooks.fetch_script(*url, net::RequestGuard {});
+        if (!text)
+            return interp.throw_error(js::ErrorType::Error, "Failed to execute 'importScripts': The script at '" + *address + "' failed to load.");
+        if (!interp.run_script(*text, url->serialize()).ok)
+            return std::nullopt;
+        return js::Value::undefined();
+    })));
     put("background", js::Value::boolean(context->background));
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
