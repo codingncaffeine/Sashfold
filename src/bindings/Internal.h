@@ -2950,4 +2950,12 @@ std::uint32_t to_unsigned_long(double);
 std::vector<std::string> split_tokens(std::string_view);
 std::string join_tokens(std::vector<std::string> const&);
 
+// The origin a script reads off a URL (URL.origin, a link's origin): the
+// URL Standard's, under which an extension's scheme has none; to an
+// extension's own scripts such an address has the origin its documents do.
+inline std::string url_origin_text(Realm::Internals& in, net::Url const& url)
+{
+    return in.hooks.extension ? url.serialize_origin() : url.serialize_standard_origin();
+}
+
 }

@@ -1289,6 +1289,9 @@ struct PreparedFetch {
     std::string origin; // the page's, serialized
     bool same_origin = false;
     bool opaque_origin = false; // a sandboxed page: nothing is its own origin
+    // An extension's own page: the sites its manifest gives it, which it
+    // reads as their own pages do — where a request ends as where it began.
+    std::function<bool(net::Url const&)> granted;
     FetchMode mode = FetchMode::Cors;
     FetchRedirect redirect = FetchRedirect::Follow;
 };
@@ -1393,6 +1396,7 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
     ready.origin = origin;
     ready.same_origin = same_origin;
     ready.opaque_origin = (in.sandbox_flags & sandboxing::origin) != 0;
+    ready.granted = in.hooks.extension_host_access;
     ready.mode = page_request.mode;
     ready.redirect = page_request.redirect;
     return ready;
@@ -1405,6 +1409,8 @@ bool same_origin_as(PreparedFetch const& ready, net::Url const& url)
         return true;
     if (ready.opaque_origin)
         return false;
+    if (ready.granted && ready.granted(url))
+        return true;
     return url.serialize_origin() == ready.origin;
 }
 

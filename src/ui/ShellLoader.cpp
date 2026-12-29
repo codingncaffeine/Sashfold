@@ -556,8 +556,14 @@ net::FetchResult ShellLoader::load_extension(net::Url const& url, net::Url const
     if (!resource->policy.empty())
         response.headers.push_back({ "Content-Security-Policy", std::move(resource->policy) });
     // Its pages may read its files from scripts (fetch, XMLHttpRequest).
+    // A page of the web is handed only what the manifest lets every page
+    // have (ext::serve), and that any script there may read, as both
+    // browsers have it: an extension's own script in the page fetches its
+    // files and imports its modules so.
     if (requester && ext::is_extension_scheme(requester->scheme))
         response.headers.push_back({ "Access-Control-Allow-Origin", requester->serialize_origin() });
+    else
+        response.headers.push_back({ "Access-Control-Allow-Origin", "*" });
     response.body = std::move(resource->body);
     response.final_url = url;
     return { std::move(response), "" };

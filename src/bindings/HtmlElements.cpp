@@ -754,7 +754,7 @@ void install_url_parts(Realm::Internals& in, js::Object& proto)
             if (which == "hash")
                 return internals.string(url->hash());
             if (which == "origin")
-                return internals.string(url->serialize_standard_origin());
+                return internals.string(url_origin_text(internals, *url));
             return internals.string(url->serialize());
         };
     };

@@ -2040,6 +2040,51 @@ bool sent_header(Page const& page, std::string_view header)
     return std::find(page.request_headers.begin(), page.request_headers.end(), header) != page.request_headers.end();
 }
 
+// An extension's own page reads the sites its manifest gives it as their own
+// pages do; and a script reads the rules of a
+// linked style sheet that came from its document's origin, and of no other.
+void test_granted_sites_and_linked_sheets()
+{
+    bindings::HostHooks hooks;
+    hooks.extension_host_access = [](net::Url const& target) { return target.host == "other.test"; };
+    Page page("<!DOCTYPE html><link rel=stylesheet href=/own.css><link rel=stylesheet href=https://third.test/far.css><p>x</p>",
+        "https://example.test/dir/page.html", hooks);
+    page.load();
+    net::FetchResponse plain;
+    plain.status = 200;
+    plain.status_text = "OK";
+    plain.headers.push_back({ "Content-Type", "text/plain" });
+    std::string const words = "words";
+    plain.body.assign(words.begin(), words.end());
+    page.responses["https://other.test/plain"] = plain; // no Access-Control-Allow-Origin
+    page.responses["https://third.test/plain"] = plain;
+    net::FetchResponse sheet;
+    sheet.status = 200;
+    sheet.status_text = "OK";
+    sheet.headers.push_back({ "Content-Type", "text/css" });
+    std::string const rules = "p { color: red } div { margin: 0 }";
+    sheet.body.assign(rules.begin(), rules.end());
+    page.responses["https://example.test/own.css"] = sheet;
+    page.responses["https://third.test/far.css"] = sheet;
+
+    page.eval("var out = []; function tell(name) { return function (r) { return r.text().then(function (t) { out.push(name + ':' + r.status + ':' + r.type + ':' + t); }); }; }"
+              "function fail(name) { return function () { out.push(name + ':failed'); }; }"
+              "fetch('https://other.test/plain').then(tell('granted'), fail('granted'));"
+              "fetch('https://third.test/plain').then(tell('other'), fail('other'));");
+    for (int i = 0; i < 6; ++i)
+        page.realm->run_pending();
+    CHECK_EQ(page.string("out.sort().join('|')"), "granted:200:basic:words|other:failed");
+
+    CHECK_EQ(page.string("document.styleSheets.length + ':' + document.styleSheets[0].cssRules.length + ':' + document.styleSheets[0].cssRules[1].selectorText"),
+        "2:2:div");
+    CHECK_EQ(page.string("(function () { try { return String(document.styleSheets[1].cssRules.length); } catch (e) { return e.name; } })()"), "SecurityError");
+    CHECK_EQ(page.string("(function () { try { document.styleSheets[1].insertRule('p {}', 0); return 'in'; } catch (e) { return e.name; } })()"), "SecurityError");
+    CHECK_EQ(page.string("(function () { try { document.styleSheets[1].deleteRule(0); return 'out'; } catch (e) { return e.name; } })()"), "SecurityError");
+    // A rule put into the linked sheet and one taken out are the sheet's.
+    CHECK_EQ(page.string("document.styleSheets[0].insertRule('span { top: 0 }', 2) + ':' + document.styleSheets[0].cssRules.length"), "2:3");
+    CHECK_EQ(page.string("document.styleSheets[0].deleteRule(0), document.styleSheets[0].cssRules[0].selectorText"), "div");
+}
+
 void test_fetch_and_xhr()
 {
     auto page = loaded("<!DOCTYPE html><form id=f><input name=a value=1><input name=b type=checkbox checked><input name=c type=checkbox>"
@@ -8174,5 +8219,6 @@ int main()
     test_a_sound_file_plays();
     test_an_mp3_file_plays();
     test_web_audio_offline();
+    test_granted_sites_and_linked_sheets();
     return test::report("test_bindings");
 }

@@ -659,6 +659,10 @@ public:
     bool constructed = false;
     std::string constructed_media;
     std::string href;
+    // A link's sheet: whether its text was asked for here, and whether a
+    // script may read it (it came from the document's own origin).
+    bool link_asked = false;
+    bool link_readable = false;
     js::Object* rule_list = nullptr; // cssRules, the same object every time
     std::unordered_map<CssomRule const*, RuleObject*> rule_objects;
 
@@ -1118,11 +1122,43 @@ std::optional<RuleObject*> this_rule(js::Interpreter& interpreter, js::Value con
     return interpreter.throw_type_error("Illegal invocation");
 }
 
-// A sheet whose rules a script may not read: a link's from another origin
-// (CSSOM §6.1.3), which this engine has not read here at all.
-bool rules_readable(SheetObject const& sheet)
+// A link's sheet is read here when a script first asks for its rules: the
+// text the page was styled from, had again from the host that keeps it,
+// and read into rules a script may walk and change. One that came from
+// another origin is left unread (CSSOM §6.1.3's origin-clean flag).
+void read_link_sheet(Realm::Internals& in, SheetObject& sheet)
 {
-    return sheet.href.empty() || sheet.constructed;
+    if (sheet.href.empty() || sheet.constructed || sheet.link_asked)
+        return;
+    sheet.link_asked = true;
+    std::optional<net::Url> const url = net::parse_url(sheet.href);
+    if (!url || !in.hooks.fetch_resource)
+        return;
+    std::string nonce;
+    if (sheet.owner && !sheet.owner->detached()) {
+        if (dom::Attr const* const given = static_cast<dom::Element const&>(sheet.owner->node()).find_attribute("nonce"))
+            nonce = given->value;
+    }
+    net::ResourceRequest request;
+    request.destination = "style";
+    net::FetchResult const result = in.hooks.fetch_resource(*url, request, in.request_guard(net::ResourceKind::Stylesheet, nonce, false));
+    if (!result.response || result.response->status != 200)
+        return;
+    net::Url const& from = result.response->final_url;
+    bool const own = from.serialize_origin() == in.origin_url.serialize_origin() && !(in.sandbox_flags & sandboxing::origin);
+    if (!own && !(in.hooks.extension_host_access && in.hooks.extension_host_access(from)))
+        return;
+    std::string const* const type = net::find_header(result.response->headers, "Content-Type");
+    sheet.state->source = css::decode_stylesheet(result.response->body, type ? *type : std::string_view());
+    sheet.model->rules = read_rules(sheet.state->source);
+    sheet.link_readable = true;
+}
+
+// A sheet whose rules a script may not read: a link's from another origin.
+bool rules_readable(Realm::Internals& in, SheetObject& sheet)
+{
+    read_link_sheet(in, sheet);
+    return sheet.href.empty() || sheet.constructed || sheet.link_readable;
 }
 
 // The declarations of a rule, for its CSSStyleDeclaration.
@@ -1524,7 +1560,7 @@ void install_cssom(Realm::Internals& in)
             std::optional<SheetObject*> const sheet = this_sheet(interp, this_value);
             if (!sheet)
                 return std::nullopt;
-            if (!rules_readable(**sheet))
+            if (!rules_readable(internals_of(interp), **sheet))
                 return internals_of(interp).throw_dom_exception("SecurityError", "Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules");
             return js::Value::object(rule_list(internals_of(interp), *sheet, nullptr));
         });
@@ -1542,7 +1578,7 @@ void install_cssom(Realm::Internals& in)
             index = interp.to_number(args[1]);
         if (!index)
             return std::nullopt;
-        if (!rules_readable(**sheet))
+        if (!rules_readable(internals, **sheet))
             return internals.throw_dom_exception("SecurityError", "Failed to execute 'insertRule' on 'CSSStyleSheet': Cannot access StyleSheet to insertRule");
         std::optional<std::uint32_t> const at = insert_rule(internals, (*sheet)->model->rules, nullptr, *text,
             std::isnan(*index) ? 0.0 : std::trunc(*index), (*sheet)->constructed);
@@ -1558,6 +1594,8 @@ void install_cssom(Realm::Internals& in)
         std::optional<double> const index = interp.to_number(js::argument(args, 0));
         if (!index)
             return std::nullopt;
+        if (!rules_readable(internals_of(interp), **sheet))
+            return internals_of(interp).throw_dom_exception("SecurityError", "Failed to execute 'deleteRule' on 'CSSStyleSheet': Cannot access StyleSheet to deleteRule");
         if (!delete_rule(internals_of(interp), (*sheet)->model->rules, *sheet, std::isnan(*index) ? 0.0 : std::trunc(*index)))
             return std::nullopt;
         changed(**sheet);
