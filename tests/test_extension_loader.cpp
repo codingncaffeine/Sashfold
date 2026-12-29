@@ -458,6 +458,56 @@ int main(int argc, char** argv)
         // And with it gone, no one listens.
         fetch("/plain?after-leaving");
         CHECK_EQ(Listening::names(listening.take()), std::string());
+
+        // --- The cookies API, over the loader's own jar -------------------------------------
+        Context asking_page;
+        asking_page.extension = gatekeeper;
+        std::uint64_t const asker = store->bus().join(asking_page, [] {});
+        auto const cookies = [&](std::string const& verb, std::string const& details) {
+            ApiAnswer const answer = answer_call(*store, asker, "cookies." + verb, "{\"details\":" + details + "}");
+            return answer.error.empty() ? answer.json : "error: " + answer.error;
+        };
+        loader.cookies().clear_since(0);
+        fetch("/plain?cookie"); // the server sets one
+        std::string const home = json_quoted(server.url("/").serialize());
+        CHECK_EQ(cookies("get", "{\"url\":" + home + ",\"name\":\"s\"}"),
+            std::string("{\"name\":\"s\",\"value\":\"1\",\"domain\":\"127.0.0.1\",\"hostOnly\":true,\"path\":\"/\",\"secure\":false,\"httpOnly\":false,"
+                        "\"sameSite\":\"unspecified\",\"session\":true,\"storeId\":\"0\"}"));
+        CHECK_EQ(cookies("get", "{\"url\":" + home + ",\"name\":\"none\"}"), std::string("null"));
+        // One the extension sets is one the site's requests carry, where its path covers them.
+        std::string const set = cookies("set", "{\"url\":\"http://www.redirect.test/a/b\",\"name\":\"kept\",\"value\":\"yes\",\"path\":\"/a\",\"expirationDate\":4102444800}");
+        CHECK_EQ(set, std::string("{\"name\":\"kept\",\"value\":\"yes\",\"domain\":\"www.redirect.test\",\"hostOnly\":true,\"path\":\"/a\",\"secure\":false,"
+                                  "\"httpOnly\":false,\"sameSite\":\"unspecified\",\"session\":false,\"expirationDate\":4102444800,\"storeId\":\"0\"}"));
+        CHECK_EQ(loader.cookies_for(*net::parse_url("http://www.redirect.test/a/x")), std::string("kept=yes"));
+        CHECK_EQ(loader.cookies_for(*net::parse_url("http://www.redirect.test/other")), std::string());
+        // All of them it may see, or those of a site and its hosts; never a site's it has no leave for.
+        loader.set_cookie(*net::parse_url("http://elsewhere.test/"), "hidden=1");
+        auto const names_in = [](std::string const& list) {
+            std::string names;
+            std::optional<JsonValue> const parsed = JsonValue::parse(list);
+            for (JsonValue const& one : parsed && parsed->is_array() ? parsed->as_array() : JsonValue::Array {})
+                names += (names.empty() ? "" : ",") + one.get("name")->as_string();
+            return names;
+        };
+        CHECK_EQ(names_in(cookies("getAll", "{}")), std::string("s,kept"));
+        CHECK_EQ(names_in(cookies("getAll", "{\"domain\":\"redirect.test\"}")), std::string("kept"));
+        CHECK_EQ(names_in(cookies("getAll", "{\"url\":\"http://www.redirect.test/other\"}")), std::string());
+        CHECK_EQ(names_in(cookies("getAll", "{\"session\":true}")), std::string("s"));
+        CHECK_EQ(cookies("set", "{\"url\":\"http://elsewhere.test/\",\"name\":\"x\",\"value\":\"1\"}"),
+            std::string("error: No host permissions for cookies at url: \"http://elsewhere.test/\"."));
+        CHECK_EQ(cookies("get", "{\"url\":\"http://elsewhere.test/\",\"name\":\"hidden\"}"),
+            std::string("error: No host permissions for cookies at url: \"http://elsewhere.test/\"."));
+        // Taken away, it is gone from the jar.
+        CHECK_EQ(cookies("remove", "{\"url\":\"http://www.redirect.test/a/b\",\"name\":\"kept\"}"),
+            std::string("{\"url\":\"http://www.redirect.test/a/b\",\"name\":\"kept\",\"storeId\":\"0\"}"));
+        CHECK_EQ(loader.cookies_for(*net::parse_url("http://www.redirect.test/a/x")), std::string());
+        CHECK_EQ(cookies("remove", "{\"url\":\"http://www.redirect.test/a/b\",\"name\":\"kept\"}"), std::string("null"));
+        // The private tabs' jar is another, and closed to an extension kept out of those.
+        CHECK_EQ(cookies("getAll", "{\"storeId\":\"1\"}"), std::string("error: The extension is not allowed into private tabs."));
+        CHECK(store->set_private_allowed(gatekeeper, true));
+        CHECK_EQ(names_in(cookies("getAll", "{\"storeId\":\"1\"}")), std::string("s")); // what the private fetches above were sent
+        CHECK_EQ(cookies("getAllCookieStores", "{}"), std::string("[{\"id\":\"0\",\"tabIds\":[]}]"));
+        store->bus().leave(asker);
     }
     std::filesystem::remove_all(profile, error);
     return test::report("test_extension_loader");

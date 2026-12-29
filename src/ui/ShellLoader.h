@@ -85,7 +85,8 @@ public:
     void set_filtering(bool on) { m_filtering.store(on); }
     // The reader's extensions, whose own addresses (chrome-extension:,
     // moz-extension:) this answers from their packages (ext/Resources.h).
-    void set_extensions(std::shared_ptr<ext::Store> extensions) { m_extensions = std::move(extensions); }
+    // Their cookies API reads and writes the jars kept here.
+    void set_extensions(std::shared_ptr<ext::Store> extensions);
     bool filtering() const { return m_filtering.load(); }
     net::Blocklists const& blocklists() const { return m_blocklists; }
 

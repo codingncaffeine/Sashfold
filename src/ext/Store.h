@@ -33,6 +33,10 @@
 #include <string_view>
 #include <vector>
 
+namespace sashfold::net {
+class CookieJar;
+}
+
 namespace sashfold::ext {
 
 enum class Flavor : std::uint8_t { Chrome, Firefox };
@@ -159,6 +163,11 @@ public:
     Bus const& bus() const { return m_bus; }
     // The extensions' say on the requests pages make (ext/Requests.h).
     Requests& requests() { return *m_requests; }
+    // The cookie jars the cookies API reads and writes — the reader's own,
+    // and the private tabs' — as whoever keeps the jars gives them; null
+    // where no one does.
+    void set_cookie_jars(std::function<net::CookieJar*(bool private_tabs)> jars);
+    net::CookieJar* cookie_jar(bool private_tabs) const;
     // The folder of the profile an extension's own files are kept in (its
     // storage, its rules); empty with nowhere to keep extensions.
     std::string folder_of(std::string_view id) const;
@@ -200,6 +209,7 @@ private:
     std::vector<std::pair<std::string, std::shared_ptr<Storage>>> m_storages;
     Bus m_bus;
     std::unique_ptr<Requests> m_requests;
+    std::function<net::CookieJar*(bool private_tabs)> m_cookie_jars;
 };
 
 }

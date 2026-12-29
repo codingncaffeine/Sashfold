@@ -1005,8 +1005,15 @@ if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAc
     });
 }
 if (asksFor("webNavigation")) {
-    waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onBeforeNavigate", "onCommitted", "onDOMContentLoaded", "onCompleted",
-        "onErrorOccurred", "onCreatedNavigationTarget", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onTabReplaced"]), {
+    // A tab's own document is told of as it goes to an address and as it
+    // finishes loading there; a frame's is not yet, nor can the frames of
+    // a tab be asked for.
+    waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onErrorOccurred", "onCreatedNavigationTarget", "onHistoryStateUpdated",
+        "onReferenceFragmentUpdated", "onTabReplaced"]), {
+        onBeforeNavigate: namedEvent("webNavigation.onBeforeNavigate"),
+        onCommitted: namedEvent("webNavigation.onCommitted"),
+        onDOMContentLoaded: namedEvent("webNavigation.onDOMContentLoaded"),
+        onCompleted: namedEvent("webNavigation.onCompleted"),
         getFrame: unsupported("webNavigation.getFrame"),
         getAllFrames: unsupported("webNavigation.getAllFrames"),
     });
@@ -1043,12 +1050,18 @@ if (asksFor("notifications")) {
     });
 }
 if (asksFor("cookies")) {
+    // Read and written in the jars the loader keeps (ext/Api.cpp).
+    const cookieCall = function (name) {
+        return method(function (details) {
+            return ask("cookies." + name, { details: details === undefined || details === null ? {} : details });
+        });
+    };
     waiting_namespaces.cookies = ObjectAssign(silentEvents(["onChanged"]), {
-        get: unsupported("cookies.get"),
-        getAll: unsupported("cookies.getAll"),
-        set: unsupported("cookies.set"),
-        remove: unsupported("cookies.remove"),
-        getAllCookieStores: unsupported("cookies.getAllCookieStores"),
+        get: cookieCall("get"),
+        getAll: cookieCall("getAll"),
+        set: cookieCall("set"),
+        remove: cookieCall("remove"),
+        getAllCookieStores: cookieCall("getAllCookieStores"),
     });
 }
 if (asksFor("idle")) {

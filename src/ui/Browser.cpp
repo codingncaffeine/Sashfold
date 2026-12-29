@@ -3959,14 +3959,34 @@ struct Browser::Impl {
                 // where the load is over, as complete — the order a listener
                 // waiting for a page to finish counts on.
                 bool const went = was->url != one.url;
+                // The same steps as webNavigation tells them, for a tab's own
+                // document, to an extension that asked to hear of them.
+                auto const navigated = [&](std::initializer_list<std::string_view> names) {
+                    // (Only where it has the site's leave, or the page is its own.)
+                    if (!(own || (url && extension->manifest.has_host_access(*url))) || !extension->manifest.has_permission("webNavigation"))
+                        return;
+                    char stamp[40];
+                    std::snprintf(stamp, sizeof stamp, "%.0f", std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count());
+                    for (std::string_view const name : names) {
+                        extensions->bus().post_all(installed.id,
+                            event("webNavigation." + std::string(name),
+                                "{\"tabId\":" + std::to_string(one.id) + ",\"url\":" + ext::json_quoted(one.url)
+                                    + ",\"frameId\":0,\"parentFrameId\":-1,\"processId\":0,\"timeStamp\":" + stamp
+                                    + (name == "onCommitted" ? ",\"transitionType\":\"link\",\"transitionQualifiers\":[]}" : "}")),
+                            hears);
+                    }
+                };
                 if (went || (one.loading && !was->loading)) {
                     add("\"status\":\"loading\"");
                     if (went && known)
                         add("\"url\":" + ext::json_quoted(one.url));
                     tell();
+                    navigated({ "onBeforeNavigate", "onCommitted" });
                 }
-                if (!one.loading && (went || was->loading))
+                if (!one.loading && (went || was->loading)) {
                     add("\"status\":\"complete\"");
+                    navigated({ "onDOMContentLoaded", "onCompleted" });
+                }
                 if (was->title != one.title && known)
                     add("\"title\":" + ext::json_quoted(one.title));
                 if (was->pinned != one.pinned)

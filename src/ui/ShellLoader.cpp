@@ -477,6 +477,13 @@ std::shared_ptr<net::FetchTicket> ShellLoader::fetch_release(std::string version
     });
 }
 
+void ShellLoader::set_extensions(std::shared_ptr<ext::Store> extensions)
+{
+    m_extensions = std::move(extensions);
+    if (m_extensions)
+        m_extensions->set_cookie_jars([this](bool private_tabs) { return &cookies(private_tabs ? private_container_name : std::string_view()); });
+}
+
 net::CookieJar& ShellLoader::cookies(std::string_view container)
 {
     if (container.empty())

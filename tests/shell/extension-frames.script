@@ -45,3 +45,9 @@ assert-console moved:false,true:4
 page-script postMessage("ask", "*")
 page-script console.log("now:" + document.documentElement.dataset.asked)
 assert-console now:{"one":"deep","first":"top","topFrame":0}
+
+# The tab's own navigation, as webNavigation tells it: each step once, in
+# order, for the page's own document.
+page-script postMessage("report", "*")
+page-script console.log("navigated:" + document.documentElement.dataset.navigated + " (end)")
+assert-console navigated:onBeforeNavigate:extension-frames.html:0:true | onCommitted:extension-frames.html:0:true | onDOMContentLoaded:extension-frames.html:0:true | onCompleted:extension-frames.html:0:true (end)

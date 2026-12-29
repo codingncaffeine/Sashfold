@@ -2,8 +2,10 @@
 
 #include "core/Json.h"
 #include "ext/Storage.h"
+#include "net/Cookies.h"
 #include "net/Url.h"
 
+#include <chrono>
 #include <cstdio>
 
 namespace sashfold::ext {
@@ -220,6 +222,163 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
     return answer;
 }
 
+// --- cookies -----------------------------------------------------------------------
+
+// A cookie as the API describes one. `store` is "0" for the reader's own
+// jar and "1" for the private tabs'.
+std::string cookie_json(net::Cookie const& cookie, std::string_view store)
+{
+    std::string out = "{\"name\":" + json_string(cookie.name) + ",\"value\":" + json_string(cookie.value) + ",\"domain\":"
+        + json_string(cookie.host_only ? cookie.domain : "." + cookie.domain) + ",\"hostOnly\":" + (cookie.host_only ? "true" : "false")
+        + ",\"path\":" + json_string(cookie.path) + ",\"secure\":" + (cookie.secure ? "true" : "false") + ",\"httpOnly\":"
+        + (cookie.http_only ? "true" : "false") + ",\"sameSite\":\"unspecified\",\"session\":" + (cookie.expires ? "false" : "true");
+    if (cookie.expires)
+        out += ",\"expirationDate\":" + std::to_string(*cookie.expires);
+    return out + ",\"storeId\":" + json_string(store) + "}";
+}
+
+bool host_under(std::string_view host, std::string_view domain)
+{
+    return host == domain || (host.size() > domain.size() && host.ends_with(domain) && host[host.size() - domain.size() - 1] == '.');
+}
+
+// Whether the cookie is one a request for the URL would carry.
+bool cookie_goes_to(net::Cookie const& cookie, net::Url const& url)
+{
+    if (cookie.host_only ? url.host != cookie.domain : !host_under(url.host, cookie.domain))
+        return false;
+    if (cookie.secure && url.scheme != "https")
+        return false;
+    std::string const path = url.serialize_path().empty() ? std::string("/") : url.serialize_path();
+    return path == cookie.path || (path.starts_with(cookie.path) && (cookie.path.ends_with("/") || path[cookie.path.size()] == '/'));
+}
+
+// The address a cookie is a site's by, for asking whether the extension
+// has that site's leave.
+std::optional<net::Url> site_of(net::Cookie const& cookie)
+{
+    return net::parse_url(std::string(cookie.secure ? "https://" : "http://") + cookie.domain + "/");
+}
+
+bool flag_of(JsonValue const& details, std::string_view key, bool& out)
+{
+    JsonValue const* const value = details.get(key);
+    if (!value || !value->is_bool())
+        return false;
+    out = value->as_bool();
+    return true;
+}
+
+ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded, std::string_view verb, JsonValue const& args)
+{
+    if (!loaded.manifest.has_permission("cookies"))
+        return failed("The extension's manifest does not ask for cookies.");
+    static JsonValue const none = *JsonValue::parse("{}");
+    JsonValue const* details = args.get("details");
+    if (!details || !details->is_object())
+        details = &none;
+    // The reader's own jar, or the private tabs' for a part of the
+    // extension that is in one, or that names it.
+    bool private_jar = caller.private_tab;
+    if (std::string const named = text_of(*details, "storeId"); !named.empty())
+        private_jar = named == "1";
+    if (private_jar) {
+        std::optional<Installed> const entry = store.find(caller.extension);
+        if (!entry || !entry->works_in(true))
+            return failed("The extension is not allowed into private tabs.");
+    }
+    std::string const store_id = private_jar ? "1" : "0";
+    ApiAnswer answer;
+    if (verb == "getAllCookieStores") {
+        answer.json = "[{\"id\":\"0\",\"tabIds\":[]}]";
+        return answer;
+    }
+    net::CookieJar* const jar = store.cookie_jar(private_jar);
+    if (!jar)
+        return failed("There are no cookies to be had here.");
+    std::string const address = text_of(*details, "url");
+    std::optional<net::Url> const url = address.empty() ? std::nullopt : net::parse_url(address);
+    std::string const name = text_of(*details, "name");
+    bool const named = details->get("name") != nullptr;
+    auto const allowed = [&](net::Cookie const& cookie) {
+        std::optional<net::Url> const site = site_of(cookie);
+        return site && loaded.manifest.has_host_access(*site);
+    };
+    if (verb == "getAll") {
+        std::string domain = text_of(*details, "domain");
+        if (domain.starts_with("."))
+            domain.erase(0, 1);
+        std::string const path = text_of(*details, "path");
+        bool secure = false;
+        bool const by_secure = flag_of(*details, "secure", secure);
+        bool session = false;
+        bool const by_session = flag_of(*details, "session", session);
+        std::int64_t const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        answer.json = "[";
+        for (net::Cookie const& cookie : jar->list()) {
+            if ((cookie.expires && *cookie.expires <= now) || !allowed(cookie))
+                continue;
+            if ((url && !cookie_goes_to(cookie, *url)) || (named && cookie.name != name) || (!domain.empty() && !host_under(cookie.domain, domain))
+                || (!path.empty() && cookie.path != path) || (by_secure && cookie.secure != secure) || (by_session && cookie.expires.has_value() == session))
+                continue;
+            answer.json += (answer.json.size() > 1 ? "," : "") + cookie_json(cookie, store_id);
+        }
+        answer.json += "]";
+        return answer;
+    }
+    if (!url || (url->scheme != "http" && url->scheme != "https"))
+        return failed("The cookie's url is missing, or is no address of the web.");
+    if (!loaded.manifest.has_host_access(*url))
+        return failed("No host permissions for cookies at url: \"" + address + "\".");
+    // The cookie of that name a request for the address would carry: the
+    // one with the longest path.
+    auto const find = [&]() -> std::optional<net::Cookie> {
+        std::optional<net::Cookie> best;
+        for (net::Cookie const& cookie : jar->list()) {
+            if (cookie.name == name && cookie_goes_to(cookie, *url) && (!best || cookie.path.size() > best->path.size()))
+                best = cookie;
+        }
+        return best;
+    };
+    if (verb == "get") {
+        std::optional<net::Cookie> const found = find();
+        answer.json = found ? cookie_json(*found, store_id) : std::string("null");
+    } else if (verb == "remove") {
+        std::optional<net::Cookie> const found = find();
+        if (found) {
+            jar->remove([&](net::Cookie const& cookie) {
+                return cookie.name == found->name && cookie.domain == found->domain && cookie.path == found->path;
+            });
+        }
+        answer.json = found ? "{\"url\":" + json_string(address) + ",\"name\":" + json_string(name) + ",\"storeId\":" + json_string(store_id) + "}"
+                            : std::string("null");
+    } else if (verb == "set") {
+        // Stored as the site itself would store it: a Set-Cookie line read
+        // for the address, with what the details say.
+        std::string line = name + "=" + text_of(*details, "value");
+        if (std::string const domain = text_of(*details, "domain"); !domain.empty())
+            line += "; Domain=" + domain;
+        std::string const path = text_of(*details, "path");
+        line += "; Path=" + (path.empty() ? std::string("/") : path);
+        bool flag = false;
+        if (flag_of(*details, "secure", flag) && flag)
+            line += "; Secure";
+        if (flag_of(*details, "httpOnly", flag) && flag)
+            line += "; HttpOnly";
+        std::int64_t const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        if (JsonValue const* const expires = details->get("expirationDate"); expires && expires->is_number())
+            line += "; Max-Age=" + std::to_string(static_cast<std::int64_t>(expires->as_number()) - now);
+        jar->store(*url, nullptr, { net::Header { "Set-Cookie", line } }, now);
+        std::optional<net::Cookie> const found = find();
+        if (!found)
+            return failed("Failed to parse or set cookie named \"" + name + "\".");
+        answer.json = cookie_json(*found, store_id);
+    } else {
+        return failed("cookies." + std::string(verb) + " is not supported yet.");
+    }
+    return answer;
+}
+
 }
 
 bool is_shell_method(std::string_view method)
@@ -270,6 +429,12 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         return messaging_call(bus, *caller, method, *args);
     if (method.starts_with("declarativeNetRequest."))
         return store.requests().rules_call(*caller, method.substr(22), *args);
+    if (method.starts_with("cookies.")) {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        if (!loaded)
+            return failed("The extension is no longer installed.");
+        return cookies_call(store, *caller, *loaded, method.substr(8), *args);
+    }
     if (method.starts_with("webRequest."))
         return store.requests().listeners_call(*caller, method.substr(11), *args);
     if (method == "runtime.getPlatformInfo") {

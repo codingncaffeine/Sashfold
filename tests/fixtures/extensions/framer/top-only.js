@@ -5,6 +5,7 @@ window.addEventListener("message", function (event) {
         chrome.runtime.sendMessage({ kind: "heard" }).then(function (all) {
             document.documentElement.dataset.heard = JSON.stringify(all.heard);
             document.documentElement.dataset.written = all.written.join(" | ");
+            document.documentElement.dataset.navigated = all.navigated.join(" | ");
         });
     } else if (event.data === "ask") {
         chrome.runtime.sendMessage({ kind: "ask" }).then(function (answer) {
