@@ -1135,10 +1135,26 @@ if (manifest().commands !== undefined) {
     };
 }
 if (asksFor("notifications")) {
-    waiting_namespaces.notifications = ObjectAssign(silentEvents(["onClicked", "onClosed", "onButtonClicked", "onShown"]), {
-        create: unsupported("notifications.create"),
-        clear: method(function () { return false; }),
-        getAll: method(function () { return {}; }),
+    // The extension's own notices, shown by the desktop under its name. A
+    // notice has no buttons here, so the event for one pressed is never raised.
+    let made = 0;
+    waiting_namespaces.notifications = ObjectAssign(silentEvents(["onButtonClicked"]), {
+        // create(options) and create(name, options): a notice with no name
+        // is given one, which is the answer.
+        create: method(function (first, second) {
+            const named = typeof first === "string";
+            const name = named && first !== "" ? first : "notice-" + DateNow() + "-" + (++made);
+            const options = named ? second : first;
+            return ask("notifications.create", { id: name, options: options === null || options === undefined ? {} : options });
+        }),
+        update: method(function (name, options) {
+            return ask("notifications.update", { id: String(name), options: options === null || options === undefined ? {} : options });
+        }),
+        clear: method(function (name) { return ask("notifications.clear", { id: String(name) }); }),
+        getAll: method(function () { return ask("notifications.getAll"); }),
+        onClicked: namedEvent("notifications.onClicked"),
+        onClosed: namedEvent("notifications.onClosed"),
+        onShown: namedEvent("notifications.onShown"),
     });
 }
 if (asksFor("cookies")) {

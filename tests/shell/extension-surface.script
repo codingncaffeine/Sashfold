@@ -126,3 +126,27 @@ assert-panel Toolbox 240x91 at 651,74
 # A shadow tree the page made closed: the page's own scripts are refused
 # it, and the extension's script in the page reads it.
 assert-console shadow:closed words:null:null (end)
+
+# A notice of the extension's own: shown by the desktop under the
+# extension's name, heard of when it is pressed, changed in part, and taken
+# down; one with no message is refused.
+notifier
+select-tab 1
+page-script chrome.notifications.create("first", { type: "basic", title: "Hello", message: "From the toolbox" }).then(name => console.log("noticed:" + name + " (end)"))
+assert-console noticed:first (end)
+assert-notices 1 1
+assert-notice 1 Hello | From the toolbox | Toolbox
+notice-press 1
+page-script chrome.storage.local.get("pressed").then(kept => console.log("pressed:" + kept.pressed + " (end)"))
+assert-console pressed:first (end)
+page-script chrome.notifications.update("first", { title: "Changed" }).then(done => chrome.notifications.getAll().then(all => console.log("updated:" + done + ":" + Object.keys(all) + " (end)")))
+assert-console updated:true:first (end)
+assert-notices 1 2
+assert-notice 2 Changed | From the toolbox | Toolbox
+page-script chrome.notifications.update("nobody", { title: "x" }).then(done => console.log("no such notice:" + done + " (end)"))
+assert-console no such notice:false (end)
+page-script chrome.notifications.clear("first").then(was => chrome.notifications.clear("first").then(again => console.log("cleared:" + was + ":" + again + " (end)")))
+assert-console cleared:true:false (end)
+assert-notices 0 2
+page-script chrome.notifications.create({ type: "basic", title: "No message" }).catch(error => console.log("refused:" + error.message + " (end)"))
+assert-console refused:Some of the required properties are missing: type, iconUrl, title and message. (end)

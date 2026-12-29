@@ -43,3 +43,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
             error => reply("failed: " + error.message));
     return true;
 });
+
+// What became of its notices, kept where its pages can read it.
+chrome.notifications.onClicked.addListener(name => chrome.storage.local.set({ pressed: name }));
+chrome.notifications.onClosed.addListener((name, byUser) => chrome.storage.local.set({ closed: name + ":" + byUser }));

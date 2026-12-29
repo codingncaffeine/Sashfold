@@ -1983,6 +1983,12 @@ struct Browser::Impl {
         std::uint64_t page_id = 0;
         std::string site;
         std::string tag;
+        // One an extension shows (the notifications API) has no page: the
+        // extension, the name it gave the notice, and the notice as it was
+        // last shown, which an update changes in part.
+        std::string extension;
+        std::string name;
+        platform::Notice last;
     };
     std::map<std::uint64_t, ShownNotice> shown_notices;
     std::uint64_t notice_ids = 0;
@@ -3686,6 +3692,82 @@ struct Browser::Impl {
 
         if (method.starts_with("action."))
             return extension_button_call(*installed, *extension, method, *args);
+        if (method.starts_with("notifications.")) {
+            // A notice of the extension's own, shown by the desktop as a
+            // page's is, under the extension's name. The reader let it show
+            // them when they added it: its permission said so.
+            if (!extension->manifest.has_permission("notifications"))
+                return failed("The extension's manifest does not ask for notifications.");
+            std::string_view const verb = std::string_view(method).substr(14);
+            std::string const name = text(&*args, "id").value_or("");
+            auto const mine = std::find_if(shown_notices.begin(), shown_notices.end(),
+                [&](auto const& shown) { return shown.second.extension == installed->id && shown.second.name == name; });
+            if (verb == "getAll") {
+                answer.json = "{";
+                for (auto const& [id, shown] : shown_notices) {
+                    if (shown.extension == installed->id)
+                        answer.json += (answer.json.size() > 1 ? "," : "") + ext::json_quoted(shown.name) + ":true";
+                }
+                answer.json += "}";
+                return answer;
+            }
+            if (verb == "clear") {
+                answer.json = mine != shown_notices.end() ? "true" : "false";
+                if (mine != shown_notices.end()) {
+                    if (notifier)
+                        notifier->close(mine->first);
+                    shown_notices.erase(mine);
+                }
+                return answer;
+            }
+            if (verb != "create" && verb != "update")
+                return failed(method + " is not supported yet.");
+            if (verb == "update" && mine == shown_notices.end()) {
+                answer.json = "false";
+                return answer;
+            }
+            if (!notifier || !notifier->available())
+                return failed("This desktop has no service that shows notifications.");
+            JsonValue const* const options = args->get("options");
+            platform::Notice notice = mine != shown_notices.end() ? mine->second.last : platform::Notice {};
+            std::optional<std::string> const title = text(options, "title");
+            std::optional<std::string> const message = text(options, "message");
+            if (verb == "create" && (!title || !message))
+                return failed("Some of the required properties are missing: type, iconUrl, title and message.");
+            if (title)
+                notice.title = *title;
+            if (message) {
+                notice.body = *message;
+                if (std::optional<std::string> const more = text(options, "contextMessage"); more && !more->empty())
+                    notice.body += "\n" + *more;
+            }
+            notice.site = installed->name;
+            notice.stays = flag(options, "requireInteraction").value_or(notice.stays);
+            notice.silent = flag(options, "silent").value_or(notice.silent);
+            // Its picture, when it is a file of the extension's own.
+            if (std::optional<std::string> const icon = text(options, "iconUrl")) {
+                std::optional<net::Url> const base = net::parse_url(installed->base_address());
+                std::optional<net::Url> const where = base ? net::parse_url(*icon, &*base) : std::nullopt;
+                if (where && where->scheme == base->scheme && where->host == base->host) {
+                    std::string path = where->serialize_path();
+                    while (path.starts_with("/"))
+                        path = path.substr(1);
+                    if (std::optional<std::vector<std::uint8_t>> const bytes = extension->package.read(path, max_icon_bytes))
+                        notice.picture = notice_picture(*bytes);
+                }
+            }
+            std::uint64_t const replaces = mine != shown_notices.end() ? mine->first : 0;
+            std::uint64_t const id = notifier->show(notice, replaces);
+            if (replaces != 0)
+                shown_notices.erase(replaces);
+            ShownNotice owner;
+            owner.extension = installed->id;
+            owner.name = name;
+            owner.last = notice;
+            shown_notices[id] = std::move(owner);
+            answer.json = verb == "create" ? ext::json_quoted(name) : std::string("true");
+            return answer;
+        }
         if (method.starts_with("offscreen.")) {
             JsonValue const* const parameters = args->get("parameters");
             return offscreen_call(*installed, *extension, caller_id, std::string_view(method).substr(10), text(parameters, "url"));
@@ -7079,6 +7161,16 @@ struct Browser::Impl {
             }
             if (event.kind == platform::Notifier::Event::Kind::Closed || event.kind == platform::Notifier::Event::Kind::Failed)
                 shown_notices.erase(found);
+            if (!shown.extension.empty()) {
+                // An extension's: its background and pages hear which.
+                std::string_view const told = event.kind == platform::Notifier::Event::Kind::Clicked ? "onClicked"
+                    : event.kind == platform::Notifier::Event::Kind::Shown ? "onShown" : "onClosed";
+                extensions->bus().post_all(shown.extension,
+                    "{\"type\":\"event\",\"name\":\"notifications." + std::string(told) + "\",\"args\":[" + ext::json_quoted(shown.name)
+                        + (told == "onClosed" ? ",true]}" : "]}"),
+                    [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+                continue;
+            }
             Tab* const tab = tab_of_notice(shown);
             if (!tab)
                 continue;
@@ -7087,8 +7179,16 @@ struct Browser::Impl {
             tell_page_of_notice(*tab, shown.page_id, type, event.activation_token);
         }
         // A notice whose tab is gone has no one to tell: it is taken down.
+        // So is an extension's once the extension is off or gone.
         for (auto it = shown_notices.begin(); it != shown_notices.end();) {
-            if (tab_of_notice(it->second) == nullptr) {
+            bool gone = false;
+            if (!it->second.extension.empty()) {
+                std::optional<ext::Installed> const whose = extensions->find(it->second.extension);
+                gone = !whose || !whose->enabled;
+            } else {
+                gone = tab_of_notice(it->second) == nullptr;
+            }
+            if (gone) {
                 notifier->close(it->first);
                 it = shown_notices.erase(it);
             } else {
