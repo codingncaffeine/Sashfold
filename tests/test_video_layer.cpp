@@ -15,6 +15,7 @@
 #include "platform/SoundClock.h"
 #include "text/FontManager.h"
 #include "ui/PageCompositor.h"
+#include "ui/PageImages.h"
 
 #include <algorithm>
 #include <chrono>
@@ -807,10 +808,143 @@ void test_the_compositor_shows_pictures_while_the_page_is_busy()
     }
 }
 
+// A picture that moves, played by the page's thread and then as a layer of
+// a compositor's, by one clock. tests/fixtures/animated/moving.gif: four
+// frames of 70, 100 (written as none), 70 and 70 ms, without end.
+void test_a_moving_picture_is_played_by_either_side(std::string const& fixtures)
+{
+    std::ifstream file(fixtures + "/animated/moving.gif", std::ios::binary);
+    std::vector<std::uint8_t> const bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::optional<AnimatedImage> opened = AnimatedImage::open(bytes);
+    CHECK(opened.has_value());
+    if (!opened)
+        return;
+    ui::PlayingPicture playing(std::move(*opened));
+    auto const counted = std::make_shared<std::atomic<std::uint64_t>>(0);
+    playing.count_into(counted);
+    CHECK(playing.always_opaque());
+    CHECK_EQ(playing.width(), 16);
+    std::shared_ptr<Bitmap const> const first = playing.frame();
+    CHECK((first->pixel(3, 3) == Color::rgb(0, 0, 128)));
+
+    // By the page: its clock starts at the first step, and a frame is a
+    // new bitmap, the one handed out before left as it was.
+    CHECK(!playing.due_at().has_value());
+    CHECK(!playing.step(1000));
+    CHECK_EQ(playing.due_at().value_or(0), 1070.0);
+    CHECK(!playing.step(1069));
+    CHECK(playing.step(1070));
+    std::shared_ptr<Bitmap const> const second = playing.frame();
+    CHECK(second != first);
+    CHECK((second->pixel(3, 3) == Color::rgb(255, 0, 0)));
+    CHECK((first->pixel(3, 3) == Color::rgb(0, 0, 128)));
+    CHECK_EQ(counted->load(), std::uint64_t { 1 });
+    // Not seen for a while: it goes on from the frame it had, shown for its
+    // whole time again.
+    playing.pause();
+    CHECK(!playing.due_at().has_value());
+    CHECK(!playing.step(9000));
+    CHECK(!playing.step(9099));
+    CHECK(playing.step(9100));
+    CHECK((playing.frame()->pixel(8, 5) == Color::rgb(0, 255, 0)));
+    // Late by more than a few frames: eight on at most, then on from now.
+    CHECK(playing.step(20000));
+    CHECK_EQ(counted->load(), std::uint64_t { 3 });
+    CHECK_EQ(playing.due_at().value_or(0), 20070.0);
+
+    // Shown apart: the one that shows it plays it, by the clock given, and
+    // the page's own step does nothing. Not seen, it stands still.
+    double now = 30000;
+    playing.play_apart([&now] { return now; }, true);
+    CHECK(playing.plays_apart());
+    CHECK(!playing.step(99999));
+    std::shared_ptr<media::ShownPicture const> shown = playing.show(); // the clock starts here
+    std::uint64_t const serial = shown->serial;
+    CHECK_EQ(playing.next_picture_in().value_or(std::chrono::nanoseconds(0)).count(), std::int64_t { 70'000'000 });
+    now = 30069;
+    CHECK_EQ(playing.show()->serial, serial);
+    now = 30070;
+    shown = playing.show();
+    CHECK_EQ(shown->serial, serial + 1);
+    CHECK_EQ(shown->bitmap.width(), 16);
+    CHECK_EQ(counted->load(), std::uint64_t { 4 });
+    int woken = 0;
+    playing.set_waker([&woken] { ++woken; });
+    playing.play_apart([&now] { return now; }, false);
+    CHECK_EQ(woken, 1);
+    CHECK(!playing.next_picture_in().has_value());
+    now = 40000;
+    CHECK_EQ(playing.show()->serial, serial + 1);
+    // Handed back to the page: its step plays it again.
+    playing.play_apart({}, false);
+    CHECK(!playing.plays_apart());
+    CHECK(!playing.step(50000));
+    CHECK(playing.step(50200));
+    CHECK_EQ(counted->load(), std::uint64_t { 5 });
+    playing.set_waker({});
 }
 
-int main()
+// The patch a compositor makes for a picture shown apart: the frame's
+// pixels where the page left the place open, each the frame's nearest;
+// the page's where it painted over the place; the two mixed where what it
+// painted there is part clear; and black where the frame does not reach.
+void test_a_picture_patch_is_the_frame_under_the_page()
 {
+    Bitmap frame(2, 2, Color::rgb(0, 0, 0));
+    frame.set_pixel(0, 0, Color::rgb(200, 0, 0));
+    frame.set_pixel(1, 0, Color::rgb(0, 200, 0));
+    frame.set_pixel(0, 1, Color::rgb(0, 0, 200));
+    frame.set_pixel(1, 1, Color::rgb(200, 200, 0));
+    // The page's picture: open (clear) everywhere, but for an opaque white
+    // column at x = 12 and a column of a quarter black at x = 13.
+    Bitmap page(20, 12, Color::rgba(0, 0, 0, 0));
+    for (int y = 0; y < 12; ++y) {
+        page.set_pixel(12, y, Color::rgb(255, 255, 255));
+        page.set_pixel(13, y, Color::rgba(0, 0, 0, 64));
+    }
+    Rect const rect { 10, 2, 8, 8 }; // what is seen of the place
+    Rect const drawn { 10, 2, 6, 8 }; // where the whole frame is scaled into: two columns short
+    ui::PatchOver const over = ui::patch_over(page, rect);
+    Bitmap patch(rect.width, rect.height, Color::rgb(9, 9, 9));
+    ui::compose_picture_patch(patch, over, rect, drawn, frame);
+    CHECK((patch.pixel(0, 0) == Color::rgb(200, 0, 0)));
+    CHECK((patch.pixel(1, 3) == Color::rgb(200, 0, 0)));
+    CHECK((patch.pixel(1, 4) == Color::rgb(0, 0, 200)));
+    CHECK((patch.pixel(4, 0) == Color::rgb(0, 200, 0)));
+    CHECK((patch.pixel(5, 7) == Color::rgb(200, 200, 0)));
+    // Under the page's white, and under a quarter of black: the frame's
+    // green and yellow at three quarters.
+    CHECK((patch.pixel(2, 0) == Color::rgb(255, 255, 255)));
+    CHECK((patch.pixel(3, 1) == Color::rgb(0, 150, 0)));
+    CHECK((patch.pixel(3, 6) == Color::rgb(150, 150, 0)));
+    // Past the frame: black.
+    CHECK((patch.pixel(6, 0) == Color::rgb(0, 0, 0)));
+    CHECK((patch.pixel(7, 7) == Color::rgb(0, 0, 0)));
+    // It is what laying the page's picture over the frame gives, pixel for
+    // pixel, to within the rounding of one mix.
+    Bitmap reference(rect.width, rect.height, Color::rgb(0, 0, 0));
+    for (int y = 0; y < rect.height; ++y) {
+        for (int x = 0; x < drawn.width; ++x)
+            reference.set_pixel(x, y, frame.pixel(x * 2 / drawn.width, y * 2 / drawn.height));
+    }
+    reference.draw(page, -rect.x, -rect.y);
+    int far = 0;
+    for (int y = 0; y < rect.height; ++y) {
+        for (int x = 0; x < rect.width; ++x) {
+            Color const a = patch.pixel(x, y);
+            Color const b = reference.pixel(x, y);
+            far += std::abs(a.r - b.r) > 1 || std::abs(a.g - b.g) > 1 || std::abs(a.b - b.b) > 1 || a.a != 255 ? 1 : 0;
+        }
+    }
+    CHECK_EQ(far, 0);
+}
+
+}
+
+int main(int argc, char** argv)
+{
+    test_a_moving_picture_is_played_by_either_side(argc > 1 ? argv[1] : "tests/fixtures");
+    test_a_picture_patch_is_the_frame_under_the_page();
     test_the_sound_clock();
     test_the_clock();
     test_a_pipeline_shows_pictures_by_its_clock();

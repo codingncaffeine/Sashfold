@@ -66,8 +66,8 @@ MovingPicture* take_moving(MovingPictures* moving, std::string const& key, std::
     std::optional<AnimatedImage> opened = AnimatedImage::open(bytes);
     if (!opened)
         return nullptr;
-    MovingPicture entry { std::move(*opened), nullptr, -1 };
-    entry.shown = frame_of(entry.animation);
+    MovingPicture entry { std::make_shared<PlayingPicture>(std::move(*opened)), nullptr };
+    entry.shown = entry.playing->frame();
     return &moving->insert_or_assign(key, std::move(entry)).first->second;
 }
 
@@ -219,13 +219,154 @@ struct Collector {
 
 } // namespace
 
-std::shared_ptr<Bitmap const> frame_of(AnimatedImage const& animation)
+Bitmap frame_of(AnimatedImage const& animation)
 {
     Bitmap frame = animation.canvas();
     // The file's color profile is its frames' too (a GIF has none).
     if (!looks_like_gif(animation.bytes()))
         apply_embedded_color(frame, animation.bytes());
-    return std::make_shared<Bitmap const>(std::move(frame));
+    return frame;
+}
+
+PlayingPicture::PlayingPicture(AnimatedImage animation)
+    : m_animation(std::move(animation))
+    , m_width(m_animation.width())
+    , m_height(m_animation.height())
+    , m_always_opaque(m_animation.always_opaque())
+{
+    take_frame_locked();
+}
+
+// The canvas as it stands becomes the frame shown: a picture of its own,
+// numbered one on.
+void PlayingPicture::take_frame_locked()
+{
+    auto shown = std::make_shared<media::ShownPicture>();
+    shown->serial = m_shown ? m_shown->serial + 1 : 1;
+    shown->width = m_width;
+    shown->height = m_height;
+    shown->bitmap = frame_of(m_animation);
+    m_shown = std::move(shown);
+}
+
+std::shared_ptr<Bitmap const> PlayingPicture::frame() const
+{
+    std::lock_guard const lock(m_mutex);
+    return std::shared_ptr<Bitmap const>(m_shown, &m_shown->bitmap);
+}
+
+bool PlayingPicture::finished() const
+{
+    std::lock_guard const lock(m_mutex);
+    return m_animation.finished();
+}
+
+void PlayingPicture::count_into(std::shared_ptr<std::atomic<std::uint64_t>> counter)
+{
+    std::lock_guard const lock(m_mutex);
+    m_counter = std::move(counter);
+}
+
+bool PlayingPicture::step_locked(double now)
+{
+    if (m_animation.finished())
+        return false;
+    if (m_next_at < 0) {
+        m_next_at = now + m_animation.delay_ms(); // its clock starts when it is seen
+        return false;
+    }
+    if (now < m_next_at)
+        return false;
+    int steps = 0;
+    while (now >= m_next_at && steps < 8 && m_animation.advance()) {
+        m_next_at += m_animation.delay_ms();
+        ++steps;
+    }
+    if (now >= m_next_at)
+        m_next_at = now + m_animation.delay_ms();
+    if (steps == 0)
+        return false;
+    take_frame_locked();
+    if (m_counter)
+        ++*m_counter;
+    return true;
+}
+
+bool PlayingPicture::step(double now)
+{
+    std::lock_guard const lock(m_mutex);
+    return !m_clock && step_locked(now);
+}
+
+void PlayingPicture::pause()
+{
+    std::lock_guard const lock(m_mutex);
+    m_next_at = -1;
+}
+
+std::optional<double> PlayingPicture::due_at() const
+{
+    std::lock_guard const lock(m_mutex);
+    if (m_clock || m_next_at < 0 || m_animation.finished())
+        return std::nullopt;
+    return m_next_at;
+}
+
+void PlayingPicture::play_apart(std::function<double()> clock, bool seen)
+{
+    std::function<void()> waker;
+    {
+        std::lock_guard const lock(m_mutex);
+        bool const was_apart = static_cast<bool>(m_clock);
+        bool const apart = static_cast<bool>(clock);
+        if (was_apart == apart && m_seen == (apart && seen))
+            return;
+        // Another side plays it from here, or it came into sight or went
+        // out of it: the frame it has is shown for its whole time again.
+        m_clock = std::move(clock);
+        m_seen = apart && seen;
+        m_next_at = -1;
+        waker = m_waker;
+    }
+    if (waker)
+        waker(); // whoever shows it apart looks again
+}
+
+bool PlayingPicture::plays_apart() const
+{
+    std::lock_guard const lock(m_mutex);
+    return static_cast<bool>(m_clock);
+}
+
+std::shared_ptr<media::ShownPicture const> PlayingPicture::show()
+{
+    std::lock_guard const lock(m_mutex);
+    if (m_clock && m_seen)
+        step_locked(m_clock());
+    return m_shown;
+}
+
+std::optional<std::chrono::nanoseconds> PlayingPicture::next_picture_in() const
+{
+    std::lock_guard const lock(m_mutex);
+    if (!m_clock || !m_seen || m_animation.finished())
+        return std::nullopt;
+    // (Before its first look the clock has not started: looked at at once.)
+    double const wait_ms = m_next_at < 0 ? 0.0 : std::max(0.0, m_next_at - m_clock());
+    return std::chrono::nanoseconds(static_cast<std::int64_t>(wait_ms * 1'000'000.0));
+}
+
+void PlayingPicture::set_waker(std::function<void()> waker)
+{
+    std::lock_guard const lock(m_mutex);
+    m_waker = std::move(waker);
+}
+
+std::string PlayingPicture::standing() const
+{
+    std::lock_guard const lock(m_mutex);
+    return "a moving picture " + std::to_string(m_width) + "x" + std::to_string(m_height) + ", frame " + std::to_string(m_animation.frame_index())
+        + " of " + std::to_string(m_animation.frame_count()) + (m_seen ? "" : ", not seen");
 }
 
 std::optional<Bitmap> decode_image_bytes(std::vector<std::uint8_t> const& bytes, int icon_size, float* density)

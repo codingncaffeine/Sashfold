@@ -8,14 +8,18 @@
 // alt text. Bounded per image, and per page in decoded bytes.
 
 #include "core/AnimatedImage.h"
+#include "media/PictureSource.h"
 #include "css/Stylesheets.h"
 #include "layout/Layout.h"
 #include "net/Url.h"
 #include "ui/PictureDecodes.h"
 
 #include <cstdint>
+#include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,26 +43,97 @@ using ImageFetcher = std::function<std::optional<std::vector<std::uint8_t>>(net:
 std::optional<Bitmap> decode_image_bytes(std::vector<std::uint8_t> const& bytes, int icon_size = 0,
     float* density = nullptr);
 
-// A picture of a page that moves: an animated GIF, PNG or WebP. A
-// page holds one for each address, however many of its elements and styles
-// show it, so all of them show the same frame, as they do in every browser.
-// `shown` is the frame the page's boxes hold now; a step makes a new bitmap
-// and never writes into one already handed out, so whatever still reads the
-// last frame (a painter on another thread, a scaled copy kept by its
-// address) reads a whole picture.
+// The playing of one picture that moves (an animated GIF, PNG or WebP):
+// the frame it shows and when the next is due, by a clock in milliseconds
+// that whoever plays it gives. One thread plays it at a time, and any
+// thread may ask for the frame: the page's own thread plays it when the
+// page paints the picture itself, and a compositor's thread when the
+// picture is shown apart from the page's painting, as one of its layers
+// (media::PictureSource: ui/PageCompositor.h) — the page then paints the
+// picture's place once and a frame costs it nothing.
+//
+// A step makes a new bitmap and never writes into one already handed out.
+// A picture that was not seen for a while goes on from the frame it had,
+// shown for its whole time again; one that is late by more than a few
+// frames skips ahead by at most eight and goes on from now.
+class PlayingPicture final : public media::PictureSource {
+public:
+    explicit PlayingPicture(AnimatedImage animation);
+
+    int width() const { return m_width; }
+    int height() const { return m_height; }
+    // Opaque at every frame (AnimatedImage::always_opaque).
+    bool always_opaque() const { return m_always_opaque; }
+
+    // The frame it shows now.
+    std::shared_ptr<Bitmap const> frame() const;
+    bool finished() const;
+    // Where the frames it goes on to are counted, one for each new frame
+    // shown, whichever thread took it: a host's count of them all.
+    void count_into(std::shared_ptr<std::atomic<std::uint64_t>> counter);
+
+    // --- Played by the page's own thread ---------------------------------
+    // Takes the frames that have come due at `now`. True when the frame
+    // shown is another: frame() is then a new bitmap.
+    bool step(double now);
+    // Not seen any more: the clock stops, and starts again at the next step.
+    void pause();
+    // When the next frame is due, by the clock; nothing while it is not
+    // being played (before its first step, after a pause, or played out).
+    std::optional<double> due_at() const;
+
+    // --- Played as a layer of a compositor's --------------------------------
+    // From here on show() plays it, by this clock; `seen` says whether
+    // anybody is looking (a page not shown, or a picture out of view,
+    // stands still). Giving no clock hands the playing back to step().
+    void play_apart(std::function<double()> clock, bool seen);
+    bool plays_apart() const;
+
+    std::shared_ptr<media::ShownPicture const> show() override;
+    std::optional<std::chrono::nanoseconds> next_picture_in() const override;
+    void set_waker(std::function<void()> waker) override;
+    std::string standing() const override;
+
+private:
+    bool step_locked(double now);
+    void take_frame_locked();
+
+    mutable std::mutex m_mutex;
+    AnimatedImage m_animation;
+    int m_width = 0;
+    int m_height = 0;
+    bool m_always_opaque = false;
+    std::shared_ptr<media::ShownPicture const> m_shown; // the frame, and its number
+    double m_next_at = -1; // by the clock; negative while the clock stands
+    std::shared_ptr<std::atomic<std::uint64_t>> m_counter;
+    std::function<double()> m_clock; // set while it is played apart
+    bool m_seen = false;
+    std::function<void()> m_waker;
+};
+
+// A picture of a page that moves, as a page holds it: one for each
+// address, however many of its elements and styles show it, so all of them
+// show the same frame, as they do in every browser. `shown` is the frame
+// the page's boxes hold now.
 struct MovingPicture {
-    AnimatedImage animation;
+    std::shared_ptr<PlayingPicture> playing;
     std::shared_ptr<Bitmap const> shown;
-    // When the frame after this one is due, by the host's clock; negative
-    // while the picture is not in view, which is also before it first was.
-    double next_frame_at = -1;
+    // Shown apart from the page's painting, as a layer of the page's
+    // compositor: the page painted its place open and plays nothing; `shown`
+    // then stays the bitmap the place was left open for. `placed` once a
+    // painting has said where the place is; a picture the painting did not
+    // leave open after all (`unplaced` looks) goes back to the page for good.
+    bool apart = false;
+    bool placed = false;
+    int unplaced = 0;
+    bool never_apart = false;
 };
 // By address: a picture's URL as the collectors below key it (an element's
 // source serialized whole, a style's url() as the style has it).
 using MovingPictures = std::map<std::string, MovingPicture>;
 
-// The frame a moving picture shows now, as a bitmap of its own.
-std::shared_ptr<Bitmap const> frame_of(AnimatedImage const& animation);
+// The frame a moving picture's canvas holds, as a bitmap of its own.
+Bitmap frame_of(AnimatedImage const& animation);
 
 // How one pass over a page's pictures is bounded, for a shell that shows
 // the page before every picture is in: elements already in `known` are

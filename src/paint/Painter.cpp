@@ -766,6 +766,8 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
 // painting area `painting`; `clip_rect` is that area as pixels, for the
 // gradient. The caller sets the target's clip. Mask layers are laid out
 // the same way (css-masking-1 §6).
+void note_picture(Context const& context, Bitmap const& picture, Rect drawn);
+
 void paint_image_layer(Context& context, css::BackgroundImage const& image, std::shared_ptr<Bitmap const> bitmap,
     css::BackgroundRepeatPair repeat, css::BackgroundPosition const& position, css::BackgroundSize const& size,
     Area const& area, Area const& painting, Rect const& clip_rect)
@@ -896,6 +898,16 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, std:
     float start_y = y0;
     float const end_x = tiling(repeat.x, x0, w, painting.x, painting.width, step_x, start_x);
     float const end_y = tiling(repeat.y, y0, h, painting.y, painting.height, step_y, start_y);
+    // A picture that moves and that the host shows itself (a layer of the
+    // page's compositor): its one tile's place is left open, through the
+    // clips the layer is painted through, and said, as a video's is.
+    if (bitmap && context.shown_apart != nullptr && !(start_x + step_x < end_x) && !(start_y + step_y < end_y)
+        && std::find(context.shown_apart->begin(), context.shown_apart->end(), bitmap.get()) != context.shown_apart->end()) {
+        Rect const tile = snap(start_x, start_y, w, h);
+        context.target.punch(tile);
+        note_picture(context, *bitmap, tile);
+        return;
+    }
     // A vector picture is drawn again at the tile's size, sharp there.
     std::shared_ptr<Bitmap const> redrawn;
     if (bitmap && bitmap->natural.vector) {
@@ -3079,11 +3091,11 @@ void play_picture(Bitmap& target, std::shared_ptr<Bitmap const> const& bitmap, R
         target.draw_scaled(*bitmap, drawn);
 }
 
-// A picture into its rectangle. A video's frame that the host shows itself
-// is not drawn: its place is left open.
+// A picture into its rectangle. One that the host shows itself — a video's
+// frame, or a picture that moves — is not drawn: its place is left open.
 void draw_picture(Context& context, Fragment::ImageBox const& box, Rect drawn)
 {
-    bool const apart = box.video && context.shown_apart != nullptr
+    bool const apart = context.shown_apart != nullptr
         && std::find(context.shown_apart->begin(), context.shown_apart->end(), box.bitmap.get()) != context.shown_apart->end();
     if (apart)
         context.target.punch(drawn);

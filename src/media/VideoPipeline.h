@@ -18,6 +18,7 @@
 #include "core/Bitmap.h"
 #include "media/Cenc.h"
 #include "media/FrameDecoder.h"
+#include "media/PictureSource.h"
 #include "media/PlaybackClock.h"
 #include "media/Vp9Accelerator.h"
 #include "media/Yuv.h"
@@ -47,24 +48,7 @@ struct VideoPicture {
     std::shared_ptr<gpu::YuvPicture const> decoded;
 };
 
-// A picture as it is shown by a pipeline that follows a clock: held by
-// whoever shows it for as long as it does, and never written again.
-struct ShownPicture {
-    std::int64_t time_ns = 0;
-    std::uint64_t serial = 0; // one more with every picture shown
-    int width = 0;
-    int height = 0;
-    // One of the two: the picture converted for the painter, or as it was
-    // decoded (a pipeline that keeps pictures so, for a picture that can
-    // be).
-    Bitmap bitmap { 0, 0 };
-    std::shared_ptr<gpu::YuvPicture const> decoded;
-    // The painter's picture either way; a decoded one is converted at the
-    // first call.
-    Bitmap const& rgba() const { return decoded ? decoded->rgba() : bitmap; }
-};
-
-class VideoPipeline {
+class VideoPipeline final : public PictureSource {
 public:
     // A pipeline on the machine's decoder for a track's codec ("V_VP9",
     // "V_H264") and configuration record; null, with why, where it has none.
@@ -72,7 +56,7 @@ public:
     explicit VideoPipeline(std::unique_ptr<FrameDecoder> decoder);
     // VP9 on an accelerator already opened (a test's own).
     explicit VideoPipeline(std::unique_ptr<Vp9Accelerator> accelerator);
-    ~VideoPipeline();
+    ~VideoPipeline() override;
     VideoPipeline(VideoPipeline const&) = delete;
     VideoPipeline& operator=(VideoPipeline const&) = delete;
 
@@ -114,22 +98,22 @@ public:
     // the GPU): from here on a picture is handed over as it was decoded
     // (ShownPicture::decoded) and not converted on this side. From any
     // thread; pictures already made stay as they are.
-    void keep_decoded(bool keep);
+    void keep_decoded(bool keep) override;
     // The clock was set again (playback began, stopped, or moved).
     void clock_changed();
     // The picture due by the clock: the newest made whose time has come,
     // or the one shown last while none newer is due; null until the first.
     // From any thread.
-    std::shared_ptr<ShownPicture const> show();
+    std::shared_ptr<ShownPicture const> show() override;
     // The picture shown last, the clock not looked at.
     std::shared_ptr<ShownPicture const> shown() const;
     // How long until a picture already made comes due, as the clock runs
     // now; nothing when none is waiting or the clock stands.
-    std::optional<std::chrono::nanoseconds> next_picture_in() const;
+    std::optional<std::chrono::nanoseconds> next_picture_in() const override;
     // Called, from the pipeline's thread or the one that set the clock,
     // whenever there may be a new picture to show: one was made, the clock
     // changed, or everything was flushed.
-    void set_waker(std::function<void()> waker);
+    void set_waker(std::function<void()> waker) override;
 
     struct Counts {
         std::uint64_t decoded = 0; // frames the hardware decoded
@@ -144,7 +128,7 @@ public:
     double take_longest_wait_ms();
     // Where the pipeline stands, in words, for the media trace: the clock,
     // the picture shown, what is made and waiting, what is still coded.
-    std::string standing() const;
+    std::string standing() const override;
     // Frames handed over and not yet decoded.
     std::size_t queued() const;
     // Whether everything due by `now_ns` is decoded: no frame at or before

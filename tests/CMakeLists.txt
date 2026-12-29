@@ -291,7 +291,11 @@ set_tests_properties(test_vp9 test_video test_bindings PROPERTIES ENVIRONMENT "L
 # A video shown apart from its page's painting: the clock, the pipeline that
 # follows it, the place the painting leaves open, and the compositor — by
 # wall-clock bands, with a decoder of the test's own (no hardware needed).
-sashfold_test(test_video_layer)
+# (And a picture that moves, played by the page or as one of the
+# compositor's layers: it reads the animated fixtures.)
+add_executable(test_video_layer test_video_layer.cpp)
+target_link_libraries(test_video_layer PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_video_layer COMMAND test_video_layer ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
 add_executable(test_theme_import test_theme_import.cpp)
 target_link_libraries(test_theme_import PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_theme_import COMMAND test_theme_import ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/themes
@@ -700,6 +704,17 @@ add_test(NAME shell_newtab_panel
 add_test(NAME shell_moving_pictures
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The same two with each page on a thread of its own, as a window has
+# them: an opaque moving picture is then one of the page's compositor's
+# layers, and its frames cost the page's thread nothing.
+add_test(NAME shell_moving_pictures_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_newtab_wallpaper_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_moving_pictures_threads shell_newtab_wallpaper_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_addresses
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/addresses.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

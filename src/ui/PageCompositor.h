@@ -1,7 +1,8 @@
 #pragma once
 
 // A page's video, shown apart from the page's painting — the first of the
-// compositor's layers. A page paints on its own thread, which its scripts
+// compositor's layers; a picture that moves (an animated GIF, PNG or WebP)
+// is shown the same way, so that a frame of it costs the page nothing. A page paints on its own thread, which its scripts
 // keep for as long as they run: a quarter of a second at a time while a
 // heavy page starts, seconds now and then. A video whose pictures waited
 // for that thread stuttered exactly then. So the page's painting leaves
@@ -35,7 +36,13 @@ namespace sashfold::ui {
 struct VideoLayer {
     Rect rect;
     Rect drawn;
-    std::shared_ptr<media::VideoPipeline> video;
+    // Whose pictures show there: a video's pipeline, or a picture that
+    // moves (ui/PageImages.h).
+    std::shared_ptr<media::PictureSource> video;
+    // A video's frame is scaled smoothly, as browsers draw video. A
+    // picture's is scaled as the page's painter scales a picture, so that
+    // it looks the same shown apart as painted in the page.
+    bool smooth = true;
 };
 
 // A part of a page's picture made apart from it: a video's frame, scaled
@@ -62,6 +69,21 @@ using PicturePatches = std::vector<PicturePatch>;
 // it what `page` — the page's painting, open where the video shows — has
 // in `rect`. Both rectangles are in the page's coordinates.
 void compose_patch(Bitmap& patch, Bitmap const& page, Rect const& rect, Rect const& drawn, Bitmap const* frame);
+
+// The same for a picture that moves, made for many frames over one page's
+// picture: what the page painted over the place is read once (`over`), and
+// a frame is then one pass over the patch — each of its pixels the frame's
+// pixel that falls there (the nearest, as the painter enlarges a picture)
+// under the page's.
+struct PatchOver {
+    int width = 0;
+    int height = 0;
+    // For each pixel of the place: the page's color weighted by how much of
+    // it the page painted there, and how much of the frame shows through.
+    std::vector<std::uint8_t> weighted;
+};
+PatchOver patch_over(Bitmap const& page, Rect const& rect);
+void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame);
 // The patches put on a page's picture that was put at (x, y) of `target`:
 // what a reader is shown.
 // A patch that was left to the window's compositor is put together here in
@@ -88,6 +110,9 @@ public:
     // The page as it was just painted, with its videos' places; from the
     // page's thread, which does not wait.
     void submit(std::shared_ptr<Bitmap const> page, std::vector<VideoLayer> layers, bool whole);
+    // Looks at its layers' clocks again now: for a host whose clock is its
+    // own and has jumped (a replay's). From any thread.
+    void poke();
 
     struct Counts {
         std::uint64_t published = 0; // pictures said
@@ -118,10 +143,12 @@ private:
         std::shared_ptr<Bitmap const> frame; // where the patches are left to the window
         std::shared_ptr<gpu::YuvPicture const> decoded; // or the frame as it was decoded
         bool said = false;
+        // A picture's: what the page painted over its place, for this page's picture.
+        std::shared_ptr<PatchOver const> over = nullptr;
     };
 
     void run();
-    std::shared_ptr<Bitmap> compose(Bitmap const& page, VideoLayer const& layer, media::ShownPicture const* shown);
+    std::shared_ptr<Bitmap> compose(Bitmap const& page, Shown& layer, media::ShownPicture const* shown, bool page_is_new);
     std::shared_ptr<Bitmap> buffer(int width, int height);
 
     Publish m_publish;

@@ -892,7 +892,7 @@ struct Browser::Impl {
         // the painting leaves open for each (ui/PageCompositor.h). By the
         // bitmap the layout holds for the video; and the same bitmaps as
         // the painter is given them.
-        std::unordered_map<Bitmap const*, std::shared_ptr<media::VideoPipeline>> video_pipelines;
+        std::unordered_map<Bitmap const*, std::shared_ptr<media::PictureSource>> video_pipelines;
         std::vector<Bitmap const*> shown_apart;
         // For the bands of the page kept painted (paint_banded): when each
         // element's style last changed, by a clock of the tab's own, and
@@ -1449,6 +1449,7 @@ struct Browser::Impl {
         std::string downloads_directory;
         std::string user_themes_directory;
         std::string wallpapers_directory;
+        std::shared_ptr<std::atomic<std::uint64_t>> moving_frames;
         std::string theme_gallery_api;
         std::size_t js_heap_limit = 0;
         std::string newer_version;
@@ -6609,6 +6610,7 @@ struct Browser::Impl {
             page.downloads_directory = setup->downloads_directory;
             page.user_themes_directory = setup->user_themes_directory;
             page.wallpapers_directory = setup->wallpapers_directory;
+            page.moving_frames = setup->moving_frames;
             page.theme_gallery_api = setup->theme_gallery_api;
             page.js_heap_limit = setup->js_heap_limit;
             page.newer_version = setup->newer_version;
@@ -6771,7 +6773,7 @@ struct Browser::Impl {
                                     continue;
                                 layers.push_back({ Rect { c.content.x + placed.rect.x, c.content.y + placed.rect.y, placed.rect.width, placed.rect.height },
                                     Rect { c.content.x + placed.drawn.x, c.content.y + placed.drawn.y, placed.drawn.width, placed.drawn.height },
-                                    layer->second });
+                                    layer->second, dynamic_cast<PlayingPicture const*>(layer->second.get()) == nullptr });
                             }
                         }
                     }
@@ -6813,6 +6815,8 @@ struct Browser::Impl {
             // Once there is a compositor every picture goes through it, so
             // that they are said in the order they were painted. A page
             // that is not shown has nothing put on it.
+            if (compositor && std::exchange(self->page().clock_jumped, false))
+                compositor->poke();
             if (picture && (compositor || !layers.empty())) {
                 if (!compositor) {
                     compositor = std::make_unique<PageCompositor>(
@@ -7240,7 +7244,6 @@ struct Browser::Impl {
         sum.layouts_kept += page.layouts_kept;
         sum.video_paints += page.video_paints;
         sum.video_paint_ms += page.video_paint_ms;
-        sum.picture_frames += page.picture_frames;
         sum.sheet_collections += page.sheet_collections;
         sum.sheet_decodes += page.sheet_decodes;
         sum.fonts_asked += page.fonts_asked;
@@ -7266,14 +7269,18 @@ struct Browser::Impl {
     // What the shell and its tabs' pages have done between them.
     Profile const& whole_profile() const
     {
-        if (!pages_in_engines)
-            return profile;
+        if (!pages_in_engines) {
+            reported_profile = profile;
+            reported_profile.picture_frames = moving_frames->load();
+            return reported_profile;
+        }
         reported_profile = profile;
         add_page_profile(reported_profile, retired_profile);
         for (Tab const& tab : tabs) {
             if (tab.engine)
                 add_page_profile(reported_profile, tab.engine->threaded ? tab.page_profile : tab.engine->page().profile);
         }
+        reported_profile.picture_frames = moving_frames->load();
         return reported_profile;
     }
 
@@ -10427,7 +10434,7 @@ struct Browser::Impl {
             return;
         bool lay_out = false;
         std::unordered_map<dom::Element const*, std::pair<std::uint64_t, std::uint64_t>> seen;
-        std::unordered_map<Bitmap const*, std::shared_ptr<media::VideoPipeline>> layers;
+        std::unordered_map<Bitmap const*, std::shared_ptr<media::PictureSource>> layers;
         for (bindings::VideoFrame const& video : pictures) {
             auto const before = tab.videos_seen.find(video.element);
             // (A picture held for it that is not this one is its poster.)
@@ -10442,6 +10449,11 @@ struct Browser::Impl {
             if (video.layer)
                 layers[video.bitmap.get()] = video.layer;
             seen[video.element] = { video.shape, video.frames };
+        }
+        // (The pictures that move and are shown apart are layers too.)
+        for (auto const& [where, picture] : tab.moving) {
+            if (picture.apart)
+                layers[picture.shown.get()] = picture.playing;
         }
         if (layers != tab.video_pipelines) {
             // Another set of places to leave open: painted again, whole.
@@ -12704,6 +12716,18 @@ struct Browser::Impl {
         tab.tree_scroll = 0;
         tab.images.clear();
         tab.image_sources.clear();
+        // (Its moving pictures shown apart are layers no longer: the places
+        // they were shown in are named by bitmaps that are about to go.)
+        if (!tab.moving.empty()) {
+            for (auto& [where, picture] : tab.moving) {
+                if (picture.apart)
+                    picture.playing->play_apart({}, false);
+            }
+            std::erase_if(tab.video_pipelines, [](auto const& layer) { return dynamic_cast<PlayingPicture const*>(layer.second.get()) != nullptr; });
+            tab.shown_apart.clear();
+            for (auto const& [bitmap, shows] : tab.video_pipelines)
+                tab.shown_apart.push_back(bitmap);
+        }
         tab.moving.clear();
         tab.moving_view = {};
         tab.link_sheets.clear();
@@ -19132,6 +19156,13 @@ struct Browser::Impl {
     // The tab whose moving pictures were last played, to tell when another
     // takes its place or none does. Compared and never read through.
     Tab const* moving_live = nullptr;
+    // A host that keeps the clock itself said it jumped (Browser::clock_moved):
+    // the page's compositor is told to look at its layers again.
+    bool clock_jumped = false;
+    // The frames the pages' moving pictures have gone on to, counted where
+    // each is taken (the page's thread, or its compositor's): the shell's
+    // own and every one of its pages' engines count into the same number.
+    std::shared_ptr<std::atomic<std::uint64_t>> moving_frames = std::make_shared<std::atomic<std::uint64_t>>(0);
 
     // The view a page's moving pictures are looked for in, as it is now.
     Tab::MovingView moving_view_now(Tab const& tab) const
@@ -19147,12 +19178,51 @@ struct Browser::Impl {
         return tab && tab->document && !tab->moving.empty() && window_visible ? tab : nullptr;
     }
 
-    // The animated pictures of the page in front take the frames that have
-    // come due: each a new bitmap that the boxes showing the last one are
-    // handed where they stand, so a frame costs a paint of the bands the
-    // picture lies in — no layout, and nothing for a picture out of view,
-    // which waits on the frame it had and goes on from there when it is
-    // scrolled back. A window that slept does not play back what it missed.
+    // Whether a page's moving pictures can be shown apart from its painting:
+    // a page on a thread of its own has a compositor to show them (the one
+    // its videos are shown by).
+    bool pictures_shown_apart() const { return engine_self != nullptr && engine_self->threaded && video_layers; }
+
+    // The clock a picture shown apart is played by: this shell's, read from
+    // the compositor's thread.
+    std::function<double()> clock_for_layers() const
+    {
+        return clock ? clock : std::function<double()>([] { return wall_ms(); });
+    }
+
+    // The layers a tab's painting leaves open, after its moving pictures'
+    // share of them changed: the videos' stay as they are, and the page is
+    // painted again, whole.
+    void settle_moving_layers(Tab& tab)
+    {
+        std::unordered_set<Bitmap const*> moving_now;
+        for (auto const& [where, picture] : tab.moving) {
+            if (picture.apart)
+                moving_now.insert(picture.shown.get());
+        }
+        std::erase_if(tab.video_pipelines, [&](auto const& layer) {
+            return dynamic_cast<PlayingPicture const*>(layer.second.get()) != nullptr && !moving_now.contains(layer.first);
+        });
+        for (auto const& [where, picture] : tab.moving) {
+            if (picture.apart)
+                tab.video_pipelines[picture.shown.get()] = picture.playing;
+        }
+        tab.shown_apart.clear();
+        for (auto const& [bitmap, source] : tab.video_pipelines)
+            tab.shown_apart.push_back(bitmap);
+        dirty.mark();
+    }
+
+    // The animated pictures of the page in front. One that is opaque and
+    // that the page shows plainly — an <img>, or a background of one tile,
+    // with nothing done to it on the way to the page — is shown apart from
+    // the page's painting, as a video is: the page paints its place open
+    // once, and the page's compositor puts each frame there, so a frame
+    // costs this thread nothing. Any other takes its frames here: each a new
+    // bitmap that the boxes showing the last one are handed where they
+    // stand, so a frame costs a paint of the bands the picture lies in and
+    // no layout. Neither plays out of view, in a tab not shown or in a
+    // window nobody can see; each goes on from the frame it had.
     bool advance_page_pictures()
     {
         Tab* const tab = const_cast<Tab*>(tab_with_moving_pictures());
@@ -19165,25 +19235,42 @@ struct Browser::Impl {
                 if (&other == tab || other.moving_view == Tab::MovingView {})
                     continue;
                 other.moving_view = {};
-                for (auto& [where, picture] : other.moving)
-                    picture.next_frame_at = -1;
+                for (auto& [where, picture] : other.moving) {
+                    picture.playing->pause();
+                    if (picture.apart)
+                        picture.playing->play_apart(clock_for_layers(), false);
+                }
             }
             moving_live = tab;
         }
         if (!tab)
             return false;
         double const now = script_now();
-        Tab::MovingView const view = moving_view_now(*tab);
-        bool const looked = view == tab->moving_view;
+        bool const looked = moving_view_now(*tab) == tab->moving_view;
         bool const due = std::any_of(tab->moving.begin(), tab->moving.end(), [now](auto const& entry) {
-            MovingPicture const& picture = entry.second;
-            return picture.next_frame_at >= 0 && now >= picture.next_frame_at && !picture.animation.finished();
+            std::optional<double> const at = entry.second.playing->due_at();
+            return at && now >= *at;
         });
-        if (looked && !due)
+        // A picture shown apart whose place no painting has said yet: looked
+        // for again (next_page_picture_ms asks for the turn).
+        bool const unplaced = std::any_of(tab->moving.begin(), tab->moving.end(), [](auto const& entry) {
+            return entry.second.apart && !entry.second.placed;
+        });
+        if (looked && !due && !unplaced)
             return false;
         // One that nothing holds any more (its elements left the page, or
         // name another picture now) is let go.
-        std::erase_if(tab->moving, [](auto const& entry) { return entry.second.shown.use_count() <= 1; });
+        bool layers_changed = false;
+        std::erase_if(tab->moving, [&](auto const& entry) {
+            Bitmap const* const shown = entry.second.shown.get();
+            bool const held = std::any_of(tab->images.begin(), tab->images.end(), [shown](auto const& image) { return image.second.bitmap.get() == shown; })
+                || std::any_of(tab->backgrounds.begin(), tab->backgrounds.end(), [shown](auto const& background) { return background.second.get() == shown; });
+            if (!held && entry.second.apart) {
+                entry.second.playing->play_apart({}, false);
+                layers_changed = true;
+            }
+            return !held;
+        });
         tab->moving_view = moving_view_now(*tab);
         std::unordered_set<Bitmap const*> bitmaps;
         std::unordered_set<std::string> addresses;
@@ -19194,36 +19281,58 @@ struct Browser::Impl {
         }
         layout::PictureUses const uses = layout::picture_uses(tab->layout, bitmaps, addresses, static_cast<float>(tab->scroll_y),
             static_cast<float>(tab->scroll_y + std::max(0, tab->laid_out_height)));
+        bool const layers = pictures_shown_apart();
         std::unordered_map<Bitmap const*, std::shared_ptr<Bitmap const>> next;
         bool whole = false;
         bool stamped = false;
         for (auto& [where, picture] : tab->moving) {
+            picture.playing->count_into(moving_frames);
             auto const named = uses.named.find(where);
-            if (!uses.shown.contains(picture.shown.get()) && !uses.named_in_view.contains(where)) {
-                picture.next_frame_at = -1; // out of view: it waits
+            bool const in_view = uses.shown.contains(picture.shown.get()) || uses.named_in_view.contains(where);
+            // Shown apart: when it can be, and while the painting really
+            // leaves its place open (a painting that did not, three looks
+            // running, means it never will: a background of more tiles than
+            // its style said, say).
+            bool const can_be_apart = layers && !picture.never_apart && picture.playing->always_opaque()
+                && !uses.not_apart.contains(picture.shown.get()) && !uses.named_not_apart.contains(where);
+            if (can_be_apart && picture.apart && !picture.placed && in_view) {
+                bool const said = std::any_of(tab->painted_pictures.begin(), tab->painted_pictures.end(),
+                    [&](paint::PaintedPicture const& placed) { return placed.bitmap == picture.shown.get(); });
+                if (said)
+                    picture.placed = true;
+                else if (++picture.unplaced > 3)
+                    picture.never_apart = true;
+            }
+            if (can_be_apart && !picture.never_apart) {
+                if (!picture.apart) {
+                    picture.apart = true;
+                    picture.placed = false;
+                    picture.unplaced = 0;
+                    layers_changed = true;
+                }
+                picture.playing->play_apart(clock_for_layers(), in_view);
                 continue;
             }
-            if (picture.animation.finished())
-                continue;
-            if (picture.next_frame_at < 0) {
-                picture.next_frame_at = now + picture.animation.delay_ms(); // its clock starts when it is seen
+            if (picture.apart) {
+                // Back to the page: its boxes take the frame it has come to.
+                picture.apart = false;
+                picture.playing->play_apart({}, false);
+                layers_changed = true;
+                std::shared_ptr<Bitmap const> taken = picture.playing->frame();
+                if (taken != picture.shown) {
+                    next.emplace(picture.shown.get(), taken);
+                    picture.shown = std::move(taken);
+                }
+            }
+            if (!in_view) {
+                picture.playing->pause(); // out of view: it waits
                 continue;
             }
-            if (now < picture.next_frame_at)
+            if (!picture.playing->step(now))
                 continue;
-            int steps = 0;
-            while (now >= picture.next_frame_at && steps < 8 && picture.animation.advance()) {
-                picture.next_frame_at += picture.animation.delay_ms();
-                ++steps;
-            }
-            if (now >= picture.next_frame_at)
-                picture.next_frame_at = now + picture.animation.delay_ms();
-            if (steps == 0)
-                continue;
-            std::shared_ptr<Bitmap const> taken = frame_of(picture.animation);
+            std::shared_ptr<Bitmap const> taken = picture.playing->frame();
             next.emplace(picture.shown.get(), taken);
             picture.shown = std::move(taken);
-            ++profile.picture_frames;
             // What paints it by a style is told by its element's stamp: the
             // bands it lies in are painted again, the others kept.
             if (named != uses.named.end()) {
@@ -19236,24 +19345,27 @@ struct Browser::Impl {
                 whole = whole || uses.on_canvas.contains(where);
             }
         }
-        if (next.empty())
-            return false;
         // The boxes as laid out take the new frames; and so do the maps the
         // next layout and the painter read them from.
-        std::size_t const boxes = layout::swap_pictures(tab->layout, next);
-        for (auto& [element, image] : tab->images) {
-            if (auto const found = next.find(image.bitmap.get()); found != next.end())
-                image.bitmap = found->second;
+        std::size_t boxes = 0;
+        if (!next.empty()) {
+            boxes = layout::swap_pictures(tab->layout, next);
+            for (auto& [element, image] : tab->images) {
+                if (auto const found = next.find(image.bitmap.get()); found != next.end())
+                    image.bitmap = found->second;
+            }
+            for (auto& [where, bitmap] : tab->backgrounds) {
+                if (auto const found = next.find(bitmap.get()); found != next.end())
+                    bitmap = found->second;
+            }
         }
-        for (auto& [where, bitmap] : tab->backgrounds) {
-            if (auto const found = next.find(bitmap.get()); found != next.end())
-                bitmap = found->second;
-        }
-        if (whole)
+        if (layers_changed)
+            settle_moving_layers(*tab); // another set of places to leave open: painted again, whole
+        else if (whole)
             dirty.mark(); // the canvas's own picture: every band shows it
         else if (boxes > 0 || stamped)
             dirty.covered(); // the bands' own numbers tell which
-        return true;
+        return layers_changed || !next.empty();
     }
 
     std::optional<double> next_page_picture_ms() const
@@ -19265,10 +19377,12 @@ struct Browser::Impl {
             return 0.0; // which of them are in view is to be asked again
         std::optional<double> soonest;
         for (auto const& [where, picture] : tab->moving) {
-            if (picture.next_frame_at < 0 || picture.animation.finished())
-                continue;
-            if (!soonest || picture.next_frame_at < *soonest)
-                soonest = picture.next_frame_at;
+            // (One shown apart is the compositor's to wake for; until a
+            // painting has said where its place is, it is looked at again.)
+            std::optional<double> const at = picture.apart ? (picture.placed || picture.never_apart ? std::nullopt : std::optional<double>(script_now() + 50))
+                                                           : picture.playing->due_at();
+            if (at && (!soonest || *at < *soonest))
+                soonest = at;
         }
         if (!soonest)
             return std::nullopt;
@@ -29894,6 +30008,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->downloads_directory = downloads_directory;
         setup->user_themes_directory = user_themes_directory;
         setup->wallpapers_directory = wallpapers_directory;
+        setup->moving_frames = moving_frames;
         setup->theme_gallery_api = theme_gallery_api;
         setup->js_heap_limit = js_heap_limit;
         setup->newer_version = newer_version;
@@ -29960,6 +30075,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.downloads_directory = downloads_directory;
     page.user_themes_directory = user_themes_directory;
     page.wallpapers_directory = wallpapers_directory;
+    page.moving_frames = moving_frames;
     page.theme_gallery_api = theme_gallery_api;
     page.js_heap_limit = js_heap_limit;
     page.newer_version = newer_version;
@@ -31357,8 +31473,10 @@ void Browser::set_clock(std::function<double()> now)
 
 void Browser::clock_moved()
 {
+    // (Being asked anything wakes a page's thread, which then looks at its
+    // timers; and its compositor looks at its layers' clocks.)
     if (m_impl->page_threads)
-        m_impl->tell_pages([](Browser&) { }); // (being asked anything wakes a page's thread, which then looks at its timers)
+        m_impl->tell_pages([](Browser& page) { page.m_impl->clock_jumped = true; });
 }
 
 void Browser::set_wall_clock(std::function<WallTime()> now)

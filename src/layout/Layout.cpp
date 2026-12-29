@@ -20846,36 +20846,55 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
     if (bitmaps.empty() && addresses.empty())
         return uses;
     dom::Element const* const root_element = page.root.element;
+    // The places a style names an address in: its background layers, each
+    // with whether the layer is one tile that stays with its box, and
+    // everything else it paints pictures by.
     auto const named_by = [&](ComputedStyle const& style, auto const& found) {
-        auto const consider = [&](css::BackgroundImage const& image) {
-            if (!image.url.empty() && addresses.contains(image.url))
-                found(image.url);
+        auto const at = [](auto const& list, std::size_t i, auto fallback) {
+            return list && !list->empty() ? (*list)[i % list->size()] : fallback;
         };
         if (style.background_images) {
-            for (css::BackgroundImage const& image : *style.background_images)
-                consider(image);
+            for (std::size_t i = 0; i < style.background_images->size(); ++i) {
+                css::BackgroundImage const& image = (*style.background_images)[i];
+                if (image.url.empty() || !addresses.contains(image.url))
+                    continue;
+                css::BackgroundRepeatPair const repeat = at(style.background_repeats, i, css::BackgroundRepeatPair {});
+                bool const one_tile = (repeat.x == css::BackgroundRepeat::NoRepeat && repeat.y == css::BackgroundRepeat::NoRepeat)
+                    || at(style.background_sizes, i, css::BackgroundSize {}).kind == css::BackgroundSize::Kind::Cover;
+                bool const plain = one_tile && at(style.background_attachments, i, css::BackgroundAttachment::Scroll) == css::BackgroundAttachment::Scroll
+                    && at(style.background_blends, i, css::BlendMode::Normal) == css::BlendMode::Normal && !style.background_clips_text();
+                found(image.url, true, plain);
+            }
         }
+        auto const other = [&](css::BackgroundImage const& image) {
+            if (!image.url.empty() && addresses.contains(image.url))
+                found(image.url, false, false);
+        };
         if (style.border_image)
-            consider(style.border_image->source);
+            other(style.border_image->source);
         if (style.mask) {
             for (css::BackgroundImage const& image : style.mask->images)
-                consider(image);
+                other(image);
         }
         if (style.list_style_image)
-            consider(*style.list_style_image);
+            other(*style.list_style_image);
     };
-    std::function<void(Fragment const&, dom::Element const*, bool)> walk
-        = [&](Fragment const& box, dom::Element const* owner, bool anywhere) {
+    std::function<void(Fragment const&, dom::Element const*, bool, bool)> walk
+        = [&](Fragment const& box, dom::Element const* owner, bool anywhere, bool changed) {
         if (box.element)
             owner = box.element;
         // Whether its rows on the page are where it is seen.
         anywhere = anywhere || box.fixed || box.transform || box.sticky_dy != 0 || box.scroll_range_x > 0 || box.scroll_range_y > 0;
+        // Whether what it paints is changed on its way to the page.
+        changed = changed || (box.style != nullptr && (box.style->opacity < 1 || box.style->paints_through_effects()));
         if (box.image && box.image->bitmap && bitmaps.contains(box.image->bitmap.get())) {
             Fragment::ImageBox const& image = *box.image;
             float const top = image.drawn ? std::min(image.y, image.drawn->y) : image.y;
             float const bottom = image.drawn ? std::max(image.y + image.height, image.drawn->y + image.drawn->height) : image.y + image.height;
             if (anywhere || (bottom >= view_top && top <= view_bottom))
                 uses.shown.insert(image.bitmap.get());
+            if (anywhere || changed || image.crisp || image.video)
+                uses.not_apart.insert(image.bitmap.get());
         }
         if (!addresses.empty()) {
             ComputedStyle const* const style = box.background_style ? box.background_style : box.style;
@@ -20886,13 +20905,11 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
                     || (page.canvas_background_from_body && box.element && box.element->is_html("body")
                         && box.element->parent() == root_element);
                 bool const seen = canvas || anywhere || (box.y + box.height >= view_top && box.y <= view_bottom);
-                named_by(*style, [&](std::string const& address) {
-                    if (canvas && style->background_images) {
-                        for (css::BackgroundImage const& image : *style->background_images) {
-                            if (image.url == address)
-                                uses.on_canvas.insert(address);
-                        }
-                    }
+                named_by(*style, [&](std::string const& address, bool background, bool plain) {
+                    if (canvas && background)
+                        uses.on_canvas.insert(address);
+                    if (canvas || anywhere || changed || !plain || box.background_style != nullptr)
+                        uses.named_not_apart.insert(address);
                     if (seen)
                         uses.named_in_view.insert(address);
                     std::vector<dom::Element const*>& elements = uses.named[address];
@@ -20903,9 +20920,9 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
         }
         // (What content-visibility skipped is never painted.)
         for (Fragment const& child : box.children)
-            walk(child, owner, anywhere);
+            walk(child, owner, anywhere, changed);
     };
-    walk(page.root, nullptr, false);
+    walk(page.root, nullptr, false, false);
     return uses;
 }
 

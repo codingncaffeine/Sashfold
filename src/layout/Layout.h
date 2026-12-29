@@ -697,6 +697,15 @@ struct PictureUses {
     // Those of them the canvas takes from the root or the body: painted
     // over the whole page, not over one box.
     std::unordered_set<std::string> on_canvas;
+    // The bitmaps and the addresses that some box shows in a way a host
+    // cannot show apart from the page's painting (as a layer of its own,
+    // put where the painting left open): under a transform, an opacity, a
+    // filter, a mask or a clip path, fixed or stuck or inside a box that
+    // scrolls, with each pixel kept a block (image-rendering), tiled more
+    // than once or fixed to the viewport as a background, on the canvas, or
+    // as anything but an <img> or a background layer.
+    std::unordered_set<Bitmap const*> not_apart;
+    std::unordered_set<std::string> named_not_apart;
 };
 PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap const*> const& bitmaps,
     std::unordered_set<std::string> const& addresses, float view_top, float view_bottom);
