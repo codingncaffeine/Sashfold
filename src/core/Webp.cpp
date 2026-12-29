@@ -737,8 +737,10 @@ void inverse_wht(std::int16_t const* in, std::int16_t* blocks)
 // §14.4): columns first, then rows, rounded at the end.
 void add_inverse_dct(std::int16_t const* in, std::uint8_t* dst, int stride)
 {
-    auto const mul1 = [](int a) { return ((a * 20091) >> 16) + a; };
-    auto const mul2 = [](int a) { return (a * 35468) >> 16; };
+    // (In 64 bits: coefficients no encoder writes, as large as the stream
+    // can say, would take the products past what an int holds.)
+    auto const mul1 = [](int a) { return static_cast<int>((static_cast<std::int64_t>(a) * 20091) >> 16) + a; };
+    auto const mul2 = [](int a) { return static_cast<int>((static_cast<std::int64_t>(a) * 35468) >> 16); };
     int c[16];
     for (int i = 0; i < 4; ++i) {
         int const a = in[i] + in[8 + i];
