@@ -1,0 +1,1 @@
+globalThis.one = true;

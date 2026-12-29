@@ -1,0 +1,63 @@
+# Planted-fault controls for tests/shell/extension-surface.script: a file two manifest entries share runs once, a page's script may fetch what the manifest lets every page have, an extension's addresses have its origin to its own scripts, a linked sheet's rules are read, a frame is told with the frame it is in, a registered script is chosen for the documents it matches and cannot be registered twice, a user script's message is heard by its own event from a world of its own, and a popup is as wide as a row laid from its far end.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-surface.script
+
+# A file two entries of the manifest name is put into the page twice.
+control once
+file src/ui/Browser.cpp
+fails 18
+plant s~if \(!put\.insert\(\{ script\.world == ext::ScriptWorld::Main, path \}\)\.second\)~if (!put.insert({ script.world == ext::ScriptWorld::Main, path }).second \&\& false)~
+
+# A file the manifest lets every page have is not said to be readable by a page's script.
+control open
+file src/ui/ShellLoader.cpp
+fails 18
+plant s~    else\n        response\.headers\.push_back\(\{ "Access-Control-Allow-Origin", "\*" \}\);~    else if (false)\n        response.headers.push_back({ "Access-Control-Allow-Origin", "*" });~
+
+# An extension's address has no origin to its own scripts.
+control origin
+file src/bindings/Internal.h
+fails 42
+plant s~return in\.hooks\.extension \? url\.serialize_origin\(\)~return in.hooks.extension \&\& false ? url.serialize_origin()~
+
+# A linked sheet from the document's own origin is not readable.
+control sheet
+file src/bindings/Cssom.cpp
+fails 46 48
+plant s~    sheet\.link_readable = true;~    sheet.link_readable = false;~
+
+# Every frame is told as lying in no frame.
+control frames
+file src/ui/Browser.cpp
+fails 53
+plant s~result \+= "," \+ one\(number, seen\.url, static_cast<std::int64_t>\(seen\.parent\)\);~result += "," + one(number, seen.url, 0 * static_cast<std::int64_t>(seen.parent) - 1);~
+
+# A registered script is chosen for no document.
+control registered
+file src/ui/Browser.cpp
+fails 89 90 91 93
+plant s~: !registered\.applies_to\(url, inner == nullptr\)\)~: !registered.applies_to(url, inner == nullptr) || true)~
+
+# A script may be registered twice under one name.
+control twice
+file src/ext/Scripts.cpp
+fails 76
+plant s~                if \(existing != mine\.scripts\.end\(\)\)\n                    return failed\("Duplicate script ID '" \+ id->as_string\(\) \+ "'"\);\n                script\.id~                if (false)\n                    return failed("Duplicate script ID '" + id->as_string() + "'");\n                script.id~
+
+# A user script's message is not said to be a user script's.
+control heard
+file src/ext/Api.cpp
+fails 91
+plant s~    if \(context\.user_script\)\n        out \+= ",\\"userScript\\":true";~    if (context.user_script \&\& false)\n        out += ",\\"userScript\\":true";~
+
+# A user script runs among the extension's own content scripts.
+control world
+file src/ui/Browser.cpp
+fails 91
+plant s~content_world\(tab, installed, loaded, inner, holder, user_world\);~content_world(tab, installed, loaded, inner, holder, user_world ? std::optional<std::string>() : std::optional<std::string>());~
+
+# What a row laid from its far end pushed out past the near edge is not counted.
+control row
+file src/ui/Browser.cpp
+fails 108
+plant s~short_of = std::min\(short_of, reach_back\(child\)\);~short_of = std::min(short_of, 0 * reach_back(child));~

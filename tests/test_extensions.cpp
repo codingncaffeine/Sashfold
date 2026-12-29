@@ -678,6 +678,123 @@ int main(int argc, char** argv)
                 CHECK(std::string(background->body.begin(), background->body.end()).find("type=\"module\" src=\"/scripts/background.js\"") != std::string::npos);
             CHECK(!serve(store, url(base + std::string(generated_background_page)), &listed).has_value());
         }
+        // --- An extension that asked for unlimited storage is not held to the local area's limit
+        {
+            Storage held;
+            Storage::Replaced gone;
+            std::string refusal;
+            std::vector<std::pair<std::string, std::string>> const large { { "large", "\"" + std::string(Storage::local_bytes, 'x') + "\"" } };
+            CHECK(!held.unlimited_known());
+            CHECK(!held.set("local", large, gone, refusal));
+            CHECK_EQ(refusal, std::string("QUOTA_BYTES quota exceeded"));
+            held.set_unlimited(true);
+            CHECK(held.unlimited_known());
+            CHECK(held.set("local", large, gone, refusal));
+            CHECK(!held.set("session", large, gone, refusal)); // the other areas keep their limits
+        }
+        // --- Scripts registered while an extension runs --------------------------
+        {
+            auto const at = [](std::string const& address) { return *net::parse_url(address); };
+            std::optional<std::string> const toolbox = store.install(fixtures + "/toolbox", 4000);
+            CHECK(toolbox.has_value());
+            Context page;
+            page.extension = toolbox.value_or("");
+            page.url = "chrome-extension://" + page.extension + "/popup.html";
+            std::uint64_t const caller = store.bus().join(page, nullptr);
+            auto const call = [&](std::string_view method, std::string_view args) { return answer_call(store, caller, method, args); };
+            CHECK(call("scripting.registerContentScripts",
+                R"({"scripts":[{"id":"kept","matches":["https://*.example/*"],"js":["late.js"]},{"id":"brief","matches":["<all_urls>"],"css":["popup.css"],"persistAcrossSessions":false,"runAt":"document_start","allFrames":true}]})")
+                    .error.empty());
+            std::vector<RegisteredScript> now = store.scripts().of(page.extension);
+            CHECK_EQ(now.size(), std::size_t { 2 });
+            if (now.size() == 2) {
+                CHECK(now[0].applies_to(at("https://www.example/a"), true));
+                CHECK(!now[0].applies_to(at("https://www.example/a"), false)); // a frame, and it did not ask for frames
+                CHECK(!now[0].applies_to(at("https://other.test/"), true));
+                CHECK(now[0].script.run_at == RunAt::DocumentIdle);
+                CHECK(now[1].applies_to(at("https://other.test/"), false));
+                CHECK(now[1].script.run_at == RunAt::DocumentStart && !now[1].persist && now[1].js.empty() && now[1].css.size() == 1);
+            }
+            // What a call gets wrong is said, and nothing of that call is kept.
+            CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"fine","matches":["https://a.example/*"],"js":["late.js"]},{"id":"_x","matches":["https://a.example/*"],"js":["late.js"]}]})").error,
+                std::string("Script's ID '_x' must not start with '_'."));
+            CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"n","js":["late.js"]}]})").error, std::string("Script with ID 'n' must specify 'matches'."));
+            CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"e","matches":["https://a.example/*"]}]})").error,
+                std::string("Script with ID 'e' must specify at least one js or css file."));
+            CHECK(call("scripting.registerContentScripts", R"({"scripts":[{"id":"b","matches":["nowhere"],"js":["late.js"]}]})").error.starts_with("Script with ID 'b' has invalid value for matches[0]"));
+            CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"kept","matches":["https://a.example/*"],"js":["late.js"]}]})").error, std::string("Duplicate script ID 'kept'"));
+            CHECK_EQ(call("scripting.updateContentScripts", R"({"scripts":[{"id":"nobody","runAt":"document_end"}]})").error,
+                std::string("Script with ID 'nobody' does not exist or is not fully registered"));
+            CHECK_EQ(call("scripting.unregisterContentScripts", R"({"filter":{"ids":["kept","nobody"]}})").error, std::string("Nonexistent script ID 'nobody'"));
+            CHECK_EQ(store.scripts().of(page.extension).size(), std::size_t { 2 });
+            // An update changes what it names, and leaves the rest.
+            CHECK(call("scripting.updateContentScripts", R"({"scripts":[{"id":"kept","runAt":"document_start","world":"MAIN"}]})").error.empty());
+            now = store.scripts().of(page.extension);
+            CHECK(!now.empty() && now[0].script.run_at == RunAt::DocumentStart && now[0].script.world == ScriptWorld::Main
+                && now[0].applies_to(at("https://www.example/a"), true) && now[0].js.size() == 1);
+            CHECK_EQ(call("scripting.getRegisteredContentScripts", R"({"filter":{"ids":["kept"]}})").json,
+                std::string(R"([{"id":"kept","matches":["https://*.example/*"],"js":["late.js"],"allFrames":false,"runAt":"document_start","matchOriginAsFallback":false,"world":"MAIN","persistAcrossSessions":true}])"));
+            // User scripts are a list of their own, with worlds of their own.
+            CHECK(call("userScripts.register", R"({"scripts":[{"id":"u","matches":["https://*.example/*"],"js":[{"code":"1"},{"file":"late.js"}],"worldId":"w"},{"id":"g","includeGlobs":["*://glob.example/*"],"js":[{"code":"2"}],"world":"MAIN"}]})").error.empty());
+            CHECK_EQ(call("userScripts.register", R"({"scripts":[{"id":"s","matches":["https://a.example/*"]}]})").error,
+                std::string("User script with ID 's' must specify at least one js source."));
+            std::string const users = call("userScripts.getScripts", R"({"filter":null})").json;
+            CHECK(users.find(R"("js":[{"code":"1"},{"file":"late.js"}],"allFrames":false,"runAt":"document_idle","world":"USER_SCRIPT","worldId":"w")") != std::string::npos);
+            CHECK(users.find(R"("id":"g","matches":[],"includeGlobs":["*://glob.example/*"])") != std::string::npos);
+            CHECK(users.find("kept") == std::string::npos);
+            CHECK(call("scripting.getRegisteredContentScripts", R"({"filter":null})").json.find("\"u\"") == std::string::npos);
+            now = store.scripts().of(page.extension);
+            CHECK_EQ(now.size(), std::size_t { 4 });
+            if (now.size() == 4) {
+                CHECK(now[2].user && now[2].own_world && now[2].world_id == "w" && now[2].js[0].code && !now[2].js[1].code);
+                CHECK(now[3].user && !now[3].own_world && now[3].script.world == ScriptWorld::Main);
+                CHECK(now[3].applies_to(at("https://glob.example/page"), true)); // by its glob alone
+                CHECK(!now[3].applies_to(at("https://www.example/page"), true));
+            }
+            // A world sends its extension messages only once that is turned
+            // on: for all of them, or for the one that is named.
+            CHECK(!store.scripts().user_messaging(page.extension, "w"));
+            CHECK(call("userScripts.configureWorld", R"({"properties":{"messaging":true}})").error.empty());
+            CHECK(store.scripts().user_messaging(page.extension, "w"));
+            CHECK(call("userScripts.configureWorld", R"({"properties":{"worldId":"w","messaging":false,"csp":"script-src 'self'"}})").error.empty());
+            CHECK(!store.scripts().user_messaging(page.extension, "w"));
+            CHECK(store.scripts().user_messaging(page.extension, ""));
+            CHECK_EQ(call("userScripts.getWorldConfigurations", "{}").json,
+                std::string(R"([{"messaging":true},{"messaging":false,"csp":"script-src 'self'","worldId":"w"}])"));
+            // Without the permission there is no such call; a context of an
+            // extension that asks for none of this is told so.
+            Context plain;
+            plain.extension = sample_id;
+            std::uint64_t const outsider = store.bus().join(plain, nullptr);
+            CHECK_EQ(answer_call(store, outsider, "userScripts.getScripts", "{}").error, std::string("The extension's manifest does not ask for userScripts."));
+            store.bus().leave(outsider);
+
+            // The session ends: what was registered for it alone is gone, and
+            // a store that reads the same profile has the rest.
+            Store next;
+            next.set_directory(profile);
+            CHECK(next.restore(store.json()));
+            std::vector<RegisteredScript> const later = next.scripts().of(page.extension);
+            CHECK_EQ(later.size(), std::size_t { 3 });
+            if (later.size() == 3) {
+                CHECK(later[0].id == "kept" && later[0].script.run_at == RunAt::DocumentStart && later[0].script.world == ScriptWorld::Main);
+                CHECK(later[1].id == "u" && later[1].user && later[1].world_id == "w" && later[1].js.size() == 2 && later[1].js[0].code);
+                CHECK(later[2].id == "g" && later[2].script.include_globs.size() == 1);
+            }
+            CHECK(!next.scripts().user_messaging(page.extension, "w") && next.scripts().user_messaging(page.extension, "other"));
+            store.scripts().end_session(page.extension);
+            CHECK_EQ(store.scripts().of(page.extension).size(), std::size_t { 3 });
+
+            // Asked about itself; and removed, its scripts go with it.
+            std::string const self = call("management.getSelf", "{}").json;
+            CHECK(self.find("\"name\":\"Toolbox\"") != std::string::npos && self.find("\"installType\":\"development\"") != std::string::npos
+                && self.find("\"hostPermissions\":[\"file:///*\"]") != std::string::npos);
+            CHECK(call("management.getAll", "{}").json.find("\"id\":\"" + sample_id + "\"") != std::string::npos);
+            CHECK(!call("management.get", R"({"id":"nobody"})").error.empty());
+            store.bus().leave(caller);
+            CHECK(store.remove(page.extension));
+            CHECK(store.scripts().of(page.extension).empty());
+        }
         // --- What an extension stores, and the calls that reach it --------------
         {
             std::shared_ptr<Storage> const storage = store.storage(sample_id);

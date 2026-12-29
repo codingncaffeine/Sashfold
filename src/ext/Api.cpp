@@ -5,6 +5,7 @@
 #include "net/Cookies.h"
 #include "net/Url.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 
@@ -381,12 +382,101 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
 
 }
 
+// One extension as the management API tells of it.
+std::string extension_info(Loaded const& loaded)
+{
+    Installed const& entry = loaded.entry;
+    Manifest const& manifest = loaded.manifest;
+    std::string out = "{\"id\":" + json_string(entry.id) + ",\"name\":" + json_string(entry.name)
+        + ",\"shortName\":" + json_string(manifest.short_name.empty() ? entry.name : loaded.messages.localize(manifest.short_name))
+        + ",\"description\":" + json_string(entry.description) + ",\"version\":" + json_string(entry.version)
+        + ",\"mayDisable\":true,\"mayEnable\":true,\"enabled\":" + (entry.enabled ? "true" : "false")
+        + ",\"isApp\":false,\"type\":\"extension\",\"offlineEnabled\":false"
+        + ",\"installType\":" + (entry.unpacked() ? "\"development\"" : "\"normal\"");
+    if (!manifest.homepage_url.empty())
+        out += ",\"homepageUrl\":" + json_string(manifest.homepage_url);
+    if (std::string const& update = entry.flavor == Flavor::Firefox ? manifest.gecko_update_url : manifest.chrome_update_url; !update.empty())
+        out += ",\"updateUrl\":" + json_string(update);
+    out += ",\"optionsUrl\":" + json_string(entry.options_page.empty() ? std::string() : entry.base_address() + entry.options_page);
+    out += ",\"icons\":[";
+    bool first = true;
+    for (auto const& [size, path] : manifest.icons) {
+        if (size <= 0)
+            continue;
+        out += std::string(first ? "" : ",") + "{\"size\":" + std::to_string(size) + ",\"url\":"
+            + json_string(entry.base_address() + (path.starts_with("/") ? path.substr(1) : path)) + "}";
+        first = false;
+    }
+    out += "],\"permissions\":[";
+    for (std::size_t i = 0; i < manifest.permissions.size(); ++i)
+        out += (i ? "," : "") + json_string(manifest.permissions[i]);
+    out += "],\"hostPermissions\":[";
+    for (std::size_t i = 0; i < manifest.host_permissions.size(); ++i)
+        out += (i ? "," : "") + json_string(manifest.host_permissions[i].text());
+    return out + "]}";
+}
+
+// management.*: an extension about itself, and one that asks for
+// "management" about the others and turning them on and off.
+ApiAnswer management_call(Store& store, Context const& caller, std::string_view verb, JsonValue const& args)
+{
+    std::shared_ptr<Loaded const> const own = store.open(caller.extension);
+    if (!own)
+        return failed("The extension is no longer installed.");
+    ApiAnswer answer;
+    if (verb == "getSelf") {
+        answer.json = extension_info(*own);
+        return answer;
+    }
+    if (verb == "uninstallSelf") {
+        // (Its contexts end as the shell next looks at what is installed.)
+        if (!store.remove(caller.extension))
+            return failed("The extension could not be removed.");
+        return answer;
+    }
+    if (std::find(own->manifest.permissions.begin(), own->manifest.permissions.end(), "management") == own->manifest.permissions.end())
+        return failed("The extension's manifest does not ask for management.");
+    if (verb == "getAll") {
+        answer.json = "[";
+        bool first = true;
+        for (Installed const& entry : store.list()) {
+            std::shared_ptr<Loaded const> const loaded = store.open(entry.id);
+            if (!loaded)
+                continue;
+            answer.json += (first ? "" : ",") + extension_info(*loaded);
+            first = false;
+        }
+        answer.json += "]";
+        return answer;
+    }
+    JsonValue const* const named = args.get("id");
+    std::shared_ptr<Loaded const> const other = named && named->is_string() ? store.open(named->as_string()) : nullptr;
+    if (!other)
+        return failed("Failed to find extension with id " + (named && named->is_string() ? named->as_string() : std::string()) + ".");
+    if (verb == "get") {
+        answer.json = extension_info(*other);
+        return answer;
+    }
+    if (verb == "setEnabled") {
+        JsonValue const* const enabled = args.get("enabled");
+        store.set_enabled(other->entry.id, enabled && enabled->is_bool() && enabled->as_bool());
+        return answer;
+    }
+    return failed("management." + std::string(verb) + " is not supported yet.");
+}
+
 bool is_shell_method(std::string_view method)
 {
     if (method == "tabs.sendMessage" || method == "tabs.connect")
         return false; // to the extension's scripts in a tab: the bus's
     if (method == "scripting.done")
         return false; // a script in a page handing back what it was sent to run: the bus's
+    if (method == "webNavigation.getAllFrames" || method == "webNavigation.getFrame")
+        return true; // the frames of a tab's page: the page's to tell
+    if (Scripts::answers(method))
+        return false; // the scripts an extension registers: the store's
+    if (method.starts_with("downloads."))
+        return true; // the downloads are the shell's
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }
 
@@ -403,6 +493,9 @@ std::string sender_json(Context const& context)
             + ",\"incognito\":" + (context.private_tab ? "true" : "false") + "}";
         out += ",\"frameId\":" + std::to_string(context.frame);
     }
+    // (A user script's message is told by the event that is for those.)
+    if (context.user_script)
+        out += ",\"userScript\":true";
     return out + "}";
 }
 
@@ -422,6 +515,10 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         std::shared_ptr<Storage> const storage = store.storage(caller->extension);
         if (!storage)
             return failed("There is nowhere to keep this extension's storage.");
+        if (!storage->unlimited_known()) {
+            std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+            storage->set_unlimited(loaded && loaded->manifest.has_permission("unlimitedStorage"));
+        }
         return storage_call(*storage, bus, caller->extension, method.substr(8), *args);
     }
     if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
@@ -437,6 +534,53 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
     }
     if (method.starts_with("webRequest."))
         return store.requests().listeners_call(*caller, method.substr(11), *args);
+    if (Scripts::answers(method)) {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        if (!loaded)
+            return failed("The extension is no longer installed.");
+        return store.scripts().call(*caller, *loaded, method, *args);
+    }
+    if (method.starts_with("management."))
+        return management_call(store, *caller, method.substr(11), *args);
+    if (method == "runtime.getContexts") {
+        // The parts of the extension that are running now: its background,
+        // its popup, and its pages in tabs. (Its scripts in pages of the
+        // web are no contexts of this list, as in Chrome.)
+        JsonValue const* const filter = args->get("filter");
+        auto const wanted = [&](std::string_view key, std::string_view value) {
+            JsonValue const* const list = filter && filter->is_object() ? filter->get(key) : nullptr;
+            if (!list || !list->is_array())
+                return true;
+            for (JsonValue const& one : list->as_array()) {
+                if (one.is_string() && one.as_string() == value)
+                    return true;
+            }
+            return false;
+        };
+        ApiAnswer answer;
+        answer.json = "[";
+        for (Context const& one : bus.contexts(caller->extension)) {
+            if (one.kind == ContextKind::Content)
+                continue;
+            std::string_view const type = one.kind == ContextKind::Background ? "BACKGROUND" : one.tab != 0 ? "TAB" : "POPUP";
+            std::optional<net::Url> const url = net::parse_url(one.url);
+            std::string const origin = url ? url->serialize_origin() : std::string();
+            if (!wanted("contextTypes", type) || !wanted("documentUrls", one.url) || !wanted("documentOrigins", origin))
+                continue;
+            bool const worker = one.kind == ContextKind::Background && entry->manifest_version == 3;
+            answer.json += std::string(answer.json.size() > 1 ? "," : "") + "{\"contextType\":\"" + std::string(type) + "\",\"contextId\":"
+                + json_string("context-" + std::to_string(one.id)) + ",\"tabId\":" + (one.tab != 0 ? std::to_string(one.tab) : std::string("-1"))
+                + ",\"windowId\":" + (one.tab != 0 ? "1" : "-1") + ",\"frameId\":" + (worker ? "-1" : "0") + ",\"incognito\":"
+                + (one.private_tab ? "true" : "false");
+            if (!worker) {
+                answer.json += ",\"documentId\":" + json_string("document-" + std::to_string(one.id)) + ",\"documentUrl\":" + json_string(one.url)
+                    + ",\"documentOrigin\":" + json_string(origin);
+            }
+            answer.json += "}";
+        }
+        answer.json += "]";
+        return answer;
+    }
     if (method == "runtime.getPlatformInfo") {
         ApiAnswer answer;
 #if defined(_WIN32)

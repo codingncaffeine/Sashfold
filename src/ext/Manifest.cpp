@@ -233,6 +233,11 @@ bool Manifest::has_permission(std::string_view wanted) const
     return std::find(permissions.begin(), permissions.end(), wanted) != permissions.end();
 }
 
+bool Manifest::asks_for(std::string_view wanted) const
+{
+    return has_permission(wanted) || std::find(optional_permissions.begin(), optional_permissions.end(), wanted) != optional_permissions.end();
+}
+
 bool Manifest::has_host_access(net::Url const& url) const
 {
     for (MatchPattern const& pattern : host_permissions) {

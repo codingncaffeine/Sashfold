@@ -51,6 +51,7 @@ struct Context {
     std::uint64_t frame = 0; // 0: the tab's top document
     std::string url;
     bool private_tab = false;
+    bool user_script = false; // a world user scripts run in, not the extension's own scripts
 };
 
 // How a listener answered a message it was handed.

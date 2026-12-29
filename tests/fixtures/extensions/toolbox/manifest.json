@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Toolbox",
+  "version": "1.0",
+  "description": "A fixture that uses the parts of the API beyond messages and storage.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxgp6YylpZahU0tQwOjC6DumGekm+grt84kkSJ9z6hK5qQw4lBlaJDLXpaMP67XqfIVLifa3Mfa0YaddRrfgmh5vJCRJPFDZwukXTFFK+XSWM8lJtmgkqiDDr6tQXPduS9QtJ4PGehVgsgqjo+5A0zj9tUTBQZ+ANFyk300gS6nP/DWcXGdzOFoKeaYipNi2t6E1eVGZjfKL2vM5ZQS5ofTb5jR9VgjtHnE0DdK0ufeSQm3E1S+LMbpSG5YDDXZDidv5+IqvPze+uFTD0d+YQPxB5g6xrGb32sksNDT+XGUrxftmdNjScZqg4iq1JF6D83avz70WoxgDlv5DBOP53MwIDAQAB",
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Toolbox", "default_popup": "popup.html" },
+  "permissions": ["storage", "tabs", "scripting", "userScripts", "management", "privacy", "downloads", "webNavigation", "webRequest", "declarativeContent"],
+  "host_permissions": ["file:///*"],
+  "content_scripts": [
+    { "matches": ["file:///*extension-surface*"], "js": ["shared.js", "one.js"], "run_at": "document_start" },
+    { "matches": ["file:///*extension-surface*"], "js": ["shared.js", "two.js"], "run_at": "document_start" }
+  ],
+  "web_accessible_resources": [{ "resources": ["open.txt"], "matches": ["<all_urls>"] }]
+}

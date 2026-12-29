@@ -128,6 +128,8 @@ struct Manifest {
     std::vector<std::string> unread_keys;
 
     bool has_permission(std::string_view name) const;
+    // The same, or among the permissions it may ask the reader for later.
+    bool asks_for(std::string_view name) const;
     // Whether its host permissions (the optional ones aside) cover the URL.
     bool has_host_access(net::Url const& url) const;
     // The policy its pages run under: its own, or the store's default for

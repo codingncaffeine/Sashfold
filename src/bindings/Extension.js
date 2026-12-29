@@ -20,9 +20,14 @@ const TypeError_ = TypeError;
 const ObjectKeys = Object.keys;
 const ObjectFreeze = Object.freeze;
 const ObjectDefineProperty = Object.defineProperty;
+const ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const ObjectAssign = Object.assign;
 const ArrayIsArray = Array.isArray;
 const Map_ = Map;
+const Set_ = Set;
+const Proxy_ = Proxy;
+const ReflectGet = Reflect.get;
+const ObjectIsFrozen = Object.isFrozen;
 const indirectEval = global.eval;
 const setTimeout_ = global.setTimeout;
 const clearTimeout_ = global.clearTimeout;
@@ -400,8 +405,22 @@ function runInjected(event)
 }
 
 // --- Messages and ports ------------------------------------------------------------
-const onMessage = makeEvent();
-const onConnect = makeEvent();
+const messageHeard = makeEvent();
+const connectHeard = makeEvent();
+const onMessage = messageHeard;
+const onConnect = connectHeard;
+// What a user script sends (userScripts) is heard apart from what the
+// extension's own scripts send: the sender says which it is.
+const onUserScriptMessage = makeEvent();
+const onUserScriptConnect = makeEvent();
+function heardBy(event, own, users)
+{
+    if (event.sender !== null && typeof event.sender === "object" && event.sender.userScript === true) {
+        delete event.sender.userScript;
+        return users;
+    }
+    return own;
+}
 
 // A message crosses as JSON: what JSON cannot say (a function, undefined)
 // is left out of it, as in both browsers.
@@ -417,6 +436,7 @@ function packed(value)
 function deliverMessage(event)
 {
     const request = event.request;
+    const onMessage = heardBy(event, messageHeard, onUserScriptMessage);
     if (onMessage.count() === 0) {
         tell("runtime.decline", { request, how: 0 });
         return;
@@ -478,6 +498,7 @@ function makePort(number, name, sender)
 
 function deliverConnect(event)
 {
+    const onConnect = heardBy(event, connectHeard, onUserScriptConnect);
     if (onConnect.count() === 0) {
         tell("port.decline", { port: event.port });
         return;
@@ -650,6 +671,9 @@ function makeArea(area)
             const names = keys === null || keys === undefined ? null : namesOf(keys, "getBytesInUse");
             return ask("storage.bytes", { area, keys: names });
         }),
+        getKeys: method(function () {
+            return ask("storage.get", { area, keys: null }).then(function (found) { return ObjectKeys(found); });
+        }),
         setAccessLevel: method(function () {}),
         onChanged: changed.event,
     };
@@ -821,10 +845,16 @@ const scripting = {
     insertCSS: method(function (details) { return injection(targetTab(details), details, true).then(function () {}); }),
     // What was put on a page stays until the page goes.
     removeCSS: method(function () {}),
-    getRegisteredContentScripts: method(function () { return []; }),
-    registerContentScripts: unsupported("scripting.registerContentScripts"),
-    updateContentScripts: unsupported("scripting.updateContentScripts"),
-    unregisterContentScripts: method(function () {}),
+    // Content scripts registered while the extension runs (ext/Scripts.h):
+    // for the documents loaded from then on.
+    getRegisteredContentScripts: method(function (filter) {
+        return ask("scripting.getRegisteredContentScripts", { filter: filter === undefined ? null : filter });
+    }),
+    registerContentScripts: method(function (scripts) { return ask("scripting.registerContentScripts", { scripts }).then(function () {}); }),
+    updateContentScripts: method(function (scripts) { return ask("scripting.updateContentScripts", { scripts }).then(function () {}); }),
+    unregisterContentScripts: method(function (filter) {
+        return ask("scripting.unregisterContentScripts", { filter: filter === undefined ? null : filter }).then(function () {});
+    }),
 };
 tabs.executeScript = method(function (first, second) {
     const given = tabAndProperties(first, second);
@@ -1006,16 +1036,21 @@ if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAc
 }
 if (asksFor("webNavigation")) {
     // A tab's own document is told of as it goes to an address and as it
-    // finishes loading there; a frame's is not yet, nor can the frames of
-    // a tab be asked for.
+    // finishes loading there; a frame's is not yet. The frames a tab's
+    // page has are the page's to tell.
     waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onErrorOccurred", "onCreatedNavigationTarget", "onHistoryStateUpdated",
         "onReferenceFragmentUpdated", "onTabReplaced"]), {
         onBeforeNavigate: namedEvent("webNavigation.onBeforeNavigate"),
         onCommitted: namedEvent("webNavigation.onCommitted"),
         onDOMContentLoaded: namedEvent("webNavigation.onDOMContentLoaded"),
         onCompleted: namedEvent("webNavigation.onCompleted"),
-        getFrame: unsupported("webNavigation.getFrame"),
-        getAllFrames: unsupported("webNavigation.getAllFrames"),
+        getFrame: method(function (details) {
+            const asked = details !== null && typeof details === "object" ? details : {};
+            return ask("webNavigation.getFrame", { tab: asked.tabId, frame: typeof asked.frameId === "number" ? asked.frameId : 0 });
+        }),
+        getAllFrames: method(function (details) {
+            return ask("webNavigation.getAllFrames", { tab: details !== null && typeof details === "object" ? details.tabId : undefined });
+        }),
     });
 }
 if (asksFor("contextMenus") || asksFor("menus")) {
@@ -1086,11 +1121,425 @@ if (asksFor("idle")) {
     });
 }
 
+// --- The names with fixed values ---------------------------------------------------
+// Both browsers give each namespace the values its calls take, by name, and
+// scripts read them as they start (the kinds of request a listener is for,
+// the reasons a background is told it was installed).
+const gecko = base.indexOf("moz-extension:") === 0;
+function names(...values)
+{
+    const out = {};
+    for (const value of values)
+        out[value.replace(/([a-z])([A-Z])/g, "$1_$2").replace(/-/g, "_").toUpperCase()] = value;
+    return ObjectFreeze(out);
+}
+const requestKinds = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest", "ping", "csp_report",
+    "media", "websocket", "webbundle", "other"];
+const geckoRequestKinds = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest", "ping", "csp_report",
+    "media", "websocket", "beacon", "imageset", "object_subrequest", "speculative", "web_manifest", "xml_dtd", "xslt", "json", "other"];
+ObjectAssign(runtime, {
+    OnInstalledReason: names("install", "update", "chrome_update", "shared_module_update"),
+    OnRestartRequiredReason: names("app_update", "os_update", "periodic"),
+    PlatformArch: ObjectFreeze({ ARM: "arm", ARM64: "arm64", X86_32: "x86-32", X86_64: "x86-64", MIPS: "mips", MIPS64: "mips64", RISCV64: "riscv64" }),
+    PlatformNaclArch: ObjectFreeze({ ARM: "arm", X86_32: "x86-32", X86_64: "x86-64", MIPS: "mips", MIPS64: "mips64" }),
+    PlatformOs: names("mac", "win", "android", "cros", "linux", "openbsd", "fuchsia"),
+    RequestUpdateCheckStatus: names("throttled", "no_update", "update_available"),
+    ContextType: ObjectFreeze({ TAB: "TAB", POPUP: "POPUP", BACKGROUND: "BACKGROUND", OFFSCREEN_DOCUMENT: "OFFSCREEN_DOCUMENT",
+        SIDE_PANEL: "SIDE_PANEL", DEVELOPER_TOOLS: "DEVELOPER_TOOLS" }),
+    // Updates are looked for by the browser, when it does; an extension's
+    // asking finds none. (Its callback is handed the status alone.)
+    requestUpdateCheck(callback) {
+        if (typeof callback === "function") {
+            queueMicrotask_(function () { callback("no_update"); });
+            return undefined;
+        }
+        return Promise_.resolve({ status: "no_update" });
+    },
+    getContexts: method(function (filter) { return ask("runtime.getContexts", { filter: filter === undefined ? null : filter }); }),
+    onRestartRequired: makeEvent().event,
+    onBrowserUpdateAvailable: makeEvent().event,
+});
+ObjectAssign(tabs, {
+    TabStatus: names("unloaded", "loading", "complete"),
+    MutedInfoReason: names("user", "capture", "extension"),
+    WindowType: names("normal", "popup", "panel", "app", "devtools"),
+    ZoomSettingsMode: names("automatic", "manual", "disabled"),
+    ZoomSettingsScope: names("per-origin", "per-tab"),
+    MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
+    TAB_INDEX_NONE: -1,
+    // The language a page says it is written in (its root element's
+    // `lang`); "und" for a page that does not say, or that the extension
+    // may not look into. (Nothing here reads the text to tell.)
+    detectLanguage: method(function (tabId) {
+        return ask("scripting.execute", { tab: typeof tabId === "number" ? tabId : undefined, world: "ISOLATED", files: [],
+            code: "document.documentElement ? document.documentElement.lang : ''" }).then(function (said) {
+            return typeof said === "string" && said !== "" ? said : "und";
+        }, function () { return "und"; });
+    }),
+    // Zoom is kept for each site by the browser, as these say.
+    getZoomSettings: method(function () { return { mode: "automatic", scope: "per-origin", defaultZoomFactor: 1 }; }),
+    setZoomSettings: method(function (first, second) {
+        const wanted = second !== undefined ? second : first;
+        if (wanted !== null && typeof wanted === "object" && ((wanted.mode !== undefined && wanted.mode !== "automatic")
+            || (wanted.scope !== undefined && wanted.scope !== "per-origin")))
+            return Promise_.reject(new Error_("This browser keeps zoom for each site, and no other way."));
+        return undefined;
+    }),
+});
+ObjectAssign(windows, {
+    WindowType: names("normal", "popup", "panel", "app", "devtools"),
+    WindowState: names("normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"),
+    CreateType: names("normal", "popup", "panel"),
+});
+ObjectAssign(scripting, {
+    ExecutionWorld: names("ISOLATED", "MAIN"),
+    StyleOrigin: names("AUTHOR", "USER"),
+});
+storage.AccessLevel = names("TRUSTED_CONTEXTS", "TRUSTED_AND_UNTRUSTED_CONTEXTS");
+ObjectAssign(extension, { ViewType: names("tab", "popup") });
+ObjectAssign(action, {
+    // The button is always on the toolbar here: there is nowhere to tuck it.
+    getUserSettings: method(function () { return { isOnToolbar: true }; }),
+    onUserSettingsChanged: makeEvent().event,
+});
+ObjectAssign(pageAction, { getUserSettings: action.getUserSettings, onUserSettingsChanged: action.onUserSettingsChanged });
+if (waiting_namespaces.webRequest !== undefined) {
+    const extra = gecko ? [] : ["extraHeaders"];
+    ObjectAssign(waiting_namespaces.webRequest, {
+        ResourceType: names(...(gecko ? geckoRequestKinds : requestKinds)),
+        OnBeforeRequestOptions: names("blocking", "requestBody", ...extra),
+        OnBeforeSendHeadersOptions: names("requestHeaders", "blocking", ...extra),
+        OnSendHeadersOptions: names("requestHeaders", ...extra),
+        OnHeadersReceivedOptions: names("blocking", "responseHeaders", ...extra),
+        OnAuthRequiredOptions: names("responseHeaders", "blocking", "asyncBlocking", ...extra),
+        OnResponseStartedOptions: names("responseHeaders", ...extra),
+        OnBeforeRedirectOptions: names("responseHeaders", ...extra),
+        OnCompletedOptions: names("responseHeaders", ...extra),
+        OnErrorOccurredOptions: names(...extra),
+        IgnoredActionType: names("redirect", "request_headers", "response_headers", "auth_credentials"),
+    });
+}
+if (waiting_namespaces.declarativeNetRequest !== undefined) {
+    ObjectAssign(waiting_namespaces.declarativeNetRequest, {
+        RuleActionType: names("block", "redirect", "allow", "upgradeScheme", "modifyHeaders", "allowAllRequests"),
+        ResourceType: names(...requestKinds),
+        RequestMethod: names("connect", "delete", "get", "head", "options", "patch", "post", "put", "other"),
+        HeaderOperation: names("append", "set", "remove"),
+        DomainType: names("firstParty", "thirdParty"),
+        UnsupportedRegexReason: names("syntaxError", "memoryLimitExceeded"),
+        MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES: 5000,
+        MAX_NUMBER_OF_DISABLED_STATIC_RULES: 5000,
+    });
+}
+if (waiting_namespaces.webNavigation !== undefined) {
+    ObjectAssign(waiting_namespaces.webNavigation, {
+        TransitionType: names("link", "typed", "auto_bookmark", "auto_subframe", "manual_subframe", "generated", "start_page", "form_submit",
+            "reload", "keyword", "keyword_generated"),
+        TransitionQualifier: names("client_redirect", "server_redirect", "forward_back", "from_address_bar"),
+    });
+}
+if (waiting_namespaces.contextMenus !== undefined) {
+    ObjectAssign(waiting_namespaces.contextMenus, {
+        ContextType: names("all", "page", "frame", "selection", "link", "editable", "image", "video", "audio", "launcher", "browser_action",
+            "page_action", "action"),
+        ItemType: names("normal", "checkbox", "radio", "separator"),
+    });
+}
+if (waiting_namespaces.notifications !== undefined) {
+    ObjectAssign(waiting_namespaces.notifications, {
+        TemplateType: names("basic", "image", "list", "progress"),
+        PermissionLevel: names("granted", "denied"),
+        getPermissionLevel: method(function () { return "granted"; }),
+        onPermissionLevelChanged: makeEvent().event,
+        onShowSettings: makeEvent().event,
+    });
+}
+if (waiting_namespaces.cookies !== undefined) {
+    ObjectAssign(waiting_namespaces.cookies, {
+        SameSiteStatus: names("no_restriction", "lax", "strict", "unspecified"),
+        OnChangedCause: names("evicted", "expired", "explicit", "expired_overwrite", "overwrite"),
+    });
+}
+if (waiting_namespaces.idle !== undefined)
+    waiting_namespaces.idle.IdleState = names("active", "idle", "locked");
+
+// --- management --------------------------------------------------------------------
+// What an extension may ask about itself is there for every one; the
+// others, and turning them on and off, for one that asks for "management".
+const management = {
+    getSelf: method(function () { return ask("management.getSelf"); }),
+    uninstallSelf: method(function (options) {
+        return ask("management.uninstallSelf", { options: options === null || options === undefined ? {} : options }).then(function () {});
+    }),
+    getPermissionWarningByManifest: method(function () { return []; }),
+    ExtensionType: names("extension", "hosted_app", "packaged_app", "legacy_packaged_app", "theme", "login_screen_extension"),
+    ExtensionInstallType: names("admin", "development", "normal", "sideload", "other"),
+    ExtensionDisabledReason: names("unknown", "permissions_increase"),
+    LaunchType: names("OPEN_AS_REGULAR_TAB", "OPEN_AS_PINNED_TAB", "OPEN_AS_WINDOW", "OPEN_FULL_SCREEN"),
+};
+if (asksFor("management")) {
+    ObjectAssign(management, silentEvents(["onInstalled", "onUninstalled", "onEnabled", "onDisabled"]), {
+        getAll: method(function () { return ask("management.getAll"); }),
+        get: method(function (wanted) { return ask("management.get", { id: String(wanted) }); }),
+        getPermissionWarningById: method(function () { return []; }),
+        setEnabled: method(function (wanted, enabled) {
+            return ask("management.setEnabled", { id: String(wanted), enabled: enabled === true }).then(function () {});
+        }),
+        uninstall: unsupported("management.uninstall"),
+    });
+}
+
+// --- privacy -----------------------------------------------------------------------
+// The browser's settings an extension may read and change. Each is what it
+// is here: the things these settings turn off are things this browser does
+// not do (no address is guessed ahead and fetched, a link's ping attribute
+// is never sent, nothing is suggested from a service, no password is kept),
+// so a setting says so, and an extension that turns one off finds it off.
+if (asksFor("privacy")) {
+    const setting = function (value, fixed) {
+        let now = value;
+        let own = false;
+        const changed = makeEvent();
+        return {
+            get: method(function () {
+                return { value: now, levelOfControl: fixed ? "not_controllable" : own ? "controlled_by_this_extension" : "controllable_by_this_extension" };
+            }),
+            set: method(function (details) {
+                const wanted = details !== null && typeof details === "object" ? details.value : undefined;
+                if (fixed && wanted !== value)
+                    return Promise_.reject(new Error_("This browser has no such setting to change."));
+                if (!fixed && wanted !== now) {
+                    now = wanted;
+                    changed.fire({ value: now, levelOfControl: "controlled_by_this_extension" });
+                }
+                own = !fixed;
+                return undefined;
+            }),
+            clear: method(function () {
+                own = false;
+                if (now !== value) {
+                    now = value;
+                    changed.fire({ value: now, levelOfControl: "controllable_by_this_extension" });
+                }
+            }),
+            onChange: changed.event,
+        };
+    };
+    waiting_namespaces.privacy = {
+        network: {
+            networkPredictionEnabled: setting(false, true),
+            // (No page can open a peer connection here, so every policy
+            // for them holds.)
+            webRTCIPHandlingPolicy: setting("disable_non_proxied_udp", false),
+            peerConnectionEnabled: setting(false, true),
+            httpsOnlyMode: setting("never", true),
+            globalPrivacyControl: setting(false, true),
+        },
+        services: {
+            alternateErrorPagesEnabled: setting(false, true),
+            autofillEnabled: setting(false, true),
+            autofillAddressEnabled: setting(false, true),
+            autofillCreditCardEnabled: setting(false, true),
+            passwordSavingEnabled: setting(false, true),
+            safeBrowsingEnabled: setting(false, true),
+            safeBrowsingExtendedReportingEnabled: setting(false, true),
+            searchSuggestEnabled: setting(false, true),
+            spellingServiceEnabled: setting(false, true),
+            translationServiceEnabled: setting(false, true),
+        },
+        websites: {
+            hyperlinkAuditingEnabled: setting(false, true),
+            referrersEnabled: setting(true, true),
+            doNotTrackEnabled: setting(false, true),
+            protectedContentEnabled: setting(false, true),
+            topicsEnabled: setting(false, true),
+            fledgeEnabled: setting(false, true),
+            adMeasurementEnabled: setting(false, true),
+            relatedWebsiteSetsEnabled: setting(false, true),
+            thirdPartyCookiesAllowed: setting(true, true),
+            firstPartyIsolate: setting(false, true),
+            resistFingerprinting: setting(false, true),
+        },
+        IPHandlingPolicy: names("default", "default_public_and_private_interfaces", "default_public_interface_only", "disable_non_proxied_udp"),
+    };
+}
+
+// --- downloads ---------------------------------------------------------------------
+// The browser's own downloads (ui/DownloadManager.h): begun, found, paused
+// and told of as they change.
+if (asksFor("downloads")) {
+    const byId = function (name) {
+        return method(function (wanted) { return ask("downloads." + name, { id: wanted }).then(function () {}); });
+    };
+    const byQuery = function (name) {
+        return method(function (query) { return ask("downloads." + name, { query: query === null || query === undefined ? {} : query }); });
+    };
+    waiting_namespaces.downloads = {
+        download: method(function (options) { return ask("downloads.download", { options: options === undefined ? null : options }); }),
+        search: byQuery("search"),
+        erase: byQuery("erase"),
+        pause: byId("pause"),
+        resume: byId("resume"),
+        cancel: byId("cancel"),
+        removeFile: unsupported("downloads.removeFile"),
+        open: unsupported("downloads.open"),
+        show: unsupported("downloads.show"),
+        showDefaultFolder: unsupported("downloads.showDefaultFolder"),
+        getFileIcon: unsupported("downloads.getFileIcon"),
+        acceptDanger: method(function () {}),
+        setShelfEnabled() {},
+        setUiOptions: method(function () {}),
+        onCreated: namedEvent("downloads.onCreated"),
+        onChanged: namedEvent("downloads.onChanged"),
+        onErased: namedEvent("downloads.onErased"),
+        onDeterminingFilename: makeEvent().event,
+        State: names("in_progress", "interrupted", "complete"),
+        DangerType: names("file", "url", "content", "uncommon", "host", "unwanted", "safe", "accepted", "allowlistedByPolicy", "asyncScanning",
+            "asyncLocalPasswordScanning", "passwordProtected", "blockedTooLarge", "sensitiveContentWarning", "sensitiveContentBlock",
+            "deepScannedFailed", "deepScannedSafe", "deepScannedOpenedDangerous", "promptForScanning", "promptForLocalPasswordScanning",
+            "accountCompromise", "blockedScanFailed", "forceSaveToGdrive"),
+        FilenameConflictAction: names("uniquify", "overwrite", "prompt"),
+        InterruptReason: names("FILE_FAILED", "FILE_ACCESS_DENIED", "FILE_NO_SPACE", "FILE_NAME_TOO_LONG", "FILE_TOO_LARGE", "FILE_VIRUS_INFECTED",
+            "FILE_TRANSIENT_ERROR", "FILE_BLOCKED", "FILE_SECURITY_CHECK_FAILED", "FILE_TOO_SHORT", "FILE_HASH_MISMATCH", "FILE_SAME_AS_SOURCE",
+            "NETWORK_FAILED", "NETWORK_TIMEOUT", "NETWORK_DISCONNECTED", "NETWORK_SERVER_DOWN", "NETWORK_INVALID_REQUEST", "SERVER_FAILED",
+            "SERVER_NO_RANGE", "SERVER_BAD_CONTENT", "SERVER_UNAUTHORIZED", "SERVER_CERT_PROBLEM", "SERVER_FORBIDDEN", "SERVER_UNREACHABLE",
+            "SERVER_CONTENT_LENGTH_MISMATCH", "SERVER_CROSS_ORIGIN_REDIRECT", "USER_CANCELED", "USER_SHUTDOWN", "CRASH"),
+    };
+}
+
+// --- userScripts, contentScripts ---------------------------------------------------
+// Scripts whose source the extension holds, registered to run in pages
+// (ext/Scripts.h). Chrome keeps this API off until the reader turns on a
+// switch for the extension; here an extension the reader installed that
+// asks for it has it.
+if (asksFor("userScripts") && manifest().manifest_version === 3) {
+    const filtered = function (name) {
+        return method(function (filter) { return ask("userScripts." + name, { filter: filter === undefined ? null : filter }); });
+    };
+    const listed = function (name) {
+        return method(function (scripts) { return ask("userScripts." + name, { scripts }).then(function () {}); });
+    };
+    waiting_namespaces.userScripts = {
+        register: listed("register"),
+        update: listed("update"),
+        unregister: method(function (filter) {
+            return ask("userScripts.unregister", { filter: filter === undefined ? null : filter }).then(function () {});
+        }),
+        getScripts: filtered("getScripts"),
+        configureWorld: method(function (properties) {
+            return ask("userScripts.configureWorld", { properties: properties === undefined ? null : properties }).then(function () {});
+        }),
+        getWorldConfigurations: method(function () { return ask("userScripts.getWorldConfigurations"); }),
+        resetWorldConfiguration: method(function (worldId) {
+            return ask("userScripts.resetWorldConfiguration", { worldId: worldId === undefined ? null : worldId }).then(function () {});
+        }),
+        execute: unsupported("userScripts.execute"),
+        ExecutionWorld: names("MAIN", "USER_SCRIPT"),
+    };
+    runtime.onUserScriptMessage = onUserScriptMessage.event;
+    runtime.onUserScriptConnect = onUserScriptConnect.event;
+}
+// Firefox's older way to the same end: one script a call, which lasts
+// until what the call answered with is told to unregister it.
+if (gecko && manifest().manifest_version === 2) {
+    waiting_namespaces.contentScripts = {
+        register: method(function (options) {
+            return ask("contentScripts.register", { options: options === undefined ? null : options }).then(function (made) {
+                return {
+                    unregister: method(function () { return ask("contentScripts.unregister", { id: made.id }).then(function () {}); }),
+                };
+            });
+        }),
+    };
+}
+
+// --- declarativeContent ------------------------------------------------------------
+// Rules that show an extension's button on the pages they describe. The
+// button is shown on every page here, so a rule has nothing left to do:
+// the rules are kept and can be read back.
+if (asksFor("declarativeContent")) {
+    const rules = [];
+    let made = 0;
+    const kind = function (name) {
+        return function (given) {
+            ObjectAssign(this, given !== null && typeof given === "object" ? given : {});
+            this.instanceType = "declarativeContent." + name;
+        };
+    };
+    waiting_namespaces.declarativeContent = {
+        PageStateMatcher: kind("PageStateMatcher"),
+        ShowAction: kind("ShowAction"),
+        ShowPageAction: kind("ShowPageAction"),
+        SetIcon: kind("SetIcon"),
+        RequestContentScript: kind("RequestContentScript"),
+        PageStateMatcherInstanceType: names("declarativeContent.PageStateMatcher"),
+        ShowActionInstanceType: names("declarativeContent.ShowAction"),
+        ShowPageActionInstanceType: names("declarativeContent.ShowPageAction"),
+        SetIconInstanceType: names("declarativeContent.SetIcon"),
+        RequestContentScriptInstanceType: names("declarativeContent.RequestContentScript"),
+        onPageChanged: {
+            addRules: method(function (added) {
+                for (const rule of ArrayIsArray(added) ? added : []) {
+                    const kept = ObjectAssign({}, rule);
+                    if (typeof kept.id !== "string")
+                        kept.id = "_" + (++made);
+                    if (typeof kept.priority !== "number")
+                        kept.priority = 100;
+                    rules.push(kept);
+                }
+                return rules.slice(rules.length - (ArrayIsArray(added) ? added.length : 0));
+            }),
+            removeRules: method(function (ids) {
+                for (let at = rules.length - 1; at >= 0; --at) {
+                    if (!ArrayIsArray(ids) || ids.indexOf(rules[at].id) >= 0)
+                        rules.splice(at, 1);
+                }
+            }),
+            getRules: method(function (ids) {
+                return rules.filter(function (rule) { return !ArrayIsArray(ids) || ids.indexOf(rule.id) >= 0; });
+            }),
+        },
+    };
+}
+
+function watched(target, path, told)
+{
+    const kept = new Map_();
+    const where = bridge.content ? "content script" : bridge.background ? "background" : "page";
+    return new Proxy_(target, {
+        get(of, key, receiver) {
+            if (typeof key !== "string")
+                return ReflectGet(of, key, receiver);
+            if (!(key in of)) {
+                if (key !== "then" && key !== "toJSON" && !told.has(path + "." + key)) {
+                    told.add(path + "." + key);
+                    bridge.note("missing " + path + "." + key + " (" + where + " of " + id + ")");
+                }
+                return undefined;
+            }
+            const value = ReflectGet(of, key, receiver);
+            // The parts with names of their own beneath them are watched
+            // too; an event and a function are as they were.
+            if (value === null || typeof value !== "object" || typeof value.addListener === "function" || ArrayIsArray(value)
+                || ObjectIsFrozen(value))
+                return value;
+            if (!kept.has(key))
+                kept.set(key, watched(value, path + "." + key, told));
+            return kept.get(key);
+        },
+    });
+}
+
 // A script in a page of the web has the part of the API both stores give
 // one: messages to its extension, its storage and its words.
-const api = bridge.content
+// A user script has the messages between it and its extension, and no more.
+const userRuntime = { id, sendMessage: runtime.sendMessage, connect: runtime.connect, onMessage: runtime.onMessage, onConnect: runtime.onConnect };
+ObjectDefineProperty(userRuntime, "lastError", ObjectGetOwnPropertyDescriptor(runtime, "lastError"));
+const api = bridge.userScript
+    ? { runtime: userRuntime }
+    : bridge.content
     ? { runtime, i18n, storage, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
-    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms };
+    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms, management };
 if (!bridge.content)
     ObjectAssign(api, waiting_namespaces);
 if (bridge.content) {
@@ -1128,6 +1577,10 @@ if (bridge.serviceWorker) {
     }, { once: true });
 }
 
-ObjectDefineProperty(global, "chrome", { value: api, writable: true, enumerable: false, configurable: true });
-ObjectDefineProperty(global, "browser", { value: api, writable: true, enumerable: false, configurable: true });
+// For whoever is finding out what an extension needs (SASHFOLD_EXT_TRACE):
+// the API seen through a watcher that tells of each name read and not
+// there, once, with the kind of script that read it.
+const shown = bridge.trace > 0 ? watched(api, "chrome", new Set_()) : api;
+ObjectDefineProperty(global, "chrome", { value: shown, writable: true, enumerable: false, configurable: true });
+ObjectDefineProperty(global, "browser", { value: shown, writable: true, enumerable: false, configurable: true });
 })

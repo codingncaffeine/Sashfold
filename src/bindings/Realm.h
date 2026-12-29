@@ -232,6 +232,7 @@ struct ExtensionContext {
     bool background = false; // its background, not a page the reader sees
     bool content = false; // its scripts in a page of the web: the part of the API such a script has
     bool service_worker = false; // a background that its manifest calls a service worker
+    bool user_script = false; // a world for user scripts: messages to the extension, and nothing else
 };
 
 // The host's answer to one call of the extension API: a result as JSON, or

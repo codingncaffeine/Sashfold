@@ -1,0 +1,108 @@
+# The parts of the extension API beyond messages and storage, as real
+# extensions lean on them when they start: the values the API names, an
+# extension asking about itself, the browser's settings, its own origin and
+# style sheets, the frames of a tab, scripts registered while it runs, user
+# scripts in a world of their own, downloads, and a popup as wide as what
+# is in it. The fixture is tests/fixtures/extensions/toolbox.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/toolbox
+assert-text Installed Toolbox 1.0.
+
+# A page of the web first, in a tab of its own: two entries of the manifest
+# name the same file for it, which runs once; and a script in the page
+# fetches a file the manifest lets every page have.
+open extension-surface.html
+advance 50
+assert-console shared:1 one:true open:an open file (end)
+
+# The extension's own page, in a second tab.
+new-tab
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+assert-title Toolbox popup
+
+# The values the API names are there to be read.
+page-script console.log("kinds:" + Object.values(chrome.webRequest.ResourceType).length + ":" + chrome.webRequest.OnBeforeSendHeadersOptions.EXTRA_HEADERS + ":" + chrome.runtime.OnInstalledReason.INSTALL + ":" + chrome.tabs.TAB_ID_NONE + ":" + chrome.scripting.ExecutionWorld.MAIN + " (end)")
+assert-console kinds:14:extraHeaders:install:-1:MAIN (end)
+
+# What it is, asked of itself.
+page-script chrome.management.getSelf().then(self => console.log("self:" + self.name + ":" + self.version + ":" + self.installType + ":" + self.enabled + ":" + self.hostPermissions + " (end)"))
+assert-console self:Toolbox:1.0:development:true:file:///* (end)
+
+# A setting of the browser's says what the browser does, and cannot be
+# set to what it does not do.
+page-script chrome.privacy.network.networkPredictionEnabled.get({}).then(now => console.log("guessing:" + now.value + ":" + now.levelOfControl + " (end)"))
+assert-console guessing:false:not_controllable (end)
+page-script chrome.privacy.network.networkPredictionEnabled.set({ value: true }).then(() => console.log("guessing set"), error => console.log("guessing refused:" + error.message + " (end)"))
+assert-console guessing refused:This browser has no such setting to change. (end)
+
+# Its addresses have its origin, to its own scripts.
+page-script console.log("origin:" + new URL(chrome.runtime.getURL("popup.html")).origin + ":" + (new URL(chrome.runtime.getURL("x")).origin === location.origin) + " (end)")
+assert-console origin:chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl:true (end)
+
+# Its linked style sheet's rules can be read, and a rule put in is in force.
+page-script console.log("rules:" + document.styleSheets[0].cssRules.length + ":" + document.styleSheets[0].cssRules[0].selectorText + " (end)")
+assert-console rules:3:body (end)
+page-script document.styleSheets[0].insertRule("p { color: rgb(1, 2, 3) }", 3); console.log("painted:" + getComputedStyle(document.querySelector("p")).color + " (end)")
+assert-console painted:rgb(1, 2, 3) (end)
+
+# The frames of the first tab's page, by number, each with the frame it is in.
+page-script chrome.tabs.query({}).then(tabs => chrome.webNavigation.getAllFrames({ tabId: tabs.find(tab => tab.url.endsWith("extension-surface.html")).id })).then(frames => console.log("frames:" + frames.map(frame => frame.frameId + ">" + frame.parentFrameId + ":" + frame.url.split("/").pop()).join(",") + " (end)"))
+advance 50
+assert-console frames:0>-1:extension-surface.html,1>0:extension-surface-frame.html (end)
+page-script chrome.tabs.query({}).then(tabs => chrome.webNavigation.getFrame({ tabId: tabs.find(tab => tab.url.endsWith("extension-surface.html")).id, frameId: 7 })).then(frame => console.log("no such frame:" + frame + " (end)"))
+advance 50
+assert-console no such frame:null (end)
+
+# The language the first tab's page says it is in; and the parts of the
+# extension that are running: its background, and this page in its tab.
+page-script chrome.tabs.query({}).then(tabs => chrome.tabs.detectLanguage(tabs.find(tab => tab.url.endsWith("extension-surface.html")).id)).then(language => console.log("language:" + language + " (end)"))
+advance 50
+assert-console language:en (end)
+page-script chrome.runtime.getContexts({}).then(list => console.log("running:" + list.map(one => one.contextType + (one.documentUrl ? one.documentUrl.slice(-11) : "")).sort().join(",") + " (end)"))
+assert-console running:BACKGROUND,TAB/popup.html (end)
+
+# The downloads can be asked for.
+page-script chrome.downloads.search({ id: 123456 }).then(list => console.log("downloads:" + Array.isArray(list) + ":" + list.length + ":" + chrome.downloads.State.COMPLETE + " (end)"))
+advance 50
+assert-console downloads:true:0:complete (end)
+
+# A content script registered now is told back, cannot be registered twice,
+# and runs in the pages loaded from now on, with the extension's own API.
+page-script chrome.scripting.registerContentScripts([{ id: "late", matches: ["file:///*extension-surface*"], js: ["late.js"], runAt: "document_end" }]).then(() => chrome.scripting.getRegisteredContentScripts()).then(list => console.log("registered:" + JSON.stringify(list) + " (end)"))
+assert-console registered:[{"id":"late","matches":["file:///*extension-surface*"],"js":["late.js"],"allFrames":false,"runAt":"document_end","matchOriginAsFallback":false,"world":"ISOLATED","persistAcrossSessions":true}] (end)
+page-script chrome.scripting.registerContentScripts([{ id: "late", matches: ["file:///*"], js: ["late.js"] }]).catch(error => console.log("twice:" + error.message + " (end)"))
+assert-console twice:Duplicate script ID 'late' (end)
+page-script chrome.scripting.registerContentScripts([{ id: "lost", matches: ["file:///*"], js: ["not-there.js"] }]).catch(error => console.log("lost:" + error.message + " (end)"))
+assert-console lost:Could not load javascript 'not-there.js' for script. (end)
+
+# A user script: its source is text the extension holds, it runs in a world
+# of its own with no API but messages, and what it sends is heard by the
+# event for user scripts.
+page-script chrome.userScripts.configureWorld({ messaging: true }).then(() => chrome.userScripts.register([{ id: "u1", matches: ["file:///*extension-surface*"], js: [{ code: "document.documentElement.dataset.user = 'ran'; chrome.runtime.sendMessage({ hello: typeof chrome.storage + '/' + typeof globalThis.sharedRuns }).then(answer => console.log('user heard ' + answer + ' (end)'))" }] }])).then(() => chrome.userScripts.getScripts()).then(list => console.log("user scripts:" + list.length + ":" + list[0].id + ":" + list[0].world + " (end)"))
+assert-console user scripts:1:u1:USER_SCRIPT (end)
+
+select-tab 0
+open extension-surface.html
+advance 50
+assert-console late ran, own api object (end)
+assert-console late heard own:late (end)
+assert-console user heard user:undefined/undefined:tab:false (end)
+page-script console.log("marks:" + document.documentElement.dataset.late + ":" + document.documentElement.dataset.user + " (end)")
+assert-console marks:ran:ran (end)
+
+# Unregistered, they run no more.
+select-tab 1
+page-script chrome.scripting.unregisterContentScripts({ ids: ["late"] }).then(() => chrome.userScripts.unregister()).then(() => Promise.all([chrome.scripting.getRegisteredContentScripts(), chrome.userScripts.getScripts()])).then(lists => console.log("left:" + lists[0].length + ":" + lists[1].length + " (end)"))
+assert-console left:0:0 (end)
+select-tab 0
+open extension-surface.html
+advance 50
+page-script console.log("marks after:" + document.documentElement.dataset.late + ":" + document.documentElement.dataset.user + ":" + document.title + " (end)")
+assert-console marks after:undefined:undefined:Surface (end)
+
+# The popup is as wide as its row of two boxes, which is laid from its far
+# end and so reaches back past the near edge of a room too narrow for it.
+press-extension 0
+assert-panel Toolbox 240x91 at 651,74

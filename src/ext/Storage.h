@@ -43,6 +43,12 @@ public:
     // the whole area's for no keys.
     std::size_t bytes_in_use(std::string_view area, std::vector<std::string> const* keys) const;
 
+    // An extension whose manifest asks for "unlimitedStorage" keeps as
+    // much in its local area as it likes, as both stores have it. Whether
+    // that has been said yet, and the saying.
+    bool unlimited_known() const;
+    void set_unlimited(bool unlimited);
+
     // The limits, as the stores give them.
     static constexpr std::size_t local_bytes = 10u * 1024 * 1024;
     static constexpr std::size_t session_bytes = 10u * 1024 * 1024;
@@ -57,6 +63,7 @@ private:
     void write() const;
 
     mutable std::mutex m_mutex;
+    std::optional<bool> m_unlimited;
     std::string m_file;
     Area m_local;
     Area m_sync;

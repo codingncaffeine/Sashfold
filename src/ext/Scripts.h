@@ -1,0 +1,97 @@
+#pragma once
+// The scripts an extension registers while it runs, beside the ones its
+// manifest names: scripting.registerContentScripts, the userScripts API,
+// and Firefox's contentScripts.register. Each is a content script with a
+// name the extension gave it (or one made for it), chosen for a document
+// by the same rules as the manifest's, and run with them (ui/Browser.cpp,
+// run_content_scripts). One registered to last is kept in the extension's
+// folder in the profile, scripts.json, and is there again in the next
+// session; the others end with the session or when the extension is
+// turned off.
+//
+// A user script is one whose source the extension holds as text (a script
+// the reader installed in a userscript manager). It runs in a world of its
+// own, apart from the extension's content scripts, where it has only the
+// messaging the extension turned on for that world.
+#include "ext/Manifest.h"
+
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace sashfold {
+class JsonValue;
+}
+
+namespace sashfold::ext {
+
+class Store;
+struct ApiAnswer;
+struct Context;
+struct Loaded;
+
+struct RegisteredScript {
+    // A file of the package by its path, or source text.
+    struct Part {
+        bool code = false;
+        std::string text;
+    };
+    std::string id;
+    bool user = false; // registered through userScripts
+    bool persist = true;
+    bool own_world = false; // a user script outside the page's own world
+    std::string world_id; // which of the extension's user script worlds; empty: the default one
+    // Which documents it is for, when it runs and where. (Its `js` and
+    // `css` are not used: the parts below are, in their order.)
+    ContentScript script;
+    std::vector<Part> js;
+    std::vector<Part> css;
+
+    bool applies_to(net::Url const& url, bool top_frame) const;
+};
+
+class Scripts {
+public:
+    explicit Scripts(Store& store);
+    ~Scripts();
+
+    // What the extension has registered now, in the order it was.
+    std::vector<RegisteredScript> of(std::string_view extension);
+    // Whether the extension let that user script world send it messages.
+    bool user_messaging(std::string_view extension, std::string_view world_id);
+
+    // "scripting.registerContentScripts" and its three companions,
+    // "userScripts.*" and "contentScripts.*".
+    ApiAnswer call(Context const& caller, Loaded const& loaded, std::string_view method, JsonValue const& args);
+    // Whether a method's name is one `call` answers.
+    static bool answers(std::string_view method);
+
+    // The extension was turned off or read anew: what it registered for
+    // the session is over. Removed: all of it is.
+    void end_session(std::string_view extension);
+    void forget(std::string_view extension);
+
+private:
+    struct World {
+        bool messaging = false;
+        std::string csp;
+    };
+    struct Extension {
+        bool read = false;
+        std::string file;
+        std::vector<RegisteredScript> scripts;
+        std::map<std::string, World, std::less<>> worlds;
+        std::uint64_t made = 0;
+    };
+    Extension& entry(std::string_view extension);
+    void save(Extension const& extension) const;
+
+    Store& m_store;
+    std::mutex m_mutex;
+    std::map<std::string, Extension, std::less<>> m_extensions;
+};
+
+}

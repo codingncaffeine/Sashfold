@@ -137,8 +137,10 @@ void install_extension_api(Realm::Internals& in)
             return internals.string("{\"error\":" + json_text(*method + " is not supported yet.") + "}");
         ExtensionAnswer const answer = internals.hooks.extension_call(*method, *arguments);
         if (int const traced = extension_trace(); traced >= 2 || (traced == 1 && !answer.error.empty())) {
+            std::optional<ExtensionContext> const whose = internals.hooks.extension ? internals.hooks.extension() : std::nullopt;
             std::cerr << "ext: " << *method << (answer.error.empty() ? "" : " -> " + answer.error)
-                      << (answer.pending != 0 ? " (answered later, as " + std::to_string(answer.pending) + ")" : "") << "\n";
+                      << (answer.pending != 0 ? " (answered later, as " + std::to_string(answer.pending) + ")" : "")
+                      << (whose ? (whose->content ? " [content script]" : whose->background ? " [background]" : " [page]") : "") << "\n";
         }
         if (!answer.error.empty())
             return internals.string("{\"error\":" + json_text(answer.error) + "}");
@@ -167,9 +169,21 @@ void install_extension_api(Realm::Internals& in)
             return std::nullopt;
         return js::Value::undefined();
     })));
+    // With SASHFOLD_EXT_TRACE set, the script tells of every name of the
+    // API that was read and is not there, once each: note(text) says it on
+    // the error stream.
+    put("trace", js::Value::number(extension_trace()));
+    put("note", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        std::optional<std::string> const text = internals_of(interp).to_utf8(js::argument(args, 0));
+        if (!text)
+            return std::nullopt;
+        std::cerr << "ext: " << *text << "\n";
+        return js::Value::undefined();
+    })));
     put("background", js::Value::boolean(context->background));
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
+    put("userScript", js::Value::boolean(context->user_script));
     // listen(function): the function the host's events are handed to, each
     // as its JSON text (Realm::extension_event).
     put("listen", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {

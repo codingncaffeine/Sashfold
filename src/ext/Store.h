@@ -23,6 +23,7 @@
 #include "ext/Messages.h"
 #include "ext/Package.h"
 #include "ext/Requests.h"
+#include "ext/Scripts.h"
 #include "ext/Storage.h"
 
 #include <cstdint>
@@ -163,6 +164,8 @@ public:
     Bus const& bus() const { return m_bus; }
     // The extensions' say on the requests pages make (ext/Requests.h).
     Requests& requests() { return *m_requests; }
+    // The scripts extensions register while they run (ext/Scripts.h).
+    Scripts& scripts() { return *m_scripts; }
     // The cookie jars the cookies API reads and writes — the reader's own,
     // and the private tabs' — as whoever keeps the jars gives them; null
     // where no one does.
@@ -209,6 +212,7 @@ private:
     std::vector<std::pair<std::string, std::shared_ptr<Storage>>> m_storages;
     Bus m_bus;
     std::unique_ptr<Requests> m_requests;
+    std::unique_ptr<Scripts> m_scripts;
     std::function<net::CookieJar*(bool private_tabs)> m_cookie_jars;
 };
 

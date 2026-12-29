@@ -149,6 +149,18 @@ std::map<std::string, std::string> Storage::get(std::string_view area, std::vect
     return out;
 }
 
+bool Storage::unlimited_known() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_unlimited.has_value();
+}
+
+void Storage::set_unlimited(bool unlimited)
+{
+    std::lock_guard lock(m_mutex);
+    m_unlimited = unlimited;
+}
+
 bool Storage::set(std::string_view area, std::vector<std::pair<std::string, std::string>> const& items, Replaced& replaced, std::string& error)
 {
     std::lock_guard lock(m_mutex);
@@ -167,7 +179,7 @@ bool Storage::set(std::string_view area, std::vector<std::pair<std::string, std:
         after[key] = value;
     }
     std::size_t const limit = area == "sync" ? sync_bytes : area == "session" ? session_bytes : local_bytes;
-    if (bytes_of(after) > limit) {
+    if (bytes_of(after) > limit && !(area == "local" && m_unlimited.value_or(false))) {
         error = "QUOTA_BYTES quota exceeded";
         return false;
     }

@@ -698,6 +698,15 @@ struct Browser::Impl {
         // their documents is in.
         std::map<dom::Element const*, std::uint64_t> frame_numbers;
         std::map<dom::Document const*, std::uint64_t> frame_of_document;
+        // Each frame that has a document now, by its number: the document's
+        // address, and the number of the frame its container lies in (0:
+        // the tab's own document). What webNavigation.getAllFrames tells.
+        struct FrameSeen {
+            std::string url;
+            std::uint64_t parent = 0;
+            dom::Document const* document = nullptr;
+        };
+        std::map<std::uint64_t, FrameSeen> frames_seen;
         std::uint64_t frames_numbered = 0;
         net::Url content_url; // the address the page's scripts were chosen by
         // The tab's sessionStorage, an area per origin, which its pages keep
@@ -3594,6 +3603,100 @@ struct Browser::Impl {
 
         if (method.starts_with("action."))
             return extension_button_call(*installed, *extension, method, *args);
+        if (method.starts_with("downloads.")) {
+            if (!extension->manifest.asks_for("downloads"))
+                return failed("The extension's manifest does not ask for downloads.");
+            std::string_view const verb = std::string_view(method).substr(10);
+            if (verb == "download") {
+                JsonValue const* const options = args->get("options");
+                std::optional<std::string> const wanted_url = text(options, "url");
+                std::optional<net::Url> const url = wanted_url ? net::parse_url(*wanted_url) : std::nullopt;
+                if (!url)
+                    return failed("Invalid URL.");
+                if (url->scheme == "blob")
+                    return failed("downloads.download: an address of a blob is not supported yet.");
+                if (!is_web_scheme(url->scheme) && url->scheme != "data")
+                    return failed("Invalid URL.");
+                // The name the extension asks for is one under the downloads
+                // folder, and never a path out of it.
+                std::string name = text(options, "filename").value_or("");
+                if (std::size_t const slash = name.find_last_of("/\\"); slash != std::string::npos)
+                    name = name.substr(slash + 1);
+                if (name == "." || name == "..")
+                    name.clear();
+                std::uint64_t const id = download_manager->start(*url, std::string(), std::string(), name);
+                if (id == 0)
+                    return failed("There is no folder to download to.");
+                answer.json = std::to_string(id);
+                return answer;
+            }
+            if (verb == "search") {
+                JsonValue const* const query = args->get("query");
+                std::optional<double> const id = number(query, "id");
+                std::optional<std::string> const state = text(query, "state");
+                std::optional<std::string> const from_url = text(query, "url");
+                std::optional<double> const limit = number(query, "limit");
+                answer.json = "[";
+                std::size_t told = 0;
+                for (DownloadEntry const& entry : download_list->entries()) {
+                    std::string const item = download_item(entry);
+                    if (id && entry.id != static_cast<std::uint64_t>(*id))
+                        continue;
+                    if (state && item.find("\"state\":\"" + *state + "\"") == std::string::npos)
+                        continue;
+                    if (from_url && entry.url != *from_url)
+                        continue;
+                    if (limit && *limit > 0 && told >= static_cast<std::size_t>(*limit))
+                        break;
+                    answer.json += (told++ ? "," : "") + item;
+                }
+                answer.json += "]";
+                return answer;
+            }
+            std::optional<double> const which = number(&*args, "id");
+            std::uint64_t const id = which ? static_cast<std::uint64_t>(std::max(0.0, *which)) : 0;
+            if (verb == "pause" || verb == "resume" || verb == "cancel") {
+                bool const done = verb == "pause" ? download_manager->pause(id) : verb == "resume" ? download_manager->resume(id) : download_manager->cancel(id);
+                if (!done && verb != "cancel")
+                    return failed(verb == "pause" ? "Download must be in progress" : "Download must be paused");
+                return answer;
+            }
+            if (verb == "erase") {
+                JsonValue const* const query = args->get("query");
+                std::optional<double> const one = number(query, "id");
+                answer.json = "[";
+                bool any = false;
+                for (DownloadEntry const& entry : download_list->entries()) {
+                    if ((one && entry.id != static_cast<std::uint64_t>(*one)) || entry.unfinished())
+                        continue;
+                    if (download_manager->remove(entry.id)) {
+                        answer.json += (any ? "," : "") + std::to_string(entry.id);
+                        any = true;
+                    }
+                }
+                answer.json += "]";
+                return answer;
+            }
+            return failed(method + " is not supported yet.");
+        }
+        if (method == "webNavigation.getAllFrames" || method == "webNavigation.getFrame") {
+            // (A tab that is not there has no frames to tell of: null, as
+            // both browsers answer.)
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab) {
+                answer.json = "null";
+                return answer;
+            }
+            FramesQuery query;
+            if (method == "webNavigation.getFrame")
+                query.frame = static_cast<std::int64_t>(number(&*args, "frame").value_or(0));
+            query.tab = tab_id(*tab);
+            query.to = caller_id;
+            answer.pending = ~std::uint64_t { 0 };
+            pending_frames = std::move(query);
+            pending_frames_tab = tab->id;
+            return answer;
+        }
         if (method == "scripting.execute") {
             // Scripts or style sheets sent into a tab's page: where the
             // extension has access to the page's site, or was let onto the
@@ -3852,6 +3955,40 @@ struct Browser::Impl {
         return failed(method + " is not supported yet.");
     }
 
+    // webNavigation.getAllFrames and getFrame: the frames of a tab's page
+    // are known where the page runs, so the page answers.
+    struct FramesQuery {
+        std::optional<std::int64_t> frame; // one frame; none: all of them
+        std::uint64_t tab = 0; // as extensions number it
+        std::uint64_t to = 0;
+        std::uint64_t reply = 0;
+    };
+    std::optional<FramesQuery> pending_frames;
+    std::uint64_t pending_frames_tab = 0;
+    void answer_frames(Tab& tab, FramesQuery const& query)
+    {
+        auto const one = [&](std::uint64_t number, std::string const& url, std::int64_t parent) {
+            return "{\"frameId\":" + std::to_string(number) + ",\"parentFrameId\":" + std::to_string(parent) + ",\"tabId\":" + std::to_string(query.tab)
+                + ",\"url\":" + ext::json_quoted(url) + ",\"processId\":0,\"errorOccurred\":false,\"frameType\":"
+                + (number == 0 ? "\"outermost_frame\"" : "\"sub_frame\"") + ",\"documentLifecycle\":\"active\"}";
+        };
+        HistoryEntry const* const entry = tab.current();
+        std::string const top = entry ? entry->url.serialize() : std::string("about:blank");
+        std::string result;
+        if (query.frame) {
+            auto const found = *query.frame > 0 ? tab.frames_seen.find(static_cast<std::uint64_t>(*query.frame)) : tab.frames_seen.end();
+            result = *query.frame == 0 ? one(0, top, -1)
+                : found != tab.frames_seen.end() ? one(found->first, found->second.url, static_cast<std::int64_t>(found->second.parent))
+                : std::string("null");
+        } else {
+            result = "[" + one(0, top, -1);
+            for (auto const& [number, seen] : tab.frames_seen)
+                result += "," + one(number, seen.url, static_cast<std::int64_t>(seen.parent));
+            result += "]";
+        }
+        extensions->bus().post(query.to, "{\"type\":\"reply\",\"id\":" + std::to_string(query.reply) + ",\"result\":" + result + "}");
+    }
+
     // What an extension sends into a page to be run there.
     struct Injection {
         std::string extension;
@@ -3927,6 +4064,22 @@ struct Browser::Impl {
     void answer_extension_call(std::uint64_t caller, std::uint64_t reply, std::string const& method, std::string const& args_json)
     {
         ext::ApiAnswer const answer = extension_shell_call(caller, method, args_json);
+        if (pending_frames) {
+            FramesQuery query = std::move(*pending_frames);
+            pending_frames.reset();
+            query.reply = reply;
+            for (Tab& tab : tabs) {
+                if (tab.id != pending_frames_tab)
+                    continue;
+                if (engine_of(tab))
+                    ask(tab, [query](Browser& page) { page.m_impl->answer_frames(page.m_impl->tabs.front(), query); });
+                else
+                    answer_frames(tab, query);
+                return;
+            }
+            extensions->bus().post(caller, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + ",\"result\":null}");
+            return;
+        }
         // An injection is answered by the page it goes to.
         if (pending_injection) {
             Injection injection = std::move(*pending_injection);
@@ -3998,6 +4151,100 @@ struct Browser::Impl {
         if (engine_self || extensions->bus().empty())
             return false;
         return tabs_differ(tabs_now(), front_tab_for_extensions());
+    }
+
+    // A download as the downloads API tells of it.
+    static std::string download_item(DownloadEntry const& entry)
+    {
+        auto const moment = [](std::int64_t seconds) {
+            std::time_t const at = static_cast<std::time_t>(seconds);
+            std::tm parts {};
+#if defined(_WIN32)
+            gmtime_s(&parts, &at);
+#else
+            gmtime_r(&at, &parts);
+#endif
+            char text[32];
+            std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%S.000Z", &parts);
+            return std::string(text);
+        };
+        bool const over = entry.state == DownloadState::Done;
+        bool const stopped = entry.state == DownloadState::Failed || entry.state == DownloadState::Canceled;
+        std::string const where = !entry.path.empty() ? entry.path : !entry.destination.empty() ? entry.destination : entry.file_name;
+        std::string out = "{\"id\":" + std::to_string(entry.id) + ",\"url\":" + ext::json_quoted(entry.url) + ",\"finalUrl\":" + ext::json_quoted(entry.url)
+            + ",\"referrer\":" + ext::json_quoted(entry.referrer) + ",\"filename\":" + ext::json_quoted(where) + ",\"incognito\":false,\"danger\":\"safe\""
+            + ",\"mime\":" + ext::json_quoted(entry.content_type) + ",\"startTime\":" + ext::json_quoted(moment(entry.time))
+            + ",\"state\":" + (over ? "\"complete\"" : stopped ? "\"interrupted\"" : "\"in_progress\"")
+            + ",\"paused\":" + (entry.state == DownloadState::Paused ? "true" : "false")
+            + ",\"canResume\":" + (entry.state == DownloadState::Paused || (entry.state == DownloadState::Failed && entry.ranges) ? "true" : "false")
+            + ",\"bytesReceived\":" + std::to_string(entry.bytes) + ",\"totalBytes\":" + std::to_string(over ? entry.bytes : entry.total == 0 ? 0 : entry.total)
+            + ",\"fileSize\":" + std::to_string(over ? entry.bytes : entry.total) + ",\"exists\":" + (stopped ? "false" : "true");
+        if (over)
+            out += ",\"endTime\":" + ext::json_quoted(moment(entry.time));
+        if (stopped)
+            out += std::string(",\"error\":") + (entry.state == DownloadState::Canceled ? "\"USER_CANCELED\"" : "\"NETWORK_FAILED\"");
+        return out + "}";
+    }
+    // What the downloads were when extensions were last told of them, and
+    // the telling: one that began, changed its state or was taken off the
+    // list since, to every extension that asks for "downloads".
+    struct DownloadSeen {
+        DownloadState state = DownloadState::Done;
+        std::string path;
+    };
+    std::map<std::uint64_t, DownloadSeen> downloads_as_told;
+    std::uint64_t downloads_told = ~std::uint64_t { 0 };
+    void tell_extensions_of_downloads()
+    {
+        if (engine_self || !download_list || download_list->changes() == downloads_told)
+            return;
+        bool const first = downloads_told == ~std::uint64_t { 0 };
+        downloads_told = download_list->changes();
+        std::vector<DownloadEntry> const now = download_list->entries();
+        std::vector<std::string> events;
+        auto const event = [&](std::string_view name, std::string const& args) {
+            events.push_back("{\"type\":\"event\",\"name\":\"downloads." + std::string(name) + "\",\"args\":[" + args + "]}");
+        };
+        auto const state_name = [](DownloadState state) {
+            return state == DownloadState::Done ? "complete" : state == DownloadState::Failed || state == DownloadState::Canceled ? "interrupted" : "in_progress";
+        };
+        std::map<std::uint64_t, DownloadSeen> seen;
+        for (auto entry = now.rbegin(); entry != now.rend(); ++entry) {
+            seen[entry->id] = DownloadSeen { entry->state, entry->path };
+            auto const before = downloads_as_told.find(entry->id);
+            if (before == downloads_as_told.end()) {
+                if (!first)
+                    event("onCreated", download_item(*entry));
+                continue;
+            }
+            std::string delta;
+            if (state_name(before->second.state) != std::string_view(state_name(entry->state))) {
+                delta += std::string(",\"state\":{\"previous\":\"") + state_name(before->second.state) + "\",\"current\":\"" + state_name(entry->state) + "\"}";
+            }
+            if ((before->second.state == DownloadState::Paused) != (entry->state == DownloadState::Paused)) {
+                delta += std::string(",\"paused\":{\"previous\":") + (before->second.state == DownloadState::Paused ? "true" : "false")
+                    + ",\"current\":" + (entry->state == DownloadState::Paused ? "true" : "false") + "}";
+            }
+            if (before->second.path != entry->path && !entry->path.empty())
+                delta += ",\"filename\":{\"previous\":" + ext::json_quoted(before->second.path) + ",\"current\":" + ext::json_quoted(entry->path) + "}";
+            if (!delta.empty())
+                event("onChanged", "{\"id\":" + std::to_string(entry->id) + delta + "}");
+        }
+        for (auto const& [id, was] : downloads_as_told) {
+            if (!seen.contains(id))
+                event("onErased", std::to_string(id));
+        }
+        downloads_as_told = std::move(seen);
+        if (events.empty() || extensions->bus().empty())
+            return;
+        auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
+        for (ext::Installed const& installed : extensions->list()) {
+            std::shared_ptr<ext::Loaded const> const extension = installed.enabled ? extensions->open(installed.id) : nullptr;
+            if (!extension || !extension->manifest.asks_for("downloads"))
+                continue;
+            for (std::string const& one : events)
+                extensions->bus().post_all(installed.id, one, hears);
+        }
     }
 
     void tell_extensions_of_tabs()
@@ -4142,11 +4389,16 @@ struct Browser::Impl {
     // the first time one of them is to run there: the page's hooks, without
     // the page's own policy over scripts, and with the part of the
     // extension API a script in a page has.
+    // `user_world` names one of the extension's worlds for user scripts
+    // (ext/Scripts.h) in place of the world its own scripts share: a
+    // script there has no part of the API but the messages the extension
+    // let that world send it.
     bindings::Realm& content_world(Tab& tab, ext::Installed const& installed, std::shared_ptr<ext::Loaded const> const& loaded,
-        bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr)
+        bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr, std::optional<std::string> const& user_world = std::nullopt)
     {
+        std::string const named = user_world ? installed.id + "/user/" + *user_world : installed.id;
         for (Tab::ContentWorld const& content : tab.content_worlds) {
-            if (content.extension == installed.id && content.frame == inner)
+            if (content.extension == named && content.frame == inner)
                 return *content.world;
         }
         // Over the page's own document, or over a inner's: each a sender of
@@ -4159,9 +4411,12 @@ struct Browser::Impl {
         joining.frame = inner && holder ? frame_number(tab, *holder) : 0;
         joining.url = inner ? inner->url().serialize() : tab.content_url.serialize();
         joining.private_tab = is_private(tab.container);
+        joining.user_script = user_world.has_value();
         std::shared_ptr<ExtensionMember> const member
             = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
+        bool const speaks = !user_world || extensions->scripts().user_messaging(installed.id, *user_world);
         bindings::ExtensionContext context;
+        context.user_script = user_world.has_value();
         context.id = installed.id;
         context.base_address = installed.base_address();
         context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
@@ -4169,11 +4424,17 @@ struct Browser::Impl {
         context.private_tab = is_private(tab.container);
         context.private_allowed = installed.private_allowed;
         context.content = true;
-        bindings::Realm& world = over.world(installed.id, [&] {
+        bindings::Realm& world = over.world(named, [&] {
             bindings::HostHooks hooks = over.hooks();
             hooks.before_scripts = nullptr;
             hooks.frame_point = nullptr;
             hooks.policy = nullptr; // the page's policy is over the page's scripts
+            if (!speaks) {
+                hooks.extension = nullptr;
+                hooks.extension_message = nullptr;
+                hooks.extension_call = nullptr;
+                return hooks;
+            }
             hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
             hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
                 return loaded->messages.get(name, substitutions);
@@ -4185,7 +4446,7 @@ struct Browser::Impl {
             };
             return hooks;
         });
-        tab.content_worlds.push_back({ installed.id, member, &world, inner });
+        tab.content_worlds.push_back({ named, member, &world, inner });
         return world;
     }
 
@@ -4211,6 +4472,11 @@ struct Browser::Impl {
             std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
             if (!loaded)
                 continue;
+            // A file that several of the manifest's entries name for this
+            // document is put into it once at each point, as both browsers
+            // do: the entries share their common files, which declare
+            // names that cannot be declared twice.
+            std::set<std::pair<bool, std::string>> put; // (in the page's own world, the path)
             for (ext::ContentScript const& script : loaded->manifest.content_scripts) {
                 if (!tab.realm)
                     return; // a script sent the page elsewhere
@@ -4218,7 +4484,7 @@ struct Browser::Impl {
                     continue;
                 if (when == ext::RunAt::DocumentStart) {
                     for (std::string const& path : script.css) {
-                        std::optional<std::string> const text = loaded->package.read_text(path);
+                        std::optional<std::string> const text = put.insert({ false, "css:" + path }).second ? loaded->package.read_text(path) : std::nullopt;
                         if (!text)
                             continue;
                         // As an element of the page's own, which is where an
@@ -4233,12 +4499,50 @@ struct Browser::Impl {
                 if (script.run_at != when)
                     continue;
                 for (std::string const& path : script.js) {
+                    if (!put.insert({ script.world == ext::ScriptWorld::Main, path }).second)
+                        continue;
                     std::optional<std::string> const source = loaded->package.read_text(path);
                     if (!source || !tab.realm)
                         continue;
                     bindings::Realm& main = inner ? *inner : *tab.realm;
                     bindings::Realm& where = script.world == ext::ScriptWorld::Main ? main : content_world(tab, installed, loaded, inner, holder);
                     where.run(*source, installed.base_address() + path);
+                }
+            }
+            // The scripts it registered while running (ext/Scripts.h), after
+            // its manifest's, by the same rules.
+            for (ext::RegisteredScript const& registered : extensions->scripts().of(installed.id)) {
+                if (!tab.realm)
+                    return;
+                ext::ContentScript const& script = registered.script;
+                if (written ? !(script.match_about_blank && registered.applies_to(tab.content_url, false)) : !registered.applies_to(url, inner == nullptr))
+                    continue;
+                std::optional<std::string> const user_world = registered.own_world ? std::optional<std::string>(registered.world_id) : std::nullopt;
+                auto const text_of = [&](ext::RegisteredScript::Part const& part, bool sheet) -> std::optional<std::string> {
+                    if (part.code)
+                        return part.text;
+                    std::optional<std::string> text = loaded->package.read_text(part.text);
+                    return text && sheet ? std::optional<std::string>(loaded->messages.localize(*text)) : text;
+                };
+                if (when == ext::RunAt::DocumentStart) {
+                    for (ext::RegisteredScript::Part const& part : registered.css) {
+                        if (std::optional<std::string> const text = text_of(part, true)) {
+                            content_world(tab, installed, loaded, inner, holder)
+                                .run("{ const sheet = document.createElement('style'); sheet.textContent = " + ext::json_quoted(*text)
+                                        + "; (document.head || document.documentElement).appendChild(sheet); }",
+                                    installed.base_address() + (part.code ? std::string("registered.css") : part.text));
+                        }
+                    }
+                }
+                if (script.run_at != when)
+                    continue;
+                for (ext::RegisteredScript::Part const& part : registered.js) {
+                    std::optional<std::string> const source = text_of(part, false);
+                    if (!source || !tab.realm)
+                        continue;
+                    bindings::Realm& main = inner ? *inner : *tab.realm;
+                    bindings::Realm& where = script.world == ext::ScriptWorld::Main ? main : content_world(tab, installed, loaded, inner, holder, user_world);
+                    where.run(*source, installed.base_address() + (part.code ? "registered/" + registered.id + ".js" : part.text));
                 }
             }
         }
@@ -4436,9 +4740,14 @@ struct Browser::Impl {
             layout::Fragment const& root = tab.layout.root;
             float const before = root.children.empty() ? 0.0f : std::max(0.0f, root.children.front().x - root.x);
             float reach = 0;
-            for (layout::Fragment const& child : root.children)
+            float short_of = 0;
+            for (layout::Fragment const& child : root.children) {
                 reach = std::max(reach, reach_across(child));
-            said.wanted_width = static_cast<int>(std::ceil(reach + before));
+                short_of = std::min(short_of, reach_back(child));
+            }
+            // (What a row laid from its far end pushed out past the near
+            // edge wants that much more room than there is.)
+            said.wanted_width = static_cast<int>(std::ceil(std::max(reach + before, root.width - short_of)));
             said.wanted_height = static_cast<int>(std::ceil(tab.layout.page_height));
         }
         return said;
@@ -4453,6 +4762,18 @@ struct Browser::Impl {
             reach = std::max(reach, run.x + run.width);
         for (layout::Fragment const& child : box.children)
             reach = std::max(reach, reach_across(child));
+        return reach;
+    }
+
+    // The left edge of the box that reaches farthest left of the page's own
+    // left edge, of a box and everything in it: 0 where none does.
+    static float reach_back(layout::Fragment const& box)
+    {
+        float reach = box.element ? std::min(0.0f, box.x) : 0.0f;
+        for (layout::TextRun const& run : box.runs)
+            reach = std::min(reach, run.x);
+        for (layout::Fragment const& child : box.children)
+            reach = std::min(reach, reach_back(child));
         return reach;
     }
 
@@ -9838,6 +10159,7 @@ struct Browser::Impl {
         tab.content_worlds.clear();
         tab.frame_numbers.clear();
         tab.frame_of_document.clear();
+        tab.frames_seen.clear();
         tab.frames_numbered = 0;
         tab.content_url = page_url;
         hooks.before_scripts = [this, document] {
@@ -9854,9 +10176,15 @@ struct Browser::Impl {
             if (point == bindings::FramePoint::Gone) {
                 std::erase_if(owner->content_worlds, [&inner](Tab::ContentWorld const& one) { return one.frame == &inner; });
                 owner->frame_of_document.erase(&inner.document());
+                std::erase_if(owner->frames_seen, [&inner](auto const& seen) { return seen.second.document == &inner.document(); });
                 return;
             }
             owner->frame_of_document[&inner.document()] = frame_number(*owner, holder);
+            {
+                auto const above = owner->frame_of_document.find(&holder.document());
+                owner->frames_seen[frame_number(*owner, holder)] = Tab::FrameSeen { inner.url().serialize(),
+                    above == owner->frame_of_document.end() ? 0 : above->second, &inner.document() };
+            }
             if (point == bindings::FramePoint::Start) {
                 run_content_scripts(*owner, ext::RunAt::DocumentStart, &inner, &holder);
             } else {
@@ -28039,6 +28367,7 @@ bool Browser::tick()
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
     m_impl->sync_extension_pages();
     m_impl->tell_extensions_of_tabs();
+    m_impl->tell_extensions_of_downloads();
     if (m_impl->tend_panel())
         return true;
     if (m_impl->do_own_requests())

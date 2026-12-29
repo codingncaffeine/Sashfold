@@ -1,0 +1,3 @@
+body { margin: 0; }
+.row { display: flex; flex-direction: row-reverse; }
+.row div { flex: none; width: 120px; height: 40px; }
