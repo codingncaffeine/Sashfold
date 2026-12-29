@@ -541,6 +541,7 @@ function sendMessage(...args)
 }
 
 // --- runtime -----------------------------------------------------------------------
+let refusedPorts = 0;
 const runtime = {
     id,
     getURL: urlOf,
@@ -560,8 +561,25 @@ const runtime = {
     reload() { global.location.reload(); },
     sendMessage: method(sendMessage),
     connect,
-    connectNative() { throw new Error_("runtime.connectNative is not supported yet."); },
-    sendNativeMessage: unsupported("runtime.sendNativeMessage"),
+    // A program on the computer that the extension's maker installed
+    // beside it (ext/NativeHosts.h): a port to it for as long as both keep
+    // it open, or one message and its one answer.
+    connectNative(name) {
+        const answer = JSONParse(bridge.call("runtime.connectNative", JSONStringify({ name: String(name) })));
+        if (typeof answer.error === "string") {
+            // As both browsers have it, a host that is not to be had is a
+            // port that closes at once with the reason.
+            const number = -(++refusedPorts);
+            const port = makePort(number, String(name));
+            const reason = answer.error;
+            queueMicrotask_(function () { act({ type: "port.disconnect", port: number, error: reason }); });
+            return port;
+        }
+        return makePort(answer.result.port, String(name));
+    },
+    sendNativeMessage: method(function (name, message) {
+        return ask("runtime.sendNativeMessage", { name: String(name), message: packed(message) });
+    }),
     onMessage: onMessage.event,
     onMessageExternal: makeEvent().event,
     onConnect: onConnect.event,

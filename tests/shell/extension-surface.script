@@ -177,3 +177,11 @@ open about:addons
 install-extension ../fixtures/extensions/sized
 press-extension 2
 assert-panel Sized 180x50 at 711,74
+
+# A program on the computer that is not there: the port closes at once with
+# the reason, and one message is refused with it.
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+page-script const port = chrome.runtime.connectNative("no.such.host"); port.onDisconnect.addListener(() => console.log("native:" + chrome.runtime.lastError.message + " (end)"))
+assert-console native:Specified native messaging host not found. (end)
+page-script chrome.runtime.sendNativeMessage("Not A Name", { hello: 1 }).catch(error => console.log("native once:" + error.message + " (end)"))
+assert-console native once:Invalid native messaging host name specified. (end)

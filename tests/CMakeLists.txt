@@ -299,6 +299,14 @@ add_executable(test_extensions test_extensions.cpp)
 target_link_libraries(test_extensions PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_extensions COMMAND test_extensions ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/extensions
   ${CMAKE_BINARY_DIR}/test-extensions-store)
+# A native messaging host of the tests' own, and the test that starts it.
+add_executable(native_host_echo native_host_echo.cpp)
+target_link_libraries(native_host_echo PRIVATE sashfold_warnings)
+add_executable(test_native_messaging test_native_messaging.cpp)
+target_link_libraries(test_native_messaging PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_dependencies(test_native_messaging native_host_echo)
+add_test(NAME test_native_messaging COMMAND test_native_messaging ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/extensions
+  $<TARGET_FILE:native_host_echo> ${CMAKE_BINARY_DIR}/test-native-messaging)
 add_executable(test_extension_requests test_extension_requests.cpp)
 target_link_libraries(test_extension_requests PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_extension_requests COMMAND test_extension_requests ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/extensions

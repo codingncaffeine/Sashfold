@@ -400,6 +400,7 @@ add_library(sashfold_core STATIC
   src/ext/Package.cpp
   src/ext/Permissions.cpp
   src/ext/Menus.cpp
+  src/ext/NativeHosts.cpp
   src/ext/Requests.cpp
   src/ext/Scripts.cpp
   src/ext/Resources.cpp
@@ -513,7 +514,7 @@ if(WIN32)
     src/platform/win32/WindowWin32.cpp src/platform/win32/FontsWin32.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
     src/platform/win32/ConfineWin32.cpp src/platform/win32/NotifierWin32.cpp src/platform/win32/CaretBlinkWin32.cpp src/platform/win32/AppearanceWin32.cpp
     src/platform/win32/FileChooserWin32.cpp src/platform/win32/PrintWin32.cpp src/platform/FidoHidNone.cpp
-    src/platform/win32/OpenWin32.cpp src/platform/win32/UserFoldersWin32.cpp
+    src/platform/win32/OpenWin32.cpp src/platform/win32/UserFoldersWin32.cpp src/platform/win32/ProcessWin32.cpp
     src/platform/AccessibilityNone.cpp)
   target_link_libraries(sashfold_core PUBLIC ws2_32 secur32 user32 gdi32 bcrypt ole32 shell32 uuid advapi32 imm32 comdlg32 crypt32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -526,14 +527,14 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/media/linux/H264Accelerators.cpp src/media/linux/H264Vulkan.cpp src/media/linux/H264Vaapi.cpp
     src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp src/platform/linux/AppearanceLinux.cpp
     src/platform/linux/FileChooserPortal.cpp src/platform/linux/PrintPortal.cpp src/platform/linux/FidoHidLinux.cpp
-    src/platform/linux/OpenPortal.cpp src/platform/posix/UserFoldersPosix.cpp
+    src/platform/linux/OpenPortal.cpp src/platform/posix/UserFoldersPosix.cpp src/platform/posix/ProcessPosix.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
     src/platform/ConfineNone.cpp src/platform/NotifierNone.cpp src/platform/CaretBlinkDefault.cpp src/platform/AppearanceDefault.cpp
     src/platform/FileChooserNone.cpp src/platform/PrintNone.cpp src/platform/FidoHidNone.cpp
-    src/platform/OpenFileNone.cpp src/platform/posix/UserFoldersPosix.cpp
+    src/platform/OpenFileNone.cpp src/platform/posix/UserFoldersPosix.cpp src/platform/posix/ProcessPosix.cpp
     src/platform/AccessibilityNone.cpp)
 endif()
 if(NOT WIN32)

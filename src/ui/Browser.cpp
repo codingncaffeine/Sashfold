@@ -658,7 +658,11 @@ struct Browser::Impl {
         }
         ExtensionMember(ExtensionMember const&) = delete;
         ExtensionMember& operator=(ExtensionMember const&) = delete;
-        ~ExtensionMember() { store->bus().leave(id); }
+        ~ExtensionMember()
+        {
+            store->native_ports().left(id);
+            store->bus().leave(id);
+        }
     };
 
     struct Tab {

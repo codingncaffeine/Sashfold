@@ -521,6 +521,33 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         }
         return storage_call(*storage, bus, caller->extension, method.substr(8), *args);
     }
+    // A port whose far end is a program on the computer, and the calls
+    // that start one.
+    if (method == "runtime.connectNative" || method == "runtime.sendNativeMessage") {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        JsonValue const* const name = args->get("name");
+        if (!loaded || !name || !name->is_string())
+            return failed("Invalid native messaging host name specified.");
+        if (caller->kind == ContextKind::Content)
+            return failed(std::string(method) + " is not for a script in a page.");
+        if (method == "runtime.connectNative")
+            return store.native_ports().connect(*caller, *loaded, name->as_string());
+        JsonValue const* const message = args->get("message");
+        return store.native_ports().send_once(*caller, *loaded, name->as_string(), message && message->is_string() ? message->as_string() : "null");
+    }
+    if (method == "port.post" || method == "port.disconnect") {
+        JsonValue const* const port = args->get("port");
+        std::uint64_t const number = port && port->is_number() && port->as_number() >= 0 ? static_cast<std::uint64_t>(port->as_number()) : 0;
+        if (number != 0 && store.native_ports().owns(number)) {
+            if (method == "port.post") {
+                JsonValue const* const message = args->get("message");
+                store.native_ports().post(number, message && message->is_string() ? message->as_string() : "null");
+            } else {
+                store.native_ports().disconnect(number);
+            }
+            return ApiAnswer {};
+        }
+    }
     if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
         || method == "runtime.connect" || method == "tabs.sendMessage" || method == "tabs.connect" || method == "scripting.done")
         return messaging_call(bus, *caller, method, *args);
