@@ -48,6 +48,26 @@ std::shared_ptr<Bitmap const> decode_fetched(std::vector<std::uint8_t> const& by
     return nullptr;
 }
 
+// The bytes as a picture that moves, entered under its address; null when
+// they are a still picture, or nobody plays them.
+MovingPicture* take_moving(MovingPictures* moving, std::string const& key, std::vector<std::uint8_t> const& bytes)
+{
+    if (!moving)
+        return nullptr;
+    // Playing already — an element shows it and now a style names it, or
+    // the other way about: the one picture, at the frame it has come to.
+    if (auto const playing = moving->find(key); playing != moving->end())
+        return &playing->second;
+    if (!AnimatedImage::may_move(bytes))
+        return nullptr;
+    std::optional<AnimatedImage> opened = AnimatedImage::open(bytes);
+    if (!opened)
+        return nullptr;
+    MovingPicture entry { std::move(*opened), nullptr, -1 };
+    entry.shown = frame_of(entry.animation);
+    return &moving->insert_or_assign(key, std::move(entry)).first->second;
+}
+
 struct Collector {
     net::Url const* base;
     css::MediaContext const& media;
@@ -153,6 +173,15 @@ struct Collector {
             out.emplace(&element, layout::PageImage { it->second, source_density * by_url_density[key] / scale, foreign });
             return;
         }
+        // A picture that moves and is playing already: the frame it shows.
+        if (pass.moving) {
+            if (auto const playing = pass.moving->find(key); playing != pass.moving->end()) {
+                by_url.emplace(key, playing->second.shown);
+                by_url_density[key] = 1;
+                out.emplace(&element, layout::PageImage { playing->second.shown, source_density / scale, foreign });
+                return;
+            }
+        }
         if (pass.budget > 0 && fetched >= pass.budget) {
             if (pass.more)
                 *pass.more = true; // left for a later pass
@@ -169,7 +198,10 @@ struct Collector {
             ++fetched;
             if (std::optional<std::vector<std::uint8_t>> bytes = fetch(url);
                 bytes && bytes->size() <= (url.scheme == k_pdf_scheme ? max_pdf_page_bytes : max_image_bytes)) {
-                image = decode_fetched(*bytes, key, pass.decodes, &drawn_at);
+                if (MovingPicture const* const playing = take_moving(pass.moving, key, *bytes))
+                    image = playing->shown;
+                else
+                    image = decode_fetched(*bytes, key, pass.decodes, &drawn_at);
                 if (image)
                     decoded_bytes += static_cast<std::size_t>(image->width()) * static_cast<std::size_t>(image->height()) * 4u;
             }
@@ -183,6 +215,15 @@ struct Collector {
 };
 
 } // namespace
+
+std::shared_ptr<Bitmap const> frame_of(AnimatedImage const& animation)
+{
+    Bitmap frame = animation.canvas();
+    // The file's color profile is its frames' too (a GIF has none).
+    if (!looks_like_gif(animation.bytes()))
+        apply_embedded_color(frame, animation.bytes());
+    return std::make_shared<Bitmap const>(std::move(frame));
+}
 
 std::optional<Bitmap> decode_image_bytes(std::vector<std::uint8_t> const& bytes, int icon_size, float* density)
 {
@@ -231,7 +272,7 @@ layout::ImageMap collect_images(dom::Document const& document, net::Url const* b
 
 layout::BackgroundImages collect_background_images(css::StyleMap const& styles, ImageFetcher const& fetch,
     layout::BackgroundImages const* known, PictureDecodes const* decodes, net::Url const* page,
-    std::vector<dom::Element const*> const* only)
+    std::vector<dom::Element const*> const* only, MovingPictures* moving)
 {
     layout::BackgroundImages out;
     std::size_t fetched = 0;
@@ -254,6 +295,8 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
                     // <view> it names (SVG 2 §8.3).
                     if (std::optional<Bitmap> framed = svg::decode_svg(*bytes, 16u << 20, &density, *url->fragment))
                         bitmap = std::make_shared<Bitmap const>(std::move(*framed));
+                } else if (MovingPicture const* const playing = take_moving(moving, image.url, *bytes)) {
+                    bitmap = playing->shown;
                 } else {
                     bitmap = decode_fetched(*bytes, url->serialize(true), decodes, &density);
                 }

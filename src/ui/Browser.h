@@ -553,6 +553,10 @@ struct Profile {
     // the page last put it.
     std::uint64_t video_paints = 0;
     double video_paint_ms = 0;
+    // The new frames the pages' animated pictures (GIF, PNG, WebP) gave
+    // their pages to show: none for one out of view, in a tab not shown or
+    // a window not seen, and one for a picture that skipped several.
+    std::uint64_t picture_frames = 0;
     std::uint64_t painted_pixels = 0;
     // The times a page's stylesheets were collected — once as it is
     // parsed, and again whenever a script adds a sheet — and the times a

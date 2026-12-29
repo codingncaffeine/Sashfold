@@ -7,6 +7,7 @@
 // chosen at. Formats this engine cannot decode yet leave the element to its
 // alt text. Bounded per image, and per page in decoded bytes.
 
+#include "core/AnimatedImage.h"
 #include "css/Stylesheets.h"
 #include "layout/Layout.h"
 #include "net/Url.h"
@@ -14,7 +15,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace sashfold::dom {
@@ -36,6 +39,27 @@ using ImageFetcher = std::function<std::optional<std::vector<std::uint8_t>>(net:
 std::optional<Bitmap> decode_image_bytes(std::vector<std::uint8_t> const& bytes, int icon_size = 0,
     float* density = nullptr);
 
+// A picture of a page that moves: an animated GIF, PNG or WebP. A
+// page holds one for each address, however many of its elements and styles
+// show it, so all of them show the same frame, as they do in every browser.
+// `shown` is the frame the page's boxes hold now; a step makes a new bitmap
+// and never writes into one already handed out, so whatever still reads the
+// last frame (a painter on another thread, a scaled copy kept by its
+// address) reads a whole picture.
+struct MovingPicture {
+    AnimatedImage animation;
+    std::shared_ptr<Bitmap const> shown;
+    // When the frame after this one is due, by the host's clock; negative
+    // while the picture is not in view, which is also before it first was.
+    double next_frame_at = -1;
+};
+// By address: a picture's URL as the collectors below key it (an element's
+// source serialized whole, a style's url() as the style has it).
+using MovingPictures = std::map<std::string, MovingPicture>;
+
+// The frame a moving picture shows now, as a bitmap of its own.
+std::shared_ptr<Bitmap const> frame_of(AnimatedImage const& animation);
+
 // How one pass over a page's pictures is bounded, for a shell that shows
 // the page before every picture is in: elements already in `known` are
 // left as they are, at most `budget` new sources are fetched in the pass
@@ -55,6 +79,10 @@ struct ImagePass {
     // The pictures decoded on the loader's threads as they came: one found
     // there for the bytes fetched is taken, not decoded again.
     PictureDecodes const* decodes = nullptr;
+    // Where the pictures that move are kept, for a host that plays them:
+    // one met in this pass is entered there, and one already there is
+    // taken as it stands now. Without it every picture is its first frame.
+    MovingPictures* moving = nullptr;
 };
 
 // `media` is the viewport the sources are chosen for. The map returned
@@ -71,8 +99,9 @@ layout::ImageMap collect_images(dom::Document const& document, net::Url const* b
 // way round its Exif block says whatever image-orientation asks.
 // `only`, when given, names the elements whose styles are looked at: the
 // ones a caller knows to have changed since it last asked.
+// `moving` as for an ImagePass.
 layout::BackgroundImages collect_background_images(css::StyleMap const& styles, ImageFetcher const& fetch,
     layout::BackgroundImages const* known = nullptr, PictureDecodes const* decodes = nullptr, net::Url const* page = nullptr,
-    std::vector<dom::Element const*> const* only = nullptr);
+    std::vector<dom::Element const*> const* only = nullptr, MovingPictures* moving = nullptr);
 
 }

@@ -858,6 +858,19 @@ struct Browser::Impl {
         // and the frame last seen of each (bindings::VideoFrame), and where
         // the last whole paint put each picture in the content area.
         std::unordered_map<dom::Element const*, std::pair<std::uint64_t, std::uint64_t>> videos_seen;
+        // The page's pictures that move (animated GIF, PNG and WebP), by
+        // address, and the view they were last looked for in: which of them
+        // are in it is asked again when the page has scrolled, been laid
+        // out again or gained one (advance_page_pictures).
+        MovingPictures moving;
+        struct MovingView {
+            int scroll_y = -1;
+            int height = -1;
+            std::uint64_t layouts = 0;
+            std::size_t pictures = 0;
+            bool operator==(MovingView const&) const = default;
+        };
+        MovingView moving_view;
         // The media elements laid out with their own controls (gathered
         // after each layout), and when each video's bar goes down while it
         // plays: a few seconds after the pointer last moved over it.
@@ -7201,6 +7214,7 @@ struct Browser::Impl {
         sum.layouts_kept += page.layouts_kept;
         sum.video_paints += page.video_paints;
         sum.video_paint_ms += page.video_paint_ms;
+        sum.picture_frames += page.picture_frames;
         sum.sheet_collections += page.sheet_collections;
         sum.sheet_decodes += page.sheet_decodes;
         sum.fonts_asked += page.fonts_asked;
@@ -11132,7 +11146,7 @@ struct Browser::Impl {
         {
             Stopwatch const collecting(profile.images_ms);
             layout::ImageMap fresh = collect_images(*tab.document, &entry->final_url, image_fetcher(tab), media_context(tab),
-                tab.realm ? &embedded : nullptr, ImagePass { &tab.images, images_per_pass, &more, picture_arrived(tab), tab.pictures_ahead.get() });
+                tab.realm ? &embedded : nullptr, ImagePass { &tab.images, images_per_pass, &more, picture_arrived(tab), tab.pictures_ahead.get(), &tab.moving });
             took_some = !fresh.empty();
             take_pictures(tab, fresh);
         }
@@ -12530,14 +12544,14 @@ struct Browser::Impl {
                 // on its way is taken as it comes, a pass per batch.
                 bool more = false;
                 layout::ImageMap fresh = collect_images(*tab.document, &page_url, fetch_image, media_context(tab),
-                    tab.realm ? &embedded : nullptr, ImagePass { &tab.images, images_per_pass, &more, picture_arrived(tab), tab.pictures_ahead.get() });
+                    tab.realm ? &embedded : nullptr, ImagePass { &tab.images, images_per_pass, &more, picture_arrived(tab), tab.pictures_ahead.get(), &tab.moving });
                 take_pictures(tab, fresh);
                 tab.images_owed = more;
             }
             // The backgrounds the styles name now that were not had before.
             // (Of the styles changed since the last look alone, where that is known.)
             for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get(), &page_url,
-                     tab.backgrounds_of_all ? nullptr : &tab.backgrounds_of))
+                     tab.backgrounds_of_all ? nullptr : &tab.backgrounds_of, &tab.moving))
                 tab.backgrounds[url] = std::move(bitmap);
             tab.backgrounds_of_all = false;
             tab.backgrounds_of.clear();
@@ -12664,6 +12678,8 @@ struct Browser::Impl {
         tab.tree_scroll = 0;
         tab.images.clear();
         tab.image_sources.clear();
+        tab.moving.clear();
+        tab.moving_view = {};
         tab.link_sheets.clear();
         tab.picture_origins->clear();
         tab.pictures_coming.clear(); // the pictures of the page that is going
@@ -18814,20 +18830,169 @@ struct Browser::Impl {
         return true;
     }
 
+    // The tab whose moving pictures were last played, to tell when another
+    // takes its place or none does. Compared and never read through.
+    Tab const* moving_live = nullptr;
+
+    // The view a page's moving pictures are looked for in, as it is now.
+    Tab::MovingView moving_view_now(Tab const& tab) const
+    {
+        return { tab.scroll_y, tab.laid_out_height, profile.relayouts, tab.moving.size() };
+    }
+
+    // Whether the page in front has pictures to play at all: a page that is
+    // shown, in a window somebody can see.
+    Tab const* tab_with_moving_pictures() const
+    {
+        Tab const* const tab = shown_tab();
+        return tab && tab->document && !tab->moving.empty() && window_visible ? tab : nullptr;
+    }
+
+    // The animated pictures of the page in front take the frames that have
+    // come due: each a new bitmap that the boxes showing the last one are
+    // handed where they stand, so a frame costs a paint of the bands the
+    // picture lies in — no layout, and nothing for a picture out of view,
+    // which waits on the frame it had and goes on from there when it is
+    // scrolled back. A window that slept does not play back what it missed.
+    bool advance_page_pictures()
+    {
+        Tab* const tab = const_cast<Tab*>(tab_with_moving_pictures());
+        // The pictures of a page that stopped being seen — another tab came
+        // to the front, the window went out of sight — stop their clocks:
+        // seen again, each goes on from the frame it had, for as long as
+        // that frame is shown.
+        if (tab != moving_live) {
+            for (Tab& other : tabs) {
+                if (&other == tab || other.moving_view == Tab::MovingView {})
+                    continue;
+                other.moving_view = {};
+                for (auto& [where, picture] : other.moving)
+                    picture.next_frame_at = -1;
+            }
+            moving_live = tab;
+        }
+        if (!tab)
+            return false;
+        double const now = script_now();
+        Tab::MovingView const view = moving_view_now(*tab);
+        bool const looked = view == tab->moving_view;
+        bool const due = std::any_of(tab->moving.begin(), tab->moving.end(), [now](auto const& entry) {
+            MovingPicture const& picture = entry.second;
+            return picture.next_frame_at >= 0 && now >= picture.next_frame_at && !picture.animation.finished();
+        });
+        if (looked && !due)
+            return false;
+        // One that nothing holds any more (its elements left the page, or
+        // name another picture now) is let go.
+        std::erase_if(tab->moving, [](auto const& entry) { return entry.second.shown.use_count() <= 1; });
+        tab->moving_view = moving_view_now(*tab);
+        std::unordered_set<Bitmap const*> bitmaps;
+        std::unordered_set<std::string> addresses;
+        for (auto const& [where, picture] : tab->moving) {
+            bitmaps.insert(picture.shown.get());
+            if (tab->backgrounds.contains(where))
+                addresses.insert(where);
+        }
+        layout::PictureUses const uses = layout::picture_uses(tab->layout, bitmaps, addresses, static_cast<float>(tab->scroll_y),
+            static_cast<float>(tab->scroll_y + std::max(0, tab->laid_out_height)));
+        std::unordered_map<Bitmap const*, std::shared_ptr<Bitmap const>> next;
+        bool whole = false;
+        bool stamped = false;
+        for (auto& [where, picture] : tab->moving) {
+            auto const named = uses.named.find(where);
+            if (!uses.shown.contains(picture.shown.get()) && !uses.named_in_view.contains(where)) {
+                picture.next_frame_at = -1; // out of view: it waits
+                continue;
+            }
+            if (picture.animation.finished())
+                continue;
+            if (picture.next_frame_at < 0) {
+                picture.next_frame_at = now + picture.animation.delay_ms(); // its clock starts when it is seen
+                continue;
+            }
+            if (now < picture.next_frame_at)
+                continue;
+            int steps = 0;
+            while (now >= picture.next_frame_at && steps < 8 && picture.animation.advance()) {
+                picture.next_frame_at += picture.animation.delay_ms();
+                ++steps;
+            }
+            if (now >= picture.next_frame_at)
+                picture.next_frame_at = now + picture.animation.delay_ms();
+            if (steps == 0)
+                continue;
+            std::shared_ptr<Bitmap const> taken = frame_of(picture.animation);
+            next.emplace(picture.shown.get(), taken);
+            picture.shown = std::move(taken);
+            ++profile.picture_frames;
+            // What paints it by a style is told by its element's stamp: the
+            // bands it lies in are painted again, the others kept.
+            if (named != uses.named.end()) {
+                for (dom::Element const* const element : named->second) {
+                    tab->paint_stamps[element] = ++tab->paint_clock;
+                    if (tab->plane_elements.contains(element))
+                        ++tab->plane_stamps;
+                    stamped = true;
+                }
+                whole = whole || uses.on_canvas.contains(where);
+            }
+        }
+        if (next.empty())
+            return false;
+        // The boxes as laid out take the new frames; and so do the maps the
+        // next layout and the painter read them from.
+        std::size_t const boxes = layout::swap_pictures(tab->layout, next);
+        for (auto& [element, image] : tab->images) {
+            if (auto const found = next.find(image.bitmap.get()); found != next.end())
+                image.bitmap = found->second;
+        }
+        for (auto& [where, bitmap] : tab->backgrounds) {
+            if (auto const found = next.find(bitmap.get()); found != next.end())
+                bitmap = found->second;
+        }
+        if (whole)
+            dirty.mark(); // the canvas's own picture: every band shows it
+        else if (boxes > 0 || stamped)
+            dirty.covered(); // the bands' own numbers tell which
+        return true;
+    }
+
+    std::optional<double> next_page_picture_ms() const
+    {
+        Tab const* const tab = tab_with_moving_pictures();
+        if (!tab)
+            return std::nullopt;
+        if (moving_view_now(*tab) != tab->moving_view)
+            return 0.0; // which of them are in view is to be asked again
+        std::optional<double> soonest;
+        for (auto const& [where, picture] : tab->moving) {
+            if (picture.next_frame_at < 0 || picture.animation.finished())
+                continue;
+            if (!soonest || picture.next_frame_at < *soonest)
+                soonest = picture.next_frame_at;
+        }
+        if (!soonest)
+            return std::nullopt;
+        return std::max(0.0, *soonest - script_now());
+    }
+
     bool advance_clockwork()
     {
+        bool const pictures_ran = advance_page_pictures();
         bool const theme_ran = advance_theme_pictures();
         bool const caret_ran = advance_caret();
         bool const glided = advance_glide();
         bool const planes_ran = advance_planes();
         bool const loading_ran = advance_loading();
         bool const carry_ran = advance_carry();
-        return theme_ran || caret_ran || glided || planes_ran || loading_ran || carry_ran;
+        return pictures_ran || theme_ran || caret_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
     {
         std::optional<double> due = next_theme_frame_ms();
+        if (std::optional<double> const step = next_page_picture_ms(); step && (!due || *step < *due))
+            due = step;
         if (smooth.running)
             due = due ? std::min(*due, 8.0) : 8.0; // the glide's frames
         if (std::optional<double> const at = planes_time(); at && planes_move(*at))
@@ -27500,15 +27665,20 @@ struct Browser::Impl {
     // What every kept band was painted under: a change the bands' own
     // signatures cannot see moves it — any `dirty.mark()` but those that
     // only restyle and lay out (dirty.covered()), a whole restyle, and the
-    // stylesheets' pictures changing.
+    // stylesheets' pictures changing (but for the frames of one that moves).
     std::uint64_t tall_epoch(Tab const& tab) const
     {
         std::uint64_t folded = dirty.generation * 0x9E3779B97F4A7C15ull ^ tab.paint_epoch * 0xBF58476D1CE4E5B9ull;
         folded ^= tab.backgrounds.size() * 0x94D049BB133111EBull;
         folded ^= planes_fold; // a box that comes to be shown apart, or no longer is, is in the bands or out of them
         folded ^= scrollers_fold;
-        for (auto const& [url, picture] : tab.backgrounds)
-            folded ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(picture.get())) * 0x100000001B3ull;
+        for (auto const& [url, picture] : tab.backgrounds) {
+            // (A picture that moves has a new bitmap at every frame, and
+            // tells the bands that show it by their elements' stamps:
+            // advance_page_pictures.)
+            if (!tab.moving.contains(url))
+                folded ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(picture.get())) * 0x100000001B3ull;
+        }
         return folded;
     }
 

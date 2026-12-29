@@ -1703,6 +1703,10 @@ struct Runner {
             expect_equal("assert-header-paints", std::to_string(browser.profile().header_paints - marked.header_paints), argument);
         } else if (command == "assert-video-paints") {
             expect_equal("assert-video-paints", std::to_string(browser.profile().video_paints - marked.video_paints), argument);
+        } else if (command == "assert-picture-frames") {
+            // `assert-picture-frames <n>`: the frames the pages' animated
+            // pictures took since the mark.
+            expect_equal("assert-picture-frames", std::to_string(browser.profile().picture_frames - marked.picture_frames), argument);
         } else if (command == "require-video-hardware") {
             // What follows plays video on the machine's decoder (VP9's, or
             // H.264's with the argument "h264"); a machine without one (a

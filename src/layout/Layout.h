@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace sashfold::dom {
@@ -677,6 +678,34 @@ css::ContainerSizes container_sizes(LayoutResult const& page);
 // whose answers never settle (a query on a box its own answer resizes
 // through a sibling) still ends.
 void settle_containers(css::StyleSet& set, LayoutResult const& page, std::function<void()> const& again);
+
+// Where a laid-out page shows the pictures that move (an animated GIF,
+// PNG or WebP), for a host that plays them: only one in view takes its next frame.
+// `bitmaps` are the frames those pictures show now, `addresses` the ones a
+// style names by url(), and the view is the page rows from `view_top` to
+// `view_bottom`. A box that the rows cannot be told for — fixed, stuck,
+// transformed, or inside a box that scrolls or one of those — counts as in
+// view.
+struct PictureUses {
+    // The bitmaps a box in view shows as its own picture.
+    std::unordered_set<Bitmap const*> shown;
+    // The addresses a box in view paints by its style; and for every
+    // address a box paints by its style, in view or not, the elements whose
+    // boxes do: all of them show the frame one of them is seen to take.
+    std::unordered_set<std::string> named_in_view;
+    std::unordered_map<std::string, std::vector<dom::Element const*>> named;
+    // Those of them the canvas takes from the root or the body: painted
+    // over the whole page, not over one box.
+    std::unordered_set<std::string> on_canvas;
+};
+PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap const*> const& bitmaps,
+    std::unordered_set<std::string> const& addresses, float view_top, float view_bottom);
+
+// Every box of the page that shows one of the bitmaps `next` is keyed by
+// shows the bitmap it names instead: a moving picture's next frame, of the
+// same size, with nothing laid out again. How many boxes took one.
+std::size_t swap_pictures(LayoutResult& page,
+    std::unordered_map<Bitmap const*, std::shared_ptr<Bitmap const>> const& next);
 
 // Brings a laid-out page up to date with styles whose changes are paint's
 // alone (css::RestyleOutcome::layout false): the boxes of `repainted`

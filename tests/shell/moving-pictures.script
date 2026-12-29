@@ -1,0 +1,158 @@
+# Pictures that move on a page. moving-pictures.html shows
+# tests/fixtures/animated/moving.gif three ways — as an <img> at its own
+# size (at 0,0 of the page, which is 0,76 of the window), as an <img> ten
+# times as large (at 100,0), and as a <div>'s background, tiled four by
+# four (at 300,0) — an animated PNG, moving.png, at 400,0, and another,
+# palette.png, 3000 px down the page, out of view.
+# The GIF is 16 by 12, navy, four frames without end:
+#   frame 0  all navy                                     70 ms
+#   frame 1  red    (#ff0000) at 1..5, 1..5                0 ms written: played as 100
+#   frame 2  lime   (#00ff00) at 6..10, 3..7               70 ms
+#   frame 3  yellow (#ffff00) at 10..14, 6..10             70 ms
+# Both PNGs show each of four frames for 200 ms: the corner pixel turns red
+# in the third, and the pixel four to its right turns green in the fourth.
+resize 800 600
+open moving-pictures.html
+
+# Each picture's clock starts when it is first seen.
+assert-pixel 3 79 #000080
+assert-pixel 400 76 #7f00fe
+mark
+
+# Nothing moves before its time.
+advance 69
+assert-pixel 3 79 #000080
+assert-picture-frames 0
+assert-paints 0
+
+# The GIF's second frame, everywhere the page shows it at once: the plain
+# picture, the large one, and the first and the last tile of the background.
+# One picture took one frame, however many boxes show it, and the page was
+# not laid out again for it.
+advance 1
+assert-pixel 3 79 #ff0000
+assert-pixel 130 106 #ff0000
+assert-pixel 303 79 #ff0000
+assert-pixel 351 115 #ff0000
+assert-picture-frames 1
+assert-relayouts 0
+
+# The frame with no delay written lasts a tenth of a second.
+advance 99
+assert-pixel 3 79 #ff0000
+advance 1
+assert-pixel 3 79 #000080
+assert-pixel 8 81 #00ff00
+assert-pixel 180 126 #00ff00
+assert-pixel 308 81 #00ff00
+# The picture down the page took no frame: these two are the GIF's.
+assert-picture-frames 2
+
+# The animated PNG keeps its own time: its second frame came at 200 ms and
+# looks like its first, its third comes at 400.
+advance 229
+assert-pixel 400 76 #7f00fe
+advance 1
+assert-pixel 400 76 #fd0000
+assert-pixel 404 76 #7f00fe
+advance 200
+assert-pixel 404 76 #00fe00
+assert-relayouts 0
+
+# Scrolled to the foot of the page, the pictures at its head are out of view
+# and wait; the one down there starts its clock now.
+key End
+assert-scroll 2876
+assert-pixel 0 200 #9000aa
+mark
+advance 399
+assert-pixel 0 200 #9000aa
+advance 1
+assert-pixel 0 200 #fc0000
+advance 200
+assert-pixel 4 200 #00fc00
+# Three frames in 600 ms, all of them this picture's: the GIF, out of view,
+# would have taken eight.
+assert-picture-frames 3
+
+# Back at the head of the page the GIF goes on from the frame it waited on
+# (its last frame, yellow, which came 50 ms before the page was scrolled),
+# shown for its whole time again.
+key Home
+assert-scroll 0
+mark
+assert-pixel 12 84 #ffff00
+advance 69
+assert-pixel 12 84 #ffff00
+assert-picture-frames 0
+advance 1
+assert-pixel 12 84 #000080
+
+# A window nobody can see plays nothing, and does not make up for it after:
+# the frame it was on is shown for its whole time again.
+window-visible off
+mark
+advance 3000
+assert-picture-frames 0
+window-visible on
+# (The shell's next turn, which a window takes as soon as it is seen.)
+advance 0
+assert-pixel 3 79 #000080
+advance 69
+assert-pixel 3 79 #000080
+advance 1
+assert-pixel 3 79 #ff0000
+
+# Nor does a tab that is not the one shown.
+key ctrl+t
+mark
+advance 3000
+assert-picture-frames 0
+select-tab 0
+assert-pixel 3 79 #ff0000
+advance 99
+assert-pixel 3 79 #ff0000
+advance 1
+assert-pixel 3 79 #000080
+assert-pixel 8 81 #00ff00
+
+# A window that slept does not play back what it missed: eight frames at
+# most, then on from now. A second after the lime frame came, the GIF played
+# by the clock alone would be on its yellow frame; eight on from the lime
+# frame is the lime frame again, and it is shown for its whole time. Each
+# picture gave the page one new frame for it, not eight.
+mark
+advance 1000
+assert-pixel 8 81 #00ff00
+assert-pixel 12 84 #000080
+assert-picture-frames 2
+advance 69
+assert-pixel 8 81 #00ff00
+advance 1
+assert-pixel 8 81 #000080
+assert-pixel 12 84 #ffff00
+
+# An animated WebP that plays three times and stops:
+# tests/fixtures/animated/clear.webp, 16 by 12 on nothing, over a white page.
+#   frame 0  red at 1..5, 1..5, cleared away after        80 ms
+#   frame 1  half-clear green at 6..10, 3..7              120 ms
+#   frame 2  red again, and pale yellow that replaces what it covers,
+#            cleared away after                           80 ms
+#   frame 3  blue at 10..14, 6..10                         80 ms
+open moving-pictures-once.html
+assert-pixel 3 79 #ff0000
+assert-pixel 8 81 #ffffff
+mark
+advance 80
+assert-pixel 3 79 #ffffff
+assert-pixel 8 81 #7fff7f
+advance 120
+assert-pixel 3 79 #ff0000
+assert-pixel 8 81 #ffff9f
+advance 80
+assert-pixel 12 84 #0000ff
+# Round twice more and no further: eleven frames taken, the last one stays.
+advance 40 100
+assert-picture-frames 11
+assert-pixel 12 84 #0000ff
+assert-pixel 8 81 #ffffff

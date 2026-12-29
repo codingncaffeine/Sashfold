@@ -20839,6 +20839,97 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
 
 }
 
+PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap const*> const& bitmaps,
+    std::unordered_set<std::string> const& addresses, float view_top, float view_bottom)
+{
+    PictureUses uses;
+    if (bitmaps.empty() && addresses.empty())
+        return uses;
+    dom::Element const* const root_element = page.root.element;
+    auto const named_by = [&](ComputedStyle const& style, auto const& found) {
+        auto const consider = [&](css::BackgroundImage const& image) {
+            if (!image.url.empty() && addresses.contains(image.url))
+                found(image.url);
+        };
+        if (style.background_images) {
+            for (css::BackgroundImage const& image : *style.background_images)
+                consider(image);
+        }
+        if (style.border_image)
+            consider(style.border_image->source);
+        if (style.mask) {
+            for (css::BackgroundImage const& image : style.mask->images)
+                consider(image);
+        }
+        if (style.list_style_image)
+            consider(*style.list_style_image);
+    };
+    std::function<void(Fragment const&, dom::Element const*, bool)> walk
+        = [&](Fragment const& box, dom::Element const* owner, bool anywhere) {
+        if (box.element)
+            owner = box.element;
+        // Whether its rows on the page are where it is seen.
+        anywhere = anywhere || box.fixed || box.transform || box.sticky_dy != 0 || box.scroll_range_x > 0 || box.scroll_range_y > 0;
+        if (box.image && box.image->bitmap && bitmaps.contains(box.image->bitmap.get())) {
+            Fragment::ImageBox const& image = *box.image;
+            float const top = image.drawn ? std::min(image.y, image.drawn->y) : image.y;
+            float const bottom = image.drawn ? std::max(image.y + image.height, image.drawn->y + image.drawn->height) : image.y + image.height;
+            if (anywhere || (bottom >= view_top && top <= view_bottom))
+                uses.shown.insert(image.bitmap.get());
+        }
+        if (!addresses.empty()) {
+            ComputedStyle const* const style = box.background_style ? box.background_style : box.style;
+            if (style) {
+                // The canvas's own: the root's background, or the body's
+                // where the root gave none.
+                bool const canvas = &box == &page.root
+                    || (page.canvas_background_from_body && box.element && box.element->is_html("body")
+                        && box.element->parent() == root_element);
+                bool const seen = canvas || anywhere || (box.y + box.height >= view_top && box.y <= view_bottom);
+                named_by(*style, [&](std::string const& address) {
+                    if (canvas && style->background_images) {
+                        for (css::BackgroundImage const& image : *style->background_images) {
+                            if (image.url == address)
+                                uses.on_canvas.insert(address);
+                        }
+                    }
+                    if (seen)
+                        uses.named_in_view.insert(address);
+                    std::vector<dom::Element const*>& elements = uses.named[address];
+                    if (owner && (elements.empty() || elements.back() != owner))
+                        elements.push_back(owner);
+                });
+            }
+        }
+        // (What content-visibility skipped is never painted.)
+        for (Fragment const& child : box.children)
+            walk(child, owner, anywhere);
+    };
+    walk(page.root, nullptr, false);
+    return uses;
+}
+
+std::size_t swap_pictures(LayoutResult& page, std::unordered_map<Bitmap const*, std::shared_ptr<Bitmap const>> const& next)
+{
+    std::size_t took = 0;
+    if (next.empty())
+        return took;
+    std::function<void(Fragment&)> walk = [&](Fragment& box) {
+        if (box.image && box.image->bitmap) {
+            if (auto const found = next.find(box.image->bitmap.get()); found != next.end()) {
+                box.image->bitmap = found->second;
+                ++took;
+            }
+        }
+        for (Fragment& child : box.children)
+            walk(child);
+        for (Fragment& child : box.skipped)
+            walk(child);
+    };
+    walk(page.root);
+    return took;
+}
+
 bool restyle_in_place(LayoutResult& page, std::span<dom::Element const* const> repainted, css::StyleMap const& styles,
     ImageMap const* images)
 {

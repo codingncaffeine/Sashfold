@@ -677,6 +677,13 @@ add_test(NAME shell_animated_theme
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.script
     --theme ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.json
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# A page's pictures that move — animated GIF, PNG and WebP, as an <img> and
+# as a background — each frame in its time, painted where it lies with no
+# layout; none for a picture out of view, a tab not shown or a window not
+# seen.
+add_test(NAME shell_moving_pictures
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_addresses
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/addresses.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
