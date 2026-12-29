@@ -10128,6 +10128,10 @@ struct Browser::Impl {
             }
             if (level == "error")
                 std::fprintf(stderr, "[page] %s\n", line.c_str());
+            // (With SASHFOLD_EXT_TRACE set, everything an extension's
+            // background or popup says: they have no console to open.)
+            else if (static bool const traced = std::getenv("SASHFOLD_EXT_TRACE") != nullptr; traced && tab_of(document) && tab_of(document)->side)
+                std::fprintf(stderr, "[extension] %s\n", line.c_str());
         };
         css::MediaContext const media = media_context(tab);
         hooks.viewport_width = static_cast<float>(to_css_px(tab, media.width));

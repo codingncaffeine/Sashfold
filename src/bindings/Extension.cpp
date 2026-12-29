@@ -1,6 +1,7 @@
 #include "bindings/ExtensionSource.h"
 #include "bindings/Internal.h"
 
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -19,6 +20,17 @@ namespace {
 // Where the realm keeps the function its events go to, among the window's
 // values, which the collector traces.
 constexpr std::string_view dispatch_name = "extension events";
+
+// SASHFOLD_EXT_TRACE: 1 says every call of the extension API that failed on
+// the error stream, 2 every call and every event handed to a script.
+int extension_trace()
+{
+    static int const traced = [] {
+        char const* const asked = std::getenv("SASHFOLD_EXT_TRACE");
+        return asked ? std::atoi(asked) : 0;
+    }();
+    return traced;
+}
 
 std::string json_text(std::string_view text)
 {
@@ -124,6 +136,10 @@ void install_extension_api(Realm::Internals& in)
         if (!internals.hooks.extension_call)
             return internals.string("{\"error\":" + json_text(*method + " is not supported yet.") + "}");
         ExtensionAnswer const answer = internals.hooks.extension_call(*method, *arguments);
+        if (int const traced = extension_trace(); traced >= 2 || (traced == 1 && !answer.error.empty())) {
+            std::cerr << "ext: " << *method << (answer.error.empty() ? "" : " -> " + answer.error)
+                      << (answer.pending != 0 ? " (answered later, as " + std::to_string(answer.pending) + ")" : "") << "\n";
+        }
         if (!answer.error.empty())
             return internals.string("{\"error\":" + json_text(answer.error) + "}");
         if (answer.pending != 0)
@@ -172,6 +188,8 @@ void Realm::extension_event(std::string_view json)
     auto const found = in.window_values.find(std::string(dispatch_name));
     if (found == in.window_values.end() || !js::Interpreter::is_callable(found->second))
         return;
+    if (extension_trace() >= 2)
+        std::cerr << "ext event: " << json.substr(0, 200) << "\n";
     Internals::Entry const entry(in);
     js::Interpreter& interp = in.interpreter;
     js::Interpreter::Roots const roots(interp);
