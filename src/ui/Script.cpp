@@ -2023,6 +2023,20 @@ struct Runner {
                 clock_ms += *ms;
                 settle();
             }
+        } else if (command == "wait") {
+            // `wait <ms>`: that long passes by the wall clock, the shell
+            // taking its turns meanwhile. For what goes on in its own time
+            // and says nothing when it is done (an extension's background
+            // starting on a thread of its own), which a script that tries
+            // real extensions waits out; a test has no use for it.
+            auto const ms = int_arg(0);
+            if (!ms || *ms < 0)
+                return fail("wait: needs a number of milliseconds");
+            auto const until = std::chrono::steady_clock::now() + std::chrono::milliseconds(*ms);
+            while (std::chrono::steady_clock::now() < until) {
+                settle();
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
         } else if (command == "assert-console") {
             if (browser.console_text().find(argument) == std::string::npos)
                 fail("assert-console: \"" + argument + "\" not found in:\n" + browser.console_text());
