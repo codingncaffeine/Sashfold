@@ -171,9 +171,30 @@ void Bitmap::fill_rect(Rect rect, Color color)
                     std::memcpy(row, pattern, 4);
             }
         } else {
+            // Over a pixel that is opaque the blend comes to a function of
+            // each channel alone (the destination's share is what the
+            // color leaves, and the sum is whole): tabled once, and read
+            // for every such pixel. Any other pixel is blended in full.
+            unsigned const src_alpha = color.a;
+            unsigned const inverse = 255u - src_alpha;
+            std::uint8_t table[3][256];
+            std::uint8_t const channels[3] = { color.r, color.g, color.b };
+            for (int channel = 0; channel < 3; ++channel) {
+                unsigned const laid = static_cast<unsigned>(channels[channel]) * src_alpha + 127u;
+                for (unsigned under = 0; under < 256; ++under)
+                    table[channel][under] = static_cast<std::uint8_t>(std::min((laid + under * inverse) / 255u, 255u));
+            }
             for (int y = y0; y < y1; ++y) {
-                for (int x = x0; x < x1; ++x)
-                    blend_raw(x, y, color);
+                std::uint8_t* row = m_pixels.data() + offset_of(x0, y);
+                for (int x = x0; x < x1; ++x, row += 4) {
+                    if (row[3] == 255) {
+                        row[0] = table[0][row[0]];
+                        row[1] = table[1][row[1]];
+                        row[2] = table[2][row[2]];
+                    } else {
+                        blend_raw(x, y, color);
+                    }
+                }
             }
         }
         return;
@@ -571,14 +592,34 @@ void Bitmap::draw_scaled(Bitmap const& source, Rect dest)
             to = from + 1;
         to = std::min(to, source_size);
     };
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    // Each column's span is the same on every row: worked out once.
+    std::vector<int> spans(static_cast<std::size_t>(x1 - x0) * 2);
+    for (int x = x0; x < x1; ++x)
+        span(x - dest.x, source_width, dest.width, spans[static_cast<std::size_t>(x - x0) * 2], spans[static_cast<std::size_t>(x - x0) * 2 + 1]);
+    // Shown at its own size or larger, every destination pixel is one
+    // source pixel and the averaging below comes to that pixel itself: it
+    // is laid down as blend_pixel would lay it, without the sums. (Under a
+    // rounded clip every pixel is asked of the clip, as before.)
+    bool const one_to_one = dest.width >= source_width && dest.height >= source_height && m_round_clips.empty();
     for (int y = y0; y < y1; ++y) {
         int sy0 = 0;
         int sy1 = 0;
         span(y - dest.y, source_height, dest.height, sy0, sy1);
+        if (one_to_one) {
+            for (int x = x0; x < x1; ++x) {
+                Color const c = source.pixel(spans[static_cast<std::size_t>(x - x0) * 2], sy0);
+                if (c.a == 255)
+                    write_raw(x, y, c);
+                else if (c.a != 0)
+                    blend_raw(x, y, c);
+            }
+            continue;
+        }
         for (int x = x0; x < x1; ++x) {
-            int sx0 = 0;
-            int sx1 = 0;
-            span(x - dest.x, source_width, dest.width, sx0, sx1);
+            int const sx0 = spans[static_cast<std::size_t>(x - x0) * 2];
+            int const sx1 = spans[static_cast<std::size_t>(x - x0) * 2 + 1];
             std::uint32_t sum_r = 0;
             std::uint32_t sum_g = 0;
             std::uint32_t sum_b = 0;

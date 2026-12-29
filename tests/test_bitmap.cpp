@@ -117,5 +117,78 @@ int main()
     Color const edge = rounded.pixel(1, 1);
     CHECK(edge.r == 255 && edge.g > 0 && edge.g < 255);
 
+    // The quick ways through fill_rect and draw_scaled write what the slow
+    // ones do, pixel for pixel: a translucent color over pixels opaque,
+    // half clear and clear is each pixel blended; a picture shown at its
+    // own size or larger is each of its pixels blended where it falls.
+    {
+        // Pixels of every kind, by a rule that needs no random numbers.
+        auto const speckled = [](int width, int height, unsigned seed) {
+            Bitmap made(width, height, Color::rgba(0, 0, 0, 0));
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    unsigned const n = (static_cast<unsigned>(x) * 73856093u) ^ (static_cast<unsigned>(y) * 19349663u) ^ (seed * 83492791u);
+                    unsigned const kind = (n >> 7) % 4;
+                    auto const alpha = static_cast<std::uint8_t>(kind == 0 ? 0 : kind == 1 ? 255 : (n >> 11) & 255);
+                    made.set_pixel(x, y, Color::rgba(static_cast<std::uint8_t>(n), static_cast<std::uint8_t>(n >> 8),
+                        static_cast<std::uint8_t>(n >> 16), alpha));
+                }
+            }
+            return made;
+        };
+        auto const same = [](Bitmap const& a, Bitmap const& b) {
+            if (a.width() != b.width() || a.height() != b.height())
+                return false;
+            for (int y = 0; y < a.height(); ++y) {
+                for (int x = 0; x < a.width(); ++x) {
+                    if (!(a.pixel(x, y) == b.pixel(x, y)))
+                        return false;
+                }
+            }
+            return true;
+        };
+        for (std::uint8_t const alpha : { std::uint8_t { 1 }, std::uint8_t { 64 }, std::uint8_t { 128 }, std::uint8_t { 254 } }) {
+            Color const color = Color::rgba(200, 30, 90, alpha);
+            Bitmap filled = speckled(23, 17, alpha);
+            Bitmap one_by_one = filled;
+            filled.fill_rect(Rect { 2, 3, 19, 12 }, color);
+            for (int y = 3; y < 15; ++y) {
+                for (int x = 2; x < 21; ++x)
+                    one_by_one.blend_pixel(x, y, color);
+            }
+            CHECK(same(filled, one_by_one));
+        }
+        // Enlarged three times and a little more, partly off the target
+        // and through a clip: every target pixel is the source pixel its
+        // column and row fall on, laid over what was there.
+        Bitmap const picture = speckled(9, 7, 5);
+        Bitmap scaled = speckled(40, 30, 6);
+        Bitmap placed = scaled;
+        Rect const where { -4, 2, 31, 25 };
+        Rect const clip { 3, 4, 30, 20 };
+        scaled.set_clip(clip);
+        scaled.draw_scaled(picture, where);
+        for (int y = clip.y; y < clip.bottom(); ++y) {
+            for (int x = clip.x; x < clip.right(); ++x) {
+                if (x < where.x || x >= where.right() || y < where.y || y >= where.bottom() || x >= 40 || y >= 30)
+                    continue;
+                int const sx = static_cast<int>(static_cast<long long>(x - where.x) * picture.width() / where.width);
+                int const sy = static_cast<int>(static_cast<long long>(y - where.y) * picture.height() / where.height);
+                placed.blend_pixel(x, y, picture.pixel(sx, sy));
+            }
+        }
+        scaled.set_clip(std::nullopt);
+        CHECK(same(scaled, placed));
+        // At its own size it is the picture laid over the target.
+        Bitmap exact = speckled(9, 7, 8);
+        Bitmap laid = exact;
+        exact.draw_scaled(picture, Rect { 0, 0, 9, 7 });
+        for (int y = 0; y < 7; ++y) {
+            for (int x = 0; x < 9; ++x)
+                laid.blend_pixel(x, y, picture.pixel(x, y));
+        }
+        CHECK(same(exact, laid));
+    }
+
     return sashfold::test::report("bitmap");
 }
