@@ -23,7 +23,10 @@ namespace sashfold::ui {
 namespace {
 
 constexpr std::size_t max_background_images = 64;
-constexpr std::size_t max_image_bytes = 8u * 1024u * 1024u;
+// (A file's size: an animated picture of some length is tens of megabytes,
+// and what a picture may cost once decoded is bounded apart from this, by
+// its pixels and by the page's budget below.)
+constexpr std::size_t max_image_bytes = 64u * 1024u * 1024u;
 // A PDF viewer's page picture comes uncompressed from the browser itself,
 // up to the viewer's 2^24 pixels.
 constexpr std::size_t max_pdf_page_bytes = 72u * 1024u * 1024u;
