@@ -54,6 +54,14 @@ public:
     // The file itself, as it was opened.
     std::vector<std::uint8_t> const& bytes() const { return m_bytes; }
 
+    // Whether the picture is opaque at every frame, told from the file and
+    // its first frame alone: the first frame fills the canvas with no clear
+    // pixel, no frame is taken away by clearing its area, and the format
+    // carries no clearness in the frames after it (a GIF's clear pixels
+    // leave what is under them; an animated PNG or WebP must have no alpha).
+    // False when it cannot be told.
+    bool always_opaque() const { return m_always_opaque; }
+
 private:
     enum class Dispose : std::uint8_t { Keep, Background, Previous };
     struct Step {
@@ -67,6 +75,7 @@ private:
 
     AnimatedImage() = default;
     bool draw(std::size_t index);
+    bool settle_opaque() const;
 
     std::vector<std::uint8_t> m_bytes;
     std::optional<GifAnimation> m_gif;
@@ -77,6 +86,7 @@ private:
     std::uint32_t m_played = 0;
     std::size_t m_index = 0;
     bool m_finished = false;
+    bool m_always_opaque = false;
     Bitmap m_canvas { 1, 1, Color::rgba(0, 0, 0, 0) };
     // What the canvas held under the frame now showing, when that frame is
     // to be taken away again by putting it back.

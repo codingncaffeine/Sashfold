@@ -171,6 +171,35 @@ int main(int argc, char** argv)
             CHECK(image->finished());
             CHECK_EQ(image->frame_index(), std::size_t { 3 });
         }
+        // Opaque at every frame, told from the file: the GIF fills its canvas
+        // and its small frames are put back, the truecolor PNG has no alpha
+        // and neither has the lossy WebP; the WebP over nothing is clear
+        // around its blocks.
+        auto const opaque = [&folder](std::string const& name) {
+            std::optional<AnimatedImage> const opened = AnimatedImage::open(read_file(folder + "/" + name));
+            return opened && opened->always_opaque();
+        };
+        CHECK(opaque("moving.gif"));
+        CHECK(opaque("moving.png"));
+        CHECK(opaque("lossy.webp"));
+        CHECK(!opaque("clear.webp"));
+        // And at every frame it says so of, it is.
+        for (std::string const name : { "moving.gif", "moving.png", "lossy.webp", "moving.webp", "palette.png" }) {
+            std::optional<AnimatedImage> moving = AnimatedImage::open(read_file(folder + "/" + name));
+            CHECK(moving.has_value());
+            if (!moving || !moving->always_opaque())
+                continue;
+            for (std::size_t step = 0; step < moving->frame_count() * 2 + 1; ++step) {
+                bool clear = false;
+                for (int y = 0; y < moving->height(); ++y) {
+                    for (int x = 0; x < moving->width(); ++x)
+                        clear = clear || moving->canvas().pixel(x, y).a != 255;
+                }
+                CHECK(!clear);
+                if (!moving->advance())
+                    break;
+            }
+        }
         // What may move is told without opening it; a still picture is not
         // taken for one.
         CHECK(AnimatedImage::may_move(bytes));

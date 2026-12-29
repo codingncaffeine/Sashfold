@@ -335,19 +335,36 @@ bool draw_gif_frame(std::vector<std::uint8_t> const& bytes, GifAnimation const& 
                 row_order.push_back(static_cast<std::uint32_t>(row));
         }
     }
-    for (std::size_t i = 0; i < indices.size(); ++i) {
-        std::uint32_t const decoded_row = static_cast<std::uint32_t>(i / width);
-        std::uint32_t const row = interlaced ? row_order[decoded_row] : decoded_row;
-        std::uint32_t const column = static_cast<std::uint32_t>(i % width);
-        std::uint8_t const value = indices[i];
-        // A transparent pixel leaves what is under it: that is how a frame
-        // changes only part of the picture before it.
-        if (static_cast<int>(value) == frame.transparent || value >= table.size())
-            continue;
-        int const x = frame.left + static_cast<int>(column);
+    // A row of the frame at a time, straight into the canvas's own store
+    // (the canvas is a picture being composed: it has no clip to ask).
+    std::uint8_t* const pixels = canvas.writable_pixels().data();
+    int const canvas_width = canvas.width();
+    int const canvas_height = canvas.height();
+    // The columns of the frame that fall on the canvas.
+    int const from = std::max(0, -frame.left);
+    int const to = std::min(frame.width, canvas_width - frame.left);
+    for (std::size_t decoded_row = 0; decoded_row * width < indices.size(); ++decoded_row) {
+        std::size_t const row = interlaced ? row_order[decoded_row] : decoded_row;
         int const y = frame.top + static_cast<int>(row);
-        if (canvas.contains(x, y))
-            canvas.set_pixel(x, y, table[value]);
+        if (y < 0 || y >= canvas_height)
+            continue;
+        std::uint8_t const* const source = indices.data() + decoded_row * width;
+        // (A stream that stopped short leaves its last row part filled.)
+        int const had = static_cast<int>(std::min(width, indices.size() - decoded_row * width));
+        std::uint8_t* out = pixels + (static_cast<std::size_t>(y) * static_cast<std::size_t>(canvas_width)
+                                         + static_cast<std::size_t>(frame.left + from)) * 4u;
+        for (int column = from; column < std::min(to, had); ++column, out += 4) {
+            std::uint8_t const value = source[column];
+            // A transparent pixel leaves what is under it: that is how a frame
+            // changes only part of the picture before it.
+            if (static_cast<int>(value) == frame.transparent || value >= table.size())
+                continue;
+            Color const color = table[value];
+            out[0] = color.r;
+            out[1] = color.g;
+            out[2] = color.b;
+            out[3] = color.a;
+        }
     }
     return true;
 }

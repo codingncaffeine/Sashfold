@@ -76,7 +76,40 @@ std::optional<AnimatedImage> AnimatedImage::open(std::vector<std::uint8_t> bytes
     image.m_bytes = std::move(bytes);
     if (!image.draw(0))
         return std::nullopt;
+    image.m_always_opaque = image.settle_opaque();
     return image;
+}
+
+bool AnimatedImage::settle_opaque() const
+{
+    Step const& first = m_steps.front();
+    if (first.x > 0 || first.y > 0 || first.x + first.width < width() || first.y + first.height < height())
+        return false;
+    // (Put back to what was before the first frame is cleared, too.)
+    if (first.dispose == Dispose::Previous)
+        return false;
+    for (Step const& step : m_steps) {
+        if (step.dispose == Dispose::Background)
+            return false;
+    }
+    if (m_apng) {
+        PngSamples const& samples = m_apng->samples;
+        if (samples.color_type == 4 || samples.color_type == 6 || samples.has_key)
+            return false;
+        for (Color const& color : samples.palette) {
+            if (color.a != 255)
+                return false;
+        }
+    }
+    // (An animated WebP says in its header whether any frame has alpha.)
+    if (m_webp && (m_bytes.size() <= 20 || (m_bytes[20] & 0x10) != 0))
+        return false;
+    std::vector<std::uint8_t> const& pixels = m_canvas.pixels();
+    for (std::size_t at = 3; at < pixels.size(); at += 4) {
+        if (pixels[at] != 255)
+            return false;
+    }
+    return true;
 }
 
 bool AnimatedImage::may_move(std::vector<std::uint8_t> const& bytes)
