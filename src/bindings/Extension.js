@@ -844,11 +844,107 @@ const pageAction = ObjectAssign({}, action, {
     hide: action.disable,
 });
 
+// --- What is asked for and not built yet -------------------------------------------
+// A namespace the manifest asks for by permission is there, as it is in
+// both browsers, so that a background that adds its listeners as it starts
+// does start. Its events are never raised; what it could only do by lying
+// fails and says so.
+function asksFor(name)
+{
+    const from = manifest();
+    const among = function (list) { return ArrayIsArray(list) && list.indexOf(name) >= 0; };
+    return among(from.permissions) || among(from.optional_permissions);
+}
+function silentEvents(names)
+{
+    const out = {};
+    for (const name of names)
+        out[name] = makeEvent().event;
+    return out;
+}
+const waiting_namespaces = {};
+if (asksFor("webRequest")) {
+    waiting_namespaces.webRequest = ObjectAssign(silentEvents(["onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived",
+        "onAuthRequired", "onResponseStarted", "onBeforeRedirect", "onCompleted", "onErrorOccurred", "onActionIgnored"]), {
+        MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
+        handlerBehaviorChanged: method(function () {}),
+    });
+}
+if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAccess")) {
+    waiting_namespaces.declarativeNetRequest = ObjectAssign(silentEvents(["onRuleMatchedDebug"]), {
+        MAX_NUMBER_OF_DYNAMIC_RULES: 30000,
+        MAX_NUMBER_OF_SESSION_RULES: 5000,
+        GUARANTEED_MINIMUM_STATIC_RULES: 30000,
+        getDynamicRules: method(function () { return []; }),
+        getSessionRules: method(function () { return []; }),
+        getEnabledRulesets: method(function () { return []; }),
+        getAvailableStaticRuleCount: method(function () { return 0; }),
+        updateDynamicRules: unsupported("declarativeNetRequest.updateDynamicRules"),
+        updateSessionRules: unsupported("declarativeNetRequest.updateSessionRules"),
+        updateEnabledRulesets: unsupported("declarativeNetRequest.updateEnabledRulesets"),
+    });
+}
+if (asksFor("webNavigation")) {
+    waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onBeforeNavigate", "onCommitted", "onDOMContentLoaded", "onCompleted",
+        "onErrorOccurred", "onCreatedNavigationTarget", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onTabReplaced"]), {
+        getFrame: unsupported("webNavigation.getFrame"),
+        getAllFrames: unsupported("webNavigation.getAllFrames"),
+    });
+}
+if (asksFor("contextMenus") || asksFor("menus")) {
+    // Its entries are taken and shown nowhere yet.
+    let made = 0;
+    const menus = ObjectAssign(silentEvents(["onClicked", "onShown", "onHidden"]), {
+        create(properties, callback) {
+            const given = properties !== null && typeof properties === "object" ? properties.id : undefined;
+            if (typeof callback === "function")
+                queueMicrotask_(callback);
+            return given !== undefined ? given : ++made;
+        },
+        update: method(function () {}),
+        remove: method(function () {}),
+        removeAll: method(function () {}),
+        refresh: method(function () {}),
+        ACTION_MENU_TOP_LEVEL_LIMIT: 6,
+    });
+    waiting_namespaces.contextMenus = menus;
+    waiting_namespaces.menus = menus;
+}
+if (manifest().commands !== undefined) {
+    waiting_namespaces.commands = ObjectAssign(silentEvents(["onCommand", "onChanged"]), {
+        getAll: method(function () { return []; }),
+    });
+}
+if (asksFor("notifications")) {
+    waiting_namespaces.notifications = ObjectAssign(silentEvents(["onClicked", "onClosed", "onButtonClicked", "onShown"]), {
+        create: unsupported("notifications.create"),
+        clear: method(function () { return false; }),
+        getAll: method(function () { return {}; }),
+    });
+}
+if (asksFor("cookies")) {
+    waiting_namespaces.cookies = ObjectAssign(silentEvents(["onChanged"]), {
+        get: unsupported("cookies.get"),
+        getAll: unsupported("cookies.getAll"),
+        set: unsupported("cookies.set"),
+        remove: unsupported("cookies.remove"),
+        getAllCookieStores: unsupported("cookies.getAllCookieStores"),
+    });
+}
+if (asksFor("idle")) {
+    waiting_namespaces.idle = ObjectAssign(silentEvents(["onStateChanged"]), {
+        queryState: method(function () { return "active"; }),
+        setDetectionInterval() {},
+    });
+}
+
 // A script in a page of the web has the part of the API both stores give
 // one: messages to its extension, its storage and its words.
 const api = bridge.content
     ? { runtime, i18n, storage, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
     : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms };
+if (!bridge.content)
+    ObjectAssign(api, waiting_namespaces);
 if (bridge.content) {
     for (const name of ["getPlatformInfo", "getBrowserInfo", "openOptionsPage", "setUninstallURL", "reload", "connectNative", "sendNativeMessage",
         "onInstalled", "onStartup", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onConnectExternal", "onMessageExternal"])

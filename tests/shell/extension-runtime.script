@@ -45,6 +45,12 @@ assert-console port closed:undefined
 page-script chrome.storage.local.set({note: "kept"})
 assert-console popup heard:local:note
 
+# What its manifest asks for and this does not do yet is there to be
+# listened to, so that a background that adds its listeners as it starts
+# does start; what it does not ask for is not there.
+page-script console.log("asked:" + typeof chrome.webRequest.onBeforeRequest.addListener + ":" + chrome.contextMenus.create({id: "entry"}) + ":" + typeof chrome.cookies + ":" + typeof chrome.webNavigation)
+assert-console asked:function:entry:undefined:undefined
+
 # The tabs, as the extension sees them: the one in front, itself, and one
 # it opens behind — which its background hears of, with the page's address
 # once it has loaded.

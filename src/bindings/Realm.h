@@ -528,6 +528,12 @@ struct HostHooks {
     std::function<std::optional<ExtensionContext>()> extension;
     std::function<std::optional<std::string>(std::string_view name, std::vector<std::string> const& substitutions)> extension_message;
     std::function<ExtensionAnswer(std::string_view method, std::string_view arguments_json)> extension_call;
+    // Whether the extension whose page this is has been given access to the
+    // site at that address (its host permissions): what its pages fetch
+    // from there they read as a page of that site would, without the
+    // site's leave. Unset for every other page, and for an extension's
+    // scripts in a page of the web.
+    std::function<bool(net::Url const&)> extension_host_access;
 
     // Web Authentication (bindings/WebAuthn.cpp). A ceremony the page's
     // navigator.credentials.create() or .get() asks for, its options already

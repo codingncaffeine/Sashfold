@@ -1214,6 +1214,10 @@ bool is_same_origin(Realm::Internals& in, net::Url const& url)
         return true;
     if (in.sandbox_flags & sandboxing::origin)
         return false;
+    // An extension's own page reads a site it was given access to as the
+    // site's own pages do.
+    if (in.hooks.extension_host_access && in.hooks.extension_host_access(url))
+        return true;
     return url.serialize_origin() == in.origin_url.serialize_origin();
 }
 

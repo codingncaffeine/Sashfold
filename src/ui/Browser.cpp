@@ -9359,6 +9359,9 @@ struct Browser::Impl {
                 hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
                     return loaded->messages.get(name, substitutions);
                 };
+                hooks.extension_host_access = [loaded](net::Url const& target) {
+                    return (target.scheme == "http" || target.scheme == "https") && loaded->manifest.has_host_access(target);
+                };
                 hooks.extension_call = [this, member](std::string_view method, std::string_view arguments) {
                     if (ext::is_shell_method(method)) {
                         // The shell's to answer, on its own thread and in its

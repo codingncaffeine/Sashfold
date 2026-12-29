@@ -5,17 +5,17 @@ script tests/shell/extension-runtime.script
 # Every script of an extension's runs among the page's own scripts.
 control world
 file src/ui/Browser.cpp
-fails 124 126 135 137
+fails 130 132 141 143
 plant s~bindings::Realm& where = script\.world == ext::ScriptWorld::Main \? \*tab\.realm : content_world\(tab, installed, loaded\);~bindings::Realm\& where = *tab.realm;~
 
 # The scripts for a document's start, and the style sheets, are never run.
 control start
 file src/ui/Browser.cpp
-fails 122 128
+fails 128 134
 plant s~            if \(Tab\* const owner = tab_of\(document\)\)\n                run_content_scripts\(\*owner, ext::RunAt::DocumentStart\);~            static_cast<void>(document);~
 
 # A popup opened as a tab is itself the tab in front to its extension.
 control popup
 file src/ui/Browser.cpp
-fails 90 96 97 100 110 145 147 149 151 160
+fails 96 102 103 106 116 151 153 155 157 166
 plant s~        if \(front\.popup_over != 0\n            && std::any_of\(tabs\.begin\(\), tabs\.end\(\), \[&\]\(Tab const& tab\) \{ return tab\.id == front\.popup_over; \}\)\)\n            return front\.popup_over;~        if (false)\n            return front.popup_over;~
