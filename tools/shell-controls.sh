@@ -10,6 +10,7 @@
 #   script tests/shell/frame.script
 #   args --theme tests/shell/frame-theme.json
 #   binary shell_webauthn
+#   env SASHFOLD_ENGINES=1 SASHFOLD_SCRIPT_THREADS=1
 #
 #   control ring
 #   file src/core/Bitmap.cpp
@@ -23,6 +24,9 @@
 # the browser: a test program of the tests' own that drives the same --script
 # runner with commands of its own (shell_webauthn plugs software security
 # keys into the window). It is built with the browser for every control.
+# `env` (optional) is set in the environment of the script's run: a fault in
+# what only a page on a thread of its own goes through is seen only by a run
+# that gives pages their own threads, which the two variables above do.
 # `plant` is a perl substitution over the whole file (\n between lines), its
 # delimiter never inside its texts. Its text must be found exactly once.
 # A control MATCHES when the planted tree builds,
@@ -95,9 +99,9 @@ program_of() {
     if [ -x "$root/$build/tests/$target" ]; then echo "$root/$build/tests/$target"; else echo "$root/$build/$target"; fi
 }
 
-# run_control <script> <args> <name> <file> <predicted> <plant> [binary target] → prints one line, returns 0 on MATCH
+# run_control <script> <args> <name> <file> <predicted> <plant> [binary target] [environment] → prints one line, returns 0 on MATCH
 run_control() {
-    local script=$1 args=$2 name=$3 file=$4 predicted=$5 plant=$6 target=${7:-}
+    local script=$1 args=$2 name=$3 file=$4 predicted=$5 plant=$6 target=${7:-} environment=${8:-}
     restore
     hold "$file"
     local known=0
@@ -126,7 +130,7 @@ run_control() {
     local program
     program=$(program_of "$target")
     # shellcheck disable=SC2086
-    (cd "$logs" && "$program" --script "$root/$script" $there_args --downloads "$root/$build/test-downloads") > "$logs/$name.run.log" 2>&1
+    (cd "$logs" && env $environment "$program" --script "$root/$script" $there_args --downloads "$root/$build/test-downloads") > "$logs/$name.run.log" 2>&1
     local rc=$?
     local got
     got=$(grep -o "^FAIL line [0-9]*" "$logs/$name.run.log" | awk '{print $3}' | tr '\n' ' ' | sed 's/ $//')
@@ -137,13 +141,14 @@ run_control() {
 }
 
 # Reads a .controls file into parallel arrays.
-names=(); sources=(); predictions=(); plants=(); scripts=(); arguments=(); targets=()
+names=(); sources=(); predictions=(); plants=(); scripts=(); arguments=(); targets=(); environments=()
 read_controls() {
-    local path=$1 script="" args="" target="" name="" file="" fails="" plant=""
+    local path=$1 script="" args="" target="" environment="" name="" file="" fails="" plant=""
     flush() {
         [ -z "$name" ] && return 0
         if [ -z "$script" ] || [ -z "$file" ] || [ -z "$plant" ]; then echo "$path: control $name lacks a script, a file or a plant"; exit 2; fi
         names+=("$name"); sources+=("$file"); predictions+=("$fails"); plants+=("$plant"); scripts+=("$script"); arguments+=("$args"); targets+=("$target")
+        environments+=("$environment")
         name=""; file=""; fails=""; plant=""
     }
     while IFS= read -r line || [ -n "$line" ]; do
@@ -152,6 +157,7 @@ read_controls() {
         "script "*) script=${line#script } ;;
         "args "*) args=${line#args } ;;
         "binary "*) target=${line#binary } ;;
+        "env "*) environment=${line#env } ;;
         "control "*) flush; name=${line#control } ;;
         "file "*) file=${line#file } ;;
         "fails "*) fails=${line#fails } ;;
@@ -166,17 +172,17 @@ if [ ${#names[@]} -eq 0 ]; then echo "no controls to run"; exit 2; fi
 
 if [ $self_test -eq 1 ]; then
     ok=1
-    run_control "${scripts[0]}" "${arguments[0]}" "selftest-as-written" "${sources[0]}" "${predictions[0]}" "${plants[0]}" "${targets[0]}" || ok=0
-    out=$(run_control "${scripts[0]}" "${arguments[0]}" "selftest-wrong-prediction" "${sources[0]}" "999999" "${plants[0]}" "${targets[0]}"); echo "$out"
+    run_control "${scripts[0]}" "${arguments[0]}" "selftest-as-written" "${sources[0]}" "${predictions[0]}" "${plants[0]}" "${targets[0]}" "${environments[0]}" || ok=0
+    out=$(run_control "${scripts[0]}" "${arguments[0]}" "selftest-wrong-prediction" "${sources[0]}" "999999" "${plants[0]}" "${targets[0]}" "${environments[0]}"); echo "$out"
     case "$out" in *MISMATCH*) ;; *) ok=0 ;; esac
-    out=$(run_control "${scripts[0]}" "${arguments[0]}" "selftest-no-such-text" "${sources[0]}" "1" 's~THIS TEXT IS NOWHERE IN THE SOURCE~x~' "${targets[0]}"); echo "$out"
+    out=$(run_control "${scripts[0]}" "${arguments[0]}" "selftest-no-such-text" "${sources[0]}" "1" 's~THIS TEXT IS NOWHERE IN THE SOURCE~x~' "${targets[0]}" "${environments[0]}"); echo "$out"
     case "$out" in *"did not land"*) ;; *) ok=0 ;; esac
-    out=$(run_control "${scripts[0]}" "${arguments[0]}" "selftest-text-found-twice" "${sources[0]}" "1" 's~;\n~; \n~' "${targets[0]}"); echo "$out"
+    out=$(run_control "${scripts[0]}" "${arguments[0]}" "selftest-text-found-twice" "${sources[0]}" "1" 's~;\n~; \n~' "${targets[0]}" "${environments[0]}"); echo "$out"
     case "$out" in *"did not land"*) ;; *) ok=0 ;; esac
 else
     for i in "${!names[@]}"; do
         total=$((total + 1))
-        run_control "${scripts[$i]}" "${arguments[$i]}" "${names[$i]}" "${sources[$i]}" "${predictions[$i]}" "${plants[$i]}" "${targets[$i]}" && matched=$((matched + 1))
+        run_control "${scripts[$i]}" "${arguments[$i]}" "${names[$i]}" "${sources[$i]}" "${predictions[$i]}" "${plants[$i]}" "${targets[$i]}" "${environments[$i]}" && matched=$((matched + 1))
     done
 fi
 

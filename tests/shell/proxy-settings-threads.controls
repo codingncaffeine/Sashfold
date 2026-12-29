@@ -1,0 +1,11 @@
+# Planted-fault control for tests/shell/proxy-settings.script run with each page's engine on a thread of its own, as the window runs them: such an engine is told the proxy setting the browser was started with when it is set up.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/proxy-settings.script
+args --proxy direct
+env SASHFOLD_ENGINES=1 SASHFOLD_SCRIPT_THREADS=1
+
+# A page's engine with a thread of its own is never told what the browser was started with.
+control threads
+file src/ui/Browser.cpp
+fails 9 10
+plant s~            page\.proxy_override = setup->proxy_override;~            (void)setup->proxy_override;~
