@@ -1,0 +1,39 @@
+# Planted-fault controls for tests/shell/extension-sidebar.script: a sidebar opens when its extension is installed and not when it is read again, a script cannot open it without the reader's act, the pointer shows the edge and what the panel's page says, the sidebar's shortcut works, and the menu checks the open panel.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-sidebar.script
+
+# An extension read again from its folder has its sidebar opened again.
+control reloaded
+file src/ui/Browser.cpp
+fails 73
+plant s~                    if \(!earlier_by_path\)\n                        ask_of_shell\(\[id = installed->id\]~                    if (true)\n                        ask_of_shell([id = installed->id]~
+
+# A script opens its sidebar with no act of the reader's.
+control gesture
+file src/ui/Browser.cpp
+fails 20
+plant s~            if \(std::chrono::steady_clock::now\(\) >= activation_until\) \{\n                // \(In each browser's own words~            if (false) {\n                // (In each browser's own words~
+
+# The pointer over the panel's edge does not say that it can be dragged.
+control edge
+file src/ui/Browser.cpp
+fails 25
+plant s~m_impl->dock_edge_rect\(c\)\.contains\(x, y\)\)\n            return Cursor::ResizeHorizontal;~m_impl->dock_edge_rect(c).contains(x, y))\n            return Cursor::Arrow;~
+
+# The shell does not know where the pointer is while it is over the panel.
+control pointer
+file src/ui/Browser.cpp
+fails 29 31
+plant s~            if \(dock->sizing \|\| dock->buttons != 0 \|\| c\.dock\.contains\(x, y\) \|\| dock_edge_rect\(c\)\.contains\(x, y\)\) \{~            if (false) {~
+
+# The sidebar's own shortcut is taken for a press of a button the extension does not have.
+control shortcut
+file src/ui/Browser.cpp
+fails 44
+plant s~command\.name == "_execute_sidebar_action"~command.name == "_execute_sidebar"~
+
+# The menu does not check the panel that is open.
+control checked
+file src/ui/Browser.cpp
+fails 53
+plant s~                row\.checked = dock && dock->extension == id;~                row.checked = false;~

@@ -1,0 +1,73 @@
+# A Firefox extension's sidebar (sidebar_action) is the side panel under
+# Firefox's names. This one has no button on the toolbar, so every way to
+# it is another: it opens when its extension is installed, as Firefox opens
+# one, the menu lists it under "Side panels", and its own shortcut
+# (_execute_sidebar_action) opens and closes it. The strip over it carries
+# the manifest's title, and the pointer says what is under it: the edge
+# that is dragged, and what the panel's page says of its words, its field
+# and its link. The fixture is tests/fixtures/extensions/margin.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/margin
+assert-text Installed Margin 1.0.
+advance 200
+assert-side-panel Margin notes: In the margin 359x587
+
+# It asked for nothing by a reader's act yet: its script may not open it.
+in-side-panel page-script tell("open")
+advance 100
+in-side-panel assert-console open refused:sidebarAction.open may only be called from a user input handler
+
+# The pointer: the edge between the page and the panel, the strip, the
+# panel's field, its link, and the room under them.
+move 640 300
+assert-cursor ew-resize
+move 800 94
+assert-cursor default
+move 800 140
+assert-cursor text
+move 720 180
+assert-cursor pointer
+move 800 500
+assert-cursor default
+
+# After a press on its page, its script may.
+click 800 500
+in-side-panel page-script tell("open").then(() => tell("isOpen", {}))
+advance 100
+in-side-panel assert-console isOpen:true
+
+# Its shortcut closes it and opens it.
+key Ctrl+Shift+U
+advance 100
+assert-side-panel
+key Ctrl+Shift+U
+advance 200
+assert-side-panel Margin notes: In the margin 359x587
+
+# The menu lists it, checked while it is open, and a choice there closes
+# and opens it.
+main-menu
+menu Side panels
+assert-menu *Margin notes
+menu Margin notes
+advance 100
+assert-side-panel
+main-menu
+menu Side panels
+assert-menu Margin notes
+menu Margin notes
+advance 200
+assert-side-panel Margin notes: In the margin 359x587
+
+# Read again from its folder, it is not opened a second time: the reader
+# closed it, and it stays closed.
+click 980 94
+advance 100
+assert-side-panel
+open about:addons
+install-extension ../fixtures/extensions/margin
+assert-text Reloaded Margin 1.0.
+advance 200
+assert-side-panel

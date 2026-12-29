@@ -1562,10 +1562,14 @@ if (asksFor("sidePanel")) {
     };
 }
 if (manifest().sidebar_action) {
+    // (Said to be the sidebar's: what is refused is refused in Firefox's words.)
+    const sidebarCall = function (name) {
+        return method(function () { return ask("sidePanel." + name, { details: {}, sidebar: true }); });
+    };
     waiting_namespaces.sidebarAction = {
-        open: sideCall("open"),
+        open: sidebarCall("open"),
         close: sideCall("close"),
-        toggle: sideCall("toggle"),
+        toggle: sidebarCall("toggle"),
         isOpen: sideCall("isOpen"),
         setPanel: method(function (details) {
             const given = details === null || details === undefined ? {} : details;

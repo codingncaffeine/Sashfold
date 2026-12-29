@@ -404,6 +404,8 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::vector<std::s
         } else if (key == "sidebar_action") {
             if (manifest.side_panel.empty())
                 manifest.side_panel = path_of(value.get("default_panel"));
+            manifest.side_panel_title = text_of(value.get("default_title"));
+            manifest.side_panel_at_install = flag_of(value.get("open_at_install"), true);
         } else if (key == "chrome_url_overrides") {
             manifest.new_tab_page = path_of(value.get("newtab"));
         } else if (key == "omnibox") {

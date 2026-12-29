@@ -185,3 +185,12 @@ page-script const port = chrome.runtime.connectNative("no.such.host"); port.onDi
 assert-console native:Specified native messaging host not found. (end)
 page-script chrome.runtime.sendNativeMessage("Not A Name", { hello: 1 }).catch(error => console.log("native once:" + error.message + " (end)"))
 assert-console native once:Invalid native messaging host name specified. (end)
+
+# Over a popup the pointer is what the popup's page says of what is under
+# it: an I-beam over its words, the arrow beside them.
+press-extension 1
+assert-panel Buttoned 220x60 at 637,74
+move 646 84
+assert-cursor text
+move 820 120
+assert-cursor default

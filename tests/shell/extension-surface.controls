@@ -91,3 +91,9 @@ control body
 file src/ui/Browser.cpp
 fails 179
 plant s~if \(body\.style != nullptr && body\.style->width\.kind == css::LengthPercent::Kind::Px\)~if (body.style != nullptr \&\& body.style->width.kind == css::LengthPercent::Kind::Px \&\& false)~
+
+# The shell does not know where the pointer is while it is over a popup.
+control pointer
+file src/ui/Browser.cpp
+fails 194
+plant s~                mouse_x = x; // where the pointer is, for the shape it takes\n                mouse_y = y;~~

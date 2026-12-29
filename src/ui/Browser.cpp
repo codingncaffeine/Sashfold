@@ -3018,6 +3018,13 @@ struct Browser::Impl {
             std::optional<ext::Installed> const installed = extensions->find(command.extension);
             if (!installed || !extension_sees(*installed, tabs[active]))
                 continue;
+            if (command.name == "_execute_sidebar_action") {
+                // Firefox's name for the shortcut that opens and closes the
+                // extension's sidebar.
+                if (toggle_dock_of(std::string(command.extension)))
+                    return true;
+                continue;
+            }
             if (command.name.starts_with("_execute_")) {
                 for (std::size_t i = 0; i < extension_buttons.size(); ++i) {
                     if (extension_buttons[i].extension == command.extension) {
@@ -3490,6 +3497,16 @@ struct Browser::Impl {
         return loaded.manifest.side_panel;
     }
     std::string dock_path_of(ext::Loaded const& loaded) { return dock_path_for(loaded, front_tab_for_extensions()); }
+    // The name over an extension's side panel: what its script gave it,
+    // else its manifest's (sidebar_action.default_title), else the
+    // extension's own name.
+    std::string dock_title_of(ext::Installed const& installed, ext::Loaded const& loaded) const
+    {
+        if (auto const set = dock_titles.find(installed.id); set != dock_titles.end())
+            return set->second;
+        std::string const declared = loaded.messages.localize(loaded.manifest.side_panel_title);
+        return declared.empty() ? installed.name : declared;
+    }
 
     // The extension is told its side panel opened or closed.
     void tell_of_dock(std::string const& extension, std::string const& path, bool opened)
@@ -3519,8 +3536,9 @@ struct Browser::Impl {
             }
             // Only when the reader has just acted: a panel does not open by itself.
             if (std::chrono::steady_clock::now() >= activation_until) {
-                answer.error = method.starts_with("sidePanel.open") ? "`sidePanel.open()` may only be called in response to a user gesture."
-                                                                    : "sidebarAction.open may only be called from a user input handler";
+                // (In each browser's own words: a script may test for them.)
+                answer.error = args.get("sidebar") ? "sidebarAction." + method.substr(method.find('.') + 1) + " may only be called from a user input handler"
+                                                   : "`sidePanel.open()` may only be called in response to a user gesture.";
                 return;
             }
             if (!ours)
@@ -3572,10 +3590,9 @@ struct Browser::Impl {
             else
                 dock_titles.erase(id);
             if (ours)
-                dock->title = dock_titles.contains(id) ? dock_titles[id] : installed.name;
+                dock->title = dock_title_of(installed, loaded);
         } else if (method == "sidePanel.getTitle") {
-            auto const set = dock_titles.find(id);
-            answer.json = ext::json_quoted(set != dock_titles.end() ? set->second : installed.name);
+            answer.json = ext::json_quoted(dock_title_of(installed, loaded));
         } else if (method == "sidePanel.setIcon") {
             // (The strip shows the extension's own picture.)
         } else if (method == "sidePanel.getLayout") {
@@ -3607,11 +3624,14 @@ struct Browser::Impl {
         OpenDock opened;
         opened.extension = installed.id;
         opened.path = path;
-        opened.title = dock_titles.contains(installed.id) ? dock_titles[installed.id] : installed.name;
+        opened.title = dock_title_of(installed, loaded);
         for (ExtensionButton const& button : extension_buttons) {
             if (button.extension == installed.id)
                 opened.icon = button.icon;
         }
+        // An extension with no button on the toolbar still has a picture.
+        if (!opened.icon)
+            opened.icon = extension_picture(loaded, ext::pick_icon(loaded.manifest.icons, 32));
         dock = std::move(opened);
         ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
         tell_of_dock(installed.id, path, true);
@@ -3633,14 +3653,14 @@ struct Browser::Impl {
         dirty.mark();
     }
 
-    // The side panel of the nth button's extension opened, or closed when
-    // it is the one open; false when that extension has none.
-    bool toggle_dock(std::size_t which)
+    // An extension's side panel opened, or closed when it is the one open;
+    // false when the extension has none. By the extension, and by its
+    // button on the toolbar.
+    bool toggle_dock(std::size_t which) { return which < extension_buttons.size() && toggle_dock_of(std::string(extension_buttons[which].extension)); }
+    bool toggle_dock_of(std::string const& id)
     {
-        if (which >= extension_buttons.size())
-            return false;
-        std::optional<ext::Installed> const installed = extensions->find(extension_buttons[which].extension);
-        std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
+        std::optional<ext::Installed> const installed = extensions->find(id);
+        std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
         if (!loaded)
             return false;
         if (dock && dock->extension == installed->id) {
@@ -3652,6 +3672,31 @@ struct Browser::Impl {
             return false;
         open_dock(*installed, *loaded, path);
         return dock.has_value();
+    }
+
+    // Firefox opens an extension's sidebar when the extension is installed,
+    // so that the reader sees what was added; a manifest turns that off
+    // with `open_at_install`. (Chrome's side_panel never opens by itself.)
+    void dock_at_install(std::string const& id)
+    {
+        std::optional<ext::Installed> const installed = extensions->find(id);
+        std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
+        if (loaded && loaded->manifest.side_panel_at_install && !loaded->manifest.side_panel.empty())
+            open_dock(*installed, *loaded, loaded->manifest.side_panel);
+    }
+
+    // The extensions that have a side panel to show beside the tab in
+    // front, by the names over their panels: the rows of the menu's "Side
+    // panels", which is the way to a panel whose extension has no button.
+    std::vector<std::pair<std::string, std::string>> docks_offered()
+    {
+        std::vector<std::pair<std::string, std::string>> offered;
+        for (ext::Installed const& entry : extensions->list()) {
+            std::shared_ptr<ext::Loaded const> const loaded = entry.enabled ? extensions->open(entry.id) : nullptr;
+            if (loaded && (!dock_path_of(*loaded).empty() || (dock && dock->extension == entry.id)))
+                offered.emplace_back(entry.id, dock_title_of(entry, *loaded));
+        }
+        return offered;
     }
 
     // The side panel's page as it is painted now, taken where it is new.
@@ -15682,6 +15727,8 @@ struct Browser::Impl {
                 if (installed) {
                     content.notice = (offer && !offer->installed_version.empty() && offer->installed_version != installed->version ? "Updated " : "Installed ")
                         + installed->name + " " + installed->version + ".";
+                    if (!offer || offer->installed_version.empty())
+                        ask_of_shell([id = installed->id](Impl& shell, std::size_t) { shell.dock_at_install(id); });
                 } else {
                     content.notice = "That was not installed.";
                     content.details = std::move(problems);
@@ -15705,6 +15752,8 @@ struct Browser::Impl {
                 std::optional<ext::Installed> const installed = id ? extensions->find(*id) : std::nullopt;
                 if (installed) {
                     content.notice = (earlier_by_path ? "Reloaded " : "Installed ") + installed->name + " " + installed->version + ".";
+                    if (!earlier_by_path)
+                        ask_of_shell([id = installed->id](Impl& shell, std::size_t) { shell.dock_at_install(id); });
                 } else {
                     content.notice = "That was not installed.";
                     content.details = std::move(problems);
@@ -18836,6 +18885,16 @@ struct Browser::Impl {
             items.push_back(std::move(past));
         }
         items.push_back(menu_item("Downloads", "Ctrl+J", [this] { open_own_page("about:downloads"); }));
+        if (std::vector<std::pair<std::string, std::string>> const offered = docks_offered(); !offered.empty()) {
+            // The extensions' side panels, the open one checked.
+            MenuItem panels = menu_item("Side panels", {}, {});
+            for (auto const& [id, title] : offered) {
+                MenuItem row = menu_item(title, {}, [this, id] { toggle_dock_of(id); });
+                row.checked = dock && dock->extension == id;
+                panels.children.push_back(std::move(row));
+            }
+            items.push_back(std::move(panels));
+        }
         {
             Tab const* const front = active_tab();
             int const now = front ? zoom_percent(*front) : default_zoom;
@@ -19328,6 +19387,8 @@ struct Browser::Impl {
             if (on_panel(x, y) || panel->buttons != 0) {
                 auto const [px, py] = to_panel(x, y);
                 panel->pointer_on = true;
+                mouse_x = x; // where the pointer is, for the shape it takes
+                mouse_y = y;
                 ask(*its, [px, py](Browser& page) { page.m_impl->update_hover(px, py); }, true);
                 return;
             }
@@ -19339,12 +19400,17 @@ struct Browser::Impl {
         // Its side panel the same; a drag of its edge makes it wider or
         // narrower, and its cross lights under the pointer.
         if (dock) {
+            // (Where the pointer is, for the shape it takes over the panel.)
+            ChromeLayout const c = layout_chrome();
+            if (dock->sizing || dock->buttons != 0 || c.dock.contains(x, y) || dock_edge_rect(c).contains(x, y)) {
+                mouse_x = x;
+                mouse_y = y;
+            }
             if (dock->sizing) {
                 dock_width = std::clamp(static_cast<int>(static_cast<float>(width - x) / scale), 240, 640);
                 dirty.mark();
                 return;
             }
-            ChromeLayout const c = layout_chrome();
             bool const on_close = dock_close_rect(c).contains(x, y);
             if (on_close != dock->close_hot) {
                 dock->close_hot = on_close;
@@ -29860,6 +29926,32 @@ platform::Cursor Browser::cursor() const
     if (m_impl->drag_op) {
         std::string const& operation = m_impl->drag_op->operation;
         return operation == "copy" ? Cursor::DragCopy : operation == "move" ? Cursor::DragMove : operation == "link" ? Cursor::DragLink : Cursor::NoDrop;
+    }
+    // Over an extension's popup the pointer is what the popup's page says,
+    // as over a tab's: a hand over its links, an I-beam in its fields.
+    if (m_impl->panel && !m_impl->engine_self && m_impl->menus.empty()
+        && (m_impl->panel->buttons != 0 || m_impl->on_panel(m_impl->mouse_x, m_impl->mouse_y))) {
+        Impl::Tab const* const its = m_impl->panel_tab();
+        if (!its || !its->engine)
+            return Cursor::Arrow;
+        return its->engine->threaded ? its->page_cursor : its->engine->browser->cursor();
+    }
+    // An extension's side panel: its edge says it can be dragged, and over
+    // its page the pointer is what that page says.
+    if (m_impl->dock && !m_impl->engine_self && m_impl->menus.empty()) {
+        ChromeLayout const c = m_impl->layout_chrome();
+        int const x = m_impl->mouse_x;
+        int const y = m_impl->mouse_y;
+        if (m_impl->dock->sizing || m_impl->dock_edge_rect(c).contains(x, y))
+            return Cursor::ResizeHorizontal;
+        if (c.dock.contains(x, y) || m_impl->dock->buttons != 0) {
+            Impl::Tab const* const its = m_impl->dock_tab();
+            if (!its || !its->engine || !(m_impl->dock_page_rect(c).contains(x, y) || m_impl->dock->buttons != 0))
+                return Cursor::Arrow;
+            if (its->engine->threaded)
+                return its->page_cursor;
+            return its->engine->browser->cursor();
+        }
     }
     if (m_impl->hover == Impl::Hover::Content && m_impl->pages_in_engines) {
         // What the pointer is over on the page is the page's to say.

@@ -443,6 +443,9 @@ int main(int argc, char** argv)
             CHECK(manifest->options_in_tab);
             CHECK_EQ(manifest->gecko_id, std::string("{c0ffee00-1111-2222-3333-444455556666}"));
             CHECK_EQ(manifest->side_panel, std::string("side.html"));
+            // A sidebar opens when its extension is installed unless the manifest says not to.
+            CHECK(manifest->side_panel_at_install);
+            CHECK(manifest->side_panel_title.empty());
             CHECK_EQ(manifest->new_tab_page, std::string("tab.html"));
             CHECK_EQ(manifest->omnibox_keyword, std::string("old"));
             CHECK_EQ(manifest->chrome_update_url, std::string("https://example.org/updates.xml"));

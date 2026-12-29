@@ -108,6 +108,8 @@ struct Manifest {
     bool options_in_tab = false;
     std::string devtools_page;
     std::string side_panel; // Chrome's side_panel.default_path, Firefox's sidebar_action.default_panel
+    std::string side_panel_title; // sidebar_action.default_title; empty: the extension's name
+    bool side_panel_at_install = false; // a sidebar_action opens when its extension is installed, unless open_at_install is false
     std::string new_tab_page; // chrome_url_overrides.newtab
     std::string omnibox_keyword;
 

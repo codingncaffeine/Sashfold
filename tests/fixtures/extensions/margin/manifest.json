@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "name": "Margin",
+  "version": "1.0",
+  "description": "A fixture with a sidebar and no toolbar button: opened when it is installed, from the menu and by its shortcut.",
+  "browser_specific_settings": { "gecko": { "id": "margin@fixtures.example" } },
+  "sidebar_action": { "default_title": "Margin notes", "default_panel": "sidebar.html" },
+  "commands": { "_execute_sidebar_action": { "suggested_key": { "default": "Ctrl+Shift+U" } } }
+}
