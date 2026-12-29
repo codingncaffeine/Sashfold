@@ -73,6 +73,16 @@ struct Installed {
     std::string base_address() const { return scheme() + "://" + host + "/"; }
 };
 
+// An extension looked at and not yet installed: what the reader is asked
+// about before it is added. `token` names the offer until it is accepted
+// or another few have taken its place.
+struct Offer {
+    std::uint64_t token = 0;
+    Installed entry; // as it would be listed
+    std::vector<std::string> warnings; // what it asks to be allowed to do (ext/Permissions.h)
+    std::string installed_version; // the version it would take the place of; empty for one that is new
+};
+
 // An installed extension opened for use: its files, what its manifest says
 // and its words.
 struct Loaded {
@@ -103,6 +113,24 @@ public:
         std::vector<std::string>* problems = nullptr);
     // Off the list, and its copy in the profile deleted (a developer's
     // folder is left alone). False for one that is not installed.
+    // Looks at the folder or archive without installing it: the offer the
+    // reader is shown. Nullopt, with the reasons, for what could not be
+    // installed at all.
+    std::optional<Offer> offer(std::string const& path, std::vector<std::string>* problems = nullptr);
+    std::optional<Offer> offer_archive(std::vector<std::uint8_t> bytes, std::string const& named, std::vector<std::string>* problems = nullptr);
+    // An offer that is still there, by its token.
+    std::optional<Offer> offered(std::uint64_t token) const;
+    // The offer taken up: installed, as install() would. Its identity.
+    std::optional<std::string> accept(std::uint64_t token, std::int64_t now, std::vector<std::string>* problems = nullptr);
+    void decline(std::uint64_t token);
+
+    // Where the two stores are asked, for a harness to answer in their
+    // place: Mozilla's catalog (an address with %s where the add-on's slug
+    // goes) and, when not empty, a place Chrome packages are read from by id.
+    void set_sources(std::string catalog, std::string chrome_packages);
+    std::string catalog() const;
+    std::string chrome_packages() const;
+
     bool remove(std::string_view id);
     bool set_enabled(std::string_view id, bool enabled);
     // Lets it into private tabs, or keeps it out. False for one that is not
@@ -131,8 +159,27 @@ public:
     std::uint64_t changes() const;
 
 private:
+    struct Inspected {
+        Installed entry; // without its origin and its place in the profile
+        Manifest manifest;
+    };
+    // What the package is, read and judged; nullopt with the reasons for
+    // one that is not to be installed.
+    std::optional<Inspected> inspect(Package const& package, std::string const& named, std::vector<std::string>* problems) const;
     std::optional<std::string> adopt(Package const& package, std::vector<std::uint8_t> const* archive, std::string const& named,
         std::int64_t now, std::vector<std::string>* problems);
+    std::optional<Offer> make_offer(Package const& package, std::string path, std::vector<std::uint8_t> bytes, std::string const& named,
+        std::vector<std::string>* problems);
+    struct Pending {
+        Offer offer;
+        std::string path; // a folder or a file on disk, or
+        std::vector<std::uint8_t> bytes; // an archive that arrived
+        std::string named;
+    };
+    std::vector<Pending> m_pending;
+    std::uint64_t m_next_token = 1;
+    std::string m_catalog = "https://addons.mozilla.org/api/v5/addons/addon/%s/";
+    std::string m_chrome_packages;
 
     mutable std::mutex m_mutex;
     std::string m_directory;

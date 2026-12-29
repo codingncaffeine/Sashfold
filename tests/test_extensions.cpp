@@ -9,8 +9,10 @@
 #include "core/Json.h"
 #include "ext/Api.h"
 #include "ext/Package.h"
+#include "ext/Permissions.h"
 #include "ext/Resources.h"
 #include "ext/Store.h"
+#include "ext/Stores.h"
 #include "Test.h"
 
 #include <algorithm>
@@ -853,6 +855,114 @@ int main(int argc, char** argv)
         CHECK(store.remove("notes@example.org"));
         CHECK(std::filesystem::is_regular_file(fixtures + "/sample/manifest.json"));
         CHECK(store.list().empty());
+        std::filesystem::remove_all(profile, error);
+    }
+
+    // --- What it asks to be allowed to do, in words ------------------------------
+    {
+        auto const warnings_of = [](std::string_view manifest) {
+            std::optional<Manifest> const parsed = parse_manifest(manifest);
+            return parsed ? permission_warnings(*parsed) : std::vector<std::string> { "no manifest" };
+        };
+        std::vector<std::string> const none = warnings_of(R"({"manifest_version":3,"name":"A","version":"1","action":{},
+            "permissions":["storage","alarms","activeTab","contextMenus","scripting"]})");
+        CHECK(none.empty());
+        std::vector<std::string> const some = warnings_of(R"({"manifest_version":3,"name":"A","version":"1","action":{},
+            "permissions":["tabs","webNavigation","bookmarks","notifications"],
+            "host_permissions":["https://*.example.org/*","https://example.com/*"],
+            "content_scripts":[{"matches":["https://example.com/*","https://one.test/*"],"js":["a.js"]}]})");
+        CHECK_EQ(some.size(), std::size_t { 4 });
+        if (some.size() == 4) {
+            CHECK_EQ(some[0], std::string("Read and change your data on all sites under example.org, example.com, one.test"));
+            CHECK_EQ(some[1], std::string("Read your browsing history")); // said once for the two that mean it
+            CHECK_EQ(some[2], std::string("Read and change your bookmarks"));
+            CHECK_EQ(some[3], std::string("Display notifications"));
+        }
+        std::vector<std::string> const all = warnings_of(R"({"manifest_version":2,"name":"A","version":"1","browser_action":{},
+            "permissions":["<all_urls>","webRequest","webRequestBlocking","https://example.org/*"]})");
+        CHECK_EQ(all.size(), std::size_t { 2 });
+        if (all.size() == 2) {
+            CHECK_EQ(all[0], std::string("Read and change all your data on all websites"));
+            CHECK_EQ(all[1], std::string("Block content on any page"));
+        }
+        std::vector<std::string> const many = warnings_of(R"({"manifest_version":3,"name":"A","version":"1","action":{},
+            "host_permissions":["https://a.test/*","https://b.test/*","https://c.test/*","https://d.test/*","https://e.test/*","https://f.test/*"]})");
+        CHECK(many.size() == 1 && many[0] == "Read and change your data on a.test, b.test, c.test, d.test and 2 other sites");
+    }
+
+    // --- The stores' addresses -----------------------------------------------------
+    {
+        StoreAddress const firefox = parse_store_address("  https://addons.mozilla.org/en-US/firefox/addon/sample-notes/?utm=1 ");
+        CHECK(firefox.kind == StoreAddress::Kind::Firefox && firefox.name == "sample-notes");
+        StoreAddress const chrome = parse_store_address("https://chromewebstore.google.com/detail/sample-notes/" + sample_id + "?hl=en");
+        CHECK(chrome.kind == StoreAddress::Kind::Chrome && chrome.name == sample_id);
+        StoreAddress const older = parse_store_address("https://chrome.google.com/webstore/detail/" + sample_id);
+        CHECK(older.kind == StoreAddress::Kind::Chrome && older.name == sample_id);
+        StoreAddress const bare = parse_store_address(sample_id);
+        CHECK(bare.kind == StoreAddress::Kind::Chrome && bare.name == sample_id);
+        for (std::string_view const not_one : { "", "sample-notes", "https://example.org/addon/x/", "https://addons.mozilla.org/en-US/firefox/",
+                 "https://chromewebstore.google.com/detail/sample-notes", "ftp://addons.mozilla.org/firefox/addon/x/", "abcdefghijklmnopqrstuvwxyzabcdef" })
+            CHECK(parse_store_address(not_one).kind == StoreAddress::Kind::None);
+        net::Url const from = *net::parse_url("https://addons.mozilla.org/api/v5/addons/addon/sample-notes/");
+        std::optional<CatalogEntry> const entry = parse_catalog_entry(R"({"type":"extension","guid":"notes@example.org",
+            "current_version":{"file":{"url":"https://addons.mozilla.org/firefox/downloads/file/1/notes.xpi","hash":"sha256:00ff"}}})", from);
+        CHECK(entry.has_value());
+        if (entry) {
+            CHECK_EQ(entry->type, std::string("extension"));
+            CHECK_EQ(entry->id, std::string("notes@example.org"));
+            CHECK_EQ(entry->package_url, std::string("https://addons.mozilla.org/firefox/downloads/file/1/notes.xpi"));
+            CHECK_EQ(entry->sha256, std::string("00ff"));
+        }
+        std::optional<CatalogEntry> const relative = parse_catalog_entry(R"({"current_version":{"files":[{"url":"../files/a.xpi"}]}})", from);
+        CHECK(relative && relative->package_url == "https://addons.mozilla.org/api/v5/addons/addon/files/a.xpi" && relative->sha256.empty());
+        CHECK(!parse_catalog_entry("{}", from).has_value());
+        CHECK(!parse_catalog_entry("[]", from).has_value());
+        CHECK(!parse_catalog_entry("not json", from).has_value());
+        std::uint8_t const abc[] = { 'a', 'b', 'c' };
+        CHECK_EQ(sha256_hex(abc), std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    }
+
+    // --- Offers --------------------------------------------------------------------
+    {
+        std::error_code error;
+        std::filesystem::remove_all(profile, error);
+        Store store;
+        store.set_directory(profile);
+        std::vector<std::string> problems;
+        std::optional<Offer> const first = store.offer(fixtures + "/sample.crx", &problems);
+        CHECK(first.has_value());
+        CHECK(store.list().empty()); // looked at, and not installed
+        if (first) {
+            CHECK_EQ(first->entry.id, sample_id);
+            CHECK_EQ(first->entry.name, std::string("Sample Notes"));
+            CHECK(first->installed_version.empty());
+            CHECK(first->entry.signature == Signature::Verified);
+            CHECK(std::find(first->warnings.begin(), first->warnings.end(), "Read and change all your data on all websites") != first->warnings.end());
+            CHECK(store.offered(first->token).has_value());
+            std::optional<std::string> const id = store.accept(first->token, 100, &problems);
+            CHECK_EQ(id.value_or("?"), sample_id);
+            CHECK(!store.offered(first->token).has_value()); // taken up once
+            CHECK(!store.accept(first->token, 100).has_value());
+        }
+        CHECK_EQ(store.list().size(), std::size_t { 1 });
+        // One that is installed already is offered as such.
+        std::optional<Offer> const again = store.offer_archive(file_bytes(fixtures + "/sample.crx"), "sample.crx");
+        CHECK(again && again->installed_version == "1.4.2");
+        if (again) {
+            store.decline(again->token);
+            CHECK(!store.offered(again->token).has_value());
+        }
+        // What cannot be installed is not offered.
+        std::vector<std::uint8_t> changed = file_bytes(fixtures + "/sample.crx");
+        changed[changed.size() - 40] ^= 0x01;
+        CHECK(!store.offer_archive(changed, "changed.crx").has_value());
+        CHECK(!store.offer(fixtures + "/../themes/firefox-sample.xpi").has_value());
+        CHECK(!store.offer(fixtures + "/missing.crx").has_value());
+        // Only the last few offers are kept.
+        std::optional<Offer> const oldest = store.offer(fixtures + "/sample.xpi");
+        for (int i = 0; i < 4; ++i)
+            CHECK(store.offer(fixtures + "/sample.xpi").has_value());
+        CHECK(oldest && !store.offered(oldest->token).has_value());
         std::filesystem::remove_all(profile, error);
     }
 

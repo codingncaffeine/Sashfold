@@ -1,0 +1,5 @@
+{
+  "type": "extension",
+  "guid": "notes@example.org",
+  "current_version": { "version": "1.4.2", "file": { "url": "../../fixtures/extensions/sample.xpi", "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000" } }
+}

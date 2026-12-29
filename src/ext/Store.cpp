@@ -1,6 +1,7 @@
 #include "ext/Store.h"
 
 #include "core/Json.h"
+#include "ext/Permissions.h"
 #include "platform/Random.h"
 
 #include <algorithm>
@@ -196,15 +197,14 @@ std::optional<std::string> Store::install_archive(std::vector<std::uint8_t> byte
     return adopt(*package, &bytes, named, now, problems);
 }
 
-std::optional<std::string> Store::adopt(Package const& package, std::vector<std::uint8_t> const* archive, std::string const& named,
-    std::int64_t now, std::vector<std::string>* problems)
+std::optional<Store::Inspected> Store::inspect(Package const& package, std::string const& named, std::vector<std::string>* problems) const
 {
     if (package.signature() == Signature::Broken) {
         say(problems, named + " was changed after it was signed, and is not installed");
         return std::nullopt;
     }
     std::optional<std::string> const text = package.read_text("manifest.json");
-    std::optional<Manifest> const manifest = text ? parse_manifest(*text, problems) : std::nullopt;
+    std::optional<Manifest> manifest = text ? parse_manifest(*text, problems) : std::nullopt;
     if (!manifest) {
         if (!text)
             say(problems, named + ": its manifest.json could not be read");
@@ -224,7 +224,6 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
     entry.signature = package.signature();
     entry.manifest_version = manifest->manifest_version;
     entry.version = manifest->version;
-    entry.installed_at = now;
     entry.private_refused = manifest->incognito == "not_allowed";
     entry.options_page = manifest->options_page;
     // Whose package it is: a .crx is Chrome's and an .xpi Firefox's; a
@@ -252,6 +251,27 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
             entry.id = from_name.substr(0, 16) + "@temporary-addon";
         }
     }
+    std::string locale;
+    {
+        std::lock_guard lock(m_mutex);
+        locale = m_locale;
+    }
+    Messages const words = Messages::load(package, manifest->default_locale, locale, entry.id);
+    entry.name = words.localize(manifest->name);
+    entry.description = words.localize(manifest->description);
+    if (entry.name.empty())
+        entry.name = manifest->name;
+    return Inspected { std::move(entry), std::move(*manifest) };
+}
+
+std::optional<std::string> Store::adopt(Package const& package, std::vector<std::uint8_t> const* archive, std::string const& named,
+    std::int64_t now, std::vector<std::string>* problems)
+{
+    std::optional<Inspected> inspected = inspect(package, named, problems);
+    if (!inspected)
+        return std::nullopt;
+    Installed entry = std::move(inspected->entry);
+    entry.installed_at = now;
 
     std::lock_guard lock(m_mutex);
     if (m_directory.empty()) {
@@ -303,12 +323,6 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
         entry.path = package.folder();
     }
 
-    Messages const words = Messages::load(package, manifest->default_locale, m_locale, entry.id);
-    entry.name = words.localize(manifest->name);
-    entry.description = words.localize(manifest->description);
-    if (entry.name.empty())
-        entry.name = manifest->name;
-
     std::string const id = entry.id;
     if (earlier != m_list.end())
         *earlier = std::move(entry);
@@ -317,6 +331,108 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
     std::erase_if(m_open, [&](auto const& open) { return open.first == id; });
     ++m_changes;
     return id;
+}
+
+std::optional<Offer> Store::make_offer(Package const& package, std::string path, std::vector<std::uint8_t> bytes, std::string const& named,
+    std::vector<std::string>* problems)
+{
+    std::optional<Inspected> inspected = inspect(package, named, problems);
+    if (!inspected)
+        return std::nullopt;
+    Pending pending;
+    pending.offer.entry = std::move(inspected->entry);
+    pending.offer.warnings = permission_warnings(inspected->manifest);
+    pending.path = std::move(path);
+    pending.bytes = std::move(bytes);
+    pending.named = named;
+    std::lock_guard lock(m_mutex);
+    if (m_directory.empty()) {
+        say(problems, "There is no profile to keep extensions in.");
+        return std::nullopt;
+    }
+    for (Installed const& one : m_list) {
+        if (one.id == pending.offer.entry.id)
+            pending.offer.installed_version = one.version;
+    }
+    pending.offer.token = m_next_token++;
+    // The last few offers are kept; an older one has been walked away from.
+    if (m_pending.size() >= 4)
+        m_pending.erase(m_pending.begin());
+    m_pending.push_back(std::move(pending));
+    return m_pending.back().offer;
+}
+
+std::optional<Offer> Store::offer(std::string const& path, std::vector<std::string>* problems)
+{
+    std::error_code error;
+    std::filesystem::path where(path);
+    if (std::filesystem::is_regular_file(where, error) && where.filename() == "manifest.json")
+        where = where.parent_path();
+    std::optional<Package> const package = Package::open_path(where.string(), problems);
+    if (!package)
+        return std::nullopt;
+    return make_offer(*package, where.string(), {}, where.filename().string(), problems);
+}
+
+std::optional<Offer> Store::offer_archive(std::vector<std::uint8_t> bytes, std::string const& named, std::vector<std::string>* problems)
+{
+    std::optional<Package> const package = Package::open_archive(bytes, named, problems);
+    if (!package)
+        return std::nullopt;
+    return make_offer(*package, {}, std::move(bytes), named, problems);
+}
+
+std::optional<Offer> Store::offered(std::uint64_t token) const
+{
+    std::lock_guard lock(m_mutex);
+    for (Pending const& pending : m_pending) {
+        if (pending.offer.token == token)
+            return pending.offer;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> Store::accept(std::uint64_t token, std::int64_t now, std::vector<std::string>* problems)
+{
+    Pending taken;
+    {
+        std::lock_guard lock(m_mutex);
+        auto const found = std::find_if(m_pending.begin(), m_pending.end(), [&](Pending const& one) { return one.offer.token == token; });
+        if (found == m_pending.end()) {
+            say(problems, "That offer is no longer there: choose the extension again.");
+            return std::nullopt;
+        }
+        taken = std::move(*found);
+        m_pending.erase(found);
+    }
+    if (!taken.path.empty())
+        return install(taken.path, now, problems);
+    return install_archive(std::move(taken.bytes), taken.named, now, problems);
+}
+
+void Store::decline(std::uint64_t token)
+{
+    std::lock_guard lock(m_mutex);
+    std::erase_if(m_pending, [&](Pending const& one) { return one.offer.token == token; });
+}
+
+void Store::set_sources(std::string catalog, std::string chrome_packages)
+{
+    std::lock_guard lock(m_mutex);
+    m_catalog = std::move(catalog);
+    m_chrome_packages = std::move(chrome_packages);
+}
+
+std::string Store::catalog() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_catalog;
+}
+
+std::string Store::chrome_packages() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_chrome_packages;
 }
 
 bool Store::remove(std::string_view id)

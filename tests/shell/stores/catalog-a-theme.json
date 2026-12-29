@@ -1,0 +1,5 @@
+{
+  "type": "statictheme",
+  "guid": "theme@example.org",
+  "current_version": { "version": "1", "file": { "url": "../../fixtures/themes/firefox-sample.xpi" } }
+}

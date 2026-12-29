@@ -57,6 +57,18 @@ AddonsRequest addons_request_of(std::optional<std::string> const& url_query)
     for (auto const& [name, value] : query_fields(*url_query)) {
         if (name == "install" && !value.empty())
             request.install = value;
+        else if (name == "from" && !value.empty())
+            request.from = value;
+        else if (name == "offer" || name == "accept" || name == "decline") {
+            std::uint64_t token = 0;
+            bool number = !value.empty() && value.size() < 18;
+            for (char const c : value) {
+                number = number && c >= '0' && c <= '9';
+                token = token * 10 + static_cast<std::uint64_t>(c - '0');
+            }
+            if (number)
+                (name == "offer" ? request.offer : name == "accept" ? request.accept : request.decline) = token;
+        }
         else if (name == "choose")
             (value == "folder" ? request.choose_folder : request.choose_file) = true;
         else if (name == "on" && !value.empty())
@@ -89,9 +101,38 @@ std::string addons_page(AddonsPageContent const& content)
             body += "<br><span class=\"muted\">" + escaped(line) + "</span>";
         body += "</p>\n";
     }
+    if (content.offer) {
+        // What the reader is asked before an extension is added: what it is,
+        // where it came from, and what it asks to be allowed to do.
+        ext::Offer const& offer = *content.offer;
+        std::string const token = std::to_string(offer.token);
+        body += "<div class=\"card pad offer\"><h2>";
+        body += offer.installed_version.empty() ? "Add " + escaped(offer.entry.name) + "?"
+            : offer.installed_version == offer.entry.version ? "Install " + escaped(offer.entry.name) + " again?"
+                                                             : "Update " + escaped(offer.entry.name) + " from " + escaped(offer.installed_version) + " to "
+                                                                 + escaped(offer.entry.version) + "?";
+        body += "</h2><p class=\"muted\" style=\"margin: 0\">Version " + escaped(offer.entry.version) + " \xC2\xB7 " + escaped(origin_words(offer.entry))
+            + "</p>";
+        if (!offer.entry.description.empty())
+            body += "<p>" + escaped(offer.entry.description) + "</p>";
+        if (offer.warnings.empty()) {
+            body += "<p>It asks for nothing beyond its own pages and storage.</p>";
+        } else {
+            body += "<p>It can:</p><ul>";
+            for (std::string const& warning : offer.warnings)
+                body += "<li>" + escaped(warning) + "</li>";
+            body += "</ul>";
+        }
+        if (offer.entry.signature == ext::Signature::Unchecked)
+            body += "<p class=\"hint\">A Firefox package's signature is not checked yet: add it only if you trust where it came from.</p>";
+        else if (offer.entry.signature == ext::Signature::None && !offer.entry.unpacked())
+            body += "<p class=\"hint\">This package is not signed: add it only if you trust where it came from.</p>";
+        body += "<p><a class=\"button primary\" href=\"about:addons?accept=" + token + "\">Add</a> <a class=\"button\" href=\"about:addons?decline="
+            + token + "\">Cancel</a></p></div>\n";
+    }
     if (!content.runs) {
-        body += "<p class=\"notice\">Extensions run here: their background, their own pages, and their scripts in the pages you visit. "
-                "Their toolbar buttons and their control over network requests are still being built.</p>\n";
+        body += "<p class=\"notice\">Extensions run here: their background, their toolbar buttons, their own pages, and their scripts in "
+                "the pages you visit. Their control over network requests, which blockers rely on, is still being built.</p>\n";
     }
 
     std::size_t on = 0;
@@ -103,6 +144,9 @@ std::string addons_page(AddonsPageContent const& content)
     body += "<a class=\"place\" href=\"about:themes\"><span class=\"label\">Themes</span></a>\n</div>\n";
     body += "<div class=\"card pad\"><h3>Add one</h3>"
             "<p class=\"hint\" style=\"margin: 0\">Extensions made for Firefox (.xpi) and for Chrome (.crx) both install here.</p>"
+            "<form action=\"about:addons\"><input name=\"from\" placeholder=\"An add-on\xE2\x80\x99s address at either store\">"
+            "<button>Get it</button></form>"
+            "<p class=\"hint\">Paste the address of its page at addons.mozilla.org or at the Chrome Web Store.</p>"
             "<p><a class=\"button\" href=\"about:addons?choose=file\">Install from a file\xE2\x80\xA6</a></p>"
             "<p><a href=\"about:addons?choose=folder\">Load a folder, for development\xE2\x80\xA6</a></p>"
             "<p class=\"hint\">A Chrome package's signature is checked before it is installed. "
@@ -153,7 +197,7 @@ std::string addons_page(AddonsPageContent const& content)
             if (entry.enabled && !entry.options_page.empty())
                 body += "<a class=\"button\" href=\"" + escaped(entry.base_address() + entry.options_page) + "\">Options</a>";
             if (entry.unpacked())
-                body += "<a class=\"button\" href=\"" + escaped(addons_install_address(entry.path)) + "\">Reload</a>";
+                body += "<a class=\"button\" href=\"" + escaped(addons_install_address(entry.path) + "&sure=1") + "\">Reload</a>";
             body += "<a class=\"button danger\" href=\"" + escaped(asking("remove", entry.id)) + "\">Remove</a></div>";
         }
         body += "</div></div>\n";
@@ -172,6 +216,11 @@ std::string addons_page(AddonsPageContent const& content)
 .addon .acts { margin-top: 10px }
 .addon .acts a.button { padding: 4px 11px; font-size: 13px; margin: 0 8px 0 0 }
 .addon .sure { font-size: 13px; color: #a5342a; margin-right: 8px }
+.offer { margin: 0 0 20px 0; border-color: #1f5fbf }
+.offer h2 { margin: 0 0 4px 0 }
+.offer ul { margin: 4px 0 12px 0 }
+.side form { display: flex; gap: 6px; margin: 0 0 6px 0 }
+.side form input { flex: 1; min-width: 0 }
 </style>
 )";
     return internal_page("Add-ons", body, std::string(manager_page_style()) + std::string(own_style));

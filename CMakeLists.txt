@@ -397,8 +397,10 @@ add_library(sashfold_core STATIC
   src/ext/MatchPattern.cpp
   src/ext/Messages.cpp
   src/ext/Package.cpp
+  src/ext/Permissions.cpp
   src/ext/Resources.cpp
   src/ext/Storage.cpp
+  src/ext/Stores.cpp
   src/ext/Store.cpp
   src/gpu/FramePlan.cpp
   src/gpu/YuvPicture.cpp

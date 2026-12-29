@@ -58,6 +58,7 @@
 #include "ext/Api.h"
 #include "ext/Resources.h"
 #include "ext/Store.h"
+#include "ext/Stores.h"
 #include "ui/AddonsPage.h"
 #include "ui/DownloadList.h"
 #include "ui/DownloadManager.h"
@@ -1762,6 +1763,9 @@ struct Browser::Impl {
     // Set by a download that turned out to be a theme and was put on: the
     // page the reader was on stays, and nothing was saved.
     bool theme_adopted = false;
+    // A download turned out to be an extension's package: the offer made of
+    // it, which the tab is sent to the add-ons page to show.
+    std::uint64_t extension_offered = 0;
     // What the themes page says at its top the next time it is drawn: the
     // theme just put on from it.
     std::string themes_notice;
@@ -10256,6 +10260,15 @@ struct Browser::Impl {
             theme_adopted = true;
             return "Theme put on: " + *put_on + " \xe2\x80\x94 it is under Themes in the menu from now on";
         }
+        // An extension's package: looked at and offered on the add-ons page,
+        // where the reader adds it or does not. Nothing is installed here.
+        if (ascii_ci_equals(type, "application/x-xpinstall") || ascii_ci_equals(type, "application/x-chrome-extension") || name.ends_with(".xpi")
+            || name.ends_with(".crx")) {
+            if (std::optional<ext::Offer> const offer = extensions->offer_archive(response.body, name)) {
+                extension_offered = offer->token;
+                return "Offered on the add-ons page: " + offer->entry.name;
+            }
+        }
         if (downloads_directory.empty()) {
             entry.internal = true;
             set_document(entry, unsupported_content_page(url, type, response.body.size()));
@@ -10762,6 +10775,17 @@ struct Browser::Impl {
             HistoryEntry const* const from = tab.current();
             if (from && from->url.scheme == "about" && from->url.serialize_path() == "downloads")
                 downloads_notice = download_status + ".";
+            refresh_hover();
+            dirty.mark();
+            return false;
+        }
+        if (extension_offered != 0) {
+            // An extension's package: nothing was saved and nothing added;
+            // the tab goes to the page that shows what it is.
+            std::uint64_t const token = std::exchange(extension_offered, 0);
+            tab.status = download_status;
+            if (std::optional<net::Url> const offer = net::parse_url("about:addons?offer=" + std::to_string(token)))
+                queue(load.tab, *offer, Mode::Push);
             refresh_hover();
             dirty.mark();
             return false;
@@ -13843,7 +13867,34 @@ struct Browser::Impl {
                     ask_shell([choice, answer_to](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice, answer_to); });
                 else
                     open_file_chooser(tab_index, nullptr, std::move(choice), answer_to);
+            } else if (request.install && !request.sure) {
+                // Looked at first: the reader is shown what it is and what
+                // it asks for, and adds it from there.
+                std::vector<std::string> problems;
+                content.offer = extensions->offer(*request.install, &problems);
+                if (!content.offer) {
+                    content.notice = "That cannot be installed.";
+                    content.details = std::move(problems);
+                }
+            } else if (request.from) {
+                content.offer = offer_from_store(*request.from, tab_index, content);
+            } else if (request.accept) {
+                std::optional<ext::Offer> const offer = extensions->offered(*request.accept);
+                std::vector<std::string> problems;
+                std::optional<std::string> const id = extensions->accept(*request.accept, unix_now(), &problems);
+                std::optional<ext::Installed> const installed = id ? extensions->find(*id) : std::nullopt;
+                if (installed) {
+                    content.notice = (offer && !offer->installed_version.empty() && offer->installed_version != installed->version ? "Updated " : "Installed ")
+                        + installed->name + " " + installed->version + ".";
+                } else {
+                    content.notice = "That was not installed.";
+                    content.details = std::move(problems);
+                }
+            } else if (request.decline) {
+                extensions->decline(*request.decline);
             } else if (request.install) {
+                // Without the asking: a developer's folder read again, and a
+                // harness's own installs.
                 std::vector<std::string> problems;
                 std::optional<ext::Installed> const earlier_by_path = [&]() -> std::optional<ext::Installed> {
                     for (ext::Installed const& one : extensions->list()) {
@@ -13887,6 +13938,13 @@ struct Browser::Impl {
                 }
             }
         }
+        // An offer made elsewhere — a package the reader downloaded — is
+        // shown whoever sent the tab here: showing it adds nothing.
+        if (request.offer && !content.offer) {
+            content.offer = extensions->offered(*request.offer);
+            if (!content.offer)
+                content.notice = "That offer is no longer there: choose the extension again.";
+        }
         if (request.acts()) {
             if (std::optional<net::Url> const view = net::parse_url("about:addons")) {
                 entry.url = *view;
@@ -13895,6 +13953,90 @@ struct Browser::Impl {
         }
         content.extensions = extensions->list();
         return addons_page(content);
+    }
+
+    // An extension fetched from one of the two stores by the address of its
+    // page there, and offered. Mozilla's catalog is asked where the package
+    // is and what hash it must have; Chrome's is fetched by its id, and its
+    // signature has to name that id. Nothing is installed here.
+    std::optional<ext::Offer> offer_from_store(std::string const& pasted, std::size_t tab_index, AddonsPageContent& content)
+    {
+        ext::StoreAddress const where = ext::parse_store_address(pasted);
+        std::string const container = tab_index < tabs.size() ? tabs[tab_index].container : std::string();
+        auto const fetched = [&](std::string const& from) -> std::optional<net::FetchResponse> {
+            std::optional<net::Url> const url = net::parse_url(from);
+            if (!url) {
+                content.details.push_back("Not an address: " + from);
+                return std::nullopt;
+            }
+            net::FetchResult result = loader.load(*url, "", true, container);
+            if (!result.response) {
+                content.details.push_back(result.error);
+                return std::nullopt;
+            }
+            if (result.response->status != 200 && result.response->status != 0) {
+                content.details.push_back(url->host + " answered " + std::to_string(result.response->status));
+                return std::nullopt;
+            }
+            return std::move(*result.response);
+        };
+        std::vector<std::uint8_t> package;
+        std::string named;
+        if (where.kind == ext::StoreAddress::Kind::Firefox) {
+            std::string asked = extensions->catalog();
+            if (std::size_t const slot = asked.find("%s"); slot != std::string::npos)
+                asked.replace(slot, 2, where.name);
+            std::optional<net::FetchResponse> const answer = fetched(asked);
+            std::optional<ext::CatalogEntry> const listed = answer
+                ? ext::parse_catalog_entry(std::string_view(reinterpret_cast<char const*>(answer->body.data()), answer->body.size()), answer->final_url)
+                : std::nullopt;
+            if (!listed) {
+                content.notice = "That add-on could not be found at addons.mozilla.org.";
+                return std::nullopt;
+            }
+            if (listed->type == "statictheme") {
+                content.notice = "That is a theme: it is put on from the themes page.";
+                return std::nullopt;
+            }
+            std::optional<net::FetchResponse> file = fetched(listed->package_url);
+            if (!file) {
+                content.notice = "Its package could not be fetched.";
+                return std::nullopt;
+            }
+            if (!listed->sha256.empty() && ext::sha256_hex(file->body) != listed->sha256) {
+                content.notice = "What arrived is not the package the store lists: its hash is another. Nothing was installed.";
+                return std::nullopt;
+            }
+            package = std::move(file->body);
+            named = where.name + ".xpi";
+        } else if (where.kind == ext::StoreAddress::Kind::Chrome) {
+            std::string const packages = extensions->chrome_packages();
+            std::optional<net::FetchResponse> file = fetched(packages.empty() ? chrome_crx_url(where.name) : packages + where.name + ".crx");
+            if (!file || file->body.empty()) {
+                content.notice = "That extension could not be fetched from the Chrome Web Store.";
+                return std::nullopt;
+            }
+            package = std::move(file->body);
+            named = where.name + ".crx";
+        } else {
+            content.notice = "That is not an add-on's address at addons.mozilla.org or the Chrome Web Store.";
+            return std::nullopt;
+        }
+        std::vector<std::string> problems;
+        std::optional<ext::Offer> offer = extensions->offer_archive(std::move(package), named, &problems);
+        if (!offer) {
+            content.notice = "That cannot be installed.";
+            content.details = std::move(problems);
+            return std::nullopt;
+        }
+        // A Chrome package is the one that was asked for only if its
+        // signature names the id in the address.
+        if (where.kind == ext::StoreAddress::Kind::Chrome && offer->entry.id != where.name) {
+            extensions->decline(offer->token);
+            content.notice = "What arrived is signed as another extension than the one asked for. Nothing was installed.";
+            return std::nullopt;
+        }
+        return offer;
     }
 
     // The page about the reader's downloads (ui/DownloadsPage.h), drawn as

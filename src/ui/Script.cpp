@@ -1018,6 +1018,22 @@ struct Runner {
             if (std::find(folders.made.begin(), folders.made.end(), folder) == folders.made.end())
                 folders.made.push_back(folder);
             browser.set_extensions_directory(folder.string());
+        } else if (command == "offer-extension") {
+            // `offer-extension <path>`: the address the file chooser's answer
+            // becomes — the package is looked at, and the reader is asked.
+            std::optional<net::Url> const url = net::parse_url(addons_install_address(resolve(argument).string()));
+            if (!url)
+                return fail("offer-extension: not a path: " + argument);
+            browser.open(*url);
+            settle();
+        } else if (command == "extension-stores") {
+            // `extension-stores <folder>`: the two stores are answered from a
+            // folder of the test's: Mozilla's catalog by
+            // <folder>/catalog-<slug>.json, Chrome's packages by <folder>/<id>.crx.
+            std::string where = resolve(argument).generic_string();
+            if (!where.starts_with("/"))
+                where = "/" + where;
+            browser.extension_store()->set_sources("file://" + where + "/catalog-%s.json", "file://" + where + "/");
         } else if (command == "assert-extension-buttons") {
             // `assert-extension-buttons <titles>`: the extensions' buttons on
             // the toolbar, each by its title — its badge after it in
@@ -1037,7 +1053,8 @@ struct Runner {
             // named relative to the script — the address the file chooser's
             // answer becomes. It installs only where that page is the one
             // in the tab, as any act of the page's.
-            std::optional<net::Url> const url = net::parse_url(addons_install_address(resolve(argument).string()));
+            // (With the asking passed over; `offer-extension` stops at it.)
+            std::optional<net::Url> const url = net::parse_url(addons_install_address(resolve(argument).string()) + "&sure=1");
             if (!url)
                 return fail("install-extension: not a path: " + argument);
             browser.open(*url);

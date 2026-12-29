@@ -8,7 +8,7 @@ extensions-folder
 open about:addons
 assert-title Add-ons
 assert-text No extensions are installed.
-assert-text Extensions run here: their background, their own pages
+assert-text Extensions run here: their background, their toolbar buttons
 
 # A Chrome package: its signature is checked, and the page says who it is.
 install-extension ../fixtures/extensions/sample.crx
@@ -133,6 +133,67 @@ open addons-trap.html
 click-text offlink
 assert-text 1 of 1 on
 assert-no-text Turned off
+
+# Asked before it is added: what it is, where it came from and what it
+# asks to be allowed to do. Declined, nothing is added.
+click-text-nth 1 Remove
+click-text-nth 2 Remove
+assert-text No extensions are installed.
+offer-extension ../fixtures/extensions/sample.crx
+assert-url about:addons
+assert-text Add Sample Notes?
+assert-text Version 1.4.2 · A Chrome package · Manifest V3 · Signed by its publisher
+assert-text Read and change all your data on all websites
+assert-text Read your browsing history
+assert-text No extensions are installed.
+click-text Cancel
+assert-no-text Add Sample Notes?
+assert-text No extensions are installed.
+# Accepted, it is.
+offer-extension ../fixtures/extensions/sample.crx
+# (The page's heading, the question and the box beside the list say "Add"
+# too: the button is the third.)
+click-text-nth 3 Add
+assert-text Installed Sample Notes 1.4.2.
+assert-text 1 of 1 on
+# Offered again, it says so; a page of the web cannot accept an offer.
+offer-extension ../fixtures/extensions/sample.crx
+assert-text Install Sample Notes again?
+open addons-trap.html
+click-text acceptlink
+assert-no-text Installed Sample Notes
+click-text-nth 1 Remove
+click-text-nth 2 Remove
+
+# From the stores, by the address of its page there. Mozilla's catalog says
+# where the package is and what hash it has to have; Chrome's package has
+# to be signed as the extension that was asked for.
+extension-stores stores
+open addons-trap.html
+click-text fromlink
+assert-title Add-ons
+assert-no-text Add Sample Notes?
+open about:addons
+page-script location.href = "about:addons?from=" + encodeURIComponent("https://addons.mozilla.org/en-US/firefox/addon/sample-notes/")
+assert-text Add Sample Notes?
+assert-text A Firefox package · Manifest V3 · Not signed
+assert-text This package is not signed
+click-text-nth 3 Add
+assert-text Installed Sample Notes 1.4.2.
+page-script location.href = "about:addons?from=" + encodeURIComponent("https://addons.mozilla.org/en-US/firefox/addon/changed-notes/")
+assert-text its hash is another
+page-script location.href = "about:addons?from=" + encodeURIComponent("https://addons.mozilla.org/en-US/firefox/addon/a-theme/")
+assert-text That is a theme
+page-script location.href = "about:addons?from=" + encodeURIComponent("https://chromewebstore.google.com/detail/sample-notes/degkfnehkilfheoamlbfkpdcbdjcpgbe")
+assert-text Add Sample Notes?
+assert-text Signed by its publisher
+click-text-nth 3 Add
+assert-text 2 of 2 on
+page-script location.href = "about:addons?from=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+assert-text signed as another extension than the one asked for
+page-script location.href = "about:addons?from=" + encodeURIComponent("https://example.org/somewhere")
+assert-text That is not an add-on's address
+assert-text 2 of 2 on
 
 # Read back as the next start would read it: both are there again.
 profile-restore extensions.json
