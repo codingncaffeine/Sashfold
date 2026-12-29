@@ -475,7 +475,8 @@ bool is_shell_method(std::string_view method)
         return true; // the frames of a tab's page: the page's to tell
     if (Scripts::answers(method))
         return false; // the scripts an extension registers: the store's
-    if (method.starts_with("downloads.") || method.starts_with("offscreen.") || method.starts_with("notifications."))
+    if (method.starts_with("downloads.") || method.starts_with("offscreen.") || method.starts_with("notifications.")
+        || method.starts_with("sidePanel."))
         return true; // the downloads are the shell's, the pages shown nowhere and the desktop's notices
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }

@@ -2699,6 +2699,7 @@ struct Browser::Impl {
         std::unique_ptr<Tab> tab;
         bool panel = false; // the extension's popup, and not its background
         bool offscreen = false; // a document it asked for through the offscreen API
+        bool dock = false; // its side panel, open beside the page in front
         // Who is waiting to hear that an offscreen document has loaded: the
         // context that asked for it, and the reply it waits for.
         std::uint64_t asked_by = 0;
@@ -2840,12 +2841,16 @@ struct Browser::Impl {
                     panel.reset();
                     dirty.mark();
                 }
+                if (page.dock) {
+                    dock.reset();
+                    dirty.mark();
+                }
             }
             return !stays;
         });
         for (ext::Installed const& entry : list) {
             if (!entry.enabled
-                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.offscreen && page.extension == entry.id; }))
+                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.dock && !page.offscreen && page.extension == entry.id; }))
                 continue;
             std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
             std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
@@ -3116,6 +3121,12 @@ struct Browser::Impl {
             if (tab.id == over && tab.current())
                 button_presses[{ installed->id, over }] = page_identity(tab.current()->url);
         }
+        // Its button opens its side panel, where it asked for that
+        // (sidePanel.setPanelBehavior), and closes it again.
+        if (dock_on_button.contains(installed->id) && (!dock_path_of(*loaded).empty() || (dock && dock->extension == installed->id))) {
+            toggle_dock(which);
+            return;
+        }
         std::string const popup = button.popup_for(over);
         if (popup.empty()) {
             for (Tab& tab : tabs) {
@@ -3353,6 +3364,475 @@ struct Browser::Impl {
         frame.set_clip(inner);
         frame.blit(*panel->picture, inner.x, inner.y);
         frame.set_clip(std::nullopt);
+    }
+
+    // --- An extension's side panel --------------------------------------------------
+    // A page of the extension's own kept open beside the page in front,
+    // down the right of the window under the toolbar: Chrome's side_panel
+    // and Firefox's sidebar_action. Like the popup it is a side page that
+    // is shown, in an engine of its own and in no tab; unlike the popup it
+    // stays while the tabs change, takes its room from the page (the page
+    // is that much narrower) and is closed only by its cross, its
+    // extension or the reader. A strip over it names it, and its edge is
+    // dragged to make it wider or narrower.
+    struct OpenDock {
+        std::string extension;
+        std::string path; // the page it shows, as the extension names it
+        std::string title;
+        std::shared_ptr<Bitmap const> icon;
+        std::shared_ptr<Bitmap const> picture; // its page as last painted
+        std::uint64_t pictures_taken = 0;
+        int turns = 0; // taken while it had no picture of the room it has
+        int buttons = 0; // of the pointer, pressed on its page and not yet let go
+        bool pointer_on = false;
+        bool keys = false; // the keyboard is its page's: it was pressed last
+        bool sizing = false; // its edge is being dragged
+        bool close_hot = false; // the pointer is over its cross
+        bool close_pressed = false;
+    };
+    std::optional<OpenDock> dock;
+    // How wide the reader dragged it, in CSS pixels; 0: as wide as it comes.
+    int dock_width = 0;
+    // A script's commands are for the side panel, and not for the tab in front.
+    bool address_dock = false;
+
+    SidePage* dock_page()
+    {
+        for (SidePage& side : side_pages) {
+            if (side.dock)
+                return &side;
+        }
+        return nullptr;
+    }
+    Tab* dock_tab()
+    {
+        SidePage* const side = dock ? dock_page() : nullptr;
+        return side ? side->tab.get() : nullptr;
+    }
+    Tab const* dock_tab() const
+    {
+        if (!dock)
+            return nullptr;
+        for (SidePage const& side : side_pages) {
+            if (side.dock)
+                return side.tab.get();
+        }
+        return nullptr;
+    }
+    // Its width in the frame's pixels: between 240 and 640 CSS pixels, and
+    // never more than half the window.
+    int dock_wide() const
+    {
+        int const wanted = std::clamp(dock_width > 0 ? dock_width : 360, 240, 640);
+        return std::max(1, std::min(static_cast<int>(static_cast<float>(wanted) * scale), width / 2));
+    }
+    // Its parts: a line down its left edge, the strip, a line under the
+    // strip, and its page below.
+    Rect dock_strip_rect(ChromeLayout const& c) const
+    {
+        int const line = std::max(1, theme.border_width);
+        return Rect { c.dock.x + line, c.dock.y, std::max(0, c.dock.width - line), std::min(theme.find_height, c.dock.height) };
+    }
+    Rect dock_page_rect(ChromeLayout const& c) const
+    {
+        int const line = std::max(1, theme.border_width);
+        Rect const strip = dock_strip_rect(c);
+        return Rect { strip.x, strip.bottom() + line, strip.width, std::max(0, c.dock.bottom() - strip.bottom() - line) };
+    }
+    Rect dock_close_rect(ChromeLayout const& c) const
+    {
+        Rect const strip = dock_strip_rect(c);
+        int const size = std::min(theme.button_size, std::max(1, strip.height - 2));
+        return Rect { strip.right() - theme.padding - size, strip.y + (strip.height - size) / 2, size, size };
+    }
+    // Where a press begins a drag of its edge: a few pixels either side of the line.
+    Rect dock_edge_rect(ChromeLayout const& c) const
+    {
+        int const reach = std::max(2, static_cast<int>(3 * scale));
+        return c.dock.is_empty() ? Rect {} : Rect { c.dock.x - reach, c.dock.y, 2 * reach + 1, c.dock.height };
+    }
+    std::pair<int, int> to_dock(ChromeLayout const& c, int x, int y) const
+    {
+        Rect const rect = dock_page_rect(c);
+        return { x - rect.x, y - rect.y };
+    }
+
+    // What an extension's script said of its side panel (sidePanel.setOptions,
+    // sidebarAction.setPanel): for every tab, and for one tab over that.
+    struct DockSaid {
+        std::optional<std::string> path;
+        std::optional<bool> enabled;
+    };
+    std::map<std::string, DockSaid> dock_said;
+    std::map<std::pair<std::string, std::uint64_t>, DockSaid> dock_said_in_tab;
+    // The extensions whose button opens their side panel
+    // (sidePanel.setPanelBehavior), and the titles scripts gave their panels.
+    std::set<std::string> dock_on_button;
+    std::map<std::string, std::string> dock_titles;
+
+    // The page an extension names for its side panel over a tab: what its
+    // script set for the tab, else for every tab, else its manifest's;
+    // empty when it has none, or has turned it off there.
+    std::string dock_path_for(ext::Loaded const& loaded, std::uint64_t tab) const
+    {
+        std::string const& id = loaded.entry.id;
+        auto const here = dock_said_in_tab.find({ id, tab });
+        auto const everywhere = dock_said.find(id);
+        DockSaid const* const one = here != dock_said_in_tab.end() ? &here->second : nullptr;
+        DockSaid const* const all = everywhere != dock_said.end() ? &everywhere->second : nullptr;
+        bool const enabled = one && one->enabled ? *one->enabled : all && all->enabled ? *all->enabled : true;
+        if (!enabled)
+            return {};
+        if (one && one->path)
+            return *one->path;
+        if (all && all->path)
+            return *all->path;
+        return loaded.manifest.side_panel;
+    }
+    std::string dock_path_of(ext::Loaded const& loaded) { return dock_path_for(loaded, front_tab_for_extensions()); }
+
+    // The extension is told its side panel opened or closed.
+    void tell_of_dock(std::string const& extension, std::string const& path, bool opened)
+    {
+        extensions->bus().post_all(extension,
+            std::string("{\"type\":\"event\",\"name\":\"sidePanel.") + (opened ? "onOpened" : "onClosed") + "\",\"args\":[{\"windowId\":1,\"path\":"
+                + ext::json_quoted(path) + "}]}",
+            [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+    }
+
+    // What a script says of its extension's side panel: Chrome's sidePanel
+    // and Firefox's sidebarAction, which is the same panel under other names.
+    ext::ApiAnswer side_panel_call(ext::Installed const& installed, ext::Loaded const& loaded, std::string const& method, JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        JsonValue const* const details = args.get("details");
+        JsonValue const* const named = details ? details->get("tabId") : nullptr;
+        std::uint64_t const tab = named && named->is_number() && named->as_number() > 0 ? static_cast<std::uint64_t>(named->as_number()) : 0;
+        std::uint64_t const asked_of = tab != 0 ? tab : front_tab_for_extensions();
+        std::string const& id = installed.id;
+        bool const ours = dock && dock->extension == id;
+        auto const open_here = [&]() {
+            std::string const path = dock_path_for(loaded, front_tab_for_extensions());
+            if (path.empty()) {
+                answer.error = "No active side panel for tabId: " + std::to_string(front_tab_for_extensions());
+                return;
+            }
+            // Only when the reader has just acted: a panel does not open by itself.
+            if (std::chrono::steady_clock::now() >= activation_until) {
+                answer.error = method.starts_with("sidePanel.open") ? "`sidePanel.open()` may only be called in response to a user gesture."
+                                                                    : "sidebarAction.open may only be called from a user input handler";
+                return;
+            }
+            if (!ours)
+                open_dock(installed, loaded, path);
+        };
+        if (method == "sidePanel.setOptions") {
+            DockSaid& said = tab != 0 ? dock_said_in_tab[{ id, tab }] : dock_said[id];
+            if (JsonValue const* const path = details ? details->get("path") : nullptr; path && path->is_string())
+                said.path = path->as_string();
+            if (JsonValue const* const enabled = details ? details->get("enabled") : nullptr; enabled && enabled->is_bool())
+                said.enabled = enabled->as_bool();
+        } else if (method == "sidePanel.getOptions") {
+            std::string const path = dock_path_for(loaded, asked_of);
+            answer.json = "{\"enabled\":" + std::string(path.empty() && !loaded.manifest.side_panel.empty() ? "false" : "true");
+            if (!path.empty())
+                answer.json += ",\"path\":" + ext::json_quoted(path);
+            if (tab != 0)
+                answer.json += ",\"tabId\":" + std::to_string(tab);
+            answer.json += "}";
+        } else if (method == "sidePanel.setPanelBehavior") {
+            if (JsonValue const* const on = details ? details->get("openPanelOnActionClick") : nullptr; on && on->is_bool()) {
+                if (on->as_bool())
+                    dock_on_button.insert(id);
+                else
+                    dock_on_button.erase(id);
+            }
+        } else if (method == "sidePanel.getPanelBehavior") {
+            answer.json = std::string("{\"openPanelOnActionClick\":") + (dock_on_button.contains(id) ? "true" : "false") + "}";
+        } else if (method == "sidePanel.open") {
+            open_here();
+        } else if (method == "sidePanel.close") {
+            if (ours)
+                close_dock();
+        } else if (method == "sidePanel.toggle") {
+            if (ours)
+                close_dock();
+            else
+                open_here();
+        } else if (method == "sidePanel.isOpen") {
+            answer.json = ours ? "true" : "false";
+        } else if (method == "sidePanel.getPanel") {
+            std::string const path = dock_path_for(loaded, asked_of);
+            std::optional<net::Url> const url = path.empty() ? std::nullopt : extension_destination(loaded, path);
+            answer.json = ext::json_quoted(url ? url->serialize() : std::string());
+        } else if (method == "sidePanel.setTitle") {
+            JsonValue const* const title = details ? details->get("title") : nullptr;
+            if (title && title->is_string())
+                dock_titles[id] = title->as_string();
+            else
+                dock_titles.erase(id);
+            if (ours)
+                dock->title = dock_titles.contains(id) ? dock_titles[id] : installed.name;
+        } else if (method == "sidePanel.getTitle") {
+            auto const set = dock_titles.find(id);
+            answer.json = ext::json_quoted(set != dock_titles.end() ? set->second : installed.name);
+        } else if (method == "sidePanel.setIcon") {
+            // (The strip shows the extension's own picture.)
+        } else if (method == "sidePanel.getLayout") {
+            answer.json = "{\"side\":\"right\"}";
+        } else {
+            answer.error = method + " is not supported yet.";
+        }
+        dirty.mark();
+        return answer;
+    }
+
+    void open_dock(ext::Installed const& installed, ext::Loaded const& loaded, std::string const& path)
+    {
+        std::optional<net::Url> const url = path.empty() ? std::nullopt : extension_destination(loaded, path);
+        if (!url)
+            return;
+        close_dock();
+        SidePage page;
+        page.extension = installed.id;
+        page.revision = installed.revision;
+        page.dock = true;
+        page.tab = std::make_unique<Tab>();
+        page.tab->side = true;
+        page.tab->panel = true;
+        page.tab->panel_room = Rect { 0, 0, dock_wide(), std::max(1, height / 2) };
+        page.tab->history.push_back(blank_entry());
+        Tab& tab = *page.tab;
+        side_pages.push_back(std::move(page));
+        OpenDock opened;
+        opened.extension = installed.id;
+        opened.path = path;
+        opened.title = dock_titles.contains(installed.id) ? dock_titles[installed.id] : installed.name;
+        for (ExtensionButton const& button : extension_buttons) {
+            if (button.extension == installed.id)
+                opened.icon = button.icon;
+        }
+        dock = std::move(opened);
+        ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+        tell_of_dock(installed.id, path, true);
+        dirty.mark();
+    }
+
+    void close_dock()
+    {
+        if (!dock)
+            return;
+        tell_of_dock(dock->extension, dock->path, false);
+        dock.reset();
+        std::erase_if(side_pages, [&](SidePage& page) {
+            if (!page.dock)
+                return false;
+            stop_side_page(page);
+            return true;
+        });
+        dirty.mark();
+    }
+
+    // The side panel of the nth button's extension opened, or closed when
+    // it is the one open; false when that extension has none.
+    bool toggle_dock(std::size_t which)
+    {
+        if (which >= extension_buttons.size())
+            return false;
+        std::optional<ext::Installed> const installed = extensions->find(extension_buttons[which].extension);
+        std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
+        if (!loaded)
+            return false;
+        if (dock && dock->extension == installed->id) {
+            close_dock();
+            return true;
+        }
+        std::string const path = dock_path_of(*loaded);
+        if (path.empty())
+            return false;
+        open_dock(*installed, *loaded, path);
+        return dock.has_value();
+    }
+
+    // The side panel's page as it is painted now, taken where it is new.
+    bool take_dock_picture()
+    {
+        SidePage* const side = dock ? dock_page() : nullptr;
+        Engine* const engine = side ? engine_of(*side->tab) : nullptr;
+        if (!engine)
+            return false;
+        std::shared_ptr<PagePicture const> now;
+        if (engine->threaded) {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            if (engine->pictures == dock->pictures_taken)
+                return false;
+            dock->pictures_taken = engine->pictures;
+            now = engine->picture;
+        } else {
+            ask(*side->tab, paint_for_shell);
+            if (!dock || engine->pictures == dock->pictures_taken)
+                return false;
+            dock->pictures_taken = engine->pictures;
+            now = engine->picture;
+        }
+        dock->picture = now ? now->get() : nullptr;
+        dirty.mark();
+        return true;
+    }
+
+    // Whether its picture is of the room it has now.
+    bool dock_current() const
+    {
+        Tab const* const tab = dock_tab();
+        return tab && dock->picture && dock->picture->width() == tab->panel_room.width && dock->picture->height() == tab->panel_room.height;
+    }
+    // Whether there is a step of keeping the side panel still to take: its
+    // page has not been painted in the room it has. (A page that never
+    // paints is not waited for without end.)
+    bool dock_unsettled() const { return dock && dock_tab() && !dock_current() && dock->turns < 400; }
+
+    // One step of keeping the side panel: its page given the room the
+    // window has for it, and its picture taken. Whether anything was done.
+    bool tend_dock()
+    {
+        if (engine_self || !dock)
+            return false;
+        SidePage* const side = dock_page();
+        if (!side) {
+            dock.reset();
+            dirty.mark();
+            return true;
+        }
+        // What it shows follows the tab in front: another page where the
+        // extension named one for that tab, and none where it turned its
+        // panel off there.
+        if (std::shared_ptr<ext::Loaded const> const loaded = extensions->open(dock->extension)) {
+            std::string const path = dock_path_of(*loaded);
+            if (path.empty()) {
+                close_dock();
+                return true;
+            }
+            if (path != dock->path) {
+                if (std::optional<net::Url> const url = extension_destination(*loaded, path)) {
+                    dock->path = path;
+                    ask(*side->tab, [where = *url](Browser& its_page) { its_page.open(where); });
+                    dirty.mark();
+                    return true;
+                }
+            }
+        }
+        Tab& tab = *side->tab;
+        Rect const page = dock_page_rect(layout_chrome());
+        Rect const room { 0, 0, std::max(1, page.width), std::max(1, page.height) };
+        bool did = false;
+        if (room != tab.panel_room) {
+            tab.panel_room = room;
+            dock->turns = 0;
+            ask(tab, [](Browser& its_page) { its_page.m_impl->dirty.mark(); });
+            dirty.mark();
+            did = true;
+        }
+        if (take_dock_picture())
+            return true;
+        if (dock && !dock_current())
+            ++dock->turns;
+        return did;
+    }
+
+    void paint_dock(ChromeLayout const& c)
+    {
+        if (!dock || c.dock.is_empty())
+            return;
+        Theme const& t = theme;
+        Rect const strip = dock_strip_rect(c);
+        Rect const page = dock_page_rect(c);
+        frame.fill_rect(c.dock, t.side_panel_border);
+        frame.fill_rect(strip, t.side_panel_background);
+        frame.fill_rect(page, t.side_panel_background);
+        // The strip: the extension's picture, its name, and the cross.
+        Rect const close = dock_close_rect(c);
+        int left = strip.x + t.padding;
+        int const size = std::min(t.tab_icon_size, std::max(1, strip.height - 2));
+        if (dock->icon) {
+            frame.draw_scaled(*dock->icon, Rect { left, strip.y + (strip.height - size) / 2, size, size });
+            left += size + t.padding;
+        }
+        std::u32string title = decode_utf8(dock->title);
+        float const room = static_cast<float>(std::max(0, close.x - t.padding - left));
+        if (text_width(title, t.font_size) > room) {
+            while (!title.empty() && text_width(title + U"\u2026", t.font_size) > room)
+                title.pop_back();
+            title += U"\u2026";
+        }
+        frame.set_clip(Rect { left, strip.y, std::max(0, close.x - left), strip.height });
+        draw_text(frame, title, static_cast<float>(left), centered_baseline(strip, t.font_size), t.font_size, t.side_panel_text);
+        frame.set_clip(std::nullopt);
+        if (dock->close_hot)
+            frame.fill_round_rect(close, t.button_corner_radius, dock->close_pressed ? t.button_active_background : t.button_hover_background);
+        draw_icon(frame, Icon::Close, close, std::max(8, close.width / 2), t.side_panel_text);
+        if (dock->picture) {
+            frame.set_clip(page);
+            frame.blit(*dock->picture, page.x, page.y);
+            frame.set_clip(std::nullopt);
+        }
+    }
+
+    // Whether a key is the side panel's page's: it has the keyboard, and
+    // the key is no command of the window's (those keep working while a
+    // side panel is typed in — a new tab, the address bar, a reload).
+    bool dock_takes(KeyEvent const& key) const
+    {
+        if (!dock || !dock->keys || !dock_tab() || key.alt)
+            return false;
+        if (!key.ctrl)
+            return true;
+        if (key.key != Key::Letter)
+            return false;
+        for (char32_t const editing : { U'A', U'C', U'V', U'X', U'Y', U'Z' }) {
+            if (key.letter == editing)
+                return true;
+        }
+        return false;
+    }
+
+    void dock_key(KeyEvent const& key)
+    {
+        Tab* const tab = dock_tab();
+        if (!tab)
+            return;
+        if (page_threads && key.ctrl && key.key == Key::Letter && key.letter == U'V') {
+            // Ctrl+V: what is on the clipboard, read first, comes with it.
+            with_clipboard([this, key](std::optional<platform::ClipboardContent> clip) {
+                if (Tab* const its = dock_tab()) {
+                    ask(*its, [key, clip](Browser& page) {
+                        page.m_impl->clipboard_told = clip;
+                        page.m_impl->clipboard_fresh = true;
+                        page.key_down(key);
+                    });
+                }
+            });
+            return;
+        }
+        ask(*tab, [key](Browser& page) { page.key_down(key); });
+        dirty.mark();
+    }
+
+    // What a press of the other button on an extension's button offers.
+    void open_extension_button_menu(std::size_t index, int x, int y)
+    {
+        if (index >= extension_buttons.size())
+            return;
+        std::string const id = extension_buttons[index].extension;
+        std::optional<ext::Installed> const installed = extensions->find(id);
+        std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
+        std::vector<MenuItem> items;
+        if (loaded && !dock_path_of(*loaded).empty()) {
+            bool const open = dock && dock->extension == id;
+            items.push_back(menu_item(open ? "Close side panel" : "Open side panel", {}, [this, index] { toggle_dock(index); }));
+            items.push_back({});
+        }
+        items.push_back(menu_item("Manage add-ons", {}, [this] { open_own_page("about:addons"); }));
+        open_menu(std::move(items), x + 1, y + 1);
     }
 
     // A key for the popup: Escape closes it, and any other is its page's.
@@ -3705,6 +4185,8 @@ struct Browser::Impl {
 
         if (method.starts_with("action."))
             return extension_button_call(*installed, *extension, method, *args);
+        if (method.starts_with("sidePanel."))
+            return side_panel_call(*installed, *extension, method, *args);
         if (method == "tabs.captureVisibleTab") {
             // A picture of the page in front (or of the tab that is named),
             // for an extension that has the page's site, was let onto the
@@ -4781,7 +5263,7 @@ struct Browser::Impl {
     FrontPage front_page() const
     {
         FrontPage front;
-        Tab const* const tab = address_panel ? panel_tab() : pages_in_engines ? active_tab() : nullptr;
+        Tab const* const tab = address_panel ? panel_tab() : address_dock ? dock_tab() : pages_in_engines ? active_tab() : nullptr;
         if (!tab || !tab->engine)
             return front;
         if (tab->engine->threaded)
@@ -4794,7 +5276,7 @@ struct Browser::Impl {
     // or an instrument asks and then reads the answer of.
     void call_front(std::function<void(Browser&)> const& job)
     {
-        Tab* const tab = address_panel ? panel_tab() : active_tab();
+        Tab* const tab = address_panel ? panel_tab() : address_dock ? dock_tab() : active_tab();
         Engine* const engine = tab ? engine_of(*tab) : nullptr;
         if (!engine)
             return;
@@ -5696,9 +6178,10 @@ struct Browser::Impl {
                 continue;
             ShellRequest const request = std::move(engine->requests.front());
             engine->requests.erase(engine->requests.begin());
-            // (A popup is named by the place after that: what it asks to
-            // have closed is itself.)
-            request(*this, side.panel ? tabs.size() + 1 : tabs.size());
+            // (A popup is named by the place after that, and a side panel
+            // by the one after the popup's: what each asks to have closed
+            // is itself.)
+            request(*this, side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size());
             return true;
         }
         return false;
@@ -7343,6 +7826,12 @@ struct Browser::Impl {
         // the page's bottom corner while there is something to say, and is
         // not there otherwise: no bar is kept for it.
         c.content = Rect { 0, content_top, width, std::max(0, height - content_top) };
+        // An extension's side panel takes the right of it.
+        if (dock) {
+            int const wide = dock_wide();
+            c.dock = Rect { c.content.right() - wide, c.content.y, wide, c.content.height };
+            c.content.width -= wide;
+        }
         if (devtools_open && !pages_in_engines) {
             // The panel takes the bottom of the content: the tree left, the
             // inspected element's box and style right.
@@ -14083,6 +14572,10 @@ struct Browser::Impl {
             close_panel();
             return;
         }
+        if (dock && index == tabs.size() + 2) {
+            close_dock();
+            return;
+        }
         if (index >= tabs.size())
             return;
         // Its opener sees it closed; the windows it opened see their opener gone.
@@ -18463,6 +18956,7 @@ struct Browser::Impl {
         switch (hover) {
         case Hover::Tab:
         case Hover::TabClose: open_tab_menu(hover_index, x, y); break;
+        case Hover::ExtensionButton: open_extension_button_menu(hover_index, x, y); break;
         case Hover::Address: open_address_menu(x, y); break;
         case Hover::Bookmark: open_bookmark_menu(hover_index, x, y); break;
         case Hover::Star:
@@ -18840,6 +19334,33 @@ struct Browser::Impl {
                 ask(*its, [](Browser& page) { page.m_impl->update_hover(-1, -1); });
             }
         }
+        // Its side panel the same; a drag of its edge makes it wider or
+        // narrower, and its cross lights under the pointer.
+        if (dock) {
+            if (dock->sizing) {
+                dock_width = std::clamp(static_cast<int>(static_cast<float>(width - x) / scale), 240, 640);
+                dirty.mark();
+                return;
+            }
+            ChromeLayout const c = layout_chrome();
+            bool const on_close = dock_close_rect(c).contains(x, y);
+            if (on_close != dock->close_hot) {
+                dock->close_hot = on_close;
+                dirty.mark();
+            }
+            if (Tab* const its = dock_tab()) {
+                if (dock_page_rect(c).contains(x, y) || dock->buttons != 0) {
+                    auto const [px, py] = to_dock(c, x, y);
+                    dock->pointer_on = true;
+                    ask(*its, [px, py](Browser& page) { page.m_impl->update_hover(px, py); }, true);
+                    return;
+                }
+                if (dock->pointer_on) {
+                    dock->pointer_on = false;
+                    ask(*its, [](Browser& page) { page.m_impl->update_hover(-1, -1); });
+                }
+            }
+        }
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             key_sheet.mouse_move(x, y);
             dirty.mark();
@@ -18964,6 +19485,29 @@ struct Browser::Impl {
 
     void mouse_up(int button)
     {
+        // A drag of the side panel's edge ends; its cross closes it when the
+        // button comes up still on it; a button that went down on its page
+        // comes up on it.
+        if (dock && dock->sizing) {
+            dock->sizing = false;
+            dirty.mark();
+            return;
+        }
+        if (dock && dock->close_pressed) {
+            bool const still_on = dock->close_hot;
+            dock->close_pressed = false;
+            if (still_on)
+                close_dock();
+            dirty.mark();
+            return;
+        }
+        if (dock && (dock->buttons & (1 << button)) != 0) {
+            dock->buttons &= ~(1 << button);
+            if (Tab* const its = dock_tab())
+                ask(*its, [button](Browser& page) { page.mouse_up(0, 0, button); });
+            dirty.mark();
+            return;
+        }
         // A button that went down on an extension's popup comes up on it.
         if (panel && (panel->buttons & (1 << button)) != 0) {
             panel->buttons &= ~(1 << button);
@@ -23876,6 +24420,32 @@ struct Browser::Impl {
             if (its_own)
                 return;
         }
+        // An extension's side panel: a press on its page is the page's and
+        // gives it the keyboard, one on its cross closes it when it is let
+        // go there, one on its edge begins a drag that sizes it. A press
+        // anywhere else takes the keyboard back for the window.
+        if (dock) {
+            ChromeLayout const c = layout_chrome();
+            if (button == 1 && dock_edge_rect(c).contains(x, y)) {
+                dock->sizing = true;
+                return;
+            }
+            if (c.dock.contains(x, y)) {
+                if (button == 1 && dock_close_rect(c).contains(x, y)) {
+                    dock->close_pressed = true;
+                    dock->close_hot = true;
+                } else if (Tab* const its = dock_page_rect(c).contains(x, y) ? dock_tab() : nullptr) {
+                    auto const [px, py] = to_dock(c, x, y);
+                    dock->buttons |= 1 << button;
+                    dock->keys = true;
+                    note_activation();
+                    ask(*its, [px, py, button, modifiers](Browser& page) { page.mouse_down(px, py, button, modifiers); });
+                }
+                dirty.mark();
+                return;
+            }
+            dock->keys = false;
+        }
         // A security key's sheet is modal to its tab: a press on it is its,
         // and one on the page under it is nobody's.
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
@@ -27537,6 +28107,7 @@ struct Browser::Impl {
             key_sheet.paint(frame);
         if (key_settings_up())
             key_settings.paint(frame);
+        paint_dock(c);
         paint_panel(c);
         paint_menus(c);
         paint_carry();
@@ -28201,6 +28772,24 @@ std::string Browser::extension_buttons() const
 }
 void Browser::press_extension_button(std::size_t index) { m_impl->press_extension_button(index); }
 void Browser::address_panel(bool on) { m_impl->address_panel = on; }
+bool Browser::toggle_side_panel(std::size_t index)
+{
+    bool const done = m_impl->toggle_dock(index);
+    m_impl->dirty.mark();
+    return done;
+}
+void Browser::address_side_panel(bool on) { m_impl->address_dock = on; }
+std::string Browser::side_panel() const
+{
+    Impl::Tab const* const tab = m_impl->dock_tab();
+    if (!tab)
+        return {};
+    Rect const rect = m_impl->dock_page_rect(m_impl->layout_chrome());
+    std::string out = m_impl->dock->title + ":";
+    if (tab->current() && !tab->current()->title.empty())
+        out += " " + tab->current()->title;
+    return out + " " + std::to_string(rect.width) + "x" + std::to_string(rect.height) + (m_impl->dock_current() ? "" : " (not shown yet)");
+}
 std::string Browser::extension_panel() const
 {
     Impl::Tab const* const tab = m_impl->panel_tab();
@@ -28272,6 +28861,18 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         m_impl->ask(*its, [px, py, notches, modifiers](Browser& page) { page.wheel(px, py, notches, modifiers); });
         m_impl->dirty.mark();
         return;
+    }
+    // Over its side panel the same; over the panel's strip it is nobody's.
+    if (m_impl->dock) {
+        ChromeLayout const c = m_impl->layout_chrome();
+        if (c.dock.contains(x, y)) {
+            if (Impl::Tab* const its = m_impl->dock_page_rect(c).contains(x, y) ? m_impl->dock_tab() : nullptr) {
+                auto const [px, py] = m_impl->to_dock(c, x, y);
+                m_impl->ask(*its, [px, py, notches, modifiers](Browser& page) { page.wheel(px, py, notches, modifiers); });
+                m_impl->dirty.mark();
+            }
+            return;
+        }
     }
     if (m_impl->builtin_chooser) {
         m_impl->builtin_chooser->layout(m_impl->layout_chrome().content, m_impl->chooser_look());
@@ -28351,6 +28952,12 @@ void Browser::key_down(platform::KeyEvent const& key)
         m_impl->panel_key(key);
         return;
     }
+    // A side panel that was pressed last has the keys that are no command
+    // of the window's.
+    if (m_impl->dock_takes(key)) {
+        m_impl->dock_key(key);
+        return;
+    }
     m_impl->caret_rests();
     if (!(key.ctrl && key.key == platform::Key::Tab))
         m_impl->end_tab_cycle();
@@ -28359,6 +28966,11 @@ void Browser::key_down(platform::KeyEvent const& key)
 void Browser::text_input(char32_t code_point)
 {
     if (Impl::Tab* const its = m_impl->panel_tab()) {
+        m_impl->ask(*its, [code_point](Browser& page) { page.text_input(code_point); });
+        m_impl->dirty.mark();
+        return;
+    }
+    if (Impl::Tab* const its = m_impl->dock && m_impl->dock->keys ? m_impl->dock_tab() : nullptr) {
         m_impl->ask(*its, [code_point](Browser& page) { page.text_input(code_point); });
         m_impl->dirty.mark();
         return;
@@ -28373,12 +28985,22 @@ void Browser::preedit(std::string const& text)
         m_impl->dirty.mark();
         return;
     }
+    if (Impl::Tab* const its = m_impl->dock && m_impl->dock->keys ? m_impl->dock_tab() : nullptr) {
+        m_impl->ask(*its, [text](Browser& page) { page.preedit(text); });
+        m_impl->dirty.mark();
+        return;
+    }
     m_impl->caret_rests();
     m_impl->set_preedit(text);
 }
 void Browser::commit_text(std::string const& text)
 {
     if (Impl::Tab* const its = m_impl->panel_tab()) {
+        m_impl->ask(*its, [text](Browser& page) { page.commit_text(text); });
+        m_impl->dirty.mark();
+        return;
+    }
+    if (Impl::Tab* const its = m_impl->dock && m_impl->dock->keys ? m_impl->dock_tab() : nullptr) {
         m_impl->ask(*its, [text](Browser& page) { page.commit_text(text); });
         m_impl->dirty.mark();
         return;
@@ -28685,7 +29307,7 @@ bool Browser::has_pending_load() const
     // with a step to take, something a page asked of the shell it is, and
     // news of the tabs that extensions have not been told.
     if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
-        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->offscreen_untold() || m_impl->extensions_unsynced())
+        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->dock_unsettled() || m_impl->offscreen_untold() || m_impl->extensions_unsynced())
         return true;
     // The same of each tab's page, where the pages are in engines without
     // threads of their own.
@@ -28764,6 +29386,8 @@ bool Browser::tick()
     m_impl->tell_extensions_of_downloads();
     m_impl->tend_offscreen_pages();
     if (m_impl->tend_panel())
+        return true;
+    if (m_impl->tend_dock())
         return true;
     if (m_impl->do_own_requests())
         return true;
@@ -29082,6 +29706,8 @@ Bitmap const& Browser::frame()
         m_impl->take_picture(); // the page in front paints itself, in its engine
     if (!m_impl->engine_self && m_impl->panel)
         m_impl->take_panel_picture(); // and an extension's popup, in its own
+    if (!m_impl->engine_self && m_impl->dock)
+        m_impl->take_dock_picture(); // and its side panel
     if (Impl::Tab* const tab = m_impl->active_tab())
         m_impl->ensure_fresh(*tab);
     if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending)
@@ -29347,6 +29973,10 @@ std::string Browser::page_title() const
         Impl::Tab const* const its = m_impl->panel_tab();
         return its && its->current() ? its->current()->title : std::string();
     }
+    if (m_impl->address_dock) {
+        Impl::Tab const* const its = m_impl->dock_tab();
+        return its && its->current() ? its->current()->title : std::string();
+    }
     HistoryEntry const* const entry = current_entry();
     return entry ? entry->title : std::string();
 }
@@ -29514,7 +30144,8 @@ std::optional<std::pair<int, int>> Browser::find_text(std::string const& text, s
         // Found in the page's own frame, and given as a point of the window.
         std::optional<std::pair<int, int>> at = page->find_text(text, nth);
         if (at) {
-            Rect const rect = m_impl->address_panel ? m_impl->panel_page_rect(m_impl->layout_chrome()) : m_impl->page_rect();
+            Rect const rect = m_impl->address_panel ? m_impl->panel_page_rect(m_impl->layout_chrome())
+                : m_impl->address_dock ? m_impl->dock_page_rect(m_impl->layout_chrome()) : m_impl->page_rect();
             at->first += rect.x;
             at->second += rect.y;
         }

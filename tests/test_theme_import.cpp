@@ -128,9 +128,11 @@ int main(int argc, char** argv)
             CHECK_EQ(fox->pictures.size(), std::size_t { 2 });
             CHECK(picture_named(*fox, "frame-0.png") != nullptr);
             CHECK(picture_named(*fox, "frame-1.png") != nullptr);
+            // That browser's sidebar is an extension's side panel here.
+            CHECK(theme.side_panel_background == Color::rgb(0x12, 0x34, 0x56));
             // What has nowhere to land is said, and only that.
             CHECK_EQ(fox->notes.size(), std::size_t { 1 });
-            CHECK(holds(fox->notes, "colors.sidebar: has no surface here yet"));
+            CHECK(holds(fox->notes, "colors.sidebar_highlight: has no surface here yet"));
         }
     }
 
@@ -372,7 +374,7 @@ int main(int argc, char** argv)
                     text.assign((std::istreambuf_iterator<char>(notes)), std::istreambuf_iterator<char>());
                 }
                 CHECK(text.find("Firefox theme: Sample Fox") != std::string::npos);
-                CHECK(text.find("colors.sidebar") != std::string::npos);
+                CHECK(text.find("colors.sidebar_highlight") != std::string::npos);
             }
         }
         tidy();

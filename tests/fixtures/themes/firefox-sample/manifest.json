@@ -24,7 +24,8 @@
       "popup_text": "#f0f0f0",
       "ntp_background": "#102030",
       "ntp_text": "#f0e000",
-      "sidebar": "#123456"
+      "sidebar": "#123456",
+      "sidebar_highlight": "#654321"
     }
   }
 }

@@ -715,6 +715,9 @@ add_test(NAME shell_extension_surface
 add_test(NAME shell_extension_menus
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-menus.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_side_panel
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-side-panel.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_settings
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

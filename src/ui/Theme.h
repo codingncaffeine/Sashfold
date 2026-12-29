@@ -113,6 +113,12 @@ struct Theme {
     Color popup_disabled_text = Color::rgb(0x55, 0x5b, 0x66); // button-disabled-text
     Color popup_highlight = Color::rgb(0x33, 0x39, 0x44); // button-hover-background
     Color popup_highlight_text = Color::rgb(0xe6, 0xe8, 0xec); // chrome-text
+    // An extension's side panel, beside the page: the strip that names it
+    // and the ground its page is laid on. Firefox's sidebar, sidebar_text
+    // and sidebar_border.
+    Color side_panel_background = Color::rgb(0x1f, 0x22, 0x28); // chrome-background
+    Color side_panel_text = Color::rgb(0xe6, 0xe8, 0xec); // chrome-text
+    Color side_panel_border = Color::rgb(0x3a, 0x40, 0x4b); // address-border
     // The toolbar apart from the tab that is in front, and its buttons'
     // glyphs apart from the chrome's text: toolbar and icons (Chrome's
     // toolbar and toolbar_button_icon).

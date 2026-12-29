@@ -1,0 +1,96 @@
+# An extension's side panel: a page of the extension's own kept open beside
+# the page in front, under a strip that names it and closes it. It takes its
+# room from the page, has the pointer and the keys while it is used, talks
+# to its background, stays while the tabs change, and is opened, closed and
+# given another page by the extension's script (Chrome's sidePanel) or by
+# its button where the extension asked for that. The fixture is
+# tests/fixtures/extensions/sided.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/sided
+assert-text Installed Sided 1.0.
+open extension-side-panel.html
+advance 50
+assert-side-panel
+page-script console.log("page:" + innerWidth)
+assert-console page:1000
+
+# Opened: its page beside the tab's, and the tab's page that much narrower.
+side-panel 0
+advance 200
+assert-side-panel Sided: Notes 359x587
+page-script console.log("page beside:" + innerWidth)
+assert-console page beside:640
+assert-golden goldens/extension-side-panel.png 640 76 360 624
+
+# Its page takes the pointer, and after a press on it the keys the reader
+# types, and talks to its background.
+in-side-panel click-text Write a note
+type hello
+key enter
+advance 200
+in-side-panel assert-text Kept: hello (359 wide)
+
+# A key that is the window's own still is: a new tab opens, and the panel
+# stays beside it.
+key Ctrl+T
+advance 50
+assert-tabs 2
+assert-side-panel Sided: Notes 359x587
+close-tab 1
+advance 50
+assert-tabs 1
+
+# What the extension's script reads of it, and the events it heard.
+in-side-panel page-script chrome.runtime.sendMessage({ask: "call", name: "getOptions", details: {}}).then(a => console.log("options:" + JSON.stringify(a)))
+advance 100
+in-side-panel assert-console options:{"answer":{"enabled":true,"path":"panel.html"}}
+
+# Its button opens and closes it once the extension asks for that.
+in-side-panel page-script chrome.runtime.sendMessage({ask: "call", name: "setPanelBehavior", details: {openPanelOnActionClick: true}}).then(() => chrome.runtime.sendMessage({ask: "call", name: "getPanelBehavior"})).then(a => console.log("behavior:" + JSON.stringify(a)))
+advance 100
+in-side-panel assert-console behavior:{"answer":{"openPanelOnActionClick":true}}
+press-extension 0
+advance 100
+assert-side-panel
+page-script console.log("page alone:" + innerWidth)
+assert-console page alone:1000
+press-extension 0
+advance 200
+assert-side-panel Sided: Notes 359x587
+in-side-panel page-script chrome.runtime.sendMessage({ask: "heard"}).then(a => console.log("heard:" + a.heard))
+advance 100
+in-side-panel assert-console heard:opened panel.html, closed panel.html, opened panel.html
+
+# Another page named by the script is shown in its place.
+in-side-panel page-script chrome.runtime.sendMessage({ask: "call", name: "setOptions", details: {path: "other.html"}})
+advance 200
+assert-side-panel Sided: Other notes 359x587
+
+# Turned off by the script, it closes, and its button is the extension's
+# again: the extension hears the press, and here turns its panel back on.
+in-side-panel page-script chrome.runtime.sendMessage({ask: "call", name: "setOptions", details: {enabled: false}})
+advance 200
+assert-side-panel
+press-extension 0
+advance 200
+assert-side-panel
+press-extension 0
+advance 200
+assert-side-panel Sided: Notes 359x587
+in-side-panel page-script chrome.runtime.sendMessage({ask: "heard"}).then(a => console.log("then heard:" + a.heard))
+advance 100
+in-side-panel assert-console then heard:opened panel.html, closed panel.html, opened panel.html, closed other.html, pressed, opened panel.html
+
+# The cross on its strip closes it.
+click 980 94
+advance 100
+assert-side-panel
+
+# And its own page can close it.
+press-extension 0
+advance 200
+in-side-panel page-script window.close()
+advance 100
+assert-side-panel

@@ -576,6 +576,21 @@ struct Runner {
             run_line(line.substr(9));
             return;
         }
+        // `in-side-panel <command>`: the same for the extension's side
+        // panel that is open.
+        if (line.starts_with("in-side-panel ")) {
+            if (browser.side_panel().empty())
+                return fail("in-side-panel: no side panel is open");
+            struct Addressed {
+                Browser& browser;
+                ~Addressed() { browser.address_side_panel(false); }
+            };
+            browser.address_side_panel(true);
+            Addressed const addressed { browser };
+            --result.commands;
+            run_line(line.substr(14));
+            return;
+        }
         std::size_t const space = line.find(' ');
         std::string const command = line.substr(0, space);
         std::string const argument = space == std::string::npos ? "" : trim(line.substr(space + 1));
@@ -1072,6 +1087,19 @@ struct Runner {
             // `assert-panel <words>`: the extension's popup that is open, as
             // Browser::extension_panel says it; `assert-panel` alone: none.
             expect_equal("assert-panel", browser.extension_panel(), argument);
+        } else if (command == "assert-side-panel") {
+            // `assert-side-panel <words>`: the extension's side panel that
+            // is open, as Browser::side_panel says it; alone: none.
+            expect_equal("assert-side-panel", browser.side_panel(), argument);
+        } else if (command == "side-panel") {
+            // `side-panel <n>`: the side panel of the nth button's
+            // extension opened, or closed when it is the one open.
+            auto const index = int_arg(0);
+            if (!index || *index < 0)
+                return fail("side-panel: needs an index");
+            if (!browser.toggle_side_panel(static_cast<std::size_t>(*index)))
+                return fail("side-panel: that extension has no side panel");
+            settle();
         } else if (command == "press-extension") {
             // `press-extension <n>`: the nth of those buttons pressed, from 0.
             auto const index = int_arg(0);

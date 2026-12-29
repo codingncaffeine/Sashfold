@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Sided",
+  "version": "1.0",
+  "description": "A fixture with a side panel, a toolbar button and a background that hears from the panel.",
+  "permissions": ["sidePanel", "storage"],
+  "action": { "default_title": "Sided" },
+  "side_panel": { "default_path": "panel.html" },
+  "background": { "service_worker": "background.js" }
+}

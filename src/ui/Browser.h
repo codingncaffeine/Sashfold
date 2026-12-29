@@ -450,6 +450,9 @@ struct ChromeLayout {
     Rect tab_strip;
     Rect toolbar;
     Rect content;
+    // An extension's side panel, down the right of the content with its
+    // strip on top: the content is that much narrower. Empty when none is open.
+    Rect dock;
     Rect status;
     Rect back_button;
     Rect forward_button;
@@ -751,6 +754,13 @@ public:
     // a script run in it, where a text is — is asked of that popup while
     // this is on, and of the tab in front otherwise.
     void address_panel(bool on);
+    // An extension's side panel: opened or closed for the nth button's
+    // extension (false: it has none); what is open, as "<name>: <title>
+    // <width>x<height>", empty for none; and whether a script's commands
+    // are for its page in place of the tab in front.
+    bool toggle_side_panel(std::size_t index);
+    std::string side_panel() const;
+    void address_side_panel(bool on);
     // Where about:themes reads Firefox's themes from: the add-ons site's
     // search endpoint, unless a harness names a file of the same shape.
     void set_theme_gallery_source(std::string address);

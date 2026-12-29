@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/extension-side-panel.script: the page gives the side panel its room, the panel's page has the keys once it is pressed, the extension's button opens the panel where it asked for that, the extension is told when the panel opens, and a panel turned off by its script closes.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-side-panel.script
+
+# The page keeps the whole width with a side panel open.
+control room
+file src/ui/Browser.cpp
+fails 24
+plant s~            c\.content\.width -= wide;~            c.content.width -= 0;~
+
+# Keys typed after a press on the panel's page go to the tab's page.
+control keys
+file src/ui/Browser.cpp
+fails 33
+plant s~        if \(!key\.ctrl\)\n            return true;\n        if \(key\.key != Key::Letter\)\n            return false;\n        for \(char32_t const editing~        if (!key.ctrl)\n            return false;\n        if (key.key != Key::Letter)\n            return false;\n        for (char32_t const editing~
+
+# The extension's button does not open its panel when the extension asked for that.
+control button
+file src/ui/Browser.cpp
+fails 56 58 64 81 82 84 94
+plant s~        if \(dock_on_button\.contains\(installed->id\) && \(~        if (false \&\& dock_on_button.contains(installed->id) \&\& (~
+
+# The extension is not told that its panel opened.
+control told
+file src/ui/Browser.cpp
+fails 64 84
+plant s~        tell_of_dock\(installed\.id, path, true\);~        tell_of_dock(installed.id, path, false);~
+
+# A panel its script turned off stays open.
+control off
+file src/ui/Browser.cpp
+fails 75 81 82 84
+plant s~            if \(path\.empty\(\)\) \{\n                close_dock\(\);\n                return true;\n            \}~            if (path.empty() \&\& false) {\n                close_dock();\n                return true;\n            }~

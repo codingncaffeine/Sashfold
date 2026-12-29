@@ -458,6 +458,14 @@ void convert_firefox(Conversion& c)
         c.set("popup-highlight-text", *text);
     fade_popup_texts(c, popup_text, composite(popup, palette.content_background));
 
+    // An extension's side panel is that browser's sidebar.
+    if (std::optional<Color> const ground = c.color("sidebar"))
+        c.set("side-panel-background", composite(*ground, palette.chrome_background));
+    if (std::optional<Color> const text = c.color("sidebar_text"))
+        c.set("side-panel-text", *text);
+    if (std::optional<Color> const border = c.color("sidebar_border"))
+        c.set("side-panel-border", *border);
+
     // The status line is chrome that browser does not have: it wears the frame.
     c.set("status-background", composite(frame, palette.chrome_background));
     c.set("status-text", strip_text);
@@ -532,9 +540,9 @@ void convert_firefox(Conversion& c)
             "toolbar_bottom_separator", "toolbar_top_separator", "toolbar_field", "toolbar_field_text",
             "toolbar_field_border", "toolbar_field_focus", "toolbar_field_text_focus", "toolbar_field_border_focus",
             "toolbar_field_highlight", "toolbar_field_highlight_text", "popup", "popup_text", "popup_border",
-            "popup_highlight", "popup_highlight_text", "ntp_background", "ntp_text" },
+            "popup_highlight", "popup_highlight_text", "sidebar", "sidebar_text", "sidebar_border", "ntp_background", "ntp_text" },
         { "tab_background_separator", "toolbar_vertical_separator",
-            "toolbar_field_separator", "sidebar", "sidebar_border", "sidebar_text", "sidebar_highlight",
+            "toolbar_field_separator", "sidebar_highlight",
             "sidebar_highlight_text", "ntp_card_background" });
     note_unknown(c, c.images, "images", { "theme_frame", "additional_backgrounds" }, {});
     note_unknown(c, c.properties, "properties",

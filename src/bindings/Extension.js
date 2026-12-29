@@ -1537,6 +1537,47 @@ if (asksFor("offscreen")) {
     };
 }
 
+// --- sidePanel, sidebarAction ------------------------------------------------------
+// The extension's own page beside the page in front: Chrome's side panel,
+// asked for by permission, and Firefox's sidebar, there for an extension
+// whose manifest names one. They are one panel under two sets of names.
+function sideCall(name)
+{
+    return method(function (details) {
+        return ask("sidePanel." + name, { details: details === null || details === undefined ? {} : details });
+    });
+}
+if (asksFor("sidePanel")) {
+    waiting_namespaces.sidePanel = {
+        setOptions: sideCall("setOptions"),
+        getOptions: sideCall("getOptions"),
+        setPanelBehavior: sideCall("setPanelBehavior"),
+        getPanelBehavior: sideCall("getPanelBehavior"),
+        open: sideCall("open"),
+        close: sideCall("close"),
+        getLayout: sideCall("getLayout"),
+        onOpened: namedEvent("sidePanel.onOpened"),
+        onClosed: namedEvent("sidePanel.onClosed"),
+        Side: names("left", "right"),
+    };
+}
+if (manifest().sidebar_action) {
+    waiting_namespaces.sidebarAction = {
+        open: sideCall("open"),
+        close: sideCall("close"),
+        toggle: sideCall("toggle"),
+        isOpen: sideCall("isOpen"),
+        setPanel: method(function (details) {
+            const given = details === null || details === undefined ? {} : details;
+            return ask("sidePanel.setOptions", { details: { path: given.panel === null ? undefined : given.panel, tabId: given.tabId } });
+        }),
+        getPanel: sideCall("getPanel"),
+        setTitle: sideCall("setTitle"),
+        getTitle: sideCall("getTitle"),
+        setIcon: sideCall("setIcon"),
+    };
+}
+
 // --- userScripts, contentScripts ---------------------------------------------------
 // Scripts whose source the extension holds, registered to run in pages
 // (ext/Scripts.h). Chrome keeps this API off until the reader turns on a
