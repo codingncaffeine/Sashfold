@@ -55,6 +55,8 @@
 #include "ui/BookmarksPage.h"
 #include "ui/Downloads.h"
 #include "platform/OpenFile.h"
+#include "ext/Api.h"
+#include "ext/Resources.h"
 #include "ext/Store.h"
 #include "ui/AddonsPage.h"
 #include "ui/DownloadList.h"
@@ -8025,6 +8027,30 @@ struct Browser::Impl {
                 copy_selection();
             return clipboard_writes != before;
         };
+        // An extension's own page: its scripts get the extension API, with
+        // the extension's words and the host's answers behind it. What it
+        // is is fixed when the page is made.
+        if (ext::is_extension_scheme(page_url.scheme)) {
+            std::optional<ext::Installed> const installed = extensions->find_host(page_url.host);
+            std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
+            if (loaded && installed->scheme() == page_url.scheme) {
+                bindings::ExtensionContext context;
+                context.id = installed->id;
+                context.base_address = installed->base_address();
+                context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
+                context.ui_locale = loaded->messages.ui_locale();
+                context.private_tab = is_private(container);
+                context.private_allowed = installed->private_allowed;
+                hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
+                hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
+                    return loaded->messages.get(name, substitutions);
+                };
+                hooks.extension_call = [store = extensions, id = installed->id](std::string_view method, std::string_view arguments) {
+                    ext::ApiAnswer answer = ext::answer_call(*store, id, method, arguments);
+                    return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error) };
+                };
+            }
+        }
         // Notifications: the site is the document's, fixed when it was made.
         std::string const site = notification_site(page_url);
         hooks.notification_permission = [this, site] { return notification_state(site); };
@@ -9967,6 +9993,12 @@ struct Browser::Impl {
             return;
         std::string const named = settings().languages;
         net::set_languages(named.empty() ? system_languages : net::parse_language_list(named));
+        // Extensions speak the first of them: their names on the add-ons
+        // page and their own messages.
+        {
+            std::vector<std::string> const spoken = named.empty() ? system_languages : net::parse_language_list(named);
+            extensions->set_locale(spoken.empty() ? std::string("en-US") : spoken.front());
+        }
     }
 
     // Where downloads go: the folder the reader named, else the desktop's.

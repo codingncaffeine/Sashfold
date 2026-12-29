@@ -176,6 +176,11 @@ constexpr std::array<std::string_view, 11> passed_over_keys {
 
 }
 
+std::string manifest_json_text(std::string_view text)
+{
+    return without_comments(text);
+}
+
 std::string pick_icon(IconSet const& icons, int size)
 {
     if (icons.empty())

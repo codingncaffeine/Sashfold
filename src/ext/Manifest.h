@@ -143,6 +143,10 @@ struct Manifest {
 // matches) is left out and said in `problems` too.
 std::optional<Manifest> parse_manifest(std::string_view text, std::vector<std::string>* problems = nullptr);
 
+// A manifest's text as plain JSON: its comments and a byte order mark
+// taken out, its lines kept.
+std::string manifest_json_text(std::string_view text);
+
 // "1.2.3.4" against "1.10": negative, zero or positive as `a` is older,
 // the same or newer. Parts that are missing count as zero; what follows a
 // part's digits (Firefox's "1.0b2") is compared as text.

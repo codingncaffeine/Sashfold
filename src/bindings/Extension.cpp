@@ -1,0 +1,133 @@
+#include "bindings/ExtensionSource.h"
+#include "bindings/Internal.h"
+
+#include <iostream>
+#include <string>
+#include <string_view>
+
+// Extension.js's place in the engine: a page served from an extension's own
+// origin gets `chrome` and `browser` before any script of its own runs. The
+// script is given the realm's global and a bridge to the host — who the
+// extension is, its words, and one call that answers a method's name and
+// its arguments as JSON (HostHooks::extension_call). A page of anything
+// else gets none of it: without HostHooks::extension nothing is installed.
+
+namespace sashfold::bindings {
+
+namespace {
+
+std::string json_text(std::string_view text)
+{
+    std::string out = "\"";
+    for (unsigned char const c : text) {
+        switch (c) {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (c < 0x20) {
+                static constexpr char digits[] = "0123456789abcdef";
+                out += "\\u00";
+                out.push_back(digits[c >> 4]);
+                out.push_back(digits[c & 0x0F]);
+            } else {
+                out.push_back(static_cast<char>(c));
+            }
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+}
+
+void install_extension_api(Realm::Internals& in)
+{
+    if (!in.hooks.extension)
+        return;
+    std::optional<ExtensionContext> const context = in.hooks.extension();
+    if (!context)
+        return;
+    static std::string const source = [] {
+        std::string whole;
+        for (std::string_view const part : extension_source_parts)
+            whole += part;
+        return whole;
+    }();
+    js::Interpreter& interpreter = in.interpreter;
+    js::Interpreter::RealmScope const inside(interpreter, in.realm_record);
+    js::Interpreter::Roots const roots(interpreter);
+    js::Outcome const outcome = interpreter.run_script(source, "extension-api", true);
+    if (!outcome.ok || !js::Interpreter::is_callable(outcome.value)) {
+        std::cerr << "extension api: it did not install: " << interpreter.describe(outcome.value) << "\n";
+        if (!outcome.ok)
+            interpreter.clear_exception();
+        return;
+    }
+    interpreter.root(outcome.value);
+
+    js::Object* const bridge = interpreter.heap().allocate<js::Object>(nullptr);
+    interpreter.root(js::Value::object(bridge));
+    auto const put = [&](std::string_view name, js::Value value) { bridge->put(interpreter.key(name), value, js::builtin_attributes); };
+    put("id", in.string(context->id));
+    put("base", in.string(context->base_address));
+    put("manifest", in.string(context->manifest_json));
+    put("locale", in.string(context->ui_locale));
+    put("version", in.string(SASHFOLD_VERSION));
+    put("privateTab", js::Value::boolean(context->private_tab));
+    put("privateAllowed", js::Value::boolean(context->private_allowed));
+    // message(name, ...substitutions): the extension's word of that name,
+    // or undefined when it has none.
+    put("message", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        if (!internals.hooks.extension_message)
+            return js::Value::undefined();
+        std::optional<std::string> const name = internals.to_utf8(js::argument(args, 0));
+        if (!name)
+            return std::nullopt;
+        std::vector<std::string> substitutions;
+        for (std::size_t i = 1; i < args.size(); ++i) {
+            std::optional<std::string> text = internals.to_utf8(args[i]);
+            if (!text)
+                return std::nullopt;
+            substitutions.push_back(std::move(*text));
+        }
+        std::optional<std::string> const found = internals.hooks.extension_message(*name, substitutions);
+        return found ? internals.string(*found) : js::Value::undefined();
+    })));
+    // call(method, argumentsAsJson): the host's answer as JSON text,
+    // { "result": … } or { "error": "…" }.
+    put("call", js::Value::object(interpreter.new_native("", 2, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        std::optional<std::string> const method = internals.to_utf8(js::argument(args, 0));
+        if (!method)
+            return std::nullopt;
+        std::optional<std::string> const arguments = internals.to_utf8(js::argument(args, 1));
+        if (!arguments)
+            return std::nullopt;
+        if (!internals.hooks.extension_call)
+            return internals.string("{\"error\":" + json_text(*method + " is not supported yet.") + "}");
+        ExtensionAnswer const answer = internals.hooks.extension_call(*method, *arguments);
+        if (!answer.error.empty())
+            return internals.string("{\"error\":" + json_text(answer.error) + "}");
+        return internals.string("{\"result\":" + (answer.json.empty() ? std::string("null") : answer.json) + "}");
+    })));
+
+    js::Value const arguments[] = { js::Value::object(interpreter.global()), js::Value::object(bridge) };
+    if (!interpreter.call(outcome.value, js::Value::undefined(), arguments))
+        std::cerr << "extension api: it did not install: " << interpreter.describe(interpreter.take_exception()) << "\n";
+}
+
+}

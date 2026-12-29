@@ -87,6 +87,7 @@ add_library(sashfold_core STATIC
   src/bindings/Document.cpp
   src/bindings/Driver.cpp
   src/bindings/Events.cpp
+  src/bindings/Extension.cpp
   src/bindings/Fetch.cpp
   src/bindings/Fullscreen.cpp
   src/bindings/Geometry.cpp
@@ -390,11 +391,13 @@ add_library(sashfold_core STATIC
   src/ui/Frames.cpp
   src/ui/PageAccessibility.cpp
   src/ui/PageCompositor.cpp
+  src/ext/Api.cpp
   src/ext/Manifest.cpp
   src/ext/MatchPattern.cpp
   src/ext/Messages.cpp
   src/ext/Package.cpp
   src/ext/Resources.cpp
+  src/ext/Storage.cpp
   src/ext/Store.cpp
   src/gpu/FramePlan.cpp
   src/gpu/YuvPicture.cpp
@@ -564,6 +567,7 @@ function(sashfold_embed_js name variable)
 endfunction()
 sashfold_embed_js(Streams streams_source_parts)
 sashfold_embed_js(WebApis web_apis_source_parts)
+sashfold_embed_js(Extension extension_source_parts)
 target_include_directories(sashfold_core PRIVATE ${CMAKE_BINARY_DIR}/generated)
 # The one place the version lives: the user-agent string and the about page read it from here.
 target_compile_definitions(sashfold_core PUBLIC SASHFOLD_VERSION="${PROJECT_VERSION}")

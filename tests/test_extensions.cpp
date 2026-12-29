@@ -6,6 +6,7 @@
 #include "ext/Manifest.h"
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
+#include "ext/Api.h"
 #include "ext/Package.h"
 #include "ext/Resources.h"
 #include "ext/Store.h"
@@ -648,7 +649,62 @@ int main(int argc, char** argv)
                 CHECK(std::string(background->body.begin(), background->body.end()).find("type=\"module\" src=\"/scripts/background.js\"") != std::string::npos);
             CHECK(!serve(store, url(base + std::string(generated_background_page)), &listed).has_value());
         }
-        CHECK(store.set_enabled(sample_id, false));
+        // --- What an extension stores, and the calls that reach it --------------
+        {
+            std::shared_ptr<Storage> const storage = store.storage(sample_id);
+            CHECK(storage != nullptr);
+            CHECK(store.storage(sample_id) == storage); // one for all its pages
+            CHECK(store.storage("unknown") == nullptr);
+            ApiAnswer answer = answer_call(store, sample_id, "storage.set", R"({"area":"local","items":[["a","1"],["b","{\"c\":[true]}"]]})");
+            CHECK(answer.error.empty());
+            CHECK_EQ(answer.json, std::string(R"({"a":null,"b":null})")); // neither was there before
+            answer = answer_call(store, sample_id, "storage.set", R"({"area":"local","items":[["a","2"]]})");
+            CHECK_EQ(answer.json, std::string(R"({"a":"1"})")); // what it replaced
+            answer = answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":["a","zz"]})");
+            CHECK_EQ(answer.json, std::string(R"({"a":"2"})"));
+            answer = answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":null})");
+            CHECK_EQ(answer.json, std::string(R"({"a":"2","b":"{\"c\":[true]}"})"));
+            answer = answer_call(store, sample_id, "storage.bytes", R"({"area":"local","keys":["a"]})");
+            CHECK_EQ(answer.json, std::string("2"));
+            // The areas are apart, and a session's is not written down.
+            CHECK_EQ(answer_call(store, sample_id, "storage.get", R"({"area":"sync","keys":null})").json, std::string("{}"));
+            CHECK(answer_call(store, sample_id, "storage.set", R"({"area":"session","items":[["s","1"]]})").error.empty());
+            std::string const kept_in = store.find(sample_id)->path.substr(0, store.find(sample_id)->path.rfind('/')) + "/storage.json";
+            std::string const written = [&] {
+                std::vector<std::uint8_t> const bytes = file_bytes(kept_in);
+                return std::string(bytes.begin(), bytes.end());
+            }();
+            CHECK(written.find("\"a\": \"2\"") != std::string::npos);
+            CHECK(written.find("\"s\"") == std::string::npos);
+            // Read back by a storage of the same file, as the next start reads it.
+            Storage const again_read(kept_in);
+            CHECK_EQ(again_read.get("local", nullptr).size(), std::size_t { 2 });
+            CHECK(again_read.get("session", nullptr).empty());
+            // The limits: one item of sync's too large, and local's whole.
+            std::string const large(9000, 'x');
+            answer = answer_call(store, sample_id, "storage.set", R"({"area":"sync","items":[["big","\")" + large + R"(\""]]})");
+            CHECK_EQ(answer.error, std::string("QUOTA_BYTES_PER_ITEM quota exceeded"));
+            CHECK(storage->get("sync", nullptr).empty()); // and nothing of it stored
+            Storage::Replaced took_place_of;
+            std::string limit;
+            CHECK(!storage->set("local", { { "huge", std::string(Storage::local_bytes, 'x') } }, took_place_of, limit));
+            CHECK_EQ(limit, std::string("QUOTA_BYTES quota exceeded"));
+            CHECK(took_place_of.empty());
+            CHECK_EQ(storage->get("local", nullptr).size(), std::size_t { 2 });
+            // Removing and clearing say what went.
+            CHECK_EQ(answer_call(store, sample_id, "storage.remove", R"({"area":"local","keys":["a","zz"]})").json, std::string(R"({"a":"2"})"));
+            CHECK_EQ(answer_call(store, sample_id, "storage.clear", R"({"area":"local"})").json, std::string(R"({"b":"{\"c\":[true]}"})"));
+            CHECK_EQ(answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":null})").json, std::string("{}"));
+            // What is no area, no method, no arguments, no extension.
+            CHECK(!answer_call(store, sample_id, "storage.get", R"({"area":"elsewhere"})").error.empty());
+            CHECK_EQ(answer_call(store, sample_id, "tabs.query", "{}").error, std::string("tabs.query is not supported yet."));
+            CHECK(!answer_call(store, sample_id, "storage.get", "not json").error.empty());
+            CHECK(!answer_call(store, "unknown", "storage.get", R"({"area":"local"})").error.empty());
+            CHECK(answer_call(store, sample_id, "runtime.getPlatformInfo", "{}").json.find("\"os\"") != std::string::npos);
+            // One that is off is answered with nothing.
+            CHECK(store.set_enabled(sample_id, false));
+            CHECK(!answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":null})").error.empty());
+        }
 
         // Removed: off the list, its copy gone; the developer's folder stays.
         std::string const copy = store.find(sample_id)->path;

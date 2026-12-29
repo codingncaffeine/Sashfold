@@ -29,6 +29,40 @@ open chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/popup.html
 assert-title Notes
 page-script console.log("count:" + document.getElementById("count").textContent + ":" + location.origin)
 assert-console count:0:chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe
+
+# Its pages have the extension API, under both of its names: who it is, its
+# words, its manifest with the words filled in.
+page-script console.log("api:" + (chrome === browser) + ":" + chrome.runtime.id + ":" + chrome.runtime.getURL("/a.png") + ":" + chrome.i18n.getUILanguage())
+assert-console api:true:degkfnehkilfheoamlbfkpdcbdjcpgbe:chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/a.png:en-US
+page-script console.log("words:" + chrome.i18n.getMessage("noteCount", ["3", "example.org"]) + ":" + chrome.runtime.getManifest().name + ":" + chrome.runtime.getManifest().action.default_title + ":" + JSON.stringify(chrome.i18n.getMessage("missing")))
+assert-console words:3 notes on example.org, costing $0:Sample Notes:Notes for this page:""
+# What it stores comes back as it was, by promise and by callback, with the
+# defaults asked for; a change is told to its listeners; a limit passed is an
+# error the callback can read.
+page-script chrome.storage.local.set({a: 1, b: {c: [true, null, "x"]}}).then(() => chrome.storage.local.get(["a", "b", "zz"])).then(v => console.log("got:" + JSON.stringify(v)))
+assert-console got:{"a":1,"b":{"c":[true,null,"x"]}}
+page-script chrome.storage.onChanged.addListener((c, area) => console.log("changed:" + area + ":" + JSON.stringify(c))); chrome.storage.local.set({a: 2, b: {c: [true, null, "x"]}}, () => console.log("callback:" + chrome.runtime.lastError))
+assert-console changed:local:{"a":{"oldValue":1,"newValue":2}}
+assert-console callback:undefined
+page-script chrome.storage.local.get({a: 0, d: "dflt"}, v => console.log("defaults:" + JSON.stringify(v)))
+assert-console defaults:{"a":2,"d":"dflt"}
+page-script chrome.storage.sync.set({big: "x".repeat(9000)}, () => console.log("quota:" + chrome.runtime.lastError.message))
+assert-console quota:QUOTA_BYTES_PER_ITEM quota exceeded
+page-script chrome.storage.local.getBytesInUse("a").then(n => chrome.storage.local.remove("a").then(() => chrome.storage.local.get(null)).then(v => console.log("left:" + n + ":" + Object.keys(v))))
+assert-console left:2:b
+page-script chrome.permissions.contains({permissions: ["tabs"], origins: ["https://*.example.org/*"]}).then(yes => chrome.permissions.contains({permissions: ["cookies"]}).then(no => console.log("permissions:" + yes + ":" + no)))
+assert-console permissions:true:false
+# What is not built yet is not there to be mistaken for working.
+page-script console.log("later:" + typeof chrome.tabs + ":" + typeof chrome.webRequest)
+assert-console later:undefined:undefined
+# Another page of the extension reads the same storage.
+open chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/options.html
+page-script browser.storage.local.get("b").then(v => console.log("options:" + JSON.stringify(v)))
+assert-console options:{"b":{"c":[true,null,"x"]}}
+# A page of the web has none of it.
+open data:text/html,<title>Web</title><p>web</p>
+page-script console.log("web:" + typeof chrome + ":" + typeof browser)
+assert-console web:undefined:undefined
 open chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/missing.html
 assert-text has no file missing.html
 open chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html

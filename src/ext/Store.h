@@ -21,6 +21,7 @@
 #include "ext/Manifest.h"
 #include "ext/Messages.h"
 #include "ext/Package.h"
+#include "ext/Storage.h"
 
 #include <cstdint>
 #include <memory>
@@ -105,6 +106,12 @@ public:
     // the same object until the extension changes.
     std::shared_ptr<Loaded const> open(std::string_view id, std::vector<std::string>* problems = nullptr) const;
 
+    // What the extension keeps through the storage API: one object for all
+    // of its pages, in a file beside its package (storage.json) that goes
+    // when it is removed. Null for one that is not installed, or with
+    // nowhere to keep extensions.
+    std::shared_ptr<Storage> storage(std::string_view id);
+
     std::string json() const;
     bool restore(std::string_view json);
     std::uint64_t changes() const;
@@ -119,6 +126,7 @@ private:
     std::vector<Installed> m_list;
     std::uint64_t m_changes = 0;
     mutable std::vector<std::pair<std::string, std::shared_ptr<Loaded const>>> m_open;
+    std::vector<std::pair<std::string, std::shared_ptr<Storage>>> m_storages;
 };
 
 }

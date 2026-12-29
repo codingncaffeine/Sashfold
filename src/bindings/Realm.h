@@ -220,6 +220,24 @@ struct HostPicture {
 // (js-JIT-DESIGN.md §7). What `now` is when a host gives none.
 double coarse_clock_ms();
 
+// A page that is an extension's own (bindings/Extension.cpp): who the
+// extension is, as its scripts may ask.
+struct ExtensionContext {
+    std::string id;
+    std::string base_address; // "chrome-extension://<id>/"
+    std::string manifest_json; // its manifest as plain JSON
+    std::string ui_locale; // "en-US"
+    bool private_tab = false;
+    bool private_allowed = false; // the reader let it into private tabs
+};
+
+// The host's answer to one call of the extension API: a result as JSON, or
+// the words of an error.
+struct ExtensionAnswer {
+    std::string json = "null";
+    std::string error;
+};
+
 // A notification a page asks to be shown (bindings/Notifications.cpp): what
 // of it the desktop is told.
 struct NotificationRequest {
@@ -489,6 +507,15 @@ struct HostHooks {
     // becomes of it comes back through Realm::notification_event.
     std::function<std::uint64_t(NotificationRequest const&)> show_notification;
     std::function<void(std::uint64_t id)> close_notification;
+
+    // An extension's own page. Set, and answering with who the extension
+    // is, its scripts get `chrome` and `browser`; unset, as for every page
+    // of the web, there is no such thing. The extension's words by name
+    // (nullopt: it has none of that name), and the host's answer to a
+    // method of the API with its arguments as JSON.
+    std::function<std::optional<ExtensionContext>()> extension;
+    std::function<std::optional<std::string>(std::string_view name, std::vector<std::string> const& substitutions)> extension_message;
+    std::function<ExtensionAnswer(std::string_view method, std::string_view arguments_json)> extension_call;
 
     // Web Authentication (bindings/WebAuthn.cpp). A ceremony the page's
     // navigator.credentials.create() or .get() asks for, its options already

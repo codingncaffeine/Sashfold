@@ -2381,6 +2381,7 @@ void install_web_locks(Realm::Internals&); // WebLocks.cpp: LockManager, Lock
 void trace_web_locks(Realm::Internals const&, js::Tracer&);
 void release_web_locks(Realm::Internals&); // the realm's document is going away
 void install_web_apis(Realm::Internals&); // WebApis.cpp: Scheduler and its kin, XPath
+void install_extension_api(Realm::Internals&); // Extension.cpp: chrome and browser, on an extension's own page
 void install_broadcast_channel(Realm::Internals&);
 // Notifications.cpp: Notification, with the permission denied.
 void install_notifications(Realm::Internals&);

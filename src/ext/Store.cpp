@@ -322,15 +322,18 @@ bool Store::remove(std::string_view id)
     auto const found = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
     if (found == m_list.end())
         return false;
-    if (!found->unpacked() && !m_directory.empty()) {
-        // Its folder in the profile, and only that: the path removed is put
-        // together from the profile's own, never read from the list.
+    if (!m_directory.empty()) {
+        // Its folder in the profile — its package's copy and what it stored
+        // — and only that: the path removed is put together from the
+        // profile's own, never read from the list. A developer's folder is
+        // somewhere else, and stays.
         std::error_code error;
         std::filesystem::path const folder = std::filesystem::path(m_directory) / folder_name_of(found->id);
         if (folder.parent_path() == std::filesystem::path(m_directory))
             std::filesystem::remove_all(folder, error);
     }
     std::erase_if(m_open, [&](auto const& open) { return open.first == id; });
+    std::erase_if(m_storages, [&](auto const& kept) { return kept.first == id; });
     m_list.erase(found);
     ++m_changes;
     return true;
@@ -391,6 +394,22 @@ std::shared_ptr<Loaded const> Store::open(std::string_view id, std::vector<std::
     std::erase_if(m_open, [&](auto const& open) { return open.first == id; });
     m_open.emplace_back(std::string(id), loaded);
     return loaded;
+}
+
+std::shared_ptr<Storage> Store::storage(std::string_view id)
+{
+    std::lock_guard lock(m_mutex);
+    for (auto const& [kept_id, storage] : m_storages) {
+        if (kept_id == id)
+            return storage;
+    }
+    bool const installed = std::any_of(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
+    if (!installed || m_directory.empty())
+        return nullptr;
+    std::filesystem::path const file = std::filesystem::path(m_directory) / folder_name_of(id) / "storage.json";
+    auto storage = std::make_shared<Storage>(file.string());
+    m_storages.emplace_back(std::string(id), storage);
+    return storage;
 }
 
 std::string Store::json() const

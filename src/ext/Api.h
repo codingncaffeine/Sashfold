@@ -1,0 +1,29 @@
+#pragma once
+
+// The host's side of the extension API: what a call from an extension's
+// script (`storage.local.get`, …) is answered with. The script's side — the
+// `chrome` and `browser` objects, their promises, callbacks and events — is
+// written in JS (bindings/Extension.js) over one bridge: a method's name and
+// its arguments as JSON go in, a result as JSON or an error's words come
+// back. This is where a name is given its meaning.
+//
+// A stored value crosses the bridge as the JSON text the script made of it,
+// inside a JSON string: the host keeps and returns it without reading it.
+
+#include "ext/Store.h"
+
+#include <string>
+#include <string_view>
+
+namespace sashfold::ext {
+
+struct ApiAnswer {
+    std::string json = "null"; // the result
+    std::string error; // set: the call failed, and these are the words for runtime.lastError
+};
+
+// Answers one call of the extension of that identity. A method this build
+// does not have yet answers with an error that names it.
+ApiAnswer answer_call(Store& store, std::string_view id, std::string_view method, std::string_view args_json);
+
+}
