@@ -4,6 +4,7 @@
 #include "core/Unicode.h"
 #include "text/TrueTypeWriter.h"
 
+#include <mutex>
 #include <algorithm>
 #include <cmath>
 #include <array>
@@ -571,6 +572,30 @@ Rasterizer& rasterizer()
     return instance;
 }
 
+// The one rasterizer is every thread's: a page's text is measured and drawn
+// on the page's own thread, the window's on another. What it keeps (the
+// glyphs composed so far, the masks drawn so far) is looked up and added to
+// under this lock. A mask handed out is used after the lock is let go:
+// nothing is ever taken out of what is kept, and adding to it moves none of
+// what is there.
+std::mutex& rasterizer_mutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+GlyphMask const& shared_mask(char32_t code_point, int size_q, bool bold, bool italic)
+{
+    std::lock_guard<std::mutex> const lock(rasterizer_mutex());
+    return rasterizer().mask_for(code_point, size_q, bold, italic);
+}
+
+bool shared_has_glyph(char32_t code_point)
+{
+    std::lock_guard<std::mutex> const lock(rasterizer_mutex());
+    return rasterizer().find(code_point) != nullptr;
+}
+
 } // namespace
 
 SashfoldMono const& SashfoldMono::instance()
@@ -599,7 +624,7 @@ void SashfoldMono::coverage(char32_t code_point, float size, bool bold, bool ita
     int const size_q = static_cast<int>(size * 4.0f + 0.5f);
     if (size_q <= 0)
         return;
-    GlyphMask const& mask = rasterizer().mask_for(code_point, size_q, bold, italic);
+    GlyphMask const& mask = shared_mask(code_point, size_q, bold, italic);
     if (mask.alpha.empty())
         return;
     left = mask.left;
@@ -624,7 +649,7 @@ void SashfoldMono::draw_glyph(Bitmap& target, char32_t code_point, float x, floa
     int const size_q = static_cast<int>(size * 4.0f + 0.5f);
     if (size_q <= 0)
         return;
-    GlyphMask const& mask = rasterizer().mask_for(code_point, size_q, bold, italic);
+    GlyphMask const& mask = shared_mask(code_point, size_q, bold, italic);
 
     float const ascent = design_ascent * size / static_cast<float>(units_per_em);
     int const origin_x = static_cast<int>(std::floor(x + 0.5f)) + mask.left;
@@ -647,7 +672,7 @@ bool SashfoldMono::has_glyph(char32_t code_point) const
 {
     if (code_point < 0x21)
         return code_point == U' ' || code_point == U'\t' || code_point == U'\n';
-    return is_blank(code_point) || rasterizer().find(code_point) != nullptr;
+    return is_blank(code_point) || shared_has_glyph(code_point);
 }
 
 std::vector<std::uint8_t> SashfoldMono::to_truetype(TrueTypeOptions const& options) const
