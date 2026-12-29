@@ -28,6 +28,7 @@
 // one: an origin that cannot be reached costs every fetch to it one connect
 // timeout, not one each in turn.
 
+#include "net/Proxy.h"
 #include "platform/Net.h"
 #include "platform/Tls.h"
 
@@ -61,6 +62,20 @@ public:
     // given, receives what each step took, on failure too.
     static std::optional<Connection> open(std::string const& host, std::uint16_t port,
         bool secure, std::string& error, ConnectionTiming* timing = nullptr, bool offer_h2 = false);
+    // The same through a proxy (net/Proxy.h): a tunnel to the host through
+    // a SOCKS proxy, or on CONNECT through an HTTP or HTTPS one, with the
+    // handshake for https made inside it. A plain http request through an
+    // HTTP or HTTPS proxy is not tunneled unless `tunnel` says so (a
+    // WebSocket's is): the connection is then to the proxy, which forwards
+    // each request that names its whole address (forwards()). A proxy that
+    // wants signing in to is signed in to with what is known for it, and
+    // whoever answers such questions is asked when that is not enough.
+    static std::optional<Connection> open_through(ProxyServer const& proxy, std::string const& host, std::uint16_t port,
+        bool secure, std::string& error, ConnectionTiming* timing = nullptr, bool offer_h2 = false, bool tunnel = false);
+    // By the proxies an address is to go through, in their order: the
+    // first that can be reached. One that cannot is remembered as down.
+    static std::optional<Connection> open_by_route(std::vector<ProxyServer> const& route, std::string const& host, std::uint16_t port,
+        bool secure, std::string& error, ConnectionTiming* timing = nullptr, bool offer_h2 = false, bool tunnel = false);
 
     Connection(Connection&&) noexcept = default;
     Connection& operator=(Connection&&) noexcept = default;
@@ -68,6 +83,13 @@ public:
     Connection& operator=(Connection const&) = delete;
 
     bool secure() const { return m_tls.has_value(); }
+    // The proxy it goes through; a direct one for none.
+    ProxyServer const& proxy() const { return m_proxy; }
+    // Whether it ends at a proxy that forwards plain requests: each is
+    // then written with its whole address, and signed with
+    // proxy_authorization() where that is not empty.
+    bool forwards() const { return m_forwards; }
+    std::string proxy_authorization() const;
     // What the TLS handshake settled on ("h2", "http/1.1"), or empty.
     std::string alpn() const { return m_tls ? m_tls->alpn() : std::string(); }
     // One thread may receive while another sends (see TlsSocket).
@@ -83,10 +105,15 @@ private:
     Connection() = default;
     std::optional<platform::TcpSocket> m_tcp; // plain
     std::optional<platform::TlsSocket> m_tls; // secure: owns its socket
+    ProxyServer m_proxy;
+    bool m_forwards = false;
 };
 
-// The key a connection is pooled under: "https://host:443".
+// The key a connection is pooled under: "https://host:443"; with the
+// proxy it goes through after it, so that a connection made one way is
+// never used for a request that is to go another.
 std::string origin_key(bool secure, std::string const& host, std::uint16_t port);
+std::string origin_key(bool secure, std::string const& host, std::uint16_t port, ProxyServer const& proxy);
 
 class Http2Session;
 

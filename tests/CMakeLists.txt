@@ -151,6 +151,7 @@ target_link_libraries(test_update_package PRIVATE sashfold_core sashfold_warning
 add_test(NAME test_update_package COMMAND test_update_package ${CMAKE_CURRENT_SOURCE_DIR}/update)
 sashfold_test(test_cache)
 sashfold_test(test_connections)
+sashfold_test(test_proxy)
 sashfold_test(test_downloads)
 sashfold_test(test_font_manager)
 sashfold_test(test_shaped_text)

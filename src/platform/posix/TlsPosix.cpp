@@ -239,7 +239,7 @@ void apply_version_request(tls::TlsConfig& config)
 // The receive itself waits outside the lock. The plaintext buffer and
 // `failed` are the receiving thread's alone.
 struct TlsSocket::Impl {
-    TcpSocket socket;
+    TlsCarrier socket;
     std::mutex engine_mutex;
     tls::TlsEngine engine;
     std::vector<std::uint8_t> plaintext; // decrypted, not yet handed out
@@ -247,7 +247,7 @@ struct TlsSocket::Impl {
     std::atomic<bool> closed = false;
     bool failed = false;
 
-    Impl(TcpSocket s, tls::TlsConfig config)
+    Impl(TlsCarrier s, tls::TlsConfig config)
         : socket(std::move(s))
         , engine(std::move(config))
     {
@@ -308,7 +308,7 @@ bool TlsSocket::available()
     return true;
 }
 
-std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2,
+std::optional<TlsSocket> TlsSocket::connect_over(TlsCarrier socket, std::string const& host, std::uint16_t port, bool offer_h2,
     std::string* failure)
 {
     tls::TlsConfig config;

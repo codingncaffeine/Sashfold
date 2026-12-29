@@ -25,6 +25,15 @@ namespace sashfold::net {
 
 namespace {
 
+// The proxies a fetch goes through, the likeliest first: one direct entry
+// for none, and for a fetch that is to go straight to its server.
+std::vector<ProxyServer> route_for(FetchOptions const& options, Url const& url)
+{
+    if (options.direct)
+        return std::vector<ProxyServer>(1);
+    return proxies_for(url);
+}
+
 constexpr std::size_t receive_chunk = 64 * 1024;
 
 std::int64_t unix_now()
@@ -748,13 +757,16 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         bool const revalidating = !revalidate_etag.empty() || !revalidate_modified.empty();
 
         std::uint16_t const port = current.port.value_or(secure ? 443 : 80);
-        std::string const key = origin_key(secure, current.host, port);
+        // The proxies the address is to go through, the likeliest first
+        // (one direct entry for none). A connection is pooled by the first.
+        std::vector<ProxyServer> const route = route_for(options, current);
+        std::string const key = origin_key(secure, current.host, port, route.front());
 
         // A connection opened here adds its lookup, connect and handshake
         // to the fetch's account.
         auto const open_connection = [&](std::string& error, bool offer_h2) {
             ConnectionTiming opened;
-            std::optional<Connection> fresh = Connection::open(current.host, port, secure, error, &opened, offer_h2);
+            std::optional<Connection> fresh = Connection::open_by_route(route, current.host, port, secure, error, &opened, offer_h2);
             timing.resolve_ms += opened.resolve_ms;
             timing.connect_ms += opened.connect_ms;
             timing.tls_ms += opened.tls_ms;
@@ -806,12 +818,21 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         }
         if (!body.empty() || method == "POST" || method == "PUT" || method == "PATCH")
             fields.push_back({ "Content-Length", std::to_string(body.size()) });
-        std::string request = method + " " + target + " HTTP/1.1\r\n";
-        request += "Host: " + authority + "\r\n";
-        for (Header const& field : fields)
-            request += field.name + ": " + field.value + "\r\n";
-        request += options.pool ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n";
-        request.append(body.begin(), body.end());
+        // To the server itself the request names its path; to a proxy that
+        // forwards it, its whole address (RFC 9112, 3.2.2), signed in where
+        // the proxy is known to want that.
+        auto const request_text = [&](std::string const& named, std::string const& proxy_authorization) {
+            std::string text = method + " " + named + " HTTP/1.1\r\n";
+            text += "Host: " + authority + "\r\n";
+            for (Header const& field : fields)
+                text += field.name + ": " + field.value + "\r\n";
+            if (!proxy_authorization.empty())
+                text += "Proxy-Authorization: " + proxy_authorization + "\r\n";
+            text += options.pool ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n";
+            text.append(body.begin(), body.end());
+            return text;
+        };
+        std::string const request = request_text(target, {});
 
         // One request-response exchange over a connection; the returned
         // error is empty on success.
@@ -821,7 +842,10 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         auto const exchange = [&](Connection& over, std::optional<RawResponse>& raw, bool pooled) {
             using clock = std::chrono::steady_clock;
             using ms = std::chrono::duration<double, std::milli>;
-            if (!over.send_all(reinterpret_cast<std::uint8_t const*>(request.data()), request.size()))
+            std::string const forwarded = over.forwards() ? request_text(current.scheme + "://" + authority + target, over.proxy_authorization())
+                                                          : std::string();
+            std::string const& sent_text = over.forwards() ? forwarded : request;
+            if (!over.send_all(reinterpret_cast<std::uint8_t const*>(sent_text.data()), sent_text.size()))
                 return std::string("send failed");
             auto const sent = clock::now();
             ++timing.requests;
@@ -854,6 +878,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         bool const h2_possible = secure || options.http2_prior_knowledge;
         bool http1_forced = false;
         bool retried = false;
+        int proxy_sign_ins = 0;
         std::optional<RawResponse> raw;
         std::string failure;
         while (true) {
@@ -900,7 +925,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                     }
                     if (options.pool)
                         options.pool->note_opened();
-                    bool const speaks_h2 = want_h2 && (!secure || connection->alpn() == "h2");
+                    bool const speaks_h2 = want_h2 && !connection->forwards() && (!secure || connection->alpn() == "h2");
                     if (speaks_h2) {
                         session = Http2Session::start(std::move(*connection), http2_config(options));
                         connection.reset();
@@ -976,6 +1001,29 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                     return { std::nullopt, std::move(error) };
                 options.pool->note_opened();
                 failure = exchange(*connection, raw, false);
+            }
+            // A proxy that forwards the request wants signing in to first:
+            // whoever answers that is asked, and the request goes again.
+            // (A server's own 407, through no proxy, is only a response.)
+            if (raw && raw->status == 407 && connection->forwards() && proxy_sign_ins < 2 && !(hop_sink && hop_sink->took())) {
+                ProxyChallenge challenge;
+                challenge.proxy = connection->proxy();
+                for (Header const& header : raw->headers) {
+                    if (lowered(header.name) != "proxy-authenticate")
+                        continue;
+                    AuthChallengeWords const words = parse_auth_challenge(header.value);
+                    if (challenge.scheme.empty() || (words.scheme == "basic" && challenge.scheme != "basic")) {
+                        challenge.scheme = words.scheme;
+                        challenge.realm = words.realm;
+                    }
+                }
+                challenge.url = current.serialize(true);
+                challenge.failed_before = !connection->proxy_authorization().empty();
+                ++proxy_sign_ins;
+                if (proxy_credentials(connection->proxy(), &challenge)) {
+                    raw.reset();
+                    continue;
+                }
             }
             // The connection outlives the response when the server left it open.
             if (raw && options.pool && raw->keep_alive)
@@ -1090,7 +1138,8 @@ bool preconnect(Url const& asked, FetchOptions const& options)
     if (secure && !platform::TlsSocket::available())
         return false;
     std::uint16_t const port = url.port.value_or(secure ? 443 : 80);
-    std::string const key = origin_key(secure, url.host, port);
+    std::vector<ProxyServer> const route = route_for(options, url);
+    std::string const key = origin_key(secure, url.host, port, route.front());
     bool const want_h2 = (secure || options.http2_prior_knowledge) && !pool->http1_only(key);
     if (!want_h2) {
         // An HTTP/1.1 origin gets one idle connection, if it has none.
@@ -1100,7 +1149,7 @@ bool preconnect(Url const& asked, FetchOptions const& options)
             return false;
         }
         std::string error;
-        std::optional<Connection> fresh = Connection::open(url.host, port, secure, error, nullptr, false);
+        std::optional<Connection> fresh = Connection::open_by_route(route, url.host, port, secure, error, nullptr, false);
         if (!fresh)
             return false;
         pool->note_opened();
@@ -1114,7 +1163,7 @@ bool preconnect(Url const& asked, FetchOptions const& options)
     if (pool->find_session(key, unix_now(), claimed, waited_failure) || !claimed)
         return false;
     std::string error;
-    std::optional<Connection> connection = Connection::open(url.host, port, secure, error, nullptr, secure);
+    std::optional<Connection> connection = Connection::open_by_route(route, url.host, port, secure, error, nullptr, secure);
     if (!connection) {
         // Settled with no error: the fetches that waited connect on their
         // own rather than fail with what a hint ran into.

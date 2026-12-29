@@ -266,6 +266,7 @@ add_library(sashfold_core STATIC
   src/media/Yuv.cpp
   src/net/Cache.cpp
   src/net/Connections.cpp
+  src/net/Proxy.cpp
   src/net/Cookies.cpp
   src/net/Hsts.cpp
   src/net/Csp.cpp
@@ -379,6 +380,7 @@ add_library(sashfold_core STATIC
   src/ui/Forms.cpp
   src/ui/History.cpp
   src/ui/HistoryPage.cpp
+  src/ui/ProxyScript.cpp
   src/ui/Search.cpp
   src/ui/Settings.cpp
   src/ui/SiteRules.cpp

@@ -217,6 +217,9 @@ struct FetchOptions {
     // Offered the body of the response, to take in place of the response's
     // own keeping of it (BodySink). max_body does not bound a body it takes.
     std::shared_ptr<BodySink> sink;
+    // Straight to the server, whatever the proxy settings say: how the
+    // file those settings name (a proxy script) is itself fetched.
+    bool direct = false;
     // The body is wanted as the server stores it, with no coding on top:
     // Accept-Encoding says identity. For a download picked up again by a
     // range of its bytes, which must be the file's own.

@@ -14,7 +14,7 @@
 namespace sashfold::platform {
 
 struct TlsSocket::Impl {
-    TcpSocket socket;
+    TlsCarrier socket;
     CredHandle credentials {};
     CtxtHandle context {};
     bool credentials_valid = false;
@@ -25,7 +25,7 @@ struct TlsSocket::Impl {
     std::size_t plaintext_at = 0;
     bool peer_closed = false;
 
-    explicit Impl(TcpSocket s)
+    explicit Impl(TlsCarrier s)
         : socket(std::move(s))
     {
     }
@@ -226,7 +226,7 @@ bool TlsSocket::available()
     return true;
 }
 
-std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2,
+std::optional<TlsSocket> TlsSocket::connect_over(TlsCarrier socket, std::string const& host, std::uint16_t port, bool offer_h2,
     std::string* reason)
 {
     (void)reason; // SChannel's failures are not told apart here

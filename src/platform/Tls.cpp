@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -20,6 +21,59 @@ RevocationFetch& revocation_fetch_slot()
     return fetch;
 }
 
+}
+
+TlsCarrier::TlsCarrier(TcpSocket socket)
+    : m_socket(std::move(socket))
+{
+}
+
+TlsCarrier::TlsCarrier(TlsSocket tunnel)
+    : m_tunnel(std::make_unique<TlsSocket>(std::move(tunnel)))
+{
+}
+
+TlsCarrier::TlsCarrier(TlsCarrier&&) noexcept = default;
+TlsCarrier& TlsCarrier::operator=(TlsCarrier&&) noexcept = default;
+TlsCarrier::~TlsCarrier() = default;
+
+bool TlsCarrier::send_all(std::uint8_t const* data, std::size_t size)
+{
+    return m_tunnel ? m_tunnel->send_all(data, size) : m_socket && m_socket->send_all(data, size);
+}
+
+std::ptrdiff_t TlsCarrier::receive(std::uint8_t* buffer, std::size_t size)
+{
+    if (m_tunnel)
+        return m_tunnel->receive(buffer, size);
+    return m_socket ? m_socket->receive(buffer, size) : -1;
+}
+
+bool TlsCarrier::set_receive_timeout(int milliseconds)
+{
+    return m_tunnel ? m_tunnel->set_receive_timeout(milliseconds) : m_socket && m_socket->set_receive_timeout(milliseconds);
+}
+
+void TlsCarrier::shutdown()
+{
+    if (m_tunnel)
+        m_tunnel->shutdown();
+    else if (m_socket)
+        m_socket->shutdown();
+}
+
+void TlsCarrier::close()
+{
+    if (m_tunnel)
+        m_tunnel->close();
+    else if (m_socket)
+        m_socket->close();
+}
+
+std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2,
+    std::string* reason)
+{
+    return connect_over(TlsCarrier(std::move(socket)), host, port, offer_h2, reason);
 }
 
 void set_revocation_fetch(RevocationFetch fetch)

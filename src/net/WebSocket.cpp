@@ -125,7 +125,10 @@ void WebSocket::run()
     bool const secure = m_request.url.scheme == "wss";
     std::uint16_t const port = m_request.url.port.value_or(secure ? 443 : 80);
     std::string error;
-    std::optional<Connection> opened = Connection::open(m_request.url.host, port, secure, error, nullptr, false);
+    // Through a proxy it is always a tunnel: a proxy that forwards requests
+    // would not pass the frames that follow the handshake.
+    std::optional<Connection> opened = Connection::open_by_route(proxies_for(secure, m_request.url.host, port), m_request.url.host, port,
+        secure, error, nullptr, false, true);
     if (!opened) {
         if (!m_aborted && m_events.failed)
             m_events.failed(error);

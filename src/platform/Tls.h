@@ -20,6 +20,8 @@
 
 namespace sashfold::platform {
 
+class TlsCarrier;
+
 class TlsSocket {
 public:
     // True when this build carries a TLS backend.
@@ -35,6 +37,11 @@ public:
     // `reason`, when given, is told why a handshake failed — what the
     // certificate check or the protocol refused — where the backend knows.
     static std::optional<TlsSocket> connect(TcpSocket socket, std::string const& host, std::uint16_t port = 443,
+        bool offer_h2 = false, std::string* reason = nullptr);
+    // The same over whatever carries it: a socket, or another TLS
+    // connection (to a server behind a proxy that is itself spoken to over
+    // TLS, whose connection becomes a tunnel to the server).
+    static std::optional<TlsSocket> connect_over(TlsCarrier carrier, std::string const& host, std::uint16_t port = 443,
         bool offer_h2 = false, std::string* reason = nullptr);
 
     TlsSocket(TlsSocket&&) noexcept;
@@ -61,6 +68,27 @@ private:
     struct Impl;
     explicit TlsSocket(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> m_impl;
+};
+
+// What a TLS connection is carried over: a TCP socket, or a TLS connection
+// that tunnels to the server. It owns what it carries.
+class TlsCarrier {
+public:
+    TlsCarrier(TcpSocket socket);
+    TlsCarrier(TlsSocket tunnel);
+    TlsCarrier(TlsCarrier&&) noexcept;
+    TlsCarrier& operator=(TlsCarrier&&) noexcept;
+    ~TlsCarrier();
+
+    bool send_all(std::uint8_t const* data, std::size_t size);
+    std::ptrdiff_t receive(std::uint8_t* buffer, std::size_t size);
+    bool set_receive_timeout(int milliseconds);
+    void shutdown();
+    void close();
+
+private:
+    std::optional<TcpSocket> m_socket;
+    std::unique_ptr<TlsSocket> m_tunnel;
 };
 
 // Revocation lists travel over plain HTTP, and the platform layer has no
