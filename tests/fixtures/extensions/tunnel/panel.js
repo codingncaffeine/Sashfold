@@ -21,9 +21,10 @@ chrome.proxy.settings.onChange.addListener(function (told) {
 });
 
 // A proxy that asks to be signed in to is answered with these, in the
-// listener's own time; how often it was asked is counted.
+// listener's own time: after something it waited for, as an extension that
+// looks its name and password up does. How often it was asked is counted.
 let asked = 0;
 chrome.webRequest.onAuthRequired.addListener(function (details, answer) {
     console.log("asked " + (++asked) + ":" + details.isProxy + " " + details.scheme + " " + details.realm + " " + details.challenger.host + " (end)");
-    setTimeout(function () { answer({ authCredentials: { username: "tunnel", password: "key" } }); }, 0);
+    Promise.resolve().then(function () { answer({ authCredentials: { username: "tunnel", password: "key" } }); });
 }, { urls: ["<all_urls>"] }, ["asyncBlocking"]);

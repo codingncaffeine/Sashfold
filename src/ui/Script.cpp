@@ -465,10 +465,11 @@ struct Runner {
     // Loads, then the scripts they set going, then the loads those queued.
     void settle()
     {
-        // With the pages on threads of their own (SASHFOLD_SCRIPT_THREADS=1)
-        // what a step set going comes back in real time: waited for until
-        // nothing has been owed for a moment.
-        if (char const* const asked = std::getenv("SASHFOLD_SCRIPT_THREADS"); asked && *asked == '1') {
+        // With the pages on threads of their own (the browser's --script
+        // with SASHFOLD_SCRIPT_THREADS=1, or a test program that gave them
+        // theirs) what a step set going comes back in real time: waited
+        // for until nothing has been owed for a moment.
+        if (browser.page_threads()) {
             for (int quiet = 0, turns = 0; quiet < 60 && turns < 5000; ++turns) {
                 bool const busy = browser.has_pending_load();
                 browser.tick();

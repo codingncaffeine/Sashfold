@@ -388,6 +388,12 @@ target_link_libraries(shell_sites PRIVATE sashfold_core sashfold_warnings sashfo
 add_test(NAME shell_sites
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/sites.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# A proxy that wants signing in to, which the program itself is, answered
+# by a real extension's listener: also with each page's engine on a thread.
+add_executable(shell_proxy_signin shell_proxy_signin.cpp)
+target_link_libraries(shell_proxy_signin PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME shell_proxy_signin
+  COMMAND shell_proxy_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/proxy-signin.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
 add_test(NAME shell_webauthn
   COMMAND shell_webauthn --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/webauthn.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
 # The main menu's key settings, by the same program: PIN set and changed,

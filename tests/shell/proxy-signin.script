@@ -1,0 +1,25 @@
+# A proxy that wants to be signed in to, answered by an extension: its
+# listener for webRequest.onAuthRequired is told who asks, and answers in
+# its own time through what it was handed (the asyncBlocking form). The
+# page that was waiting is then fetched signed in, and what worked is used
+# from then on without asking again. Run by tests/shell_proxy_signin.cpp,
+# which is the proxy: it serves "signed in" to whoever is, and nothing
+# else is reachable (the hosts are no hosts). The fixture is
+# tests/fixtures/extensions/tunnel.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/tunnel
+assert-text Installed Tunnel 1.0.
+side-panel 0
+advance 200
+
+open http://origin.test/secret
+assert-text signed in
+in-side-panel assert-console asked 1:true basic the tunnel 127.0.0.1 (end)
+
+# The next page is fetched signed in from the start: no one is asked.
+open http://origin.test/again
+assert-text signed in
+in-side-panel page-script console.log("asked in all:" + asked + " (end)")
+in-side-panel assert-console asked in all:1 (end)
