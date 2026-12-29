@@ -134,6 +134,12 @@ public:
     void set_pump(std::function<bool()> pump);
     // Whether a request is waiting on a listener's answer now.
     bool waiting() const { return m_waiting.load() != 0; }
+    // How long a request waits for the listeners that may answer for it
+    // (five seconds unless said otherwise). A part of an extension that
+    // let that pass is told of requests from then on without being waited
+    // for, until it answers one again: a background that hangs does not
+    // hold every request up in turn.
+    void set_patience(std::chrono::milliseconds patience);
 
     // The declarativeNetRequest API, called by one of an extension's parts.
     ApiAnswer rules_call(Context const& caller, std::string_view method, JsonValue const& args);
@@ -243,6 +249,8 @@ private:
     std::atomic<std::size_t> m_waiting { 0 };
     std::function<bool()> m_pump;
     std::thread::id m_pump_thread;
+    std::chrono::milliseconds m_patience { 5000 };
+    std::set<std::uint64_t> m_unanswering; // the contexts that let a wait run out; under the lock
 
     Store& m_store;
     std::mutex m_mutex;

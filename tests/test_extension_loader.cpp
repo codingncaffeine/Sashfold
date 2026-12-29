@@ -322,6 +322,9 @@ int main(int argc, char** argv)
 
         // --- The listeners --------------------------------------------------------------
         Listening listening(*store, gatekeeper, [&](Listening::Heard const& heard) -> std::string {
+            // (As a background that hangs: nothing of these is answered.)
+            if (heard.path.starts_with("/silent"))
+                return "(silent)";
             if (heard.event == "onBeforeRequest") {
                 if (heard.path == "/cancel")
                     return "{\"cancel\":true}";
@@ -448,6 +451,28 @@ int main(int argc, char** argv)
         CHECK_EQ(listening.call("webRequest.unlisten", "{\"event\":\"onSendHeaders\",\"listener\":3}"), std::string("null"));
         fetch("/plain?less");
         CHECK(Listening::names(listening.take()).find("onSendHeaders") == std::string::npos);
+        // A listener that says nothing is waited for as long as there is
+        // patience, once: from then on it is told and not waited for, until
+        // it answers a request again.
+        store->requests().set_patience(std::chrono::milliseconds(400));
+        auto const timed = [&](std::string const& path) {
+            auto const began = std::chrono::steady_clock::now();
+            std::string const body = body_of(fetch(path));
+            return std::make_pair(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(), body);
+        };
+        auto const [first_wait, first_body] = timed("/silent-one");
+        CHECK(first_body.find("get /silent-one") != std::string::npos); // let through, unanswered
+        CHECK(first_wait >= 400 && first_wait < 2000);
+        auto const [second_wait, second_body] = timed("/silent-two");
+        CHECK(second_body.find("get /silent-two") != std::string::npos);
+        CHECK(second_wait < 300);
+        auto const [cancel_wait, cancel_body] = timed("/cancel"); // told, answered, and the answer not waited for
+        CHECK(cancel_body.find("get /cancel") != std::string::npos);
+        CHECK(cancel_wait < 300);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100)); // its answer arrives: it answers again
+        CHECK_EQ(body_of(fetch("/cancel")), std::string("(blocked by an extension: Gatekeeper)"));
+        store->requests().set_patience(std::chrono::milliseconds(5000));
+        listening.take();
         // The part of the extension that was to answer goes while a request
         // waits on it: the request goes on, at once.
         auto const from = std::chrono::steady_clock::now();

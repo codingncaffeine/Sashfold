@@ -634,6 +634,12 @@ void carry_changes(std::vector<net::Header>& now, std::vector<net::Header> const
 
 }
 
+void Requests::set_patience(std::chrono::milliseconds patience)
+{
+    std::lock_guard lock(m_mutex);
+    m_patience = patience;
+}
+
 void Requests::set_pump(std::function<bool()> pump)
 {
     std::lock_guard lock(m_mutex);
@@ -649,6 +655,7 @@ ApiAnswer Requests::listeners_call(Context const& caller, std::string_view metho
     };
     if (method == "answer") {
         std::lock_guard lock(m_mutex);
+        m_unanswering.erase(caller.id); // it answers: it is waited for again
         if (auto const wait = m_waits.find(number_of("reply")); wait != m_waits.end() && wait->second.context == caller.id && !wait->second.done) {
             wait->second.done = true;
             if (JsonValue const* const response = args.get("response"); response && response->is_object())
@@ -743,6 +750,7 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
     struct Told {
         Listener listener;
         std::uint64_t reply = 0;
+        bool unwaited = false; // asked for an answer that is not waited for
     };
     std::vector<Told> told;
     Bus& bus = m_store.bus();
@@ -777,9 +785,15 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
             }
             Told one { listener, 0 };
             if (listener.blocking) {
+                // (Asked for its answer either way; waited for unless it
+                // has stopped answering.)
                 one.reply = bus.new_id();
-                m_waits[one.reply] = Wait { listener.context, listener.loaded->entry.name, false, {} };
-                ++m_waiting;
+                if (m_unanswering.contains(listener.context)) {
+                    one.unwaited = true;
+                } else {
+                    m_waits[one.reply] = Wait { listener.context, listener.loaded->entry.name, false, {} };
+                    ++m_waiting;
+                }
             }
             told.push_back(std::move(one));
         }
@@ -810,17 +824,17 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
         bus.post(one.listener.context, event_json + "}");
     }
     std::vector<Answered> answers;
-    if (std::none_of(told.begin(), told.end(), [](Told const& one) { return one.reply != 0; }))
+    if (std::none_of(told.begin(), told.end(), [](Told const& one) { return one.reply != 0 && !one.unwaited; }))
         return answers;
     // The answers are waited for: by letting the listeners run, where they
     // run on this thread, and otherwise until they come, their part of the
     // extension goes, or a few seconds have passed.
     std::unique_lock lock(m_mutex);
     auto const all_in = [&] {
-        return std::all_of(told.begin(), told.end(), [&](Told const& one) { return one.reply == 0 || m_waits[one.reply].done; });
+        return std::all_of(told.begin(), told.end(), [&](Told const& one) { return one.reply == 0 || one.unwaited || m_waits[one.reply].done; });
     };
     bool const pumps = m_pump && std::this_thread::get_id() == m_pump_thread;
-    auto const until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto const until = std::chrono::steady_clock::now() + m_patience;
     int turns = 0;
     while (!all_in()) {
         if (pumps) {
@@ -834,15 +848,19 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
         }
         m_answered.wait_for(lock, std::chrono::milliseconds(50), all_in);
         for (Told const& one : told) {
-            if (one.reply != 0 && !m_waits[one.reply].done && !bus.context(one.listener.context).has_value())
+            if (one.reply != 0 && !one.unwaited && !m_waits[one.reply].done && !bus.context(one.listener.context).has_value())
                 m_waits[one.reply].done = true;
         }
         if (std::chrono::steady_clock::now() >= until)
             break;
     }
     for (Told const& one : told) {
-        if (one.reply == 0)
+        if (one.reply == 0 || one.unwaited)
             continue;
+        // One that let the wait run out is not waited for again until it
+        // answers.
+        if (!m_waits[one.reply].done && !pumps)
+            m_unanswering.insert(one.listener.context);
         Wait const wait = std::move(m_waits[one.reply]);
         m_waits.erase(one.reply);
         --m_waiting;
