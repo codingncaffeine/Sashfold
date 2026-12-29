@@ -610,6 +610,37 @@ int main()
         CHECK(is_new_tab_setting("new-tab-year"));
         CHECK(!is_new_tab_setting("new-tab"));
         CHECK(!is_new_tab_setting("new-tab-nonsense"));
+
+        // Its wallpaper: the kind, which of Sashfold's own, the reader's
+        // picture and folder. A new profile takes the default kind and a
+        // different one of Sashfold's for every tab.
+        CHECK(holds(settings_json(fresh), "\"new-tab-wallpaper\": \"default\""));
+        CHECK(holds(settings_json(fresh), "\"new-tab-wallpaper-sashfold\": \"shuffle\""));
+        CHECK(holds(settings_json(fresh), "\"new-tab-wallpaper-picture\": \"\""));
+        Settings walls;
+        for (std::string_view const kind : { "sashfold", "picture", "folder", "none", "default" }) {
+            CHECK(set_setting(walls, "new-tab-wallpaper", kind, why));
+            CHECK_EQ(setting_text(walls, "new-tab-wallpaper").value_or("?"), std::string(kind));
+        }
+        CHECK(!set_setting(walls, "new-tab-wallpaper", "tiles", why));
+        CHECK_EQ(why, std::string("The new-tab page's wallpaper is the default, one of Sashfold's, a picture of yours, a folder of yours, or none."));
+        CHECK(set_setting(walls, "new-tab-wallpaper-sashfold", "bluebird-03", why));
+        CHECK_EQ(walls.new_tab_wallpaper_sashfold, std::string("bluebird-03"));
+        // (A name is a file's without its ending: nothing that could be a path.)
+        for (std::string_view const bad : { "", "../secrets", "a/b", "Blue Bird", "a.png" })
+            CHECK(!set_setting(walls, "new-tab-wallpaper-sashfold", bad, why));
+        CHECK_EQ(walls.new_tab_wallpaper_sashfold, std::string("bluebird-03"));
+        CHECK(set_setting(walls, "new-tab-wallpaper-picture", "  /home/reader/Pictures/a cat.gif ", why));
+        CHECK_EQ(walls.new_tab_wallpaper_picture, std::string("/home/reader/Pictures/a cat.gif"));
+        CHECK(set_setting(walls, "new-tab-wallpaper-folder", "/home/reader/Pictures", why));
+        CHECK(!set_setting(walls, "new-tab-wallpaper-folder", "/home/reader/\x01", why));
+        CHECK_EQ(why, std::string("That is not a folder's path."));
+        CHECK(set_setting(walls, "new-tab-wallpaper-picture", "", why)); // none chosen again
+        CHECK(set_setting(walls, "new-tab-wallpaper", "folder", why));
+        std::optional<Settings> const walls_back = parse_settings(settings_json(walls));
+        CHECK(walls_back && *walls_back == walls);
+        CHECK(is_new_tab_setting("new-tab-wallpaper"));
+        CHECK(is_new_tab_setting("new-tab-wallpaper-folder"));
         CHECK(!is_new_tab_setting("proxy"));
         CHECK(!is_new_tab_setting("home-page"));
 
@@ -682,6 +713,58 @@ int main()
         // (Twelve hours is a choice of the figures alone.)
         page.clock = NewTabPage::Clock::Analog;
         CHECK(!holds(new_tab_page(page), "12-hour time"));
+
+        // The wallpaper's part of the panel: the five kinds, and under the
+        // one chosen what it has to choose from.
+        page = NewTabPage {};
+        page.customizing = true;
+        html = new_tab_page(page);
+        CHECK(holds(html, "<h3>WALLPAPER</h3>"));
+        CHECK(holds(html, "<b>Default</b>"));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper&amp;to=folder\">My folder</a>"));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper&amp;to=none\">None</a>"));
+        CHECK(!holds(html, "class=thumbs") && !holds(html, "choose="));
+        // Sashfold's own: a small picture of each, the one kept marked.
+        page.wallpaper = NewTabPage::Wallpaper::Sashfold;
+        page.sashfold_wallpapers = { { "bluebird-01", "file:///opt/sashfold/wallpapers/bluebird-01.jpg" },
+            { "bluebird-02", "file:///opt/sashfold/wallpapers/bluebird-02.jpg" } };
+        page.pictures = { "file:///opt/sashfold/wallpapers/bluebird-02.jpg" };
+        html = new_tab_page(page);
+        CHECK(holds(html, "<b>Sashfold\xE2\x80\x99s</b>"));
+        CHECK(holds(html, "<span>Shuffle</span><span class=seg><b>On</b>"));
+        // (Turning the shuffle off keeps the one this tab shows.)
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=bluebird-02\">Off</a>"));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=bluebird-01\" style=\"background-image: "
+                          "url(&quot;file:///opt/sashfold/wallpapers/bluebird-01.jpg&quot;)\" aria-label=\"Wallpaper 1\""));
+        CHECK(!holds(html, "<a class=on"));
+        page.sashfold_choice = "bluebird-01";
+        html = new_tab_page(page);
+        CHECK(holds(html, "<a class=on href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=bluebird-01\""));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=shuffle\">On</a>"));
+        page.sashfold_wallpapers.clear();
+        CHECK(holds(new_tab_page(page), "wallpapers are not installed here"));
+        // The reader's picture and folder: where each is, written as text,
+        // the way to the chooser, and what could not be shown.
+        page.wallpaper = NewTabPage::Wallpaper::Picture;
+        page.wallpaper_picture = "/home/reader/<cat>.gif";
+        page.wallpaper_note = "The picture is not where it was: /home/reader/<cat>.gif";
+        html = new_tab_page(page);
+        CHECK(holds(html, "<p class=path>/home/reader/&lt;cat&gt;.gif</p>"));
+        CHECK(holds(html, "<a class=pick href=\"about:newtab?customize=1&amp;choose=picture\">"));
+        CHECK(holds(html, "<p class=note>The picture is not where it was: /home/reader/&lt;cat&gt;.gif</p>"));
+        CHECK(!holds(html, "<cat>"));
+        page.wallpaper = NewTabPage::Wallpaper::Folder;
+        page.wallpaper_folder = "/home/reader/Pictures";
+        html = new_tab_page(page);
+        CHECK(holds(html, "<p class=path>/home/reader/Pictures</p>"));
+        CHECK(holds(html, "<a class=pick href=\"about:newtab?customize=1&amp;choose=folder\">"));
+        // Over a wallpaper the words carry a shadow; over the theme's own
+        // pictures and colors they do not.
+        page = NewTabPage {};
+        page.pictures = { "file:///pictures/one.png" };
+        CHECK(!holds(new_tab_page(page), "text-shadow"));
+        page.over_wallpaper = true;
+        CHECK(holds(new_tab_page(page), ".center { text-shadow:"));
     }
 
     // A page that could not be had: the advice is to check the address,

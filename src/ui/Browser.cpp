@@ -862,6 +862,12 @@ struct Browser::Impl {
         // address, and the view they were last looked for in: which of them
         // are in it is asked again when the page has scrolled, been laid
         // out again or gained one (advance_page_pictures).
+        // The wallpaper this tab's new-tab page took, as a file: address, and
+        // the settings it was taken under: coming back to the tab, or
+        // opening the cog's panel, shows the same picture, and another
+        // choice of the reader's takes another.
+        std::string wallpaper;
+        std::string wallpaper_for;
         MovingPictures moving;
         struct MovingView {
             int scroll_y = -1;
@@ -940,6 +946,8 @@ struct Browser::Impl {
         // The settings' count of changes when the tab's settings page was
         // last drawn: one drawn before a change made elsewhere is drawn again.
         std::uint64_t settings_drawn = 0;
+        // The same for its new-tab page: the settings it was last made by.
+        std::uint64_t new_tab_drawn = 0;
         std::uint64_t downloads_progress_drawn = 0; // and how much had arrived of what is on its way
         // The page's pictures that were asked for ahead and have not all been
         // taken up yet, and when the last pass over them was: the passes
@@ -1436,6 +1444,7 @@ struct Browser::Impl {
         bool shown = false;
         std::string downloads_directory;
         std::string user_themes_directory;
+        std::string wallpapers_directory;
         std::string theme_gallery_api;
         std::size_t js_heap_limit = 0;
         std::string newer_version;
@@ -1813,6 +1822,9 @@ struct Browser::Impl {
     // The reader's own themes (the profile's themes folder): where a theme
     // of another browser's, downloaded, is converted into. Empty: none is.
     std::string user_themes_directory;
+    // Sashfold's own wallpapers for the new-tab page: the folder of
+    // pictures that ships with it. Empty: there are none to show.
+    std::string wallpapers_directory;
     // Where about:themes reads Firefox's themes from: the add-ons site's
     // public search endpoint (a script's harness names a file instead).
     std::string theme_gallery_api = "https://addons.mozilla.org/api/v5/addons/search/";
@@ -2467,6 +2479,9 @@ struct Browser::Impl {
     // the theme's pictures the next one opens on.
     std::function<WallTime()> wall_clock;
     std::atomic<std::size_t> new_tabs_opened { 0 };
+    // The wallpaper the last new tab took at random (its address, folded
+    // to a number): the next one takes another where there is another.
+    std::atomic<std::uint64_t> wallpaper_last { 0 };
     // The time in the world, in seconds since the epoch, and what a moment
     // of it is on the reader's calendar and clock: the system's unless set.
     std::function<std::int64_t()> unix_clock;
@@ -2515,6 +2530,9 @@ struct Browser::Impl {
     std::uint64_t downloads_seen = 0;
     std::uint64_t downloads_refreshed = 0; // the list's changes when its open pages were last looked over
     std::uint64_t settings_refreshed = 0; // the same, for the settings and their page
+    // How the new-tab page is set (its settings' values, one after another),
+    // as the open new-tab pages were last told of it.
+    std::string new_tab_look;
     bool settings_drawing = false; // a settings page is being drawn, with what its address asked being done
     std::string settings_said; // what the settings page last said at its top, and when
     bool settings_said_problem = false;
@@ -6583,6 +6601,7 @@ struct Browser::Impl {
             page.page_shown = setup->shown;
             page.downloads_directory = setup->downloads_directory;
             page.user_themes_directory = setup->user_themes_directory;
+            page.wallpapers_directory = setup->wallpapers_directory;
             page.theme_gallery_api = setup->theme_gallery_api;
             page.js_heap_limit = setup->js_heap_limit;
             page.newer_version = setup->newer_version;
@@ -12643,7 +12662,7 @@ struct Browser::Impl {
         // asked of the page by coming back to it.)
         if (is_about_newtab(entry->url)) {
             net::Url const shown = entry->url;
-            set_document(*entry, new_tab_document(&shown));
+            set_document(*entry, new_tab_document(&tab, &shown));
         }
         std::string const& type = entry->content_type;
         std::string generated;
@@ -13343,7 +13362,7 @@ struct Browser::Impl {
             entry.internal = true;
             entry.status = 200;
         } else if (is_about_newtab(load.url)) {
-            set_document(entry, new_tab_document(&load.url, &entry, load.own_page));
+            set_document(entry, new_tab_document(&tab, &load.url, &entry, load.own_page, load.tab));
             entry.internal = true;
             entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "bookmarks") {
@@ -13958,7 +13977,49 @@ struct Browser::Impl {
         if (!now.suggest_history || !now.suggest_bookmarks || !now.suggest_tabs)
             close_suggestions();
         refresh_settings_pages();
+        // The new-tab pages that are open follow what its cog changed in one
+        // of them, or what the settings file was given.
+        if (new_tab_look.empty())
+            new_tab_look = new_tab_look_of(Settings {}); // as a new profile has it
+        if (std::string look = new_tab_look_of(now); look != new_tab_look) {
+            new_tab_look = std::move(look);
+            refresh_new_tab_pages();
+        }
         dirty.mark();
+    }
+
+    static std::string new_tab_look_of(Settings const& set)
+    {
+        std::string look;
+        for (std::string_view const key : setting_keys()) {
+            if (is_new_tab_setting(key))
+                look += setting_text(set, key).value_or(std::string()) + '\n';
+        }
+        return look;
+    }
+
+    // A new-tab page that is open shows the page as it is set now: one made
+    // before a change is made again. (The page that made the change itself
+    // has drawn it: `new_tab_drawn`.) Each keeps the wallpaper it took where
+    // that is still one of those to take from.
+    void refresh_new_tab_pages()
+    {
+        std::uint64_t const changes = settings_store->changes();
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            Tab& tab = tabs[i];
+            HistoryEntry const* const entry = tab.current();
+            if (!entry || !is_about_newtab(entry->url))
+                continue;
+            if (pages_in_engines) {
+                if (tab.engine)
+                    ask(tab, [](Browser& page) { page.m_impl->refresh_new_tab_pages(); });
+                continue;
+            }
+            if (tab.new_tab_drawn == changes || tab.navigating
+                || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
+                continue;
+            queue(i, net::Url(entry->url), Mode::Replace);
+        }
     }
 
     // The extension whose proxy settings are in force, with what they come
@@ -15394,40 +15455,155 @@ struct Browser::Impl {
         return std::nullopt;
     }
 
+    // Whether a file is a picture the new-tab page can show, by its name's
+    // ending: the still ones and the ones that move.
+    static bool is_wallpaper_file(std::filesystem::path const& path)
+    {
+        std::string extension = path.extension().string();
+        for (char& c : extension)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return extension == ".png" || extension == ".apng" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif"
+            || extension == ".webp" || extension == ".bmp" || extension == ".svg";
+    }
+
+    // A folder's pictures, in name order; not those of the folders in it.
+    static std::vector<std::filesystem::path> wallpaper_files(std::string const& folder)
+    {
+        std::vector<std::filesystem::path> files;
+        if (folder.empty())
+            return files;
+        std::error_code error;
+        for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error)) {
+            if (entry->is_regular_file(error) && is_wallpaper_file(entry->path()))
+                files.push_back(entry->path());
+            if (files.size() >= 20000)
+                break; // (a folder of everything: enough to choose from)
+        }
+        std::sort(files.begin(), files.end());
+        return files;
+    }
+
+    static std::string file_address(std::filesystem::path const& path)
+    {
+        std::error_code error;
+        std::filesystem::path const whole = std::filesystem::absolute(path, error);
+        std::string generic = (error ? path : whole).generic_string();
+        if (!generic.starts_with("/"))
+            generic = "/" + generic; // file:///C:/... on Windows
+        std::optional<net::Url> const url = net::parse_url("file://" + generic);
+        return url ? url->serialize() : std::string();
+    }
+
     // The pictures the theme's folder holds, as file: URLs in name order,
     // begun at the one whose turn it is: each new tab opens on the next
     // picture, and the page cycles from there.
     std::vector<std::string> new_tab_pictures()
     {
         std::vector<std::string> urls;
-        if (theme.new_tab_backgrounds.empty())
-            return urls;
-        std::error_code error;
-        std::vector<std::filesystem::path> files;
-        for (std::filesystem::directory_entry const& entry :
-            std::filesystem::directory_iterator(theme.new_tab_backgrounds, error)) {
-            if (!entry.is_regular_file(error))
-                continue;
-            std::string extension = entry.path().extension().string();
-            for (char& c : extension)
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif"
-                || extension == ".bmp" || extension == ".svg")
-                files.push_back(entry.path());
-        }
+        std::vector<std::filesystem::path> const files = wallpaper_files(theme.new_tab_backgrounds);
         if (files.empty())
             return urls;
-        std::sort(files.begin(), files.end());
         // (Counted by the shell that keeps the tabs, whichever tab's page asks.)
         std::size_t const first = (engine_self ? engine_self->shell->new_tabs_opened : new_tabs_opened)++ % files.size();
         for (std::size_t i = 0; i < files.size(); ++i) {
-            std::string generic = files[(first + i) % files.size()].generic_string();
-            if (!generic.starts_with("/"))
-                generic = "/" + generic; // file:///C:/... on Windows
-            if (std::optional<net::Url> const url = net::parse_url("file://" + generic))
-                urls.push_back(url->serialize());
+            if (std::string named = file_address(files[(first + i) % files.size()]); !named.empty())
+                urls.push_back(std::move(named));
         }
         return urls;
+    }
+
+    // What lies behind the new-tab page, as the reader set it: the theme's
+    // pictures (new_tab_pictures), or one wallpaper — Sashfold's own or
+    // the reader's — and why there is none where one was asked for.
+    // A wallpaper taken at random is the tab's from then on (`tab`): the
+    // page is made again every time it is shown, and shows the same one.
+    struct NewTabBackdrop {
+        std::vector<std::string> pictures;
+        bool wallpaper = false; // not the theme's own: the words over it are light
+        std::string note;
+    };
+    NewTabBackdrop new_tab_backdrop(Settings const& set, Tab* tab)
+    {
+        using Kind = Settings::NewTabWallpaper;
+        NewTabBackdrop backdrop;
+        Kind kind = set.new_tab_wallpaper;
+        if (kind == Kind::None)
+            return backdrop;
+        if (kind == Kind::Default) {
+            backdrop.pictures = new_tab_pictures();
+            if (!backdrop.pictures.empty())
+                return backdrop;
+            kind = Kind::Sashfold; // a theme with no pictures of its own
+        }
+        std::vector<std::filesystem::path> files;
+        std::string chosen_from;
+        std::error_code error;
+        if (kind == Kind::Sashfold) {
+            files = wallpaper_files(wallpapers_directory);
+            chosen_from = "sashfold|" + set.new_tab_wallpaper_sashfold;
+            if (set.new_tab_wallpaper_sashfold != "shuffle") {
+                auto const named = std::find_if(files.begin(), files.end(), [&set](std::filesystem::path const& file) {
+                    return file.stem().string() == set.new_tab_wallpaper_sashfold;
+                });
+                // (One named that is not there any more: any of them.)
+                if (named != files.end())
+                    files = { *named };
+            }
+        } else if (kind == Kind::Picture) {
+            std::filesystem::path const picture(set.new_tab_wallpaper_picture);
+            chosen_from = "picture|" + set.new_tab_wallpaper_picture;
+            if (set.new_tab_wallpaper_picture.empty())
+                backdrop.note = "No picture is chosen yet.";
+            else if (!std::filesystem::is_regular_file(picture, error))
+                backdrop.note = "The picture is not where it was: " + set.new_tab_wallpaper_picture;
+            else if (!is_wallpaper_file(picture))
+                backdrop.note = "That file is not a kind of picture this page can show.";
+            else
+                files = { picture };
+        } else {
+            chosen_from = "folder|" + set.new_tab_wallpaper_folder;
+            if (set.new_tab_wallpaper_folder.empty())
+                backdrop.note = "No folder is chosen yet.";
+            else if (!std::filesystem::is_directory(set.new_tab_wallpaper_folder, error))
+                backdrop.note = "The folder is not where it was: " + set.new_tab_wallpaper_folder;
+            else if (files = wallpaper_files(set.new_tab_wallpaper_folder); files.empty())
+                backdrop.note = "That folder has no pictures in it.";
+        }
+        if (files.empty())
+            return backdrop;
+        std::vector<std::string> addresses;
+        for (std::filesystem::path const& file : files) {
+            if (std::string named = file_address(file); !named.empty())
+                addresses.push_back(std::move(named));
+        }
+        if (addresses.empty())
+            return backdrop;
+        backdrop.wallpaper = true;
+        // The one this tab took before, while it is still there to take.
+        if (tab && tab->wallpaper_for == chosen_from
+            && std::find(addresses.begin(), addresses.end(), tab->wallpaper) != addresses.end()) {
+            backdrop.pictures = { tab->wallpaper };
+            return backdrop;
+        }
+        // Another at random: by the clock and the count of new tabs, and
+        // not the one the last new tab took where there is another.
+        Impl& keeper = engine_self ? *engine_self->shell : *this;
+        std::uint64_t seed = static_cast<std::uint64_t>(std::llround(script_now())) * 0x9E3779B97F4A7C15ull
+            ^ (static_cast<std::uint64_t>(keeper.new_tabs_opened++) + 1) * 0xBF58476D1CE4E5B9ull;
+        seed ^= seed >> 31;
+        seed *= 0x94D049BB133111EBull;
+        seed ^= seed >> 29;
+        std::size_t pick = static_cast<std::size_t>(seed % addresses.size());
+        auto const folded = [](std::string const& text) { return static_cast<std::uint64_t>(std::hash<std::string> {}(text)) | 1u; };
+        if (addresses.size() > 1 && folded(addresses[pick]) == keeper.wallpaper_last.load())
+            pick = (pick + 1) % addresses.size();
+        keeper.wallpaper_last.store(folded(addresses[pick]));
+        if (tab) {
+            tab->wallpaper = addresses[pick];
+            tab->wallpaper_for = chosen_from;
+        }
+        backdrop.pictures = { addresses[pick] };
+        return backdrop;
     }
 
     // The new-tab page as of this moment: the local time, the date in
@@ -15438,7 +15614,8 @@ struct Browser::Impl {
     // the page itself (`own_page`) and only to a setting that is the
     // new-tab page's, and the entry then keeps the address of what is
     // shown, which is not one that asks for anything.
-    std::string new_tab_document(net::Url const* url = nullptr, HistoryEntry* entry = nullptr, bool own_page = false)
+    std::string new_tab_document(Tab* tab, net::Url const* url = nullptr, HistoryEntry* entry = nullptr, bool own_page = false,
+        std::size_t tab_index = 0)
     {
         static constexpr char const* weekdays[]
             = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
@@ -15448,6 +15625,7 @@ struct Browser::Impl {
         if (url && url->query) {
             std::string key;
             std::string value;
+            std::string choose;
             for (auto const& [name, text] : query_fields(*url->query)) {
                 if (name == "customize")
                     page.customizing = text == "1";
@@ -15455,12 +15633,36 @@ struct Browser::Impl {
                     key = text;
                 else if (name == "to")
                     value = text;
+                else if (name == "choose")
+                    choose = text;
             }
-            if (!key.empty()) {
+            if (own_page && (choose == "picture" || choose == "folder")) {
+                // The system's file chooser, the shell's to open; its answer
+                // comes back as the address that sets what was chosen.
+                platform::FileChoice choice;
+                choice.directory = choose == "folder";
+                choice.title = choice.directory ? "Choose a folder of wallpapers" : "Choose a wallpaper";
+                if (!choice.directory)
+                    choice.filters.push_back(platform::FileFilter { "Pictures",
+                        { "*.png", "*.apng", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg" },
+                        { "image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml" } });
+                std::string const answer_to = std::string("about:newtab?customize=1&set=new-tab-wallpaper-") + choose + "&to=";
+                if (engine_self)
+                    ask_shell([choice, answer_to](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice, answer_to); });
+                else
+                    open_file_chooser(tab_index, nullptr, std::move(choice), answer_to);
+            }
+            if (!key.empty() || !choose.empty()) {
                 new_tab_notice.clear();
-                if (own_page && is_new_tab_setting(key)) {
+                if (!key.empty() && own_page && is_new_tab_setting(key)) {
                     std::string why_not;
-                    if (settings_store->set_value(key, value, why_not))
+                    bool taken = settings_store->set_value(key, value, why_not);
+                    // One of Sashfold's, a picture or a folder chosen is
+                    // also the kind of wallpaper wanted from now on.
+                    static constexpr std::string_view of_wallpaper = "new-tab-wallpaper-";
+                    if (taken && !value.empty() && std::string_view(key).starts_with(of_wallpaper))
+                        taken = settings_store->set_value("new-tab-wallpaper", std::string(std::string_view(key).substr(of_wallpaper.size())), why_not);
+                    if (taken)
                         settings_changed();
                     else
                         new_tab_notice = std::move(why_not);
@@ -15495,7 +15697,24 @@ struct Browser::Impl {
             page.date += std::string(page.date.empty() ? "" : ", ") + months[std::clamp(now.month, 1, 12) - 1] + " " + std::to_string(now.day);
         if (set.new_tab_year)
             page.date += std::string(page.date.empty() ? "" : ", ") + std::to_string(now.year);
-        page.pictures = new_tab_pictures();
+        NewTabBackdrop backdrop = new_tab_backdrop(set, tab);
+        page.pictures = std::move(backdrop.pictures);
+        page.over_wallpaper = backdrop.wallpaper;
+        page.wallpaper_note = std::move(backdrop.note);
+        page.wallpaper = set.new_tab_wallpaper == Settings::NewTabWallpaper::Sashfold ? NewTabPage::Wallpaper::Sashfold
+            : set.new_tab_wallpaper == Settings::NewTabWallpaper::Picture ? NewTabPage::Wallpaper::Picture
+            : set.new_tab_wallpaper == Settings::NewTabWallpaper::Folder ? NewTabPage::Wallpaper::Folder
+            : set.new_tab_wallpaper == Settings::NewTabWallpaper::None ? NewTabPage::Wallpaper::None : NewTabPage::Wallpaper::Default;
+        page.sashfold_choice = set.new_tab_wallpaper_sashfold;
+        page.wallpaper_picture = set.new_tab_wallpaper_picture;
+        page.wallpaper_folder = set.new_tab_wallpaper_folder;
+        if (page.customizing) {
+            // Sashfold's own, for the panel's small pictures.
+            for (std::filesystem::path const& file : wallpaper_files(wallpapers_directory)) {
+                if (std::string named = file_address(file); !named.empty())
+                    page.sashfold_wallpapers.push_back({ file.stem().string(), std::move(named) });
+            }
+        }
         page.rotate_ms = theme.new_tab_rotate_ms;
         // The page's own colors where the theme names them, the chrome's
         // where it does not; a background named alone is that color flat.
@@ -15505,6 +15724,14 @@ struct Browser::Impl {
                                      : mix(theme.tab_active_background, theme.accent, 0.35f));
         page.text = theme.new_tab_text.value_or(theme.chrome_text);
         page.text_muted = theme.new_tab_text_muted.value_or(theme.chrome_text_muted);
+        if (page.over_wallpaper) {
+            // Over a picture nobody chose colors for, the words are light
+            // (the page lays a shade under them and over the picture).
+            page.text = Color { 255, 255, 255, 255 };
+            page.text_muted = Color { 236, 238, 242, 255 };
+        }
+        if (tab)
+            tab->new_tab_drawn = settings_store->changes();
         return new_tab_page(page);
     }
 
@@ -29594,6 +29821,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->shown = engine->shown_told;
         setup->downloads_directory = downloads_directory;
         setup->user_themes_directory = user_themes_directory;
+        setup->wallpapers_directory = wallpapers_directory;
         setup->theme_gallery_api = theme_gallery_api;
         setup->js_heap_limit = js_heap_limit;
         setup->newer_version = newer_version;
@@ -29659,6 +29887,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.page_shown = engine->shown_told;
     page.downloads_directory = downloads_directory;
     page.user_themes_directory = user_themes_directory;
+    page.wallpapers_directory = wallpapers_directory;
     page.theme_gallery_api = theme_gallery_api;
     page.js_heap_limit = js_heap_limit;
     page.newer_version = newer_version;
@@ -30117,6 +30346,12 @@ std::string Browser::extension_panel() const
         return out + " (not shown yet)";
     Rect const rect = m_impl->panel_page_rect(m_impl->layout_chrome());
     return out + " " + std::to_string(rect.width) + "x" + std::to_string(rect.height) + " at " + std::to_string(rect.x) + "," + std::to_string(rect.y);
+}
+
+void Browser::set_wallpapers_directory(std::string directory)
+{
+    m_impl->wallpapers_directory = std::move(directory);
+    m_impl->tell_pages([told = m_impl->wallpapers_directory](Browser& page) { page.set_wallpapers_directory(told); });
 }
 
 void Browser::set_user_themes_directory(std::string directory)

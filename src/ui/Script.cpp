@@ -1062,6 +1062,11 @@ struct Runner {
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
             browser.set_user_themes_directory(folder.string());
+        } else if (command == "wallpapers-folder") {
+            // `wallpapers-folder <folder>`: the shell is given a folder of
+            // Sashfold's own wallpapers, as the window gives it the one
+            // that ships; with no folder, none again.
+            browser.set_wallpapers_directory(argument.empty() ? std::string() : resolve(argument).lexically_normal().string());
         } else if (command == "extensions-folder") {
             // `extensions-folder`: the shell is given a folder to keep the
             // reader's extensions in, as the window gives it the profile's —

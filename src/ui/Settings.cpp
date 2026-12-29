@@ -21,7 +21,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 49> keys {
+constexpr std::array<std::string_view, 53> keys {
     "startup",
     "home-page",
     "home-button",
@@ -71,6 +71,10 @@ constexpr std::array<std::string_view, 49> keys {
     "new-tab-day",
     "new-tab-date",
     "new-tab-year",
+    "new-tab-wallpaper",
+    "new-tab-wallpaper-sashfold",
+    "new-tab-wallpaper-picture",
+    "new-tab-wallpaper-folder",
 };
 
 std::string trimmed(std::string_view text)
@@ -466,6 +470,38 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
             : value == "none" ? Settings::NewTabClock::None : Settings::NewTabClock::Digital;
         return true;
     }
+    if (key == "new-tab-wallpaper") {
+        if (value != "default" && value != "sashfold" && value != "picture" && value != "folder" && value != "none") {
+            why_not = "The new-tab page's wallpaper is the default, one of Sashfold's, a picture of yours, a folder of yours, or none.";
+            return false;
+        }
+        settings.new_tab_wallpaper = value == "sashfold" ? Settings::NewTabWallpaper::Sashfold
+            : value == "picture" ? Settings::NewTabWallpaper::Picture
+            : value == "folder" ? Settings::NewTabWallpaper::Folder
+            : value == "none" ? Settings::NewTabWallpaper::None : Settings::NewTabWallpaper::Default;
+        return true;
+    }
+    if (key == "new-tab-wallpaper-sashfold") {
+        // "shuffle", or one's name: a file's name without its ending.
+        bool const named = !value.empty() && value.size() <= 64 && std::ranges::all_of(value, [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        });
+        if (!named) {
+            why_not = "That is not the name of one of Sashfold's wallpapers.";
+            return false;
+        }
+        settings.new_tab_wallpaper_sashfold = std::string(value);
+        return true;
+    }
+    if (key == "new-tab-wallpaper-picture" || key == "new-tab-wallpaper-folder") {
+        std::string path = trimmed(value);
+        if (path.size() > 4000 || has_control_or_space(path, false)) {
+            why_not = key == "new-tab-wallpaper-picture" ? "That is not a picture's path." : "That is not a folder's path.";
+            return false;
+        }
+        (key == "new-tab-wallpaper-picture" ? settings.new_tab_wallpaper_picture : settings.new_tab_wallpaper_folder) = std::move(path);
+        return true;
+    }
     if (key == "proxy") {
         if (value != "none" && value != "system" && value != "manual" && value != "script") {
             why_not = "The proxy is none, the system's, the servers named here, or a proxy script.";
@@ -549,6 +585,22 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
     if (key == "new-tab-clock")
         return std::string(settings.new_tab_clock == Settings::NewTabClock::Analog ? "analog"
                 : settings.new_tab_clock == Settings::NewTabClock::None ? "none" : "digital");
+    if (key == "new-tab-wallpaper") {
+        switch (settings.new_tab_wallpaper) {
+        case Settings::NewTabWallpaper::Sashfold: return std::string("sashfold");
+        case Settings::NewTabWallpaper::Picture: return std::string("picture");
+        case Settings::NewTabWallpaper::Folder: return std::string("folder");
+        case Settings::NewTabWallpaper::None: return std::string("none");
+        case Settings::NewTabWallpaper::Default: break;
+        }
+        return std::string("default");
+    }
+    if (key == "new-tab-wallpaper-sashfold")
+        return settings.new_tab_wallpaper_sashfold;
+    if (key == "new-tab-wallpaper-picture")
+        return settings.new_tab_wallpaper_picture;
+    if (key == "new-tab-wallpaper-folder")
+        return settings.new_tab_wallpaper_folder;
     if (key == "proxy")
         return std::string(settings.proxy == Settings::Proxy::None ? "none" : settings.proxy == Settings::Proxy::Manual ? "manual"
                 : settings.proxy == Settings::Proxy::Script ? "script" : "system");

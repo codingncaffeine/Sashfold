@@ -2482,6 +2482,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     convert_dropped_themes(user_themes);
     browser.set_theme_presets(all_theme_presets(theme_path, user_themes));
     browser.set_user_themes_directory(user_themes); // a theme downloaded is converted here and put on at once
+    // Sashfold's own wallpapers for the new-tab page: the folder that
+    // ships beside the themes.
+    browser.set_wallpapers_directory(shipped_file_path(program, "wallpapers"));
     browser.set_extensions_directory((std::filesystem::path(profile) / "extensions").string());
     // The cache lives in the profile too: what was fetched last time is
     // there, and a page that has not changed costs a conditional request.

@@ -740,6 +740,9 @@ public:
     // Firefox or Chrome theme (an .xpi, a .crx) is converted into it, offered
     // among the themes from then on, and put on at once; the file itself is
     // saved like any download. Empty (as unsaid): a download is a download.
+    // The folder of Sashfold's own wallpapers for the new-tab page (the
+    // pictures that ship with it). Not set: the page has none of them.
+    void set_wallpapers_directory(std::string directory);
     void set_user_themes_directory(std::string directory);
     // Where the extensions the reader installs are kept (ext/Store.h): a
     // folder of the profile. Empty (as unsaid): none can be installed.

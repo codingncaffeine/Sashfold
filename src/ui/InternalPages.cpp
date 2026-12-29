@@ -460,6 +460,8 @@ std::string new_tab_page(NewTabPage const& page)
     html += ".clock { font-size: 96px; font-weight: bold; letter-spacing: 2px; line-height: 1 }\n";
     html += ".greeting { font-size: 28px; margin-top: 18px }\n";
     html += ".date { font-size: 16px; color: " + hex(page.text_muted) + "; margin-top: 8px }\n";
+    if (page.over_wallpaper)
+        html += ".center { text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6) }\n";
     if (analog) {
         // A face with a mark for each hour and two hands, each turned about
         // the middle of the face. (The face is 220 px across with a border
@@ -483,7 +485,9 @@ std::string new_tab_page(NewTabPage const& page)
     html += ".cog svg { display: block }\n";
     if (page.customizing) {
         html += ".panel { position: absolute; right: 16px; top: 52px; width: 304px; box-sizing: border-box; padding: 14px 16px 14px 16px; "
-                "border-radius: 10px; background-color: rgba(22, 24, 30, 0.9); color: #f2f3f5; font-size: 14px; text-align: left }\n";
+                "border-radius: 10px; background-color: rgba(22, 24, 30, 0.9); color: #f2f3f5; font-size: 14px; text-align: left; "
+                // (In a short window the panel scrolls, so its last rows can be reached.)
+                "max-height: calc(100% - 68px); overflow-y: auto }\n";
         html += ".panel h2 { margin: 0 0 4px 0; font-size: 15px }\n";
         html += ".panel h3 { margin: 14px 0 2px 0; font-size: 12px; font-weight: normal; color: #a9afbb; letter-spacing: 1px }\n";
         html += ".panel .row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px }\n";
@@ -492,6 +496,18 @@ std::string new_tab_page(NewTabPage const& page)
         html += ".panel .seg b { background-color: #f2f3f5; border-color: #f2f3f5; color: #16181e }\n";
         html += ".panel .seg a:hover { border-color: #f2f3f5 }\n";
         html += ".panel .note { margin: 8px 0 0 0; color: #ffb4a8 }\n";
+        html += ".panel .kinds { display: flex; flex-wrap: wrap; margin: 6px 0 0 -4px }\n";
+        html += ".panel .kinds a, .panel .kinds b { margin-top: 4px }\n";
+        html += ".panel .thumbs { display: flex; flex-wrap: wrap; margin: 6px 0 0 -6px }\n";
+        html += ".panel .thumbs a { display: block; width: 44px; height: 25px; margin: 6px 0 0 6px; border: 2px solid transparent; "
+                "border-radius: 5px; background-color: #3a3f4b; background-size: cover; background-position: center }\n";
+        html += ".panel .thumbs a:hover { border-color: #a9afbb }\n";
+        html += ".panel .thumbs a.on { border-color: #f2f3f5 }\n";
+        html += ".panel .path { margin: 8px 0 0 0; color: #a9afbb; font-size: 12px; overflow-wrap: anywhere }\n";
+        html += ".panel .hint { margin: 8px 0 0 0; color: #a9afbb; font-size: 12px }\n";
+        html += ".panel .pick { display: inline-block; margin-top: 8px; padding: 4px 9px; border: 1px solid #5b6270; border-radius: 6px; "
+                "color: #f2f3f5; text-decoration: none }\n";
+        html += ".panel .pick:hover { border-color: #f2f3f5 }\n";
         html += ".panel .done { display: inline-block; margin-top: 16px; padding: 5px 14px; border-radius: 6px; background-color: #f2f3f5; "
                 "color: #16181e; text-decoration: none }\n";
     }
@@ -564,6 +580,56 @@ std::string new_tab_page(NewTabPage const& page)
         html += "<div class=row><span>Day of the week</span>" + on_off("new-tab-day", page.day) + "</div>";
         html += "<div class=row><span>Month and day</span>" + on_off("new-tab-date", page.month_and_day) + "</div>";
         html += "<div class=row><span>Year</span>" + on_off("new-tab-year", page.year) + "</div>";
+        // The wallpaper: which kind, and under it what that kind has to
+        // choose from.
+        using Wallpaper = NewTabPage::Wallpaper;
+        html += "<h3>WALLPAPER</h3>";
+        html += "<div class=\"seg kinds\">" + choice("new-tab-wallpaper", "default", "Default", page.wallpaper == Wallpaper::Default)
+            + choice("new-tab-wallpaper", "sashfold", "Sashfold\xE2\x80\x99s", page.wallpaper == Wallpaper::Sashfold)
+            + choice("new-tab-wallpaper", "picture", "My picture", page.wallpaper == Wallpaper::Picture)
+            + choice("new-tab-wallpaper", "folder", "My folder", page.wallpaper == Wallpaper::Folder)
+            + choice("new-tab-wallpaper", "none", "None", page.wallpaper == Wallpaper::None) + "</div>";
+        if (!page.wallpaper_note.empty())
+            html += "<p class=note>" + html_escape(page.wallpaper_note) + "</p>";
+        if (page.wallpaper == Wallpaper::Sashfold) {
+            if (page.sashfold_wallpapers.empty()) {
+                html += "<p class=hint>Sashfold\xE2\x80\x99s wallpapers are not installed here.</p>";
+            } else {
+                bool const shuffled = page.sashfold_choice == "shuffle";
+                html += "<div class=row><span>Shuffle</span><span class=seg>"
+                    + choice("new-tab-wallpaper-sashfold", "shuffle", "On", shuffled);
+                // (Off keeps the one this tab shows.)
+                std::string showing = page.sashfold_wallpapers.front().name;
+                for (NewTabPage::Own const& own : page.sashfold_wallpapers) {
+                    if (!page.pictures.empty() && own.url == page.pictures.front())
+                        showing = own.name;
+                }
+                html += choice("new-tab-wallpaper-sashfold", showing, "Off", !shuffled) + "</span></div>";
+                html += std::string("<p class=hint>") + (shuffled ? "Every new tab shows a different one. Pick one to keep it."
+                                                                   : "Every new tab shows the one picked.") + "</p><div class=thumbs>";
+                int number = 0;
+                for (NewTabPage::Own const& own : page.sashfold_wallpapers) {
+                    ++number;
+                    html += "<a" + std::string(!shuffled && own.name == page.sashfold_choice ? " class=on" : "")
+                        + " href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=" + html_escape(own.name)
+                        + "\" style=\"background-image: url(&quot;" + html_escape(own.url) + "&quot;)\" aria-label=\"Wallpaper "
+                        + std::to_string(number) + "\" title=\"Wallpaper " + std::to_string(number) + "\"></a>";
+                }
+                html += "</div>";
+            }
+        } else if (page.wallpaper == Wallpaper::Picture) {
+            if (!page.wallpaper_picture.empty())
+                html += "<p class=path>" + html_escape(page.wallpaper_picture) + "</p>";
+            html += "<a class=pick href=\"about:newtab?customize=1&amp;choose=picture\">Choose a picture\xE2\x80\xA6</a>";
+            html += "<p class=hint>A GIF or another picture that moves plays.</p>";
+        } else if (page.wallpaper == Wallpaper::Folder) {
+            if (!page.wallpaper_folder.empty())
+                html += "<p class=path>" + html_escape(page.wallpaper_folder) + "</p>";
+            html += "<a class=pick href=\"about:newtab?customize=1&amp;choose=folder\">Choose a folder\xE2\x80\xA6</a>";
+            html += "<p class=hint>Every new tab shows one of its pictures, taken at random. GIFs and other pictures that move play.</p>";
+        } else if (page.wallpaper == Wallpaper::Default) {
+            html += "<p class=hint>Your theme\xE2\x80\x99s pictures when it has some, and one of Sashfold\xE2\x80\x99s when it has none.</p>";
+        }
         html += "<a class=done href=\"about:newtab\">Done</a></div>";
     }
     // The page keeps its own time from the minute it opened, on the page's

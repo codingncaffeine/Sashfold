@@ -1,0 +1,122 @@
+# The new-tab page's wallpaper, as its cog sets it. The pictures here are
+# flat colors, and the page lays a quarter of black over a picture, so a
+# pixel of the page says which one it shows:
+#   wallpapers/       amber #b47800   moss #1e5a2d   teal #005a78   (Sashfold's own, for this run)
+#   wallpapers-mine/  plum  #5a1e5a   rust #782d0f   moving.gif (navy, #000060), and a file that is no picture
+# With no wallpaper the page is the theme's colors: #20232a at its corner.
+resize 800 760
+
+# Sashfold's own wallpapers are not at hand, and the theme has no pictures.
+key ctrl+t
+assert-tabs 2
+assert-pixel 5 100 #20232a
+
+# They are: every new tab takes one of them at random — which, by the
+# script's own clock — and never the one the tab before it took.
+wallpapers-folder wallpapers
+key ctrl+t
+assert-pixel 5 100 #005a78
+key ctrl+t
+assert-pixel 5 100 #b47800
+key ctrl+t
+assert-pixel 5 100 #1e5a2d
+key ctrl+t
+assert-pixel 5 100 #005a78
+assert-tabs 6
+
+# A tab keeps the one it took: coming back to it shows the same picture,
+# and so does opening the cog's panel.
+select-tab 3
+assert-pixel 5 100 #b47800
+open about:newtab?customize=1
+assert-text WALLPAPER
+assert-pixel 5 100 #b47800
+
+# None: the theme's colors again. (The second "None" on the panel: the
+# first is the clock's.)
+click-text-nth 2 None
+assert-pixel 5 100 #20232a
+select-tab 2
+assert-pixel 5 100 #20232a
+
+# One of Sashfold's by its name: this tab shows it, and every new tab after.
+open about:newtab?customize=1
+open about:newtab?customize=1&set=new-tab-wallpaper-sashfold&to=moss
+assert-url about:newtab?customize=1
+assert-pixel 5 100 #1e5a2d
+key ctrl+t
+assert-pixel 5 100 #1e5a2d
+key ctrl+t
+assert-pixel 5 100 #1e5a2d
+assert-tabs 8
+# A name that is none of theirs is not taken.
+open about:newtab?customize=1
+open about:newtab?customize=1&set=new-tab-wallpaper-sashfold&to=No%20Such
+assert-text not the name of one
+assert-pixel 5 100 #1e5a2d
+
+# A picture of the reader's own. Until one is chosen the page says so and
+# shows the theme's colors.
+open about:newtab?customize=1&set=new-tab-wallpaper&to=picture
+assert-text No picture is chosen yet.
+assert-pixel 5 100 #20232a
+# The panel's button opens the file chooser, for pictures only; the picture
+# chosen is the wallpaper.
+click-text picture…
+assert-chooser open 1
+assert-chooser-filters single;Pictures=*.png *.apng *.jpg *.jpeg *.gif *.webp *.bmp *.svg image/png image/apng image/jpeg image/gif image/webp image/bmp image/svg+xml
+choose-files wallpapers-mine/plum.png
+assert-chooser closed
+assert-url about:newtab?customize=1
+assert-pixel 5 100 #5a1e5a
+assert-text plum.png
+key ctrl+t
+assert-pixel 5 100 #5a1e5a
+
+# A picture that moves plays: the GIF's second frame, a red block, comes 70
+# ms after the page shows it. (The picture covers the page: one of its
+# pixels is fifty of the page's, and its top is cut off.)
+open about:newtab?customize=1&choose=picture
+choose-files wallpapers-mine/moving.gif
+assert-pixel 5 100 #000060
+assert-pixel 100 150 #000060
+mark
+advance 70
+assert-pixel 100 150 #bf0000
+assert-pixel 5 100 #000060
+assert-picture-frames 1
+advance 100
+assert-pixel 100 150 #000060
+
+# A file that is no picture is not shown as one.
+open about:newtab?customize=1&choose=picture
+choose-files wallpapers-mine/notes.txt
+assert-text That file is not
+assert-pixel 5 100 #20232a
+
+# A folder of the reader's own: this tab and every new one takes one of its
+# pictures at random — the one that moves among them, the file that is no
+# picture never.
+open about:newtab?customize=1&choose=folder
+assert-chooser open 4
+assert-chooser-filters single;directory
+choose-files wallpapers-mine
+assert-pixel 5 100 #5a1e5a
+key ctrl+t
+assert-pixel 5 100 #782d0f
+key ctrl+t
+assert-pixel 5 100 #000060
+key ctrl+t
+assert-pixel 5 100 #5a1e5a
+key ctrl+t
+assert-pixel 5 100 #782d0f
+
+# A folder that is gone: the page says so, over the theme's colors.
+open about:newtab?customize=1
+open about:newtab?customize=1&set=new-tab-wallpaper-folder&to=/nowhere/at/all
+assert-text The folder is
+assert-pixel 5 100 #20232a
+
+# Back to the default: Sashfold's own again, a different one for each tab.
+click-text Default
+assert-pixel 5 100 #1e5a2d

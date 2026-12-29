@@ -5,7 +5,7 @@
 #
 #   bash packaging/deb/build-deb.sh <staged folder> [<out dir>]
 #
-# Layout: the binary with its themes, blocklists note and icon under
+# Layout: the binary with its themes, wallpapers, blocklists note and icon under
 # /opt/sashfold, since the engine looks for those beside the executable it
 # was started as; a wrapper on PATH at /usr/bin/sashfold; the desktop entry
 # and the icon sizes under /usr/share; the license as the copyright file.
@@ -26,7 +26,7 @@ trap 'rm -rf "$work"' EXIT
 root="$work/sashfold_${version}_amd64"
 mkdir -p "$root/DEBIAN" "$root/opt/sashfold" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/doc/sashfold"
 cp "$staged/sashfold" "$root/opt/sashfold/"
-cp -r "$staged/themes" "$staged/blocklists" "$staged/assets" "$staged/dictionaries" "$root/opt/sashfold/"
+cp -r "$staged/themes" "$staged/blocklists" "$staged/assets" "$staged/dictionaries" "$staged/wallpapers" "$root/opt/sashfold/"
 rm -rf "$root/opt/sashfold/assets/icons"
 cp "$(dirname "$0")/../linux/sashfold" "$root/usr/bin/sashfold"
 cp "$(dirname "$0")/../linux/sashfold.desktop" "$root/usr/share/applications/"

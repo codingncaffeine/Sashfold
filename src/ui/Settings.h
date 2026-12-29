@@ -36,6 +36,11 @@ struct Settings {
     // The clock on the new-tab page: the time in figures, a clock face
     // with hands, or none.
     enum class NewTabClock { Digital, Analog, None };
+    // The picture behind the new-tab page: the theme's own where it has
+    // some and Sashfold's otherwise, Sashfold's whatever the theme has, one
+    // picture of the reader's, a folder of the reader's that every new tab
+    // takes one from at random, or none (the theme's colors alone).
+    enum class NewTabWallpaper { Default, Sashfold, Picture, Folder, None };
     // What requests go through on their way: nothing, what the system is
     // set to (so far: what its proxy variables name, on every system; the
     // desktop's and the operating system's own settings are not read yet),
@@ -102,13 +107,21 @@ struct Settings {
     // time in figures counts twelve hours with AM and PM, the greeting by
     // the hour, and which parts of the date are written under it — the day
     // of the week, the month and day, the year. As a new profile has it,
-    // the page is as it always was.
+    // the page is as it always was, but for its wallpaper.
     NewTabClock new_tab_clock = NewTabClock::Digital;
     bool new_tab_clock_12h = false;
     bool new_tab_greeting = true;
     bool new_tab_day = true;
     bool new_tab_date = true;
     bool new_tab_year = false;
+    // Its wallpaper: which kind; which of Sashfold's own ("shuffle": a
+    // different one for every new tab, else the name of one); the reader's
+    // picture; and the reader's folder, whose pictures — the ones that
+    // move too: GIF, animated PNG and WebP — are taken at random.
+    NewTabWallpaper new_tab_wallpaper = NewTabWallpaper::Default;
+    std::string new_tab_wallpaper_sashfold = "shuffle";
+    std::string new_tab_wallpaper_picture;
+    std::string new_tab_wallpaper_folder;
 
     bool operator==(Settings const&) const = default;
 };

@@ -677,6 +677,12 @@ add_test(NAME shell_animated_theme
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.script
     --theme ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.json
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The new-tab page's wallpaper, as its cog sets it: one of Sashfold's own at
+# random for each tab, one of them by name, a picture or a folder of the
+# reader's through the file chooser, or none.
+add_test(NAME shell_newtab_wallpaper
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # A page's pictures that move — animated GIF, PNG and WebP, as an <img> and
 # as a background — each frame in its time, painted where it lies with no
 # layout; none for a picture out of view, a tab not shown or a window not

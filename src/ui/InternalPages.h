@@ -66,15 +66,36 @@ struct NewTabPage {
     bool year = false;
     std::vector<std::string> pictures;
     int rotate_ms = 20000;
+    // The pictures are a wallpaper — Sashfold's own or the reader's — and
+    // not the theme's: the words over it carry a shadow, to read over
+    // whatever it shows.
+    bool over_wallpaper = false;
+    // The wallpaper as the cog's panel shows it: which kind is chosen;
+    // Sashfold's own, each by name with its address, for the panel's small
+    // pictures, and which of them is chosen ("shuffle", or a name); the
+    // reader's picture and folder; and why no wallpaper could be shown
+    // where one was asked for.
+    enum class Wallpaper : std::uint8_t { Default, Sashfold, Picture, Folder, None };
+    Wallpaper wallpaper = Wallpaper::Default;
+    struct Own {
+        std::string name;
+        std::string url;
+    };
+    std::vector<Own> sashfold_wallpapers;
+    std::string sashfold_choice = "shuffle";
+    std::string wallpaper_picture;
+    std::string wallpaper_folder;
+    std::string wallpaper_note;
     Color background;
     Color background_end;
     Color text;
     Color text_muted;
 };
 
-// A clock, a greeting by the hour and the date over the theme's pictures,
-// or over a gradient of the theme's colors when it names none; and a cog in
-// the corner that opens a panel to choose how the page looks. A choice is
+// A clock, a greeting by the hour and the date over a wallpaper or the
+// theme's pictures, or over a gradient of the theme's colors when there is
+// neither; and a cog in the corner that opens a panel to choose how the
+// page looks. A choice is
 // an address of the page's own (about:newtab?customize=1&set=<key>&to=
 // <value>), which the shell honors from this page alone. Zero network.
 std::string new_tab_page(NewTabPage const& page);
