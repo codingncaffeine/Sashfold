@@ -2234,6 +2234,12 @@ int run_script_mode(std::string const& script, bool update_goldens, int width, i
         ui::Browser browser(loader, load_theme(theme_path), width, height);
         loader.set_extensions(browser.extension_store());
         browser.set_layered(layered);
+        // SASHFOLD_SCRIPT_THREADS=1 gives each page's engine a thread of its
+        // own, as the window does: an instrument for looking at what only
+        // happens across threads. A script's steps then wait on real time
+        // (ui/Script.cpp), so its answers are not the same to the byte.
+        if (char const* const asked = std::getenv("SASHFOLD_SCRIPT_THREADS"); in_engines && asked && *asked == '1')
+            browser.set_page_threads([] {});
         browser.set_pages_in_engines(in_engines);
         report_theme_pictures(browser);
         platform::use_process_clipboard(true); // a script never touches the real clipboard

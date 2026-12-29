@@ -135,6 +135,29 @@ page-script console.log("echo:" + document.documentElement.dataset.runnerEcho)
 assert-console echo:from the page:number:file:///
 page-script console.log("back:" + document.documentElement.dataset.runnerBack)
 assert-console back:Content page:undefined
+# Pressed over this page, its button lets the extension onto it: from its
+# popup it sends a function in, with arguments, and has the value back —
+# run in its own world over the page; then a style sheet; then, the older
+# way, a line of code. A page it was not let onto refuses.
+press-extension 0
+assert-title Runner popup
+page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: (a, b) => document.title + ":" + (a + b) + ":" + typeof chrome.runtime.id + ":" + typeof window.pageSecret, args: [2, 3]})).then(r => console.log("ran:" + JSON.stringify(r)))
+assert-console ran:[{"frameId":0,"result":"Content page:5:string:undefined"}]
+page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.insertCSS({target: {tabId: t[0].id}, css: "#b { color: rgb(9, 8, 7) }"}).then(() => chrome.tabs.executeScript(t[0].id, {code: "document.head.lastElementChild.textContent"}))).then(r => console.log("styled:" + JSON.stringify(r)))
+assert-console styled:["#b { color: rgb(9, 8, 7) }"]
+page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, world: "MAIN", func: () => { window.sentIn = typeof pageSecret; }})).then(r => chrome.scripting.executeScript({target: {tabId: 987654}, func: () => 1}).catch(e => console.log("main:" + JSON.stringify(r) + ":" + e.message)))
+assert-console main:[{"frameId":0}]:No tab with id: 987654.
+page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: () => { throw new Error("from inside"); }})).catch(e => console.log("threw:" + e.message))
+assert-console threw:from inside
+# An alarm of the popup's own.
+page-script chrome.alarms.onAlarm.addListener(a => console.log("alarm:" + a.name)); chrome.alarms.create("soon", {when: Date.now() + 20}); chrome.alarms.getAll().then(all => console.log("set:" + all.length + ":" + all[0].name))
+assert-console set:1:soon
+advance 60
+assert-console alarm:soon
+select-tab 0
+assert-tabs 1
+page-script console.log("sent in:" + window.sentIn + ":" + typeof chrome + ":" + getComputedStyle(document.getElementById("b")).color)
+assert-console sent in:string:undefined:rgb(9, 8, 7)
 # Another page gets none of it.
 open addons-trap.html
 page-script console.log("elsewhere:" + JSON.stringify(document.documentElement.dataset))

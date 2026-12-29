@@ -193,6 +193,19 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
             }
             answer.json = "{\"port\":" + std::to_string(number) + "}";
         }
+    } else if (method == "scripting.done") {
+        // What a script sent into a page came to, handed to the part of
+        // the same extension that asked for it.
+        std::uint64_t const to = number_of(args, "to");
+        std::optional<Context> const asker = bus.context(to);
+        if (caller.kind == ContextKind::Content && asker && asker->extension == caller.extension) {
+            std::string event = "{\"type\":\"reply\",\"id\":" + std::to_string(number_of(args, "reply"));
+            if (JsonValue const* const error = args.get("error"); error && error->is_string())
+                event += ",\"error\":" + json_string(error->as_string());
+            else if (std::string const result = text_of(args, "result"); !result.empty())
+                event += ",\"result\":" + result;
+            bus.post(to, event + "}");
+        }
     } else if (method == "port.accept") {
         bus.accept_port(number_of(args, "port"), caller.id);
     } else if (method == "port.decline") {
@@ -213,7 +226,9 @@ bool is_shell_method(std::string_view method)
 {
     if (method == "tabs.sendMessage" || method == "tabs.connect")
         return false; // to the extension's scripts in a tab: the bus's
-    return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.");
+    if (method == "scripting.done")
+        return false; // a script in a page handing back what it was sent to run: the bus's
+    return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }
 
 std::string sender_json(Context const& context)
@@ -251,7 +266,7 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         return storage_call(*storage, bus, caller->extension, method.substr(8), *args);
     }
     if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
-        || method == "runtime.connect" || method == "tabs.sendMessage" || method == "tabs.connect")
+        || method == "runtime.connect" || method == "tabs.sendMessage" || method == "tabs.connect" || method == "scripting.done")
         return messaging_call(bus, *caller, method, *args);
     if (method == "runtime.getPlatformInfo") {
         ApiAnswer answer;

@@ -2810,6 +2810,11 @@ struct Browser::Impl {
         std::uint64_t const over = front_tab_for_extensions();
         if (!button.enabled_for(over))
             return;
+        // Pressed for this tab: the extension is let onto the page it shows.
+        for (Tab const& tab : tabs) {
+            if (tab.id == over && tab.current())
+                button_presses[{ installed->id, over }] = page_identity(tab.current()->url);
+        }
         std::string const popup = button.popup_for(over);
         if (popup.empty()) {
             for (Tab& tab : tabs) {
@@ -3165,6 +3170,49 @@ struct Browser::Impl {
 
         if (method.starts_with("action."))
             return extension_button_call(*installed, *extension, method, *args);
+        if (method == "scripting.execute") {
+            // Scripts or style sheets sent into a tab's page: where the
+            // extension has access to the page's site, or was let onto the
+            // tab by a press of its button there. The answer is the page's
+            // to give, once it has run them (see send_into_page).
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab)
+                return no_tab(&*args, "tab");
+            HistoryEntry const* const entry = tab->current();
+            bool const granted = entry && (extension->manifest.has_host_access(entry->url) || button_grants(*installed, *tab));
+            if (!entry || (!is_web_scheme(entry->url.scheme) && entry->url.scheme != "file") || !granted)
+                return failed("Cannot access contents of the page. The extension has no permission for its site.");
+            Injection injection;
+            injection.extension = installed->id;
+            injection.main_world = text(&*args, "world") == std::optional<std::string>("MAIN");
+            auto const add_files = [&](std::string_view key, std::vector<std::string>& into) {
+                JsonValue const* const files = args->get(key);
+                if (!files || !files->is_array())
+                    return true;
+                for (JsonValue const& file : files->as_array()) {
+                    std::optional<std::string> const source = file.is_string() ? extension->package.read_text(file.as_string()) : std::nullopt;
+                    if (!source)
+                        return false;
+                    into.push_back(key == "cssFiles" ? extension->messages.localize(*source) : *source);
+                }
+                return true;
+            };
+            if (!add_files("files", injection.sources) || !add_files("cssFiles", injection.sheets))
+                return failed("Could not load a file the extension named: it is not in its package.");
+            if (std::optional<std::string> const code = text(&*args, "code"))
+                injection.sources.push_back(*code);
+            if (JsonValue const* const sheets = args->get("css"); sheets && sheets->is_array()) {
+                for (JsonValue const& sheet : sheets->as_array()) {
+                    if (sheet.is_string())
+                        injection.sheets.push_back(sheet.as_string());
+                }
+            }
+            injection.to = caller_id;
+            answer.pending = ~std::uint64_t { 0 }; // the page answers: nothing is answered here
+            pending_injection = std::move(injection);
+            pending_injection_tab = tab->id;
+            return answer;
+        }
         if (method == "tabs.query") {
             JsonValue const* const query = args->get("query");
             std::vector<ext::MatchPattern> patterns;
@@ -3380,11 +3428,99 @@ struct Browser::Impl {
         return failed(method + " is not supported yet.");
     }
 
+    // What an extension sends into a page to be run there.
+    struct Injection {
+        std::string extension;
+        std::vector<std::string> sources;
+        std::vector<std::string> sheets;
+        bool main_world = false;
+        std::uint64_t to = 0; // the context that asked, and
+        std::uint64_t reply = 0; // the reply it waits for
+    };
+    std::optional<Injection> pending_injection;
+    std::uint64_t pending_injection_tab = 0;
+
+    // Whether the reader let the extension onto this tab by pressing its
+    // button there ("activeTab"): for the page the tab showed then.
+    std::map<std::pair<std::string, std::uint64_t>, std::string> button_presses; // (extension, tab) → the page's origin
+    // What a press is for: the page's origin, or for a page with none of
+    // its own (a local file) that one address.
+    static std::string page_identity(net::Url const& url)
+    {
+        std::string const origin = url.serialize_origin();
+        return origin == "null" ? url.serialize(true) : origin;
+    }
+    bool button_grants(ext::Installed const& installed, Tab const& tab) const
+    {
+        HistoryEntry const* const entry = tab.current();
+        auto const press = button_presses.find({ installed.id, tab.id });
+        return entry && press != button_presses.end() && press->second == page_identity(entry->url);
+    }
+
+    // The injection run in this tab's page, on the thread that is the
+    // page's: its style sheets put on, and its scripts handed to the
+    // extension's world there, which answers the asker over the bus — or,
+    // for the page's own world, run among the page's scripts, whose value
+    // is not the extension's to have.
+    void run_injection(Tab& tab, Injection const& injection)
+    {
+        std::optional<ext::Installed> const installed = extensions->find(injection.extension);
+        std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
+        auto const answer = [&](std::string const& rest) {
+            extensions->bus().post(injection.to, "{\"type\":\"reply\",\"id\":" + std::to_string(injection.reply) + rest + "}");
+        };
+        if (!tab.realm || !loaded) {
+            answer(",\"error\":" + ext::json_quoted("The page is no longer there."));
+            return;
+        }
+        bindings::Realm& world = content_world(tab, *installed, loaded);
+        for (std::string const& sheet : injection.sheets) {
+            world.run("{ const sheet = document.createElement('style'); sheet.textContent = " + ext::json_quoted(sheet)
+                    + "; (document.head || document.documentElement).appendChild(sheet); }",
+                installed->base_address() + "injected.css");
+        }
+        if (injection.sources.empty()) {
+            answer("");
+            return;
+        }
+        if (injection.main_world) {
+            for (std::string const& source : injection.sources) {
+                if (tab.realm)
+                    tab.realm->run(source, installed->base_address() + "injected.js");
+            }
+            answer("");
+            return;
+        }
+        std::string event = "{\"type\":\"inject\",\"reply\":" + std::to_string(injection.reply) + ",\"to\":" + std::to_string(injection.to)
+            + ",\"sources\":[";
+        for (std::size_t i = 0; i < injection.sources.size(); ++i)
+            event += (i == 0 ? "" : ",") + ext::json_quoted(injection.sources[i]);
+        world.extension_event(event + "]}");
+    }
+
     // A page's call for the shell: asked of it here, and the answer left
     // on the bus for the page that called, under the reply's number.
     void answer_extension_call(std::uint64_t caller, std::uint64_t reply, std::string const& method, std::string const& args_json)
     {
         ext::ApiAnswer const answer = extension_shell_call(caller, method, args_json);
+        // An injection is answered by the page it goes to.
+        if (pending_injection) {
+            Injection injection = std::move(*pending_injection);
+            pending_injection.reset();
+            injection.reply = reply;
+            for (Tab& tab : tabs) {
+                if (tab.id != pending_injection_tab)
+                    continue;
+                if (engine_of(tab))
+                    ask(tab, [injection](Browser& page) { page.m_impl->run_injection(page.m_impl->tabs.front(), injection); });
+                else
+                    run_injection(tab, injection);
+                return;
+            }
+            extensions->bus().post(caller, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + ",\"error\":"
+                + ext::json_quoted("The tab is no longer there.") + "}");
+            return;
+        }
         std::string event = "{\"type\":\"reply\",\"id\":" + std::to_string(reply);
         if (!answer.error.empty())
             event += ",\"error\":" + ext::json_quoted(answer.error);

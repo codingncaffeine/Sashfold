@@ -23,6 +23,10 @@ const ObjectDefineProperty = Object.defineProperty;
 const ObjectAssign = Object.assign;
 const ArrayIsArray = Array.isArray;
 const Map_ = Map;
+const indirectEval = global.eval;
+const setTimeout_ = global.setTimeout;
+const clearTimeout_ = global.clearTimeout;
+const DateNow = Date.now;
 const queueMicrotask_ = global.queueMicrotask;
 const console_ = global.console;
 
@@ -184,6 +188,9 @@ function act(event)
     case "storage":
         deliverStorage(event);
         return;
+    case "inject":
+        runInjected(event);
+        return;
     case "event": {
         const raised = named.get(event.name);
         if (raised !== undefined)
@@ -283,6 +290,28 @@ function urlOf(path)
     if (typeof path !== "string")
         throw new TypeError_("runtime.getURL: the path must be a string");
     return base + (path.charAt(0) === "/" ? path.slice(1) : path);
+}
+
+// --- Scripts the extension sends into a page ---------------------------------------
+// What scripting.executeScript (or tabs.executeScript) asked to have run
+// here, in the extension's world over the page: each source in turn, as a
+// script of its own, and the value of the last — a promise's, once it
+// settles — sent back to whoever asked.
+function runInjected(event)
+{
+    let value;
+    try {
+        for (const source of event.sources)
+            value = indirectEval(source);
+    } catch (error) {
+        tell("scripting.done", { reply: event.reply, to: event.to, error: String(error && error.message !== undefined ? error.message : error) });
+        return;
+    }
+    Promise_.resolve(value).then(function (settled) {
+        tell("scripting.done", { reply: event.reply, to: event.to, result: packed(settled) });
+    }, function (error) {
+        tell("scripting.done", { reply: event.reply, to: event.to, error: String(error && error.message !== undefined ? error.message : error) });
+    });
 }
 
 // --- Messages and ports ------------------------------------------------------------
@@ -670,6 +699,127 @@ const windows = {
     WINDOW_ID_CURRENT: -2,
 };
 
+// --- scripting, and the tabs methods that came before it ---------------------------
+// A function is sent as its text, called with its arguments; a file by its
+// path in the package.
+function injection(tab, details, css)
+{
+    const asked = { tab: tab === null ? undefined : tab, world: details.world === "MAIN" ? "MAIN" : "ISOLATED" };
+    const files = ArrayIsArray(details.files) ? details.files : typeof details.file === "string" ? [details.file] : [];
+    if (css) {
+        asked.cssFiles = files;
+        if (typeof details.css === "string" || typeof details.code === "string")
+            asked.css = [typeof details.css === "string" ? details.css : details.code];
+    } else {
+        asked.files = files;
+        if (typeof details.func === "function" || typeof details.function === "function") {
+            const called = typeof details.func === "function" ? details.func : details.function;
+            asked.code = "(" + String(called) + ")(..." + packed(ArrayIsArray(details.args) ? details.args : []) + ")";
+        } else if (typeof details.code === "string") {
+            asked.code = details.code;
+        }
+    }
+    return ask("scripting.execute", asked);
+}
+
+function targetTab(details)
+{
+    if (details === null || typeof details !== "object" || details.target === null || typeof details.target !== "object")
+        throw new TypeError_("scripting: the details name no target");
+    return details.target.tabId;
+}
+
+const scripting = {
+    executeScript: method(function (details) {
+        return injection(targetTab(details), details, false).then(function (result) { return [{ frameId: 0, result: orUndefined(result) }]; });
+    }),
+    insertCSS: method(function (details) { return injection(targetTab(details), details, true).then(function () {}); }),
+    // What was put on a page stays until the page goes.
+    removeCSS: method(function () {}),
+    getRegisteredContentScripts: method(function () { return []; }),
+    registerContentScripts: unsupported("scripting.registerContentScripts"),
+    updateContentScripts: unsupported("scripting.updateContentScripts"),
+    unregisterContentScripts: method(function () {}),
+};
+tabs.executeScript = method(function (first, second) {
+    const given = tabAndProperties(first, second);
+    return injection(given.tab, given.props, false).then(function (result) { return [orUndefined(result)]; });
+});
+tabs.insertCSS = method(function (first, second) {
+    const given = tabAndProperties(first, second);
+    return injection(given.tab, given.props, true).then(function () {});
+});
+tabs.removeCSS = method(function () {});
+
+// --- alarms ------------------------------------------------------------------------
+// Kept by the page that set them, which for a background is as long as the
+// extension is on.
+const alarmFired = makeEvent();
+const alarmsSet = new Map_();
+function alarmAsTold(alarm)
+{
+    const told = { name: alarm.name, scheduledTime: alarm.at };
+    if (alarm.period !== undefined)
+        told.periodInMinutes = alarm.period;
+    return told;
+}
+function armAlarm(alarm)
+{
+    alarm.timer = setTimeout_(function () {
+        if (alarmsSet.get(alarm.name) !== alarm)
+            return;
+        const told = alarmAsTold(alarm);
+        if (alarm.period !== undefined) {
+            alarm.at += alarm.period * 60000;
+            armAlarm(alarm);
+        } else {
+            alarmsSet.delete(alarm.name);
+        }
+        alarmFired.fire(told);
+    }, Math.max(0, alarm.at - DateNow()));
+}
+function dropAlarm(name)
+{
+    const alarm = alarmsSet.get(name);
+    if (alarm === undefined)
+        return false;
+    clearTimeout_(alarm.timer);
+    alarmsSet.delete(name);
+    return true;
+}
+const alarms = {
+    create(first, second) {
+        const name = typeof first === "string" ? first : "";
+        const info = typeof first === "string" ? second : first;
+        if (info === null || typeof info !== "object")
+            throw new TypeError_("alarms.create: the alarm has no time");
+        dropAlarm(name);
+        const alarm = { name, at: DateNow(), period: typeof info.periodInMinutes === "number" ? info.periodInMinutes : undefined, timer: undefined };
+        if (typeof info.when === "number")
+            alarm.at = info.when;
+        else if (typeof info.delayInMinutes === "number")
+            alarm.at += info.delayInMinutes * 60000;
+        else if (alarm.period !== undefined)
+            alarm.at += alarm.period * 60000;
+        alarmsSet.set(name, alarm);
+        armAlarm(alarm);
+        return Promise_.resolve();
+    },
+    get: method(function (name) {
+        const alarm = alarmsSet.get(typeof name === "string" ? name : "");
+        return alarm === undefined ? undefined : alarmAsTold(alarm);
+    }),
+    getAll: method(function () { return Array.from(alarmsSet.values(), alarmAsTold); }),
+    clear: method(function (name) { return dropAlarm(typeof name === "string" ? name : ""); }),
+    clearAll: method(function () {
+        const any = alarmsSet.size > 0;
+        for (const name of Array.from(alarmsSet.keys()))
+            dropAlarm(name);
+        return any;
+    }),
+    onAlarm: alarmFired.event,
+};
+
 // --- action ------------------------------------------------------------------------
 // The extension's button on the toolbar, under the three names the two
 // manifest versions give it.
@@ -698,7 +848,7 @@ const pageAction = ObjectAssign({}, action, {
 // one: messages to its extension, its storage and its words.
 const api = bridge.content
     ? { runtime, i18n, storage, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
-    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction };
+    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms };
 if (bridge.content) {
     for (const name of ["getPlatformInfo", "getBrowserInfo", "openOptionsPage", "setUninstallURL", "reload", "connectNative", "sendNativeMessage",
         "onInstalled", "onStartup", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onConnectExternal", "onMessageExternal"])
