@@ -46,8 +46,10 @@ page-script postMessage("ask", "*")
 page-script console.log("now:" + document.documentElement.dataset.asked)
 assert-console now:{"one":"deep","first":"top","topFrame":0}
 
-# The tab's own navigation, as webNavigation tells it: each step once, in
-# order, for the page's own document.
+# Navigation, as webNavigation tells it: each step once and in order, for
+# the page's own document first, for each frame's document with the
+# frame's number as it comes, the page's own document said to have loaded
+# after its frames; and then the frame that was sent to another address.
 page-script postMessage("report", "*")
 page-script console.log("navigated:" + document.documentElement.dataset.navigated + " (end)")
-assert-console navigated:onBeforeNavigate:extension-frames.html:0:true | onCommitted:extension-frames.html:0:true | onDOMContentLoaded:extension-frames.html:0:true | onCompleted:extension-frames.html:0:true (end)
+assert-console navigated:onBeforeNavigate:extension-frames.html:0:true | onCommitted:extension-frames.html:0:true | onBeforeNavigate:extension-frame-inner.html:1:true | onCommitted:extension-frame-inner.html:1:true | onBeforeNavigate:extension-frame-deep.html:2:true | onCommitted:extension-frame-deep.html:2:true | onDOMContentLoaded:extension-frame-deep.html:2:true | onCompleted:extension-frame-deep.html:2:true | onDOMContentLoaded:extension-frame-inner.html:1:true | onCompleted:extension-frame-inner.html:1:true | onBeforeNavigate:about:srcdoc:3:true | onCommitted:about:srcdoc:3:true | onDOMContentLoaded:about:srcdoc:3:true | onCompleted:about:srcdoc:3:true | onDOMContentLoaded:extension-frames.html:0:true | onCompleted:extension-frames.html:0:true | onBeforeNavigate:extension-frame-deep.html:1:true | onCommitted:extension-frame-deep.html:1:true | onDOMContentLoaded:extension-frame-deep.html:1:true | onCompleted:extension-frame-deep.html:1:true (end)

@@ -1043,8 +1043,8 @@ if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAc
     });
 }
 if (asksFor("webNavigation")) {
-    // A tab's own document is told of as it goes to an address and as it
-    // finishes loading there; a frame's is not yet. The frames a tab's
+    // A tab's own document, and each of its frames', is told of as it goes
+    // to an address and as it finishes loading there. The frames a tab's
     // page has are the page's to tell.
     waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onErrorOccurred", "onCreatedNavigationTarget", "onHistoryStateUpdated",
         "onReferenceFragmentUpdated", "onTabReplaced"]), {

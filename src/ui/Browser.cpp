@@ -4404,33 +4404,14 @@ struct Browser::Impl {
                 // where the load is over, as complete — the order a listener
                 // waiting for a page to finish counts on.
                 bool const went = was->url != one.url;
-                // The same steps as webNavigation tells them, for a tab's own
-                // document, to an extension that asked to hear of them.
-                auto const navigated = [&](std::initializer_list<std::string_view> names) {
-                    // (Only where it has the site's leave, or the page is its own.)
-                    if (!(own || (url && extension->manifest.has_host_access(*url))) || !extension->manifest.has_permission("webNavigation"))
-                        return;
-                    char stamp[40];
-                    std::snprintf(stamp, sizeof stamp, "%.0f", std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count());
-                    for (std::string_view const name : names) {
-                        extensions->bus().post_all(installed.id,
-                            event("webNavigation." + std::string(name),
-                                "{\"tabId\":" + std::to_string(one.id) + ",\"url\":" + ext::json_quoted(one.url)
-                                    + ",\"frameId\":0,\"parentFrameId\":-1,\"processId\":0,\"timeStamp\":" + stamp
-                                    + (name == "onCommitted" ? ",\"transitionType\":\"link\",\"transitionQualifiers\":[]}" : "}")),
-                            hears);
-                    }
-                };
                 if (went || (one.loading && !was->loading)) {
                     add("\"status\":\"loading\"");
                     if (went && known)
                         add("\"url\":" + ext::json_quoted(one.url));
                     tell();
-                    navigated({ "onBeforeNavigate", "onCommitted" });
                 }
                 if (!one.loading && (went || was->loading)) {
                     add("\"status\":\"complete\"");
-                    navigated({ "onDOMContentLoaded", "onCompleted" });
                 }
                 if (was->title != one.title && known)
                     add("\"title\":" + ext::json_quoted(one.title));
@@ -10259,8 +10240,10 @@ struct Browser::Impl {
         tab.frames_numbered = 0;
         tab.content_url = page_url;
         hooks.before_scripts = [this, document] {
-            if (Tab* const owner = tab_of(document))
+            if (Tab* const owner = tab_of(document)) {
+                tell_extensions_of_frame(*owner, nullptr, owner->content_url, { "onBeforeNavigate", "onCommitted" });
                 run_content_scripts(*owner, ext::RunAt::DocumentStart);
+            }
         };
         // The same for each of the page's frames, whose documents are
         // chosen scripts by their own addresses; a frame's scripts go with
@@ -10281,11 +10264,17 @@ struct Browser::Impl {
                 owner->frames_seen[frame_number(*owner, holder)] = Tab::FrameSeen { inner.url().serialize(),
                     above == owner->frame_of_document.end() ? 0 : above->second, &inner.document() };
             }
+            // An extension that follows navigation hears of a frame's
+            // document as it hears of the tab's own: that it is on its way
+            // and there, before the extension's scripts in it run and send
+            // word from a frame it would not know; and then that it has loaded.
             if (point == bindings::FramePoint::Start) {
+                tell_extensions_of_frame(*owner, &holder, inner.url(), { "onBeforeNavigate", "onCommitted" });
                 run_content_scripts(*owner, ext::RunAt::DocumentStart, &inner, &holder);
             } else {
                 run_content_scripts(*owner, ext::RunAt::DocumentEnd, &inner, &holder);
                 run_content_scripts(*owner, ext::RunAt::DocumentIdle, &inner, &holder);
+                tell_extensions_of_frame(*owner, &holder, inner.url(), { "onDOMContentLoaded", "onCompleted" });
             }
         };
         if (ext::is_extension_scheme(page_url.scheme)) {
@@ -11107,6 +11096,7 @@ struct Browser::Impl {
         // at rest, which is as soon as a browser may run them.
         run_content_scripts(tab, ext::RunAt::DocumentEnd);
         run_content_scripts(tab, ext::RunAt::DocumentIdle);
+        tell_extensions_of_frame(tab, nullptr, tab.content_url, { "onDOMContentLoaded", "onCompleted" });
         refresh_page(tab);
         if (entry->scroll_y == 0 && entry->final_url.fragment && !entry->final_url.fragment->empty())
             scroll_to_fragment(tab, *entry->final_url.fragment);
@@ -17648,6 +17638,49 @@ struct Browser::Impl {
         ensure_fresh(tab);
         dirty.mark();
         return proceed;
+    }
+
+    // webNavigation's events for a document of the tab's — its own (`holder`
+    // null), or the one in a frame — to each extension that asks to follow
+    // navigation and has the leave of the document's site (for one the page
+    // wrote itself, of the page's), or whose own page it is. Told where
+    // the page runs, as its documents come: a tab's own document first,
+    // then its frames', then that each has loaded, the tab's own last.
+    void tell_extensions_of_frame(Tab& tab, dom::Element const* holder, net::Url const& url, std::initializer_list<std::string_view> names)
+    {
+        if (tab.side || extensions->bus().empty())
+            return;
+        std::uint64_t const number = holder ? frame_number(tab, *holder) : 0;
+        std::int64_t parent = -1;
+        if (holder) {
+            auto const above = tab.frame_of_document.find(&holder->document());
+            parent = above == tab.frame_of_document.end() ? 0 : static_cast<std::int64_t>(above->second);
+        }
+        net::Url const& judged = url.scheme == "about" ? tab.content_url : url;
+        bool const of_the_web = is_web_scheme(judged.scheme) || judged.scheme == "file";
+        if (!of_the_web && !ext::is_extension_scheme(judged.scheme))
+            return;
+        bool const private_tab = is_private(tab.container);
+        char stamp[40];
+        std::snprintf(stamp, sizeof stamp, "%.0f", std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count());
+        auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
+        for (ext::Installed const& installed : extensions->list()) {
+            if (!installed.works_in(private_tab))
+                continue;
+            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
+            bool const own = !of_the_web && judged.scheme == installed.scheme() && judged.host == installed.host;
+            if (!loaded || !loaded->manifest.has_permission("webNavigation") || !(own || (of_the_web && loaded->manifest.has_host_access(judged))))
+                continue;
+            for (std::string_view const name : names) {
+                extensions->bus().post_all(installed.id,
+                    "{\"type\":\"event\",\"name\":\"webNavigation." + std::string(name) + "\",\"args\":[{\"tabId\":" + std::to_string(tab_id(tab))
+                        + ",\"url\":" + ext::json_quoted(url.serialize()) + ",\"frameId\":" + std::to_string(number) + ",\"parentFrameId\":"
+                        + std::to_string(parent) + ",\"processId\":0,\"timeStamp\":" + stamp
+                        + (name == "onCommitted" ? std::string(",\"transitionType\":\"") + (holder ? "auto_subframe" : "link") + "\",\"transitionQualifiers\":[]}]}"
+                                                 : std::string("}]}")),
+                    hears);
+            }
+        }
     }
 
     // The entries extensions have for a menu opened at this place

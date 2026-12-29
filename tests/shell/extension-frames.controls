@@ -11,13 +11,13 @@ plant s~joining\.frame = inner && holder \? frame_number\(tab, \*holder\) : 0;~j
 # A frame's document is not told to the host before its scripts run.
 control start
 file src/bindings/Realm.cpp
-fails 28
+fails 28 55
 plant s~opened_realm\.internals\(\)\.hooks\.before_scripts = \[this, frame = &opened_realm, container\] \{ tell_frame\(\*frame, \*container, FramePoint::Start\); \};~opened_realm.internals().hooks.before_scripts = [] {};~
 
 # The blank document a frame has until the one it names arrives gets scripts too.
 control placeholder
 file src/bindings/Realm.cpp
-fails 32
+fails 32 55
 plant s~    if \(script \|\| names_document\)\n        frames_awaiting\.insert\(&iframe\);~    if (false)\n        frames_awaiting.insert(\&iframe);~
 
 # A script that did not ask for every frame runs in every frame.
