@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1236,6 +1237,12 @@ struct Realm::Internals {
     std::uint64_t folded_mutations = 0;
     std::uint64_t folded_style_mutations = 0;
     void fold_world_mutations();
+    // HostHooks::frame_point of the page's own realm, told of one of the
+    // frames under this realm.
+    void tell_frame(Realm& frame, dom::Element const& container, FramePoint point);
+    // The frames whose first, blank document is only there until the
+    // document their attributes name arrives: the host is told of that one.
+    std::set<dom::Element const*> frames_awaiting;
     // HostHooks::before_scripts, told once.
     bool start_told = false;
     void tell_document_start()

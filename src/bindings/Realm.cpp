@@ -3584,6 +3584,51 @@ std::shared_ptr<FrameGeometry> frame_geometry(Realm::Internals& parent, dom::Ele
 
 } // namespace
 
+namespace {
+
+thread_local dom::Element const* t_asking_frame = nullptr;
+
+// The frame a fetch is asked for from here to the end of the block. A
+// frame inside a frame asks through its parent's hooks: the innermost one
+// that asks is the one that is asking.
+class FrameAsking {
+public:
+    explicit FrameAsking(dom::Element const* container)
+        : m_set(t_asking_frame == nullptr)
+    {
+        if (m_set)
+            t_asking_frame = container;
+    }
+    ~FrameAsking()
+    {
+        if (m_set)
+            t_asking_frame = nullptr;
+    }
+    FrameAsking(FrameAsking const&) = delete;
+    FrameAsking& operator=(FrameAsking const&) = delete;
+
+private:
+    bool m_set;
+};
+
+}
+
+dom::Element const* asking_frame()
+{
+    return t_asking_frame;
+}
+
+void Realm::Internals::tell_frame(Realm& frame, dom::Element const& container, FramePoint point)
+{
+    if (point != FramePoint::Gone && frames_awaiting.contains(&container))
+        return;
+    Internals* top = this;
+    while (top->parent_realm)
+        top = top->parent_realm;
+    if (top->hooks.frame_point)
+        top->hooks.frame_point(frame, container, point);
+}
+
 void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument answer, std::string source, std::uint64_t mutations_from, bool initial_blank)
 {
     // A document that is not markup — a picture, text, JSON — is shown here
@@ -3615,7 +3660,10 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     if (existing != child_frames.end()) {
         bool const parents_origin = answer.srcdoc && answer.origin.serialize() == origin_url.serialize();
         OriginSnapshot const next { answer.origin.serialize_origin(), answer.origin.scheme, parents_origin ? domain.get() : std::nullopt };
-        if (existing->initial_blank && same_origin_domain(snapshot_of(existing->realm->internals()), next)) {
+        // (A window that scripts of the host's run in, in worlds of their
+        // own, is not kept: those worlds are its old document's.)
+        if (existing->initial_blank && existing->realm->internals().worlds.empty()
+            && same_origin_domain(snapshot_of(existing->realm->internals()), next)) {
             reuse_frame_window(*existing, std::move(answer), std::move(source), mutations_from, flags, type, initial_blank);
             return;
         }
@@ -3631,9 +3679,27 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     // What the frame's realm asks its host for goes where the page's requests
     // go; the boxes, controls and navigation of the page are not the frame's.
     HostHooks frame_hooks;
-    frame_hooks.fetch_script = hooks.fetch_script;
-    frame_hooks.fetch_resource = hooks.fetch_resource;
-    frame_hooks.prefetch_script = hooks.prefetch_script;
+    // (Each asked with the frame it is asked for said: see asking_frame.)
+    dom::Element const* const container = &iframe;
+    if (hooks.fetch_script) {
+        frame_hooks.fetch_script = [inner = hooks.fetch_script, container](net::Url const& target, net::RequestGuard const& guard) {
+            FrameAsking const asking(container);
+            return inner(target, guard);
+        };
+    }
+    if (hooks.fetch_resource) {
+        frame_hooks.fetch_resource = [inner = hooks.fetch_resource, container](net::Url const& target, net::ResourceRequest const& request,
+                                         net::RequestGuard const& guard) {
+            FrameAsking const asking(container);
+            return inner(target, request, guard);
+        };
+    }
+    if (hooks.prefetch_script) {
+        frame_hooks.prefetch_script = [inner = hooks.prefetch_script, container](net::Url const& target) {
+            FrameAsking const asking(container);
+            inner(target);
+        };
+    }
     frame_hooks.policy = opened.policy.get();
     frame_hooks.now = hooks.now;
     frame_hooks.should_stop = hooks.should_stop;
@@ -3690,6 +3756,9 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     opened.realm->internals().mutations = mutations_from;
     Realm& opened_realm = *opened.realm;
     dom::Document& opened_document = *opened.document;
+    // The page's host hears of the frame's document before its first
+    // script runs, and again below once its tree is whole.
+    opened_realm.internals().hooks.before_scripts = [this, frame = &opened_realm, container] { tell_frame(*frame, *container, FramePoint::Start); };
     trace("frame opened: " + (opened.source.empty() ? std::string("about:blank") : opened.source) + " in " + url.serialize(true));
     child_frames.push_back(std::move(opened));
     std::string_view const text(reinterpret_cast<char const*>(answer.bytes.data()), answer.bytes.size());
@@ -3698,6 +3767,11 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     else
         xml::parse_document_of_type(opened_document, text, type, &opened_realm);
     opened_realm.document_parsed();
+    // (A script of the document's may have closed the frame it is in.)
+    if (realm.frame_realm(iframe) == &opened_realm) {
+        opened_realm.internals().tell_document_start();
+        tell_frame(opened_realm, iframe, FramePoint::End);
+    }
 }
 
 void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answer, std::string source, std::uint64_t mutations_from,
@@ -3705,6 +3779,9 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
 {
     Realm& frame_realm = *frame.realm;
     Internals& window = frame_realm.internals();
+    dom::Element const* const holder = frame.container;
+    tell_frame(frame_realm, *holder, FramePoint::Gone);
+    window.start_told = false;
     // The old document unloads: its child navigables are destroyed with it,
     // and what it asked of them is dropped (HTML §7.3.1, destroying a
     // document).
@@ -3789,6 +3866,10 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     else
         xml::parse_document_of_type(new_document, text, type, &frame_realm);
     frame_realm.document_parsed();
+    if (this->realm.frame_realm(*holder) == &frame_realm) {
+        frame_realm.internals().tell_document_start();
+        tell_frame(frame_realm, *holder, FramePoint::End);
+    }
 }
 
 std::string* Realm::Internals::navigable_target_name()
@@ -3838,6 +3919,20 @@ void Realm::Internals::close_frame(dom::Element const& iframe, bool keep_window_
     // ends when the host's last entry into the agent has returned, and its
     // window and its frames' windows are closed from now on.
     trace("frame closed: " + (it->source.empty() ? std::string("about:blank") : it->source));
+    // The page's host hears that the frame's document is gone, and those of
+    // the frames inside it.
+    {
+        std::vector<ChildFrame const*> going { &*it };
+        while (!going.empty()) {
+            ChildFrame const* const one = going.back();
+            going.pop_back();
+            if (!one->realm)
+                continue;
+            tell_frame(*one->realm, *one->container, FramePoint::Gone);
+            for (ChildFrame const& inside : one->realm->internals().child_frames)
+                going.push_back(&inside);
+        }
+    }
     // The host keeps pointers into the documents of the page's frames (the
     // focused element, what it drew them from): it hears which ones go while
     // they are still here. A frame's realm has no hook of its own for it.
@@ -4079,7 +4174,10 @@ bool Realm::Internals::open_blank_frame(dom::Element& iframe)
         return true;
     bool const script = javascript_src(iframe, base_url()).has_value();
     bool const names_document = !script && !frame_source(iframe, base_url()).empty();
+    if (script || names_document)
+        frames_awaiting.insert(&iframe);
     open_frame(iframe, 0, *net::parse_url("about:blank"));
+    frames_awaiting.erase(&iframe);
     // Keyed by its attributes, as a frame they opened is, not by the
     // about:blank it was opened on — unless it awaits what they name.
     for (ChildFrame& listed : child_frames) {

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Framer",
+  "version": "1.0",
+  "description": "A fixture whose scripts run in a page's frames too.",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["tabs"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    { "matches": ["file:///*extension-frame*"], "js": ["top-only.js"] },
+    { "matches": ["file:///*extension-frame*"], "js": ["every-frame.js"], "css": ["every-frame.css"], "all_frames": true },
+    { "matches": ["file:///*extension-frame*"], "js": ["early.js"], "all_frames": true, "run_at": "document_start" },
+    { "matches": ["file:///*extension-frames.html"], "js": ["blank-too.js"], "all_frames": true, "match_about_blank": true }
+  ]
+}

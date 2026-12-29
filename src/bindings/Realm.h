@@ -269,6 +269,19 @@ struct ClipboardItems {
     std::vector<std::uint8_t> png = {}; // a picture: clipboardData's file "image.png"
 };
 
+class Realm;
+
+// The points of a frame's document the page's host is told of
+// (HostHooks::frame_point): before the first of its scripts runs, once its
+// tree is whole, and when it is gone — its frame closed, or gone on to
+// another document.
+enum class FramePoint : std::uint8_t { Start, End, Gone };
+
+// The frame a fetch is being asked for, while a frame's realm asks the
+// page's host for one: the element the frame is in. Null while the page's
+// own document asks.
+dom::Element const* asking_frame();
+
 struct HostHooks {
     // HTML's cross-origin isolated capability (COOP + COEP): the realm
     // shows SharedArrayBuffer, says so in crossOriginIsolated, and may post
@@ -522,6 +535,10 @@ struct HostHooks {
     // to run ahead of the page's scripts (an extension's, in a world of its
     // own) is run.
     std::function<void()> before_scripts;
+    // The same of each of the page's frames, however deep, and more: see
+    // FramePoint. `container` is the element the frame is in, which stays
+    // the same through every document the frame shows.
+    std::function<void(Realm& frame, dom::Element const& container, FramePoint point)> frame_point;
 
     // An extension's own page. Set, and answering with who the extension
     // is, its scripts get `chrome` and `browser`; unset, as for every page

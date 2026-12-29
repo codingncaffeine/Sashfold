@@ -698,6 +698,9 @@ add_test(NAME shell_extension_requests
 add_test(NAME shell_extension_listeners
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-listeners.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_frames
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-frames.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_settings
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

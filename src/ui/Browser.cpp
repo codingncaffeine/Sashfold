@@ -689,8 +689,16 @@ struct Browser::Impl {
             std::string extension;
             std::shared_ptr<ExtensionMember> member;
             bindings::Realm* world = nullptr;
+            bindings::Realm* frame = nullptr; // the frame whose document it is over; null: the page's own
         };
         std::vector<ContentWorld> content_worlds;
+        // The page's frames as extensions know them: each by a number of
+        // its own from 1 — the page's own document is frame 0 — which it
+        // keeps through every document it shows; and the frame each of
+        // their documents is in.
+        std::map<dom::Element const*, std::uint64_t> frame_numbers;
+        std::map<dom::Document const*, std::uint64_t> frame_of_document;
+        std::uint64_t frames_numbered = 0;
         net::Url content_url; // the address the page's scripts were chosen by
         // The tab's sessionStorage, an area per origin, which its pages keep
         // through navigations and reloads (HTML §12.2.2) and which goes with it.
@@ -2629,7 +2637,30 @@ struct Browser::Impl {
     // (net/RequestOwner.h): the tab's, or no tab's for a page shown in none.
     static net::RequestOwner owner_of(Tab& tab)
     {
-        return net::RequestOwner { tab.side ? std::int64_t { -1 } : static_cast<std::int64_t>(tab_id(tab)) };
+        net::RequestOwner owner;
+        owner.tab = tab.side ? std::int64_t { -1 } : static_cast<std::int64_t>(tab_id(tab));
+        return owner;
+    }
+    // The number of the frame an element of the tab's page holds.
+    static std::uint64_t frame_number(Tab& tab, dom::Element const& container)
+    {
+        auto const [entry, made] = tab.frame_numbers.try_emplace(&container, 0);
+        if (made)
+            entry->second = ++tab.frames_numbered;
+        return entry->second;
+    }
+    // The same owner with the frame that asks said, where a frame's realm
+    // is the one asking (bindings::asking_frame).
+    net::RequestOwner with_asking_frame(net::RequestOwner owner, dom::Document* document)
+    {
+        dom::Element const* const container = bindings::asking_frame();
+        Tab* const tab = container && owner.tab >= 0 ? tab_of(document) : nullptr;
+        if (tab) {
+            owner.frame = static_cast<std::int64_t>(frame_number(*tab, *container));
+            auto const holder = tab->frame_of_document.find(&container->document());
+            owner.parent_frame = holder == tab->frame_of_document.end() ? 0 : static_cast<std::int64_t>(holder->second);
+        }
+        return owner;
     }
 
     // --- Pages in no tab: the extensions' backgrounds ----------------------------
@@ -3989,17 +4020,22 @@ struct Browser::Impl {
     // the first time one of them is to run there: the page's hooks, without
     // the page's own policy over scripts, and with the part of the
     // extension API a script in a page has.
-    bindings::Realm& content_world(Tab& tab, ext::Installed const& installed, std::shared_ptr<ext::Loaded const> const& loaded)
+    bindings::Realm& content_world(Tab& tab, ext::Installed const& installed, std::shared_ptr<ext::Loaded const> const& loaded,
+        bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr)
     {
         for (Tab::ContentWorld const& content : tab.content_worlds) {
-            if (content.extension == installed.id)
+            if (content.extension == installed.id && content.frame == inner)
                 return *content.world;
         }
+        // Over the page's own document, or over a inner's: each a sender of
+        // its own, known by its inner's number.
+        bindings::Realm& over = inner ? *inner : *tab.realm;
         ext::Context joining;
         joining.extension = installed.id;
         joining.kind = ext::ContextKind::Content;
         joining.tab = tab_id(tab);
-        joining.url = tab.content_url.serialize();
+        joining.frame = inner && holder ? frame_number(tab, *holder) : 0;
+        joining.url = inner ? inner->url().serialize() : tab.content_url.serialize();
         joining.private_tab = is_private(tab.container);
         std::shared_ptr<ExtensionMember> const member
             = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
@@ -4011,9 +4047,10 @@ struct Browser::Impl {
         context.private_tab = is_private(tab.container);
         context.private_allowed = installed.private_allowed;
         context.content = true;
-        bindings::Realm& world = tab.realm->world(installed.id, [&] {
-            bindings::HostHooks hooks = tab.realm->hooks();
+        bindings::Realm& world = over.world(installed.id, [&] {
+            bindings::HostHooks hooks = over.hooks();
             hooks.before_scripts = nullptr;
+            hooks.frame_point = nullptr;
             hooks.policy = nullptr; // the page's policy is over the page's scripts
             hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
             hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
@@ -4026,19 +4063,24 @@ struct Browser::Impl {
             };
             return hooks;
         });
-        tab.content_worlds.push_back({ installed.id, member, &world });
+        tab.content_worlds.push_back({ installed.id, member, &world, inner });
         return world;
     }
 
     // The scripts extensions have for this page that run at this point of
     // its loading, each in its extension's world (or, for one that asks,
     // among the page's own); and at the first point, their style sheets.
-    void run_content_scripts(Tab& tab, ext::RunAt when)
+    // `inner` and `holder` name one of the page's frames — its realm, and
+    // the element it is in — in place of the page's own document.
+    void run_content_scripts(Tab& tab, ext::RunAt when, bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr)
     {
         if (!tab.realm || tab.side)
             return;
-        net::Url const url = tab.content_url;
-        if (!is_web_scheme(url.scheme) && url.scheme != "file")
+        net::Url const url = inner ? inner->url() : tab.content_url;
+        // A inner the page wrote itself (about:blank, srcdoc) has no address
+        // to be chosen by: it is its page's, for a script that asks for such.
+        bool const written = inner != nullptr && url.scheme == "about";
+        if (!written && !is_web_scheme(url.scheme) && url.scheme != "file")
             return;
         bool const private_tab = is_private(tab.container);
         for (ext::Installed const& installed : extensions->list()) {
@@ -4050,7 +4092,7 @@ struct Browser::Impl {
             for (ext::ContentScript const& script : loaded->manifest.content_scripts) {
                 if (!tab.realm)
                     return; // a script sent the page elsewhere
-                if (!script.applies_to(url, true))
+                if (written ? !(script.match_about_blank && script.applies_to(tab.content_url, false)) : !script.applies_to(url, inner == nullptr))
                     continue;
                 if (when == ext::RunAt::DocumentStart) {
                     for (std::string const& path : script.css) {
@@ -4059,7 +4101,7 @@ struct Browser::Impl {
                             continue;
                         // As an element of the page's own, which is where an
                         // extension's script would put it itself.
-                        content_world(tab, installed, loaded)
+                        content_world(tab, installed, loaded, inner, holder)
                             .run("{ const sheet = document.createElement('style'); sheet.textContent = "
                                     + ext::json_quoted(loaded->messages.localize(*text))
                                     + "; (document.head || document.documentElement).appendChild(sheet); }",
@@ -4072,7 +4114,8 @@ struct Browser::Impl {
                     std::optional<std::string> const source = loaded->package.read_text(path);
                     if (!source || !tab.realm)
                         continue;
-                    bindings::Realm& where = script.world == ext::ScriptWorld::Main ? *tab.realm : content_world(tab, installed, loaded);
+                    bindings::Realm& main = inner ? *inner : *tab.realm;
+                    bindings::Realm& where = script.world == ext::ScriptWorld::Main ? main : content_world(tab, installed, loaded, inner, holder);
                     where.run(*source, installed.base_address() + path);
                 }
             }
@@ -7359,7 +7402,10 @@ struct Browser::Impl {
         auto const frame_pdfs = entry ? entry->frame_pdfs : nullptr;
         return [this, page_url, container, frame_pdfs, owner = owner_of(tab)](net::Url const& url, net::Url const& from, net::ResourceKind kind,
                    net::RequestGuard const& guard) -> std::optional<FrameResponse> {
-            net::RequestOwnerScope const asking(owner);
+            // (Asked for a frame's document, whoever asks has said which frame.)
+            std::optional<net::RequestOwnerScope> asking;
+            if (net::current_request_owner().tab < 0)
+                asking.emplace(owner);
             net::FetchResult result
                 = loader.load_subresource(url, page_url, referrer_for(&from, url), kind, guard, container);
             bool const document = kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object;
@@ -9346,21 +9392,21 @@ struct Browser::Impl {
         if (tab.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(tab.policy->opener_policy(), tab.policy->embedder_policy(), tab.policy->document_url());
         net::RequestOwner const asks = owner_of(tab);
-        hooks.fetch_script = [this, page_url, container, asks](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
-            net::RequestOwnerScope const asking(asks);
+        hooks.fetch_script = [this, page_url, container, asks, document](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
+            net::RequestOwnerScope const asking(with_asking_frame(asks, document));
             net::FetchResult result = loader.load_subresource(target, page_url, referrer_for(&page_url, target),
                 net::ResourceKind::Script, guard, container);
             if (!result.response || result.response->status != 200)
                 return std::nullopt;
             return std::string(result.response->body.begin(), result.response->body.end());
         };
-        hooks.fetch_resource = [this, page_url, container, asks](net::Url const& target, net::ResourceRequest const& request,
+        hooks.fetch_resource = [this, page_url, container, asks, document](net::Url const& target, net::ResourceRequest const& request,
                                    net::RequestGuard const& guard) {
-            net::RequestOwnerScope const asking(asks);
+            net::RequestOwnerScope const asking(with_asking_frame(asks, document));
             return loader.load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);
         };
-        hooks.prefetch_script = [this, page_url, container, asks](net::Url const& target) {
-            net::RequestOwnerScope const asking(asks);
+        hooks.prefetch_script = [this, page_url, container, asks, document](net::Url const& target) {
+            net::RequestOwnerScope const asking(with_asking_frame(asks, document));
             loader.prefetch(target, page_url, referrer_for(&page_url, target), net::ResourceKind::Script, container);
         };
         hooks.open_websocket = [this, page_url, container, asks](net::WebSocket::Request request, net::WebSocket::Events events,
@@ -9668,10 +9714,33 @@ struct Browser::Impl {
         // What it is is fixed when the page is made.
         tab.extension_member.reset();
         tab.content_worlds.clear();
+        tab.frame_numbers.clear();
+        tab.frame_of_document.clear();
+        tab.frames_numbered = 0;
         tab.content_url = page_url;
         hooks.before_scripts = [this, document] {
             if (Tab* const owner = tab_of(document))
                 run_content_scripts(*owner, ext::RunAt::DocumentStart);
+        };
+        // The same for each of the page's frames, whose documents are
+        // chosen scripts by their own addresses; a frame's scripts go with
+        // its document.
+        hooks.frame_point = [this, document](bindings::Realm& inner, dom::Element const& holder, bindings::FramePoint point) {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return;
+            if (point == bindings::FramePoint::Gone) {
+                std::erase_if(owner->content_worlds, [&inner](Tab::ContentWorld const& one) { return one.frame == &inner; });
+                owner->frame_of_document.erase(&inner.document());
+                return;
+            }
+            owner->frame_of_document[&inner.document()] = frame_number(*owner, holder);
+            if (point == bindings::FramePoint::Start) {
+                run_content_scripts(*owner, ext::RunAt::DocumentStart, &inner, &holder);
+            } else {
+                run_content_scripts(*owner, ext::RunAt::DocumentEnd, &inner, &holder);
+                run_content_scripts(*owner, ext::RunAt::DocumentIdle, &inner, &holder);
+            }
         };
         if (ext::is_extension_scheme(page_url.scheme)) {
             std::optional<ext::Installed> const installed = extensions->find_host(page_url.host);
@@ -10053,6 +10122,14 @@ struct Browser::Impl {
             Tab* const owner = tab_of(document);
             if (!owner)
                 return std::nullopt;
+            // The document is asked for as the frame's own.
+            net::RequestOwner for_frame = owner_of(*owner);
+            if (for_frame.tab >= 0) {
+                for_frame.frame = static_cast<std::int64_t>(frame_number(*owner, iframe));
+                auto const holder = owner->frame_of_document.find(&iframe.document());
+                for_frame.parent_frame = holder == owner->frame_of_document.end() ? 0 : static_cast<std::int64_t>(holder->second);
+            }
+            net::RequestOwnerScope const asking(for_frame);
             return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner));
         };
         auto realm = std::make_unique<bindings::Realm>(*document, url, std::move(hooks));

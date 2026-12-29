@@ -1,0 +1,47 @@
+# An extension's scripts in a page's frames: a script that asks for every
+# frame runs in each frame's document, in a world of its own there, at the
+# point of the frame's loading it asked for; one that does not ask runs in
+# the page's own document alone; and each frame is a sender of its own,
+# known by a number the extension can send to. The fixture is
+# tests/fixtures/extensions/framer; what its scripts found in each frame
+# they tell its background, which the page's own document asks for it.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/framer
+assert-text Installed Framer 1.0.
+
+# The page's own document is frame 0.
+open extension-frames.html
+assert-title Framed page
+page-script console.log("top:" + document.documentElement.dataset.framerFrame + ":" + document.documentElement.dataset.topOnly)
+assert-console top:0:x
+
+# Each frame, the one inside the frame too, by a number of its own in the
+# one tab. In each the script for every frame ran in a world of its own
+# (it has the extension's API and none of the frame's globals), after the
+# one that asked to be first — which in the frame that has a script of its
+# own ran before that script — and with the style sheet on the document.
+# The script for the page's own document ran in no frame.
+page-script postMessage("report", "*")
+page-script const h = JSON.parse(document.documentElement.dataset.heard); console.log("heard:" + h.map(e => [e.name, e.top, e.frame > 0, e.url, e.early, e.now, e.api, e.topOnly, e.color].join(",")).join(" | ") + " (end) " + new Set(h.map(e => e.frame)).size + ":" + new Set(h.map(e => e.tab)).size)
+assert-console heard:deep,false,true,extension-frame-deep.html,saw undefined,undefined,string/undefined,undefined,rgb(4, 5, 6) | inner,false,true,extension-frame-inner.html,saw undefined,yes,string/undefined,undefined,rgb(4, 5, 6) | top,true,false,extension-frames.html,saw undefined,undefined,string/undefined,x,rgb(4, 5, 6) (end) 3:1
+# A frame the page wrote itself has no address of its own: only a script
+# that asks for such frames runs in it, where its page is one it names.
+page-script console.log("written:" + document.documentElement.dataset.written + " (end)")
+assert-console written:a frame the page wrote:true | the page:false (end)
+# Sent to one frame by its number, only that frame answers; sent to the tab,
+# its own document answers first.
+page-script postMessage("ask", "*")
+page-script console.log("asked:" + document.documentElement.dataset.asked)
+assert-console asked:{"one":"inner","first":"top","topFrame":0}
+
+# A frame that goes to another document keeps its number: the new
+# document's scripts run there, and it is the one that answers for it.
+page-script document.getElementById("inner").src = "extension-frame-deep.html"
+page-script postMessage("report", "*")
+page-script const after = JSON.parse(document.documentElement.dataset.heard); const was = after.find(e => e.name === "inner").frame; console.log("moved:" + after.filter(e => e.name === "deep").map(e => e.frame === was).sort().join() + ":" + after.length)
+assert-console moved:false,true:4
+page-script postMessage("ask", "*")
+page-script console.log("now:" + document.documentElement.dataset.asked)
+assert-console now:{"one":"deep","first":"top","topFrame":0}

@@ -555,7 +555,6 @@ RequestVerdict Requests::before_request(RequestInfo const& info)
 void Requests::page_begins(std::int64_t tab)
 {
     std::lock_guard lock(m_mutex);
-    m_frames.erase(tab);
     for (Extension& extension : m_extensions) {
         if (extension.acted.erase(tab) != 0 && extension.badge)
             ++m_badge_changes;
@@ -732,29 +731,9 @@ void Requests::describe(RequestPass& pass, RequestInfo const& info, NetRequest c
     }
     if (info.top)
         pass.document = info.top->serialize(true);
-    // The frame the request is made in. A frame is known by the address
-    // of its document from when that was asked for.
-    if (info.tab >= 0 && info.type != RequestType::MainFrame) {
-        std::vector<std::pair<std::string, std::int64_t>>& frames = m_frames[info.tab];
-        auto const frame_of = [&](std::string const& address) -> std::int64_t {
-            for (auto const& [known, number] : frames) {
-                if (known == address)
-                    return number;
-            }
-            return 0;
-        };
-        bool const in_frame = info.initiator && info.top && pass.initiator != pass.document;
-        std::int64_t const asker = in_frame ? frame_of(pass.initiator) : 0;
-        if (info.type == RequestType::SubFrame) {
-            if (frames.size() >= 256)
-                frames.erase(frames.begin());
-            pass.frame = m_next_frame++;
-            frames.emplace_back(pass.url, pass.frame);
-            pass.parent_frame = asker;
-        } else {
-            pass.frame = asker;
-            pass.parent_frame = asker != 0 ? 0 : -1;
-        }
+    if (info.type != RequestType::MainFrame) {
+        pass.frame = info.frame;
+        pass.parent_frame = info.frame == 0 ? -1 : std::max<std::int64_t>(0, info.parent_frame);
     }
 }
 

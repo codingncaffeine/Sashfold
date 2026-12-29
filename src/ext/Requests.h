@@ -56,6 +56,11 @@ struct RequestInfo {
     // The number the request was given at an earlier address, for one that
     // a redirect led here; 0 for a new one.
     std::uint64_t request = 0;
+    // The frame of the tab's page it is made in — for a frame's document,
+    // the frame it is for — and the frame that one is in: 0 is the page's
+    // own document, which is in none (-1).
+    std::int64_t frame = 0;
+    std::int64_t parent_frame = -1;
 };
 
 // What stays with a request that was let go, for the steps it has still to
@@ -238,10 +243,6 @@ private:
     std::atomic<std::size_t> m_waiting { 0 };
     std::function<bool()> m_pump;
     std::thread::id m_pump_thread;
-    // The frames of each tab's page that asked for a document, by its
-    // address: the number the frame's own requests are told with.
-    std::map<std::int64_t, std::vector<std::pair<std::string, std::int64_t>>> m_frames;
-    std::int64_t m_next_frame = 1;
 
     Store& m_store;
     std::mutex m_mutex;

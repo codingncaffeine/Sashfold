@@ -12,6 +12,11 @@ namespace sashfold::net {
 
 struct RequestOwner {
     std::int64_t tab = -1; // the number extensions know the tab by; -1 for no tab
+    // The frame of the tab's page that asks, or whose document is asked
+    // for: 0 for the page's own document. And the frame that one is in: 0
+    // for a frame of the page's own document, -1 for the page's document.
+    std::int64_t frame = 0;
+    std::int64_t parent_frame = -1;
 };
 
 namespace detail {
