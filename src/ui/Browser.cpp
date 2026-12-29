@@ -670,6 +670,9 @@ struct Browser::Impl {
         // or its popup. It has an engine of its own however the tabs' pages
         // are kept.
         bool side = false;
+        // A side page an extension asked for to do what its service worker
+        // cannot (the offscreen API): shown nowhere, and no background.
+        bool offscreen = false;
         // An extension's popup: a side page that is shown, in a panel under
         // the extension's button. `panel_room` is the room its page is laid
         // out in, and the two after it what its document asks for, as the
@@ -2684,6 +2687,11 @@ struct Browser::Impl {
         std::uint64_t revision = 0;
         std::unique_ptr<Tab> tab;
         bool panel = false; // the extension's popup, and not its background
+        bool offscreen = false; // a document it asked for through the offscreen API
+        // Who is waiting to hear that an offscreen document has loaded: the
+        // context that asked for it, and the reply it waits for.
+        std::uint64_t asked_by = 0;
+        std::uint64_t reply = 0;
     };
     std::vector<SidePage> side_pages;
     std::uint64_t extensions_seen = ~std::uint64_t { 0 };
@@ -2698,6 +2706,81 @@ struct Browser::Impl {
     {
         stop_engine(page.tab->engine);
         page.tab->engine.reset();
+    }
+
+    // An offscreen document that has loaded is told of to whoever asked for
+    // it: until then its listeners are not there to hear what it is sent.
+    void tend_offscreen_pages()
+    {
+        if (engine_self)
+            return;
+        for (SidePage& page : side_pages) {
+            if (!page.offscreen || page.reply == 0)
+                continue;
+            Engine const* const engine = page.tab->engine.get();
+            if (!engine || (engine->threaded ? page.tab->page_loading : engine->browser->has_pending_load()) || !page.tab->current()
+                || page.tab->current()->url.scheme == "about")
+                continue;
+            extensions->bus().post(page.asked_by, "{\"type\":\"reply\",\"id\":" + std::to_string(page.reply) + ",\"result\":null}");
+            page.reply = 0;
+        }
+    }
+    // Whether an offscreen document's coming has yet to be told.
+    bool offscreen_untold() const
+    {
+        return std::any_of(side_pages.begin(), side_pages.end(), [](SidePage const& page) { return page.offscreen && page.reply != 0; });
+    }
+    // offscreen.createDocument, closeDocument and hasDocument: one document
+    // an extension, in a page of its own that is shown nowhere.
+    std::optional<ext::ApiAnswer> pending_offscreen; // set: the answer to createDocument comes when the document has loaded
+    ext::ApiAnswer offscreen_call(ext::Installed const& installed, ext::Loaded const& loaded, std::uint64_t caller, std::string_view verb,
+        std::optional<std::string> const& wanted)
+    {
+        ext::ApiAnswer answer;
+        if (!loaded.manifest.has_permission("offscreen")) {
+            answer.error = "The extension's manifest does not ask for offscreen.";
+            return answer;
+        }
+        auto const mine = std::find_if(side_pages.begin(), side_pages.end(),
+            [&](SidePage const& page) { return page.offscreen && page.extension == installed.id; });
+        if (verb == "hasDocument") {
+            answer.json = mine != side_pages.end() ? "true" : "false";
+        } else if (verb == "closeDocument") {
+            if (mine == side_pages.end()) {
+                answer.error = "No current offscreen document.";
+                return answer;
+            }
+            stop_side_page(*mine);
+            side_pages.erase(mine);
+        } else if (verb == "createDocument") {
+            if (mine != side_pages.end()) {
+                answer.error = "Only a single offscreen document may be created.";
+                return answer;
+            }
+            std::optional<net::Url> const base = net::parse_url(installed.base_address());
+            std::optional<net::Url> const url = wanted && base ? net::parse_url(*wanted, &*base) : std::nullopt;
+            if (!url || url->scheme != base->scheme || url->host != base->host) {
+                answer.error = "Invalid URL.";
+                return answer;
+            }
+            SidePage page;
+            page.extension = installed.id;
+            page.revision = installed.revision;
+            page.offscreen = true;
+            page.asked_by = caller;
+            page.tab = std::make_unique<Tab>();
+            page.tab->side = true;
+            page.tab->offscreen = true;
+            page.tab->history.push_back(blank_entry());
+            Tab& tab = *page.tab;
+            side_pages.push_back(std::move(page));
+            ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+            answer.pending = ~std::uint64_t { 0 }; // answered when the document has loaded
+            pending_offscreen = answer;
+        } else {
+            answer.error = "offscreen." + std::string(verb) + " is not supported yet.";
+        }
+        return answer;
     }
 
     // The backgrounds brought in line with what is installed and on: called
@@ -2743,7 +2826,7 @@ struct Browser::Impl {
         });
         for (ext::Installed const& entry : list) {
             if (!entry.enabled
-                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && page.extension == entry.id; }))
+                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.offscreen && page.extension == entry.id; }))
                 continue;
             std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
             std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
@@ -3603,6 +3686,10 @@ struct Browser::Impl {
 
         if (method.starts_with("action."))
             return extension_button_call(*installed, *extension, method, *args);
+        if (method.starts_with("offscreen.")) {
+            JsonValue const* const parameters = args->get("parameters");
+            return offscreen_call(*installed, *extension, caller_id, std::string_view(method).substr(10), text(parameters, "url"));
+        }
         if (method.starts_with("downloads.")) {
             if (!extension->manifest.asks_for("downloads"))
                 return failed("The extension's manifest does not ask for downloads.");
@@ -4064,6 +4151,15 @@ struct Browser::Impl {
     void answer_extension_call(std::uint64_t caller, std::uint64_t reply, std::string const& method, std::string const& args_json)
     {
         ext::ApiAnswer const answer = extension_shell_call(caller, method, args_json);
+        if (pending_offscreen) {
+            // The document just asked for answers when it has loaded.
+            pending_offscreen.reset();
+            for (SidePage& page : side_pages) {
+                if (page.offscreen && page.asked_by == caller && page.reply == 0)
+                    page.reply = reply;
+            }
+            return;
+        }
         if (pending_frames) {
             FramesQuery query = std::move(*pending_frames);
             pending_frames.reset();
@@ -10204,7 +10300,7 @@ struct Browser::Impl {
                 context.ui_locale = loaded->messages.ui_locale();
                 context.private_tab = is_private(container);
                 context.private_allowed = installed->private_allowed;
-                bool const background = tab.side && !tab.panel;
+                bool const background = tab.side && !tab.panel && !tab.offscreen;
                 context.background = background;
                 context.service_worker = background && !manifest.background.service_worker.empty()
                     && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
@@ -10212,6 +10308,7 @@ struct Browser::Impl {
                 joining.extension = installed->id;
                 joining.kind = background ? ext::ContextKind::Background : ext::ContextKind::Page;
                 joining.tab = tab.side ? 0 : tab_id(tab);
+                joining.offscreen = tab.offscreen;
                 joining.url = page_url.serialize();
                 joining.private_tab = context.private_tab;
                 std::shared_ptr<ExtensionMember> const member
@@ -17553,6 +17650,72 @@ struct Browser::Impl {
         return proceed;
     }
 
+    // The entries extensions have for a menu opened at this place
+    // (ext/Menus.h), after the browser's own: an extension's one entry as a
+    // row, its several under a row with its name, as both browsers show
+    // them. On a page of the web, or a local file.
+    void add_extension_rows(std::vector<MenuItem>& items, Tab& tab, ext::MenuPlace const& place)
+    {
+        if (!is_web_scheme(place.page.scheme) && place.page.scheme != "file")
+            return;
+        bool const private_tab = is_private(tab.container);
+        std::uint64_t const number = tab_id(tab);
+        bool first = true;
+        for (ext::Installed const& installed : extensions->list()) {
+            if (!installed.works_in(private_tab))
+                continue;
+            std::vector<ext::MenuShown> const shown = extensions->menus().shown(installed.id, place);
+            if (shown.empty())
+                continue;
+            auto const row = [&](auto const& self, ext::MenuShown const& one) -> MenuItem {
+                MenuItem item;
+                if (one.entry.type == "separator")
+                    return item;
+                item.label = one.label;
+                item.enabled = one.entry.enabled;
+                item.checked = one.entry.checked && (one.entry.type == "checkbox" || one.entry.type == "radio");
+                for (ext::MenuShown const& child : one.children)
+                    item.children.push_back(self(self, child));
+                if (one.children.empty()) {
+                    item.run = [this, extension = installed.id, entry = one.entry.id, place, number] {
+                        extension_row_chosen(extension, entry, place, number);
+                    };
+                }
+                return item;
+            };
+            if (first)
+                items.push_back({});
+            first = false;
+            if (shown.size() == 1) {
+                items.push_back(row(row, shown.front()));
+            } else {
+                MenuItem group = menu_item(installed.name, {}, {});
+                for (ext::MenuShown const& one : shown)
+                    group.children.push_back(row(row, one));
+                items.push_back(std::move(group));
+            }
+        }
+    }
+    // The reader chose an extension's entry: the extension's background and
+    // pages are told which, with what the menu was opened on; and choosing
+    // it lets the extension onto this page, as pressing its button does.
+    void extension_row_chosen(std::string const& extension, std::string const& entry, ext::MenuPlace const& place, std::uint64_t number)
+    {
+        std::optional<ext::Menus::Chosen> const chosen = extensions->menus().choose(extension, entry);
+        std::shared_ptr<ext::Loaded const> const loaded = extensions->open(extension);
+        Tab* const tab = active_tab();
+        if (!chosen || !loaded || !tab)
+            return;
+        ask_of_shell([extension, identity = page_identity(place.page)](Impl& shell, std::size_t index) {
+            if (index < shell.tabs.size())
+                shell.button_presses[{ extension, shell.tabs[index].id }] = identity;
+        });
+        extensions->bus().post_all(extension,
+            "{\"type\":\"event\",\"name\":\"contextMenus.onClicked\",\"args\":[" + ext::Menus::info_json(*chosen, place, 0) + ","
+                + tab_json(*tab, *loaded, number) + "]}",
+            [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+    }
+
     // The menu for what is at a window point of the content: a link, a
     // picture, a selection or a field each bring their items, the page its
     // own when none of them is there, and Inspect closes every one.
@@ -17750,6 +17913,16 @@ struct Browser::Impl {
             }, !tab->runs.empty()));
             items.push_back({});
             items.push_back(menu_item("View page source", "Ctrl+U", [this] { view_source(); }, can_view_source()));
+        }
+        // What extensions add for what is here.
+        {
+            ext::MenuPlace place;
+            place.page = tab->content_url;
+            place.link = hover_link;
+            place.picture = picture_under(x, y);
+            place.selection = selected_text(*tab);
+            place.editable = field;
+            add_extension_rows(items, *tab, place);
         }
         // The point the reader asked about, as the page's own coordinates:
         // the panel opening moves the content's bottom edge, never its top.
@@ -27311,6 +27484,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     first.id = tab.id;
     first.side = tab.side;
     first.panel = tab.panel;
+    first.offscreen = tab.offscreen;
     first.panel_room = tab.panel_room;
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
@@ -28291,7 +28465,7 @@ bool Browser::has_pending_load() const
     // with a step to take, something a page asked of the shell it is, and
     // news of the tabs that extensions have not been told.
     if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
-        || m_impl->extension_tabs_news() || m_impl->panel_unsettled())
+        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->offscreen_untold())
         return true;
     // The same of each tab's page, where the pages are in engines without
     // threads of their own.
@@ -28368,6 +28542,7 @@ bool Browser::tick()
     m_impl->sync_extension_pages();
     m_impl->tell_extensions_of_tabs();
     m_impl->tell_extensions_of_downloads();
+    m_impl->tend_offscreen_pages();
     if (m_impl->tend_panel())
         return true;
     if (m_impl->do_own_requests())

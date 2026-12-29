@@ -785,6 +785,86 @@ int main(int argc, char** argv)
             store.scripts().end_session(page.extension);
             CHECK_EQ(store.scripts().of(page.extension).size(), std::size_t { 3 });
 
+            // --- Entries for the menu a right-click opens -----------------------
+            {
+                auto const made = [&](std::string_view properties) { return call("contextMenus.create", "{\"properties\":" + std::string(properties) + "}").error; };
+                CHECK(made(R"({"id":"page","title":"On &the page"})").empty());
+                CHECK(made(R"({"id":7,"title":"Find \"%s\"","contexts":["selection","link"]})").empty());
+                CHECK(made(R"({"id":"group","title":"Pictures","contexts":["image"],"targetUrlPatterns":["https://*.example/*","data:image/*"]})").empty());
+                CHECK(made(R"({"id":"a","parentId":"group","type":"radio","title":"Small","checked":true})").empty());
+                CHECK(made(R"({"id":"b","parentId":"group","type":"radio","title":"Large"})").empty());
+                CHECK(made(R"({"id":"rule","parentId":"group","type":"separator"})").empty());
+                CHECK(made(R"({"id":"c","parentId":"group","type":"radio","title":"Apart","checked":true})").empty());
+                CHECK(made(R"({"id":"site","title":"Here only","documentUrlPatterns":["https://docs.example/*"]})").empty());
+                CHECK_EQ(made(R"({"id":"page","title":"Again"})"), std::string("Cannot create item with duplicate id page"));
+                CHECK_EQ(made(R"({"id":"orphan","parentId":"nobody","title":"x"})"), std::string("Cannot find menu item with id nobody"));
+                CHECK_EQ(made(R"({"id":"blank"})"), std::string("Extension menu items must have a title unless they are separators."));
+                CHECK_EQ(made(R"({"id":"bad","title":"x","documentUrlPatterns":["nowhere"]})"), std::string("Invalid url pattern 'nowhere'"));
+                auto const labels = [&](MenuPlace const& place) {
+                    std::string out;
+                    for (MenuShown const& one : store.menus().shown(page.extension, place)) {
+                        out += (out.empty() ? "" : " | ") + one.label;
+                        for (MenuShown const& child : one.children)
+                            out += " > " + (child.entry.type == "separator" ? std::string("-") : (child.entry.checked ? "*" : "") + child.label);
+                    }
+                    return out;
+                };
+                MenuPlace place;
+                place.page = at("https://www.example/a");
+                CHECK_EQ(labels(place), std::string("On the page"));
+                place.page = at("https://docs.example/a");
+                CHECK_EQ(labels(place), std::string("On the page | Here only"));
+                place.selection = "some chosen words that go on for longer than a menu has room for";
+                CHECK_EQ(labels(place), std::string("Find \"some chosen words that go on for longer …\""));
+                place.selection.clear();
+                place.picture = at("https://img.example/p.png");
+                CHECK_EQ(labels(place), std::string("Pictures > *Small > Large > - > *Apart"));
+                place.picture = at("data:image/png;base64,AAAA");
+                CHECK_EQ(labels(place), std::string("Pictures > *Small > Large > - > *Apart")); // by a pattern that is no match pattern
+                place.picture = at("https://elsewhere.test/p.png");
+                CHECK_EQ(labels(place), std::string());
+                // A radio entry chosen takes the mark from the others of its
+                // run, and from none past the separator.
+                place.picture = at("https://img.example/p.png");
+                std::optional<Menus::Chosen> const chosen = store.menus().choose(page.extension, "\"b\"");
+                CHECK(chosen.has_value() && !chosen->was_checked && chosen->entry.checked);
+                CHECK_EQ(labels(place), std::string("Pictures > Small > *Large > - > *Apart"));
+                if (chosen) {
+                    CHECK_EQ(Menus::info_json(*chosen, place, 0),
+                        std::string(R"({"menuItemId":"b","parentMenuItemId":"group","editable":false,"frameId":0,"pageUrl":"https://docs.example/a","srcUrl":"https://img.example/p.png","mediaType":"image","wasChecked":false,"checked":true})"));
+                }
+                CHECK(!store.menus().choose(page.extension, "\"nobody\"").has_value());
+                // Changed, moved and removed: an entry cannot come to lie
+                // under itself, and one removed takes what lay under it.
+                CHECK(call("contextMenus.update", R"({"id":7,"properties":{"title":"Renamed","contexts":["page"]}})").error.empty());
+                CHECK_EQ(call("contextMenus.update", R"({"id":"group","properties":{"parentId":"a"}})").error,
+                    std::string("Cannot set an item to be a child of itself or one of its children."));
+                CHECK_EQ(call("contextMenus.remove", R"({"id":"gone"})").error, std::string("Cannot find menu item with id gone"));
+                place.picture.reset();
+                CHECK_EQ(labels(place), std::string("On the page | Renamed | Here only"));
+                // An extension whose background is a service worker makes
+                // its entries once: they are there for the next session.
+                Store after;
+                after.set_directory(profile);
+                CHECK(after.restore(store.json()));
+                place.picture = at("https://img.example/p.png");
+                auto const labels_after = [&] {
+                    std::string out;
+                    for (MenuShown const& one : after.menus().shown(page.extension, place)) {
+                        out += (out.empty() ? "" : " | ") + one.label;
+                        for (MenuShown const& child : one.children)
+                            out += " > " + (child.entry.type == "separator" ? std::string("-") : (child.entry.checked ? "*" : "") + child.label);
+                    }
+                    return out;
+                };
+                CHECK_EQ(labels_after(), std::string("Pictures > Small > *Large > - > *Apart"));
+                CHECK(call("contextMenus.remove", R"({"id":"group"})").error.empty());
+                CHECK_EQ(labels(place), std::string());
+                CHECK(call("contextMenus.removeAll", "{}").error.empty());
+                place.picture.reset();
+                CHECK_EQ(labels(place), std::string());
+            }
+
             // Asked about itself; and removed, its scripts go with it.
             std::string const self = call("management.getSelf", "{}").json;
             CHECK(self.find("\"name\":\"Toolbox\"") != std::string::npos && self.find("\"installType\":\"development\"") != std::string::npos

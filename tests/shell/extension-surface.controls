@@ -35,29 +35,29 @@ plant s~result \+= "," \+ one\(number, seen\.url, static_cast<std::int64_t>\(see
 # A registered script is chosen for no document.
 control registered
 file src/ui/Browser.cpp
-fails 89 90 91 93
+fails 105 106 107 109
 plant s~: !registered\.applies_to\(url, inner == nullptr\)\)~: !registered.applies_to(url, inner == nullptr) || true)~
 
 # A script may be registered twice under one name.
 control twice
 file src/ext/Scripts.cpp
-fails 76
+fails 92
 plant s~                if \(existing != mine\.scripts\.end\(\)\)\n                    return failed\("Duplicate script ID '" \+ id->as_string\(\) \+ "'"\);\n                script\.id~                if (false)\n                    return failed("Duplicate script ID '" + id->as_string() + "'");\n                script.id~
 
 # A user script's message is not said to be a user script's.
 control heard
 file src/ext/Api.cpp
-fails 91
+fails 107
 plant s~    if \(context\.user_script\)\n        out \+= ",\\"userScript\\":true";~    if (context.user_script \&\& false)\n        out += ",\\"userScript\\":true";~
 
 # A user script runs among the extension's own content scripts.
 control world
 file src/ui/Browser.cpp
-fails 91
+fails 107
 plant s~content_world\(tab, installed, loaded, inner, holder, user_world\);~content_world(tab, installed, loaded, inner, holder, user_world ? std::optional<std::string>() : std::optional<std::string>());~
 
 # What a row laid from its far end pushed out past the near edge is not counted.
 control row
 file src/ui/Browser.cpp
-fails 108
+fails 124
 plant s~short_of = std::min\(short_of, reach_back\(child\)\);~short_of = std::min(short_of, 0 * reach_back(child));~

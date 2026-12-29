@@ -20,6 +20,7 @@
 
 #include "ext/Bus.h"
 #include "ext/Manifest.h"
+#include "ext/Menus.h"
 #include "ext/Messages.h"
 #include "ext/Package.h"
 #include "ext/Requests.h"
@@ -166,6 +167,8 @@ public:
     Requests& requests() { return *m_requests; }
     // The scripts extensions register while they run (ext/Scripts.h).
     Scripts& scripts() { return *m_scripts; }
+    // The entries extensions add to the right-click menu (ext/Menus.h).
+    Menus& menus() { return *m_menus; }
     // The cookie jars the cookies API reads and writes — the reader's own,
     // and the private tabs' — as whoever keeps the jars gives them; null
     // where no one does.
@@ -213,6 +216,7 @@ private:
     Bus m_bus;
     std::unique_ptr<Requests> m_requests;
     std::unique_ptr<Scripts> m_scripts;
+    std::unique_ptr<Menus> m_menus;
     std::function<net::CookieJar*(bool private_tabs)> m_cookie_jars;
 };
 

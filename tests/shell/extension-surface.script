@@ -63,6 +63,22 @@ assert-console language:en (end)
 page-script chrome.runtime.getContexts({}).then(list => console.log("running:" + list.map(one => one.contextType + (one.documentUrl ? one.documentUrl.slice(-11) : "")).sort().join(",") + " (end)"))
 assert-console running:BACKGROUND,TAB/popup.html (end)
 
+# Its background says what a service worker's names say: no storage of a
+# page's kind, and a global that is a worker's.
+page-script chrome.runtime.sendMessage({ hello: "worker" }).then(answer => console.log("worker:" + answer + " (end)"))
+assert-console worker:undefined:undefined:true:function (end)
+
+# A document of its own shown nowhere, made by its service worker to parse
+# what a worker cannot; a second one is refused, and it can be closed.
+page-script chrome.runtime.sendMessage({ hello: "parse", markup: "<title>Parsed</title><ul><li>a<li>b<li>c</ul>" }).then(answer => console.log("offscreen:" + answer + " (end)"))
+advance 50
+assert-console offscreen:3 items, Parsed:1 (end)
+page-script chrome.offscreen.hasDocument().then(has => chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["DOM_PARSER"], justification: "again" }).catch(error => console.log("second:" + has + ":" + error.message + " (end)")))
+assert-console second:true:Only a single offscreen document may be created. (end)
+page-script chrome.offscreen.closeDocument().then(() => chrome.offscreen.hasDocument()).then(has => chrome.offscreen.closeDocument().catch(error => console.log("closed:" + has + ":" + error.message + " (end)")))
+advance 50
+assert-console closed:false:No current offscreen document. (end)
+
 # The downloads can be asked for.
 page-script chrome.downloads.search({ id: 123456 }).then(list => console.log("downloads:" + Array.isArray(list) + ":" + list.length + ":" + chrome.downloads.State.COMPLETE + " (end)"))
 advance 50

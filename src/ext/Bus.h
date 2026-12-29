@@ -52,6 +52,7 @@ struct Context {
     std::string url;
     bool private_tab = false;
     bool user_script = false; // a world user scripts run in, not the extension's own scripts
+    bool offscreen = false; // a document made through the offscreen API
 };
 
 // How a listener answered a message it was handed.

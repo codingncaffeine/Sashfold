@@ -475,8 +475,8 @@ bool is_shell_method(std::string_view method)
         return true; // the frames of a tab's page: the page's to tell
     if (Scripts::answers(method))
         return false; // the scripts an extension registers: the store's
-    if (method.starts_with("downloads."))
-        return true; // the downloads are the shell's
+    if (method.starts_with("downloads.") || method.starts_with("offscreen."))
+        return true; // the downloads are the shell's, and the pages shown nowhere
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }
 
@@ -540,6 +540,12 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             return failed("The extension is no longer installed.");
         return store.scripts().call(*caller, *loaded, method, *args);
     }
+    if (method.starts_with("contextMenus.")) {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        if (!loaded)
+            return failed("The extension is no longer installed.");
+        return store.menus().call(*caller, *loaded, method.substr(13), *args);
+    }
     if (method.starts_with("management."))
         return management_call(store, *caller, method.substr(11), *args);
     if (method == "runtime.getContexts") {
@@ -562,7 +568,8 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         for (Context const& one : bus.contexts(caller->extension)) {
             if (one.kind == ContextKind::Content)
                 continue;
-            std::string_view const type = one.kind == ContextKind::Background ? "BACKGROUND" : one.tab != 0 ? "TAB" : "POPUP";
+            std::string_view const type = one.kind == ContextKind::Background ? "BACKGROUND" : one.offscreen ? "OFFSCREEN_DOCUMENT"
+                : one.tab != 0 ? "TAB" : "POPUP";
             std::optional<net::Url> const url = net::parse_url(one.url);
             std::string const origin = url ? url->serialize_origin() : std::string();
             if (!wanted("contextTypes", type) || !wanted("documentUrls", one.url) || !wanted("documentOrigins", origin))

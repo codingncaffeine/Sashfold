@@ -399,6 +399,7 @@ add_library(sashfold_core STATIC
   src/ext/NetRules.cpp
   src/ext/Package.cpp
   src/ext/Permissions.cpp
+  src/ext/Menus.cpp
   src/ext/Requests.cpp
   src/ext/Scripts.cpp
   src/ext/Resources.cpp

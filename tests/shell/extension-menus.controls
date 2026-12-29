@@ -1,0 +1,27 @@
+# Planted-fault controls for tests/shell/extension-menus.script: a selection is put into an entry's title, a checkbox entry turns when it is chosen, an entry made invisible is left out, and the extension is told of the entry that was chosen.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-menus.script
+
+# The selection is not put into a title that asks for it.
+control selection
+file src/ext/Menus.cpp
+fails 52 53 56
+plant s~if \(title\[i\] == '%' && i \+ 1 < title\.size\(\) && title\[i \+ 1\] == 's'\) \{~if (title[i] == '%' \&\& i + 1 < title.size() \&\& title[i + 1] == 's' \&\& false) {~
+
+# A checkbox entry that is chosen stays as it was.
+control checkbox
+file src/ext/Menus.cpp
+fails 40 44
+plant s~found->checked = !found->checked;~found->checked = found->checked \&\& chosen.was_checked;~
+
+# An entry made invisible is shown.
+control hidden
+file src/ext/Menus.cpp
+fails 35 44
+plant s~        if \(!entry\.visible\)\n            return false;~        if (!entry.visible \&\& false)\n            return false;~
+
+# The extension's background is not told of the entry that was chosen.
+control told
+file src/ui/Browser.cpp
+fails 27 40 56
+plant s~\+ tab_json\(\*tab, \*loaded, number\) \+ "\]\}",\n            \[\]\(ext::Context const& context\) \{ return context\.kind != ext::ContextKind::Content; \}\);~+ tab_json(*tab, *loaded, number) + "]}",\n            [](ext::Context const\& context) { return context.kind == ext::ContextKind::Content; });~

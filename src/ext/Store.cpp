@@ -139,6 +139,7 @@ std::string text_of(JsonValue const& object, std::string_view key)
 Store::Store()
     : m_requests(std::make_unique<Requests>(*this))
     , m_scripts(std::make_unique<Scripts>(*this))
+    , m_menus(std::make_unique<Menus>(*this))
 {
 }
 
@@ -489,6 +490,7 @@ std::string Store::chrome_packages() const
 bool Store::remove(std::string_view id)
 {
     m_scripts->forget(id);
+    m_menus->forget(id);
     std::lock_guard lock(m_mutex);
     auto const found = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
     if (found == m_list.end())
@@ -512,8 +514,10 @@ bool Store::remove(std::string_view id)
 
 bool Store::set_enabled(std::string_view id, bool enabled)
 {
-    if (!enabled)
+    if (!enabled) {
         m_scripts->end_session(id);
+        m_menus->end_session(id);
+    }
     std::lock_guard lock(m_mutex);
     for (Installed& entry : m_list) {
         if (entry.id != id)

@@ -293,6 +293,26 @@ bridge.listen(heard);
 
 // A method of the API from the function that makes its promise: called
 // with a function as its last argument, that is its callback.
+// A promise's outcome handed to a callback: its value, or nothing with
+// runtime.lastError set while the callback runs — which, when the callback
+// does not look at it, is said on the console.
+function callBack(promise, callback)
+{
+    promise.then(function (value) {
+        callback(value);
+    }, function (error) {
+        lastError = { message: error && error.message !== undefined ? String(error.message) : String(error) };
+        lastErrorRead = false;
+        try {
+            callback();
+        } finally {
+            if (!lastErrorRead)
+                console_.error("Unchecked runtime.lastError: " + lastError.message);
+            lastError = undefined;
+        }
+    });
+}
+
 function method(make)
 {
     return function (...args) {
@@ -307,19 +327,7 @@ function method(make)
         }
         if (callback === undefined)
             return promise;
-        promise.then(function (value) {
-            callback(value);
-        }, function (error) {
-            lastError = { message: error && error.message !== undefined ? String(error.message) : String(error) };
-            lastErrorRead = false;
-            try {
-                callback();
-            } finally {
-                if (!lastErrorRead)
-                    console_.error("Unchecked runtime.lastError: " + lastError.message);
-                lastError = undefined;
-            }
-        });
+        callBack(promise, callback);
         return undefined;
     };
 }
@@ -1054,18 +1062,52 @@ if (asksFor("webNavigation")) {
     });
 }
 if (asksFor("contextMenus") || asksFor("menus")) {
-    // Its entries are taken and shown nowhere yet.
+    // The entries the extension adds to the menu a right-click opens are
+    // kept by the host (ext/Menus.h), which shows the ones that belong and
+    // tells of the one chosen. An entry made with a function of its own
+    // (by a page that stays) has it called here, before the listeners.
     let made = 0;
-    const menus = ObjectAssign(silentEvents(["onClicked", "onShown", "onHidden"]), {
+    const handlers = new Map_();
+    const chosen = makeEvent();
+    named.set("contextMenus.onClicked", chosen);
+    chosen.event.addListener(function (info, tab) {
+        const handler = handlers.get(info.menuItemId);
+        if (handler !== undefined)
+            handler(info, tab);
+    });
+    const sent = function (properties) {
+        const out = ObjectAssign({}, properties);
+        delete out.onclick;
+        return out;
+    };
+    const menus = ObjectAssign(silentEvents(["onShown", "onHidden"]), {
+        onClicked: chosen.event,
+        // create answers with the entry's name at once; what went wrong is
+        // the callback's to find in runtime.lastError.
         create(properties, callback) {
-            const given = properties !== null && typeof properties === "object" ? properties.id : undefined;
-            if (typeof callback === "function")
-                queueMicrotask_(callback);
-            return given !== undefined ? given : ++made;
+            const given = properties !== null && typeof properties === "object" ? properties : {};
+            const name = given.id !== undefined ? given.id : ++made;
+            if (typeof given.onclick === "function")
+                handlers.set(name, given.onclick);
+            const done = ask("contextMenus.create", { properties: ObjectAssign(sent(given), { id: name }) }).then(function () {});
+            callBack(done, typeof callback === "function" ? callback : function () {});
+            return name;
         },
-        update: method(function () {}),
-        remove: method(function () {}),
-        removeAll: method(function () {}),
+        update: method(function (name, properties) {
+            const given = properties !== null && typeof properties === "object" ? properties : {};
+            return ask("contextMenus.update", { id: name, properties: sent(given) }).then(function () {
+                if (typeof given.onclick === "function")
+                    handlers.set(name, given.onclick);
+                else if (given.onclick === null)
+                    handlers.delete(name);
+            });
+        }),
+        remove: method(function (name) {
+            return ask("contextMenus.remove", { id: name }).then(function () { handlers.delete(name); });
+        }),
+        removeAll: method(function () {
+            return ask("contextMenus.removeAll").then(function () { handlers.clear(); });
+        }),
         refresh: method(function () {}),
         ACTION_MENU_TOP_LEVEL_LIMIT: 6,
     });
@@ -1407,6 +1449,22 @@ if (asksFor("downloads")) {
     };
 }
 
+// --- offscreen ---------------------------------------------------------------------
+// One document of the extension's own, shown nowhere, for what its service
+// worker cannot do itself (parse a document, play a sound, keep a clipboard).
+// It and the rest of the extension talk by messages.
+if (asksFor("offscreen")) {
+    waiting_namespaces.offscreen = {
+        createDocument: method(function (parameters) {
+            return ask("offscreen.createDocument", { parameters: parameters === undefined ? null : parameters }).then(function () {});
+        }),
+        closeDocument: method(function () { return ask("offscreen.closeDocument").then(function () {}); }),
+        hasDocument: method(function () { return ask("offscreen.hasDocument"); }),
+        Reason: names("TESTING", "AUDIO_PLAYBACK", "IFRAME_SCRIPTING", "DOM_SCRAPING", "BLOBS", "DOM_PARSER", "USER_MEDIA", "DISPLAY_MEDIA",
+            "WEB_RTC", "CLIPBOARD", "LOCAL_STORAGE", "WORKERS", "BATTERY_STATUS", "MATCH_MEDIA", "GEOLOCATION"),
+    };
+}
+
 // --- userScripts, contentScripts ---------------------------------------------------
 // Scripts whose source the extension holds, registered to run in pages
 // (ext/Scripts.h). Chrome keeps this API off until the reader turns on a
@@ -1568,6 +1626,13 @@ if (bridge.serviceWorker) {
         openWindow(address) { return ask("tabs.create", { props: { url: String(address) } }).then(function () { return null; }); },
     });
     define("registration", { scope: base, active: null, installing: null, waiting: null, update() { return Promise_.resolve(); } });
+    // A worker has no storage of the page's kind, and scripts written for
+    // one put their own in its place: the names are theirs to give.
+    define("localStorage", undefined);
+    define("sessionStorage", undefined);
+    // What a script asks to find out that it is in a service worker.
+    define("ServiceWorkerGlobalScope", global.constructor);
+    define("WorkerGlobalScope", global.constructor);
     global.addEventListener("load", function () {
         for (const name of ["install", "activate"]) {
             const event = new Event_(name);

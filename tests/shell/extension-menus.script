@@ -1,0 +1,66 @@
+# An extension's entries in the menu a right-click opens: each where its
+# contexts and its addresses put it, an extension's one entry as a row and
+# its several under a row of their own, a selection put into a title, a
+# checkbox that turns, and the extension told which entry was chosen and
+# what the menu was opened on. The fixture is tests/fixtures/extensions/
+# toolbox, whose background makes the entries when it is installed.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/toolbox
+assert-text Installed Toolbox 1.0.
+open extension-menus.html
+advance 50
+
+# On the page itself: the entry for pages, after the browser's own; the
+# one for another site's pages is not there, nor the ones for links and
+# selections.
+right-click-text Plain
+assert-menu Back | (Forward) | Reload | - | Select all | - | View page source | - | Toolbox: note this page | - | Inspect
+menu Toolbox: note this page
+assert-menus 0
+
+# The extension heard which, and where. Its pages read what it kept.
+new-tab
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+page-script chrome.storage.local.get(["chosen", "twice"]).then(kept => console.log("chosen:" + kept.chosen + " twice:" + kept.twice + " (end)"))
+assert-console chosen:["page-item",null,"extension-menus.html",null,null,false,null,null,"number"] twice:Cannot create item with duplicate id page-item (end)
+
+# On a link: its entries for links under one row, the separator a rule, the
+# hidden one left out; the checkbox turns when it is chosen.
+select-tab 0
+right-click-text link
+assert-menu Open link in new tab | Open link in new container tab > | Open link in new private tab | - | Copy link address | Download link | - | Toolbox link > | - | Inspect
+menu Toolbox link
+assert-menu Remember link | - | Marked
+menu Marked
+assert-menus 0
+select-tab 1
+page-script chrome.storage.local.get("chosen").then(kept => console.log("link chosen:" + kept.chosen + " (end)"))
+assert-console link chosen:["marked","link-parent","extension-menus.html","extension-surface-frame.",null,false,false,true,"number"] (end)
+select-tab 0
+right-click-text link
+menu Toolbox link
+assert-menu Remember link | - | *Marked
+key Escape
+key Escape
+assert-menus 0
+
+# A selection: its text is in the title, and the page's entry gives way.
+select-text words
+right-click-text words
+assert-menu Copy | - | Look up "words" | - | Inspect
+menu Look up "words"
+select-tab 1
+page-script chrome.storage.local.get("chosen").then(kept => console.log("words chosen:" + kept.chosen + " (end)"))
+assert-console words chosen:["words",null,"extension-menus.html",null,"words",false,null,null,"number"] (end)
+
+# An entry changed and one removed, from the extension's page.
+page-script chrome.contextMenus.update("page-item", { title: "Renamed" }).then(() => chrome.contextMenus.remove("words")).then(() => chrome.contextMenus.remove("words")).catch(error => console.log("gone:" + error.message + " (end)"))
+assert-console gone:Cannot find menu item with id words (end)
+select-tab 0
+open extension-menus.html
+right-click-text Plain
+assert-menu Back | (Forward) | Reload | - | Select all | - | View page source | - | Renamed | - | Inspect
+key Escape
+assert-menus 0
