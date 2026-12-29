@@ -78,9 +78,13 @@ void compose_patch(Bitmap& patch, Bitmap const& page, Rect const& rect, Rect con
 struct PatchOver {
     int width = 0;
     int height = 0;
-    // For each pixel of the place: the page's color weighted by how much of
-    // it the page painted there, and how much of the frame shows through.
+    // For each pixel of the place, four bytes of each: the page's color
+    // weighted by how much of it the page painted there (and 255, the
+    // patch's own alpha); and how much of the frame shows through, once for
+    // each color (and 0). A patch's byte is then the first plus the frame's
+    // byte by the second, the same sum for every byte of a row.
     std::vector<std::uint8_t> weighted;
+    std::vector<std::uint8_t> through;
 };
 PatchOver patch_over(Bitmap const& page, Rect const& rect);
 void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame);

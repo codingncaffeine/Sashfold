@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -48,23 +49,27 @@ PatchOver patch_over(Bitmap const& page, Rect const& rect)
     PatchOver over;
     over.width = std::max(0, rect.width);
     over.height = std::max(0, rect.height);
-    over.weighted.assign(static_cast<std::size_t>(over.width) * static_cast<std::size_t>(over.height) * 4u, 0);
+    std::size_t const bytes = static_cast<std::size_t>(over.width) * static_cast<std::size_t>(over.height) * 4u;
+    over.weighted.assign(bytes, 0);
+    over.through.assign(bytes, 0);
     std::vector<std::uint8_t> const& pixels = page.pixels();
     for (int y = 0; y < over.height; ++y) {
         int const py = rect.y + y;
-        std::uint8_t* out = over.weighted.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(over.width) * 4u;
-        for (int x = 0; x < over.width; ++x, out += 4) {
+        std::size_t const at = static_cast<std::size_t>(y) * static_cast<std::size_t>(over.width) * 4u;
+        std::uint8_t* out = over.weighted.data() + at;
+        std::uint8_t* through = over.through.data() + at;
+        for (int x = 0; x < over.width; ++x, out += 4, through += 4) {
             int const px = rect.x + x;
-            if (px < 0 || py < 0 || px >= page.width() || py >= page.height()) {
-                out[3] = 255; // off the page's picture: the frame alone
-                continue;
+            unsigned alpha = 0; // off the page's picture: the frame alone
+            if (px >= 0 && py >= 0 && px < page.width() && py < page.height()) {
+                std::uint8_t const* const in = pixels.data() + (static_cast<std::size_t>(py) * static_cast<std::size_t>(page.width()) + static_cast<std::size_t>(px)) * 4u;
+                alpha = in[3];
+                out[0] = static_cast<std::uint8_t>((in[0] * alpha + 127u) / 255u);
+                out[1] = static_cast<std::uint8_t>((in[1] * alpha + 127u) / 255u);
+                out[2] = static_cast<std::uint8_t>((in[2] * alpha + 127u) / 255u);
             }
-            std::uint8_t const* const in = pixels.data() + (static_cast<std::size_t>(py) * static_cast<std::size_t>(page.width()) + static_cast<std::size_t>(px)) * 4u;
-            unsigned const alpha = in[3];
-            out[0] = static_cast<std::uint8_t>((in[0] * alpha + 127u) / 255u);
-            out[1] = static_cast<std::uint8_t>((in[1] * alpha + 127u) / 255u);
-            out[2] = static_cast<std::uint8_t>((in[2] * alpha + 127u) / 255u);
-            out[3] = static_cast<std::uint8_t>(255u - alpha);
+            out[3] = 255;
+            through[0] = through[1] = through[2] = static_cast<std::uint8_t>(255u - alpha);
         }
     }
     return over;
@@ -86,41 +91,39 @@ void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rec
     }
     std::uint8_t const* const source = frame.pixels().data();
     std::uint8_t* const target = patch.writable_pixels().data();
-    static constexpr std::uint8_t black[4] = { 0, 0, 0, 255 };
+    // A row at a time, in two plain loops: the frame's pixels that fall on
+    // the row are gathered, and every byte of the row is then the same sum.
+    std::vector<std::uint8_t> under(static_cast<std::size_t>(width) * 4u, 0);
+    int gathered_row = -2; // (the frame's row the gathered pixels are of)
     for (int y = 0; y < height; ++y) {
         int const down = rect.y + y - drawn.y;
-        std::uint8_t const* const row = down < 0 || down >= drawn.height ? nullptr
-            : source + static_cast<std::size_t>(static_cast<std::int64_t>(down) * frame.height() / drawn.height) * static_cast<std::size_t>(frame.width()) * 4u;
-        std::uint8_t const* above = over.weighted.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(over.width) * 4u;
-        std::uint8_t* out = target + static_cast<std::size_t>(y) * static_cast<std::size_t>(patch.width()) * 4u;
-        for (int x = 0; x < width; ++x, above += 4, out += 4) {
-            unsigned const through = above[3];
-            if (through == 0) {
-                // The page covers the place here.
-                out[0] = above[0];
-                out[1] = above[1];
-                out[2] = above[2];
-                out[3] = 255;
-                continue;
+        int const frame_row = down < 0 || down >= drawn.height ? -1 : static_cast<int>(static_cast<std::int64_t>(down) * frame.height() / drawn.height);
+        if (frame_row != gathered_row) {
+            gathered_row = frame_row;
+            if (frame_row < 0) {
+                std::fill(under.begin(), under.end(), std::uint8_t { 0 });
+            } else {
+                std::uint8_t const* const row = source + static_cast<std::size_t>(frame_row) * static_cast<std::size_t>(frame.width()) * 4u;
+                std::uint8_t* gathered = under.data();
+                for (int x = 0; x < width; ++x, gathered += 4) {
+                    std::int32_t const column = columns[static_cast<std::size_t>(x)];
+                    if (column >= 0)
+                        std::memcpy(gathered, row + column, 4);
+                    else
+                        std::memset(gathered, 0, 4);
+                }
             }
-            std::int32_t const column = columns[static_cast<std::size_t>(x)];
-            std::uint8_t const* const under = row != nullptr && column >= 0 ? row + column : black;
-            if (through == 255) {
-                out[0] = under[0];
-                out[1] = under[1];
-                out[2] = under[2];
-                out[3] = 255;
-                continue;
-            }
-            // (v * through / 255, rounded, without a division.)
-            auto const share = [through](unsigned value) {
-                unsigned const product = value * through + 128u;
-                return (product + (product >> 8)) >> 8;
-            };
-            out[0] = static_cast<std::uint8_t>(above[0] + share(under[0]));
-            out[1] = static_cast<std::uint8_t>(above[1] + share(under[1]));
-            out[2] = static_cast<std::uint8_t>(above[2] + share(under[2]));
-            out[3] = 255;
+        }
+        std::size_t const at = static_cast<std::size_t>(y) * static_cast<std::size_t>(over.width) * 4u;
+        std::uint8_t const* const above = over.weighted.data() + at;
+        std::uint8_t const* const through = over.through.data() + at;
+        std::uint8_t const* const below = under.data();
+        std::uint8_t* const out = target + static_cast<std::size_t>(y) * static_cast<std::size_t>(patch.width()) * 4u;
+        std::size_t const count = static_cast<std::size_t>(width) * 4u;
+        for (std::size_t i = 0; i < count; ++i) {
+            // (below * through / 255, rounded, without a division.)
+            unsigned const product = static_cast<unsigned>(below[i]) * through[i] + 128u;
+            out[i] = static_cast<std::uint8_t>(above[i] + ((product + (product >> 8)) >> 8));
         }
     }
 }
