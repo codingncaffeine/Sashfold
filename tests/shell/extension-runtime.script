@@ -85,24 +85,24 @@ assert-console refused:Illegal URL:No tab with id: 987654.
 page-script chrome.windows.getCurrent({populate: true}).then(w => chrome.windows.getAll().then(all => console.log("window:" + w.id + ":" + w.type + ":" + w.tabs.length + ":" + all.length)))
 assert-console window:1:normal:1:1
 
-# Its button on the toolbar. Pressed, its page opens as a tab over the one
-# in front — which is still the tab its script means by the one in front —
-# and closes when the reader goes elsewhere.
+# Its button on the toolbar. Pressed, its page opens in a panel under the
+# button — it is no tab, and the tab under it is still the one in front to
+# its scripts — and Escape closes it.
 assert-extension-buttons Runner
 press-extension 0
-assert-tabs 2
-assert-title Runner popup
-page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.tabs.query({}).then(all => console.log("over:" + t.length + ":" + t[0].index + ":" + all.length)))
-assert-console over:1:0:1
-# What its scripts say of the button shows on it: for every tab, or for one.
-page-script chrome.action.setBadgeText({text: "3"}).then(() => chrome.action.setTitle({title: "Three"})).then(() => chrome.action.getBadgeText({})).then(b => chrome.browserAction.getTitle({}).then(t => console.log("button:" + b + ":" + t + ":" + (chrome.action === chrome.browserAction))))
-assert-console button:3:Three:true
-assert-extension-buttons Three[3]
-page-script chrome.tabs.query({active: true}).then(t => chrome.action.setBadgeText({text: "here", tabId: t[0].id})).then(() => chrome.action.getPopup({})).then(p => console.log("popup:" + p))
-assert-console popup:chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
-assert-extension-buttons Three[here]
-select-tab 0
 assert-tabs 1
+in-panel assert-title Runner popup
+in-panel page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.tabs.query({}).then(all => console.log("over:" + t.length + ":" + t[0].index + ":" + all.length)))
+in-panel assert-console over:1:0:1
+# What its scripts say of the button shows on it: for every tab, or for one.
+in-panel page-script chrome.action.setBadgeText({text: "3"}).then(() => chrome.action.setTitle({title: "Three"})).then(() => chrome.action.getBadgeText({})).then(b => chrome.browserAction.getTitle({}).then(t => console.log("button:" + b + ":" + t + ":" + (chrome.action === chrome.browserAction))))
+in-panel assert-console button:3:Three:true
+assert-extension-buttons Three[3]
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.action.setBadgeText({text: "here", tabId: t[0].id})).then(() => chrome.action.getPopup({})).then(p => console.log("popup:" + p))
+in-panel assert-console popup:chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
+assert-extension-buttons Three[here]
+key Escape
+assert-panel
 assert-extension-buttons Three[here]
 # With no page to open, a press is an event for its background.
 page-script chrome.action.setPopup({popup: ""}).then(() => chrome.runtime.sendMessage({kind: "events"})).then(() => console.log("no popup"))
@@ -146,22 +146,22 @@ assert-console back:Content page:undefined
 # run in its own world over the page; then a style sheet; then, the older
 # way, a line of code. A page it was not let onto refuses.
 press-extension 0
-assert-title Runner popup
-page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: (a, b) => document.title + ":" + (a + b) + ":" + typeof chrome.runtime.id + ":" + typeof window.pageSecret, args: [2, 3]})).then(r => console.log("ran:" + JSON.stringify(r)))
-assert-console ran:[{"frameId":0,"result":"Content page:5:string:undefined"}]
-page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.insertCSS({target: {tabId: t[0].id}, css: "#b { color: rgb(9, 8, 7) }"}).then(() => chrome.tabs.executeScript(t[0].id, {code: "document.head.lastElementChild.textContent"}))).then(r => console.log("styled:" + JSON.stringify(r)))
-assert-console styled:["#b { color: rgb(9, 8, 7) }"]
-page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, world: "MAIN", func: () => { window.sentIn = typeof pageSecret; }})).then(r => chrome.scripting.executeScript({target: {tabId: 987654}, func: () => 1}).catch(e => console.log("main:" + JSON.stringify(r) + ":" + e.message)))
-assert-console main:[{"frameId":0}]:No tab with id: 987654.
-page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: () => { throw new Error("from inside"); }})).catch(e => console.log("threw:" + e.message))
-assert-console threw:from inside
+in-panel assert-title Runner popup
+in-panel page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: (a, b) => document.title + ":" + (a + b) + ":" + typeof chrome.runtime.id + ":" + typeof window.pageSecret, args: [2, 3]})).then(r => console.log("ran:" + JSON.stringify(r)))
+in-panel assert-console ran:[{"frameId":0,"result":"Content page:5:string:undefined"}]
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.insertCSS({target: {tabId: t[0].id}, css: "#b { color: rgb(9, 8, 7) }"}).then(() => chrome.tabs.executeScript(t[0].id, {code: "document.head.lastElementChild.textContent"}))).then(r => console.log("styled:" + JSON.stringify(r)))
+in-panel assert-console styled:["#b { color: rgb(9, 8, 7) }"]
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, world: "MAIN", func: () => { window.sentIn = typeof pageSecret; }})).then(r => chrome.scripting.executeScript({target: {tabId: 987654}, func: () => 1}).catch(e => console.log("main:" + JSON.stringify(r) + ":" + e.message)))
+in-panel assert-console main:[{"frameId":0}]:No tab with id: 987654.
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: () => { throw new Error("from inside"); }})).catch(e => console.log("threw:" + e.message))
+in-panel assert-console threw:from inside
 # An alarm of the popup's own.
-page-script chrome.alarms.onAlarm.addListener(a => console.log("alarm:" + a.name)); chrome.alarms.create("soon", {when: Date.now() + 20}); chrome.alarms.getAll().then(all => console.log("set:" + all.length + ":" + all[0].name))
-assert-console set:1:soon
+in-panel page-script chrome.alarms.onAlarm.addListener(a => console.log("alarm:" + a.name)); chrome.alarms.create("soon", {when: Date.now() + 20}); chrome.alarms.getAll().then(all => console.log("set:" + all.length + ":" + all[0].name))
+in-panel assert-console set:1:soon
 advance 60
-assert-console alarm:soon
-select-tab 0
-assert-tabs 1
+in-panel assert-console alarm:soon
+key Escape
+assert-panel
 page-script console.log("sent in:" + window.sentIn + ":" + typeof chrome + ":" + getComputedStyle(document.getElementById("b")).color)
 assert-console sent in:string:undefined:rgb(9, 8, 7)
 # Another page gets none of it.
@@ -189,3 +189,39 @@ assert-console again:again:cleared:kept
 # asked for, and the worker heard that it was installed and activated.
 page-script chrome.runtime.sendMessage({kind: "imports"}).then(r => console.log("imports:" + JSON.stringify(r)))
 assert-console imports:{"first":"first import","second":"second after first import","failure":"Failed to execute 'importScripts': The script at 'chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/lib/missing.js' failed to load.","worker":"install:function,activate","skip":"function"}
+
+# The popup is a panel: as wide as its document asks (240 pixels of body and
+# the margins either side) and as tall as that makes it, under the button
+# and inside the window. A press on it is its page's, and so are the keys,
+# and the page under it hears of neither.
+open extension-content.html
+press-extension 0
+assert-panel Runner 256x93 at 635,74
+assert-tabs 1
+in-panel click-text Tap
+in-panel assert-console popup tapped:1
+in-panel click-text Tap
+in-panel assert-console popup tapped:2
+in-panel page-script document.getElementById("note").focus()
+type "kept by the popup"
+in-panel page-script console.log("note:" + document.getElementById("note").value + ":" + document.hasFocus())
+in-panel assert-console note:kept by the popup:true
+page-script console.log("under:" + document.title + ":" + document.documentElement.dataset.pressed)
+assert-console under:Content page:undefined
+# Its own script closes it; pressed again, it opens anew.
+in-panel page-script window.close()
+assert-panel
+press-extension 0
+in-panel assert-title Runner popup
+in-panel page-script console.log("anew:" + document.getElementById("note").value + ":" + document.getElementById("count").textContent)
+in-panel assert-console anew::0
+# A press on the page beside it closes it, and is the page's too.
+click 40 400
+assert-panel
+page-script console.log("after:" + document.documentElement.dataset.pressed)
+assert-console after:yes
+# It closes with the tab it was opened over leaving the front.
+press-extension 0
+in-panel assert-title Runner popup
+new-tab
+assert-panel

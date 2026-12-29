@@ -560,6 +560,22 @@ struct Runner {
         if (line.empty() || line[0] == '#')
             return;
         ++result.commands;
+        // `in-panel <command>`: the command is for the extension's popup
+        // that is open, in place of the tab in front — what it reads of
+        // "the page" it reads of the popup's.
+        if (line.starts_with("in-panel ")) {
+            if (browser.extension_panel().empty())
+                return fail("in-panel: no popup is open");
+            struct Addressed {
+                Browser& browser;
+                ~Addressed() { browser.address_panel(false); }
+            };
+            browser.address_panel(true);
+            Addressed const addressed { browser };
+            --result.commands;
+            run_line(line.substr(9));
+            return;
+        }
         std::size_t const space = line.find(' ');
         std::string const command = line.substr(0, space);
         std::string const argument = space == std::string::npos ? "" : trim(line.substr(space + 1));
@@ -1052,6 +1068,10 @@ struct Runner {
             // brackets — joined by " | "; nothing for none.
             if (browser.extension_buttons() != argument)
                 fail("assert-extension-buttons: the toolbar has \"" + browser.extension_buttons() + "\", expected \"" + argument + "\"");
+        } else if (command == "assert-panel") {
+            // `assert-panel <words>`: the extension's popup that is open, as
+            // Browser::extension_panel says it; `assert-panel` alone: none.
+            expect_equal("assert-panel", browser.extension_panel(), argument);
         } else if (command == "press-extension") {
             // `press-extension <n>`: the nth of those buttons pressed, from 0.
             auto const index = int_arg(0);

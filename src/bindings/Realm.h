@@ -474,6 +474,9 @@ struct HostHooks {
     // window.close() of a window a script opened, and focus(): the host
     // closes or raises this document's tab.
     std::function<void()> close_window;
+    // The window may close itself whoever opened it: an extension's popup,
+    // which its own script closes when it is done.
+    bool closes_itself = false;
     std::function<void()> focus_window;
     // Whether the reader has acted on the page lately — a click or a key
     // within the last seconds (HTML §6.4.2, transient activation): a new

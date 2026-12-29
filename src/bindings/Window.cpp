@@ -1272,7 +1272,7 @@ void install_window(Realm::Internals& in)
     // script-closable, and its host closes its tab; any other is left open.
     define_operation(interpreter, *global, "close", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
-        if (internals.parent_realm == nullptr && internals.hooks.opener && internals.hooks.close_window)
+        if (internals.parent_realm == nullptr && (internals.hooks.opener || internals.hooks.closes_itself) && internals.hooks.close_window)
             internals.hooks.close_window();
         else if (internals.parent_realm == nullptr)
             internals.console("warn", "Scripts may close only the windows that were opened by them.");

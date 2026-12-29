@@ -666,12 +666,18 @@ struct Browser::Impl {
         // The number extensions know the tab by: given the first time one is
         // asked for (tab_id), and the tab's from then on.
         std::uint64_t id = 0;
-        // An extension's popup opened as a tab: the number of the tab it was
-        // opened over, which its script means by "the tab in front".
-        std::uint64_t popup_over = 0;
-        // A page that is in no tab of the strip: an extension's background.
-        // It has an engine of its own however the tabs' pages are kept.
+        // A page that is in no tab of the strip: an extension's background,
+        // or its popup. It has an engine of its own however the tabs' pages
+        // are kept.
         bool side = false;
+        // An extension's popup: a side page that is shown, in a panel under
+        // the extension's button. `panel_room` is the room its page is laid
+        // out in, and the two after it what its document asks for, as the
+        // page last said (both in the frame's pixels).
+        bool panel = false;
+        Rect panel_room { 0, 0, 25, 25 };
+        int panel_wants_width = 0;
+        int panel_wants_height = 0;
         // The page's place on the extensions' bus, while it is an
         // extension's: the events left for it are handed to its realm.
         std::shared_ptr<ExtensionMember> extension_member;
@@ -1037,6 +1043,10 @@ struct Browser::Impl {
         Browser::WindowRequest window_request = Browser::WindowRequest::None;
         std::optional<Bookmarks> bookmarks; // the reader's, when the page about them changed them
         std::vector<ShellRequest> requests;
+        // A popup's page: how far across and down its document reaches, as
+        // it is laid out now, and the room it was laid out in.
+        int wanted_width = 0;
+        int wanted_height = 0;
         // What the window's loop reads of the page in front every turn, said
         // by a page that has a thread of its own once it has laid itself
         // out: the pointer's shape over it, the caret of its focused field
@@ -2601,7 +2611,7 @@ struct Browser::Impl {
             return nullptr;
         if (!tab.engine) {
             tab_id(tab);
-            tab.engine = make_engine(tab, tab.side ? side_page_rect() : page_rect());
+            tab.engine = make_engine(tab, room_of(tab));
         }
         return tab.engine.get();
     }
@@ -2633,12 +2643,16 @@ struct Browser::Impl {
         std::string extension;
         std::uint64_t revision = 0;
         std::unique_ptr<Tab> tab;
+        bool panel = false; // the extension's popup, and not its background
     };
     std::vector<SidePage> side_pages;
     std::uint64_t extensions_seen = ~std::uint64_t { 0 };
     bool startup_greeted = false;
     // The room a page that is shown nowhere is laid out in.
     static Rect side_page_rect() { return Rect { 0, 0, 1024, 768 }; }
+    // The room a tab's page has: the window's content for a tab of the
+    // strip, a popup's own panel, and for a page shown nowhere the above.
+    Rect room_of(Tab const& tab) const { return tab.panel ? tab.panel_room : tab.side ? side_page_rect() : page_rect(); }
 
     void stop_side_page(SidePage& page)
     {
@@ -2678,13 +2692,18 @@ struct Browser::Impl {
         std::erase_if(side_pages, [&](SidePage& page) {
             auto const entry = std::find_if(list.begin(), list.end(), [&](ext::Installed const& one) { return one.id == page.extension; });
             bool const stays = entry != list.end() && entry->enabled && entry->revision == page.revision;
-            if (!stays)
+            if (!stays) {
                 stop_side_page(page);
+                if (page.panel) {
+                    panel.reset();
+                    dirty.mark();
+                }
+            }
             return !stays;
         });
         for (ext::Installed const& entry : list) {
             if (!entry.enabled
-                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return page.extension == entry.id; }))
+                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && page.extension == entry.id; }))
                 continue;
             std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
             std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
@@ -2840,9 +2859,9 @@ struct Browser::Impl {
         std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
         if (!loaded)
             return;
-        Tab& front = tabs[active];
-        if (front.popup_over != 0 && front.current() && front.current()->url.host == installed->host) {
-            close_tab(active);
+        // Pressed again while its popup is open, the popup closes.
+        if (panel && panel->extension == installed->id) {
+            close_panel();
             return;
         }
         std::uint64_t const over = front_tab_for_extensions();
@@ -2867,39 +2886,256 @@ struct Browser::Impl {
         std::optional<net::Url> const url = extension_destination(*loaded, popup);
         if (!url)
             return;
-        std::vector<std::uint64_t> before;
-        for (Tab& tab : tabs)
-            before.push_back(tab_id(tab));
-        open_tab_beside(front.container, *url, active, true);
-        for (Tab& tab : tabs) {
-            if (std::find(before.begin(), before.end(), tab_id(tab)) == before.end())
-                tab.popup_over = over;
-        }
+        open_panel(which, *installed, *url, over);
     }
 
-    // A popup's page that is no longer the tab in front has been left, as a
-    // popup is by a press anywhere else: it closes. One a turn.
-    bool popup_left() const
+    // --- An extension's popup -------------------------------------------------------
+    // The page an extension's button opens: a page of the extension's own,
+    // in a panel that hangs under the button, as large as its document
+    // asks to be (between the least and the most both stores allow). It is
+    // a side page that is shown — in an engine of its own, in no tab — and
+    // has the keys while it is open. A press outside it closes it, and so
+    // do Escape, its own window.close(), and the tab it was opened over
+    // leaving the front.
+    struct OpenPanel {
+        std::string extension;
+        std::size_t button = 0; // the button it hangs under
+        std::uint64_t over = 0; // the tab it was opened over
+        std::shared_ptr<Bitmap const> picture; // its page as last painted
+        std::uint64_t pictures_taken = 0;
+        // Its page has loaded and has the room its document asks for: from
+        // then on it is drawn.
+        bool settled = false;
+        int turns = 0; // taken while it was not
+        int buttons = 0; // of the pointer, pressed on it and not yet let go
+        bool pointer_on = false;
+    };
+    std::optional<OpenPanel> panel;
+    // A script's commands are for the popup, and not for the tab in front.
+    bool address_panel = false;
+
+    SidePage* panel_page()
     {
-        if (engine_self)
-            return false;
-        for (std::size_t i = 0; i < tabs.size(); ++i) {
-            if (tabs[i].popup_over != 0 && i != active)
-                return true;
+        for (SidePage& side : side_pages) {
+            if (side.panel)
+                return &side;
         }
-        return false;
+        return nullptr;
     }
-    bool close_left_popups()
+    // Whether the popup is over the tab in front: over any other it is
+    // already as good as closed (tend_panel closes it at the next turn).
+    bool panel_live() const { return panel && active < tabs.size() && tabs[active].id == panel->over; }
+    Tab* panel_tab()
     {
-        if (engine_self)
-            return false;
-        for (std::size_t i = 0; i < tabs.size(); ++i) {
-            if (tabs[i].popup_over != 0 && i != active) {
-                close_tab(i);
-                return true;
-            }
+        SidePage* const side = panel_live() ? panel_page() : nullptr;
+        return side ? side->tab.get() : nullptr;
+    }
+    Tab const* panel_tab() const
+    {
+        if (!panel_live())
+            return nullptr;
+        for (SidePage const& side : side_pages) {
+            if (side.panel)
+                return side.tab.get();
         }
-        return false;
+        return nullptr;
+    }
+    // The least and the most room a popup's page is given, in the frame's pixels.
+    int panel_least() const { return std::max(1, static_cast<int>(25 * scale)); }
+    int panel_most_width() const { return std::max(panel_least(), std::min(static_cast<int>(800 * scale), width - 2 * theme.padding)); }
+    int panel_most_height() const { return std::max(panel_least(), static_cast<int>(600 * scale)); }
+
+    void open_panel(std::size_t button, ext::Installed const& installed, net::Url const& url, std::uint64_t over)
+    {
+        close_panel();
+        SidePage page;
+        page.extension = installed.id;
+        page.revision = installed.revision;
+        page.panel = true;
+        page.tab = std::make_unique<Tab>();
+        page.tab->side = true;
+        page.tab->panel = true;
+        page.tab->panel_room = Rect { 0, 0, panel_least(), panel_least() };
+        // Over a private tab it is a private page of the extension's.
+        for (Tab const& tab : tabs) {
+            if (tab.id == over && is_private(tab.container))
+                page.tab->container = tab.container;
+        }
+        page.tab->history.push_back(blank_entry());
+        Tab& tab = *page.tab;
+        side_pages.push_back(std::move(page));
+        OpenPanel opened;
+        opened.extension = installed.id;
+        opened.button = button;
+        opened.over = over;
+        panel = std::move(opened);
+        ask(tab, [where = url](Browser& its_page) { its_page.open(where); });
+        dirty.mark();
+    }
+
+    void close_panel()
+    {
+        if (!panel)
+            return;
+        panel.reset();
+        std::erase_if(side_pages, [&](SidePage& page) {
+            if (!page.panel)
+                return false;
+            stop_side_page(page);
+            return true;
+        });
+        dirty.mark();
+    }
+
+    // Where the panel is: under its button, its right edge on the button's,
+    // and inside the window.
+    Rect panel_rect(ChromeLayout const& c) const
+    {
+        Tab const* const tab = panel_tab();
+        if (!tab)
+            return Rect {};
+        int const border = std::max(1, theme.border_width);
+        int const wide = tab->panel_room.width + 2 * border;
+        int const tall = tab->panel_room.height + 2 * border;
+        Rect const anchor = panel->button < c.extension_buttons.size()
+            ? c.extension_buttons[panel->button]
+            : Rect { width - theme.padding - theme.button_size, c.content.y - theme.button_size, theme.button_size, theme.button_size };
+        int const x = std::clamp(anchor.right() - wide, theme.padding, std::max(theme.padding, width - wide - theme.padding));
+        return Rect { x, anchor.bottom() + std::max(2, theme.padding / 2), wide, tall };
+    }
+    // Its page's part of that: all but the border.
+    Rect panel_page_rect(ChromeLayout const& c) const
+    {
+        Rect const outer = panel_rect(c);
+        int const border = std::max(1, theme.border_width);
+        return Rect { outer.x + border, outer.y + border, std::max(0, outer.width - 2 * border), std::max(0, outer.height - 2 * border) };
+    }
+    bool on_panel(int x, int y) const { return panel && panel->settled && panel_rect(layout_chrome()).contains(x, y); }
+    std::pair<int, int> to_panel(int x, int y) const
+    {
+        Rect const rect = panel_page_rect(layout_chrome());
+        return { x - rect.x, y - rect.y };
+    }
+
+    // The popup's page as it is painted now, taken where it is new.
+    bool take_panel_picture()
+    {
+        SidePage* const side = panel ? panel_page() : nullptr;
+        Engine* const engine = side ? engine_of(*side->tab) : nullptr;
+        if (!engine)
+            return false;
+        std::shared_ptr<PagePicture const> now;
+        if (engine->threaded) {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            if (engine->pictures == panel->pictures_taken)
+                return false;
+            panel->pictures_taken = engine->pictures;
+            now = engine->picture;
+        } else {
+            ask(*side->tab, paint_for_shell);
+            if (!panel || engine->pictures == panel->pictures_taken)
+                return false;
+            panel->pictures_taken = engine->pictures;
+            now = engine->picture;
+        }
+        panel->picture = now ? now->get() : nullptr;
+        dirty.mark();
+        return true;
+    }
+
+    // Whether there is a step of keeping the popup still to take: it is not
+    // shown yet, or the tab it was opened over is no longer in front.
+    bool panel_unsettled() const
+    {
+        return panel && (!panel->settled || !panel_live());
+    }
+
+    // One step of keeping the popup: closed when its tab has left the
+    // front, its picture taken, and its room made what its document asks
+    // for — as wide as the document reaches when it is laid out in the
+    // least room there is, and then as tall as it is at that width. Its
+    // page is trusted on its size only for a picture painted in the room it
+    // has now. Whether anything was done.
+    bool tend_panel()
+    {
+        if (engine_self || !panel)
+            return false;
+        SidePage* const side = panel_page();
+        if (!side || !panel_live()) {
+            close_panel();
+            return true;
+        }
+        Tab& tab = *side->tab;
+        bool const took = take_panel_picture();
+        if (!panel)
+            return true;
+        Engine const* const engine = tab.engine.get();
+        bool const loading = !engine || (engine->threaded ? tab.page_loading : engine->browser->has_pending_load());
+        bool const current = panel->picture && panel->picture->width() == tab.panel_room.width && panel->picture->height() == tab.panel_room.height;
+        if (loading || !current || tab.panel_wants_width == 0) {
+            // (A page that never gets there is shown as it is.)
+            if (!panel->settled && !loading && ++panel->turns > 400) {
+                panel->settled = true;
+                dirty.mark();
+            }
+            return took;
+        }
+        Rect room = tab.panel_room;
+        room.width = std::max(room.width, std::clamp(tab.panel_wants_width, panel_least(), panel_most_width()));
+        if (room.width == tab.panel_room.width)
+            room.height = std::clamp(tab.panel_wants_height, panel_least(), panel_most_height());
+        if (room != tab.panel_room) {
+            tab.panel_room = room;
+            ask(tab, [](Browser& page) { page.m_impl->dirty.mark(); });
+            dirty.mark();
+            return true;
+        }
+        if (!panel->settled) {
+            panel->settled = true;
+            dirty.mark();
+            return true;
+        }
+        return took;
+    }
+
+    void paint_panel(ChromeLayout const& c)
+    {
+        if (!panel || !panel->settled || !panel->picture || !panel_tab())
+            return;
+        Rect const outer = panel_rect(c);
+        Rect const inner = panel_page_rect(c);
+        frame.fill_rect(outer, theme.popup_border);
+        frame.fill_rect(inner, theme.popup_background);
+        frame.set_clip(inner);
+        frame.blit(*panel->picture, inner.x, inner.y);
+        frame.set_clip(std::nullopt);
+    }
+
+    // A key for the popup: Escape closes it, and any other is its page's.
+    void panel_key(KeyEvent const& key)
+    {
+        Tab* const tab = panel_tab();
+        if (!tab)
+            return;
+        if (key.key == Key::Escape) {
+            close_panel();
+            return;
+        }
+        if (page_threads && key.ctrl && key.key == Key::Letter && key.letter == U'V') {
+            // Ctrl+V: what is on the clipboard, read first, comes with it.
+            with_clipboard([this, key](std::optional<platform::ClipboardContent> clip) {
+                if (Tab* const its = panel_tab()) {
+                    ask(*its, [key, clip](Browser& page) {
+                        page.m_impl->clipboard_told = clip;
+                        page.m_impl->clipboard_fresh = true;
+                        page.key_down(key);
+                    });
+                }
+            });
+            return;
+        }
+        ask(*tab, [key](Browser& page) { page.key_down(key); });
+        dirty.mark();
     }
 
     // What a script says of its extension's button (the `action` API).
@@ -3100,18 +3336,13 @@ struct Browser::Impl {
         return extension.works_in(is_private(tab.container));
     }
 
-    // The tab extensions take to be the one in front: the tab in front, or
-    // — where that is an extension's popup opened as a tab — the tab the
-    // popup was opened over, which is what its script means by "the tab".
+    // The tab extensions take to be the one in front: an extension's popup
+    // is over it and is none itself.
     std::uint64_t front_tab_for_extensions()
     {
         if (tabs.empty() || active >= tabs.size())
             return 0;
-        Tab& front = tabs[active];
-        if (front.popup_over != 0
-            && std::any_of(tabs.begin(), tabs.end(), [&](Tab const& tab) { return tab.id == front.popup_over; }))
-            return front.popup_over;
-        return tab_id(front);
+        return tab_id(tabs[active]);
     }
 
     // A tab as the API describes one. Its address and title only for an
@@ -3140,13 +3371,12 @@ struct Browser::Impl {
         return out;
     }
 
-    // The tabs an extension may see, in the strip's order. A popup opened
-    // as a tab is not one of them: it stands for the tab it was opened over.
+    // The tabs an extension may see, in the strip's order.
     std::vector<Tab*> tabs_for(ext::Installed const& extension)
     {
         std::vector<Tab*> out;
         for (Tab& tab : tabs) {
-            if (tab.popup_over == 0 && extension_sees(extension, tab))
+            if (extension_sees(extension, tab))
                 out.push_back(&tab);
         }
         return out;
@@ -3608,8 +3838,6 @@ struct Browser::Impl {
     {
         std::vector<TabSeen> now;
         for (Tab& tab : tabs) {
-            if (tab.popup_over != 0)
-                continue;
             TabSeen one;
             one.id = tab_id(tab);
             if (HistoryEntry const* const entry = tab.current()) {
@@ -3869,7 +4097,7 @@ struct Browser::Impl {
     FrontPage front_page() const
     {
         FrontPage front;
-        Tab const* const tab = pages_in_engines ? active_tab() : nullptr;
+        Tab const* const tab = address_panel ? panel_tab() : pages_in_engines ? active_tab() : nullptr;
         if (!tab || !tab->engine)
             return front;
         if (tab->engine->threaded)
@@ -3882,7 +4110,7 @@ struct Browser::Impl {
     // or an instrument asks and then reads the answer of.
     void call_front(std::function<void(Browser&)> const& job)
     {
-        Tab* const tab = active_tab();
+        Tab* const tab = address_panel ? panel_tab() : active_tab();
         Engine* const engine = tab ? engine_of(*tab) : nullptr;
         if (!engine)
             return;
@@ -3908,6 +4136,24 @@ struct Browser::Impl {
         done->told.wait(lock, [&done] { return done->done; });
         lock.unlock();
         hear_pages();
+    }
+
+    // A page with no thread of its own paints itself, where something
+    // changed, and keeps the picture for the shell that asked.
+    static void paint_for_shell(Browser& shell)
+    {
+        Impl& page = *shell.m_impl;
+        Engine& engine = *page.engine_self;
+        std::uint64_t const paints = page.profile.paints;
+        std::uint64_t const video_paints = page.profile.video_paints;
+        Bitmap const& painted = shell.frame();
+        bool const whole = page.profile.paints != paints || !engine.picture;
+        if (!whole && page.profile.video_paints == video_paints)
+            return;
+        engine.picture = std::make_shared<PagePicture const>(std::make_shared<Bitmap const>(painted));
+        ++engine.pictures;
+        if (whole)
+            ++engine.whole_pictures;
     }
 
     // The page in front paints itself, where something changed, and the
@@ -3960,20 +4206,7 @@ struct Browser::Impl {
             }
             return;
         }
-        ask(*tab, [](Browser& shell) {
-            Impl& page = *shell.m_impl;
-            Engine& engine = *page.engine_self;
-            std::uint64_t const paints = page.profile.paints;
-            std::uint64_t const video_paints = page.profile.video_paints;
-            Bitmap const& painted = shell.frame();
-            bool const whole = page.profile.paints != paints || !engine.picture;
-            if (!whole && page.profile.video_paints == video_paints)
-                return;
-            engine.picture = std::make_shared<PagePicture const>(std::make_shared<Bitmap const>(painted));
-            ++engine.pictures;
-            if (whole)
-                ++engine.whole_pictures;
-        });
+        ask(*tab, paint_for_shell);
         Engine& engine = *tab->engine;
         if (engine.pictures != engine.pictures_taken) {
             content_dirty = true;
@@ -4030,7 +4263,32 @@ struct Browser::Impl {
         }
         said.requests = std::move(shell_requests);
         shell_requests.clear();
+        if (tab.panel && tab.document) {
+            // As far across as anything in the document reaches, with as
+            // much room after it as the body leaves before itself (its
+            // margin, which is on both sides); and as far down as the page.
+            // (The root's own box is as wide as the room, whatever is in it.)
+            layout::Fragment const& root = tab.layout.root;
+            float const before = root.children.empty() ? 0.0f : std::max(0.0f, root.children.front().x - root.x);
+            float reach = 0;
+            for (layout::Fragment const& child : root.children)
+                reach = std::max(reach, reach_across(child));
+            said.wanted_width = static_cast<int>(std::ceil(reach + before));
+            said.wanted_height = static_cast<int>(std::ceil(tab.layout.page_height));
+        }
         return said;
+    }
+
+    // The right edge of the box that reaches farthest right, of a box and
+    // everything in it.
+    static float reach_across(layout::Fragment const& box)
+    {
+        float reach = box.element ? box.x + box.width : 0.0f;
+        for (layout::TextRun const& run : box.runs)
+            reach = std::max(reach, run.x + run.width);
+        for (layout::Fragment const& child : box.children)
+            reach = std::max(reach, reach_across(child));
+        return reach;
     }
 
     // The shell takes what a tab's engine said into its mirror of the tab.
@@ -4066,6 +4324,11 @@ struct Browser::Impl {
         }
         tab.page_modal = said.modal;
         tab.page_menu_open = said.menu_open;
+        if (tab.panel && (tab.panel_wants_width != said.wanted_width || tab.panel_wants_height != said.wanted_height)) {
+            tab.panel_wants_width = said.wanted_width;
+            tab.panel_wants_height = said.wanted_height;
+            changed = true;
+        }
         if (engine.threaded) {
             if (tab.page_cursor != said.cursor || tab.page_text_input != said.text_input_area)
                 changed = true;
@@ -4117,7 +4380,7 @@ struct Browser::Impl {
         std::shared_ptr<Engine> const held = tab.engine; // the job may close its own tab
         // Its part of the window, and the display's scale, as they are now:
         // a page always knows the room it has, as a whole shell's does.
-        Rect const rect = tab.side ? side_page_rect() : page_rect();
+        Rect const rect = room_of(tab);
         if (engine->threaded) {
             // Handed to the page's thread, with what the page is to be told
             // first; nothing is waited for. A move of the pointer takes the
@@ -4498,6 +4761,7 @@ struct Browser::Impl {
         }
         words += std::to_string(said.navigating) + std::to_string(said.fullscreen) + std::to_string(said.modal)
             + std::to_string(said.menu_open) + std::to_string(said.loading) + std::to_string(static_cast<int>(said.cursor));
+        words += ' ' + std::to_string(said.wanted_width) + 'x' + std::to_string(said.wanted_height);
         if (said.text_input_area) {
             words += ' ' + std::to_string(said.text_input_area->x) + ',' + std::to_string(said.text_input_area->y) + ','
                 + std::to_string(said.text_input_area->height);
@@ -4700,7 +4964,9 @@ struct Browser::Impl {
                 continue;
             ShellRequest const request = std::move(engine->requests.front());
             engine->requests.erase(engine->requests.begin());
-            request(*this, tabs.size());
+            // (A popup is named by the place after that: what it asks to
+            // have closed is itself.)
+            request(*this, side.panel ? tabs.size() + 1 : tabs.size());
             return true;
         }
         return false;
@@ -6330,13 +6596,13 @@ struct Browser::Impl {
         if (devtools_open && !pages_in_engines) {
             // The panel takes the bottom of the content: the tree left, the
             // inspected element's box and style right.
-            int const panel = std::min(t.devtools_height, c.content.height / 2);
-            c.devtools = Rect { 0, c.content.bottom() - panel, width, panel };
-            c.content.height -= panel;
+            int const tools = std::min(t.devtools_height, c.content.height / 2);
+            c.devtools = Rect { 0, c.content.bottom() - tools, width, tools };
+            c.content.height -= tools;
             int const tree_width = width * 55 / 100;
-            c.devtools_tree = Rect { 0, c.devtools.y + t.border_width, tree_width, panel - t.border_width };
+            c.devtools_tree = Rect { 0, c.devtools.y + t.border_width, tree_width, tools - t.border_width };
             c.devtools_styles = Rect { tree_width + t.padding, c.devtools.y + t.border_width + t.padding / 2,
-                std::max(0, width - tree_width - 2 * t.padding), panel - t.border_width };
+                std::max(0, width - tree_width - 2 * t.padding), tools - t.border_width };
         }
         // (Where the pages are in engines, the words at a page's foot are
         // its engine's to say, in the page's picture.)
@@ -9349,6 +9615,7 @@ struct Browser::Impl {
         // window.close() of a window a script opened, and focus(): the tab
         // is closed (on the next tick: never under the script asking) or
         // brought to the front, by the shell that keeps the tabs.
+        hooks.closes_itself = tab.panel;
         hooks.close_window = [this, document] {
             if (engine_self) {
                 ask_shell([](Impl& shell, std::size_t index) { shell.close_tab(index); });
@@ -9418,12 +9685,13 @@ struct Browser::Impl {
                 context.ui_locale = loaded->messages.ui_locale();
                 context.private_tab = is_private(container);
                 context.private_allowed = installed->private_allowed;
-                context.background = tab.side;
-                context.service_worker = tab.side && !manifest.background.service_worker.empty()
+                bool const background = tab.side && !tab.panel;
+                context.background = background;
+                context.service_worker = background && !manifest.background.service_worker.empty()
                     && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
                 ext::Context joining;
                 joining.extension = installed->id;
-                joining.kind = tab.side ? ext::ContextKind::Background : ext::ContextKind::Page;
+                joining.kind = background ? ext::ContextKind::Background : ext::ContextKind::Page;
                 joining.tab = tab.side ? 0 : tab_id(tab);
                 joining.url = page_url.serialize();
                 joining.private_tab = context.private_tab;
@@ -13006,6 +13274,10 @@ struct Browser::Impl {
 
     void close_tab(std::size_t index)
     {
+        if (panel && index == tabs.size() + 1) {
+            close_panel();
+            return;
+        }
         if (index >= tabs.size())
             return;
         // Its opener sees it closed; the windows it opened see their opener gone.
@@ -17629,6 +17901,20 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        // Over an extension's popup, or dragging from it, the pointer is
+        // its page's; it is told when the pointer leaves.
+        if (Tab* const its = panel_tab()) {
+            if (on_panel(x, y) || panel->buttons != 0) {
+                auto const [px, py] = to_panel(x, y);
+                panel->pointer_on = true;
+                ask(*its, [px, py](Browser& page) { page.m_impl->update_hover(px, py); }, true);
+                return;
+            }
+            if (panel->pointer_on) {
+                panel->pointer_on = false;
+                ask(*its, [](Browser& page) { page.m_impl->update_hover(-1, -1); });
+            }
+        }
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             key_sheet.mouse_move(x, y);
             dirty.mark();
@@ -17753,6 +18039,14 @@ struct Browser::Impl {
 
     void mouse_up(int button)
     {
+        // A button that went down on an extension's popup comes up on it.
+        if (panel && (panel->buttons & (1 << button)) != 0) {
+            panel->buttons &= ~(1 << button);
+            if (Tab* const its = panel_tab())
+                ask(*its, [button](Browser& page) { page.mouse_up(0, 0, button); });
+            dirty.mark();
+            return;
+        }
         if (button == 1)
             address_dragging = false;
         if (button == 1 && carry) {
@@ -22639,6 +22933,24 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        // An extension's popup takes a press on it. A press anywhere else
+        // closes it, as a press off a menu closes the menu; on its own
+        // button that is all the press does.
+        if (panel) {
+            if (Tab* const its = on_panel(x, y) ? panel_tab() : nullptr) {
+                auto const [px, py] = to_panel(x, y);
+                panel->buttons |= 1 << button;
+                note_activation();
+                ask(*its, [px, py, button, modifiers](Browser& page) { page.mouse_down(px, py, button, modifiers); });
+                dirty.mark();
+                return;
+            }
+            std::optional<std::size_t> const on_button = extension_button_at(layout_chrome(), x, y);
+            bool const its_own = on_button && *on_button == panel->button;
+            close_panel();
+            if (its_own)
+                return;
+        }
         // A security key's sheet is modal to its tab: a press on it is its,
         // and one on the page under it is nobody's.
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
@@ -26293,6 +26605,7 @@ struct Browser::Impl {
             key_sheet.paint(frame);
         if (key_settings_up())
             key_settings.paint(frame);
+        paint_panel(c);
         paint_menus(c);
         paint_carry();
         // The window's own file chooser, over everything (it is modal).
@@ -26458,10 +26771,12 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     first.opened_links = tab.opened_links;
     first.id = tab.id;
     first.side = tab.side;
+    first.panel = tab.panel;
+    first.panel_room = tab.panel_room;
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
-    engine->shown_told = &tab == active_tab();
+    engine->shown_told = &tab == active_tab() || tab.panel;
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
     if (page_threads) {
@@ -26952,6 +27267,19 @@ std::string Browser::extension_buttons() const
     return out;
 }
 void Browser::press_extension_button(std::size_t index) { m_impl->press_extension_button(index); }
+void Browser::address_panel(bool on) { m_impl->address_panel = on; }
+std::string Browser::extension_panel() const
+{
+    Impl::Tab const* const tab = m_impl->panel_tab();
+    if (!tab)
+        return {};
+    std::optional<ext::Installed> const installed = m_impl->extensions->find(m_impl->panel->extension);
+    std::string out = installed ? installed->name : m_impl->panel->extension;
+    if (!m_impl->panel->settled)
+        return out + " (not shown yet)";
+    Rect const rect = m_impl->panel_page_rect(m_impl->layout_chrome());
+    return out + " " + std::to_string(rect.width) + "x" + std::to_string(rect.height) + " at " + std::to_string(rect.x) + "," + std::to_string(rect.y);
+}
 
 void Browser::set_user_themes_directory(std::string directory)
 {
@@ -27005,6 +27333,13 @@ void Browser::mouse_up(int, int, int button) { m_impl->mouse_up(button); }
 
 void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
 {
+    // Over an extension's popup the wheel is its page's.
+    if (Impl::Tab* const its = m_impl->on_panel(x, y) ? m_impl->panel_tab() : nullptr) {
+        auto const [px, py] = m_impl->to_panel(x, y);
+        m_impl->ask(*its, [px, py, notches, modifiers](Browser& page) { page.wheel(px, py, notches, modifiers); });
+        m_impl->dirty.mark();
+        return;
+    }
     if (m_impl->builtin_chooser) {
         m_impl->builtin_chooser->layout(m_impl->layout_chrome().content, m_impl->chooser_look());
         m_impl->builtin_chooser->wheel(x, y, notches);
@@ -27078,6 +27413,11 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers mo
 
 void Browser::key_down(platform::KeyEvent const& key)
 {
+    // An extension's popup has the keys while it is open.
+    if (m_impl->panel_tab()) {
+        m_impl->panel_key(key);
+        return;
+    }
     m_impl->caret_rests();
     if (!(key.ctrl && key.key == platform::Key::Tab))
         m_impl->end_tab_cycle();
@@ -27085,16 +27425,31 @@ void Browser::key_down(platform::KeyEvent const& key)
 }
 void Browser::text_input(char32_t code_point)
 {
+    if (Impl::Tab* const its = m_impl->panel_tab()) {
+        m_impl->ask(*its, [code_point](Browser& page) { page.text_input(code_point); });
+        m_impl->dirty.mark();
+        return;
+    }
     m_impl->caret_rests();
     m_impl->text_input(code_point);
 }
 void Browser::preedit(std::string const& text)
 {
+    if (Impl::Tab* const its = m_impl->panel_tab()) {
+        m_impl->ask(*its, [text](Browser& page) { page.preedit(text); });
+        m_impl->dirty.mark();
+        return;
+    }
     m_impl->caret_rests();
     m_impl->set_preedit(text);
 }
 void Browser::commit_text(std::string const& text)
 {
+    if (Impl::Tab* const its = m_impl->panel_tab()) {
+        m_impl->ask(*its, [text](Browser& page) { page.commit_text(text); });
+        m_impl->dirty.mark();
+        return;
+    }
     m_impl->caret_rests();
     m_impl->commit_text(text);
 }
@@ -27397,7 +27752,7 @@ bool Browser::has_pending_load() const
     // with a step to take, something a page asked of the shell it is, and
     // news of the tabs that extensions have not been told.
     if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
-        || m_impl->extension_tabs_news() || m_impl->popup_left())
+        || m_impl->extension_tabs_news() || m_impl->panel_unsettled())
         return true;
     // The same of each tab's page, where the pages are in engines without
     // threads of their own.
@@ -27473,7 +27828,7 @@ bool Browser::tick()
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
     m_impl->sync_extension_pages();
     m_impl->tell_extensions_of_tabs();
-    if (m_impl->close_left_popups())
+    if (m_impl->tend_panel())
         return true;
     if (m_impl->do_own_requests())
         return true;
@@ -27790,6 +28145,8 @@ Bitmap const& Browser::frame()
     }
     if (m_impl->pages_in_engines)
         m_impl->take_picture(); // the page in front paints itself, in its engine
+    if (!m_impl->engine_self && m_impl->panel)
+        m_impl->take_panel_picture(); // and an extension's popup, in its own
     if (Impl::Tab* const tab = m_impl->active_tab())
         m_impl->ensure_fresh(*tab);
     if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending)
@@ -28051,6 +28408,10 @@ std::string Browser::status_text() const
 
 std::string Browser::page_title() const
 {
+    if (m_impl->address_panel) {
+        Impl::Tab const* const its = m_impl->panel_tab();
+        return its && its->current() ? its->current()->title : std::string();
+    }
     HistoryEntry const* const entry = current_entry();
     return entry ? entry->title : std::string();
 }
@@ -28218,7 +28579,7 @@ std::optional<std::pair<int, int>> Browser::find_text(std::string const& text, s
         // Found in the page's own frame, and given as a point of the window.
         std::optional<std::pair<int, int>> at = page->find_text(text, nth);
         if (at) {
-            Rect const rect = m_impl->page_rect();
+            Rect const rect = m_impl->address_panel ? m_impl->panel_page_rect(m_impl->layout_chrome()) : m_impl->page_rect();
             at->first += rect.x;
             at->second += rect.y;
         }

@@ -14,8 +14,26 @@ file src/ui/Browser.cpp
 fails 128 134
 plant s~            if \(Tab\* const owner = tab_of\(document\)\)\n                run_content_scripts\(\*owner, ext::RunAt::DocumentStart\);~            static_cast<void>(document);~
 
-# A popup opened as a tab is itself the tab in front to its extension.
-control popup
+# What is typed while a popup is open goes to the tab under it.
+control keys
 file src/ui/Browser.cpp
-fails 96 102 103 106 116 151 153 155 157 166
-plant s~        if \(front\.popup_over != 0\n            && std::any_of\(tabs\.begin\(\), tabs\.end\(\), \[&\]\(Tab const& tab\) \{ return tab\.id == front\.popup_over; \}\)\)\n            return front\.popup_over;~        if (false)\n            return front.popup_over;~
+fails 208
+plant s~    if \(Impl::Tab\* const its = m_impl->panel_tab\(\)\) \{\n        m_impl->ask\(\*its, \[code_point\]~    if (Impl::Tab* const its = nullptr) {\n        m_impl->ask(*its, [code_point]~
+
+# A popup is as wide as its content alone, with no room for the margin after it.
+control width
+file src/ui/Browser.cpp
+fails 199
+plant s~said\.wanted_width = static_cast<int>\(std::ceil\(reach \+ before\)\);~said.wanted_width = static_cast<int>(std::ceil(reach + 0 * before));~
+
+# A press beside a popup leaves it open.
+control outside
+file src/ui/Browser.cpp
+fails 220 225
+plant s~            close_panel\(\);\n            if \(its_own\)\n                return;~            if (its_own)\n                return;~
+
+# A popup's own script cannot close it.
+control itself
+file src/ui/Browser.cpp
+fails 213 215 216 217
+plant s~hooks\.closes_itself = tab\.panel;~hooks.closes_itself = false;~

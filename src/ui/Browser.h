@@ -743,6 +743,14 @@ public:
     // where it has one, joined by " | ". And a press of the nth.
     std::string extension_buttons() const;
     void press_extension_button(std::size_t index);
+    // The extension's popup that is open: its extension's name, the size
+    // of its page and where its page begins in the window ("Name 316x120
+    // at 660,84"); empty when none is open.
+    std::string extension_panel() const;
+    // What a script asks of "the page" — its title, its text, its console,
+    // a script run in it, where a text is — is asked of that popup while
+    // this is on, and of the tab in front otherwise.
+    void address_panel(bool on);
     // Where about:themes reads Firefox's themes from: the add-ons site's
     // search endpoint, unless a harness names a file of the same shape.
     void set_theme_gallery_source(std::string address);
