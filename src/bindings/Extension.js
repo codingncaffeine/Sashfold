@@ -410,7 +410,7 @@ const runtime = {
         const path = page.options_ui && page.options_ui.page || page.options_page;
         if (typeof path !== "string")
             throw new Error_("The extension has no options page.");
-        global.open(urlOf(path));
+        return ask("tabs.create", { props: { url: urlOf(path) } }).then(function () {});
     }),
     setUninstallURL: method(function () {}),
     reload() { global.location.reload(); },
@@ -604,7 +604,64 @@ const extension = {
     isAllowedFileSchemeAccess: method(function () { return false; }),
 };
 
-const api = { runtime, i18n, storage, permissions, extension };
+// --- tabs, windows -----------------------------------------------------------------
+// The shell's to answer: each goes to it and comes back as a reply.
+function orUndefined(value)
+{
+    return value === null ? undefined : value;
+}
+
+// (tabId, properties) with the tab left out: (undefined, properties).
+function tabAndProperties(first, second)
+{
+    if (first !== null && typeof first === "object")
+        return { tab: undefined, props: first };
+    return { tab: first === null ? undefined : first, props: second === null || second === undefined ? {} : second };
+}
+
+const tabs = {
+    query: method(function (info) { return ask("tabs.query", { query: info === null || info === undefined ? {} : info }); }),
+    get: method(function (tabId) { return ask("tabs.get", { tab: tabId }); }),
+    getCurrent: method(function () { return ask("tabs.getCurrent").then(orUndefined); }),
+    create: method(function (props) { return ask("tabs.create", { props: props === null || props === undefined ? {} : props }); }),
+    update: method(function (first, second) { return ask("tabs.update", tabAndProperties(first, second)); }),
+    reload: method(function (first, second) { return ask("tabs.reload", tabAndProperties(first, second)).then(function () {}); }),
+    remove: method(function (ids) { return ask("tabs.remove", { tabs: ArrayIsArray(ids) ? ids : [ids] }).then(function () {}); }),
+    duplicate: method(function (tabId) { return ask("tabs.duplicate", { tab: tabId }); }),
+    // The extension's scripts in pages of the web are not there to be
+    // reached yet.
+    sendMessage: method(function () {
+        throw new Error_("Could not establish connection. Receiving end does not exist.");
+    }),
+    onCreated: namedEvent("tabs.onCreated"),
+    onUpdated: namedEvent("tabs.onUpdated"),
+    onRemoved: namedEvent("tabs.onRemoved"),
+    onActivated: namedEvent("tabs.onActivated"),
+    onHighlighted: makeEvent().event,
+    onMoved: makeEvent().event,
+    onReplaced: makeEvent().event,
+    onAttached: makeEvent().event,
+    onDetached: makeEvent().event,
+    onZoomChange: makeEvent().event,
+    TAB_ID_NONE: -1,
+};
+
+const windows = {
+    get: method(function (windowId, info) { return ask("windows.get", { window: windowId, info: info === undefined ? null : info }); }),
+    getCurrent: method(function (info) { return ask("windows.get", { window: -2, info: info === undefined ? null : info }); }),
+    getLastFocused: method(function (info) { return ask("windows.get", { window: -2, info: info === undefined ? null : info }); }),
+    getAll: method(function (info) { return ask("windows.getAll", { info: info === undefined ? null : info }); }),
+    create: method(function (props) { return ask("windows.create", { props: props === null || props === undefined ? {} : props }); }),
+    update: method(function (windowId) { return ask("windows.get", { window: windowId, info: null }); }),
+    remove: unsupported("windows.remove"),
+    onCreated: makeEvent().event,
+    onRemoved: makeEvent().event,
+    onFocusChanged: makeEvent().event,
+    WINDOW_ID_NONE: -1,
+    WINDOW_ID_CURRENT: -2,
+};
+
+const api = { runtime, i18n, storage, permissions, extension, tabs, windows };
 ObjectDefineProperty(global, "chrome", { value: api, writable: true, enumerable: false, configurable: true });
 ObjectDefineProperty(global, "browser", { value: api, writable: true, enumerable: false, configurable: true });
 })

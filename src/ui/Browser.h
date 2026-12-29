@@ -907,6 +907,10 @@ public:
     // owing pictures. tick() until it is not is how a caller without a
     // window loads a page.
     bool has_pending_load() const;
+    // The same of pages alone: whether one is loading, without what else
+    // may be owed a turn (an extension's part with something to hear).
+    // What a tab's state is told from.
+    bool page_loading() const;
     // Whether there is a step of loading to be done NOW, without waiting —
     // what the window's loop asks, so that it sleeps on its events while a
     // fetch is on its way rather than turning over and over.

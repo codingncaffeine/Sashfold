@@ -180,6 +180,12 @@ bool Bus::waiting(std::uint64_t id) const
     return member != m_members.end() && !member->second.inbox.empty();
 }
 
+bool Bus::empty() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_members.empty();
+}
+
 void Bus::greet(std::string_view extension, std::string event)
 {
     std::lock_guard lock(m_mutex);

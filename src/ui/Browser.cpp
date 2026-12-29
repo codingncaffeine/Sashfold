@@ -663,6 +663,9 @@ struct Browser::Impl {
         // The number extensions know the tab by: given the first time one is
         // asked for (tab_id), and the tab's from then on.
         std::uint64_t id = 0;
+        // An extension's popup opened as a tab: the number of the tab it was
+        // opened over, which its script means by "the tab in front".
+        std::uint64_t popup_over = 0;
         // A page that is in no tab of the strip: an extension's background.
         // It has an engine of its own however the tabs' pages are kept.
         bool side = false;
@@ -2731,6 +2734,511 @@ struct Browser::Impl {
         }
         return !events.empty();
     }
+    // --- The extension API's tabs and windows --------------------------------------
+    // These calls are the shell's to answer, since the tabs are its: a page's
+    // host hands each on (ask_of_shell), and the answer goes back over the
+    // bus as the reply its script is waiting for.
+
+    // Whether a tab is there at all for an extension: one in a private tab
+    // only for an extension the reader let into those.
+    bool extension_sees(ext::Installed const& extension, Tab const& tab) const
+    {
+        return extension.works_in(is_private(tab.container));
+    }
+
+    // The tab extensions take to be the one in front: the tab in front, or
+    // — where that is an extension's popup opened as a tab — the tab the
+    // popup was opened over, which is what its script means by "the tab".
+    std::uint64_t front_tab_for_extensions()
+    {
+        if (tabs.empty() || active >= tabs.size())
+            return 0;
+        Tab& front = tabs[active];
+        if (front.popup_over != 0
+            && std::any_of(tabs.begin(), tabs.end(), [&](Tab const& tab) { return tab.id == front.popup_over; }))
+            return front.popup_over;
+        return tab_id(front);
+    }
+
+    // A tab as the API describes one. Its address and title only for an
+    // extension that may know them: one with the "tabs" permission or
+    // access to the site, and always for its own pages.
+    std::string tab_json(Tab& tab, ext::Loaded const& extension, std::uint64_t front)
+    {
+        std::size_t const index = index_of(tab);
+        std::uint64_t const id = tab_id(tab);
+        bool const in_front = id == front;
+        std::string out = "{\"id\":" + std::to_string(id) + ",\"index\":" + std::to_string(index) + ",\"windowId\":1";
+        out += std::string(",\"active\":") + (in_front ? "true" : "false") + ",\"highlighted\":" + (in_front ? "true" : "false");
+        out += std::string(",\"pinned\":") + (tab.pinned ? "true" : "false");
+        out += std::string(",\"incognito\":") + (is_private(tab.container) ? "true" : "false");
+        out += std::string(",\"status\":\"") + (tab_loading(tab) ? "loading" : "complete") + "\"";
+        out += ",\"discarded\":false,\"autoDiscardable\":true,\"groupId\":-1";
+        if (HistoryEntry const* const entry = tab.current()) {
+            bool const own = ext::is_extension_scheme(entry->url.scheme) && entry->url.host == extension.entry.host;
+            if (own || extension.manifest.has_permission("tabs") || extension.manifest.has_host_access(entry->url)) {
+                out += ",\"url\":" + ext::json_quoted(entry->url.serialize());
+                out += ",\"title\":" + ext::json_quoted(entry->title.empty() ? entry->url.serialize() : entry->title);
+            }
+        }
+        Rect const room = page_rect();
+        out += ",\"width\":" + std::to_string(room.width) + ",\"height\":" + std::to_string(room.height) + "}";
+        return out;
+    }
+
+    // The tabs an extension may see, in the strip's order. A popup opened
+    // as a tab is not one of them: it stands for the tab it was opened over.
+    std::vector<Tab*> tabs_for(ext::Installed const& extension)
+    {
+        std::vector<Tab*> out;
+        for (Tab& tab : tabs) {
+            if (tab.popup_over == 0 && extension_sees(extension, tab))
+                out.push_back(&tab);
+        }
+        return out;
+    }
+
+    std::string window_json(ext::Loaded const& extension, bool with_tabs)
+    {
+        std::string out = "{\"id\":1,\"focused\":" + std::string(window_active ? "true" : "false")
+            + ",\"incognito\":false,\"type\":\"normal\",\"state\":\"normal\",\"alwaysOnTop\":false,\"top\":0,\"left\":0,\"width\":"
+            + std::to_string(width) + ",\"height\":" + std::to_string(height);
+        if (with_tabs) {
+            std::uint64_t const front = front_tab_for_extensions();
+            out += ",\"tabs\":[";
+            bool first = true;
+            for (Tab* const tab : tabs_for(extension.entry)) {
+                out += (first ? "" : ",") + tab_json(*tab, extension, front);
+                first = false;
+            }
+            out += "]";
+        }
+        return out + "}";
+    }
+
+    // An address an extension asks a tab to go to: one of its own pages
+    // (written from its root), or an address of the web. Never a script,
+    // a local file or another extension's page.
+    static std::optional<net::Url> extension_destination(ext::Loaded const& extension, std::string const& text)
+    {
+        std::optional<net::Url> const base = net::parse_url(extension.entry.base_address());
+        std::optional<net::Url> url = net::parse_url(text, base ? &*base : nullptr);
+        if (!url)
+            return std::nullopt;
+        bool const own = ext::is_extension_scheme(url->scheme) && url->host == extension.entry.host;
+        bool const blank = url->scheme == "about" && (url->serialize_path() == "blank" || url->serialize_path() == "newtab");
+        if (!own && !blank && !is_web_scheme(url->scheme))
+            return std::nullopt;
+        return url;
+    }
+
+    ext::ApiAnswer extension_shell_call(std::uint64_t caller_id, std::string const& method, std::string const& args_json)
+    {
+        ext::ApiAnswer answer;
+        auto const failed = [&answer](std::string words) {
+            answer.error = std::move(words);
+            return answer;
+        };
+        std::optional<ext::Context> const caller = extensions->bus().context(caller_id);
+        std::shared_ptr<ext::Loaded const> const extension = caller ? extensions->open(caller->extension) : nullptr;
+        std::optional<ext::Installed> const installed = caller ? extensions->find(caller->extension) : std::nullopt;
+        std::optional<JsonValue> const args = JsonValue::parse(args_json);
+        if (!extension || !installed || !installed->enabled || !args || !args->is_object())
+            return failed("The extension is no longer running here.");
+        auto const flag = [](JsonValue const* in, std::string_view key) -> std::optional<bool> {
+            JsonValue const* const value = in ? in->get(key) : nullptr;
+            return value && value->is_bool() ? std::optional<bool>(value->as_bool()) : std::nullopt;
+        };
+        auto const number = [](JsonValue const* in, std::string_view key) -> std::optional<double> {
+            JsonValue const* const value = in ? in->get(key) : nullptr;
+            return value && value->is_number() ? std::optional<double>(value->as_number()) : std::nullopt;
+        };
+        auto const text = [](JsonValue const* in, std::string_view key) -> std::optional<std::string> {
+            JsonValue const* const value = in ? in->get(key) : nullptr;
+            return value && value->is_string() ? std::optional<std::string>(value->as_string()) : std::nullopt;
+        };
+        std::uint64_t const front = front_tab_for_extensions();
+        std::vector<Tab*> const seen = tabs_for(*installed);
+        // The tab a call names, or the one in front when it names none.
+        auto const named_tab = [&](JsonValue const* in, std::string_view key) -> Tab* {
+            std::optional<double> const given = number(in, key);
+            std::uint64_t const wanted = given ? static_cast<std::uint64_t>(std::max(0.0, *given)) : front;
+            for (Tab* const tab : seen) {
+                if (tab_id(*tab) == wanted)
+                    return tab;
+            }
+            return nullptr;
+        };
+        auto const no_tab = [&](JsonValue const* in, std::string_view key) {
+            std::optional<double> const given = number(in, key);
+            return failed(given ? "No tab with id: " + std::to_string(static_cast<long long>(*given)) + "." : std::string("There is no tab in front."));
+        };
+        JsonValue const* const props = args->get("props");
+
+        if (method == "tabs.query") {
+            JsonValue const* const query = args->get("query");
+            std::vector<ext::MatchPattern> patterns;
+            bool by_address = false;
+            if (JsonValue const* const urls = query ? query->get("url") : nullptr) {
+                by_address = true;
+                auto const add = [&patterns](JsonValue const& one) {
+                    if (!one.is_string())
+                        return;
+                    if (std::optional<ext::MatchPattern> pattern = ext::MatchPattern::parse(one.as_string()))
+                        patterns.push_back(std::move(*pattern));
+                };
+                if (urls->is_array()) {
+                    for (JsonValue const& one : urls->as_array())
+                        add(one);
+                } else {
+                    add(*urls);
+                }
+            }
+            std::optional<double> const window = number(query, "windowId");
+            bool const other_window = (window && *window != 1 && *window != -2) || flag(query, "currentWindow") == std::optional<bool>(false)
+                || flag(query, "lastFocusedWindow") == std::optional<bool>(false);
+            std::optional<std::string> const kind = text(query, "windowType");
+            answer.json = "[";
+            bool first = true;
+            for (Tab* const tab : seen) {
+                bool const in_front = tab_id(*tab) == front;
+                if (other_window || (kind && *kind != "normal"))
+                    break;
+                if (std::optional<bool> const wanted = flag(query, "active"); wanted && *wanted != in_front)
+                    continue;
+                if (std::optional<bool> const wanted = flag(query, "highlighted"); wanted && *wanted != in_front)
+                    continue;
+                if (std::optional<bool> const wanted = flag(query, "pinned"); wanted && *wanted != tab->pinned)
+                    continue;
+                if (std::optional<bool> const wanted = flag(query, "audible"); wanted && *wanted)
+                    continue;
+                if (std::optional<bool> const wanted = flag(query, "discarded"); wanted && *wanted)
+                    continue;
+                if (std::optional<std::string> const wanted = text(query, "status"); wanted && *wanted != (tab_loading(*tab) ? "loading" : "complete"))
+                    continue;
+                if (std::optional<double> const wanted = number(query, "index"); wanted && static_cast<std::size_t>(*wanted) != index_of(*tab))
+                    continue;
+                HistoryEntry const* const entry = tab->current();
+                bool const own = entry && ext::is_extension_scheme(entry->url.scheme) && entry->url.host == installed->host;
+                bool const known = entry && (own || extension->manifest.has_permission("tabs") || extension->manifest.has_host_access(entry->url));
+                if (by_address) {
+                    // By address only among the tabs whose address it may know.
+                    if (!known || std::none_of(patterns.begin(), patterns.end(), [&](ext::MatchPattern const& pattern) { return pattern.matches(entry->url); }))
+                        continue;
+                }
+                if (std::optional<std::string> const wanted = text(query, "title"); wanted && (!known || !ext::glob_matches(*wanted, entry->title)))
+                    continue;
+                answer.json += (first ? "" : ",") + tab_json(*tab, *extension, front);
+                first = false;
+            }
+            answer.json += "]";
+            return answer;
+        }
+        if (method == "tabs.get") {
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab || !number(&*args, "tab"))
+                return no_tab(&*args, "tab");
+            answer.json = tab_json(*tab, *extension, front);
+            return answer;
+        }
+        if (method == "tabs.getCurrent") {
+            // The tab the calling page is in; a background is in none.
+            for (Tab* const tab : seen) {
+                if (caller->tab != 0 && tab_id(*tab) == caller->tab)
+                    answer.json = tab_json(*tab, *extension, front);
+            }
+            return answer;
+        }
+        if (method == "tabs.create" || method == "windows.create") {
+            std::vector<net::Url> where;
+            auto const take = [&](JsonValue const* value) {
+                if (!value || !value->is_string())
+                    return true;
+                std::optional<net::Url> url = extension_destination(*extension, value->as_string());
+                if (!url)
+                    return false;
+                where.push_back(std::move(*url));
+                return true;
+            };
+            JsonValue const* const url = props ? props->get("url") : nullptr;
+            bool allowed = true;
+            if (url && url->is_array()) {
+                for (JsonValue const& one : url->as_array())
+                    allowed = take(&one) && allowed;
+            } else {
+                allowed = take(url);
+            }
+            if (!allowed)
+                return failed("Illegal URL: an extension can open its own pages and pages of the web.");
+            if (where.empty())
+                where.push_back(*net::parse_url("about:newtab"));
+            bool const to_front = flag(props, "active").value_or(true);
+            std::vector<std::uint64_t> before;
+            for (Tab& tab : tabs)
+                before.push_back(tab_id(tab));
+            // In the caller's container, beside the tab in front.
+            std::string container;
+            for (Tab const& tab : tabs) {
+                if (tab.id == (caller->tab != 0 ? caller->tab : front))
+                    container = tab.container;
+            }
+            Tab* made = nullptr;
+            for (std::size_t i = 0; i < where.size(); ++i) {
+                open_tab_beside(container, where[i], std::min(active, tabs.empty() ? 0 : tabs.size() - 1), to_front && i == 0);
+                for (Tab& tab : tabs) {
+                    if (std::find(before.begin(), before.end(), tab_id(tab)) == before.end()) {
+                        if (!made)
+                            made = &tab;
+                        before.push_back(tab.id);
+                    }
+                }
+            }
+            if (made && flag(props, "pinned").value_or(false)) {
+                std::uint64_t const id = made->id;
+                set_pinned(index_of(*made), true);
+                made = nullptr;
+                for (Tab& tab : tabs) {
+                    if (tab.id == id)
+                        made = &tab;
+                }
+            }
+            if (method == "windows.create")
+                answer.json = window_json(*extension, true);
+            else if (made)
+                answer.json = tab_json(*made, *extension, front_tab_for_extensions());
+            return answer;
+        }
+        if (method == "tabs.update") {
+            Tab* tab = named_tab(&*args, "tab");
+            if (!tab)
+                return no_tab(&*args, "tab");
+            std::uint64_t const id = tab->id;
+            if (std::optional<std::string> const to = text(props, "url")) {
+                std::optional<net::Url> const url = extension_destination(*extension, *to);
+                if (!url)
+                    return failed("Illegal URL: an extension can send a tab to its own pages and to pages of the web.");
+                queue(index_of(*tab), *url, Mode::Push);
+            }
+            if (std::optional<bool> const pinned = flag(props, "pinned"))
+                set_pinned(index_of(*tab), *pinned);
+            for (Tab& now : tabs) {
+                if (now.id == id)
+                    tab = &now;
+            }
+            if (flag(props, "active").value_or(false) || flag(props, "highlighted").value_or(false))
+                select_tab(index_of(*tab));
+            answer.json = tab_json(*tab, *extension, front_tab_for_extensions());
+            return answer;
+        }
+        if (method == "tabs.reload") {
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab)
+                return no_tab(&*args, "tab");
+            reload_tab(index_of(*tab));
+            return answer;
+        }
+        if (method == "tabs.duplicate") {
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab || !number(&*args, "tab"))
+                return no_tab(&*args, "tab");
+            std::vector<std::uint64_t> before;
+            for (Tab& one : tabs)
+                before.push_back(tab_id(one));
+            duplicate_tab(index_of(*tab));
+            for (Tab& one : tabs) {
+                if (std::find(before.begin(), before.end(), tab_id(one)) == before.end())
+                    answer.json = tab_json(one, *extension, front_tab_for_extensions());
+            }
+            return answer;
+        }
+        if (method == "tabs.remove") {
+            std::vector<std::uint64_t> ids;
+            if (JsonValue const* const list = args->get("tabs"); list && list->is_array()) {
+                for (JsonValue const& one : list->as_array()) {
+                    if (one.is_number())
+                        ids.push_back(static_cast<std::uint64_t>(std::max(0.0, one.as_number())));
+                }
+            }
+            // Every one named has to be there before any is closed.
+            for (std::uint64_t const id : ids) {
+                if (std::none_of(seen.begin(), seen.end(), [&](Tab* tab) { return tab->id == id; }))
+                    return failed("No tab with id: " + std::to_string(id) + ".");
+            }
+            for (std::uint64_t const id : ids) {
+                for (std::size_t i = 0; i < tabs.size(); ++i) {
+                    if (tabs[i].id == id) {
+                        close_tab(i);
+                        break;
+                    }
+                }
+            }
+            return answer;
+        }
+        if (method == "windows.get" || method == "windows.getAll") {
+            JsonValue const* const info = args->get("info");
+            bool const with_tabs = flag(info && info->is_object() ? info : nullptr, "populate").value_or(false);
+            if (method == "windows.get") {
+                std::optional<double> const window = number(&*args, "window");
+                if (window && *window != 1 && *window != -2)
+                    return failed("No window with id: " + std::to_string(static_cast<long long>(*window)) + ".");
+                answer.json = window_json(*extension, with_tabs);
+            } else {
+                answer.json = "[" + window_json(*extension, with_tabs) + "]";
+            }
+            return answer;
+        }
+        return failed(method + " is not supported yet.");
+    }
+
+    // A page's call for the shell: asked of it here, and the answer left
+    // on the bus for the page that called, under the reply's number.
+    void answer_extension_call(std::uint64_t caller, std::uint64_t reply, std::string const& method, std::string const& args_json)
+    {
+        ext::ApiAnswer const answer = extension_shell_call(caller, method, args_json);
+        std::string event = "{\"type\":\"reply\",\"id\":" + std::to_string(reply);
+        if (!answer.error.empty())
+            event += ",\"error\":" + ext::json_quoted(answer.error);
+        else
+            event += ",\"result\":" + (answer.json.empty() ? std::string("null") : answer.json);
+        extensions->bus().post(caller, event + "}");
+    }
+
+    // What the tabs were when extensions were last told of them, and the
+    // telling: a tab that came, went, changed or came to the front since
+    // is an event of the API for every extension that may see it.
+    struct TabSeen {
+        std::uint64_t id = 0;
+        std::string url;
+        std::string title;
+        bool loading = false;
+        bool pinned = false;
+        bool private_tab = false;
+    };
+    std::vector<TabSeen> tabs_seen;
+    std::uint64_t front_seen = 0;
+
+    std::vector<TabSeen> tabs_now()
+    {
+        std::vector<TabSeen> now;
+        for (Tab& tab : tabs) {
+            if (tab.popup_over != 0)
+                continue;
+            TabSeen one;
+            one.id = tab_id(tab);
+            if (HistoryEntry const* const entry = tab.current()) {
+                one.url = entry->url.serialize();
+                one.title = entry->title;
+            }
+            one.loading = tab_loading(tab);
+            one.pinned = tab.pinned;
+            one.private_tab = is_private(tab.container);
+            now.push_back(std::move(one));
+        }
+        return now;
+    }
+    bool tabs_differ(std::vector<TabSeen> const& now, std::uint64_t front) const
+    {
+        auto const same = [](TabSeen const& a, TabSeen const& b) {
+            return a.id == b.id && a.url == b.url && a.title == b.title && a.loading == b.loading && a.pinned == b.pinned;
+        };
+        return front != front_seen || now.size() != tabs_seen.size() || !std::equal(now.begin(), now.end(), tabs_seen.begin(), same);
+    }
+    // Whether there is something about the tabs that extensions that are
+    // running have not been told yet: a turn of the shell's is owed.
+    bool extension_tabs_news()
+    {
+        if (engine_self || extensions->bus().empty())
+            return false;
+        return tabs_differ(tabs_now(), front_tab_for_extensions());
+    }
+
+    void tell_extensions_of_tabs()
+    {
+        if (engine_self)
+            return;
+        std::vector<TabSeen> now = tabs_now();
+        std::uint64_t const front = front_tab_for_extensions();
+        if (!tabs_differ(now, front))
+            return;
+        std::vector<TabSeen> const before = std::exchange(tabs_seen, now);
+        std::uint64_t const front_before = std::exchange(front_seen, front);
+        if (extensions->bus().empty())
+            return;
+        auto const event = [](std::string_view name, std::string const& args) {
+            return "{\"type\":\"event\",\"name\":\"" + std::string(name) + "\",\"args\":[" + args + "]}";
+        };
+        auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
+        for (ext::Installed const& installed : extensions->list()) {
+            if (!installed.enabled || extensions->bus().contexts(installed.id).empty())
+                continue;
+            std::shared_ptr<ext::Loaded const> const extension = extensions->open(installed.id);
+            if (!extension)
+                continue;
+            auto const tab_of_id = [&](std::uint64_t id) -> Tab* {
+                for (Tab& tab : tabs) {
+                    if (tab.id == id)
+                        return &tab;
+                }
+                return nullptr;
+            };
+            for (TabSeen const& gone : before) {
+                if (!installed.works_in(gone.private_tab) || std::any_of(now.begin(), now.end(), [&](TabSeen const& one) { return one.id == gone.id; }))
+                    continue;
+                extensions->bus().post_all(installed.id,
+                    event("tabs.onRemoved", std::to_string(gone.id) + ",{\"windowId\":1,\"isWindowClosing\":false}"), hears);
+            }
+            for (TabSeen const& one : now) {
+                Tab* const tab = tab_of_id(one.id);
+                if (!tab || !installed.works_in(one.private_tab))
+                    continue;
+                auto const was = std::find_if(before.begin(), before.end(), [&](TabSeen const& earlier) { return earlier.id == one.id; });
+                if (was == before.end()) {
+                    extensions->bus().post_all(installed.id, event("tabs.onCreated", tab_json(*tab, *extension, front)), hears);
+                    continue;
+                }
+                bool const own = one.url.starts_with(installed.base_address());
+                std::optional<net::Url> const url = net::parse_url(one.url);
+                bool const known = own || extension->manifest.has_permission("tabs") || (url && extension->manifest.has_host_access(*url));
+                std::string change;
+                auto const add = [&change](std::string const& member) { change += (change.empty() ? "" : ",") + member; };
+                auto const tell = [&] {
+                    if (!change.empty()) {
+                        extensions->bus().post_all(installed.id,
+                            event("tabs.onUpdated", std::to_string(one.id) + ",{" + change + "}," + tab_json(*tab, *extension, front)), hears);
+                    }
+                    change.clear();
+                };
+                // A tab that went elsewhere was loading, whether or not it was
+                // seen to be: said as loading with its new address, and then,
+                // where the load is over, as complete — the order a listener
+                // waiting for a page to finish counts on.
+                bool const went = was->url != one.url;
+                if (went || (one.loading && !was->loading)) {
+                    add("\"status\":\"loading\"");
+                    if (went && known)
+                        add("\"url\":" + ext::json_quoted(one.url));
+                    tell();
+                }
+                if (!one.loading && (went || was->loading))
+                    add("\"status\":\"complete\"");
+                if (was->title != one.title && known)
+                    add("\"title\":" + ext::json_quoted(one.title));
+                if (was->pinned != one.pinned)
+                    add(std::string("\"pinned\":") + (one.pinned ? "true" : "false"));
+                tell();
+            }
+            if (front != front_before && front != 0) {
+                Tab* const tab = tab_of_id(front);
+                if (tab && extension_sees(installed, *tab)) {
+                    std::string details = "{\"tabId\":" + std::to_string(front) + ",\"windowId\":1";
+                    if (front_before != 0)
+                        details += ",\"previousTabId\":" + std::to_string(front_before);
+                    extensions->bus().post_all(installed.id, event("tabs.onActivated", details + "}"), hears);
+                }
+            }
+        }
+    }
+
     bool extension_events_waiting() const
     {
         return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) {
@@ -3259,7 +3767,7 @@ struct Browser::Impl {
                 said.text_input_area = page.page_shown ? self->browser->text_input_area() : std::nullopt;
                 said.profile = page.profile;
                 said.account = self->browser->engine_account();
-                said.loading = self->browser->has_pending_load();
+                said.loading = self->browser->page_loading();
                 said_now = page.said_in_short(said);
                 // When the next turn is due: now, while there is a step of
                 // loading to take or a picture owed; at the next timer; and
@@ -3549,6 +4057,19 @@ struct Browser::Impl {
     // a tab opened, a theme put on — which is done when the shell next takes
     // a step of loading, as a window a page asks for always was.
     void ask_shell(ShellRequest request) { shell_requests.push_back(std::move(request)); }
+    // The same from a page that may itself be the shell's (where the tabs'
+    // pages are not in engines): asked either way, and done in a turn of
+    // the shell's own, never inside the script that asked.
+    void ask_of_shell(ShellRequest request) { shell_requests.push_back(std::move(request)); }
+    bool do_own_requests()
+    {
+        if (engine_self || shell_requests.empty())
+            return false;
+        ShellRequest const request = std::move(shell_requests.front());
+        shell_requests.erase(shell_requests.begin());
+        request(*this, active);
+        return true;
+    }
 
     // The shell does the oldest thing its tabs' pages have asked of it;
     // false when there is none.
@@ -8287,7 +8808,16 @@ struct Browser::Impl {
                 hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
                     return loaded->messages.get(name, substitutions);
                 };
-                hooks.extension_call = [member](std::string_view method, std::string_view arguments) {
+                hooks.extension_call = [this, member](std::string_view method, std::string_view arguments) {
+                    if (ext::is_shell_method(method)) {
+                        // The shell's to answer, on its own thread and in its
+                        // own turn; the answer comes back as a reply.
+                        std::uint64_t const reply = member->store->bus().new_id();
+                        ask_of_shell([caller = member->id, reply, method = std::string(method), arguments = std::string(arguments)](Impl& shell, std::size_t) {
+                            shell.answer_extension_call(caller, reply, method, arguments);
+                        });
+                        return bindings::ExtensionAnswer { "null", {}, reply };
+                    }
                     ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
                     return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
                 };
@@ -14609,7 +15139,7 @@ struct Browser::Impl {
         if (pages_in_engines) {
             if (!tab.engine)
                 return false;
-            return tab.engine->threaded ? tab.page_loading : tab.engine->browser->has_pending_load();
+            return tab.engine->threaded ? tab.page_loading : tab.engine->browser->page_loading();
         }
         std::size_t const index = index_of(tab);
         if (std::any_of(pending.begin(), pending.end(), [index](Pending const& load) { return load.tab == index; }))
@@ -26017,11 +26547,26 @@ void Browser::duplicate_tab(std::size_t index) { m_impl->duplicate_tab(index); }
 
 bool Browser::has_pending_load() const
 {
-    if (m_impl->downloads_pages_stale() || m_impl->desktop_answers_waiting())
+    if (page_loading())
         return true;
-    // An extension's page with something left for it to hear, and a
-    // background with a step to take.
-    if (m_impl->extension_events_waiting() || m_impl->side_pages_busy())
+    // An extension's page with something left for it to hear, a background
+    // with a step to take, something a page asked of the shell it is, and
+    // news of the tabs that extensions have not been told.
+    if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
+        || m_impl->extension_tabs_news())
+        return true;
+    // The same of each tab's page, where the pages are in engines without
+    // threads of their own.
+    if (m_impl->pages_in_engines && !m_impl->page_threads) {
+        return std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(),
+            [](Impl::Tab const& tab) { return tab.engine && tab.engine->browser->has_pending_load(); });
+    }
+    return false;
+}
+
+bool Browser::page_loading() const
+{
+    if (m_impl->downloads_pages_stale() || m_impl->desktop_answers_waiting())
         return true;
     if (m_impl->page_threads) {
         // As the pages last said.
@@ -26033,7 +26578,7 @@ bool Browser::has_pending_load() const
         // has asked of the shell.
         return m_impl->page_requests_waiting()
             || std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(),
-                [](Impl::Tab const& tab) { return tab.engine && tab.engine->browser->has_pending_load(); });
+                [](Impl::Tab const& tab) { return tab.engine && tab.engine->browser->page_loading(); });
     }
     if (load_ready() || m_impl->any_navigating())
         return true;
@@ -26083,6 +26628,9 @@ bool Browser::tick()
     bool const desktop_heard = m_impl->hear_desktop();
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
     m_impl->sync_extension_pages();
+    m_impl->tell_extensions_of_tabs();
+    if (m_impl->do_own_requests())
+        return true;
     if (m_impl->page_threads) {
         m_impl->hear_pages();
         m_impl->tell_shown();

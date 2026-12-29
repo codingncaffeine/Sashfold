@@ -53,7 +53,7 @@ assert-console left:2:b
 page-script chrome.permissions.contains({permissions: ["tabs"], origins: ["https://*.example.org/*"]}).then(yes => chrome.permissions.contains({permissions: ["cookies"]}).then(no => console.log("permissions:" + yes + ":" + no)))
 assert-console permissions:true:false
 # What is not built yet is not there to be mistaken for working.
-page-script console.log("later:" + typeof chrome.tabs + ":" + typeof chrome.webRequest)
+page-script console.log("later:" + typeof chrome.cookies + ":" + typeof chrome.webRequest)
 assert-console later:undefined:undefined
 # Another page of the extension reads the same storage.
 open chrome-extension://degkfnehkilfheoamlbfkpdcbdjcpgbe/options.html

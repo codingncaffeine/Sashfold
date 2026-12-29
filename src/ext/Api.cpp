@@ -183,6 +183,11 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
 
 }
 
+bool is_shell_method(std::string_view method)
+{
+    return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.");
+}
+
 std::string sender_json(Context const& context)
 {
     std::string out = "{\"id\":" + json_string(context.extension);

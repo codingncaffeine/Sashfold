@@ -14,6 +14,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         return true;
     } else if (message.kind === "promise") {
         return Promise.resolve("promised");
+    } else if (message.kind === "events") {
+        sendResponse(seen.splice(0));
     } else if (message.kind === "where") {
         sendResponse({ background: typeof document, url: location.pathname });
     }
@@ -28,3 +30,13 @@ chrome.runtime.onConnect.addListener(function (port) {
             port.postMessage({ got: message, name: port.name });
     });
 });
+
+// What it hears of the tabs, kept until a page asks for it.
+const seen = [];
+chrome.tabs.onCreated.addListener(function (tab) { seen.push("created:" + typeof tab.id + ":" + tab.active); });
+chrome.tabs.onUpdated.addListener(function (id, change, tab) {
+    if (change.status === "complete")
+        seen.push("complete:" + tab.url);
+});
+chrome.tabs.onActivated.addListener(function (info) { seen.push("activated:" + typeof info.tabId); });
+chrome.tabs.onRemoved.addListener(function (id, info) { seen.push("removed:" + info.isWindowClosing); });

@@ -31,6 +31,10 @@ struct ApiAnswer {
 // with an error that names it.
 ApiAnswer answer_call(Store& store, std::uint64_t caller, std::string_view method, std::string_view args_json);
 
+// Whether the method is one the shell that keeps the tabs answers (its
+// tabs and windows), which the page's host hands on to it.
+bool is_shell_method(std::string_view method);
+
 // What a context says of itself to whoever it sends a message: the
 // `sender` a listener is handed.
 std::string sender_json(Context const& context);

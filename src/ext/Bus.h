@@ -73,6 +73,8 @@ public:
     // Whether any context has events it has not taken; whether this one has.
     bool waiting() const;
     bool waiting(std::uint64_t id) const;
+    // Whether no context has joined at all.
+    bool empty() const;
     // An event for the extension's background, whenever it next starts: it
     // is the first thing left for the background that joins.
     void greet(std::string_view extension, std::string event);

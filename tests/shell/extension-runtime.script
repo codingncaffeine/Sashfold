@@ -45,6 +45,40 @@ assert-console port closed:undefined
 page-script chrome.storage.local.set({note: "kept"})
 assert-console popup heard:local:note
 
+# The tabs, as the extension sees them: the one in front, itself, and one
+# it opens behind — which its background hears of, with the page's address
+# once it has loaded.
+page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => console.log("front:" + t.length + ":" + t[0].url + ":" + t[0].active + ":" + t[0].title + ":" + t[0].status))
+assert-console front:1:chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html:true:Runner popup:complete
+page-script chrome.tabs.getCurrent().then(mine => chrome.tabs.get(mine.id)).then(t => console.log("current:" + t.index + ":" + t.windowId + ":" + t.incognito))
+assert-console current:0:1:false
+page-script chrome.runtime.sendMessage({kind: "events"}).then(() => chrome.tabs.create({url: "options.html", active: false})).then(t => console.log("made:" + t.active + ":" + t.index))
+assert-console made:false:1
+assert-tabs 2
+page-script chrome.runtime.sendMessage({kind: "events"}).then(e => console.log("heard:" + e.join(" ")))
+assert-console heard:created:number:false complete:chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/options.html
+page-script chrome.tabs.query({url: "chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/options.html"}).then(found => chrome.tabs.query({}).then(all => console.log("found:" + found.length + ":" + found[0].title + ":" + all.length + ":" + all.map(t => t.active).join())))
+assert-console found:1:Runner options:2:true,false
+# Brought to the front, sent elsewhere, and closed.
+page-script chrome.tabs.query({active: false}).then(t => chrome.tabs.update(t[0].id, {active: true})).then(t => console.log("fronted:" + t.active))
+assert-title Runner options
+select-tab 0
+assert-console fronted:true
+page-script chrome.tabs.query({index: 1}).then(t => chrome.tabs.update(t[0].id, {url: "popup.html?second"}).then(() => chrome.tabs.get(t[0].id))).then(t => console.log("sent:" + typeof t.id))
+assert-console sent:number
+page-script chrome.tabs.query({index: 1}).then(t => console.log("there:" + t[0].url))
+assert-console there:chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html?second
+page-script chrome.tabs.query({index: 1}).then(t => chrome.tabs.remove(t[0].id)).then(() => chrome.tabs.query({})).then(all => console.log("closed:" + all.length))
+assert-console closed:1
+assert-tabs 1
+page-script chrome.runtime.sendMessage({kind: "events"}).then(e => console.log("after:" + e.filter(x => x.startsWith("removed") || x.startsWith("activated")).join(" ")))
+assert-console after:activated:number activated:number removed:false
+# What it may not open, and a tab that is not there.
+page-script chrome.tabs.create({url: "file:///etc/hostname"}).catch(e => chrome.tabs.get(987654).catch(f => console.log("refused:" + e.message.slice(0, 11) + ":" + f.message)))
+assert-console refused:Illegal URL:No tab with id: 987654.
+page-script chrome.windows.getCurrent({populate: true}).then(w => chrome.windows.getAll().then(all => console.log("window:" + w.id + ":" + w.type + ":" + w.tabs.length + ":" + all.length)))
+assert-console window:1:normal:1:1
+
 # Turned off, its background is gone and its pages answer for nothing.
 open about:addons
 click-text Turn
