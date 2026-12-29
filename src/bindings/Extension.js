@@ -1593,11 +1593,22 @@ function watched(target, path, told)
 // A user script has the messages between it and its extension, and no more.
 const userRuntime = { id, sendMessage: runtime.sendMessage, connect: runtime.connect, onMessage: runtime.onMessage, onConnect: runtime.onConnect };
 ObjectDefineProperty(userRuntime, "lastError", ObjectGetOwnPropertyDescriptor(runtime, "lastError"));
+// An element's shadow tree, open or closed: an extension's own scripts may
+// look inside what a page's scripts may not. Chrome has it as a function,
+// and Firefox as a property of every element in a content script's world.
+const dom = { openOrClosedShadowRoot(element) { return bridge.shadowRoot(element); } };
+if (gecko && bridge.content && !bridge.userScript && global.Element !== undefined) {
+    ObjectDefineProperty(global.Element.prototype, "openOrClosedShadowRoot", {
+        get() { return bridge.shadowRoot(this); },
+        enumerable: false,
+        configurable: true,
+    });
+}
 const api = bridge.userScript
     ? { runtime: userRuntime }
     : bridge.content
-    ? { runtime, i18n, storage, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
-    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms, management };
+    ? { runtime, i18n, storage, dom, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
+    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms, management, dom };
 if (!bridge.content)
     ObjectAssign(api, waiting_namespaces);
 if (bridge.content) {

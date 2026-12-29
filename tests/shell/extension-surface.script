@@ -122,3 +122,7 @@ assert-console marks after:undefined:undefined:Surface (end)
 # end and so reaches back past the near edge of a room too narrow for it.
 press-extension 0
 assert-panel Toolbox 240x91 at 651,74
+
+# A shadow tree the page made closed: the page's own scripts are refused
+# it, and the extension's script in the page reads it.
+assert-console shadow:closed words:null:null (end)

@@ -180,6 +180,18 @@ void install_extension_api(Realm::Internals& in)
         std::cerr << "ext: " << *text << "\n";
         return js::Value::undefined();
     })));
+    // shadowRoot(element): the element's shadow tree whether it was made
+    // open or closed, as this world sees it; null for an element with none,
+    // and for what is no element. For an extension's own scripts, which
+    // both browsers let look inside (dom.openOrClosedShadowRoot).
+    put("shadowRoot", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        NodeWrapper* const wrapper = internals.wrapper_of(js::argument(args, 0));
+        if (!wrapper || !wrapper->node().is_element())
+            return js::Value::null();
+        dom::ShadowRoot* const shadow = static_cast<dom::Element&>(wrapper->node()).shadow_root();
+        return shadow ? js::Value::object(internals.wrap(*shadow)) : js::Value::null();
+    })));
     put("background", js::Value::boolean(context->background));
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));

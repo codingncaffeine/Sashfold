@@ -61,3 +61,9 @@ control row
 file src/ui/Browser.cpp
 fails 124
 plant s~short_of = std::min\(short_of, reach_back\(child\)\);~short_of = std::min(short_of, 0 * reach_back(child));~
+
+# A closed shadow tree is closed to an extension's script too.
+control shadow
+file src/bindings/Extension.cpp
+fails 128
+plant s~return shadow \? js::Value::object\(internals\.wrap\(\*shadow\)\) : js::Value::null\(\);~return shadow \&\& shadow->mode == dom::ShadowRoot::Mode::Open ? js::Value::object(internals.wrap(*shadow)) : js::Value::null();~
