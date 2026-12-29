@@ -7736,6 +7736,31 @@ void test_web_audio_offline()
 // the state an enumerated attribute is in, the rules for reading a number out
 // of an attribute, the numbers a setter refuses, and the ones it replaces
 // with the attribute's default.
+// An attribute's node is a Node: what a Node has is there to be asked, and
+// answers as one that lies in no tree.
+void test_an_attribute_is_a_node()
+{
+    auto page = loaded("<!DOCTYPE html><p id=p title=Words class=a>x</p>");
+    page->eval("var p = document.getElementById('p'); var title = p.getAttributeNode('title'); var copy = title.cloneNode(true);");
+    CHECK_EQ(page->string("(title instanceof Node) + ':' + (title instanceof Attr) + ':' + (Object.getPrototypeOf(Attr.prototype) === Node.prototype)"),
+        "true:true:true");
+    CHECK_EQ(page->string("title.nodeType + ':' + title.nodeName + ':' + title.nodeValue + ':' + title.textContent"), "2:title:Words:Words");
+    CHECK_EQ(page->string("String(title.parentNode) + ':' + String(title.firstChild) + ':' + title.hasChildNodes() + ':' + title.isConnected"),
+        "null:null:false:false");
+    CHECK_EQ(page->string("(title.ownerDocument === document) + ':' + (title.getRootNode() === title) + ':' + title.isSameNode(title) + ':' + title.contains(copy)"),
+        "true:true:true:false");
+    // A copy has the name and the value, belongs to no element, and is its
+    // own: changing it changes nothing of the element's.
+    CHECK_EQ(page->string("copy.name + ':' + copy.value + ':' + String(copy.ownerElement) + ':' + (copy === title) + ':' + copy.isEqualNode(title)"),
+        "title:Words:null:false:true");
+    page->eval("copy.value = 'Other';");
+    CHECK_EQ(page->string("p.getAttribute('title') + ':' + copy.value + ':' + copy.isEqualNode(title) + ':' + title.isEqualNode(p.getAttributeNode('class'))"),
+        "Words:Other:false:false");
+    // And it can be put on another element.
+    page->eval("var q = document.createElement('q'); q.setAttributeNode(copy);");
+    CHECK_EQ(page->string("q.getAttribute('title') + ':' + (copy.ownerElement === q)"), "Other:true");
+}
+
 void test_reflected_attributes()
 {
     auto page = loaded("<!DOCTYPE html><body><div id=d></div></body>");
@@ -8220,5 +8245,6 @@ int main()
     test_an_mp3_file_plays();
     test_web_audio_offline();
     test_granted_sites_and_linked_sheets();
+    test_an_attribute_is_a_node();
     return test::report("test_bindings");
 }

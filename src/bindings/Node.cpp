@@ -2450,7 +2450,9 @@ void install_nodes(Realm::Internals& in)
             }
             return js::Value::undefined();
         });
-    js::Object* attr_proto = define_interface(in, "Attr", nullptr);
+    // An Attr is a Node (DOM §4.9.2), though no node of a tree: what a Node
+    // has that makes sense of one is the Attr's own to answer.
+    js::Object* attr_proto = define_interface(in, "Attr", node);
     install_attributes(in, *attr_proto, *named_node_map);
     auto const item = [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
         if (!collection_length(this_value))

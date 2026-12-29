@@ -529,6 +529,74 @@ void install_attributes(Realm::Internals& setup, js::Object& attr_prototype, js:
     });
     for (std::string_view const name : { "value", "nodeValue", "textContent" })
         define_getter(setup, attr_prototype, name, attr_value, set_attr_value);
+    // The rest of what a Node has, as an attribute has it: it lies in no
+    // tree, has nothing under it, and a copy of it belongs to no element.
+    define_operation(interpreter, attr_prototype, "cloneNode", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<AttrObject*> const attr = this_attr(interp, this_value);
+        if (!attr)
+            return std::nullopt;
+        dom::Attr const* const attribute = attribute_of(**attr);
+        return new_attr(internals_of(interp), (*attr)->namespace_uri, (*attr)->prefix, (*attr)->local_name, attribute ? attribute->value : (*attr)->value);
+    });
+    define_getter(setup, attr_prototype, "ownerDocument", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<AttrObject*> const attr = this_attr(interp, this_value);
+        if (!attr)
+            return std::nullopt;
+        Realm::Internals& in = internals_of(interp);
+        dom::Element* const element = owner_element(**attr);
+        return js::Value::object(in.wrap(element ? element->document() : *in.document));
+    });
+    for (std::string_view const name : { "parentNode", "parentElement", "firstChild", "lastChild", "previousSibling", "nextSibling" }) {
+        define_getter(setup, attr_prototype, name, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            if (!this_attr(interp, this_value))
+                return std::nullopt;
+            return js::Value::null();
+        });
+    }
+    define_getter(setup, attr_prototype, "isConnected", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        if (!this_attr(interp, this_value))
+            return std::nullopt;
+        return js::Value::boolean(false);
+    });
+    define_operation(interpreter, attr_prototype, "hasChildNodes", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        if (!this_attr(interp, this_value))
+            return std::nullopt;
+        return js::Value::boolean(false);
+    });
+    define_operation(interpreter, attr_prototype, "getRootNode", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        if (!this_attr(interp, this_value))
+            return std::nullopt;
+        return this_value;
+    });
+    define_operation(interpreter, attr_prototype, "normalize", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        if (!this_attr(interp, this_value))
+            return std::nullopt;
+        return js::Value::undefined();
+    });
+    for (std::string_view const name : { "isSameNode", "contains" }) {
+        define_operation(interpreter, attr_prototype, name, 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            if (!this_attr(interp, this_value))
+                return std::nullopt;
+            js::Value const other = js::argument(args, 0);
+            return js::Value::boolean(other.is_object() && this_value.is_object() && other.as_object() == this_value.as_object());
+        });
+    }
+    // Equal: the same name, in the same namespace, with the same value.
+    define_operation(interpreter, attr_prototype, "isEqualNode", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<AttrObject*> const attr = this_attr(interp, this_value);
+        if (!attr)
+            return std::nullopt;
+        js::Value const given = js::argument(args, 0);
+        auto* const other = given.is_object() ? dynamic_cast<AttrObject*>(given.as_object()) : nullptr;
+        if (!other)
+            return js::Value::boolean(false);
+        auto const value_of = [](AttrObject& one) {
+            dom::Attr const* const attribute = attribute_of(one);
+            return attribute ? attribute->value : one.value;
+        };
+        return js::Value::boolean((*attr)->namespace_uri == other->namespace_uri && (*attr)->local_name == other->local_name
+            && value_of(**attr) == value_of(*other));
+    });
 
     define_getter(setup, map_prototype, "length", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<NamedNodeMapObject*> const map = this_map(interp, this_value);
