@@ -329,6 +329,29 @@ int main(int argc, char** argv)
             std::swap(swapped.proofs[0].signature, swapped.proofs[1].signature);
             CHECK(!verify_crx(swapped, crx));
         }
+        // A package signed by a key of 1,024 bits, as those first
+        // published long ago still are, is its publisher's; a key smaller
+        // than that proves nothing.
+        std::vector<std::uint8_t> const old_key = file_bytes(fixtures + "/sample-old-key.crx");
+        std::optional<CrxHeader> const old_header = parse_crx_header(old_key);
+        CHECK(old_header.has_value());
+        if (old_header) {
+            CHECK_EQ(old_header->proofs.size(), std::size_t { 1 });
+            CHECK_EQ(old_header->proofs[0].signature.size(), std::size_t { 128 });
+            std::string id;
+            CHECK(verify_crx(*old_header, old_key, &id));
+            CHECK_EQ(id, std::string("aafjkdhhbgpmojgegmdcolodajeggali"));
+            std::vector<std::uint8_t> changed = old_key;
+            changed[changed.size() - 40] ^= 0x01;
+            CHECK(!verify_crx(*old_header, changed));
+        }
+        std::vector<std::uint8_t> const weak_key = file_bytes(fixtures + "/sample-weak-key.crx");
+        std::optional<CrxHeader> const weak_header = parse_crx_header(weak_key);
+        CHECK(weak_header.has_value());
+        if (weak_header) {
+            CHECK_EQ(weak_header->proofs[0].signature.size(), std::size_t { 64 });
+            CHECK(!verify_crx(*weak_header, weak_key));
+        }
         // The older format, and bytes that stop short.
         std::vector<std::uint8_t> version_two = crx;
         version_two[4] = 2;

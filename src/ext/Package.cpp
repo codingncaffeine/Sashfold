@@ -3,6 +3,7 @@
 #include "ext/XpiSignature.h"
 
 #include "core/Base64.h"
+#include "crypto/Rsa.h"
 #include "crypto/Sha2.h"
 #include "net/tls/X509.h"
 
@@ -227,18 +228,29 @@ bool verify_crx(CrxHeader const& header, std::span<std::uint8_t const> bytes, st
     std::span<std::uint8_t const> const archive = bytes.subspan(header.archive_offset);
     message.insert(message.end(), archive.begin(), archive.end());
 
+    // An extension keeps the key it was first published with, and the
+    // stores still hand out packages whose key is an RSA key of 1,024 bits:
+    // such a key is taken here as both browsers take it, and none smaller.
+    constexpr std::size_t smallest_rsa_bits = 1024;
+    crypto::Sha256::Digest const message_digest = crypto::Sha256::hash(message);
+
     bool named_key_proved = false;
     for (CrxHeader::Proof const& proof : header.proofs) {
         std::optional<tls::PublicKey> const key = tls::parse_public_key(proof.public_key);
         if (!key)
             return false;
-        tls::SignatureAlgorithm algorithm;
-        algorithm.kind = proof.ecdsa ? tls::SignatureKind::Ecdsa : tls::SignatureKind::RsaPkcs1;
-        algorithm.hash = crypto::HashId::Sha256;
         if ((proof.ecdsa && key->kind != tls::PublicKey::Kind::Ec) || (!proof.ecdsa && key->kind != tls::PublicKey::Kind::Rsa))
             return false;
-        if (!tls::verify_signature(*key, algorithm, message, proof.signature))
+        if (proof.ecdsa) {
+            tls::SignatureAlgorithm algorithm;
+            algorithm.kind = tls::SignatureKind::Ecdsa;
+            algorithm.hash = crypto::HashId::Sha256;
+            if (!tls::verify_signature(*key, algorithm, message, proof.signature))
+                return false;
+        } else if (key->rsa.n.bit_length() < smallest_rsa_bits
+            || !crypto::rsa_verify_pkcs1_v15_any(key->rsa, crypto::HashId::Sha256, message_digest, proof.signature)) {
             return false;
+        }
         crypto::Sha256::Digest const digest = crypto::Sha256::hash(proof.public_key);
         if (std::equal(header.crx_id.begin(), header.crx_id.end(), digest.begin()))
             named_key_proved = true;
