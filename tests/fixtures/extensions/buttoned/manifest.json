@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Buttoned",
+  "version": "1.0",
+  "description": "A fixture that is a toolbar button with a popup, and nothing else.",
+  "action": { "default_title": "Buttoned", "default_popup": "popup.html" }
+}

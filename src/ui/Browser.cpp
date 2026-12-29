@@ -2732,6 +2732,14 @@ struct Browser::Impl {
             page.reply = 0;
         }
     }
+    // Whether what is installed has changed since the shell last brought
+    // its backgrounds and toolbar buttons in line with it: a step owed,
+    // which an extension with no background would otherwise wait for
+    // until something else woke the shell.
+    bool extensions_unsynced() const
+    {
+        return !engine_self && extensions && extensions->changes() != extensions_seen;
+    }
     // Whether an offscreen document's coming has yet to be told.
     bool offscreen_untold() const
     {
@@ -4958,25 +4966,37 @@ struct Browser::Impl {
 
     // The right edge of the box that reaches farthest right, of a box and
     // everything in it.
-    static float reach_across(layout::Fragment const& box)
+    // (What a box clips is not counted: a row of panes of which one shows,
+    // the rest kept out of sight past its edge, is as wide as the box that
+    // clips them. `outermost` is the body's own box, whose overflow is the
+    // viewport's and clips nothing here.)
+    static bool clips_across(layout::Fragment const& box)
+    {
+        return box.style != nullptr && box.style->overflow_x != css::Overflow::Visible;
+    }
+    static float reach_across(layout::Fragment const& box, bool outermost = true)
     {
         float reach = box.element ? box.x + box.width : 0.0f;
+        if (!outermost && clips_across(box))
+            return reach;
         for (layout::TextRun const& run : box.runs)
             reach = std::max(reach, run.x + run.width);
         for (layout::Fragment const& child : box.children)
-            reach = std::max(reach, reach_across(child));
+            reach = std::max(reach, reach_across(child, false));
         return reach;
     }
 
     // The left edge of the box that reaches farthest left of the page's own
     // left edge, of a box and everything in it: 0 where none does.
-    static float reach_back(layout::Fragment const& box)
+    static float reach_back(layout::Fragment const& box, bool outermost = true)
     {
         float reach = box.element ? std::min(0.0f, box.x) : 0.0f;
+        if (!outermost && clips_across(box))
+            return reach;
         for (layout::TextRun const& run : box.runs)
             reach = std::min(reach, run.x);
         for (layout::Fragment const& child : box.children)
-            reach = std::min(reach, reach_back(child));
+            reach = std::min(reach, reach_back(child, false));
         return reach;
     }
 
@@ -28642,7 +28662,7 @@ bool Browser::has_pending_load() const
     // with a step to take, something a page asked of the shell it is, and
     // news of the tabs that extensions have not been told.
     if (m_impl->extension_events_waiting() || m_impl->side_pages_busy() || (!m_impl->engine_self && !m_impl->shell_requests.empty())
-        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->offscreen_untold())
+        || m_impl->extension_tabs_news() || m_impl->panel_unsettled() || m_impl->offscreen_untold() || m_impl->extensions_unsynced())
         return true;
     // The same of each tab's page, where the pages are in engines without
     // threads of their own.

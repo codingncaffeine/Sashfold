@@ -73,3 +73,9 @@ control pressed
 file src/ui/Browser.cpp
 fails 141
 plant s~std::string_view const told = event\.kind == platform::Notifier::Event::Kind::Clicked \? "onClicked"~std::string_view const told = event.kind == platform::Notifier::Event::Kind::Clicked ? "onClosed"~
+
+# What a box clips counts toward a popup's width.
+control clipped
+file src/ui/Browser.cpp
+fails 171
+plant s~return box\.style != nullptr && box\.style->overflow_x != css::Overflow::Visible;~return box.style != nullptr \&\& box.style->overflow_x != css::Overflow::Visible \&\& false;~
