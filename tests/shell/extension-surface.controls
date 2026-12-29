@@ -77,5 +77,11 @@ plant s~std::string_view const told = event\.kind == platform::Notifier::Event::
 # What a box clips counts toward a popup's width.
 control clipped
 file src/ui/Browser.cpp
-fails 171
+fails 172
 plant s~return box\.style != nullptr && box\.style->overflow_x != css::Overflow::Visible;~return box.style != nullptr \&\& box.style->overflow_x != css::Overflow::Visible \&\& false;~
+
+# A box placed in the viewport counts toward a popup's width.
+control veil
+file src/ui/Browser.cpp
+fails 172
+plant s~return box\.style != nullptr && box\.style->position == css::Position::Fixed;~return box.style != nullptr \&\& box.style->position == css::Position::Fixed \&\& false;~

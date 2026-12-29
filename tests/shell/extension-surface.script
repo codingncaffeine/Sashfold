@@ -163,7 +163,8 @@ assert-console captured:data:image/png;base64,:true:true (end)
 
 # An extension that is a button and a popup, with no background, has its
 # button as soon as it is installed; and its popup is as wide as the box
-# that clips its row of panes, of which one shows.
+# that clips its row of panes, of which one shows, whatever a box placed
+# in the viewport lies beyond its edge.
 open about:addons
 install-extension ../fixtures/extensions/buttoned
 assert-extension-buttons Toolbox | Buttoned

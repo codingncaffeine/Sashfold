@@ -4974,8 +4974,16 @@ struct Browser::Impl {
     {
         return box.style != nullptr && box.style->overflow_x != css::Overflow::Visible;
     }
+    // (Nor is a box placed in the viewport: it is as wide as the room, or
+    // lies where the room's edge puts it, and would have the room chase it.)
+    static bool placed_in_viewport(layout::Fragment const& box)
+    {
+        return box.style != nullptr && box.style->position == css::Position::Fixed;
+    }
     static float reach_across(layout::Fragment const& box, bool outermost = true)
     {
+        if (placed_in_viewport(box))
+            return 0.0f;
         float reach = box.element ? box.x + box.width : 0.0f;
         if (!outermost && clips_across(box))
             return reach;
@@ -4990,6 +4998,8 @@ struct Browser::Impl {
     // left edge, of a box and everything in it: 0 where none does.
     static float reach_back(layout::Fragment const& box, bool outermost = true)
     {
+        if (placed_in_viewport(box))
+            return 0.0f;
         float reach = box.element ? std::min(0.0f, box.x) : 0.0f;
         if (!outermost && clips_across(box))
             return reach;
