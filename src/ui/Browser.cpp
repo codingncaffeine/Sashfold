@@ -15693,8 +15693,10 @@ struct Browser::Impl {
                 // harness's own installs.
                 std::vector<std::string> problems;
                 std::optional<ext::Installed> const earlier_by_path = [&]() -> std::optional<ext::Installed> {
+                    // (The same folder, however its path is written.)
+                    std::error_code error;
                     for (ext::Installed const& one : extensions->list()) {
-                        if (one.path == *request.install)
+                        if (one.path == *request.install || std::filesystem::equivalent(one.path, *request.install, error))
                             return one;
                     }
                     return std::nullopt;

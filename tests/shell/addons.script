@@ -200,3 +200,12 @@ profile-restore extensions.json
 open about:addons
 assert-text 2 of 2 on
 assert-text Works in private tabs too.
+
+# A developer's folder read again is reloaded where it stands, however its
+# path is written: it is not a second install.
+install-extension ../fixtures/extensions/sided
+assert-text Installed Sided 1.0.
+assert-text 3 of 3 on
+install-extension ../shell/../fixtures/extensions/sided
+assert-text Reloaded Sided 1.0.
+assert-text 3 of 3 on

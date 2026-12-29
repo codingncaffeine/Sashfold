@@ -19,3 +19,9 @@ control private
 file src/ui/Browser.cpp
 fails 81 82
 plant s~extensions->set_private_allowed\(id, request\.private_on\.has_value\(\)\)~extensions->set_private_allowed(id, true)~
+
+# A folder installed a second time under another spelling of its path is called a new install.
+control reloaded
+file src/ui/Browser.cpp
+fails 210
+plant s~ \|\| std::filesystem::equivalent\(one\.path, \*request\.install, error\)\)~ || false)~
