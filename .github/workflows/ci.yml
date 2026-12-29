@@ -403,8 +403,13 @@ jobs:
           name: windows-x64
           path: sashfold-*-windows-x64
 
+  # Hosted macOS runners are often at capacity, and a job that waits too
+  # long for one is dropped without running. The job may fail without
+  # failing the run, so a dropped job doesn't send a failure email; its
+  # result still shows on the run's page, where it is read after a push.
   macos:
     runs-on: macos-latest
+    continue-on-error: true
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 500M
