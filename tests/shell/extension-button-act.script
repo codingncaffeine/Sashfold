@@ -1,0 +1,30 @@
+# A press of an extension's toolbar button is the reader's act: what the
+# extension does on hearing of it may be something the browser allows only
+# then, such as opening its side panel from the listener. Nothing in this
+# script is pressed before the button is, so that the press is the only
+# act there is. The fixture is tests/fixtures/extensions/sided.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/sided
+assert-text Installed Sided 1.0.
+
+# The panel is opened by the script's own command, to tell the extension
+# to open it from a press from now on, and closed again.
+side-panel 0
+advance 200
+assert-side-panel Sided: Notes 359x587
+in-side-panel page-script chrome.runtime.sendMessage({ask: "open on press"}).then(() => console.log("set to open on a press"))
+advance 100
+in-side-panel assert-console set to open on a press
+side-panel 0
+advance 100
+assert-side-panel
+
+# The press: the extension hears of it and opens the panel.
+press-extension 0
+advance 200
+assert-side-panel Sided: Notes 359x587
+in-side-panel page-script chrome.runtime.sendMessage({ask: "heard"}).then(a => console.log("heard:" + a.heard))
+advance 100
+in-side-panel assert-console heard:opened panel.html, closed panel.html, pressed, opened panel.html, opened by the press

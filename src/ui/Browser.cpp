@@ -3340,6 +3340,10 @@ struct Browser::Impl {
     {
         if (which >= extension_buttons.size() || tabs.empty())
             return;
+        // However the button was pressed — the pointer, the extension's own
+        // shortcut — it is the reader's act: what the extension does on
+        // hearing of it (opening its side panel, a window) may need one.
+        note_activation();
         ExtensionButton const& button = extension_buttons[which];
         std::optional<ext::Installed> const installed = extensions->find(button.extension);
         std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
