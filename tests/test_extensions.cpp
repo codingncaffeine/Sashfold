@@ -485,7 +485,9 @@ int main(int argc, char** argv)
             CHECK_EQ(firefox->host.size(), std::size_t { 36 });
             CHECK(firefox->host != firefox->id);
             CHECK(firefox->base_address().starts_with("moz-extension://"));
-            CHECK(firefox->path.ends_with("notes_example.org/1.4.2.xpi")); // the @ is no folder's character
+            // (The @ is no folder's character; the path is the system's own, with its separators.)
+            CHECK_EQ(std::filesystem::path(firefox->path).filename().string(), std::string("1.4.2.xpi"));
+            CHECK_EQ(std::filesystem::path(firefox->path).parent_path().filename().string(), std::string("notes_example.org"));
             std::optional<Installed> const by_host = store.find_host(firefox->host);
             CHECK(by_host && by_host->id == "notes@example.org");
         }
@@ -683,7 +685,7 @@ int main(int argc, char** argv)
             // The areas are apart, and a session's is not written down.
             CHECK_EQ(answer_call(store, caller, "storage.get", R"({"area":"sync","keys":null})").json, std::string("{}"));
             CHECK(answer_call(store, caller, "storage.set", R"({"area":"session","items":[["s","1"]]})").error.empty());
-            std::string const kept_in = store.find(sample_id)->path.substr(0, store.find(sample_id)->path.rfind('/')) + "/storage.json";
+            std::string const kept_in = (std::filesystem::path(store.find(sample_id)->path).parent_path() / "storage.json").string();
             std::string const written = [&] {
                 std::vector<std::uint8_t> const bytes = file_bytes(kept_in);
                 return std::string(bytes.begin(), bytes.end());

@@ -32,3 +32,14 @@ tests/shell/files/* binary
 *.m4a binary
 *.f32 binary
 *.s16 binary
+
+# Extension packages as they ship: their text is compared as it was written,
+# and the archives byte for byte (a signed one holds digests of its files).
+tests/fixtures/extensions/** text eol=lf
+tests/fixtures/extensions/**/*.png binary
+tests/fixtures/extensions/*.xpi binary
+tests/fixtures/extensions/*.crx binary
+tests/fixtures/extensions/*.der binary
+tests/shell/*.crx binary
+tests/shell/stores/*.crx binary
+tests/shell/stores/*.json text eol=lf
