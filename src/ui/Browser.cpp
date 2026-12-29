@@ -642,9 +642,33 @@ struct Browser::Impl {
 
     struct Engine;
 
+    // What stands for a page on the extensions' bus (ext/Bus.h): it leaves
+    // when the last of what holds it — the page's realm, its tab — lets go.
+    struct ExtensionMember {
+        std::shared_ptr<ext::Store> store;
+        std::uint64_t id = 0;
+        ExtensionMember(std::shared_ptr<ext::Store> the_store, std::uint64_t the_id)
+            : store(std::move(the_store))
+            , id(the_id)
+        {
+        }
+        ExtensionMember(ExtensionMember const&) = delete;
+        ExtensionMember& operator=(ExtensionMember const&) = delete;
+        ~ExtensionMember() { store->bus().leave(id); }
+    };
+
     struct Tab {
         std::vector<HistoryEntry> history;
         std::size_t index = 0;
+        // The number extensions know the tab by: given the first time one is
+        // asked for (tab_id), and the tab's from then on.
+        std::uint64_t id = 0;
+        // A page that is in no tab of the strip: an extension's background.
+        // It has an engine of its own however the tabs' pages are kept.
+        bool side = false;
+        // The page's place on the extensions' bus, while it is an
+        // extension's: the events left for it are handed to its realm.
+        std::shared_ptr<ExtensionMember> extension_member;
         // The tab's sessionStorage, an area per origin, which its pages keep
         // through navigations and reloads (HTML §12.2.2) and which goes with it.
         std::shared_ptr<std::map<std::string, bindings::StorageArea>> session_storage
@@ -2552,13 +2576,167 @@ struct Browser::Impl {
     // shell that is whole.
     Engine* engine_of(Tab& tab)
     {
-        if (!pages_in_engines)
+        if (!pages_in_engines && !tab.side)
             return nullptr;
-        if (!tab.engine)
-            tab.engine = make_engine(tab, page_rect());
+        if (!tab.engine) {
+            tab_id(tab);
+            tab.engine = make_engine(tab, tab.side ? side_page_rect() : page_rect());
+        }
         return tab.engine.get();
     }
-    Engine const* engine_of(Tab const& tab) const { return pages_in_engines ? tab.engine.get() : nullptr; }
+    Engine const* engine_of(Tab const& tab) const { return pages_in_engines || tab.side ? tab.engine.get() : nullptr; }
+
+    // The number a tab is known by to extensions.
+    static std::uint64_t tab_id(Tab& tab)
+    {
+        static std::atomic<std::uint64_t> next { 1 };
+        if (tab.id == 0)
+            tab.id = next.fetch_add(1);
+        return tab.id;
+    }
+
+    // --- Pages in no tab: the extensions' backgrounds ----------------------------
+    // An extension that is on and has a background has it running from the
+    // browser's start, or from its being installed or turned on, until it is
+    // turned off or removed: a page of its own origin in an engine of its
+    // own, shown nowhere. (Both stores now let a background sleep while
+    // nothing wakes it; one that stays awake is what every extension was
+    // written against first, and is still right.)
+    struct SidePage {
+        std::string extension;
+        std::uint64_t revision = 0;
+        std::unique_ptr<Tab> tab;
+    };
+    std::vector<SidePage> side_pages;
+    std::uint64_t extensions_seen = ~std::uint64_t { 0 };
+    bool startup_greeted = false;
+    // The room a page that is shown nowhere is laid out in.
+    static Rect side_page_rect() { return Rect { 0, 0, 1024, 768 }; }
+
+    void stop_side_page(SidePage& page)
+    {
+        stop_engine(page.tab->engine);
+        page.tab->engine.reset();
+    }
+
+    // The backgrounds brought in line with what is installed and on: called
+    // every turn of the shell's, and does its work when the list changed.
+    void sync_extension_pages()
+    {
+        if (engine_self)
+            return;
+        std::uint64_t const now = extensions->changes();
+        bool const first = !startup_greeted;
+        if (now == extensions_seen && !first)
+            return;
+        extensions_seen = now;
+        startup_greeted = true;
+        std::vector<ext::Installed> const list = extensions->list();
+        std::erase_if(side_pages, [&](SidePage& page) {
+            auto const entry = std::find_if(list.begin(), list.end(), [&](ext::Installed const& one) { return one.id == page.extension; });
+            bool const stays = entry != list.end() && entry->enabled && entry->revision == page.revision;
+            if (!stays)
+                stop_side_page(page);
+            return !stays;
+        });
+        for (ext::Installed const& entry : list) {
+            if (!entry.enabled
+                || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return page.extension == entry.id; }))
+                continue;
+            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
+            std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
+            std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url(entry.base_address() + path);
+            if (!url)
+                continue;
+            // What its background hears first: that it was installed or
+            // brought up to date, or, for one that was there when the
+            // browser started, that the browser started.
+            if (std::optional<std::pair<std::string, std::string>> const news = extensions->take_news(entry.id)) {
+                std::string details = "{\"reason\":" + ext::json_quoted(news->first);
+                if (news->first == "update")
+                    details += ",\"previousVersion\":" + ext::json_quoted(news->second);
+                extensions->bus().greet(entry.id, "{\"type\":\"event\",\"name\":\"runtime.onInstalled\",\"args\":[" + details + "}]}");
+            } else if (first) {
+                extensions->bus().greet(entry.id, "{\"type\":\"event\",\"name\":\"runtime.onStartup\",\"args\":[]}");
+            }
+            SidePage page;
+            page.extension = entry.id;
+            page.revision = entry.revision;
+            page.tab = std::make_unique<Tab>();
+            page.tab->side = true;
+            page.tab->history.push_back(blank_entry());
+            Tab& tab = *page.tab;
+            side_pages.push_back(std::move(page));
+            ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+        }
+    }
+
+    // A step of loading for the first background that has one to take, where
+    // the backgrounds' engines have no threads of their own.
+    bool tick_side_pages()
+    {
+        for (SidePage& side : side_pages) {
+            Engine* const engine = side.tab->engine.get();
+            if (!engine || engine->threaded || !engine->browser->has_pending_load())
+                continue;
+            ask(*side.tab, [](Browser& page) { page.tick(); });
+            return true;
+        }
+        return false;
+    }
+    bool run_side_pages()
+    {
+        bool ran = false;
+        for (SidePage& side : side_pages) {
+            Engine* const engine = side.tab->engine.get();
+            if (engine && !engine->threaded)
+                ask(*side.tab, [&ran](Browser& page) { ran = page.run_scripts() || ran; });
+        }
+        return ran;
+    }
+    std::optional<double> next_side_timer_ms() const
+    {
+        std::optional<double> due;
+        for (SidePage const& side : side_pages) {
+            Engine const* const engine = side.tab->engine.get();
+            if (!engine || engine->threaded)
+                continue;
+            if (std::optional<double> const its = engine->browser->next_timer_ms(); its && (!due || *its < *due))
+                due = its;
+        }
+        return due;
+    }
+    bool side_pages_busy() const
+    {
+        return std::any_of(side_pages.begin(), side_pages.end(), [](SidePage const& side) {
+            Engine const* const engine = side.tab->engine.get();
+            if (!engine)
+                return false;
+            return !engine->requests.empty() || (engine->threaded ? side.tab->page_loading : engine->browser->has_pending_load());
+        });
+    }
+
+    // What the host has left for an extension's page in this tab is handed
+    // to its realm, on the thread that is the page's. Whether any was.
+    bool hand_extension_events(Tab& tab)
+    {
+        if (!tab.extension_member || !tab.realm)
+            return false;
+        std::shared_ptr<ExtensionMember> const member = tab.extension_member; // an event may send the page elsewhere
+        std::vector<std::string> const events = member->store->bus().take(member->id);
+        for (std::string const& event : events) {
+            if (!tab.realm || tab.extension_member != member)
+                break;
+            tab.realm->extension_event(event);
+        }
+        return !events.empty();
+    }
+    bool extension_events_waiting() const
+    {
+        return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) {
+            return tab.extension_member && tab.realm && tab.extension_member->store->bus().waiting(tab.extension_member->id);
+        });
+    }
     std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect);
     // The shell that is an engine's page, made from what the engine was set
     // up with: on the engine's own thread.
@@ -2826,7 +3004,7 @@ struct Browser::Impl {
         std::shared_ptr<Engine> const held = tab.engine; // the job may close its own tab
         // Its part of the window, and the display's scale, as they are now:
         // a page always knows the room it has, as a whole shell's does.
-        Rect const rect = page_rect();
+        Rect const rect = tab.side ? side_page_rect() : page_rect();
         if (engine->threaded) {
             // Handed to the page's thread, with what the page is to be told
             // first; nothing is waited for. A move of the pointer takes the
@@ -3251,6 +3429,28 @@ struct Browser::Impl {
                 dirty.mark();
             }
         }
+        // The backgrounds: what they ask of the shell, and whether they are
+        // loading; they have no picture and no window to ask for.
+        for (SidePage& side : side_pages) {
+            Engine* const engine = side.tab->engine.get();
+            if (!engine || !engine->threaded)
+                continue;
+            std::optional<Said> said;
+            {
+                std::lock_guard<std::mutex> const lock(engine->mutex);
+                if (engine->said_new) {
+                    said = std::move(engine->said);
+                    engine->said = Said {};
+                    engine->said_new = false;
+                }
+                engine->fullscreen_now.reset();
+            }
+            if (said) {
+                said->window_request = Browser::WindowRequest::None;
+                said->bookmarks.reset();
+                hear(*side.tab, std::move(*said));
+            }
+        }
         std::erase_if(leaving, [](std::shared_ptr<Engine> const& engine) {
             {
                 std::lock_guard<std::mutex> const lock(engine->mutex);
@@ -3291,6 +3491,9 @@ struct Browser::Impl {
             stop_engine(tab.engine);
             tab.engine.reset();
         }
+        for (SidePage& side : side_pages)
+            stop_side_page(side);
+        side_pages.clear();
         for (std::shared_ptr<Engine> const& engine : leaving) {
             engine->thread->join();
             engine->thread.reset(); // its body holds the engine
@@ -3360,13 +3563,24 @@ struct Browser::Impl {
             request(*this, i);
             return true;
         }
+        // A background's: it is no tab, and is named by a place past the last.
+        for (SidePage& side : side_pages) {
+            Engine* const engine = side.tab->engine.get();
+            if (!engine || engine->requests.empty())
+                continue;
+            ShellRequest const request = std::move(engine->requests.front());
+            engine->requests.erase(engine->requests.begin());
+            request(*this, tabs.size());
+            return true;
+        }
         return false;
     }
 
     bool page_requests_waiting() const
     {
-        return std::any_of(tabs.begin(), tabs.end(),
-            [](Tab const& tab) { return tab.engine && !tab.engine->requests.empty(); });
+        return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.engine && !tab.engine->requests.empty(); })
+            || std::any_of(side_pages.begin(), side_pages.end(),
+                [](SidePage const& side) { return side.tab->engine && !side.tab->engine->requests.empty(); });
     }
 
     // Each page is told whether it is the one shown, when that has changed:
@@ -8028,12 +8242,15 @@ struct Browser::Impl {
             return clipboard_writes != before;
         };
         // An extension's own page: its scripts get the extension API, with
-        // the extension's words and the host's answers behind it. What it
-        // is is fixed when the page is made.
+        // the extension's words and the host's answers behind it, and the
+        // page a place on the extensions' bus for as long as it is there.
+        // What it is is fixed when the page is made.
+        tab.extension_member.reset();
         if (ext::is_extension_scheme(page_url.scheme)) {
             std::optional<ext::Installed> const installed = extensions->find_host(page_url.host);
             std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
             if (loaded && installed->scheme() == page_url.scheme) {
+                ext::Manifest const& manifest = loaded->manifest;
                 bindings::ExtensionContext context;
                 context.id = installed->id;
                 context.base_address = installed->base_address();
@@ -8041,13 +8258,38 @@ struct Browser::Impl {
                 context.ui_locale = loaded->messages.ui_locale();
                 context.private_tab = is_private(container);
                 context.private_allowed = installed->private_allowed;
+                context.background = tab.side;
+                context.service_worker = tab.side && !manifest.background.service_worker.empty()
+                    && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
+                ext::Context joining;
+                joining.extension = installed->id;
+                joining.kind = tab.side ? ext::ContextKind::Background : ext::ContextKind::Page;
+                joining.tab = tab.side ? 0 : tab_id(tab);
+                joining.url = page_url.serialize();
+                joining.private_tab = context.private_tab;
+                // Whoever leaves the page an event wakes the loop it runs on.
+                std::function<void()> wake = wake_window;
+                if (!engine_weak.expired()) {
+                    wake = [weak = engine_weak] {
+                        if (std::shared_ptr<Engine> const engine = weak.lock()) {
+                            {
+                                std::lock_guard<std::mutex> const lock(engine->mutex);
+                                engine->poked = true;
+                            }
+                            engine->wake.notify_one();
+                        }
+                    };
+                }
+                std::shared_ptr<ExtensionMember> const member
+                    = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), std::move(wake)));
+                tab.extension_member = member;
                 hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
                 hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
                     return loaded->messages.get(name, substitutions);
                 };
-                hooks.extension_call = [store = extensions, id = installed->id](std::string_view method, std::string_view arguments) {
-                    ext::ApiAnswer answer = ext::answer_call(*store, id, method, arguments);
-                    return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error) };
+                hooks.extension_call = [member](std::string_view method, std::string_view arguments) {
+                    ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+                    return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
                 };
             }
         }
@@ -24856,6 +25098,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     first.favicon_key = tab.favicon_key;
     first.opener_link = tab.opener_link;
     first.opened_links = tab.opened_links;
+    first.id = tab.id;
+    first.side = tab.side;
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
@@ -25775,6 +26019,10 @@ bool Browser::has_pending_load() const
 {
     if (m_impl->downloads_pages_stale() || m_impl->desktop_answers_waiting())
         return true;
+    // An extension's page with something left for it to hear, and a
+    // background with a step to take.
+    if (m_impl->extension_events_waiting() || m_impl->side_pages_busy())
+        return true;
     if (m_impl->page_threads) {
         // As the pages last said.
         return m_impl->page_requests_waiting()
@@ -25834,6 +26082,7 @@ bool Browser::tick()
     bool const chooser_heard = m_impl->hear_chooser() || clipboard_heard || keys_heard;
     bool const desktop_heard = m_impl->hear_desktop();
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
+    m_impl->sync_extension_pages();
     if (m_impl->page_threads) {
         m_impl->hear_pages();
         m_impl->tell_shown();
@@ -25841,6 +26090,8 @@ bool Browser::tick()
         return m_impl->do_page_request() || notices_heard;
     }
     m_impl->refresh_downloads_pages();
+    if (!m_impl->engine_self && m_impl->tick_side_pages())
+        return true;
     if (m_impl->pages_in_engines) {
         // What a page asked of the shell first, as a window a page asks for
         // always came first; then a step of the first page that has one to
@@ -25859,6 +26110,18 @@ bool Browser::tick()
             }
         }
         return false;
+    }
+    // What a background asked of the shell, where the tabs' pages are the
+    // shell's own.
+    if (!m_impl->engine_self && m_impl->do_page_request())
+        return true;
+    // What the host left for the extensions' pages here is handed to them.
+    {
+        bool handed = false;
+        for (Impl::Tab& tab : m_impl->tabs)
+            handed = m_impl->hand_extension_events(tab) || handed;
+        if (handed)
+            return true;
     }
     // A window a page asked for opens first: its tab, then its load queued
     // like any other.
@@ -25994,15 +26257,21 @@ bool Browser::run_scripts()
             if (impl.tabs[i].engine)
                 impl.ask(impl.tabs[i], [&ran](Browser& page) { ran = page.run_scripts() || ran; });
         }
+        if (impl.run_side_pages())
+            ran = true;
         if (impl.advance_clockwork())
             ran = true;
         return ran;
     }
+    if (!impl.engine_self && impl.run_side_pages())
+        ran = true;
     for (Impl::Tab& tab : impl.tabs) {
         if (!tab.realm)
             continue;
         impl.script_started = std::chrono::steady_clock::now();
-        if (tab.realm->run_pending())
+        if (impl.hand_extension_events(tab))
+            ran = true;
+        if (tab.realm && tab.realm->run_pending())
             ran = true;
     }
     // Full screen whose page is gone — navigated away, or its tab closed —
@@ -26044,6 +26313,8 @@ std::optional<double> Browser::next_timer_ms() const
             if (std::optional<double> const its = tab.engine->browser->next_timer_ms(); its && (!due || *its < *due))
                 due = its;
         }
+        if (std::optional<double> const its = m_impl->next_side_timer_ms(); its && (!due || *its < *due))
+            due = its;
         if (std::optional<double> const theme = m_impl->next_clockwork_ms(); theme && (!due || *theme < *due))
             due = theme;
         return due;
@@ -26059,6 +26330,10 @@ std::optional<double> Browser::next_timer_ms() const
     std::optional<double> due;
     if (soonest)
         due = std::max(0.0, *soonest - m_impl->script_now());
+    if (!m_impl->engine_self) {
+        if (std::optional<double> const its = m_impl->next_side_timer_ms(); its && (!due || *its < *due))
+            due = its;
+    }
     if (std::optional<double> const theme = m_impl->next_clockwork_ms()) {
         if (!due || *theme < *due)
             due = *theme;

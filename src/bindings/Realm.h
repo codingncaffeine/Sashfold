@@ -229,6 +229,8 @@ struct ExtensionContext {
     std::string ui_locale; // "en-US"
     bool private_tab = false;
     bool private_allowed = false; // the reader let it into private tabs
+    bool background = false; // its background, not a page the reader sees
+    bool service_worker = false; // a background that its manifest calls a service worker
 };
 
 // The host's answer to one call of the extension API: a result as JSON, or
@@ -236,6 +238,9 @@ struct ExtensionContext {
 struct ExtensionAnswer {
     std::string json = "null";
     std::string error;
+    // Set: the answer comes later, as the "reply" event of this number
+    // handed to Realm::extension_event.
+    std::uint64_t pending = 0;
 };
 
 // A notification a page asks to be shown (bindings/Notifications.cpp): what
@@ -835,6 +840,11 @@ public:
     // "granted", "denied" or "default". Every requestPermission() waiting
     // on it is settled with it.
     void notification_permission_answered(std::string_view state);
+    // What the host has for an extension's page (ext/Bus.h's events, as
+    // JSON): the answer to a call, a message from another part of the
+    // extension, an event of the API. Nothing where the page is no
+    // extension's.
+    void extension_event(std::string_view json);
     // This realm's own waiting asks settled (the page's answer, told to a
     // frame of its origin that asked through it).
     void answer_notification_asks(std::string_view state);

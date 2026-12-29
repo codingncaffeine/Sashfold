@@ -1,0 +1,149 @@
+#pragma once
+
+// How the parts of an extension reach each other. An extension runs in
+// several places at once — its background, its pages in tabs, its scripts
+// in the pages of the web — each on a thread of its own. Each joins the bus
+// as a context and is handed events: JSON texts left in its inbox, which it
+// takes and acts on in its own turn, on its own thread. Nothing here calls
+// into a script; the bus only carries.
+//
+// It carries messages and their answers (runtime.sendMessage), ports
+// (runtime.connect), and whatever else the host has to say to a context —
+// the answer to a call that could not be answered at once, a change to the
+// extension's storage, an event of the API. A message, a port's name and
+// what a sender says of itself are JSON the scripts' side made and reads;
+// the bus passes them on without looking inside.
+//
+// An event is one of:
+//   {"type":"reply","id":N,"result":…}            the answer to a call or a message (no result: undefined)
+//   {"type":"reply","id":N,"error":"…"}
+//   {"type":"message","request":N,"message":…,"sender":{…}}
+//   {"type":"connect","port":N,"name":"…","sender":{…}}
+//   {"type":"port.message","port":N,"message":…}
+//   {"type":"port.disconnect","port":N[,"error":"…"]}
+//   {"type":"event","name":"tabs.onUpdated","args":[…]}
+//
+// Every member may be called from any thread.
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace sashfold::ext {
+
+enum class ContextKind : std::uint8_t {
+    Background,
+    Page, // one of the extension's own pages, in a tab or a popup
+    Content, // its script in a page of the web
+};
+
+struct Context {
+    std::uint64_t id = 0; // given by join
+    std::string extension;
+    ContextKind kind = ContextKind::Page;
+    std::uint64_t tab = 0; // the tab it is in; 0 for none
+    std::uint64_t frame = 0; // 0: the tab's top document
+    std::string url;
+    bool private_tab = false;
+};
+
+// How a listener answered a message it was handed.
+enum class Declined : std::uint8_t {
+    NoListener, // nothing was listening there
+    NoAnswer, // listeners ran, and none answers
+    Later, // one said it will answer
+};
+
+class Bus {
+public:
+    // Joins, and is told (`wake`, from any thread) whenever an event is
+    // left for it. The identity it is known by from then on.
+    std::uint64_t join(Context context, std::function<void()> wake);
+    // Leaves: its ports close, and what waited on its answer goes on
+    // without it.
+    void leave(std::uint64_t id);
+    // The events left for it since it last took them, in order.
+    std::vector<std::string> take(std::uint64_t id);
+    // Whether any context has events it has not taken; whether this one has.
+    bool waiting() const;
+    bool waiting(std::uint64_t id) const;
+    // An event for the extension's background, whenever it next starts: it
+    // is the first thing left for the background that joins.
+    void greet(std::string_view extension, std::string event);
+
+    std::optional<Context> context(std::uint64_t id) const;
+    std::vector<Context> contexts(std::string_view extension) const;
+    // Changes what is known of a context that stays: its page went elsewhere.
+    void moved(std::uint64_t id, std::string url);
+
+    // A number no call, message or port has had.
+    std::uint64_t new_id();
+    void post(std::uint64_t to, std::string event);
+    // The same event to every context of the extension that `wanted` takes.
+    void post_all(std::string_view extension, std::string const& event, std::function<bool(Context const&)> const& wanted = nullptr);
+
+    // --- Messages ----------------------------------------------------------------
+    // Hands the message to each of `to`. The request's number, by which the
+    // sender is later sent one "reply"; 0 when there is no one to hand it to.
+    std::uint64_t send_message(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view message_json,
+        std::string_view sender_json);
+    // A receiver's answer: the first one is the sender's reply.
+    void respond(std::uint64_t request, std::uint64_t from, std::string_view result_json);
+    // A receiver that does not answer now. Once none is left that may, the
+    // sender is told: no answer, or that no one was listening.
+    void decline(std::uint64_t request, std::uint64_t from, Declined how);
+
+    // --- Ports -------------------------------------------------------------------
+    // Opens a port from `from` to each of `to`, who hear "connect". Its
+    // number; 0 when there is no one to connect to.
+    std::uint64_t open_port(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view name_json,
+        std::string_view sender_json);
+    // A receiver takes the port (it has a listener for it), or does not.
+    void accept_port(std::uint64_t port, std::uint64_t from);
+    void decline_port(std::uint64_t port, std::uint64_t from);
+    // A message through the port, to its other end.
+    void port_post(std::uint64_t port, std::uint64_t from, std::string_view message_json);
+    void port_disconnect(std::uint64_t port, std::uint64_t from);
+
+private:
+    struct Member {
+        Context context;
+        std::function<void()> wake;
+        std::vector<std::string> inbox;
+    };
+    struct Request {
+        std::uint64_t from = 0;
+        std::set<std::uint64_t> asked; // have not said anything yet
+        std::set<std::uint64_t> later; // said they will answer
+        bool heard = false; // some listener ran
+    };
+    struct Port {
+        std::uint64_t opener = 0;
+        std::set<std::uint64_t> asked; // have not taken it or turned it down yet
+        std::set<std::uint64_t> taken;
+    };
+
+    // (All with the lock held; the wakes to call are gathered and called
+    // once it is let go.)
+    void leave_event(std::uint64_t to, std::string event, std::vector<std::function<void()>>& wakes);
+    void finish_request(std::uint64_t request, Request& state, bool closed, std::vector<std::function<void()>>& wakes);
+    void drop_from_port(std::uint64_t port, std::uint64_t who, std::vector<std::function<void()>>& wakes);
+
+    mutable std::mutex m_mutex;
+    std::map<std::uint64_t, Member> m_members;
+    std::map<std::uint64_t, Request> m_requests;
+    std::map<std::uint64_t, Port> m_ports;
+    std::map<std::string, std::vector<std::string>, std::less<>> m_greetings;
+    std::uint64_t m_next = 1;
+};
+
+// A text as a JSON string, for the events and answers put together by hand.
+std::string json_quoted(std::string_view text);
+
+}

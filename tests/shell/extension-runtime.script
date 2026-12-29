@@ -1,0 +1,61 @@
+# An extension running: its background started when it is installed and told
+# so, its pages and its background exchanging messages and a port, a change
+# to its storage heard by every part, and all of it over when it is turned
+# off. The fixture is tests/fixtures/extensions/runner, loaded as a folder;
+# its manifest's key gives it the same identity wherever it lies.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/runner
+assert-text Installed Runner 1.0.
+assert-text Loaded from a folder
+
+# The background heard that it was installed, and kept it.
+open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
+assert-title Runner popup
+page-script chrome.storage.local.get("installed").then(v => console.log("installed:" + v.installed))
+assert-console installed:install
+
+# A message is answered at once, with who sent it.
+page-script chrome.runtime.sendMessage({kind: "echo", text: "hi"}).then(r => console.log("echo:" + JSON.stringify(r)))
+assert-console echo:{"echo":"hi","from":"chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html","tab":"number","id":true}
+# The background is a page of its own, shown nowhere.
+page-script chrome.runtime.sendMessage({kind: "where"}, r => console.log("where:" + JSON.stringify(r)))
+assert-console where:{"background":"object","url":"/_generated_background_page.html"}
+# Answered later, by a listener that returned true; by one that returned a
+# promise; and not at all.
+page-script chrome.runtime.sendMessage({kind: "later"}, r => console.log("later:" + r + ":" + chrome.runtime.lastError))
+advance 50
+assert-console later:after a while:undefined
+page-script chrome.runtime.sendMessage({kind: "promise"}).then(r => console.log("promise:" + r))
+assert-console promise:promised
+page-script chrome.runtime.sendMessage({kind: "silent"}).then(r => console.log("silent:" + r))
+assert-console silent:undefined
+
+# A port carries messages both ways until one end hangs up.
+page-script window.line = chrome.runtime.connect({name: "line"}); line.onMessage.addListener(m => console.log("port:" + JSON.stringify(m))); line.onDisconnect.addListener(() => console.log("port closed:" + chrome.runtime.lastError)); line.postMessage("ping")
+assert-console port:{"got":"ping","name":"line"}
+page-script line.postMessage({n: 2})
+assert-console port:{"got":{"n":2},"name":"line"}
+page-script line.postMessage("bye")
+assert-console port closed:undefined
+
+# What one part stores, every part hears of: the page's own script was
+# listening when the page above stored nothing, and hears this.
+page-script chrome.storage.local.set({note: "kept"})
+assert-console popup heard:local:note
+
+# Turned off, its background is gone and its pages answer for nothing.
+open about:addons
+click-text Turn
+assert-text Turned off Runner.
+open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
+assert-text Runner is turned off
+# Turned on again it starts again, with what it stored still there, and is
+# not told it was installed a second time.
+open about:addons
+click-text Turn
+assert-text Turned on Runner.
+open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
+page-script chrome.storage.local.set({installed: "cleared"}).then(() => chrome.runtime.sendMessage({kind: "echo", text: "again"})).then(r => chrome.storage.local.get(null).then(v => console.log("again:" + r.echo + ":" + v.installed + ":" + v.note)))
+assert-console again:again:cleared:kept

@@ -21,7 +21,7 @@ const ObjectKeys = Object.keys;
 const ObjectFreeze = Object.freeze;
 const ObjectDefineProperty = Object.defineProperty;
 const ArrayIsArray = Array.isArray;
-const hasOwn = Object.prototype.hasOwnProperty;
+const Map_ = Map;
 const queueMicrotask_ = global.queueMicrotask;
 const console_ = global.console;
 
@@ -47,16 +47,21 @@ function makeEvent()
         hasListener(listener) { return listeners.indexOf(listener) >= 0; },
         hasListeners() { return listeners.length > 0; },
     };
+    // Every listener called, in the order they were added; what each
+    // returned, for the events whose listeners answer.
     const fire = function (...args) {
+        const returned = [];
         for (const listener of listeners.slice()) {
             try {
-                listener(...args);
+                returned.push(listener(...args));
             } catch (error) {
                 console_.error(error);
             }
         }
+        return returned;
     };
-    return { event, fire };
+    const count = function () { return listeners.length; };
+    return { event, fire, count };
 }
 
 // --- Calls -------------------------------------------------------------------------
@@ -76,10 +81,117 @@ function ask(method, args)
         }
         if (typeof answer.error === "string")
             reject(new Error_(answer.error));
+        else if (typeof answer.pending === "number")
+            waiting.set(answer.pending, { resolve, reject });
         else
             resolve(answer.result);
     });
 }
+
+// Tells the host something it answers with nothing: said, and forgotten.
+function tell(method, args)
+{
+    try {
+        bridge.call(method, JSONStringify(args));
+    } catch (error) {
+        console_.error(error);
+    }
+}
+
+// --- What the host says ------------------------------------------------------------
+// The calls and messages whose answer is still to come, by their number;
+// the ports open here; and the events of the API by their names
+// ("tabs.onUpdated"), which the host raises by name.
+const waiting = new Map_();
+const ports = new Map_();
+const named = new Map_();
+
+function namedEvent(name)
+{
+    const made = makeEvent();
+    named.set(name, made);
+    return made.event;
+}
+
+// Until the page has loaded, what arrives that a listener is to hear is
+// kept: the scripts that add the listeners may not have run yet. The answer
+// to a call is not kept, since a script may be waiting on it to finish
+// loading.
+let loaded = global.document === undefined || global.document.readyState === "complete";
+const early = [];
+if (!loaded) {
+    global.addEventListener("load", function () {
+        loaded = true;
+        for (const event of early.splice(0))
+            act(event);
+    }, { once: true });
+}
+
+function heard(text)
+{
+    const event = JSONParse(text);
+    if (!loaded && event.type !== "reply" && event.type !== "storage") {
+        early.push(event);
+        return;
+    }
+    act(event);
+}
+
+function act(event)
+{
+    switch (event.type) {
+    case "reply": {
+        const asked = waiting.get(event.id);
+        if (asked === undefined)
+            return;
+        waiting.delete(event.id);
+        if (typeof event.error === "string")
+            asked.reject(new Error_(event.error));
+        else
+            asked.resolve(event.result);
+        return;
+    }
+    case "message":
+        deliverMessage(event);
+        return;
+    case "connect":
+        deliverConnect(event);
+        return;
+    case "port.message": {
+        const port = ports.get(event.port);
+        if (port !== undefined)
+            port.message.fire(event.message, port.face);
+        return;
+    }
+    case "port.disconnect": {
+        const port = ports.get(event.port);
+        if (port === undefined)
+            return;
+        ports.delete(event.port);
+        port.open = false;
+        if (typeof event.error === "string") {
+            lastError = { message: event.error };
+            lastErrorRead = true; // a port's error is the listener's to look for or not
+        }
+        try {
+            port.disconnected.fire(port.face);
+        } finally {
+            lastError = undefined;
+        }
+        return;
+    }
+    case "storage":
+        deliverStorage(event);
+        return;
+    case "event": {
+        const raised = named.get(event.name);
+        if (raised !== undefined)
+            raised.fire(...(ArrayIsArray(event.args) ? event.args : []));
+        return;
+    }
+    }
+}
+bridge.listen(heard);
 
 // A method of the API from the function that makes its promise: called
 // with a function as its last argument, that is its callback.
@@ -172,9 +284,119 @@ function urlOf(path)
     return base + (path.charAt(0) === "/" ? path.slice(1) : path);
 }
 
-// --- runtime -----------------------------------------------------------------------
+// --- Messages and ports ------------------------------------------------------------
 const onMessage = makeEvent();
 const onConnect = makeEvent();
+
+// A message crosses as JSON: what JSON cannot say (a function, undefined)
+// is left out of it, as in both browsers.
+function packed(value)
+{
+    const text = JSONStringify(value);
+    return text === undefined ? "null" : text;
+}
+
+// A message from another part of the extension: every listener hears it,
+// and the first to answer — by sendResponse, now or (having returned true)
+// later, or by a promise it returns — answers the sender.
+function deliverMessage(event)
+{
+    const request = event.request;
+    if (onMessage.count() === 0) {
+        tell("runtime.decline", { request, how: 0 });
+        return;
+    }
+    let answered = false;
+    const sendResponse = function (response) {
+        if (answered)
+            return;
+        answered = true;
+        tell("runtime.respond", response === undefined ? { request } : { request, response: packed(response) });
+    };
+    const returned = onMessage.fire(event.message, event.sender, sendResponse);
+    if (answered)
+        return;
+    let later = false;
+    for (const value of returned) {
+        if (value === true) {
+            later = true;
+        } else if (value !== null && typeof value === "object" && typeof value.then === "function") {
+            later = true;
+            value.then(sendResponse, function (error) {
+                console_.error(error);
+                sendResponse(undefined);
+            });
+        }
+    }
+    tell("runtime.decline", { request, how: later ? 2 : 1 });
+}
+
+// One end of a port: postMessage, disconnect and its two events.
+function makePort(number, name, sender)
+{
+    const message = makeEvent();
+    const disconnected = makeEvent();
+    const port = { open: true, message, disconnected, face: undefined };
+    const face = {
+        name,
+        postMessage(value) {
+            if (!port.open)
+                throw new Error_("Attempting to use a disconnected port object");
+            tell("port.post", { port: number, message: packed(value) });
+        },
+        disconnect() {
+            if (!port.open)
+                return;
+            port.open = false;
+            ports.delete(number);
+            tell("port.disconnect", { port: number });
+        },
+        onMessage: message.event,
+        onDisconnect: disconnected.event,
+    };
+    if (sender !== undefined)
+        face.sender = sender;
+    port.face = face;
+    ports.set(number, port);
+    return face;
+}
+
+function deliverConnect(event)
+{
+    if (onConnect.count() === 0) {
+        tell("port.decline", { port: event.port });
+        return;
+    }
+    const face = makePort(event.port, event.name, event.sender);
+    tell("port.accept", { port: event.port });
+    onConnect.fire(face);
+}
+
+function connect(...args)
+{
+    // connect(), connect(info) and connect(extensionId, info): only this
+    // extension's own parts are there to be reached.
+    let info = args.length > 0 && typeof args[args.length - 1] === "object" ? args[args.length - 1] : undefined;
+    if (info === null)
+        info = undefined;
+    const name = info !== undefined && typeof info.name === "string" ? info.name : "";
+    const answer = JSONParse(bridge.call("runtime.connect", JSONStringify({ name })));
+    if (typeof answer.error === "string")
+        throw new Error_(answer.error);
+    return makePort(answer.result.port, name);
+}
+
+// sendMessage(message), sendMessage(message, options) and
+// sendMessage(extensionId, message[, options]).
+function sendMessage(...args)
+{
+    let message = args[0];
+    if (args.length >= 2 && typeof args[0] === "string" && (args.length >= 3 || args[0] === id))
+        message = args[1];
+    return ask("runtime.sendMessage", { message: packed(message) });
+}
+
+// --- runtime -----------------------------------------------------------------------
 const runtime = {
     id,
     getURL: urlOf,
@@ -192,22 +414,19 @@ const runtime = {
     }),
     setUninstallURL: method(function () {}),
     reload() { global.location.reload(); },
-    // No other part of the extension is running to hear it yet.
-    sendMessage: method(function () {
-        throw new Error_("Could not establish connection. Receiving end does not exist.");
-    }),
-    connect() { throw new Error_("runtime.connect is not supported yet."); },
+    sendMessage: method(sendMessage),
+    connect,
     connectNative() { throw new Error_("runtime.connectNative is not supported yet."); },
     sendNativeMessage: unsupported("runtime.sendNativeMessage"),
     onMessage: onMessage.event,
     onMessageExternal: makeEvent().event,
     onConnect: onConnect.event,
     onConnectExternal: makeEvent().event,
-    onInstalled: makeEvent().event,
-    onStartup: makeEvent().event,
-    onSuspend: makeEvent().event,
-    onSuspendCanceled: makeEvent().event,
-    onUpdateAvailable: makeEvent().event,
+    onInstalled: namedEvent("runtime.onInstalled"),
+    onStartup: namedEvent("runtime.onStartup"),
+    onSuspend: namedEvent("runtime.onSuspend"),
+    onSuspendCanceled: namedEvent("runtime.onSuspendCanceled"),
+    onUpdateAvailable: namedEvent("runtime.onUpdateAvailable"),
 };
 ObjectDefineProperty(runtime, "lastError", {
     get() {
@@ -232,36 +451,32 @@ const i18n = {
 // --- storage -----------------------------------------------------------------------
 const storageChanged = makeEvent();
 
-// What the host answers a change with — each key and the JSON its value had,
-// or null — as the changes the event names, given the values now stored.
-function tellOfChanges(area, areaEvent, replaced, stored)
+// A change to the extension's storage, made by any part of it: told to
+// the area's listeners and to storage.onChanged, here as everywhere else.
+const areaChanged = {};
+function deliverStorage(event)
 {
     const changes = {};
-    let any = false;
-    for (const key of ObjectKeys(replaced)) {
+    for (const key of ObjectKeys(event.changes)) {
         const change = {};
-        const before = replaced[key];
-        const after = stored !== undefined && hasOwn.call(stored, key) ? stored[key] : undefined;
-        if (before === after)
-            continue;
-        if (before !== null)
-            change.oldValue = JSONParse(before);
-        if (after !== undefined)
-            change.newValue = JSONParse(after);
+        const was = event.changes[key].old;
+        const is = event.changes[key].new;
+        if (was !== null)
+            change.oldValue = JSONParse(was);
+        if (is !== null)
+            change.newValue = JSONParse(is);
         changes[key] = change;
-        any = true;
     }
-    if (!any)
-        return;
-    queueMicrotask_(function () {
-        areaEvent.fire(changes, area);
-        storageChanged.fire(changes, area);
-    });
+    const area = areaChanged[event.area];
+    if (area !== undefined)
+        area.fire(changes, event.area);
+    storageChanged.fire(changes, event.area);
 }
 
 function makeArea(area)
 {
     const changed = makeEvent();
+    areaChanged[area] = changed;
     const namesOf = function (keys, what) {
         if (typeof keys === "string")
             return [keys];
@@ -302,27 +517,19 @@ function makeArea(area)
             if (items === null || typeof items !== "object" || ArrayIsArray(items))
                 throw new TypeError_("storage." + area + ".set: the items must be an object");
             const list = [];
-            const stored = {};
             for (const key of ObjectKeys(items)) {
                 const text = JSONStringify(items[key]);
                 if (text === undefined)
                     continue; // a function, or undefined: nothing to store
                 list.push([key, text]);
-                stored[key] = text;
             }
-            return ask("storage.set", { area, items: list }).then(function (replaced) {
-                tellOfChanges(area, changed, replaced, stored);
-            });
+            return ask("storage.set", { area, items: list }).then(function () {});
         }),
         remove: method(function (keys) {
-            return ask("storage.remove", { area, keys: namesOf(keys, "remove") }).then(function (replaced) {
-                tellOfChanges(area, changed, replaced);
-            });
+            return ask("storage.remove", { area, keys: namesOf(keys, "remove") }).then(function () {});
         }),
         clear: method(function () {
-            return ask("storage.clear", { area }).then(function (replaced) {
-                tellOfChanges(area, changed, replaced);
-            });
+            return ask("storage.clear", { area }).then(function () {});
         }),
         getBytesInUse: method(function (keys) {
             const names = keys === null || keys === undefined ? null : namesOf(keys, "getBytesInUse");

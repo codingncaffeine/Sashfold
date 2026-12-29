@@ -49,7 +49,13 @@ struct Resource {
 // `refusal` when it answers with nothing.
 std::optional<Resource> serve(Store const& store, net::Url const& url, net::Url const* requester, std::string* refusal = nullptr);
 
-// The page a Manifest V2 list of background scripts runs in.
-std::string background_page_for(Manifest const& manifest);
+// The page an extension's background runs in when its manifest names
+// scripts, or a service worker, and no page. A package made for Chrome
+// that names both runs its service worker; one made for Firefox, its
+// scripts.
+std::string background_page_for(Manifest const& manifest, Flavor flavor = Flavor::Firefox);
+// The path of the page its background is: the manifest's own, the
+// generated one, or nothing for an extension without a background.
+std::string background_path(Manifest const& manifest);
 
 }

@@ -12,6 +12,7 @@
 
 #include "ext/Store.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -20,10 +21,18 @@ namespace sashfold::ext {
 struct ApiAnswer {
     std::string json = "null"; // the result
     std::string error; // set: the call failed, and these are the words for runtime.lastError
+    // Set: the answer comes later, as the "reply" event of this number left
+    // for the caller on the bus (ext/Bus.h).
+    std::uint64_t pending = 0;
 };
 
-// Answers one call of the extension of that identity. A method this build
-// does not have yet answers with an error that names it.
-ApiAnswer answer_call(Store& store, std::string_view id, std::string_view method, std::string_view args_json);
+// Answers one call made by the context `caller` of the bus, which says
+// whose extension it is. A method this build does not have yet answers
+// with an error that names it.
+ApiAnswer answer_call(Store& store, std::uint64_t caller, std::string_view method, std::string_view args_json);
+
+// What a context says of itself to whoever it sends a message: the
+// `sender` a listener is handed.
+std::string sender_json(Context const& context);
 
 }

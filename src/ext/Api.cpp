@@ -2,6 +2,7 @@
 
 #include "core/Json.h"
 #include "ext/Storage.h"
+#include "net/Url.h"
 
 #include <cstdio>
 
@@ -11,36 +12,7 @@ namespace {
 
 std::string json_string(std::string_view text)
 {
-    std::string out = "\"";
-    for (unsigned char const c : text) {
-        switch (c) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default:
-            if (c < 0x20) {
-                char buffer[8];
-                std::snprintf(buffer, sizeof buffer, "\\u%04x", c);
-                out += buffer;
-            } else {
-                out.push_back(static_cast<char>(c));
-            }
-        }
-    }
-    out.push_back('"');
-    return out;
+    return json_quoted(text);
 }
 
 ApiAnswer failed(std::string words)
@@ -76,7 +48,33 @@ std::string replaced_json(Storage::Replaced const& replaced)
     return out + "}";
 }
 
-ApiAnswer storage_call(Storage& storage, std::string_view verb, JsonValue const& args)
+// The changes to an area, told to every part of the extension: each key
+// with the JSON its value had and has, null for none.
+void tell_of_changes(Bus& bus, std::string_view extension, std::string_view area, Storage::Replaced const& replaced,
+    std::vector<std::pair<std::string, std::string>> const* stored)
+{
+    std::string changes;
+    for (auto const& [key, old] : replaced) {
+        std::optional<std::string> now;
+        if (stored) {
+            for (auto const& [stored_key, value] : *stored) {
+                if (stored_key == key)
+                    now = value;
+            }
+        }
+        if (old == now)
+            continue;
+        if (!changes.empty())
+            changes += ",";
+        changes += json_string(key) + ":{\"old\":" + (old ? json_string(*old) : std::string("null")) + ",\"new\":"
+            + (now ? json_string(*now) : std::string("null")) + "}";
+    }
+    if (changes.empty())
+        return;
+    bus.post_all(extension, "{\"type\":\"storage\",\"area\":" + json_string(area) + ",\"changes\":{" + changes + "}}");
+}
+
+ApiAnswer storage_call(Storage& storage, Bus& bus, std::string_view extension, std::string_view verb, JsonValue const& args)
 {
     JsonValue const* const named = args.get("area");
     std::string const area = named && named->is_string() ? named->as_string() : std::string();
@@ -105,10 +103,15 @@ ApiAnswer storage_call(Storage& storage, std::string_view verb, JsonValue const&
         if (!storage.set(area, items, replaced, error))
             return failed(std::move(error));
         answer.json = replaced_json(replaced);
+        tell_of_changes(bus, extension, area, replaced, &items);
     } else if (verb == "remove") {
-        answer.json = replaced_json(storage.remove(area, keys ? *keys : std::vector<std::string> {}));
+        Storage::Replaced const replaced = storage.remove(area, keys ? *keys : std::vector<std::string> {});
+        answer.json = replaced_json(replaced);
+        tell_of_changes(bus, extension, area, replaced, nullptr);
     } else if (verb == "clear") {
-        answer.json = replaced_json(storage.clear(area));
+        Storage::Replaced const replaced = storage.clear(area);
+        answer.json = replaced_json(replaced);
+        tell_of_changes(bus, extension, area, replaced, nullptr);
     } else if (verb == "bytes") {
         answer.json = std::to_string(storage.bytes_in_use(area, keys ? &*keys : nullptr));
     } else {
@@ -117,22 +120,106 @@ ApiAnswer storage_call(Storage& storage, std::string_view verb, JsonValue const&
     return answer;
 }
 
+std::uint64_t number_of(JsonValue const& args, std::string_view key)
+{
+    JsonValue const* const value = args.get(key);
+    return value && value->is_number() && value->as_number() > 0 ? static_cast<std::uint64_t>(value->as_number()) : 0;
 }
 
-ApiAnswer answer_call(Store& store, std::string_view id, std::string_view method, std::string_view args_json)
+std::string text_of(JsonValue const& args, std::string_view key)
 {
-    std::optional<Installed> const entry = store.find(id);
+    JsonValue const* const value = args.get(key);
+    return value && value->is_string() ? value->as_string() : std::string();
+}
+
+// The parts of the extension a message from `caller` to "the extension"
+// reaches: its background and its pages, never its scripts in pages of the
+// web, and never the caller itself.
+std::vector<std::uint64_t> extension_side(Bus const& bus, Context const& caller)
+{
+    std::vector<std::uint64_t> out;
+    for (Context const& other : bus.contexts(caller.extension)) {
+        if (other.id != caller.id && other.kind != ContextKind::Content)
+            out.push_back(other.id);
+    }
+    return out;
+}
+
+ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view method, JsonValue const& args)
+{
+    ApiAnswer answer;
+    if (method == "runtime.sendMessage") {
+        answer.pending = bus.send_message(caller.id, extension_side(bus, caller), text_of(args, "message"), sender_json(caller));
+        if (answer.pending == 0)
+            return failed("Could not establish connection. Receiving end does not exist.");
+    } else if (method == "runtime.respond") {
+        bus.respond(number_of(args, "request"), caller.id, text_of(args, "response"));
+    } else if (method == "runtime.decline") {
+        std::uint64_t const how = number_of(args, "how");
+        bus.decline(number_of(args, "request"), caller.id, how == 2 ? Declined::Later : how == 1 ? Declined::NoAnswer : Declined::NoListener);
+    } else if (method == "runtime.connect") {
+        std::uint64_t const port = bus.open_port(caller.id, extension_side(bus, caller), json_string(text_of(args, "name")), sender_json(caller));
+        // With no one to connect to the port is still handed out, and
+        // closes at once with the error, as in both browsers.
+        std::uint64_t const number = port != 0 ? port : bus.new_id();
+        if (port == 0) {
+            bus.post(caller.id, "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(number) + ",\"error\":"
+                + json_string("Could not establish connection. Receiving end does not exist.") + "}");
+        }
+        answer.json = "{\"port\":" + std::to_string(number) + "}";
+    } else if (method == "port.accept") {
+        bus.accept_port(number_of(args, "port"), caller.id);
+    } else if (method == "port.decline") {
+        bus.decline_port(number_of(args, "port"), caller.id);
+    } else if (method == "port.post") {
+        bus.port_post(number_of(args, "port"), caller.id, text_of(args, "message"));
+    } else if (method == "port.disconnect") {
+        bus.port_disconnect(number_of(args, "port"), caller.id);
+    } else {
+        return failed(std::string(method) + " is not supported yet.");
+    }
+    return answer;
+}
+
+}
+
+std::string sender_json(Context const& context)
+{
+    std::string out = "{\"id\":" + json_string(context.extension);
+    if (!context.url.empty()) {
+        out += ",\"url\":" + json_string(context.url);
+        if (std::optional<net::Url> const url = net::parse_url(context.url))
+            out += ",\"origin\":" + json_string(url->serialize_origin());
+    }
+    if (context.kind != ContextKind::Background && context.tab != 0) {
+        out += ",\"tab\":{\"id\":" + std::to_string(context.tab) + ",\"url\":" + json_string(context.url)
+            + ",\"incognito\":" + (context.private_tab ? "true" : "false") + "}";
+        out += ",\"frameId\":" + std::to_string(context.frame);
+    }
+    return out + "}";
+}
+
+ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view method, std::string_view args_json)
+{
+    Bus& bus = store.bus();
+    std::optional<Context> const caller = bus.context(caller_id);
+    if (!caller)
+        return failed("The extension is no longer running here.");
+    std::optional<Installed> const entry = store.find(caller->extension);
     if (!entry || !entry->enabled)
         return failed("The extension is no longer installed.");
     std::optional<JsonValue> const args = JsonValue::parse(args_json);
     if (!args || !args->is_object())
         return failed("The call's arguments could not be read.");
     if (method.starts_with("storage.")) {
-        std::shared_ptr<Storage> const storage = store.storage(id);
+        std::shared_ptr<Storage> const storage = store.storage(caller->extension);
         if (!storage)
             return failed("There is nowhere to keep this extension's storage.");
-        return storage_call(*storage, method.substr(8), *args);
+        return storage_call(*storage, bus, caller->extension, method.substr(8), *args);
     }
+    if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
+        || method == "runtime.connect")
+        return messaging_call(bus, *caller, method, *args);
     if (method == "runtime.getPlatformInfo") {
         ApiAnswer answer;
 #if defined(_WIN32)

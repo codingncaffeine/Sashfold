@@ -259,7 +259,10 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
         return std::nullopt;
     }
     auto const earlier = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == entry.id; });
+    entry.news = earlier != m_list.end() ? "update" : "install";
+    entry.revision = ++m_revisions; // a number no earlier installing had
     if (earlier != m_list.end()) {
+        entry.previous_version = earlier->version;
         entry.host = earlier->host;
         entry.enabled = earlier->enabled;
         entry.private_allowed = earlier->private_allowed && !entry.private_refused;
@@ -352,6 +355,17 @@ bool Store::set_enabled(std::string_view id, bool enabled)
         return true;
     }
     return false;
+}
+
+std::optional<std::pair<std::string, std::string>> Store::take_news(std::string_view id)
+{
+    std::lock_guard lock(m_mutex);
+    for (Installed& entry : m_list) {
+        if (entry.id != id || entry.news.empty())
+            continue;
+        return std::make_pair(std::exchange(entry.news, {}), entry.previous_version);
+    }
+    return std::nullopt;
 }
 
 bool Store::set_private_allowed(std::string_view id, bool allowed)

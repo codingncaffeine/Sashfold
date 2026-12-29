@@ -132,10 +132,20 @@ bool web_accessible(Loaded const& extension, std::string_view path, net::Url con
     return false;
 }
 
-std::string background_page_for(Manifest const& manifest)
+std::string background_path(Manifest const& manifest)
+{
+    if (!manifest.background.page.empty())
+        return manifest.background.page;
+    return manifest.background.present() ? std::string(generated_background_page) : std::string();
+}
+
+std::string background_page_for(Manifest const& manifest, Flavor flavor)
 {
     std::string page = "<!DOCTYPE html>\n<meta charset=\"utf-8\">\n<title>Background</title>\n<body>\n";
-    for (std::string const& script : manifest.background.scripts) {
+    std::vector<std::string> scripts = manifest.background.scripts;
+    if (!manifest.background.service_worker.empty() && (scripts.empty() || flavor == Flavor::Chrome))
+        scripts = { manifest.background.service_worker };
+    for (std::string const& script : scripts) {
         page += "<script " + std::string(manifest.background.module ? "type=\"module\" " : "") + "src=\"/" + html_attribute(script)
             + "\"></script>\n";
     }
@@ -177,15 +187,14 @@ std::optional<Resource> serve(Store const& store, net::Url const& url, net::Url 
 
     Resource resource;
     resource.content_type = content_type_of(*plain);
-    if (*plain == generated_background_page && !loaded->manifest.background.scripts.empty()
-        && loaded->manifest.background.page.empty()) {
+    if (*plain == generated_background_page && loaded->manifest.background.present() && loaded->manifest.background.page.empty()) {
         // A page of the browser's making: only the extension itself, or the
         // browser, has any use for it.
         if (requester != nullptr && !own) {
             say(refusal, entry->name + " does not offer that file to other pages");
             return std::nullopt;
         }
-        std::string const page = background_page_for(loaded->manifest);
+        std::string const page = background_page_for(loaded->manifest, entry->flavor);
         resource.body.assign(page.begin(), page.end());
     } else {
         std::optional<std::vector<std::uint8_t>> bytes = loaded->package.read(*plain);

@@ -18,6 +18,7 @@
 // it, restore() reads it back, and changes() counts what was done to it.
 // Every member may be called from any thread.
 
+#include "ext/Bus.h"
 #include "ext/Manifest.h"
 #include "ext/Messages.h"
 #include "ext/Package.h"
@@ -53,6 +54,13 @@ struct Installed {
     // refuses private windows (`private_refused`).
     bool private_allowed = false;
     bool private_refused = false; // "incognito": "not_allowed"
+    // Counts the times its package was installed or read anew in this run:
+    // what was started from an earlier one is started again.
+    std::uint64_t revision = 0;
+    // What happened to it in this run that its background has not been
+    // told yet: "install" or "update" (with the version it had), or nothing.
+    std::string news;
+    std::string previous_version;
     std::int64_t installed_at = 0; // seconds since 1970
 
     // Whether it has any part in a tab: it is on, and the tab is no private
@@ -100,6 +108,8 @@ public:
     // Lets it into private tabs, or keeps it out. False for one that is not
     // installed, and for letting in one whose manifest refuses them.
     bool set_private_allowed(std::string_view id, bool allowed);
+    // Its news, taken: the next asker finds none.
+    std::optional<std::pair<std::string, std::string>> take_news(std::string_view id);
 
     // The extension opened from where it is kept; null when it is not
     // installed or its package no longer reads. One that is open is shared:
@@ -111,6 +121,10 @@ public:
     // when it is removed. Null for one that is not installed, or with
     // nowhere to keep extensions.
     std::shared_ptr<Storage> storage(std::string_view id);
+
+    // How the extensions' parts reach each other (ext/Bus.h).
+    Bus& bus() { return m_bus; }
+    Bus const& bus() const { return m_bus; }
 
     std::string json() const;
     bool restore(std::string_view json);
@@ -125,8 +139,10 @@ private:
     std::string m_locale = "en-US";
     std::vector<Installed> m_list;
     std::uint64_t m_changes = 0;
+    std::uint64_t m_revisions = 0;
     mutable std::vector<std::pair<std::string, std::shared_ptr<Loaded const>>> m_open;
     std::vector<std::pair<std::string, std::shared_ptr<Storage>>> m_storages;
+    Bus m_bus;
 };
 
 }

@@ -392,6 +392,7 @@ add_library(sashfold_core STATIC
   src/ui/PageAccessibility.cpp
   src/ui/PageCompositor.cpp
   src/ext/Api.cpp
+  src/ext/Bus.cpp
   src/ext/Manifest.cpp
   src/ext/MatchPattern.cpp
   src/ext/Messages.cpp

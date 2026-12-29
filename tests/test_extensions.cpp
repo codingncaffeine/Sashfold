@@ -6,6 +6,7 @@
 #include "ext/Manifest.h"
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
+#include "core/Json.h"
 #include "ext/Api.h"
 #include "ext/Package.h"
 #include "ext/Resources.h"
@@ -653,22 +654,32 @@ int main(int argc, char** argv)
         {
             std::shared_ptr<Storage> const storage = store.storage(sample_id);
             CHECK(storage != nullptr);
+            // A call is made by a part of the extension that is on the bus.
+            Context page;
+            page.extension = sample_id;
+            page.url = "chrome-extension://" + sample_id + "/popup.html";
+            page.tab = 7;
+            std::uint64_t const caller = store.bus().join(page, nullptr);
+            Context other_page = page;
+            other_page.url = "chrome-extension://" + sample_id + "/options.html";
+            other_page.tab = 8;
+            std::uint64_t const listener = store.bus().join(other_page, nullptr);
             CHECK(store.storage(sample_id) == storage); // one for all its pages
             CHECK(store.storage("unknown") == nullptr);
-            ApiAnswer answer = answer_call(store, sample_id, "storage.set", R"({"area":"local","items":[["a","1"],["b","{\"c\":[true]}"]]})");
+            ApiAnswer answer = answer_call(store, caller, "storage.set", R"({"area":"local","items":[["a","1"],["b","{\"c\":[true]}"]]})");
             CHECK(answer.error.empty());
             CHECK_EQ(answer.json, std::string(R"({"a":null,"b":null})")); // neither was there before
-            answer = answer_call(store, sample_id, "storage.set", R"({"area":"local","items":[["a","2"]]})");
+            answer = answer_call(store, caller, "storage.set", R"({"area":"local","items":[["a","2"]]})");
             CHECK_EQ(answer.json, std::string(R"({"a":"1"})")); // what it replaced
-            answer = answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":["a","zz"]})");
+            answer = answer_call(store, caller, "storage.get", R"({"area":"local","keys":["a","zz"]})");
             CHECK_EQ(answer.json, std::string(R"({"a":"2"})"));
-            answer = answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":null})");
+            answer = answer_call(store, caller, "storage.get", R"({"area":"local","keys":null})");
             CHECK_EQ(answer.json, std::string(R"({"a":"2","b":"{\"c\":[true]}"})"));
-            answer = answer_call(store, sample_id, "storage.bytes", R"({"area":"local","keys":["a"]})");
+            answer = answer_call(store, caller, "storage.bytes", R"({"area":"local","keys":["a"]})");
             CHECK_EQ(answer.json, std::string("2"));
             // The areas are apart, and a session's is not written down.
-            CHECK_EQ(answer_call(store, sample_id, "storage.get", R"({"area":"sync","keys":null})").json, std::string("{}"));
-            CHECK(answer_call(store, sample_id, "storage.set", R"({"area":"session","items":[["s","1"]]})").error.empty());
+            CHECK_EQ(answer_call(store, caller, "storage.get", R"({"area":"sync","keys":null})").json, std::string("{}"));
+            CHECK(answer_call(store, caller, "storage.set", R"({"area":"session","items":[["s","1"]]})").error.empty());
             std::string const kept_in = store.find(sample_id)->path.substr(0, store.find(sample_id)->path.rfind('/')) + "/storage.json";
             std::string const written = [&] {
                 std::vector<std::uint8_t> const bytes = file_bytes(kept_in);
@@ -682,7 +693,7 @@ int main(int argc, char** argv)
             CHECK(again_read.get("session", nullptr).empty());
             // The limits: one item of sync's too large, and local's whole.
             std::string const large(9000, 'x');
-            answer = answer_call(store, sample_id, "storage.set", R"({"area":"sync","items":[["big","\")" + large + R"(\""]]})");
+            answer = answer_call(store, caller, "storage.set", R"({"area":"sync","items":[["big","\")" + large + R"(\""]]})");
             CHECK_EQ(answer.error, std::string("QUOTA_BYTES_PER_ITEM quota exceeded"));
             CHECK(storage->get("sync", nullptr).empty()); // and nothing of it stored
             Storage::Replaced took_place_of;
@@ -692,18 +703,144 @@ int main(int argc, char** argv)
             CHECK(took_place_of.empty());
             CHECK_EQ(storage->get("local", nullptr).size(), std::size_t { 2 });
             // Removing and clearing say what went.
-            CHECK_EQ(answer_call(store, sample_id, "storage.remove", R"({"area":"local","keys":["a","zz"]})").json, std::string(R"({"a":"2"})"));
-            CHECK_EQ(answer_call(store, sample_id, "storage.clear", R"({"area":"local"})").json, std::string(R"({"b":"{\"c\":[true]}"})"));
-            CHECK_EQ(answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":null})").json, std::string("{}"));
+            CHECK_EQ(answer_call(store, caller, "storage.remove", R"({"area":"local","keys":["a","zz"]})").json, std::string(R"({"a":"2"})"));
+            CHECK_EQ(answer_call(store, caller, "storage.clear", R"({"area":"local"})").json, std::string(R"({"b":"{\"c\":[true]}"})"));
+            CHECK_EQ(answer_call(store, caller, "storage.get", R"({"area":"local","keys":null})").json, std::string("{}"));
+            // Every part of the extension heard of each change, the one that made it too.
+            {
+                std::vector<std::string> const told = store.bus().take(listener);
+                CHECK_EQ(told.size(), std::size_t { 5 }); // two sets, the session's, a remove, a clear
+                if (told.size() == 5) {
+                    CHECK_EQ(told[0], std::string(R"({"type":"storage","area":"local","changes":{"a":{"old":null,"new":"1"},"b":{"old":null,"new":"{\"c\":[true]}"}}})"));
+                    CHECK_EQ(told[1], std::string(R"({"type":"storage","area":"local","changes":{"a":{"old":"1","new":"2"}}})"));
+                }
+                CHECK_EQ(store.bus().take(caller).size(), std::size_t { 5 });
+                CHECK(store.bus().take(caller).empty()); // taken once
+            }
             // What is no area, no method, no arguments, no extension.
-            CHECK(!answer_call(store, sample_id, "storage.get", R"({"area":"elsewhere"})").error.empty());
-            CHECK_EQ(answer_call(store, sample_id, "tabs.query", "{}").error, std::string("tabs.query is not supported yet."));
-            CHECK(!answer_call(store, sample_id, "storage.get", "not json").error.empty());
-            CHECK(!answer_call(store, "unknown", "storage.get", R"({"area":"local"})").error.empty());
-            CHECK(answer_call(store, sample_id, "runtime.getPlatformInfo", "{}").json.find("\"os\"") != std::string::npos);
+            CHECK(!answer_call(store, caller, "storage.get", R"({"area":"elsewhere"})").error.empty());
+            CHECK_EQ(answer_call(store, caller, "tabs.query", "{}").error, std::string("tabs.query is not supported yet."));
+            CHECK(!answer_call(store, caller, "storage.get", "not json").error.empty());
+            CHECK(!answer_call(store, 987654, "storage.get", R"({"area":"local"})").error.empty());
+            CHECK(answer_call(store, caller, "runtime.getPlatformInfo", "{}").json.find("\"os\"") != std::string::npos);
+            // --- Messages between its parts -----------------------------------
+            {
+                Bus& bus = store.bus();
+                // To the extension's other parts, with who sent it.
+                ApiAnswer sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"{\"hello\":1}"})");
+                CHECK(sent.error.empty());
+                CHECK(sent.pending != 0);
+                std::vector<std::string> heard = bus.take(listener);
+                CHECK_EQ(heard.size(), std::size_t { 1 });
+                if (heard.size() == 1) {
+                    CHECK(heard[0].starts_with("{\"type\":\"message\",\"request\":" + std::to_string(sent.pending) + ",\"message\":{\"hello\":1},\"sender\":{\"id\":"));
+                    CHECK(heard[0].find("\"tab\":{\"id\":7,") != std::string::npos);
+                    CHECK(heard[0].find("\"origin\":\"chrome-extension://" + sample_id + "\"") != std::string::npos);
+                }
+                CHECK(bus.take(caller).empty()); // the sender does not hear itself
+                // The listener answers: the sender's reply, once.
+                CHECK(answer_call(store, listener, "runtime.respond", "{\"request\":" + std::to_string(sent.pending) + R"(,"response":"[1,2]"})").error.empty());
+                heard = bus.take(caller);
+                CHECK_EQ(heard.size(), std::size_t { 1 });
+                if (heard.size() == 1)
+                    CHECK_EQ(heard[0], "{\"type\":\"reply\",\"id\":" + std::to_string(sent.pending) + ",\"result\":[1,2]}");
+                answer_call(store, listener, "runtime.respond", "{\"request\":" + std::to_string(sent.pending) + R"(,"response":"3"})");
+                CHECK(bus.take(caller).empty());
+                // Listeners that ran and do not answer: no result, and no error.
+                sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"1"})");
+                bus.take(listener);
+                answer_call(store, listener, "runtime.decline", "{\"request\":" + std::to_string(sent.pending) + ",\"how\":1}");
+                heard = bus.take(caller);
+                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"reply\",\"id\":" + std::to_string(sent.pending) + "}");
+                // No listener anywhere: the error both browsers give.
+                sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"1"})");
+                bus.take(listener);
+                answer_call(store, listener, "runtime.decline", "{\"request\":" + std::to_string(sent.pending) + ",\"how\":0}");
+                heard = bus.take(caller);
+                CHECK(heard.size() == 1 && heard[0].find("Receiving end does not exist") != std::string::npos);
+                // One that said it would answer later, and went away instead.
+                Context third = other_page;
+                std::uint64_t const leaver = bus.join(third, nullptr);
+                sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"1"})");
+                answer_call(store, listener, "runtime.decline", "{\"request\":" + std::to_string(sent.pending) + ",\"how\":1}");
+                answer_call(store, leaver, "runtime.decline", "{\"request\":" + std::to_string(sent.pending) + ",\"how\":2}");
+                CHECK(bus.take(caller).empty()); // still waiting on the one that promised
+                bus.leave(leaver);
+                heard = bus.take(caller);
+                CHECK(heard.size() == 1 && heard[0].find("The message port closed before a response was received.") != std::string::npos);
+                bus.take(listener);
+                // A script in a page of the web is not "the extension": it is not asked.
+                Context in_page = page;
+                in_page.kind = ContextKind::Content;
+                in_page.url = "https://example.org/";
+                std::uint64_t const content = bus.join(in_page, nullptr);
+                sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"1"})");
+                CHECK(bus.take(content).empty());
+                CHECK_EQ(bus.take(listener).size(), std::size_t { 1 });
+                // But it reaches the extension, and says where it is.
+                ApiAnswer const from_page = answer_call(store, content, "runtime.sendMessage", R"({"message":"2"})");
+                CHECK(from_page.pending != 0);
+                heard = bus.take(listener);
+                CHECK(heard.size() == 1 && heard[0].find("\"url\":\"https://example.org/\"") != std::string::npos);
+                CHECK_EQ(bus.take(caller).size(), std::size_t { 1 });
+                bus.leave(content);
+
+                // --- Ports ---------------------------------------------------------
+                ApiAnswer const opened = answer_call(store, caller, "runtime.connect", R"({"name":"notes"})");
+                CHECK(opened.error.empty());
+                std::optional<JsonValue> const port_answer = JsonValue::parse(opened.json);
+                std::uint64_t const port = port_answer && port_answer->get("port") ? static_cast<std::uint64_t>(port_answer->get("port")->as_number()) : 0;
+                CHECK(port != 0);
+                std::string const port_text = std::to_string(port);
+                heard = bus.take(listener);
+                CHECK(heard.size() == 1 && heard[0].starts_with("{\"type\":\"connect\",\"port\":" + port_text + ",\"name\":\"notes\",\"sender\":"));
+                // What the opener posts at once is there when the listener takes the port.
+                answer_call(store, caller, "port.post", "{\"port\":" + port_text + R"(,"message":"\"first\""})");
+                answer_call(store, listener, "port.accept", "{\"port\":" + port_text + "}");
+                heard = bus.take(listener);
+                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"port.message\",\"port\":" + port_text + ",\"message\":\"first\"}");
+                answer_call(store, listener, "port.post", "{\"port\":" + port_text + R"(,"message":"{\"back\":true}"})");
+                heard = bus.take(caller);
+                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"port.message\",\"port\":" + port_text + ",\"message\":{\"back\":true}}");
+                // The listener hangs up: the opener's end closes, with no error.
+                answer_call(store, listener, "port.disconnect", "{\"port\":" + port_text + "}");
+                heard = bus.take(caller);
+                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"port.disconnect\",\"port\":" + port_text + "}");
+                answer_call(store, caller, "port.post", "{\"port\":" + port_text + R"(,"message":"1"})");
+                CHECK(bus.take(listener).empty()); // a closed port carries nothing
+                // No one takes it: it closes with the error. And the opener leaving closes the other end.
+                ApiAnswer const second = answer_call(store, caller, "runtime.connect", R"({"name":""})");
+                std::uint64_t const second_port = static_cast<std::uint64_t>(JsonValue::parse(second.json)->get("port")->as_number());
+                bus.take(listener);
+                answer_call(store, listener, "port.decline", "{\"port\":" + std::to_string(second_port) + "}");
+                heard = bus.take(caller);
+                CHECK(heard.size() == 1 && heard[0].find("\"error\":\"Could not establish connection.") != std::string::npos);
+                Context opener_context = page;
+                std::uint64_t const opener = bus.join(opener_context, nullptr);
+                ApiAnswer const third_answer = answer_call(store, opener, "runtime.connect", R"({"name":"x"})");
+                std::uint64_t const third_port = static_cast<std::uint64_t>(JsonValue::parse(third_answer.json)->get("port")->as_number());
+                bus.take(listener);
+                bus.take(caller);
+                answer_call(store, listener, "port.accept", "{\"port\":" + std::to_string(third_port) + "}");
+                bus.leave(opener);
+                heard = bus.take(listener);
+                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(third_port) + "}");
+                CHECK_EQ(bus.take(caller).size(), std::size_t { 1 }); // the one that never said either way hears it too
+                CHECK(!bus.waiting());
+                // What a background is to hear first waits for it.
+                bus.greet(sample_id, R"({"type":"event","name":"runtime.onStartup","args":[]})");
+                Context background;
+                background.extension = sample_id;
+                background.kind = ContextKind::Background;
+                std::uint64_t const background_id = bus.join(background, nullptr);
+                CHECK(bus.waiting(background_id));
+                CHECK_EQ(bus.take(background_id).size(), std::size_t { 1 });
+                bus.leave(background_id);
+                CHECK_EQ(bus.contexts(sample_id).size(), std::size_t { 2 });
+            }
             // One that is off is answered with nothing.
             CHECK(store.set_enabled(sample_id, false));
-            CHECK(!answer_call(store, sample_id, "storage.get", R"({"area":"local","keys":null})").error.empty());
+            CHECK(!answer_call(store, caller, "storage.get", R"({"area":"local","keys":null})").error.empty());
         }
 
         // Removed: off the list, its copy gone; the developer's folder stays.

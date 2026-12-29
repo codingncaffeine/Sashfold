@@ -16,6 +16,10 @@ namespace sashfold::bindings {
 
 namespace {
 
+// Where the realm keeps the function its events go to, among the window's
+// values, which the collector traces.
+constexpr std::string_view dispatch_name = "extension events";
+
 std::string json_text(std::string_view text)
 {
     std::string out = "\"";
@@ -122,12 +126,37 @@ void install_extension_api(Realm::Internals& in)
         ExtensionAnswer const answer = internals.hooks.extension_call(*method, *arguments);
         if (!answer.error.empty())
             return internals.string("{\"error\":" + json_text(answer.error) + "}");
+        if (answer.pending != 0)
+            return internals.string("{\"pending\":" + std::to_string(answer.pending) + "}");
         return internals.string("{\"result\":" + (answer.json.empty() ? std::string("null") : answer.json) + "}");
+    })));
+
+    put("background", js::Value::boolean(context->background));
+    put("serviceWorker", js::Value::boolean(context->service_worker));
+    // listen(function): the function the host's events are handed to, each
+    // as its JSON text (Realm::extension_event).
+    put("listen", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        internals_of(interp).window_values[std::string(dispatch_name)] = js::argument(args, 0);
+        return js::Value::undefined();
     })));
 
     js::Value const arguments[] = { js::Value::object(interpreter.global()), js::Value::object(bridge) };
     if (!interpreter.call(outcome.value, js::Value::undefined(), arguments))
         std::cerr << "extension api: it did not install: " << interpreter.describe(interpreter.take_exception()) << "\n";
+}
+
+void Realm::extension_event(std::string_view json)
+{
+    Internals& in = *m_internals;
+    auto const found = in.window_values.find(std::string(dispatch_name));
+    if (found == in.window_values.end() || !js::Interpreter::is_callable(found->second))
+        return;
+    Internals::Entry const entry(in);
+    js::Interpreter& interp = in.interpreter;
+    js::Interpreter::Roots const roots(interp);
+    js::Value const dispatch = interp.root(found->second);
+    js::Value const arguments[] = { interp.root(in.string(json)) };
+    in.call_reporting(dispatch, js::Value::undefined(), arguments, "extension event");
 }
 
 }
