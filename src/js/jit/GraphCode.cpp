@@ -135,6 +135,10 @@ public:
         if (code) {
             code->exit_counts = std::move(m_exit_counts);
             code->exit_names = std::move(m_exit_names);
+            // (And the cells the graph names: the values of bindings, and
+            // the environments those lie in.)
+            for (void const* const cell : m_graph.kept)
+                m_embedded.push_back(static_cast<Cell*>(const_cast<void*>(cell)));
             code->embedded = std::move(m_embedded);
         }
         return m_failed ? nullptr : std::move(code);
@@ -2250,24 +2254,26 @@ void GraphWriter::emit(BlockId b, NodeId id)
             fail();
             return;
         }
-        Reg const f = gpr_of(node.inputs[0]);
         Label const exit = exit_for(node);
-        Label const same_realm = a.label();
-        require_object(f, Reg::rax, exit);
-        a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
-        a.j(Cond::NotEqual, exit);
-        a.cmp8(Mem::at(f, m_layout.function_script), 0);
-        a.j(Cond::Equal, exit);
-        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
-        a.cmp(Reg::rax, Mem::at(f, m_layout.function_compiled));
-        a.j(Cond::NotEqual, exit);
-        a.mov(Reg::rax, Mem::at(f, m_layout.function_realm));
-        a.test(Reg::rax, Reg::rax);
-        a.j(Cond::Equal, same_realm);
-        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
-        a.cmp(Reg::rax, Mem::at(Reg::rdx));
-        a.j(Cond::NotEqual, exit);
-        a.bind(same_realm);
+        if (node.aux == 0) {
+            Reg const f = gpr_of(node.inputs[0]);
+            Label const same_realm = a.label();
+            require_object(f, Reg::rax, exit);
+            a.cmp8(Mem::at(f, m_layout.object_class), m_layout.class_function);
+            a.j(Cond::NotEqual, exit);
+            a.cmp8(Mem::at(f, m_layout.function_script), 0);
+            a.j(Cond::Equal, exit);
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+            a.cmp(Reg::rax, Mem::at(f, m_layout.function_compiled));
+            a.j(Cond::NotEqual, exit);
+            a.mov(Reg::rax, Mem::at(f, m_layout.function_realm));
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, same_realm);
+            a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+            a.cmp(Reg::rax, Mem::at(Reg::rdx));
+            a.j(Cond::NotEqual, exit);
+            a.bind(same_realm);
+        }
         // Room above this frame for the frame a way out of the callee
         // would make (bits: where it would end), and for its environments.
         if (m_helpers.inline_frame == nullptr || !m_layout.scopes || node.bits == 0 || node.bits > 0xFFFFu) {
@@ -2282,6 +2288,25 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.lea(Reg::rax, Mem::at_index(Reg::rax, Reg::rdx, 8));
         a.cmp(Reg::rax, Mem::at(interpreter_reg, m_layout.stacks_env_end));
         a.j(Cond::AboveOrEqual, exit);
+        return;
+    }
+    case Op::BindingValue: {
+        Reg const out = out_gpr(id);
+        a.mov_imm64(out, node.bits);
+        break;
+    }
+    case Op::CheckBinding: {
+        // The binding the code named a value of still holds that value.
+        if (!m_layout.scopes || node.source == nullptr) {
+            fail();
+            return;
+        }
+        Label const exit = exit_for(node);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_bindings_begin));
+        a.mov_imm64(Reg::rdx, node.bits);
+        a.cmp(Reg::rdx, Mem::at(Reg::rax, static_cast<std::int32_t>(node.first) * m_layout.binding_size + m_layout.binding_value));
+        a.j(Cond::NotEqual, exit);
         return;
     }
     case Op::CheckEmpty: {
@@ -2391,6 +2416,12 @@ void GraphWriter::emit(BlockId b, NodeId id)
         }
         Reg const value = gpr_of(node.inputs[0]);
         Label const exit = exit_for(node);
+        // (aux 1: a callee taken for one function object. Another closure
+        // of the same body is no reason to stop building the call in: the
+        // baseline's call notes it at the site, and the next writing
+        // checks the body instead.)
+        if (node.aux == 1)
+            m_exits.back().flag = 0;
         a.mov_imm64(Reg::rax, node.bits);
         a.cmp(value, Reg::rax);
         a.j(Cond::NotEqual, exit);
@@ -3680,6 +3711,25 @@ void GraphWriter::tail()
         a.bind(m_enter[b]);
         if (room != 0)
             a.sub(Reg::rsp, room);
+        if (m_graph.pin != nullptr) {
+            // The code names values of bindings of one scope: a frame of
+            // a closure whose scope leads elsewhere goes on in the
+            // baseline's code, and the block is marked, so that the next
+            // writing names none.
+            Label const ours = a.label();
+            a.mov(Reg::rax, Mem::at(frame_reg, m_layout.frame_function));
+            a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.function_scope));
+            for (std::uint32_t i = 0; i < m_graph.pin_hops; ++i)
+                a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.env_outer));
+            a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_graph.pin));
+            a.cmp(Reg::rax, Reg::rdx);
+            a.j(Cond::Equal, ours);
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.scope_varies));
+            a.mov8(Mem::at(Reg::rax), 1);
+            a.mov32(Mem::at(frame_reg, m_layout.frame_pc), block.pc);
+            a.jmp(m_exit_common);
+            a.bind(ours);
+        }
         a.jmp(m_block_label[b]);
     }
     // And the ways out the baseline's templates take: the room given back
@@ -3806,6 +3856,17 @@ void GraphWriter::placed(std::byte const* base, std::size_t size)
 
 namespace {
 
+// SASHFOLD_NAMED_BINDINGS=0: every binding read where it lies, as before
+// the code named any.
+bool named_bindings()
+{
+    static bool const on = [] {
+        char const* const asked = std::getenv("SASHFOLD_NAMED_BINDINGS");
+        return asked == nullptr || asked[0] != '0';
+    }();
+    return on;
+}
+
 // SASHFOLD_WALK_NODES=0: a for-of's and an array pattern's walk of a plain
 // array left to the baseline's code, as before there were nodes for it.
 bool walk_nodes()
@@ -3820,7 +3881,7 @@ bool walk_nodes()
 }
 
 std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space,
-    ArrayWalk const* walk)
+    ArrayWalk const* walk, ScopeFacts const* scope)
 {
     if (!block.jit || block.register_count > 255)
         return nullptr;
@@ -3839,6 +3900,15 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
     // as it was born.
     if (walk != nullptr && layout.arrays && layout.lookups && layout.realm != nullptr && layout.prototype_epoch != nullptr && walk_nodes())
         kernels.walk = walk;
+    // The values of a module's bindings named in the code, when the
+    // engine says whose scope the code is written for.
+    if (scope != nullptr && scope->scope != nullptr && layout.scopes && layout.pushes && !block.scope_varies && named_bindings()) {
+        kernels.scope = scope->scope;
+        kernels.realm = scope->realm;
+    }
+    if (block.scope_varies && std::getenv("SASHFOLD_OPT_TRACE") != nullptr)
+        std::fprintf(stderr, "opt: the function at %u names no bindings: closures of several scopes run it\n",
+            block.function != nullptr ? block.function->source_start : 0u);
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
     auto const refused = [&](char const* why, std::uint32_t line) {
         if (trace)
@@ -3902,7 +3972,7 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
 
 #else
 
-std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const*)
+std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const*, ScopeFacts const*)
 {
     return nullptr;
 }

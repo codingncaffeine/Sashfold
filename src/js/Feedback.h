@@ -89,6 +89,10 @@ static_assert(sizeof(PropertySite) == 48 && offsetof(PropertySite, first) == 0 &
 struct CallSite {
     Object* target = nullptr;
     bool many = false;
+    // `target` has been replaced by another closure of the same function
+    // (a callback written where it is passed is a new closure each time):
+    // the callee is then known by its body alone, not as one function.
+    bool rebound = false;
     // A copy of `target` that this site alone calls from optimized code
     // (Interpreter::Impl::specialize_calls): the sites inside the copy see
     // what this caller passes and nothing else. Kept alive by the engine.

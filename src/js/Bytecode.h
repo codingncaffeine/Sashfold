@@ -236,6 +236,11 @@ struct CodeBlock {
     mutable std::unique_ptr<jit::Code> jit_optimized;
     mutable jit::Tier tier;
     mutable bool optimize_refused = false;
+    // Optimized code written against the bindings of one scope (a
+    // module's functions and constants named in the code) was entered by
+    // a closure of another scope: the next writing reads every binding
+    // where it lies.
+    mutable bool scope_varies = false;
     // Optimized code that left through its guards too often is made again
     // from what the sites have seen since: how many times that has been
     // done, the code it replaced (frames may still be running it), and for

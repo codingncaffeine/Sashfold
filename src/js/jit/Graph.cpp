@@ -193,6 +193,7 @@ public:
         if (m_code.is_generator || m_code.is_async || m_count == 0 || m_count > 4000 || m_code.register_count > 255 || !analyze(false))
             return std::nullopt;
         m_graph.locals = m_code.register_count;
+        count_own_envs();
         for (BlockId b = 0; b < m_graph.blocks.size(); ++b)
             m_order.push_back(b);
         for (std::uint32_t pc = 0; pc < m_count; ++pc) {
@@ -728,6 +729,54 @@ private:
             checked(Op::CheckEmpty, Rep::None, flag);
     }
     bool walk(std::uint32_t pc, Instruction const& ins);
+    // ---- bindings the code names
+    // How many environments of its own the frame has pushed in front of
+    // its function's scope at each instruction of the function's own code
+    // (-1: not followed, and no binding is named there).
+    std::vector<int> m_own_envs;
+    void count_own_envs();
+    // The function a value is, when it is a binding's value the code
+    // names and a plain script function that runs in this code's realm.
+    ScriptFunction const* named_function(NodeId id) const
+    {
+        if (id == no_node || m_graph[id].op != Op::BindingValue)
+            return nullptr;
+        Value value;
+        std::memcpy(static_cast<void*>(&value), &m_graph[id].bits, sizeof value);
+        if (!value.is_object() || value.as_object()->class_id() != Object::Class::Function || !static_cast<Function const*>(value.as_object())->is_script())
+            return nullptr;
+        auto const* const function = static_cast<ScriptFunction const*>(value.as_object());
+        return runs_here(*function) ? function : nullptr;
+    }
+    // Whether a scope lies outside every function: a module's, a script's,
+    // a block's at their top. (A block inside a function that makes no
+    // environment of its own passes for one; whatever is concluded from
+    // this is checked when the code runs.)
+    static bool outside_functions(js::Environment const* scope)
+    {
+        for (js::Environment const* e = scope; e != nullptr; e = e->outer()) {
+            if (!e->is_object_environment() && e->function() != nullptr)
+                return false;
+        }
+        return true;
+    }
+    // Whether a function called from this code runs in the realm the code
+    // runs in (it has none of its own, or the one the code was written
+    // for): a call of it built in changes no realm.
+    bool runs_here(ScriptFunction const& function) const
+    {
+        void const* const realm = function.realm();
+        return realm == nullptr || (m_kernels != nullptr && m_kernels->realm != nullptr && realm == m_kernels->realm);
+    }
+    // A GetScoped whose binding lies in a scope the code can name (out
+    // from the scope of the function the code is written for, past the
+    // environments the frame itself pushes; or anywhere out from the
+    // scope of a callee that is itself a named function): the binding's
+    // value as a node, with a check that the binding still holds it when
+    // it is one that can be assigned. No node when the binding is not
+    // one to name: in its dead zone, an import, deletable, undefined or
+    // null (a variable not yet given its value), or left at before.
+    NodeId binding_value(std::uint32_t pc, Instruction const& ins);
 
     CodeBlock const& m_code;
     FeedbackVector* m_feedback;
@@ -746,6 +795,9 @@ private:
         std::uint32_t index = no_inline; // in Graph::inlines
         std::uint32_t depth = 1;
         NodeId function = no_node;
+        // The callee's scope, when the callee is a binding's value the
+        // code names (the very function, whose scope never changes).
+        js::Environment const* scope = nullptr;
         NodeId receiver = no_node;
         bool has_this = false; // strict code that is no arrow: `this` is what the call gave
         std::vector<NodeId> arguments;
@@ -1273,8 +1325,6 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         }
         return false;
     };
-    if (m_sites == nullptr || ins.site == no_site)
-        return no("no site");
     if (left_at(pc))
         return no("left at before");
     std::uint32_t const depth = m_inline != nullptr ? m_inline->depth + 1 : 1;
@@ -1283,16 +1333,33 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         return no("too deep");
     if (argc > 8 || m_env.stack.size() < static_cast<std::size_t>(argc) + 2)
         return no("too many arguments");
-    CallSite const& site = m_sites->call(ins.site);
-    if (site.many)
-        return no("several callees");
-    if (site.target == nullptr)
-        return no("no callee seen");
-    if (site.target->class_id() != Object::Class::Function)
-        return no("no function");
-    if (!static_cast<Function const*>(site.target)->is_script())
-        return no("a built-in");
-    auto const& function = *static_cast<ScriptFunction const*>(site.target);
+    // The callee: the function a binding the code names holds (known
+    // whatever the site has seen), else the one function the site has
+    // called.
+    ScriptFunction const* const named = named_function(m_env.stack[m_env.stack.size() - argc - 2].node);
+    // … which is taken for that very function while the site has never
+    // had another closure of the same body (a method, a function of the
+    // module: one object for good), and for a function of that body
+    // otherwise (a callback, made anew each time it is passed).
+    bool itself = false;
+    if (named == nullptr) {
+        if (m_sites == nullptr || ins.site == no_site)
+            return no("no site");
+        CallSite const& site = m_sites->call(ins.site);
+        if (site.many)
+            return no("several callees");
+        if (site.target == nullptr)
+            return no("no callee seen");
+        if (site.target->class_id() != Object::Class::Function)
+            return no("no function");
+        if (!static_cast<Function const*>(site.target)->is_script())
+            return no("a built-in");
+        // (An arrow, and a function made inside another function, is a
+        // new object each time its expression runs: taken by its body.)
+        auto const& seen = *static_cast<ScriptFunction const*>(site.target);
+        itself = !site.rebound && runs_here(seen) && !seen.node().is_arrow && outside_functions(seen.scope());
+    }
+    auto const& function = named != nullptr ? *named : *static_cast<ScriptFunction const*>(m_sites->call(ins.site).target);
     CodeBlock const* const callee = function.compiled();
     FunctionNode const& made_from = function.node();
     if (callee == nullptr || !callee->jit || !callee->feedback) {
@@ -1330,6 +1397,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     in.callee = callee;
     in.depth = depth;
     in.function = target;
+    in.scope = named != nullptr || itself ? function.scope() : nullptr;
     in.receiver = top_node(argc);
     in.has_this = made_from.is_strict && !made_from.is_arrow;
     for (std::uint32_t i = 0; i < argc; ++i)
@@ -1353,7 +1421,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     in.state = state();
     InlinedCall record;
     record.callee = callee;
-    record.target = static_cast<Cell const*>(site.target);
+    record.target = static_cast<Cell const*>(&function);
     record.call = &ins;
     record.call_pc = pc;
     record.argc = argc;
@@ -1369,7 +1437,11 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     // above this frame for the frame a way out would make: up to `end`.
     std::uint64_t const end = record.base + callee->register_count + callee->max_stack + 1;
     if (known(Read::Callee, target, callee, end) == no_node) {
-        NodeId const check = checked(Op::CheckCallee, Rep::None, target, no_node, end);
+        // (A function known as itself is checked to be that object, or
+        // not at all when a binding named it: then only the room is.)
+        if (itself)
+            checked(Op::CheckSame, Rep::None, target, no_node, Value::object(const_cast<ScriptFunction*>(&function)).bits(), 1);
+        NodeId const check = checked(Op::CheckCallee, Rep::None, target, no_node, end, named != nullptr || itself ? 1 : 0);
         m_graph[check].source = callee;
         note(Read::Callee, target, callee, end, check);
     }
@@ -1706,6 +1778,151 @@ bool Builder::element(std::uint32_t pc, Instruction const& ins)
     if (ins.op == Opcode::PutMemberKeep)
         push(kept);
     return true;
+}
+
+void Builder::count_own_envs()
+{
+    // Each instruction's count is what the one before left, or what a
+    // jump to it brought (a handler is entered with the count it was
+    // made under); where two ways disagree, or the function has a `with`,
+    // nothing is counted.
+    m_own_envs.assign(m_code.code.size(), -1);
+    if (m_kernels == nullptr || m_kernels->scope == nullptr || m_code.code.empty())
+        return;
+    std::vector<int> counts(m_code.code.size(), -1);
+    bool sound = true;
+    auto const lead = [&](std::uint32_t to, int count) {
+        if (to >= counts.size() || count < 0)
+            sound = false;
+        else if (counts[to] == -1)
+            counts[to] = count;
+        else if (counts[to] != count)
+            sound = false;
+    };
+    counts[0] = 0;
+    for (Handler const& handler : m_code.handlers)
+        lead(handler.target, static_cast<int>(handler.env_depth));
+    for (std::uint32_t pc = 0; pc < counts.size() && sound; ++pc) {
+        Instruction const& ins = m_code.code[pc];
+        int const count = counts[pc];
+        if (count < 0)
+            continue; // (reached by a jump back alone, or not at all)
+        int after = count;
+        bool falls = true;
+        switch (ins.op) {
+        case Opcode::PushEnv:
+        case Opcode::PushBlockEnv:
+        case Opcode::PushNamesEnv:
+        case Opcode::ClassScope:
+        case Opcode::ClassScopeNamedDyn:
+            after = count + 1;
+            break;
+        case Opcode::PopEnv:
+        case Opcode::ClassFinish:
+            after = count - 1;
+            break;
+        case Opcode::PushWithEnv:
+            sound = false;
+            break;
+        case Opcode::Jump:
+            lead(ins.a, count);
+            falls = false;
+            break;
+        case Opcode::ForOfNext:
+            lead(ins.a, count);
+            break;
+        case Opcode::Switch:
+            if (ins.b >= m_code.jump_tables.size()) {
+                sound = false;
+                break;
+            }
+            for (std::uint32_t const target : m_code.jump_tables[ins.b])
+                lead(target, count);
+            falls = false;
+            break;
+        case Opcode::Return:
+        case Opcode::Throw:
+            falls = false;
+            break;
+        default:
+            if (is_conditional_jump(ins.op))
+                lead(ins.a, count);
+            break;
+        }
+        if (falls && pc + 1 < counts.size())
+            lead(pc + 1, after);
+    }
+    if (sound)
+        m_own_envs = std::move(counts);
+}
+
+NodeId Builder::binding_value(std::uint32_t pc, Instruction const& ins)
+{
+    js::Environment const* scope = nullptr;
+    std::uint32_t hops = ins.a;
+    bool const own = m_inline == nullptr;
+    static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
+    auto const why = [&](char const* text) {
+        if (trace)
+            std::fprintf(stderr, "graph: the binding %u out, slot %u, read at %u of the function at %u is not named: %s\n", ins.a, ins.b, pc,
+                m_at->function != nullptr ? m_at->function->source_start : 0u, text);
+        return no_node;
+    };
+    if (own) {
+        if (m_kernels == nullptr || m_kernels->scope == nullptr)
+            return why("no scope given");
+        if (pc >= m_own_envs.size() || m_own_envs[pc] < 0)
+            return why("the frame's environments are not followed");
+        if (hops < static_cast<std::uint32_t>(m_own_envs[pc]))
+            return why("the frame's own environment");
+        if (false)
+            return no_node;
+        scope = static_cast<js::Environment const*>(m_kernels->scope);
+        hops -= static_cast<std::uint32_t>(m_own_envs[pc]);
+    } else {
+        scope = m_inline->scope;
+    }
+    js::Environment const* env = scope;
+    for (std::uint32_t i = 0; i < hops && env != nullptr; ++i)
+        env = env->outer();
+    if (env == nullptr || env->is_object_environment() || ins.b >= env->binding_count())
+        return why(scope == nullptr ? "a callee that is no named function" : env == nullptr ? "no environment that far out" : "no slot there");
+    if (own) {
+        // The function's own code runs for every closure of the function.
+        // A scope outside every function (a module's, a script's) is one
+        // they are taken to share, and the code checks on the way in that
+        // the frame's closure leads to it. Once one such scope is named,
+        // the ones outward from it are as good; one inward of it is not.
+        if (!outside_functions(env))
+            return why("a function's own scope");
+        if (m_graph.pin != nullptr && hops < m_graph.pin_hops)
+            return why("inward of the scope named already");
+    }
+    js::Environment::Binding const& binding = env->binding_at(ins.b);
+    if (binding.import_module != nullptr || !binding.initialized || binding.deletable)
+        return why("an import, in its dead zone or deletable");
+    Value const held = binding.value;
+    if (held.is_undefined() || held.is_null() || held.is_empty())
+        return why("undefined or null");
+    if (own && m_graph.pin == nullptr) {
+        m_graph.pin = env;
+        m_graph.pin_hops = hops;
+        m_graph.kept.push_back(env);
+    }
+    NodeId value = no_node;
+    if (held.is_object() || held.is_string() || held.is_symbol() || held.is_bigint()) {
+        value = add(Op::BindingValue, Rep::Tagged, pc, no_node, no_node, held.bits());
+        m_graph.kept.push_back(held.as_cell());
+    } else {
+        value = constant(held.bits());
+    }
+    if (binding.mutable_) {
+        NodeId const check = checked(Op::CheckBinding, Rep::None, no_node, no_node, held.bits());
+        m_graph[check].source = env;
+        m_graph[check].first = ins.b;
+        m_graph.kept.push_back(env);
+    }
+    return value;
 }
 
 bool Builder::walk(std::uint32_t pc, Instruction const& ins)
@@ -2505,6 +2722,11 @@ bool Builder::instruction(std::uint32_t pc)
         NodeId const of = m_inline != nullptr ? m_inline->function : no_node;
         NodeId value = known(Read::Scoped, of, nullptr, key);
         if (value == no_node) {
+            value = binding_value(pc, ins);
+            if (value != no_node)
+                note(Read::Scoped, of, nullptr, key, value);
+        }
+        if (value == no_node) {
             value = checked(Op::LoadScoped, Rep::Tagged, of, no_node, key);
             note(Read::Scoped, of, nullptr, key, value);
         }
@@ -2740,6 +2962,7 @@ bool removable(Op op)
     case Op::CheckNotHole:
     case Op::CheckShape:
     case Op::CheckSame:
+    case Op::CheckBinding:
     case Op::CheckPlainWalk:
     case Op::CheckEmpty:
     case Op::WalkIndex:

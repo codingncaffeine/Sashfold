@@ -533,7 +533,7 @@ struct Interpreter::Impl {
     // Optimized code for a block whose baseline code has run enough
     // (js/jit, compile_optimized), made once and said to the baseline's
     // entry; a block the optimizing compiler does not take is marked so.
-    void optimize(CodeBlock const& code);
+    void optimize(CodeBlock const& code, ScriptFunction* function = nullptr);
     // Where the machine code finds the engine's fields, measured once.
     jit::Layout const& machine_layout();
     std::optional<jit::Layout> measured_layout;

@@ -92,7 +92,9 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(LoadNamed) /* input: a value; the named read at `pc` by whatever its site knows, the step's the rest */ \
     X(LoadNamedOne) /* input: a value; the read by a site's one answer, read from the site: `source` the   \
                        site, bits the name */                                                                \
-    X(CheckCallee) /* input: a value, taken for a function of this realm whose body is `source` */            \
+    X(CheckCallee) /* input: a value, taken for a function of this realm whose body is `source`; aux 1:    \
+                      the value is a BindingValue's function, known to be one, and only the room for a     \
+                      way out is checked */                                                                  \
     X(LoadScoped) /* bits: the slot, and above bit 24 how many environments out; input: the function     \
                      whose scope they are counted from (none: this frame's innermost) */                     \
     /* base[index], the index an int32: aux 0 for a plain array's element, else 1 + a typed array's element  \
@@ -112,6 +114,11 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(WalkIndex) /* input: a walk's place, false before its first step and then an int32: that index */     \
     X(WalkElement) /* inputs: a value, taken for an array, and an index: the element there; one that is   \
                       outside its storage or a hole leaves */                                               \
+    /* a binding of a scope the code names (a module's function, class or constant read by a function     \
+       of that module): its value as it was when the code was written */                                    \
+    X(BindingValue) /* bits: the value, a cell the code keeps alive */                                         \
+    X(CheckBinding) /* the binding still holds that value, else it leaves: `source` the environment,     \
+                       `first` the slot, bits the value */                                                  \
     X(Generic) /* the baseline's code for the instruction at `pc`, the frame holding all it reads;          \
                   bits: how many operands the instruction finds */                                            \
     X(Step) /* a loop's turn counted against the interrupt budget */                                          \
@@ -226,6 +233,14 @@ struct Graph {
     std::vector<FrameState> states;
     std::vector<NodeId> state_values;
     std::uint32_t locals = 0;
+    // The scope whose bindings' values the function's own code names
+    // (BindingValue): the environment `pin_hops` out from the scope of
+    // the function the code was written for. A frame of another closure,
+    // whose scope leads elsewhere, is not taken up by the code. And the
+    // cells the code names that nothing else is sure to keep alive.
+    void const* pin = nullptr;
+    std::uint32_t pin_hops = 0;
+    std::vector<void const*> kept;
 
     Node const& operator[](NodeId id) const { return nodes[id]; }
     Node& operator[](NodeId id) { return nodes[id]; }
@@ -250,6 +265,11 @@ struct Kernels {
     // array iteration is as it was born (null: every walk is the
     // baseline's).
     ArrayWalk const* walk = nullptr;
+    // The scope and the realm of the function the code is written for
+    // (an Environment and a RealmRecord; null: not known, and no binding
+    // is named in the code).
+    void const* scope = nullptr;
+    void const* realm = nullptr;
 };
 
 // The graph of a block's code, or none for a block the builder does not

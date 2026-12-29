@@ -417,10 +417,12 @@ void note_call(CallSite& site, Value const& callee)
                 return nullptr;
             return static_cast<ScriptFunction*>(object)->compiled();
         };
-        if (CodeBlock const* const had = body(site.target); had != nullptr && had == body(target))
+        if (CodeBlock const* const had = body(site.target); had != nullptr && had == body(target)) {
             site.target = target;
-        else
+            site.rebound = true;
+        } else {
             site.many = true;
+        }
     }
 }
 
@@ -3910,7 +3912,7 @@ Frame* machine_enter(void* interpreter, Frame* frame, Instruction const* call)
             callee->function->set_call_entry(callee->code->jit->call_entry);
         // A call made this way counts toward optimized code like any other.
         if (CodeBlock const& entered = *callee->code; entered.jit && entered.tier.optimized_entry == nullptr && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
-            impl.optimize(entered);
+            impl.optimize(entered, callee->function);
     }
     return callee;
 }
@@ -4006,6 +4008,11 @@ void machine_tier_up(void* interpreter, CodeBlock const* block)
     static_cast<Interpreter::Impl*>(interpreter)->optimize(*block);
 }
 
+void machine_tier_up_call(void* interpreter, CodeBlock const* block, void* function)
+{
+    static_cast<Interpreter::Impl*>(interpreter)->optimize(*block, static_cast<ScriptFunction*>(function));
+}
+
 // A loop's turn in the baseline's code that ran the block's count out.
 // The count runs out once before there is optimized code (which is then
 // made), and after that at every turn a frame makes in the baseline's
@@ -4023,7 +4030,7 @@ void const* machine_loop_turn(void* interpreter, Frame* frame, CodeBlock const* 
         return nullptr;
     };
     if (!code.jit_optimized || code.tier.optimized_entry == nullptr)
-        static_cast<Interpreter::Impl*>(interpreter)->optimize(code);
+        static_cast<Interpreter::Impl*>(interpreter)->optimize(code, frame->function);
     if (!code.jit || !code.jit_optimized || code.tier.optimized_entry == nullptr || code.jit_optimized->table == nullptr || code.jit->table == nullptr)
         return stays("no optimized code");
     // The loop: the one the jump after the Step goes back to the head of.
@@ -4039,12 +4046,18 @@ void const* machine_loop_turn(void* interpreter, Frame* frame, CodeBlock const* 
         return stays("the optimized code has no way in at the loop's head");
     code.tier.countdown = 1;
     if (trace) {
-        for (std::uint32_t r = 0; r < code.register_count; ++r) {
-            if (frame->registers[r].is_empty())
-                std::fprintf(stderr, "opt: entering the function at %u at pc %u (after the Step at %u): register %u is empty\n",
-                    code.function != nullptr ? code.function->source_start : 0u, back.a, pc, r);
-        }
+        // (Every entry counted; said at each power of two, with how often
+        // the code has been left since it was written.)
+        static std::unordered_map<CodeBlock const*, std::uint64_t> entries;
+        std::uint64_t const count = ++entries[block];
+        if ((count & (count - 1)) == 0)
+            std::fprintf(stderr, "opt: the function at %u taken up at pc %u for the %lluth time (left %llu times since it was written); called from the function at %u, pc %u, token %llu\n",
+                code.function != nullptr ? code.function->source_start : 0u, back.a, static_cast<unsigned long long>(count),
+                static_cast<unsigned long long>(code.tier.exits),
+                frame->lower != nullptr && frame->lower->code != nullptr && frame->lower->code->function != nullptr ? frame->lower->code->function->source_start : 0u,
+                frame->lower != nullptr ? frame->lower->pc : 0u, static_cast<unsigned long long>(frame->native_token));
     }
+    static_cast<void>(frame);
     return entry;
 }
 
@@ -4389,11 +4402,11 @@ namespace {
 constexpr jit::Helpers machine_helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed,
     &machine_keyed_store, &machine_enter, &machine_leave, &machine_plain_iteration, &machine_walk_pristine, &machine_new_array,
     &machine_new_object, &machine_define_named, &machine_number_to_string, &machine_concat, &machine_inline_frame, &machine_tier_up,
-    &machine_drop_optimized, &machine_loop_turn };
+    &machine_drop_optimized, &machine_loop_turn, &machine_tier_up_call };
 
 }
 
-void Interpreter::Impl::optimize(CodeBlock const& code)
+void Interpreter::Impl::optimize(CodeBlock const& code, ScriptFunction* function)
 {
     // Asked once: the count does not run out again.
     code.tier.countdown = std::numeric_limits<std::int32_t>::max();
@@ -4418,7 +4431,16 @@ void Interpreter::Impl::optimize(CodeBlock const& code)
             break;
         }
     }
-    code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space, walks ? &walk : nullptr);
+    // The function the code is written for, when the caller knows it and
+    // the block is its body: the code may then name the values of the
+    // bindings of its module.
+    jit::ScopeFacts scope;
+    if (function != nullptr && function->compiled() == &code) {
+        scope.scope = function->scope();
+        scope.realm = function->realm();
+    }
+    code.jit_optimized = jit::compile_optimized(code, feedback_for(code), machine_layout(), machine_helpers, code_space, walks ? &walk : nullptr,
+        scope.scope != nullptr ? &scope : nullptr);
     static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
     if (!code.jit_optimized || code.jit_optimized->call_entry == nullptr) {
         code.jit_optimized.reset();
@@ -4567,7 +4589,7 @@ RunStatus Interpreter::Impl::run_frame(Frame& frame, Frame*& next, std::uint64_t
     // A body entered from here (a callback a built-in calls, an event's
     // listener) counts toward optimized code as one the code calls does.
     if (CodeBlock const& entered = *frame.code; frame.pc == 0 && entered.jit && entered.tier.optimized_entry == nullptr && entered.tier.countdown > 0 && --entered.tier.countdown == 0)
-        optimize(entered);
+        optimize(entered, frame.function);
     if (jit::Code const* compiled = machine_code(*frame.code)) {
         // The code may switch frames itself (a call, a return): `switched`
         // then names the frame it ended in; null, it never switched.

@@ -255,6 +255,13 @@ constexpr std::string_view more_fixtures[] = {
     "shrinking", // the callback methods over typed arrays whose buffers shrink under them mid-walk
 };
 
+// The fixtures that are modules (`.mjs`): a module's own names are read by
+// slot from its environment, which is where optimized code names their
+// values. Each leaves its answer in globalThis.answer.
+constexpr std::string_view module_fixtures[] = {
+    "names", // a module's functions, classes, constants and variables read by its functions: values that never change, and every way one changes after its readers are optimized
+};
+
 std::string fixture(std::string const& name)
 {
     std::string text;
@@ -280,6 +287,7 @@ struct Run {
     std::string numbers;
     std::string walks;
     std::string more[std::size(more_fixtures)];
+    std::string modules[std::size(module_fixtures)];
     std::size_t blocks = 0;
 };
 
@@ -312,6 +320,20 @@ Run run(js::jit::Mode mode)
         js::Interpreter in_its_own;
         in_its_own.heap().set_stress(true);
         ran.more[i] = test::eval_string(in_its_own, fixture(std::string(more_fixtures[i]) + ".js"));
+    }
+    for (std::size_t i = 0; i < std::size(module_fixtures); ++i) {
+        js::Interpreter in_its_own;
+        in_its_own.heap().set_stress(true);
+        std::string const name(module_fixtures[i]);
+        js::ModuleRecord* const record = in_its_own.parse_module(js::utf16_from_utf8(fixture(name + ".mjs")), name);
+        if (record == nullptr || !in_its_own.load_module(*record) || !in_its_own.link_module(*record) || !in_its_own.evaluate_module(*record)) {
+            test::fail("the module fixture " + name + " did not run", __FILE__, __LINE__);
+            continue;
+        }
+        in_its_own.run_jobs([&](js::Value const& thrown) {
+            test::fail("a job of the module fixture " + name + " threw: " + in_its_own.describe(thrown), __FILE__, __LINE__);
+        });
+        ran.modules[i] = test::eval_string(in_its_own, "globalThis.answer");
     }
     return ran;
 }
@@ -448,6 +470,8 @@ int main(int argc, char** argv)
     CHECK_EQ(t0.walks, fixture("walks.txt"));
     for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
         CHECK_EQ(t0.more[i], fixture(std::string(more_fixtures[i]) + ".txt"));
+    for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
+        CHECK_EQ(t0.modules[i], fixture(std::string(module_fixtures[i]) + ".txt"));
     check_interrupt(js::jit::Mode::Off);
     check_lexical_shadow(js::jit::Mode::Off);
     if constexpr (js::jit::available) {
@@ -460,6 +484,8 @@ int main(int argc, char** argv)
         CHECK_EQ(eager.walks, t0.walks);
         for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
             CHECK_EQ(eager.more[i], t0.more[i]);
+        for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
+            CHECK_EQ(eager.modules[i], t0.modules[i]);
         CHECK(eager.blocks > 10); // the path is reached
         js::jit::set_threshold(2);
         Run const tiered = run(js::jit::Mode::Tiered);
@@ -469,6 +495,8 @@ int main(int argc, char** argv)
         CHECK_EQ(tiered.walks, t0.walks);
         for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
             CHECK_EQ(tiered.more[i], t0.more[i]);
+        for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
+            CHECK_EQ(tiered.modules[i], t0.modules[i]);
         CHECK(tiered.blocks > 10);
         CHECK(tiered.blocks < eager.blocks); // a block run once is never compiled
         check_interrupt(js::jit::Mode::Tiered);
@@ -489,6 +517,8 @@ int main(int argc, char** argv)
             CHECK_EQ(optimized.walks, t0.walks);
             for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
                 CHECK_EQ(optimized.more[i], t0.more[i]);
+            for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
+                CHECK_EQ(optimized.modules[i], t0.modules[i]);
             check_interrupt(js::jit::Mode::Tiered);
             // (The graph compiler is reached, where this build has it.)
             if (which == js::jit::Optimizing::Graph && js::jit::graph_available)

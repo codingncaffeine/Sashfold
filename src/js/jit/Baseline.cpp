@@ -258,9 +258,17 @@ void Writer::call_entry()
         a.push(Reg::rdx);
         a.push(Reg::r11);
         a.sub(Reg::rsp, 8 + shadow_space);
-        a.mov(arg0, interpreter_reg);
-        a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
-        a.call(address_of(m_helpers.tier_up));
+        if (m_helpers.tier_up_call != nullptr) {
+            // (rax still holds the function being called.)
+            a.mov(arg2, Reg::rax);
+            a.mov(arg0, interpreter_reg);
+            a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+            a.call(address_of(m_helpers.tier_up_call));
+        } else {
+            a.mov(arg0, interpreter_reg);
+            a.mov_imm64(arg1, reinterpret_cast<std::uint64_t>(&m_block));
+            a.call(address_of(m_helpers.tier_up));
+        }
         a.add(Reg::rsp, 8 + shadow_space);
         a.pop(Reg::r11);
         a.pop(Reg::rdx);
@@ -1787,6 +1795,7 @@ bool Writer::instruction(std::uint32_t pc)
                             a.cmp(Reg::r9, Mem::at(Reg::rax, m_layout.function_compiled));
                             a.j(Cond::NotEqual, several);
                             a.mov(Mem::at(Reg::rcx, site_target), Reg::rax);
+                            a.mov8(Mem::at(Reg::rcx, static_cast<std::int32_t>(offsetof(CallSite, rebound))), 1);
                             a.jmp(noted);
                             a.bind(several);
                         }
@@ -6196,14 +6205,15 @@ std::uint64_t graph_blocks_written()
     return graph_written.load(std::memory_order_relaxed);
 }
 
-std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space, ArrayWalk const* walk)
+std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* feedback, Layout const& layout, Helpers const& helpers, CodeSpace& space, ArrayWalk const* walk,
+    ScopeFacts const* scope)
 {
 #if (defined(__x86_64__) || defined(_M_X64)) && (defined(__linux__) || defined(_WIN32))
     if (!block.jit)
         return nullptr;
     if (optimizing() == Optimizing::Graph) {
         static bool const trace = std::getenv("SASHFOLD_OPT_TRACE") != nullptr;
-        std::unique_ptr<Code> code = compile_graph(block, feedback, layout, helpers, space, walk);
+        std::unique_ptr<Code> code = compile_graph(block, feedback, layout, helpers, space, walk, scope);
         if (trace)
             std::fprintf(stderr, "opt: the function at %u is %s by the graph compiler\n", block.function != nullptr ? block.function->source_start : 0u,
                 code ? "written" : "not taken");
@@ -6222,6 +6232,7 @@ std::unique_ptr<Code> compile_optimized(CodeBlock const& block, FeedbackVector* 
     static_cast<void>(helpers);
     static_cast<void>(space);
     static_cast<void>(walk);
+    static_cast<void>(scope);
     return nullptr;
 #endif
 }

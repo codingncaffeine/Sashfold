@@ -69,6 +69,15 @@ struct ArrayWalk {
     std::uint32_t epoch = 0;
 };
 
+// The function optimized code is being written for, when the engine knows
+// it: its scope (an Environment; the code may name the values of bindings
+// that lie outward from it) and its realm (a RealmRecord, null when the
+// function runs in its caller's).
+struct ScopeFacts {
+    void const* scope = nullptr;
+    void const* realm = nullptr;
+};
+
 // What the code calls for an instruction it has no template for, or whose
 // fast path missed: runs the instruction at frame.pc and answers its
 // RunStatus, zero-extended.
@@ -158,6 +167,9 @@ struct Helpers {
     // (everything it reads is in the frame, as it is here), or null for
     // the baseline's code to go on.
     void const* (*loop_turn)(void* interpreter, Frame* frame, CodeBlock const* block, std::uint32_t pc) = nullptr;
+    // tier_up for a call that is being entered: `function` is the callee
+    // (the engine reads its scope for the code it writes).
+    void (*tier_up_call)(void* interpreter, CodeBlock const* block, void* function) = nullptr;
 };
 
 // What a block's baseline code reads and moves each time its function is
@@ -451,11 +463,13 @@ std::unique_ptr<Code> compile(CodeBlock const&, FeedbackVector*, Layout const&, 
 // case it did not expect leaves it for the baseline's code at the same
 // instruction (the frame is the same one, brought up to date on the way
 // out). Null when the block is not one it takes, or as compile.
-std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const* walk = nullptr);
+std::unique_ptr<Code> compile_optimized(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const* walk = nullptr,
+    ScopeFacts const* scope = nullptr);
 // The optimizing compiler that works from a graph of the function
 // (js/jit/Graph, GraphCode.cpp), as compile_optimized: null for a block it
 // does not take.
-std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const* walk = nullptr);
+std::unique_ptr<Code> compile_graph(CodeBlock const&, FeedbackVector*, Layout const&, Helpers const&, CodeSpace&, ArrayWalk const* walk = nullptr,
+    ScopeFacts const* scope = nullptr);
 // Which of the two writes a function's optimized code: the graph one,
 // with the one-pass one for the functions it does not take, or the
 // one-pass one alone. SASHFOLD_OPT=onepass in the environment chooses the
