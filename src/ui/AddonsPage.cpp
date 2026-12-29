@@ -34,9 +34,6 @@ std::string origin_words(ext::Installed const& entry)
     case ext::Signature::Verified:
         words += " \xC2\xB7 Signed by its publisher";
         break;
-    case ext::Signature::Unchecked:
-        words += " \xC2\xB7 Signed; the signature is not checked yet";
-        break;
     case ext::Signature::None:
         if (!entry.unpacked())
             words += " \xC2\xB7 Not signed";
@@ -123,9 +120,7 @@ std::string addons_page(AddonsPageContent const& content)
                 body += "<li>" + escaped(warning) + "</li>";
             body += "</ul>";
         }
-        if (offer.entry.signature == ext::Signature::Unchecked)
-            body += "<p class=\"hint\">A Firefox package's signature is not checked yet: add it only if you trust where it came from.</p>";
-        else if (offer.entry.signature == ext::Signature::None && !offer.entry.unpacked())
+        if (offer.entry.signature == ext::Signature::None && !offer.entry.unpacked())
             body += "<p class=\"hint\">This package is not signed: add it only if you trust where it came from.</p>";
         body += "<p><a class=\"button primary\" href=\"about:addons?accept=" + token + "\">Add</a> <a class=\"button\" href=\"about:addons?decline="
             + token + "\">Cancel</a></p></div>\n";

@@ -403,6 +403,7 @@ add_library(sashfold_core STATIC
   src/ext/Resources.cpp
   src/ext/Storage.cpp
   src/ext/Stores.cpp
+  src/ext/XpiSignature.cpp
   src/ext/Store.cpp
   src/gpu/FramePlan.cpp
   src/gpu/YuvPicture.cpp

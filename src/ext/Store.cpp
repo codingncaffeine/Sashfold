@@ -1,6 +1,7 @@
 #include "ext/Store.h"
 
 #include "core/Json.h"
+#include "crypto/Sha2.h"
 #include "ext/Permissions.h"
 #include "platform/Random.h"
 
@@ -103,14 +104,28 @@ std::string_view signature_name(Signature signature)
     switch (signature) {
     case Signature::None:
         return "none";
-    case Signature::Unchecked:
-        return "unchecked";
     case Signature::Verified:
         return "verified";
     case Signature::Broken:
         return "broken";
     }
     return "none";
+}
+
+// Whether a signing certificate's name is that add-on's: its id, or — for
+// an id too long for a certificate's name — the SHA-256 of it in hex.
+bool signed_for(std::string_view certificate_name, std::string_view id)
+{
+    if (certificate_name == id)
+        return true;
+    crypto::Sha256 hash;
+    hash.update(std::span<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(id.data()), id.size()));
+    std::string hex;
+    for (std::uint8_t const byte : hash.finish()) {
+        hex.push_back("0123456789abcdef"[byte >> 4]);
+        hex.push_back("0123456789abcdef"[byte & 15]);
+    }
+    return certificate_name == hex;
 }
 
 std::string text_of(JsonValue const& object, std::string_view key)
@@ -256,6 +271,12 @@ std::optional<Store::Inspected> Store::inspect(Package const& package, std::stri
         if (entry.id.empty())
             entry.id = id_from_folder(package.folder());
     } else {
+        // A signed package was signed for one add-on, which its manifest
+        // may name too: the same one, or the package is another's.
+        if (package.signature() == Signature::Verified && !manifest->gecko_id.empty() && !signed_for(package.carried_id(), manifest->gecko_id)) {
+            say(problems, named + " was signed for another add-on (" + package.carried_id() + "), and is not installed");
+            return std::nullopt;
+        }
         entry.id = !manifest->gecko_id.empty() ? manifest->gecko_id : package.carried_id();
         if (entry.id.empty()) {
             // An unsigned archive naming no identity: one from its name, as
@@ -607,9 +628,7 @@ bool Store::restore(std::string_view json)
         std::string const container = text_of(item, "container");
         entry.container = container == "xpi" ? Container::Xpi : container == "crx" ? Container::Crx : Container::Folder;
         std::string const signature = text_of(item, "signature");
-        entry.signature = signature == "verified" ? Signature::Verified
-            : signature == "unchecked"            ? Signature::Unchecked
-                                                  : Signature::None;
+        entry.signature = signature == "verified" ? Signature::Verified : Signature::None;
         if (JsonValue const* const version = item.get("manifest_version"); version && version->is_number())
             entry.manifest_version = static_cast<int>(version->as_number());
         if (JsonValue const* const enabled = item.get("enabled"); enabled && enabled->is_bool())

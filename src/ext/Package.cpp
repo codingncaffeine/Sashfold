@@ -1,5 +1,7 @@
 #include "ext/Package.h"
 
+#include "ext/XpiSignature.h"
+
 #include "core/Base64.h"
 #include "crypto/Sha2.h"
 #include "net/tls/X509.h"
@@ -107,32 +109,6 @@ std::uint32_t little_endian_32(std::span<std::uint8_t const> bytes)
 {
     return static_cast<std::uint32_t>(bytes[0]) | static_cast<std::uint32_t>(bytes[1]) << 8
         | static_cast<std::uint32_t>(bytes[2]) << 16 | static_cast<std::uint32_t>(bytes[3]) << 24;
-}
-
-// The identity an .xpi's signature names: the common name of the
-// certificate that signed it, which Mozilla sets to the add-on's id. The
-// signing certificate is the one that issued none of the others.
-std::string id_from_xpi_signature(ZipArchive const& archive)
-{
-    ZipEntry const* const entry = archive.find("META-INF/mozilla.rsa");
-    if (!entry)
-        return {};
-    std::optional<std::vector<std::uint8_t>> const bytes = archive.read(*entry, 1u << 20);
-    if (!bytes)
-        return {};
-    std::vector<tls::Certificate> const certificates = tls::parse_issuer_certificates(*bytes);
-    for (tls::Certificate const& candidate : certificates) {
-        bool issued_another = false;
-        for (tls::Certificate const& other : certificates) {
-            if (&other != &candidate && other.issuer == candidate.subject) {
-                issued_another = true;
-                break;
-            }
-        }
-        if (!issued_another)
-            return candidate.subject.common_name;
-    }
-    return {};
 }
 
 }
@@ -302,9 +278,14 @@ std::optional<Package> Package::open_archive(std::vector<std::uint8_t> bytes, st
         say(problems, named + " holds no manifest.json");
         return std::nullopt;
     }
-    if (package.m_container == Container::Xpi && package.m_archive->find("META-INF/mozilla.rsa")) {
-        package.m_signature = Signature::Unchecked;
-        package.m_carried_id = id_from_xpi_signature(*package.m_archive);
+    if (package.m_container == Container::Xpi) {
+        // Signed, it is what its signer signed or it is not to be run; the
+        // identity the signature names is the add-on's.
+        XpiSignature const checked = check_xpi_signature(*package.m_archive);
+        package.m_signature = checked.state;
+        package.m_carried_id = checked.signer;
+        if (checked.state == Signature::Broken)
+            say(problems, named + ": " + checked.problem);
     }
     return package;
 }

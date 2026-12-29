@@ -13,6 +13,7 @@
 #include "ext/Resources.h"
 #include "ext/Store.h"
 #include "ext/Stores.h"
+#include "ext/XpiSignature.h"
 #include "Test.h"
 
 #include <algorithm>
@@ -963,6 +964,83 @@ int main(int argc, char** argv)
         for (int i = 0; i < 4; ++i)
             CHECK(store.offer(fixtures + "/sample.xpi").has_value());
         CHECK(oldest && !store.offered(oldest->token).has_value());
+        std::filesystem::remove_all(profile, error);
+    }
+
+    // --- Signed .xpi packages -----------------------------------------------------
+    // tests/fixtures/extensions/signed*.xpi are one small extension signed as
+    // the add-on store signs one, under a root made for these tests
+    // (signing-root.der), and copies of it with one thing wrong each.
+    {
+        auto const state = [&](std::string const& name) {
+            std::vector<std::string> said;
+            std::optional<Package> const package = Package::open_path(fixtures + "/" + name, &said);
+            if (!package)
+                return std::string("unreadable");
+            switch (package->signature()) {
+            case Signature::None:
+                return std::string("none");
+            case Signature::Verified:
+                return "verified " + package->carried_id();
+            case Signature::Broken:
+                return "broken: " + (said.empty() ? std::string() : said.back());
+            }
+            return std::string();
+        };
+        // Under the root every real package is signed under, one signed under another is no good.
+        CHECK_EQ(state("signed.xpi"), std::string("broken: signed.xpi: it was not signed under the add-on signing root"));
+        CHECK_EQ(state("sample.xpi"), std::string("none"));
+        use_xpi_roots({ file_bytes(fixtures + "/signing-root.der") });
+        CHECK_EQ(state("signed.xpi"), std::string("verified signed@example.org"));
+        // Signed the oldest way (SHA-1 throughout), and with the signature straight over the digest file.
+        CHECK_EQ(state("signed-old.xpi"), std::string("verified signed@example.org"));
+        CHECK_EQ(state("signed-plain.xpi"), std::string("verified signed@example.org"));
+        // A file changed, a file added, the list of files taken out, another signer's root.
+        CHECK_EQ(state("signed-changed.xpi"), std::string("broken: signed-changed.xpi: a file was changed after it was signed: background.js"));
+        CHECK_EQ(state("signed-added.xpi"), std::string("broken: signed-added.xpi: it holds a file that was not signed: extra.js"));
+        CHECK_EQ(state("signed-unlisted.xpi"), std::string("broken: signed-unlisted.xpi: its signature is incomplete"));
+        CHECK_EQ(state("signed-elsewhere.xpi"), std::string("broken: signed-elsewhere.xpi: it was not signed under the add-on signing root"));
+        CHECK_EQ(state("sample.xpi"), std::string("none"));
+
+        // The store takes the one that holds, under the identity it was
+        // signed for, and none of the others; one signed for another add-on
+        // than its manifest names holds as a package and is refused too.
+        std::error_code error;
+        std::filesystem::remove_all(profile, error);
+        Store store;
+        store.set_directory(profile);
+        std::vector<std::string> why;
+        std::optional<std::string> const id = store.install(fixtures + "/signed.xpi", 5000, &why);
+        CHECK_EQ(id.value_or("?"), std::string("signed@example.org"));
+        if (std::optional<Installed> const entry = store.find("signed@example.org")) {
+            CHECK(entry->signature == Signature::Verified);
+            CHECK(entry->flavor == Flavor::Firefox);
+        }
+        CHECK(store.open("signed@example.org") != nullptr);
+        why.clear();
+        CHECK(!store.install(fixtures + "/signed-changed.xpi", 5000, &why).has_value());
+        CHECK(!why.empty() && why.back() == "signed-changed.xpi was changed after it was signed, and is not installed");
+        CHECK_EQ(state("signed-renamed.xpi"), std::string("verified signed@example.org"));
+        why.clear();
+        CHECK(!store.install(fixtures + "/signed-renamed.xpi", 5000, &why).has_value());
+        CHECK(!why.empty() && why.back() == "signed-renamed.xpi was signed for another add-on (signed@example.org), and is not installed");
+        CHECK(!store.offer(fixtures + "/signed-added.xpi").has_value());
+        std::optional<Offer> const offer = store.offer(fixtures + "/signed-old.xpi");
+        CHECK(offer.has_value() && offer->entry.signature == Signature::Verified && offer->installed_version == "2.0");
+        // A copy in the profile that is changed afterwards no longer opens.
+        if (std::optional<Installed> const entry = store.find("signed@example.org")) {
+            std::vector<std::uint8_t> bytes = file_bytes(entry->path);
+            CHECK(bytes.size() > 200);
+            if (bytes.size() > 200) {
+                bytes[bytes.size() / 2] ^= 0x20;
+                std::ofstream(entry->path, std::ios::binary | std::ios::trunc).write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                Store again;
+                again.set_directory(profile);
+                CHECK(again.restore(store.json()));
+                CHECK(again.open("signed@example.org") == nullptr);
+            }
+        }
+        use_xpi_roots({});
         std::filesystem::remove_all(profile, error);
     }
 

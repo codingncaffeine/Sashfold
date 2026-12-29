@@ -9,8 +9,8 @@
 // each over the archive, and the extension's identity is the hash of the
 // one key the header calls its own. That is checked here (`verify`), so an
 // identity read from a .crx is one its bytes prove. An .xpi's signature is
-// Mozilla's over a list of its files; it is NOT checked yet, and `signed_by`
-// says so.
+// Mozilla's over a list of its files, made by a certificate that names the
+// add-on; that is checked too (ext/XpiSignature.h).
 
 #include "core/Zip.h"
 
@@ -27,7 +27,6 @@ enum class Container : std::uint8_t { Folder, Xpi, Crx };
 
 enum class Signature : std::uint8_t {
     None, // a folder, or an archive carrying no signature
-    Unchecked, // one is there and was not verified
     Verified,
     Broken, // one is there and does not hold: the package is not to be run
 };
