@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -337,6 +338,40 @@ private:
     std::shared_ptr<ChooserAnswer> m_answer;
 };
 
+
+// The script's clock, in milliseconds. It is read on other threads than
+// the script's (a page that has a thread of its own asks it the time
+// there) and by what the browser was handed to read it with, which the
+// browser may keep after the script has run. So it is no part of the runner
+// that anything points into: whoever reads it holds it, and it is read and
+// moved whole.
+class ScriptClock {
+public:
+    ScriptClock(double ms = 0)
+        : m_ms(std::make_shared<std::atomic<double>>(ms))
+    {
+    }
+    operator double() const { return m_ms->load(); }
+    // (Only the script's own thread moves it.)
+    ScriptClock& operator+=(double ms)
+    {
+        m_ms->store(m_ms->load() + ms);
+        return *this;
+    }
+    ScriptClock& operator=(double ms)
+    {
+        m_ms->store(ms);
+        return *this;
+    }
+    std::function<double()> reader() const
+    {
+        return [ms = m_ms] { return ms->load(); };
+    }
+
+private:
+    std::shared_ptr<std::atomic<double>> m_ms;
+};
+
 struct Runner {
     Browser& browser;
     std::filesystem::path directory;
@@ -346,7 +381,7 @@ struct Runner {
     int line_number = 0;
     // The pages' clock: virtual, moved by `advance`, so a timer fires when
     // the script says and the run is the same on every machine.
-    double clock_ms = 0;
+    ScriptClock clock_ms = 0;
     std::string held_session; // the last session-save without a path
     Profile marked; // the shell's counters when the script last marked them
     std::string stem; // the script's own name: what a folder made for it is named by
@@ -2065,10 +2100,10 @@ struct Runner {
             if (!ms || *ms < 0)
                 return fail("wait: needs a number of milliseconds");
             auto const began = std::chrono::steady_clock::now();
-            auto const clock_began = clock_ms;
+            double const clock_began = clock_ms;
             for (;;) {
                 auto const passed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
-                clock_ms = clock_began + static_cast<decltype(clock_ms)>(std::min<long long>(passed, *ms));
+                clock_ms = clock_began + static_cast<double>(std::min<long long>(passed, *ms));
                 settle();
                 if (passed >= *ms)
                     break;
@@ -2213,7 +2248,7 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
         runner.fail("cannot read script " + path);
         return runner.result;
     }
-    browser.set_clock([&runner] { return runner.clock_ms; });
+    browser.set_clock(runner.clock_ms.reader());
     // A drag that leaves the window goes to the script's desktop, which keeps
     // what it was offered; the script says how it ends (drag-out-end).
     browser.set_drag_out([offered = runner.drag_out](platform::Window::DragOut const& drag) {
@@ -2230,7 +2265,7 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
         return std::make_unique<ScriptedChooser>(answer);
     });
     // The pages' Date moves with that clock, as in a browser.
-    js::DateFollows const date_follows([&runner] { return runner.clock_ms; });
+    js::DateFollows const date_follows(runner.clock_ms.reader());
     // The new-tab page's time: a Monday morning, the same on every machine.
     browser.set_wall_clock([] { return WallTime { 2026, 1, 5, 1, 9, 41, 20 }; });
     browser.set_preconnects(false); // a script opens no connection the reader did not ask for
@@ -2251,7 +2286,7 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
     // with the script's clock; a moment's calendar day and time of day are
     // worked out as at Greenwich, so that they are the same on every machine.
     browser.set_time_source(
-        [&runner] { return std::int64_t { 1767606080 } + static_cast<std::int64_t>(runner.clock_ms / 1000.0); },
+        [now_ms = runner.clock_ms.reader()] { return std::int64_t { 1767606080 } + static_cast<std::int64_t>(now_ms() / 1000.0); },
         [](std::int64_t moment) {
             std::int64_t const days = (moment >= 0 ? moment : moment - 86399) / 86400;
             std::int64_t const of_day = moment - days * 86400;
