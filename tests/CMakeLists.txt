@@ -737,6 +737,11 @@ add_test(NAME shell_settings
 add_test(NAME shell_settings_pages
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings-pages.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# Started with a proxy setting of its own, which the settings page then says
+# is in use (--proxy direct: no proxy, so nothing here goes anywhere).
+add_test(NAME shell_proxy_settings
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/proxy-settings.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads --proxy direct)
 # An option only a windowless run reads, with no such run named, opens
 # nothing. Were it to, the window would be on a profile of the test's own
 # and would close itself at once.

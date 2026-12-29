@@ -1,0 +1,44 @@
+# The proxy on the settings page: one row to choose how it is set, and
+# under it the rows of what was chosen. This run is started with a proxy
+# setting of its own (--proxy direct), and the page says that it is that,
+# and not the settings, that is in use: in every way a page is run, a
+# page in an engine of its own included.
+resize 1100 900
+open about:settings?section=general
+assert-text Network
+assert-text started with its own proxy setting
+assert-no-text variables
+assert-text Use the system's
+
+# Set by hand: a row for each server, and for the hosts that skip them.
+open about:settings?section=general&set=proxy&to=manual
+assert-text Proxy for http addresses
+assert-text Proxy for https addresses
+assert-text SOCKS proxy
+assert-text Hosts that skip the proxy
+assert-no-text Proxy script address
+assert-profile-file settings.json "proxy": "manual"
+open about:settings?section=general&set=proxy-socks&to=socks.test%3A1080
+assert-profile-file settings.json "proxy-socks": "socks.test:1080"
+# What is no proxy's address is refused, and what was there stays.
+open about:settings?section=general&set=proxy-http&to=ftp%3A%2F%2Fold.test
+assert-text That is not a proxy's address.
+assert-profile-file settings.json "proxy-http": ""
+
+# A proxy script: its address, and none of the rows above.
+open about:settings?section=general&set=proxy&to=script
+assert-text Proxy script address
+assert-no-text SOCKS proxy
+open about:settings?section=general&set=proxy-script&to=https%3A%2F%2Fexample.test%2Fproxy.pac
+assert-profile-file settings.json "proxy-script": "https://example.test/proxy.pac"
+
+# No proxy, and back to how a new profile has it.
+open about:settings?section=general&set=proxy&to=none
+assert-no-text Proxy script address
+assert-profile-file settings.json "proxy": "none"
+open about:settings?section=general&reset=proxy
+assert-profile-file settings.json "proxy": "system"
+
+# A search finds it.
+open about:settings?q=proxy
+assert-text Proxy

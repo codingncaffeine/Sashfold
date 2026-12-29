@@ -83,6 +83,8 @@ struct SettingsPageContent {
     bool can_choose_folder = false; // the desktop has a chooser to ask
     bool can_open_folders = false; // and can show a folder
     std::string system_languages; // the system's own languages, as a list: what is asked for when none is named
+    std::string system_proxy; // what the system's own proxy settings come to, in a few words; empty: it names none
+    bool proxy_overridden = false; // the browser was started with a proxy of its own (--proxy): the settings are not in use
     bool spelling_available = false;
     bool spelling_on = true;
     std::string spelling_language;

@@ -21,7 +21,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 37> keys {
+constexpr std::array<std::string_view, 43> keys {
     "startup",
     "home-page",
     "home-button",
@@ -59,6 +59,12 @@ constexpr std::array<std::string_view, 37> keys {
     "hardware-video-decoding",
     "graphics-card",
     "check-for-updates",
+    "proxy",
+    "proxy-http",
+    "proxy-https",
+    "proxy-socks",
+    "proxy-bypass",
+    "proxy-script",
 };
 
 std::string trimmed(std::string_view text)
@@ -213,6 +219,47 @@ std::span<int const> zoom_choices() { return zoom_levels; }
 std::span<int const> history_day_choices() { return day_choices; }
 std::span<int const> font_size_choices() { return font_sizes; }
 std::span<int const> minimum_font_size_choices() { return minimum_font_sizes; }
+
+net::ProxyConfig proxy_config_of(Settings const& settings, net::ProxyConfig const& system)
+{
+    net::ProxyConfig config;
+    switch (settings.proxy) {
+    case Settings::Proxy::None:
+        break;
+    case Settings::Proxy::System:
+        config = system;
+        break;
+    case Settings::Proxy::Manual: {
+        auto const server = [](std::string const& text, net::ProxyServer::Kind unsaid) -> std::optional<net::ProxyServer> {
+            std::optional<net::ProxyServer> parsed = text.empty() ? std::nullopt : net::parse_proxy_address(text, unsaid);
+            if (parsed && parsed->direct())
+                parsed.reset();
+            return parsed;
+        };
+        config.http = server(settings.proxy_http, net::ProxyServer::Kind::Http);
+        config.https = server(settings.proxy_https, net::ProxyServer::Kind::Http);
+        config.fallback = server(settings.proxy_socks, net::ProxyServer::Kind::Socks5);
+        if (config.http || config.https || config.fallback)
+            config.mode = net::ProxyConfig::Mode::Manual;
+        std::string_view rest = settings.proxy_bypass;
+        while (!rest.empty()) {
+            std::size_t const end = std::min(rest.find_first_of(",;\n"), rest.size());
+            std::string one = trimmed(rest.substr(0, end));
+            if (!one.empty())
+                config.bypass.push_back(std::move(one));
+            rest.remove_prefix(std::min(end + 1, rest.size()));
+        }
+        break;
+    }
+    case Settings::Proxy::Script:
+        if (!settings.proxy_script.empty()) {
+            config.mode = net::ProxyConfig::Mode::Script;
+            config.script_url = settings.proxy_script;
+        }
+        break;
+    }
+    return config;
+}
 
 std::vector<std::string> home_pages(std::string_view home_page)
 {
@@ -394,6 +441,46 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
         settings.theme = std::move(file);
         return true;
     }
+    if (key == "proxy") {
+        if (value != "none" && value != "system" && value != "manual" && value != "script") {
+            why_not = "The proxy is none, the system's, the servers named here, or a proxy script.";
+            return false;
+        }
+        settings.proxy = value == "none" ? Settings::Proxy::None : value == "manual" ? Settings::Proxy::Manual
+            : value == "script" ? Settings::Proxy::Script : Settings::Proxy::System;
+        return true;
+    }
+    if (key == "proxy-http" || key == "proxy-https" || key == "proxy-socks") {
+        std::string address = trimmed(value);
+        net::ProxyServer::Kind const unsaid = key == "proxy-socks" ? net::ProxyServer::Kind::Socks5 : net::ProxyServer::Kind::Http;
+        std::optional<net::ProxyServer> const parsed = address.empty() ? std::nullopt : net::parse_proxy_address(address, unsaid);
+        if (!address.empty() && (address.size() > 400 || has_control_or_space(address, true) || !parsed || parsed->direct())) {
+            why_not = "That is not a proxy's address. Write it as host:port, with http://, https://, socks5:// or socks4:// in front when it matters.";
+            return false;
+        }
+        (key == "proxy-http" ? settings.proxy_http : key == "proxy-https" ? settings.proxy_https : settings.proxy_socks) = std::move(address);
+        return true;
+    }
+    if (key == "proxy-bypass") {
+        std::string list = trimmed(value);
+        if (list.size() > 2000 || has_control_or_space(list, false)) {
+            why_not = "That list is too long, or has something in it that is no host.";
+            return false;
+        }
+        settings.proxy_bypass = std::move(list);
+        return true;
+    }
+    if (key == "proxy-script") {
+        std::string address = trimmed(value);
+        std::optional<net::Url> const url = address.empty() ? std::nullopt : net::parse_url(address);
+        bool const known = url && (url->scheme == "http" || url->scheme == "https" || url->scheme == "data");
+        if (!address.empty() && (address.size() > 8000 || has_control_or_space(address, true) || !known)) {
+            why_not = "That is not the address of a proxy script. It begins with http:// or https://.";
+            return false;
+        }
+        settings.proxy_script = std::move(address);
+        return true;
+    }
     why_not = "There is no setting by that name.";
     return false;
 }
@@ -434,6 +521,19 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return settings.languages;
     if (key == "theme")
         return settings.theme;
+    if (key == "proxy")
+        return std::string(settings.proxy == Settings::Proxy::None ? "none" : settings.proxy == Settings::Proxy::Manual ? "manual"
+                : settings.proxy == Settings::Proxy::Script ? "script" : "system");
+    if (key == "proxy-http")
+        return settings.proxy_http;
+    if (key == "proxy-https")
+        return settings.proxy_https;
+    if (key == "proxy-socks")
+        return settings.proxy_socks;
+    if (key == "proxy-bypass")
+        return settings.proxy_bypass;
+    if (key == "proxy-script")
+        return settings.proxy_script;
     return std::nullopt;
 }
 

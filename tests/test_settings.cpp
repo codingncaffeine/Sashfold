@@ -489,5 +489,102 @@ int main()
         CHECK(!holds(sites, "<i>x</i>"));
     }
 
+    // The proxy: its six settings, what each can hold, what the network is
+    // given for them, and the rows the page shows for each way of setting it.
+    {
+        Settings const fresh;
+        CHECK(holds(settings_json(fresh), "\"proxy\": \"system\""));
+        CHECK(holds(settings_json(fresh), "\"proxy-http\": \"\""));
+        Settings set;
+        std::string why;
+        CHECK(set_setting(set, "proxy", "manual", why));
+        CHECK(set_setting(set, "proxy-http", "  web.test:3128 ", why));
+        CHECK(set_setting(set, "proxy-https", "https://secure.test", why));
+        CHECK(set_setting(set, "proxy-socks", "socks.test:1080", why));
+        CHECK(set_setting(set, "proxy-bypass", "example.com, *.inside.test ;10.0.0.0/8", why));
+        CHECK(set_setting(set, "proxy-script", "https://example.com/proxy.pac", why));
+        CHECK_EQ(set.proxy_http, std::string("web.test:3128"));
+        CHECK_EQ(*setting_text(set, "proxy"), std::string("manual"));
+        CHECK_EQ(*setting_text(set, "proxy-socks"), std::string("socks.test:1080"));
+        // What a setting cannot hold is refused, in words, and nothing changes.
+        Settings const before = set;
+        for (auto const& [key, value] : std::vector<std::pair<std::string, std::string>> { { "proxy", "sometimes" }, { "proxy-http", "ftp://old.test" },
+                 { "proxy-http", "web.test:99999" }, { "proxy-https", "two words:80" }, { "proxy-socks", "direct://" },
+                 { "proxy-script", "proxy.pac" }, { "proxy-script", "file:///etc/proxy.pac" }, { "proxy-bypass", std::string(2001, 'a') } }) {
+            why.clear();
+            CHECK(!set_setting(set, key, value, why));
+            CHECK(!why.empty());
+        }
+        CHECK(set == before);
+        CHECK(!set_setting(set, "proxy", "sometimes", why));
+        CHECK_EQ(why, std::string("The proxy is none, the system's, the servers named here, or a proxy script."));
+        // Kept in the file and read back.
+        std::optional<Settings> const back = parse_settings(settings_json(set));
+        CHECK(back && *back == set);
+        CHECK(holds(settings_json(set), "\"proxy-bypass\": \"example.com, *.inside.test ;10.0.0.0/8\""));
+
+        // What the network is given.
+        net::ProxyConfig system;
+        system.mode = net::ProxyConfig::Mode::Manual;
+        system.http = net::parse_proxy_address("system.test:8080");
+        net::ProxyConfig const by_hand = proxy_config_of(set, system);
+        CHECK(by_hand.mode == net::ProxyConfig::Mode::Manual);
+        CHECK(by_hand.http && by_hand.http->key() == "http://web.test:3128");
+        CHECK(by_hand.https && by_hand.https->key() == "https://secure.test:443");
+        CHECK(by_hand.fallback && by_hand.fallback->key() == "socks5://socks.test:1080"); // SOCKS 5 unless it says otherwise
+        CHECK_EQ(by_hand.bypass.size(), std::size_t { 3 });
+        CHECK_EQ(by_hand.bypass.size() == 3 ? by_hand.bypass[1] : std::string(), std::string("*.inside.test"));
+        CHECK(by_hand.script_url.empty()); // the script's address is kept, and not in use
+        CHECK(set_setting(set, "proxy", "system", why));
+        CHECK(proxy_config_of(set, system) == system);
+        CHECK(proxy_config_of(set, net::ProxyConfig {}).mode == net::ProxyConfig::Mode::Direct);
+        CHECK(set_setting(set, "proxy", "none", why));
+        CHECK(proxy_config_of(set, system).mode == net::ProxyConfig::Mode::Direct);
+        CHECK(set_setting(set, "proxy", "script", why));
+        CHECK(proxy_config_of(set, system).mode == net::ProxyConfig::Mode::Script);
+        CHECK_EQ(proxy_config_of(set, system).script_url, std::string("https://example.com/proxy.pac"));
+        CHECK(!proxy_config_of(set, system).http); // and the servers named by hand are not
+        // Set by hand with no server named, or to a script with no address, is no proxy.
+        Settings empty;
+        CHECK(set_setting(empty, "proxy", "manual", why));
+        CHECK(proxy_config_of(empty, system).mode == net::ProxyConfig::Mode::Direct);
+        CHECK(set_setting(empty, "proxy", "script", why));
+        CHECK(proxy_config_of(empty, system).mode == net::ProxyConfig::Mode::Direct);
+
+        // The page: one row to choose with, and the rows of what was chosen.
+        SettingsPageContent content;
+        content.view = settings_request_of(std::string("section=general"));
+        std::string page = settings_page(content);
+        CHECK(holds(page, ">Network<"));
+        CHECK(holds(page, "href=\"about:settings?set=proxy&amp;to=manual\""));
+        CHECK(holds(page, "<b>Use the system&#39;s</b>") || holds(page, "<b>Use the system's</b>"));
+        CHECK(holds(page, "The system&#39;s proxy variables (http_proxy, https_proxy, all_proxy) name none, so sites are reached directly.")
+            || holds(page, "The system's proxy variables (http_proxy, https_proxy, all_proxy) name none, so sites are reached directly."));
+        CHECK(!holds(page, "name=\"set\" value=\"proxy-http\""));
+        content.system_proxy = "http://system.test:8080 for http";
+        CHECK(holds(settings_page(content), "Your system&#39;s: http://system.test:8080 for http.")
+            || holds(settings_page(content), "Your system's: http://system.test:8080 for http."));
+        content.proxy_overridden = true;
+        page = settings_page(content);
+        CHECK(holds(page, "Sashfold was started with its own proxy setting, which is in use until it is closed."));
+        CHECK(!holds(page, "system.test")); // what is not in use is not said to be
+        content.proxy_overridden = false;
+        content.settings.proxy = Settings::Proxy::Manual;
+        content.settings.proxy_http = "web.test:3128\"><script>x</script>";
+        page = settings_page(content);
+        for (std::string_view const key : { "proxy-http", "proxy-https", "proxy-socks", "proxy-bypass" })
+            CHECK(holds(page, "name=\"set\" value=\"" + std::string(key) + "\""));
+        CHECK(!holds(page, "name=\"set\" value=\"proxy-script\""));
+        CHECK(!holds(page, "<script>x</script>"));
+        content.settings.proxy = Settings::Proxy::Script;
+        page = settings_page(content);
+        CHECK(holds(page, "name=\"set\" value=\"proxy-script\""));
+        CHECK(!holds(page, "name=\"set\" value=\"proxy-http\""));
+        // And a search for it finds it.
+        content.view = settings_request_of(std::string("q=socks"));
+        content.settings.proxy = Settings::Proxy::Manual;
+        CHECK(holds(settings_page(content), "SOCKS proxy"));
+    }
+
     return sashfold::test::report("settings");
 }

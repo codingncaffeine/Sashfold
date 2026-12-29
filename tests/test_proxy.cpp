@@ -4,9 +4,13 @@
 #include "net/Http.h"
 #include "net/Proxy.h"
 #include "platform/Net.h"
+#include "ui/Browser.h"
 #include "ui/ProxyScript.h"
+#include "ui/ShellLoader.h"
+#include "ui/Theme.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -657,6 +661,94 @@ void test_fallback()
     net::set_proxy_config({});
 }
 
+// Whether the proxy was asked for the page at this path since last looked
+// at. (A browser fetches more than the page — the site's icon — and in its
+// own time: what else the proxy saw, and when, is not this check's business.)
+bool asked_for(Seen& seen, std::string_view path)
+{
+    return seen.all().find("GET http://origin.test" + std::string(path) + " HTTP/1.1") != std::string::npos;
+}
+
+// The reader's settings reach the network: set on the settings page, the
+// way a reader sets them, a page that can be had only through the proxy is
+// had. What the system names is followed while the settings say to follow
+// it, and a proxy the browser was started with stands in place of both.
+void test_settings()
+{
+    Seen seen;
+    Server proxy([&seen](platform::TcpSocket& client) {
+        std::string const head = read_head(client);
+        seen.add(first_line(head));
+        std::string const body = "<!doctype html><title>Through</title><p>came through the proxy</p>";
+        send_text(client, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size())
+                + "\r\nConnection: close\r\n\r\n" + body);
+    });
+    ui::ShellLoader loader;
+    ui::Browser browser(loader, ui::Theme {}, 800, 600);
+    auto const go = [&browser](std::string const& address) {
+        browser.open(url_of(address));
+        auto const started = std::chrono::steady_clock::now();
+        while (browser.has_pending_load() && std::chrono::steady_clock::now() - started < std::chrono::seconds(20))
+            browser.tick();
+        return browser.page_title();
+    };
+    std::string const place = "127.0.0.1%3A" + std::to_string(proxy.port());
+
+    // As a new profile has it: the system's, which names none here. The
+    // host is no host, so the page cannot be had.
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Direct);
+    CHECK(go("http://origin.test/one") != "Through");
+    CHECK(!asked_for(seen, "/one"));
+
+    // Set by hand, on the page.
+    go("about:settings?section=general");
+    go("about:settings?section=general&set=proxy&to=manual");
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Direct); // no server is named yet
+    go("about:settings?section=general&set=proxy-http&to=" + place);
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Manual);
+    CHECK(net::proxy_config().http && net::proxy_config().http->port == proxy.port());
+    CHECK(browser.page_text().find("Proxy for http addresses") != std::string::npos);
+    CHECK_EQ(go("http://origin.test/two"), std::string("Through"));
+    CHECK(asked_for(seen, "/two"));
+    // An address that is none is refused, and the proxy in use stays.
+    go("about:settings?section=general");
+    go("about:settings?section=general&set=proxy-http&to=ftp%3A%2F%2Fold.test");
+    CHECK(browser.page_text().find("That is not a proxy's address.") != std::string::npos);
+    CHECK(net::proxy_config().http && net::proxy_config().http->port == proxy.port());
+
+    // No proxy: the page cannot be had again.
+    go("about:settings?section=general&set=proxy&to=none");
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Direct);
+    CHECK(go("http://origin.test/three") != "Through");
+    CHECK(!asked_for(seen, "/three"));
+
+    // The system's: none until the browser is told what the system names.
+    go("about:settings?section=general");
+    go("about:settings?section=general&set=proxy&to=system");
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Direct);
+    browser.set_system_proxy(manual(proxy.as(Kind::Http)));
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Manual);
+    CHECK_EQ(go("http://origin.test/four"), std::string("Through"));
+    CHECK(asked_for(seen, "/four"));
+    go("about:settings?section=general");
+    // (Read from the page's markup: laid out, an address may be broken over two lines.)
+    CHECK(browser.page_html().find("Your system's: http://127.0.0.1:" + std::to_string(proxy.port()) + " for http.") != std::string::npos);
+
+    // Started with a proxy of its own (here: none), that is what is used,
+    // and the page says so; taken back, the settings are in use again.
+    browser.set_proxy_override(net::ProxyConfig {});
+    CHECK(net::proxy_config().mode == net::ProxyConfig::Mode::Direct);
+    CHECK(go("http://origin.test/five") != "Through");
+    CHECK(!asked_for(seen, "/five"));
+    go("about:settings?section=general");
+    CHECK(browser.page_html().find("Sashfold was started with its own proxy setting") != std::string::npos);
+    CHECK(browser.page_html().find("Your system's:") == std::string::npos); // what is not in use is not said to be
+    browser.set_proxy_override(std::nullopt);
+    CHECK_EQ(go("http://origin.test/six"), std::string("Through"));
+    CHECK(asked_for(seen, "/six"));
+    net::set_proxy_config({});
+}
+
 }
 
 int main()
@@ -669,5 +761,6 @@ int main()
     test_connect();
     test_socks();
     test_fallback();
+    test_settings();
     return sashfold::test::report("proxy");
 }

@@ -79,6 +79,7 @@
 #include "ui/KeySettings.h"
 #include "ui/KeySheet.h"
 #include "ui/PageAccessibility.h"
+#include "ui/ProxyScript.h"
 #include "ui/Reader.h"
 #include "ui/SecurityKeys.h"
 #include "ui/SourceSet.h"
@@ -1468,6 +1469,8 @@ struct Browser::Impl {
         std::string shipped_theme_file;
         std::string theme_file_now;
         std::vector<std::string> system_languages;
+        net::ProxyConfig system_proxy;
+        std::optional<net::ProxyConfig> proxy_override;
     };
 
     // The pages' engines each have a thread of their own: this shell's
@@ -2128,6 +2131,13 @@ struct Browser::Impl {
     // The languages the system is set to, as tags: what pages are asked
     // for while the reader has named none.
     std::vector<std::string> system_languages { "en-US", "en" };
+    // The proxy settings of the system itself, as the host read them: what
+    // "use the system's" in the reader's settings stands for. Direct until
+    // the host says (a test, a scripted run and a render are never told).
+    net::ProxyConfig system_proxy;
+    // Settings that stand in place of the reader's while they are set: the
+    // ones the browser was started with (--proxy).
+    std::optional<net::ProxyConfig> proxy_override;
     // An input method's composing text in the shell's own fields (a
     // control's lives in its tab's ControlStates), and which field it is in.
     std::string preedit;
@@ -6447,6 +6457,8 @@ struct Browser::Impl {
             page.shipped_theme_file = setup->shipped_theme_file;
             page.theme_file_now = setup->theme_file_now;
             page.system_languages = setup->system_languages;
+            page.system_proxy = setup->system_proxy;
+            page.proxy_override = setup->proxy_override;
             page.bookmarks_known = page.bookmarks.changes();
         }
         // No more pictures a second than a display shows.
@@ -13760,12 +13772,27 @@ struct Browser::Impl {
         }
         use_downloads_directory();
         use_languages();
+        use_proxy();
         if (std::string const wanted = theme_file_wanted(now); !wanted.empty() && wanted != theme_file_now)
             put_on_theme(wanted);
         if (!now.suggest_history || !now.suggest_bookmarks || !now.suggest_tabs)
             close_suggestions();
         refresh_settings_pages();
         dirty.mark();
+    }
+
+    // The proxy requests go through, by the reader's settings. The
+    // network's settings are the whole program's (net/Proxy.h).
+    void use_proxy()
+    {
+        if (engine_self)
+            return;
+        net::ProxyConfig config = proxy_override ? *proxy_override : proxy_config_of(settings(), system_proxy);
+        // A proxy script is run by the script engine, which the network
+        // layer is handed here.
+        if (config.mode == net::ProxyConfig::Mode::Script)
+            install_proxy_script_evaluator();
+        net::set_proxy_config(std::move(config));
     }
 
     // The languages pages are asked for: the reader's list, else the
@@ -14280,6 +14307,17 @@ struct Browser::Impl {
         }
         for (std::string const& tag : system_languages)
             content.system_languages += (content.system_languages.empty() ? "" : ", ") + tag;
+        content.proxy_overridden = proxy_override.has_value();
+        // What the system's proxy settings come to: each server by what it is for.
+        if (system_proxy.mode == net::ProxyConfig::Mode::Manual) {
+            auto const say = [&content](std::optional<net::ProxyServer> const& server, std::string_view what) {
+                if (server)
+                    content.system_proxy += (content.system_proxy.empty() ? "" : ", ") + server->key() + " for " + std::string(what);
+            };
+            say(system_proxy.http, "http");
+            say(system_proxy.https, "https");
+            say(system_proxy.fallback, "the rest");
+        }
         content.version = std::string(version_string);
         content.newer_version = newer_version;
         content.updates_available = updates_available;
@@ -29183,6 +29221,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->shipped_theme_file = shipped_theme_file;
         setup->theme_file_now = theme_file_now;
         setup->system_languages = system_languages;
+        setup->system_proxy = system_proxy;
+        setup->proxy_override = proxy_override;
         engine->threaded = true;
         engine->told_rect = rect;
         engine->told_scale = scale;
@@ -29247,6 +29287,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.shipped_theme_file = shipped_theme_file;
     page.theme_file_now = theme_file_now;
     page.system_languages = system_languages;
+    page.system_proxy = system_proxy;
+    page.proxy_override = proxy_override;
     return engine;
 }
 
@@ -29390,6 +29432,19 @@ void Browser::set_system_languages(std::vector<std::string> languages)
     m_impl->system_languages = std::move(languages);
     m_impl->use_languages();
     m_impl->tell_pages([told = m_impl->system_languages](Browser& page) { page.m_impl->system_languages = told; });
+}
+void Browser::set_system_proxy(net::ProxyConfig config)
+{
+    m_impl->system_proxy = std::move(config);
+    m_impl->use_proxy();
+    // (A page's own shell draws the settings page, which says what the system's are.)
+    m_impl->tell_pages([told = m_impl->system_proxy](Browser& page) { page.m_impl->system_proxy = told; });
+}
+void Browser::set_proxy_override(std::optional<net::ProxyConfig> config)
+{
+    m_impl->proxy_override = std::move(config);
+    m_impl->use_proxy();
+    m_impl->tell_pages([told = m_impl->proxy_override](Browser& page) { page.m_impl->proxy_override = told; });
 }
 std::uint64_t Browser::containers_changes() const { return m_impl->containers_changes; }
 std::vector<std::string> Browser::take_removed_containers() { return std::exchange(m_impl->containers_removed, {}); }

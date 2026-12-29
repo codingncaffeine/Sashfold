@@ -1,0 +1,22 @@
+# Planted-fault controls for tests/shell/proxy-settings.script: a page run in an engine of its own is told the proxy setting the browser was started with, the rows shown follow what was chosen, and an address that is no proxy's is refused.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/proxy-settings.script
+args --proxy direct
+
+# A page's own engine is never told what the browser was started with.
+control engines
+file src/ui/Browser.cpp
+fails 9 10
+plant s~            page\.proxy_override = setup->proxy_override;~            (void)setup->proxy_override;~
+
+# The rows for servers set by hand are shown whatever was chosen.
+control rows
+file src/ui/SettingsPage.cpp
+fails 30 31
+plant s~        if \(settings\.proxy == Settings::Proxy::Manual\) \{\n            page\.add\("Proxy for http addresses"~        if (settings.proxy != Settings::Proxy::None) {\n            page.add("Proxy for http addresses"~
+
+# Anything is taken as a proxy's address.
+control address
+file src/ui/Settings.cpp
+fails 25 26
+plant s~!parsed \|\| parsed->direct\(\)\)\) \{\n            why_not = "That is not a proxy's address\.~!parsed) \&\& address.empty()) {\n            why_not = "That is not a proxy's address.~

@@ -17,6 +17,7 @@
 #include "net/FetchPool.h"
 #include "net/Filters.h"
 #include "net/Http.h"
+#include "net/Proxy.h"
 #include "net/Url.h"
 #include "net/WebSocket.h"
 #include "platform/CaretBlink.h"
@@ -1154,6 +1155,13 @@ public:
     // first: what pages are asked for until the reader's settings name
     // their own (net::set_languages is told either way).
     void set_system_languages(std::vector<std::string> languages);
+    // The proxy settings the system itself has (net::
+    // proxy_config_from_environment): what the reader's "use the system's"
+    // stands for. A browser that is never told goes direct there.
+    void set_system_proxy(net::ProxyConfig config);
+    // Proxy settings that stand in place of the reader's until they are
+    // taken back with nothing: what the browser was started with (--proxy).
+    void set_proxy_override(std::optional<net::ProxyConfig> config);
     // Counts the changes the settings page made to the containers; and the
     // containers taken away since last asked, whose cookies the host drops.
     std::uint64_t containers_changes() const;
@@ -1320,7 +1328,10 @@ public:
     std::string site_mark_text() const;
     std::string status_text() const;
     std::string page_title() const;
-    std::string page_text() const; // the laid-out text, runs joined by spaces
+    // The laid-out text: each line of the page as it was broken, with a
+    // line break after it. (A sentence the page wraps over two lines is
+    // not one run of this text: look for a part of it that fits on a line.)
+    std::string page_text() const;
     std::string page_html() const; // the page's document as its scripts left it, serialized
     std::string layout_text() const; // the page's fragment tree, one box per line (as --dump-layout prints it)
     std::size_t blocked_requests() const; // refused by the loader's blocklists, this session

@@ -22,6 +22,7 @@
 #include "js/Runtime.h"
 #include "layout/Layout.h"
 #include "net/Http.h"
+#include "net/Proxy.h"
 #include "paint/Painter.h"
 #include "platform/Print.h"
 #include "platform/Appearance.h"
@@ -91,6 +92,7 @@ namespace {
 int usage(char const* program)
 {
     std::cerr << "usage: " << program << " [url] [--theme <file.json>] [--blocklists <dir>] [--downloads <dir>] [--profile <dir>] [--no-update-check]\n"
+              << "                 [--proxy <address>|direct]   (every request through this proxy, or none, whatever the settings say)\n"
               << "                 [--exit-after ms] [--timings out.json] [--width N] [--height N]   (a headless run under a compositor with no screen; the window's size)\n"
               << "                 [--js-heap-limit MB] [--memory-ceiling MB]   (a page's script heap; the whole process; 0: none)\n"
               << "                 [--trace-frames]   (every turn of the window's loop that did anything, on stderr: what it cost, and where)\n"
@@ -325,6 +327,9 @@ std::size_t js_heap_limit = 0;
 // The daily question whether a newer release exists (ui/UpdateCheck.h):
 // off with --no-update-check or SASHFOLD_UPDATE_CHECK=0.
 bool update_check_wanted = true;
+// A proxy the program was started with (--proxy <address>, or "direct" for
+// none): in use for the whole run, whatever the settings say.
+std::optional<net::ProxyConfig> proxy_asked;
 // Whether this program is one that replaces itself with a newer release
 // (ui/UpdatePackage.h), found out before its writes are kept to its own
 // folders; and the folder it runs from.
@@ -1619,6 +1624,8 @@ int bench(std::string const& input, int runs, int viewport_width, int viewport_h
         ui::ShellLoader loader;
         loader.set_blocklists(lists);
         ui::Browser browser(loader, theme, viewport_width, viewport_height);
+        if (proxy_asked)
+            browser.set_proxy_override(proxy_asked);
         browser.set_downloads_directory(downloads);
         browser.set_js_heap_limit(js_heap_limit);
         double clock_ms = 0; // the pages' clock, virtual: the timers run when it says
@@ -2205,6 +2212,8 @@ int run_script_mode(std::string const& script, bool update_goldens, int width, i
         loader.set_blocklists(load_blocklists(blocklists_path));
         ui::Browser browser(loader, load_theme(theme_path), width, height);
         loader.set_extensions(browser.extension_store());
+        if (proxy_asked)
+            browser.set_proxy_override(proxy_asked);
         browser.set_layered(layered);
         // SASHFOLD_SCRIPT_THREADS=1 gives each page's engine a thread of its
         // own, as the window does: an instrument for looking at what only
@@ -2319,6 +2328,15 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     browser.set_profile_folder(profile);
     browser.set_filter_lists(loader.blocklists().summary(), blocklists_path);
     browser.set_updates_available(update_check_wanted);
+    // The proxy: what the environment names is the system's, which the
+    // reader's settings follow unless they say otherwise; one the program
+    // was started with stands in place of them.
+    browser.set_system_proxy(net::proxy_config_from_environment([](std::string_view name) -> std::optional<std::string> {
+        char const* const value = std::getenv(std::string(name).c_str());
+        return value ? std::optional<std::string>(value) : std::nullopt;
+    }));
+    if (proxy_asked)
+        browser.set_proxy_override(proxy_asked);
     if (engines != Engines::Off) {
         // Each tab's page in an engine on a thread of its own: this thread
         // keeps the chrome, hands the pages what the reader does, and is
@@ -3627,6 +3645,23 @@ int main(int argc, char** argv)
             profile = directory;
         } else if (arg == "--no-update-check") {
             update_check_wanted = false;
+        } else if (arg == "--proxy") {
+            std::string address;
+            if (!value_after(i, address))
+                return usage(argv[0]);
+            net::ProxyConfig config;
+            if (address != "direct") {
+                std::optional<net::ProxyServer> const server = net::parse_proxy_address(address);
+                if (!server || server->direct()) {
+                    std::cerr << "--proxy takes a proxy's address (host:port, with http://, https://, socks5:// or socks4:// in front), or \"direct\"\n";
+                    return 2;
+                }
+                config.mode = net::ProxyConfig::Mode::Manual;
+                config.fallback = *server;
+            }
+            proxy_asked = config;
+            // (A run with no window has no settings to stand in place of.)
+            net::set_proxy_config(config);
         } else if (arg == "--script" || arg == "--render" || arg == "--fetch" || arg == "--dump-dom"
             || arg == "--font-sampler" || arg == "--font-info" || arg == "--bench" || arg == "--import-theme") {
             mode = arg;

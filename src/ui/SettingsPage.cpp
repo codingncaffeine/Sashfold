@@ -264,6 +264,39 @@ void general_rows(Page& page, SettingsPageContent const& content)
             + (settings.languages.empty() ? std::string() : page.link("set=languages&to=", "Use the system's", "plain")),
         "language locale accept-language translate", true);
 
+    page.group("general", "Network");
+    {
+        std::string const mode = *setting_text(settings, "proxy");
+        std::string about = "A proxy is a server your requests go through on their way to a site.";
+        if (content.proxy_overridden)
+            about += " Sashfold was started with its own proxy setting, which is in use until it is closed. What is set here is used after that.";
+        if (settings.proxy == Settings::Proxy::System && !content.proxy_overridden) {
+            // (What is read of the system is its proxy variables, and nothing else yet.)
+            about += content.system_proxy.empty()
+                ? " The system's proxy variables (http_proxy, https_proxy, all_proxy) name none, so sites are reached directly."
+                : " Your system's: " + content.system_proxy + ".";
+        }
+        page.add("Proxy", about,
+            page.choices({ { "none", "No proxy" }, { "system", "Use the system's" }, { "manual", "Set by hand" }, { "script", "Proxy script" } },
+                mode, "set=proxy&to=")
+                + page.reset("proxy"),
+            "proxy network connection vpn socks pac", true);
+        if (settings.proxy == Settings::Proxy::Manual) {
+            page.add("Proxy for http addresses", "Written as host:port. Leave it empty for none.",
+                page.field("proxy-http", settings.proxy_http, "proxy.example:8080", "Save"), "proxy http server", true);
+            page.add("Proxy for https addresses", "Written as host:port. Begin it with https:// when the proxy itself is reached over TLS.",
+                page.field("proxy-https", settings.proxy_https, "proxy.example:8080", "Save"), "proxy https ssl tls secure server", true);
+            page.add("SOCKS proxy", "For whatever has no proxy above. SOCKS 5 unless it begins with socks4://.",
+                page.field("proxy-socks", settings.proxy_socks, "proxy.example:1080", "Save"), "proxy socks socks5 socks4 server", true);
+            page.add("Hosts that skip the proxy",
+                "With commas between: example.com, *.example.org, 192.168.0.0/16. This computer itself always skips it.",
+                page.field("proxy-bypass", settings.proxy_bypass, "example.com, *.example.org", "Save"), "proxy bypass exceptions no proxy for", true);
+        } else if (settings.proxy == Settings::Proxy::Script) {
+            page.add("Proxy script address", "A script (a PAC file) that picks the proxy for each address.",
+                page.field("proxy-script", settings.proxy_script, "https://example.com/proxy.pac", "Save"), "proxy script pac automatic configuration", true);
+        }
+    }
+
     page.group("general", "Spelling");
     if (!content.spelling_available) {
         page.add("Check spelling as I type", "There is no dictionary to check with here.", "<span class=\"muted\">Not available</span>",

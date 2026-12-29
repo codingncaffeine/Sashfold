@@ -9,6 +9,8 @@
 // loses nothing by passing through an earlier one. Safe from any thread:
 // the window's thread and every page's share the one store.
 
+#include "net/Proxy.h"
+
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -31,6 +33,11 @@ struct Settings {
     // is kept still: as the desktop is set, or as said here.
     enum class Colors { Auto, Light, Dark };
     enum class Motion { Auto, Reduced, Full };
+    // What requests go through on their way: nothing, what the system is
+    // set to (so far: what its proxy variables name, on every system; the
+    // desktop's and the operating system's own settings are not read yet),
+    // the servers named here, or the one a proxy script picks.
+    enum class Proxy { None, System, Manual, Script };
 
     Startup startup = Startup::Restore;
     // An address, or several with | between them (home_pages()); empty: the
@@ -76,6 +83,18 @@ struct Settings {
     bool hardware_video_decoding = true;
     bool graphics_card = true; // pages drawn by the graphics card, from the next start
     bool check_for_updates = true;
+    // The proxy. Each server is written "host:port", with a scheme in
+    // front where it is not the usual kind (http:// for the first two,
+    // socks5:// for the last): the one for http addresses, the one for
+    // https addresses, and a SOCKS server for whatever has neither. The
+    // hosts that go direct all the same, with commas between. And the
+    // address of a proxy script (a PAC file).
+    Proxy proxy = Proxy::System;
+    std::string proxy_http;
+    std::string proxy_https;
+    std::string proxy_socks;
+    std::string proxy_bypass;
+    std::string proxy_script;
 
     bool operator==(Settings const&) const = default;
 };
@@ -86,6 +105,10 @@ std::span<int const> zoom_choices();
 std::span<int const> history_day_choices();
 std::span<int const> font_size_choices();
 std::span<int const> minimum_font_size_choices();
+// The proxy settings the network is given (net/Proxy.h) for these settings,
+// `system` being what the system itself is set to. Servers named by hand
+// that cannot be read are left out.
+net::ProxyConfig proxy_config_of(Settings const& settings, net::ProxyConfig const& system);
 // The home pages a setting's text names, in order: the addresses between
 // its | signs, none of them empty.
 std::vector<std::string> home_pages(std::string_view home_page);
