@@ -4959,6 +4959,15 @@ struct Browser::Impl {
             // (What a row laid from its far end pushed out past the near
             // edge wants that much more room than there is.)
             said.wanted_width = static_cast<int>(std::ceil(std::max(reach + before, root.width - short_of)));
+            // A body given a width of its own says how wide the popup is,
+            // whatever lies past its edge (a pane kept beside it for
+            // later): a popup is sized by its document, not by what
+            // overflows the document.
+            if (!root.children.empty()) {
+                layout::Fragment const& body = root.children.front();
+                if (body.style != nullptr && body.style->width.kind == css::LengthPercent::Kind::Px)
+                    said.wanted_width = static_cast<int>(std::ceil(body.x - root.x + body.width + before));
+            }
             said.wanted_height = static_cast<int>(std::ceil(tab.layout.page_height));
         }
         return said;

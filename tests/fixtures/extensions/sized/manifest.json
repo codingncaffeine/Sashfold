@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Sized",
+  "version": "1.0",
+  "description": "A fixture whose popup gives its body a width, and keeps a second pane beside it.",
+  "action": { "default_title": "Sized", "default_popup": "popup.html" }
+}

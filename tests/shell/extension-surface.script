@@ -170,3 +170,10 @@ install-extension ../fixtures/extensions/buttoned
 assert-extension-buttons Toolbox | Buttoned
 press-extension 1
 assert-panel Buttoned 220x60 at 671,74
+
+# A popup whose body is given a width is that wide, whatever it keeps
+# beside the body for later.
+open about:addons
+install-extension ../fixtures/extensions/sized
+press-extension 2
+assert-panel Sized 180x50 at 711,74
