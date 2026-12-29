@@ -167,6 +167,32 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
                 + json_string("Could not establish connection. Receiving end does not exist.") + "}");
         }
         answer.json = "{\"port\":" + std::to_string(number) + "}";
+    } else if (method == "tabs.sendMessage" || method == "tabs.connect") {
+        // To the extension's scripts in that tab's page: every frame's, or
+        // the one frame's that is named.
+        std::uint64_t const tab = number_of(args, "tab");
+        JsonValue const* const named = args.get("frame");
+        std::optional<std::uint64_t> const frame = named && named->is_number() && named->as_number() >= 0
+            ? std::optional<std::uint64_t>(static_cast<std::uint64_t>(named->as_number()))
+            : std::nullopt;
+        std::vector<std::uint64_t> to;
+        for (Context const& other : bus.contexts(caller.extension)) {
+            if (other.kind == ContextKind::Content && other.tab == tab && tab != 0 && (!frame || other.frame == *frame))
+                to.push_back(other.id);
+        }
+        if (method == "tabs.sendMessage") {
+            answer.pending = bus.send_message(caller.id, to, text_of(args, "message"), sender_json(caller));
+            if (answer.pending == 0)
+                return failed("Could not establish connection. Receiving end does not exist.");
+        } else {
+            std::uint64_t const port = bus.open_port(caller.id, to, json_string(text_of(args, "name")), sender_json(caller));
+            std::uint64_t const number = port != 0 ? port : bus.new_id();
+            if (port == 0) {
+                bus.post(caller.id, "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(number) + ",\"error\":"
+                    + json_string("Could not establish connection. Receiving end does not exist.") + "}");
+            }
+            answer.json = "{\"port\":" + std::to_string(number) + "}";
+        }
     } else if (method == "port.accept") {
         bus.accept_port(number_of(args, "port"), caller.id);
     } else if (method == "port.decline") {
@@ -185,6 +211,8 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
 
 bool is_shell_method(std::string_view method)
 {
+    if (method == "tabs.sendMessage" || method == "tabs.connect")
+        return false; // to the extension's scripts in a tab: the bus's
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.");
 }
 
@@ -223,7 +251,7 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         return storage_call(*storage, bus, caller->extension, method.substr(8), *args);
     }
     if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
-        || method == "runtime.connect")
+        || method == "runtime.connect" || method == "tabs.sendMessage" || method == "tabs.connect")
         return messaging_call(bus, *caller, method, *args);
     if (method == "runtime.getPlatformInfo") {
         ApiAnswer answer;

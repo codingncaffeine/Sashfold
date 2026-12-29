@@ -90,8 +90,8 @@ std::string addons_page(AddonsPageContent const& content)
         body += "</p>\n";
     }
     if (!content.runs) {
-        body += "<p class=\"notice\">This build installs extensions and opens their own pages, such as their options. "
-                "It does not run them in the pages you visit yet: that part is still being built.</p>\n";
+        body += "<p class=\"notice\">Extensions run here: their background, their own pages, and their scripts in the pages you visit. "
+                "Their toolbar buttons and their control over network requests are still being built.</p>\n";
     }
 
     std::size_t on = 0;

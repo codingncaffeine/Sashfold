@@ -230,6 +230,7 @@ struct ExtensionContext {
     bool private_tab = false;
     bool private_allowed = false; // the reader let it into private tabs
     bool background = false; // its background, not a page the reader sees
+    bool content = false; // its scripts in a page of the web: the part of the API such a script has
     bool service_worker = false; // a background that its manifest calls a service worker
 };
 
@@ -513,6 +514,12 @@ struct HostHooks {
     std::function<std::uint64_t(NotificationRequest const&)> show_notification;
     std::function<void(std::uint64_t id)> close_notification;
 
+    // Called once for a document, before the first of its own scripts
+    // runs — or, for one with none, when its parse is over: where what is
+    // to run ahead of the page's scripts (an extension's, in a world of its
+    // own) is run.
+    std::function<void()> before_scripts;
+
     // An extension's own page. Set, and answering with who the extension
     // is, its scripts get `chrome` and `browser`; unset, as for every page
     // of the web, there is no such thing. The extension's words by name
@@ -771,6 +778,12 @@ public:
     // Runs global code in this realm; an uncaught exception goes to the
     // console and is counted. `name` is for messages.
     js::Outcome run(std::string_view utf8_source, std::string name);
+    // The script world of that name over this document, made the first time
+    // it is asked for with the hooks `make` gives it: where an extension's
+    // scripts run in the page, apart from the page's own and from every
+    // other extension's. And the one there is, or null.
+    Realm& world(std::string_view name, std::function<HostHooks()> const& make);
+    Realm* existing_world(std::string_view name);
     // A module worker's script, `name` its URL: why its graph could not be
     // loaded, or none (what its evaluation throws is reported as uncaught).
     std::optional<std::string> run_module(std::string_view utf8_source, std::string const& name);
@@ -1123,6 +1136,10 @@ public:
     // The realm of an iframe's document here, when it has one.
     Realm* frame_realm(dom::Element const& iframe);
     // The agent's stand-in for its ended realms: an empty document, no hooks.
+    // A script world over this realm's document (see Internals::world_of).
+    struct World { };
+    Realm(World, Internals& main, std::string name, HostHooks hooks);
+
     struct StandIn { };
     Realm(StandIn, Agent& agent, dom::Document& document);
     // A dedicated worker's realm (Workers.cpp): an agent of its own over a

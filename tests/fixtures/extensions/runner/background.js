@@ -14,6 +14,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         return true;
     } else if (message.kind === "promise") {
         return Promise.resolve("promised");
+    } else if (message.kind === "ask-back") {
+        // Asked by its script in a page: it asks that script in turn, and
+        // passes on what it is told.
+        chrome.tabs.sendMessage(sender.tab.id, { kind: "title" }).then(function (answer) { sendResponse(answer); });
+        return true;
     } else if (message.kind === "events") {
         sendResponse(seen.splice(0));
     } else if (message.kind === "where") {

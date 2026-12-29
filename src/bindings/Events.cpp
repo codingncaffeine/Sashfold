@@ -69,8 +69,9 @@ namespace {
 std::optional<EventObject*> this_event(js::Interpreter& interpreter, js::Value const& this_value)
 {
     if (this_value.is_object()) {
+        // A view another script world was handed stands for the event itself.
         if (auto* event = dynamic_cast<EventObject*>(this_value.as_object()))
-            return event;
+            return event->original ? event->original : event;
     }
     return interpreter.throw_type_error("Illegal invocation");
 }
@@ -193,7 +194,7 @@ void call_handler(Realm::Internals& in, js::Object* target, EventObject& event)
     js::Interpreter& interpreter = in.interpreter;
     js::Interpreter::Roots const roots(interpreter);
     interpreter.root(handler);
-    js::Value const event_value = js::Value::object(&event);
+    js::Value const event_value = js::Value::object(in.event_view(event));
     // An ErrorEvent named error at a window or a worker's scope: the handler
     // is OnErrorEventHandler, called with the event's five parts, and true
     // from it is what cancels (HTML §8.1.8.1, special error event handling).
@@ -318,7 +319,7 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
             list->erase(it);
         }
         event.in_passive_listener = passive;
-        js::Value const arguments[1] = { js::Value::object(&event) };
+        js::Value const arguments[1] = { js::Value::object(in.event_view(event)) };
         // DOM §2.10 "inner invoke": a handleEvent that cannot be called is a
         // TypeError, reported like anything else a listener throws.
         if (js::Interpreter::is_callable(callback) && !callback.as_object()->is_proxy())
@@ -458,6 +459,8 @@ Native dispatch_event_native(js::Interpreter& interpreter, js::Value const& this
     EventObject* event = event_value.is_object() ? dynamic_cast<EventObject*>(event_value.as_object()) : nullptr;
     if (!event)
         return interpreter.throw_type_error("parameter 1 is not of type 'Event'");
+    if (event->original)
+        event = event->original;
     if (event->dispatching || !event->initialized)
         return internals_of(interpreter).throw_dom_exception("InvalidStateError", "The event is already being dispatched");
     event->is_trusted = false;
@@ -941,7 +944,13 @@ Native read_event(js::Interpreter& interpreter, js::Value const& this_value, Rea
     std::optional<EventObject*> const event = this_event(interpreter, this_value);
     if (!event)
         return std::nullopt;
-    return read(internals_of(interpreter), **event);
+    Realm::Internals& in = internals_of(interpreter);
+    js::Value const value = read(in, **event);
+    // What the event holds of another script world's — its target, the
+    // window, the data it carries — as this world's scripts may have it.
+    if (!value.is_object() || in.main_world().worlds.empty())
+        return value;
+    return in.to_world_from(value, **event);
 }
 
 template<typename Read>
@@ -976,6 +985,93 @@ std::pair<double, double> offset_in_target(Realm::Internals& in, EventObject con
 
 // --- Internals ---------------------------------------------------------------------------------
 
+EventObject* Realm::Internals::event_view(EventObject& given)
+{
+    EventObject& event = given.original ? *given.original : given;
+    if (event.made_in == realm_record || event.made_in == nullptr || event.made_in->host_defined == nullptr)
+        return &event;
+    // Between the worlds of one document only: a frame's realm of the same
+    // origin is handed the event itself, as ever.
+    Internals& document_realm = main_world();
+    if (document_realm.worlds.empty() || &static_cast<Realm*>(event.made_in->host_defined)->internals().main_world() != &document_realm)
+        return &event;
+    for (auto const& [view_realm, view] : event.views) {
+        if (view_realm == realm_record)
+            return view;
+    }
+    js::Object* proto = prototype(event.interface_name);
+    if (!proto)
+        proto = prototype("Event");
+    js::Interpreter::Roots const roots(interpreter);
+    interpreter.root(js::Value::object(&event));
+    EventObject* const view = interpreter.heap().allocate<EventObject>(proto);
+    view->original = &event;
+    view->made_in = realm_record;
+    view->interface_name = event.interface_name;
+    event.views.emplace_back(realm_record, view);
+    return view;
+}
+
+js::Value Realm::Internals::to_world(js::Value const& value)
+{
+    if (!value.is_object())
+        return value;
+    Internals& document_realm = main_world();
+    if (document_realm.worlds.empty())
+        return value;
+    js::Object* const object = value.as_object();
+    if (auto* const wrapper = dynamic_cast<NodeWrapper*>(object)) {
+        if (wrapper->detached() || wrapper->home_realm() == realm_record || wrapper->home_realm()->host_defined == nullptr)
+            return value;
+        // Another world's wrapper of a node of this document: this world's.
+        if (&wrapper->realm().internals().main_world() != &document_realm)
+            return value;
+        return js::Value::object(wrap(wrapper->node()));
+    }
+    if (auto* const event = dynamic_cast<EventObject*>(object))
+        return js::Value::object(event_view(*event));
+    // The document's window, as any of its worlds holds it: this world's own.
+    if (&document_realm != this && document_realm.is_window(object))
+        return js::Value::object(window_proxy());
+    for (std::unique_ptr<Realm> const& world : document_realm.worlds) {
+        if (&world->internals() != this && world->internals().is_window(object))
+            return js::Value::object(window_proxy());
+    }
+    return value;
+}
+
+js::Value Realm::Internals::to_world_from(js::Value const& value, EventObject& event)
+{
+    js::Value const seen = to_world(value);
+    if (!seen.is_object() || seen.as_object() != value.as_object())
+        return seen;
+    // Still the other world's own object. What the event carries as its
+    // data or detail is copied for this world, once, as a message between
+    // two windows is; an object that cannot be copied is not handed over.
+    EventObject* const view = event_view(event);
+    if (view == &event)
+        return value;
+    if (!event.detail_value.is_object() || event.detail_value.as_object() != value.as_object())
+        return value;
+    if (!view->detail_copied) {
+        view->detail_copied = true;
+        view->copied_detail = js::Value::null();
+        Realm* const maker = event.made_in ? static_cast<Realm*>(event.made_in->host_defined) : nullptr;
+        if (maker != nullptr) {
+            js::Interpreter::Roots const roots(interpreter);
+            interpreter.root(value);
+            std::shared_ptr<SerializedMessage const> const message = structured_serialize(maker->internals(), value, {});
+            if (message) {
+                if (std::optional<Deserialized> copy = structured_deserialize(*this, *message))
+                    view->copied_detail = copy->value;
+            }
+            if (interpreter.has_exception())
+                interpreter.clear_exception();
+        }
+    }
+    return view->copied_detail;
+}
+
 EventObject* Realm::Internals::new_event(std::string_view interface, std::string_view type, bool bubbles, bool cancelable)
 {
     js::Object* proto = prototype(interface);
@@ -988,6 +1084,8 @@ EventObject* Realm::Internals::new_event(std::string_view interface, std::string
     event->initialized = true;
     event->time_stamp = now() - time_origin;
     event->is_error_event = interface == "ErrorEvent";
+    event->made_in = realm_record;
+    event->interface_name = std::string(interface);
     return event;
 }
 
@@ -1158,9 +1256,40 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
         event.related_target = path[at].related_target;
         current_event = path[at].in_shadow_tree ? js::Value::undefined() : js::Value::object(&event);
     };
+    // The listeners of the other script worlds over this document, for the
+    // same place on the path: this realm's first, then each other's, which
+    // are handed their own wrapper of the node (or their own window) and
+    // their own view of the event. A world that never reached the node has
+    // no listener on it.
+    Internals& document_realm = main_world();
+    bool const other_worlds = !document_realm.worlds.empty();
+    auto const invoke_everywhere = [&](js::Object* place, EventObject::Phase phase, bool capture) {
+        invoke(*this, place, event, phase, capture);
+        if (!other_worlds)
+            return;
+        dom::Node* const node = node_of(place);
+        bool const window = node == nullptr && is_window(place);
+        if (node == nullptr && !window)
+            return;
+        auto const there = [&](Internals& other) {
+            if (&other == this || event.stop_immediate || interpreter.terminated())
+                return;
+            js::Object* const theirs = window ? other.window_proxy() : other.existing_wrapper(*node);
+            if (theirs == nullptr)
+                return;
+            js::Interpreter::Roots const inner(interpreter);
+            interpreter.root(js::Value::object(theirs));
+            invoke(other, theirs, event, phase, capture);
+        };
+        there(document_realm);
+        // (A listener may make a world: the list is walked by place.)
+        for (std::size_t w = 0; w < document_realm.worlds.size(); ++w)
+            there(document_realm.worlds[w]->internals());
+        event.current_target = js::Value::object(place);
+    };
     for (std::size_t i = path.size(); i-- > 0 && !event.stop_propagation;) {
         arrive(i);
-        invoke(*this, path[i].invocation_target, event,
+        invoke_everywhere(path[i].invocation_target,
             path[i].shadow_adjusted_target != nullptr ? EventObject::Phase::AtTarget : EventObject::Phase::Capturing, true);
     }
     for (std::size_t i = 0; i < path.size() && !event.stop_propagation; ++i) {
@@ -1168,7 +1297,7 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
         if (!at_target && !event.bubbles)
             continue;
         arrive(i);
-        invoke(*this, path[i].invocation_target, event, at_target ? EventObject::Phase::AtTarget : EventObject::Phase::Bubbling, false);
+        invoke_everywhere(path[i].invocation_target, at_target ? EventObject::Phase::AtTarget : EventObject::Phase::Bubbling, false);
     }
     current_event = previous_event;
     event.phase = EventObject::Phase::None;

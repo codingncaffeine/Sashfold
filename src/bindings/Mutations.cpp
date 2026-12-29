@@ -98,6 +98,19 @@ bool watches(Registration const& registration, dom::Node& node)
     return false;
 }
 
+// The realm a record for this observer is made in, when `in` is where the
+// change was made: the observer's own when it is a script world's, the
+// document's own realm when the change was a script world's, and otherwise
+// the realm of the change, as ever.
+Realm::Internals& record_realm(Realm::Internals& in, MutationObserverObject const& observer)
+{
+    if (auto* const maker = observer.made_in != nullptr ? static_cast<Realm*>(observer.made_in->host_defined) : nullptr) {
+        if (maker->internals().world_of != nullptr && !maker->internals().ended)
+            return maker->internals();
+    }
+    return in.main_world();
+}
+
 // Everything the observers are owed is delivered together, in a microtask,
 // once per turn: a page sees one batch of what changed, not one call per
 // change.
@@ -124,10 +137,14 @@ void arrange_delivery(Realm::Internals& in)
                 // The array is made while the records are still the
                 // observer's, which is what holds them: taking them out
                 // first would leave them for the next collection.
-                js::Value const list = interp.root(record_array(internals, observer->records));
+                // (Each observer is handed an array of its own world's, not
+                // of whichever world's script arranged the delivery.)
+                Realm::Internals& array_realm = record_realm(internals, *observer);
+                js::Interpreter::RealmScope const inside(interp, array_realm.realm_record);
+                js::Value const list = interp.root(record_array(array_realm, observer->records));
                 observer->records.clear();
                 js::Value const arguments[] = { list, js::Value::object(observer) };
-                internals.call_reporting(observer->callback, js::Value::object(observer), arguments, "MutationObserver callback");
+                array_realm.call_reporting(observer->callback, js::Value::object(observer), arguments, "MutationObserver callback");
             }
             // Then the slots whose assigned nodes changed are told (DOM
             // §4.3.3 "notify mutation observers", the signal slots): each
@@ -178,24 +195,29 @@ void queue_record(Realm::Internals& in, dom::Node& node, std::string_view type,
 
             js::Interpreter::Roots const roots(interpreter);
             interpreter.root(js::Value::object(observer));
+            // The record is of the observer's own script world when it has
+            // one, and of the document's own realm when a world's script
+            // made the change: each is handed its own wrappers of the nodes.
+            Realm::Internals& of = record_realm(in, *observer);
+            js::Interpreter::RealmScope const inside(interpreter, of.realm_record);
             js::Heap::NoCollect const no_collect(interpreter.heap());
-            js::Object* record = interpreter.heap().allocate<PlainPlatformObject>(in.prototype("MutationRecord"), in.realm_record);
-            record->put(interpreter.key("type"), in.string(type), js::Enumerable);
-            record->put(interpreter.key("target"), js::Value::object(in.wrap(node)), js::Enumerable);
-            record->put(interpreter.key("addedNodes"), node_list(in, added), js::Enumerable);
-            record->put(interpreter.key("removedNodes"), node_list(in, removed), js::Enumerable);
+            js::Object* record = interpreter.heap().allocate<PlainPlatformObject>(of.prototype("MutationRecord"), of.realm_record);
+            record->put(interpreter.key("type"), of.string(type), js::Enumerable);
+            record->put(interpreter.key("target"), js::Value::object(of.wrap(node)), js::Enumerable);
+            record->put(interpreter.key("addedNodes"), node_list(of, added), js::Enumerable);
+            record->put(interpreter.key("removedNodes"), node_list(of, removed), js::Enumerable);
             record->put(interpreter.key("previousSibling"),
-                previous != nullptr ? js::Value::object(in.wrap(*previous)) : js::Value::null(), js::Enumerable);
-            record->put(interpreter.key("nextSibling"), next != nullptr ? js::Value::object(in.wrap(*next)) : js::Value::null(),
+                previous != nullptr ? js::Value::object(of.wrap(*previous)) : js::Value::null(), js::Enumerable);
+            record->put(interpreter.key("nextSibling"), next != nullptr ? js::Value::object(of.wrap(*next)) : js::Value::null(),
                 js::Enumerable);
             record->put(interpreter.key("attributeName"),
-                attribute_name.empty() ? js::Value::null() : in.string(attribute_name), js::Enumerable);
+                attribute_name.empty() ? js::Value::null() : of.string(attribute_name), js::Enumerable);
             record->put(interpreter.key("attributeNamespace"),
-                attribute_namespace.empty() ? js::Value::null() : in.string(attribute_namespace), js::Enumerable);
+                attribute_namespace.empty() ? js::Value::null() : of.string(attribute_namespace), js::Enumerable);
             // The value before the change, for an observer that asked for it.
             bool const wanted = (type == "attributes" && registration.attribute_old_value)
                 || (type == "characterData" && registration.character_data_old_value);
-            record->put(interpreter.key("oldValue"), wanted && old_value ? in.string(*old_value) : js::Value::null(), js::Enumerable);
+            record->put(interpreter.key("oldValue"), wanted && old_value ? of.string(*old_value) : js::Value::null(), js::Enumerable);
             observer->records.push_back(js::Value::object(record));
             made_any = true;
             break; // one record per observer, however many registrations match

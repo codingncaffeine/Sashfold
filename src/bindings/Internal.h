@@ -136,7 +136,17 @@ public:
     void rehome(js::RealmRecord& record) { m_record = &record; }
     // A frame's realm ending before the heap its wrappers live in lets each go
     // of its node; no native accepts a detached wrapper again.
-    void detach() { m_node = nullptr; }
+    void detach()
+    {
+        m_node = nullptr;
+        m_world = nullptr;
+    }
+    // A wrapper a script world made (Realm::world): the node's wrapper for
+    // that world's scripts, kept in the world's own table and not in the
+    // node's one slot, which is the page's.
+    using WorldTable = std::unordered_map<dom::Node const*, NodeWrapper*>;
+    void set_world(WorldTable& table) { m_world = &table; }
+    bool of_a_world() const { return m_world != nullptr; }
     bool detached() const { return m_node == nullptr; }
     // The object an attribute of the node's interface declared [SameObject]
     // (WebIDL) returns, by the attribute's name: made the first time it is
@@ -166,6 +176,7 @@ public:
 private:
     js::RealmRecord* m_record;
     dom::Node* m_node;
+    WorldTable* m_world = nullptr;
     std::vector<std::pair<std::string, js::Object*>> m_same_objects;
 };
 
@@ -189,6 +200,20 @@ public:
     {
     }
     enum class Phase : std::uint8_t { None = 0, Capturing = 1, AtTarget = 2, Bubbling = 3 };
+
+    // The realm that made it and the interface it is of, and — for an event
+    // a listener of another script world is handed — the event it is a
+    // view of: an object of that world's own, with that world's prototype,
+    // through which the one event is read and acted on (Realm::world). The
+    // event keeps the views made of it, one a world.
+    js::RealmRecord* made_in = nullptr;
+    std::string interface_name;
+    EventObject* original = nullptr;
+    std::vector<std::pair<js::RealmRecord*, EventObject*>> views;
+    // What a view hands out of the event's own values that are another
+    // world's objects, copied once for this world: the data, the detail.
+    js::Value copied_detail;
+    bool detail_copied = false;
 
     std::string type;
     js::Value target; // an EventTarget, or undefined before dispatch (read as null)
@@ -1190,6 +1215,50 @@ struct Realm::Internals {
     // For a frame's realm, the realm of the document its iframe is in and
     // that iframe; null for a page's.
     Internals* parent_realm = nullptr;
+    // A script world (Realm::world): a second realm over the same document,
+    // for an extension's scripts in the page. `world_of` is the document's
+    // own realm, null for a realm that is one; the worlds a document's realm
+    // has are its to end, before its frames and its heap. A world has its
+    // own global, prototypes and node wrappers (`world_wrappers`, held for
+    // as long as the world is) and shares the tree: what its scripts do to
+    // a node the page's scripts see done, and neither can reach the other's
+    // objects.
+    Internals* world_of = nullptr;
+    std::string world_name;
+    std::vector<std::unique_ptr<Realm>> worlds;
+    NodeWrapper::WorldTable world_wrappers;
+    Internals& main_world() { return world_of ? *world_of : *this; }
+    // The document's mutation counts are one for all its worlds: what a
+    // world's script changed counts for the page (the host restyles, lays
+    // out and draws by these counts), and what the page changed counts for
+    // each world (its observers measure by them). Called on the document's
+    // own realm, wherever the counts are about to be read.
+    std::uint64_t folded_mutations = 0;
+    std::uint64_t folded_style_mutations = 0;
+    void fold_world_mutations();
+    // HostHooks::before_scripts, told once.
+    bool start_told = false;
+    void tell_document_start()
+    {
+        if (start_told || world_of != nullptr)
+            return;
+        start_told = true;
+        if (hooks.before_scripts)
+            hooks.before_scripts();
+    }
+    // This realm's wrapper of the node if it has made one, without making it.
+    js::Object* existing_wrapper(dom::Node& node);
+    // A value another world of this document handed over, as this realm's
+    // scripts may have it: a node as this realm's wrapper of it, an event as
+    // this realm's view, the window as this realm's own, plain data copied;
+    // anything else of another world's, null.
+    js::Value to_world(js::Value const& value);
+    // The same for a value an event holds: what it carries as its data or
+    // detail is copied for this world when it is another world's object.
+    js::Value to_world_from(js::Value const& value, EventObject& event);
+    // The event as this realm's scripts are handed it: itself where this
+    // realm made it, else this realm's view of it.
+    EventObject* event_view(EventObject& event);
     dom::Element* frame_element = nullptr;
     bool ended = false; // the agent's stand-in: no task or timer of its runs
     // A dedicated worker's realm rather than a window's: the worker's side of

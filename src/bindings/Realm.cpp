@@ -68,8 +68,12 @@ NodeWrapper::~NodeWrapper()
 {
     // The node outlives every wrapper (the realm goes before its documents),
     // so the slot can be cleared for the next script that reaches the node.
-    if (m_node && m_node->wrapper == this)
+    if (m_node && m_world) {
+        if (auto const kept = m_world->find(m_node); kept != m_world->end() && kept->second == this)
+            m_world->erase(kept);
+    } else if (m_node && m_node->wrapper == this) {
         m_node->wrapper = nullptr;
+    }
 }
 
 namespace {
@@ -117,8 +121,22 @@ bool NodeWrapper::has_property(js::PropertyKey const& key) const
     return EventTargetObject::has_property(key);
 }
 
+namespace {
+
+// What a node keeps with its wrapper that is the node's own state and not
+// an object of one world's: a media element's playback, a canvas's picture
+// and context, an image's decodes. Every world's scripts act on the one.
+bool is_shared_state(std::string_view attribute)
+{
+    return attribute == "media state" || attribute == "canvas state" || attribute == "canvas picture" || attribute == "decode requests";
+}
+
+}
+
 js::Object* NodeWrapper::same_object(std::string_view attribute) const
 {
+    if (m_world && m_node && is_shared_state(attribute))
+        return wrapper_for(realm().internals().main_world(), *m_node).same_object(attribute);
     for (auto const& [name, object] : m_same_objects) {
         if (name == attribute)
             return object;
@@ -128,6 +146,10 @@ js::Object* NodeWrapper::same_object(std::string_view attribute) const
 
 void NodeWrapper::keep_same_object(std::string_view attribute, js::Object* object)
 {
+    if (m_world && m_node && is_shared_state(attribute)) {
+        wrapper_for(realm().internals().main_world(), *m_node).keep_same_object(attribute, object);
+        return;
+    }
     // A second keep of the same name replaces the first (a file input given
     // another FileList).
     for (auto& kept : m_same_objects) {
@@ -145,7 +167,8 @@ void NodeWrapper::trace(js::Tracer& tracer)
     tracer.visit(m_record);
     for (auto const& kept : m_same_objects)
         tracer.visit(kept.second);
-    if (!m_node)
+    // A world's wrappers are kept by the world itself, every one of them.
+    if (!m_node || m_world)
         return;
     // A detached subtree lives as long as a wrapper into it is reachable
     // (ADR 0001 §3): reaching any node of it keeps its root's wrapper, and a
@@ -173,6 +196,11 @@ void EventObject::trace(js::Tracer& tracer)
     Object::trace(tracer);
     tracer.visit(target);
     tracer.visit(current_target);
+    tracer.visit(made_in);
+    tracer.visit(original);
+    for (auto const& [realm, view] : views)
+        tracer.visit(view);
+    tracer.visit(copied_detail);
     for (PathEntry const& entry : path) {
         tracer.visit(entry.invocation_target);
         tracer.visit(entry.shadow_adjusted_target);
@@ -1474,16 +1502,33 @@ js::Object* Realm::Internals::prototype_for(dom::Node const& node) const
 
 js::Object* Realm::Internals::wrap(dom::Node& node)
 {
-    if (node.wrapper)
+    if (world_of) {
+        if (auto const kept = world_wrappers.find(&node); kept != world_wrappers.end())
+            return kept->second;
+    } else if (node.wrapper) {
         return node.wrapper;
+    }
     js::Object* proto = prototype_for(node);
     NodeWrapper* wrapper = interpreter.heap().allocate<NodeWrapper>(proto, *realm_record, node);
     // A form answers for its controls' names (form.q), which no cache may
     // answer for from its shape.
     if (node.is_element() && static_cast<dom::Element&>(node).is_html("form"))
         wrapper->mark_uncacheable();
-    node.wrapper = wrapper;
+    if (world_of) {
+        wrapper->set_world(world_wrappers);
+        world_wrappers[&node] = wrapper;
+    } else {
+        node.wrapper = wrapper;
+    }
     return wrapper;
+}
+
+js::Object* Realm::Internals::existing_wrapper(dom::Node& node)
+{
+    if (!world_of)
+        return node.wrapper;
+    auto const kept = world_wrappers.find(&node);
+    return kept != world_wrappers.end() ? kept->second : nullptr;
 }
 
 NodeWrapper& wrapper_for(Realm::Internals& in, dom::Node& node)
@@ -2721,6 +2766,48 @@ void Realm::Internals::post_task(std::function<void()> task)
     agent.tasks.push_back(Task { agent.next_sequence++, this, std::move(task) });
 }
 
+Realm::Realm(World, Internals& main, std::string name, HostHooks hooks)
+    : m_internals(std::make_unique<Internals>(*this, main.agent, *main.document, main.url, std::move(hooks)))
+{
+    // One more realm in the document's agent, over the document itself:
+    // its origin, its place among the frames and its clock are the
+    // document's own realm's.
+    Internals& in = *m_internals;
+    in.world_of = &main;
+    in.world_name = std::move(name);
+    in.origin_url = main.origin_url;
+    in.opaque_origin_id = main.opaque_origin_id;
+    in.domain.share(main.domain);
+    in.sandbox_flags = main.sandbox_flags;
+    in.parent_realm = main.parent_realm;
+    in.frame_element = main.frame_element;
+    in.hooks.cross_origin_isolated = main.hooks.cross_origin_isolated;
+    in.realm_record->host_defined = this;
+    in.interpreter.heap().add_root_provider(this);
+    in.time_origin = main.time_origin;
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    install_interfaces(in);
+}
+
+Realm& Realm::world(std::string_view name, std::function<HostHooks()> const& make)
+{
+    Internals& main = m_internals->main_world();
+    if (Realm* const there = main.realm.existing_world(name))
+        return *there;
+    main.worlds.push_back(std::unique_ptr<Realm>(new Realm(World {}, main, std::string(name), make ? make() : HostHooks {})));
+    return *main.worlds.back();
+}
+
+Realm* Realm::existing_world(std::string_view name)
+{
+    Internals& main = m_internals->main_world();
+    for (std::unique_ptr<Realm> const& world : main.worlds) {
+        if (world->internals().world_name == name)
+            return world.get();
+    }
+    return nullptr;
+}
+
 Realm::Realm(StandIn, Agent& agent, dom::Document& document)
     : m_internals(std::make_unique<Internals>(*this, agent, document, *net::parse_url("about:blank"), HostHooks {}))
 {
@@ -2813,7 +2900,9 @@ Realm::~Realm()
     end_credential_calls(in);
     std::erase_if(in.agent.blob_urls, [&in](auto const& entry) { return entry.second.document == in.document; });
     in.media_source_urls.clear();
-    // Its frames end first, while this realm and the agent are whole.
+    // Its script worlds end first of all, and then its frames, while this
+    // realm and the agent are whole.
+    in.worlds.clear();
     in.child_frames.clear();
     if (in.own_agent) {
         in.agent.closing.clear();
@@ -2834,9 +2923,17 @@ Realm::~Realm()
         // go of the nodes they point into. Its record passes to the agent's
         // stand-in, so a native of this realm that a script still holds
         // answers from an empty document rather than from freed memory.
-        detach_wrappers(*in.document);
-        for (std::unique_ptr<dom::Document> const& extra : in.extra_documents)
-            detach_wrappers(*extra);
+        if (in.world_of) {
+            // A world's wrappers are its own table's, and the document's
+            // own are not its to take.
+            for (auto const& [node, wrapper] : in.world_wrappers)
+                wrapper->detach();
+            in.world_wrappers.clear();
+        } else {
+            detach_wrappers(*in.document);
+            for (std::unique_ptr<dom::Document> const& extra : in.extra_documents)
+                detach_wrappers(*extra);
+        }
         // What a script still holds of this window is judged by the origin
         // it had, not by the stand-in's.
         if (!in.agent.ending && !in.ended)
@@ -2910,17 +3007,44 @@ HostHooks& Realm::hooks() { return m_internals->hooks; }
 js::Object* Realm::wrap(dom::Node& node) { return m_internals->wrap(node); }
 js::Object* Realm::window() const { return m_internals->realm_record->intrinsics.global; }
 std::string const& Realm::ready_state() const { return m_internals->ready_state; }
-std::uint64_t Realm::mutation_count() const { return m_internals->mutations; }
+void Realm::Internals::fold_world_mutations()
+{
+    if (worlds.empty())
+        return;
+    for (std::unique_ptr<Realm> const& world : worlds) {
+        Internals& theirs = world->internals();
+        mutations += theirs.mutations - theirs.folded_mutations;
+        style_mutations += theirs.style_mutations - theirs.folded_style_mutations;
+    }
+    for (std::unique_ptr<Realm> const& world : worlds) {
+        Internals& theirs = world->internals();
+        theirs.mutations = theirs.folded_mutations = mutations;
+        theirs.style_mutations = theirs.folded_style_mutations = style_mutations;
+    }
+}
+
+std::uint64_t Realm::mutation_count() const
+{
+    Internals& document_realm = m_internals->main_world();
+    document_realm.fold_world_mutations();
+    return document_realm.mutations;
+}
 net::Url const& Realm::origin_url() const { return m_internals->origin_url; }
 
 std::uint64_t Realm::tree_mutation_count() const
 {
-    std::uint64_t count = m_internals->mutations;
+    m_internals->main_world().fold_world_mutations();
+    std::uint64_t count = m_internals->main_world().mutations;
     for (ChildFrame const& listed : m_internals->child_frames)
         count += listed.realm->tree_mutation_count();
     return count;
 }
-std::uint64_t Realm::style_mutation_count() const { return m_internals->style_mutations; }
+std::uint64_t Realm::style_mutation_count() const
+{
+    Internals& document_realm = m_internals->main_world();
+    document_realm.fold_world_mutations();
+    return document_realm.style_mutations;
+}
 void Realm::note_mutation() { ++m_internals->mutations; }
 std::vector<VideoFrame> Realm::video_frames()
 {
@@ -2985,6 +3109,7 @@ dom::Node* Realm::node_of(js::Value const& value) const
 void Realm::run_script(dom::Element& script, html::TreeBuilder& builder)
 {
     Internals& in = *m_internals;
+    in.tell_document_start();
     Internals::HostEntry const host(in.agent);
     js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
     html::TreeBuilder* const previous = in.active_parser;
@@ -3007,6 +3132,7 @@ void Realm::parse_document(std::string_view bytes, std::string_view content_type
 void Realm::run_script(dom::Element& script)
 {
     Internals& in = *m_internals;
+    in.tell_document_start();
     Internals::HostEntry const host(in.agent);
     js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
     html::TreeBuilder* const previous = in.active_parser;
@@ -3129,6 +3255,7 @@ FrameNavigation parsed_javascript_navigation(Realm::Internals const& in)
 void Realm::document_parsed()
 {
     Internals& in = *m_internals;
+    in.tell_document_start();
     Internals::HostEntry const host(in.agent);
     // What the host does in this document's name happens in its realm, even
     // when a page's realm opens a frame's document from inside its own.
@@ -5020,6 +5147,7 @@ bool Realm::run_pending()
     // observers, after the layout that measured them.
     auto const observe = [](auto const& self, Internals& realm) -> bool {
         bool any = false;
+        realm.fold_world_mutations();
         if (!realm.interpreter.terminated() && update_intersection_observations(realm))
             any = true;
         if (!realm.interpreter.terminated() && update_resize_observations(realm))
@@ -5033,6 +5161,15 @@ bool Realm::run_pending()
         // The focus fixup rule, after the observers (HTML §8.1.7.3).
         if (!realm.interpreter.terminated() && focus_fixup(realm))
             any = true;
+        // The observers an extension's scripts made in the page watch the
+        // same boxes.
+        for (std::unique_ptr<Realm> const& world : realm.worlds) {
+            Internals& theirs = world->internals();
+            if (!theirs.interpreter.terminated() && update_intersection_observations(theirs))
+                any = true;
+            if (!theirs.interpreter.terminated() && update_resize_observations(theirs))
+                any = true;
+        }
         for (ChildFrame& child : realm.child_frames) {
             if (child.realm && self(self, child.realm->internals()))
                 any = true;
@@ -5140,6 +5277,9 @@ void Realm::trace_roots(js::Tracer& tracer)
     Internals& in = *m_internals;
     // The connected tree is one opaque root (ADR 0001 §2).
     trace_tree(*in.document, tracer);
+    // A script world keeps every wrapper it has made, for as long as it is.
+    for (auto const& [node, wrapper] : in.world_wrappers)
+        tracer.visit(wrapper);
     for (ListenerEntry const& entry : in.window_listeners)
         tracer.visit(entry.listener.callback);
     for (auto const& [type, handler] : in.window_handlers)

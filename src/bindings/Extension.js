@@ -628,11 +628,19 @@ const tabs = {
     reload: method(function (first, second) { return ask("tabs.reload", tabAndProperties(first, second)).then(function () {}); }),
     remove: method(function (ids) { return ask("tabs.remove", { tabs: ArrayIsArray(ids) ? ids : [ids] }).then(function () {}); }),
     duplicate: method(function (tabId) { return ask("tabs.duplicate", { tab: tabId }); }),
-    // The extension's scripts in pages of the web are not there to be
-    // reached yet.
-    sendMessage: method(function () {
-        throw new Error_("Could not establish connection. Receiving end does not exist.");
+    // To the extension's scripts in that tab's page.
+    sendMessage: method(function (tabId, message, options) {
+        const frame = options !== null && typeof options === "object" && typeof options.frameId === "number" ? options.frameId : -1;
+        return ask("tabs.sendMessage", { tab: tabId, frame, message: packed(message) });
     }),
+    connect(tabId, info) {
+        const name = info !== null && typeof info === "object" && typeof info.name === "string" ? info.name : "";
+        const frame = info !== null && typeof info === "object" && typeof info.frameId === "number" ? info.frameId : -1;
+        const answer = JSONParse(bridge.call("tabs.connect", JSONStringify({ tab: tabId, frame, name })));
+        if (typeof answer.error === "string")
+            throw new Error_(answer.error);
+        return makePort(answer.result.port, name);
+    },
     onCreated: namedEvent("tabs.onCreated"),
     onUpdated: namedEvent("tabs.onUpdated"),
     onRemoved: namedEvent("tabs.onRemoved"),
@@ -661,7 +669,16 @@ const windows = {
     WINDOW_ID_CURRENT: -2,
 };
 
-const api = { runtime, i18n, storage, permissions, extension, tabs, windows };
+// A script in a page of the web has the part of the API both stores give
+// one: messages to its extension, its storage and its words.
+const api = bridge.content
+    ? { runtime, i18n, storage, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
+    : { runtime, i18n, storage, permissions, extension, tabs, windows };
+if (bridge.content) {
+    for (const name of ["getPlatformInfo", "getBrowserInfo", "openOptionsPage", "setUninstallURL", "reload", "connectNative", "sendNativeMessage",
+        "onInstalled", "onStartup", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onConnectExternal", "onMessageExternal"])
+        delete runtime[name];
+}
 ObjectDefineProperty(global, "chrome", { value: api, writable: true, enumerable: false, configurable: true });
 ObjectDefineProperty(global, "browser", { value: api, writable: true, enumerable: false, configurable: true });
 })

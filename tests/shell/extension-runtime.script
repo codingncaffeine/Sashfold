@@ -79,6 +79,35 @@ assert-console refused:Illegal URL:No tab with id: 987654.
 page-script chrome.windows.getCurrent({populate: true}).then(w => chrome.windows.getAll().then(all => console.log("window:" + w.id + ":" + w.type + ":" + w.tabs.length + ":" + all.length)))
 assert-console window:1:normal:1:1
 
+# Its scripts in a page of the web. The first ran before the page's own
+# first script and before the rest of the page was there; the others once
+# the page was whole — one in a world of its own, which has the extension's
+# API and none of the page's globals, and one among the page's scripts,
+# which has the page's globals and no API. Its style sheet is on the page.
+open extension-content.html
+assert-title Content page
+page-script console.log("start:" + document.documentElement.dataset.pageSaw + ":" + document.documentElement.dataset.runnerStart)
+assert-console start:started:early:started:early
+page-script console.log("idle:" + document.documentElement.dataset.runnerIdle)
+assert-console idle:undefined,function,undefined,function,complete,true
+page-script console.log("main:" + document.documentElement.dataset.runnerMain + ":" + document.documentElement.dataset.pageLater + ":" + typeof chrome + ":" + typeof runnerOnly)
+assert-console main:string:undefined:undefined:undefined:undefined:undefined:undefined
+page-script console.log("style:" + getComputedStyle(document.getElementById("marker")).color)
+assert-console style:rgb(1, 2, 3)
+# The page's button, pressed by the reader, is heard by the extension's
+# listener: it asks the background, which answers with the tab it came
+# from; then the background asks the script back, and that answer comes
+# round too.
+click-text go
+page-script console.log("echo:" + document.documentElement.dataset.runnerEcho)
+assert-console echo:from the page:number:file:///
+page-script console.log("back:" + document.documentElement.dataset.runnerBack)
+assert-console back:Content page:undefined
+# Another page gets none of it.
+open addons-trap.html
+page-script console.log("elsewhere:" + JSON.stringify(document.documentElement.dataset))
+assert-console elsewhere:{}
+
 # Turned off, its background is gone and its pages answer for nothing.
 open about:addons
 click-text Turn

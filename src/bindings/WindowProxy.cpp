@@ -22,6 +22,11 @@ namespace sashfold::bindings {
 
 OriginSnapshot snapshot_of(Realm::Internals const& in)
 {
+    // A script world is of no origin a window can share: what it reaches of
+    // any other realm's window, its own document's included, is what a
+    // document of another origin reaches.
+    if (in.world_of)
+        return OriginSnapshot { "null", in.origin_url.scheme, std::nullopt };
     return OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get() };
 }
 
@@ -188,6 +193,9 @@ bool is_platform_object_same_origin(js::Interpreter& interpreter, js::RealmRecor
     std::optional<OriginSnapshot> const theirs = origin_of(window_realm);
     if (!mine || !theirs)
         return true; // no host behind one of them: no origins to keep apart
+    // (A script world's is "null", which is the same as nothing's.)
+    if (mine->serialized == "null" || theirs->serialized == "null")
+        return false;
     return same_origin_domain(*mine, *theirs);
 }
 

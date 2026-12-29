@@ -672,6 +672,17 @@ struct Browser::Impl {
         // The page's place on the extensions' bus, while it is an
         // extension's: the events left for it are handed to its realm.
         std::shared_ptr<ExtensionMember> extension_member;
+        // The extensions whose scripts run in this page, each in a script
+        // world of its own over the page's document (bindings::Realm::world)
+        // with a place of its own on the bus. The worlds are the page's
+        // realm's, and go with it.
+        struct ContentWorld {
+            std::string extension;
+            std::shared_ptr<ExtensionMember> member;
+            bindings::Realm* world = nullptr;
+        };
+        std::vector<ContentWorld> content_worlds;
+        net::Url content_url; // the address the page's scripts were chosen by
         // The tab's sessionStorage, an area per origin, which its pages keep
         // through navigations and reloads (HTML §12.2.2) and which goes with it.
         std::shared_ptr<std::map<std::string, bindings::StorageArea>> session_storage
@@ -2723,16 +2734,32 @@ struct Browser::Impl {
     // to its realm, on the thread that is the page's. Whether any was.
     bool hand_extension_events(Tab& tab)
     {
-        if (!tab.extension_member || !tab.realm)
+        if (!tab.realm)
             return false;
-        std::shared_ptr<ExtensionMember> const member = tab.extension_member; // an event may send the page elsewhere
-        std::vector<std::string> const events = member->store->bus().take(member->id);
-        for (std::string const& event : events) {
-            if (!tab.realm || tab.extension_member != member)
-                break;
-            tab.realm->extension_event(event);
+        bool handed = false;
+        if (std::shared_ptr<ExtensionMember> const member = tab.extension_member) { // (held: an event may send the page elsewhere)
+            std::vector<std::string> const events = member->store->bus().take(member->id);
+            for (std::string const& event : events) {
+                if (!tab.realm || tab.extension_member != member)
+                    break;
+                tab.realm->extension_event(event);
+            }
+            handed = !events.empty();
         }
-        return !events.empty();
+        // And for the extensions' scripts in the page, each in its world.
+        for (std::size_t i = 0; tab.realm && i < tab.content_worlds.size(); ++i) {
+            std::shared_ptr<ExtensionMember> const member = tab.content_worlds[i].member;
+            bindings::Realm* const world = tab.content_worlds[i].world;
+            std::vector<std::string> const events = member->store->bus().take(member->id);
+            for (std::string const& event : events) {
+                // The page gone, or another in its place: its worlds went with it.
+                if (!tab.realm || i >= tab.content_worlds.size() || tab.content_worlds[i].member != member)
+                    break;
+                world->extension_event(event);
+            }
+            handed = handed || !events.empty();
+        }
+        return handed;
     }
     // --- The extension API's tabs and windows --------------------------------------
     // These calls are the shell's to answer, since the tabs are its: a page's
@@ -3242,8 +3269,126 @@ struct Browser::Impl {
     bool extension_events_waiting() const
     {
         return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) {
-            return tab.extension_member && tab.realm && tab.extension_member->store->bus().waiting(tab.extension_member->id);
+            if (!tab.realm)
+                return false;
+            if (tab.extension_member && tab.extension_member->store->bus().waiting(tab.extension_member->id))
+                return true;
+            return std::any_of(tab.content_worlds.begin(), tab.content_worlds.end(),
+                [](Tab::ContentWorld const& content) { return content.member->store->bus().waiting(content.member->id); });
         });
+    }
+
+    // --- An extension's scripts in a page of the web -------------------------------
+
+    // Whoever leaves a part of an extension an event wakes the loop its
+    // page runs on.
+    std::function<void()> extension_waker() const
+    {
+        if (engine_weak.expired())
+            return wake_window;
+        return [weak = engine_weak] {
+            if (std::shared_ptr<Engine> const engine = weak.lock()) {
+                {
+                    std::lock_guard<std::mutex> const lock(engine->mutex);
+                    engine->poked = true;
+                }
+                engine->wake.notify_one();
+            }
+        };
+    }
+
+    // The world an extension's scripts run in over this tab's page, made
+    // the first time one of them is to run there: the page's hooks, without
+    // the page's own policy over scripts, and with the part of the
+    // extension API a script in a page has.
+    bindings::Realm& content_world(Tab& tab, ext::Installed const& installed, std::shared_ptr<ext::Loaded const> const& loaded)
+    {
+        for (Tab::ContentWorld const& content : tab.content_worlds) {
+            if (content.extension == installed.id)
+                return *content.world;
+        }
+        ext::Context joining;
+        joining.extension = installed.id;
+        joining.kind = ext::ContextKind::Content;
+        joining.tab = tab_id(tab);
+        joining.url = tab.content_url.serialize();
+        joining.private_tab = is_private(tab.container);
+        std::shared_ptr<ExtensionMember> const member
+            = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
+        bindings::ExtensionContext context;
+        context.id = installed.id;
+        context.base_address = installed.base_address();
+        context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
+        context.ui_locale = loaded->messages.ui_locale();
+        context.private_tab = is_private(tab.container);
+        context.private_allowed = installed.private_allowed;
+        context.content = true;
+        bindings::Realm& world = tab.realm->world(installed.id, [&] {
+            bindings::HostHooks hooks = tab.realm->hooks();
+            hooks.before_scripts = nullptr;
+            hooks.policy = nullptr; // the page's policy is over the page's scripts
+            hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
+            hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
+                return loaded->messages.get(name, substitutions);
+            };
+            hooks.extension_call = [member](std::string_view method, std::string_view arguments) {
+                // (A script in a page has no call that is the shell's.)
+                ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+                return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
+            };
+            return hooks;
+        });
+        tab.content_worlds.push_back({ installed.id, member, &world });
+        return world;
+    }
+
+    // The scripts extensions have for this page that run at this point of
+    // its loading, each in its extension's world (or, for one that asks,
+    // among the page's own); and at the first point, their style sheets.
+    void run_content_scripts(Tab& tab, ext::RunAt when)
+    {
+        if (!tab.realm || tab.side)
+            return;
+        net::Url const url = tab.content_url;
+        if (!is_web_scheme(url.scheme) && url.scheme != "file")
+            return;
+        bool const private_tab = is_private(tab.container);
+        for (ext::Installed const& installed : extensions->list()) {
+            if (!installed.works_in(private_tab))
+                continue;
+            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
+            if (!loaded)
+                continue;
+            for (ext::ContentScript const& script : loaded->manifest.content_scripts) {
+                if (!tab.realm)
+                    return; // a script sent the page elsewhere
+                if (!script.applies_to(url, true))
+                    continue;
+                if (when == ext::RunAt::DocumentStart) {
+                    for (std::string const& path : script.css) {
+                        std::optional<std::string> const text = loaded->package.read_text(path);
+                        if (!text)
+                            continue;
+                        // As an element of the page's own, which is where an
+                        // extension's script would put it itself.
+                        content_world(tab, installed, loaded)
+                            .run("{ const sheet = document.createElement('style'); sheet.textContent = "
+                                    + ext::json_quoted(loaded->messages.localize(*text))
+                                    + "; (document.head || document.documentElement).appendChild(sheet); }",
+                                installed.base_address() + path);
+                    }
+                }
+                if (script.run_at != when)
+                    continue;
+                for (std::string const& path : script.js) {
+                    std::optional<std::string> const source = loaded->package.read_text(path);
+                    if (!source || !tab.realm)
+                        continue;
+                    bindings::Realm& where = script.world == ext::ScriptWorld::Main ? *tab.realm : content_world(tab, installed, loaded);
+                    where.run(*source, installed.base_address() + path);
+                }
+            }
+        }
     }
     std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect);
     // The shell that is an engine's page, made from what the engine was set
@@ -8767,6 +8912,12 @@ struct Browser::Impl {
         // page a place on the extensions' bus for as long as it is there.
         // What it is is fixed when the page is made.
         tab.extension_member.reset();
+        tab.content_worlds.clear();
+        tab.content_url = page_url;
+        hooks.before_scripts = [this, document] {
+            if (Tab* const owner = tab_of(document))
+                run_content_scripts(*owner, ext::RunAt::DocumentStart);
+        };
         if (ext::is_extension_scheme(page_url.scheme)) {
             std::optional<ext::Installed> const installed = extensions->find_host(page_url.host);
             std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
@@ -8788,21 +8939,8 @@ struct Browser::Impl {
                 joining.tab = tab.side ? 0 : tab_id(tab);
                 joining.url = page_url.serialize();
                 joining.private_tab = context.private_tab;
-                // Whoever leaves the page an event wakes the loop it runs on.
-                std::function<void()> wake = wake_window;
-                if (!engine_weak.expired()) {
-                    wake = [weak = engine_weak] {
-                        if (std::shared_ptr<Engine> const engine = weak.lock()) {
-                            {
-                                std::lock_guard<std::mutex> const lock(engine->mutex);
-                                engine->poked = true;
-                            }
-                            engine->wake.notify_one();
-                        }
-                    };
-                }
                 std::shared_ptr<ExtensionMember> const member
-                    = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), std::move(wake)));
+                    = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
                 tab.extension_member = member;
                 hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
                 hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
@@ -9575,6 +9713,11 @@ struct Browser::Impl {
         tab.realm->parse_document(source, html ? std::string_view(type) : std::string_view("text/html"),
             tab.policy->sandbox_allows_scripts());
         tab.realm->document_parsed();
+        // The page's own tree is whole: the extensions' scripts that wait
+        // for that run now, and then the ones that wait for the page to be
+        // at rest, which is as soon as a browser may run them.
+        run_content_scripts(tab, ext::RunAt::DocumentEnd);
+        run_content_scripts(tab, ext::RunAt::DocumentIdle);
         refresh_page(tab);
         if (entry->scroll_y == 0 && entry->final_url.fragment && !entry->final_url.fragment->empty())
             scroll_to_fragment(tab, *entry->final_url.fragment);

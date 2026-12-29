@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Content page</title>
+<script>
+window.pageSecret = "page only";
+// What the extension's first script left before this one ran.
+document.documentElement.dataset.pageSaw = document.documentElement.dataset.runnerStart || "nothing";
+</script>
+<p id="marker">text</p>
+<button id="b">go</button>
+<script>document.documentElement.dataset.pageLater = typeof window.runnerOnly + ":" + typeof chrome;</script>

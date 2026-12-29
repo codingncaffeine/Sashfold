@@ -8,7 +8,7 @@ extensions-folder
 open about:addons
 assert-title Add-ons
 assert-text No extensions are installed.
-assert-text This build installs extensions and opens their own pages
+assert-text Extensions run here: their background, their own pages
 
 # A Chrome package: its signature is checked, and the page says who it is.
 install-extension ../fixtures/extensions/sample.crx

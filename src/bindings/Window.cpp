@@ -1583,7 +1583,8 @@ void install_window(Realm::Internals& in)
     for (std::string_view const name : { "pushState", "replaceState" }) {
         bool const push = name == "pushState";
         define_operation(interpreter, *history_proto, name, 2, [push](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-            Realm::Internals& internals = internals_of(interp);
+            // (The history is the document's: a script world's call is its page's.)
+            Realm::Internals& internals = internals_of(interp).main_world();
             // The state is serialized before anything else (HTML's shared
             // history push/replace state steps), so a state that cannot be
             // cloned throws a DataCloneError; history keeps a clone of it,
@@ -1607,8 +1608,12 @@ void install_window(Realm::Internals& in)
             if (!state)
                 return std::nullopt;
             internals.history_state = state->value;
-            if (new_url)
+            if (new_url) {
                 internals.url = *new_url;
+                // The address is the document's: its script worlds have it too.
+                for (std::unique_ptr<Realm> const& world : internals.worlds)
+                    world->internals().url = *new_url;
+            }
             if (push)
                 ++internals.history_length;
             // The page's own document: the host's history and address follow.

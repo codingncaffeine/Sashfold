@@ -666,7 +666,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         return js::Value::object(internals.window_proxy());
     });
     document_getter(in, *document, "readyState", [](Realm::Internals& internals, dom::Document& d) -> Native {
-        return internals.string(&d == internals.document ? internals.ready_state : "complete");
+        return internals.string(&d == internals.document ? internals.main_world().ready_state : "complete");
     });
     for (std::string_view const name : { "characterSet", "charset", "inputEncoding" })
         document_getter(in, *document, name, [](Realm::Internals& internals, dom::Document&) -> Native { return internals.string("UTF-8"); });

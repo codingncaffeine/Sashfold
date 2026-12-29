@@ -132,6 +132,7 @@ void install_extension_api(Realm::Internals& in)
     })));
 
     put("background", js::Value::boolean(context->background));
+    put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
     // listen(function): the function the host's events are handed to, each
     // as its JSON text (Realm::extension_event).

@@ -7,5 +7,10 @@
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Runner", "default_popup": "popup.html" },
   "options_ui": { "page": "options.html" },
-  "permissions": ["storage", "tabs"]
+  "permissions": ["storage", "tabs"],
+  "content_scripts": [
+    { "matches": ["file:///*extension-content*"], "js": ["content-start.js"], "css": ["content.css"], "run_at": "document_start" },
+    { "matches": ["file:///*extension-content*"], "js": ["content.js"] },
+    { "matches": ["file:///*extension-content*"], "js": ["page-world.js"], "world": "MAIN", "run_at": "document_end" }
+  ]
 }
