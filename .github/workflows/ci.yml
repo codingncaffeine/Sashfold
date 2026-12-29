@@ -313,7 +313,7 @@ jobs:
           -DCMAKE_CXX_COMPILER=clang++ -DSASHFOLD_FUZZ=ON
       # Only what it runs: the rest of the tree is built and tested by the
       # other lanes, and here every file is built instrumented.
-      - run: cmake --build build --target fuzz_html_tokenizer fuzz_html_tree fuzz_truetype fuzz_png fuzz_pdf fuzz_x509 fuzz_gif fuzz_jpeg fuzz_bmp fuzz_zip fuzz_webm fuzz_flac fuzz_mp3 fuzz_mp4 fuzz_ogg fuzz_h264 fuzz_vp9 fuzz_vp8
+      - run: cmake --build build --target fuzz_html_tokenizer fuzz_html_tree fuzz_truetype fuzz_png fuzz_pdf fuzz_x509 fuzz_gif fuzz_webp fuzz_animated fuzz_jpeg fuzz_bmp fuzz_zip fuzz_webm fuzz_flac fuzz_mp3 fuzz_mp4 fuzz_ogg fuzz_h264 fuzz_vp9 fuzz_vp8
       - run: ccache --show-stats
       - run: ./build/fuzz_html_tokenizer -max_total_time=40 -timeout=5 fuzz/corpus/html_tokenizer
       - run: ./build/fuzz_html_tree -max_total_time=40 -timeout=5 fuzz/corpus/html_tokenizer
@@ -322,6 +322,8 @@ jobs:
       - run: ./build/fuzz_pdf -max_total_time=30 -timeout=5 fuzz/corpus/pdf
       - run: ./build/fuzz_x509 -max_total_time=30 -timeout=5 fuzz/corpus/x509
       - run: ./build/fuzz_gif -max_total_time=30 -timeout=5 fuzz/corpus/gif
+      - run: ./build/fuzz_webp -max_total_time=30 -timeout=5 fuzz/corpus/webp
+      - run: ./build/fuzz_animated -max_total_time=30 -timeout=5 fuzz/corpus/animated
       - run: ./build/fuzz_jpeg -max_total_time=30 -timeout=5 fuzz/corpus/jpeg
       - run: ./build/fuzz_bmp -max_total_time=30 -timeout=5 fuzz/corpus/bmp
       - run: ./build/fuzz_zip -max_total_time=30 -timeout=5 fuzz/corpus/zip

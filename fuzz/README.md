@@ -50,6 +50,13 @@ Harnesses:
   small render by our own encoder); smoke run in CI.
 - `gif.cpp` — the GIF decoder: blocks, color tables, LZW, interlace (seed:
   the 1x1 transparent pixel); smoke run in CI.
+- `webp.cpp` — the WebP decoder: the container, lossy and lossless
+  pictures, the alpha chunk, and an animation's frames found and decoded
+  one by one (seeds: small still pictures of each kind and two animated
+  ones from the tests' fixtures); smoke run in CI.
+- `animated.cpp` — pictures that move: an animated GIF, PNG or WebP opened
+  and played frame by frame, each frame composed onto the canvas as the
+  file says (seeds: the tests' animated fixtures); smoke run in CI.
 - `jpeg.cpp` — the JPEG decoder: markers, tables, the entropy decoder, the
   IDCT (seed: a tiny baseline file written by the test encoder); smoke run
   in CI.
