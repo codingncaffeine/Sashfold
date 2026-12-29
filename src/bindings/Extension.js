@@ -1038,9 +1038,24 @@ if (asksFor("contextMenus") || asksFor("menus")) {
     waiting_namespaces.menus = menus;
 }
 if (manifest().commands !== undefined) {
-    waiting_namespaces.commands = ObjectAssign(silentEvents(["onCommand", "onChanged"]), {
-        getAll: method(function () { return []; }),
-    });
+    // The commands the manifest names, each with the shortcut it suggests
+    // for this system; a shortcut pressed is told by the shell.
+    const system = /Win/.test(global.navigator.platform) ? "windows" : /Mac/.test(global.navigator.platform) ? "mac" : "linux";
+    waiting_namespaces.commands = {
+        onCommand: namedEvent("commands.onCommand"),
+        onChanged: makeEvent().event,
+        getAll: method(function () {
+            const named = manifest().commands;
+            const all = [];
+            for (const name of ObjectKeys(named)) {
+                const entry = named[name] !== null && typeof named[name] === "object" ? named[name] : {};
+                const keys = entry.suggested_key !== null && typeof entry.suggested_key === "object" ? entry.suggested_key : {};
+                const shortcut = typeof keys[system] === "string" ? keys[system] : typeof keys.default === "string" ? keys.default : "";
+                all.push({ name, description: typeof entry.description === "string" ? entry.description : "", shortcut });
+            }
+            return all;
+        }),
+    };
 }
 if (asksFor("notifications")) {
     waiting_namespaces.notifications = ObjectAssign(silentEvents(["onClicked", "onClosed", "onButtonClicked", "onShown"]), {

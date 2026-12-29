@@ -225,3 +225,25 @@ press-extension 0
 in-panel assert-title Runner popup
 new-tab
 assert-panel
+
+# A shortcut its manifest suggests for a command is the extension's: its
+# background is told the command and the tab, and the page hears nothing
+# of the key. The command that stands for its button opens its popup.
+open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/options.html
+page-script window.keys = []; addEventListener("keydown", e => keys.push(e.key)); chrome.runtime.sendMessage({kind: "events"}).then(() => console.log("listening"))
+assert-console listening
+click 300 400
+key Ctrl+Shift+Y
+page-script chrome.runtime.sendMessage({kind: "events"}).then(e => console.log("commands:" + e.filter(x => x.startsWith("command")).join(" ") + " (end)"))
+assert-console commands:command:mark:Runner options (end)
+page-script console.log("keys after the command:" + keys.length)
+assert-console keys after the command:0
+key Q
+page-script console.log("keys after another:" + keys.length)
+assert-console keys after another:1
+key Alt+Shift+R
+assert-panel Runner 256x93 at 635,74
+key Escape
+assert-panel
+page-script chrome.commands.getAll().then(all => console.log("all:" + all.map(c => c.name + "=" + c.shortcut).join(" ") + " (end)"))
+assert-console all:mark=Ctrl+Shift+Y _execute_action=Alt+Shift+R unbound= (end)

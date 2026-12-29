@@ -7,6 +7,11 @@
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Runner", "default_popup": "popup.html" },
   "options_ui": { "page": "options.html" },
+  "commands": {
+    "mark": { "suggested_key": { "default": "Ctrl+Shift+Y" }, "description": "Mark the page" },
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+R", "mac": "MacCtrl+Shift+R" } },
+    "unbound": { "description": "A command with no shortcut" }
+  },
   "permissions": ["storage", "tabs", "activeTab", "scripting", "alarms", "contextMenus", "webRequest"],
   "content_scripts": [
     { "matches": ["file:///*extension-content*"], "js": ["content-start.js"], "css": ["content.css"], "run_at": "document_start" },

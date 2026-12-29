@@ -23,7 +23,7 @@ plant s~    if \(Impl::Tab\* const its = m_impl->panel_tab\(\)\) \{\n        m_i
 # A popup is as wide as its content alone, with no room for the margin after it.
 control width
 file src/ui/Browser.cpp
-fails 199
+fails 199 245
 plant s~said\.wanted_width = static_cast<int>\(std::ceil\(reach \+ before\)\);~said.wanted_width = static_cast<int>(std::ceil(reach + 0 * before));~
 
 # A press beside a popup leaves it open.
@@ -37,3 +37,9 @@ control itself
 file src/ui/Browser.cpp
 fails 213 215 216 217
 plant s~hooks\.closes_itself = tab\.panel;~hooks.closes_itself = false;~
+
+# The key of an extension's command goes on to the page as well.
+control command
+file src/ui/Browser.cpp
+fails 240 243
+plant s~!\(key\.ctrl && reserved_chord\(key\)\) && run_extension_command\(key\)\) \{~!(key.ctrl \&\& reserved_chord(key)) \&\& run_extension_command(key) \&\& false) {~

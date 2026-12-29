@@ -2830,8 +2830,110 @@ struct Browser::Impl {
 
     // The buttons brought in line with the extensions that are on; one that
     // stays keeps what its scripts said of it.
+    // --- The extensions' keyboard commands ---------------------------------------
+    // A shortcut an extension's manifest suggests for one of its commands
+    // (`commands`): pressed with the keys in the page, it is a command for
+    // the extension — or, for the command that stands for its button, a
+    // press of the button — and not a key of the page's.
+    struct ExtensionCommand {
+        std::string extension;
+        std::string name;
+        KeyEvent chord;
+    };
+    std::vector<ExtensionCommand> extension_commands;
+
+    // A shortcut as a manifest writes one ("Ctrl+Shift+Y", "Alt+Period"):
+    // one or two of Ctrl, Alt and Shift — Ctrl or Alt among them — and a key.
+    static std::optional<KeyEvent> command_chord(std::string_view text)
+    {
+        KeyEvent chord;
+        std::string key;
+        while (!text.empty()) {
+            std::size_t const plus = text.find('+');
+            std::string part(text.substr(0, plus));
+            text.remove_prefix(plus == std::string_view::npos ? text.size() : plus + 1);
+            std::erase(part, ' ');
+            if (part == "Ctrl" || part == "Command" || part == "MacCtrl")
+                chord.ctrl = true;
+            else if (part == "Alt")
+                chord.alt = true;
+            else if (part == "Shift")
+                chord.shift = true;
+            else if (key.empty())
+                key = part;
+            else
+                return std::nullopt;
+        }
+        static constexpr std::pair<std::string_view, Key> named[] = {
+            { "Space", Key::Space }, { "Left", Key::Left }, { "Right", Key::Right }, { "Up", Key::Up }, { "Down", Key::Down },
+            { "Home", Key::Home }, { "End", Key::End }, { "PageUp", Key::PageUp }, { "PageDown", Key::PageDown }, { "Delete", Key::Delete },
+            { "F5", Key::F5 }, { "F10", Key::F10 }, { "F12", Key::F12 },
+        };
+        if (!chord.ctrl && !chord.alt)
+            return std::nullopt;
+        for (auto const& [word, which] : named) {
+            if (key == word) {
+                chord.key = which;
+                return chord;
+            }
+        }
+        chord.key = Key::Letter;
+        if (key == "Comma")
+            chord.letter = U',';
+        else if (key == "Period")
+            chord.letter = U'.';
+        else if (key.size() == 1 && ((key[0] >= 'A' && key[0] <= 'Z') || (key[0] >= '0' && key[0] <= '9')))
+            chord.letter = static_cast<char32_t>(key[0]);
+        else
+            return std::nullopt;
+        return chord;
+    }
+
+    // Whether the key is an extension's command, which is then carried out.
+    bool run_extension_command(KeyEvent const& key)
+    {
+        if (engine_self || tabs.empty() || active >= tabs.size())
+            return false;
+        for (ExtensionCommand const& command : extension_commands) {
+            KeyEvent const& chord = command.chord;
+            if (chord.key != key.key || chord.ctrl != key.ctrl || chord.alt != key.alt || chord.shift != key.shift
+                || (chord.key == Key::Letter && chord.letter != key.letter))
+                continue;
+            std::optional<ext::Installed> const installed = extensions->find(command.extension);
+            if (!installed || !extension_sees(*installed, tabs[active]))
+                continue;
+            if (command.name.starts_with("_execute_")) {
+                for (std::size_t i = 0; i < extension_buttons.size(); ++i) {
+                    if (extension_buttons[i].extension == command.extension) {
+                        press_extension_button(i);
+                        return true;
+                    }
+                }
+                continue;
+            }
+            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed->id);
+            if (!loaded)
+                continue;
+            extensions->bus().post_all(installed->id,
+                "{\"type\":\"event\",\"name\":\"commands.onCommand\",\"args\":[" + ext::json_quoted(command.name) + ","
+                    + tab_json(tabs[active], *loaded, front_tab_for_extensions()) + "]}",
+                [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+            return true;
+        }
+        return false;
+    }
+
     void sync_extension_buttons(std::vector<ext::Installed> const& list)
     {
+        // Their commands' shortcuts, as their manifests suggest them.
+        extension_commands.clear();
+        for (ext::Installed const& entry : list) {
+            std::shared_ptr<ext::Loaded const> const loaded = entry.enabled ? extensions->open(entry.id) : nullptr;
+            for (ext::Command const& command : loaded ? loaded->manifest.commands : std::vector<ext::Command> {}) {
+                if (std::optional<KeyEvent> const chord = command_chord(command.key))
+                    extension_commands.push_back({ entry.id, command.name, *chord });
+            }
+        }
         std::vector<ExtensionButton> now;
         for (ext::Installed const& entry : list) {
             if (!entry.enabled)
@@ -15927,6 +16029,7 @@ struct Browser::Impl {
     // A key the page is to hear, and then its engine's own handling of it.
     void key_to_page(KeyEvent const& key)
     {
+
         // (The key that asks for the page's menu, or to paste, brings what
         // is on the clipboard with it.)
         bool const may_paste = key.key == Key::Menu || (key.key == Key::F10 && key.shift)
@@ -23772,6 +23875,13 @@ struct Browser::Impl {
         // A toolbar button with the keyboard takes its keys.
         if (chrome_key(key))
             return;
+        // An extension's command: the extension's, and neither the page's
+        // nor a shortcut of the window's — but for the few the window keeps
+        // whatever anyone else wants of them (a tab opened, a tab closed).
+        if ((key.ctrl || key.alt) && !address_focus && !find_focus && !(key.ctrl && reserved_chord(key)) && run_extension_command(key)) {
+            dirty.mark();
+            return;
+        }
         // The page hears a key meant for it — not the shell's own chords —
         // at the focused control, else the document; preventDefault keeps
         // the shell's handling from running.
