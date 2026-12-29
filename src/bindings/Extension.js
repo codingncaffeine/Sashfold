@@ -1253,6 +1253,16 @@ ObjectAssign(tabs, {
     ZoomSettingsScope: names("per-origin", "per-tab"),
     MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
     TAB_INDEX_NONE: -1,
+    // A picture of the page in front, as the address of a PNG. (A PNG
+    // whichever format is asked for: nothing here writes another.)
+    captureVisibleTab: method(function (first, second) {
+        const options = first !== null && typeof first === "object" ? first : second;
+        return ask("tabs.captureVisibleTab", { options: options === null || options === undefined ? {} : options });
+    }),
+    captureTab: method(function (tabId, options) {
+        return ask("tabs.captureVisibleTab", { tab: typeof tabId === "number" ? tabId : undefined,
+            options: options === null || options === undefined ? {} : options });
+    }),
     // The language a page says it is written in (its root element's
     // `lang`); "und" for a page that does not say, or that the extension
     // may not look into. (Nothing here reads the text to tell.)

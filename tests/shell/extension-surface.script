@@ -155,3 +155,8 @@ assert-console refused:Some of the required properties are missing: type, iconUr
 # no site it was not.
 page-script Promise.all([{ origins: ["file:///somewhere/else.html"] }, { origins: ["https://example.com/*"] }, { permissions: ["storage"], origins: ["file:///*"] }, { permissions: ["bookmarks"] }].map(asked => chrome.permissions.contains(asked))).then(answers => console.log("has:" + answers + " (end)"))
 assert-console has:true,false,true,false (end)
+
+# A picture of the page in front, which here is the extension's own page.
+page-script chrome.tabs.captureVisibleTab().then(address => { const picture = new Image(); picture.onload = () => console.log("captured:" + address.slice(0, 22) + ":" + (picture.naturalWidth > 500) + ":" + (picture.naturalHeight > 300) + " (end)"); picture.src = address; })
+advance 50
+assert-console captured:data:image/png;base64,:true:true (end)

@@ -15,6 +15,7 @@
 #include "bindings/Realm.h"
 #include "bindings/Workers.h"
 #include "core/AnimatedImage.h"
+#include "core/Base64.h"
 #include "core/TraceClock.h"
 #include "core/Ascii.h"
 #include "core/Json.h"
@@ -3692,6 +3693,26 @@ struct Browser::Impl {
 
         if (method.starts_with("action."))
             return extension_button_call(*installed, *extension, method, *args);
+        if (method == "tabs.captureVisibleTab") {
+            // A picture of the page in front (or of the tab that is named),
+            // for an extension that has the page's site, was let onto the
+            // tab by a press of its button, or whose own page it is.
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab)
+                return no_tab(&*args, "tab");
+            HistoryEntry const* const entry = tab->current();
+            bool const own = entry && entry->url.scheme == installed->scheme() && entry->url.host == installed->host;
+            bool const granted = entry && (own || extension->manifest.has_host_access(entry->url) || button_grants(*installed, *tab));
+            if (!granted)
+                return failed("Either the '<all_urls>' or 'activeTab' permission is required.");
+            std::shared_ptr<Bitmap const> const picture = tab_picture(*tab);
+            if (!picture || picture->width() <= 0 || picture->height() <= 0)
+                return failed("Failed to capture tab: there is no picture of the page yet.");
+            // (As a PNG, whichever format was asked for: what it is is said.)
+            std::vector<std::uint8_t> const png = encode_png(*picture);
+            answer.json = ext::json_quoted("data:image/png;base64," + base64_encode(png));
+            return answer;
+        }
         if (method.starts_with("notifications.")) {
             // A notice of the extension's own, shown by the desktop as a
             // page's is, under the extension's name. The reader let it show
@@ -4122,6 +4143,29 @@ struct Browser::Impl {
             return answer;
         }
         return failed(method + " is not supported yet.");
+    }
+
+    // A tab's page as it is drawn now: its engine's last picture, or, where
+    // the pages are the shell's own, the page's part of the window's frame.
+    std::shared_ptr<Bitmap const> tab_picture(Tab& tab)
+    {
+        if (Engine* const engine = engine_of(tab)) {
+            std::shared_ptr<PagePicture const> now;
+            if (engine->threaded) {
+                std::lock_guard<std::mutex> const lock(engine->mutex);
+                now = engine->picture;
+            } else {
+                ask(tab, paint_for_shell);
+                now = engine->picture;
+            }
+            return now ? now->get() : nullptr;
+        }
+        Rect const room = page_rect();
+        if (&tab != active_tab() || room.width <= 0 || room.height <= 0 || frame.width() <= 0)
+            return nullptr;
+        auto cut = std::make_shared<Bitmap>(room.width, room.height, Color::rgba(255, 255, 255, 255));
+        cut->blit(frame, -room.x, -room.y);
+        return cut;
     }
 
     // webNavigation.getAllFrames and getFrame: the frames of a tab's page
