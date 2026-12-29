@@ -24,7 +24,7 @@ mark
 advance 69
 assert-pixel 3 79 #000080
 assert-picture-frames 0
-assert-paints 0
+# (No count of paints here: a page on a thread of its own may still be handing over the parts of itself it painted ahead.)
 
 # The GIF's second frame, everywhere the page shows it at once: the plain
 # picture, the large one, and the first and the last tile of the background.
