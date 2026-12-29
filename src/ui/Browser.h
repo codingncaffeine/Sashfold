@@ -35,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -1049,12 +1050,38 @@ public:
     // never sees what it set in another. The default container has no
     // name. The shell offers the containers it was given, in order; a tab
     // shows its container's colour along its top edge.
+    //
+    // The name is what a container's cookies, storage and tabs are filed
+    // under, and it never changes. What the reader sees is its title (the
+    // name, until it is renamed), so renaming one moves nothing. The number
+    // is the container's for good, never given to another: extensions name
+    // a container by it (Firefox's cookieStoreId, "firefox-container-<n>").
+    // The icon is one of Firefox's names for a container's icon.
     struct Container {
         std::string name;
         Color color;
+        std::uint32_t id = 0; // 0: not numbered yet (set_containers numbers it)
+        std::string title; // empty: the name
+        std::string icon; // empty: "fingerprint"
+        std::string const& shown() const { return title.empty() ? name : title; }
+        bool operator==(Container const&) const = default;
     };
-    void set_containers(std::vector<Container> containers);
+    // `next_id` is the least number a new container may be given (0: one
+    // past the greatest in use).
+    void set_containers(std::vector<Container> containers, std::uint32_t next_id = 0);
     std::vector<Container> const& containers() const;
+    std::uint32_t containers_next_id() const;
+    // The icons a container may have, by Firefox's names, the default first.
+    static std::span<std::string_view const> container_icons();
+    // The containers as the profile keeps them, in containers.json:
+    // {"next": 5, "containers": [{"id": 2, "name": "Work", "color":
+    // "#f59e0b", "title": "Job", "icon": "briefcase"}, …]}, in order. A
+    // title is there once a container was renamed. `next` is the least
+    // number a new container is given. The file of an earlier build is the
+    // list alone, with names and colors: its containers have no numbers
+    // (set_containers numbers them in order).
+    static std::vector<Container> containers_from_json(std::string_view text, std::uint32_t* next = nullptr);
+    static std::string containers_to_json(std::vector<Container> const& containers, std::uint32_t next);
     // A new tab in the container named (the default when the name is
     // empty); Ctrl+Shift+E opens one in the container after the active
     // tab's, round to the default.

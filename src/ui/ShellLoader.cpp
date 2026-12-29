@@ -481,7 +481,9 @@ void ShellLoader::set_extensions(std::shared_ptr<ext::Store> extensions)
 {
     m_extensions = std::move(extensions);
     if (m_extensions)
-        m_extensions->set_cookie_jars([this](bool private_tabs) { return &cookies(private_tabs ? private_container_name : std::string_view()); });
+        m_extensions->set_cookie_jars([this](bool private_tabs, std::string_view container) {
+            return &cookies(private_tabs ? private_container_name : container);
+        });
 }
 
 net::CookieJar& ShellLoader::cookies(std::string_view container)

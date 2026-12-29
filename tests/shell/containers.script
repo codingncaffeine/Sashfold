@@ -63,3 +63,33 @@ select-tab 1
 assert-container Work
 select-tab 0
 assert-container
+
+# A container taken away takes its tabs, its cookies and what sites stored
+# in it along: one added later under the same name begins with nothing.
+open about:settings?section=containers
+open about:settings?section=containers&container-remove=Work&sure=1
+assert-text Removed the container Work, its tabs, its cookies and its stored data.
+assert-tabs 2
+open about:settings?section=containers&container-add=Work
+assert-text Added the container Work.
+new-tab Work
+assert-container Work
+open storage.html
+assert-title n=1
+open cookie.html
+assert-title cookie=none
+
+# Renamed, a container keeps everything: its tab is still in it, and its
+# pages find what they stored.
+select-tab 0
+open about:settings?section=containers&container=Work&container-title=Office
+assert-text Renamed the container Work to Office.
+select-tab 2
+assert-container Work
+open storage.html
+assert-title n=2
+open cookie.html
+assert-title cookie=seen=1
+# And is offered under its new name.
+palette new tab in off
+assert-palette New tab in Office

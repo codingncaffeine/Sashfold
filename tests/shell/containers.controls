@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/containers.script: a container taken away takes its cookies and what sites stored in it along, and a renamed one is offered under its new name.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/containers.script
+
+# What sites stored in a container outlives it.
+control stored
+file src/ui/Browser.cpp
+fails 78 90
+plant s~            clear_shared_storage\(0, \{\}, false, removed\);~            (void)removed.size();~
+
+# A container's cookies outlive it.
+control cookies
+file src/ui/Browser.cpp
+fails 80
+plant s~            loader\.remove_site_cookies\(\{\}, removed\);~            (void)removed.size();~
+
+# A renamed container is offered under the name its data is filed under.
+control offered
+file src/ui/Browser.cpp
+fails 95
+plant s~commands\.push_back\(\{ "New tab in " \+ container\.shown\(\),~commands.push_back({ "New tab in " + container.name,~

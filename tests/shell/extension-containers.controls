@@ -1,0 +1,39 @@
+# Planted-fault controls for tests/shell/extension-containers.script: a container's cookies are its own, a tab is opened in the cookie store that is named, an extension hears of a container changed, and two containers called the same are filed apart.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-containers.script
+
+# Every container's cookies are read and written in the reader's own jar.
+control jar
+file src/ui/ShellLoader.cpp
+fails 68 69 107 128
+plant s~return &cookies\(private_tabs \? private_container_name : container\);~return \&cookies(private_tabs ? private_container_name : std::string_view());~
+
+# A tab is opened where the caller is, whatever cookie store was named.
+control tab
+file src/ui/Browser.cpp
+fails 46 47 48 53 54 71 120
+plant s~                container = store->private_tabs \? std::string\(private_container_name\) : in \? in->name : std::string\(\);~                (void)in;~
+
+# A container renamed or recolored is told to no one.
+control changed
+file src/ui/Browser.cpp
+fails 78 96 104 119
+plant s~            else if \(identity_json\(\*was\) != identity_json\(now\)\)~            else if (identity_json(*was) != identity_json(now) \&\& before.empty())~
+
+# A container made under a name another is filed under shares its data.
+control filed
+file src/ui/Browser.cpp
+fails 107
+plant s~        for \(int count = 2; taken\(name\); \+\+count\)~        for (int count = 2; taken(name) \&\& list.empty(); ++count)~
+
+# Cookies are cleared in every host when some are named.
+control hosts
+file src/ui/Browser.cpp
+fails 141 144
+plant s~                        return !by_host \|\| std::find\(hosts\.begin\(\), hosts\.end\(\), cookie\.domain\) != hosts\.end\(\);~                        return !by_host || !hosts.empty();~
+
+# Cookies are cleared in every cookie store when one is named.
+control one-store
+file src/ui/Browser.cpp
+fails 138
+plant s~                if \(only_container\)\n                    stores\.push_back\(\*only_container\);\n                else\n                    stores = loader\.cookie_containers\(\);~                stores = loader.cookie_containers();~

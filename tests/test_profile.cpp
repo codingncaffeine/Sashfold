@@ -97,11 +97,66 @@ void test_storage_round_trip()
     CHECK_EQ(again.page_title(), "k=set");
 }
 
+// The containers as the profile keeps them: a number that is a container's
+// for good, the name its data is filed under, and what it is called.
+void test_containers_file()
+{
+    using Container = ui::Browser::Container;
+    // The file of an earlier build: the list alone, names and colors. Its
+    // containers are numbered in the order they are in.
+    std::uint32_t next = 0;
+    std::vector<Container> old = ui::Browser::containers_from_json(
+        "[{\"name\": \"Personal\", \"color\": \"#3b82f6\"}, {\"name\": \"Work\", \"color\": \"#f59e0b\"}, {\"name\": \"Work\"}, {\"color\": \"#000000\"}]",
+        &next);
+    CHECK_EQ(old.size(), std::size_t { 2 });
+    CHECK_EQ(next, 0u);
+    CHECK_EQ(old[0].id, 0u);
+    CHECK_EQ(old[1].name, std::string("Work"));
+    CHECK(old[1].color == Color::rgb(0xf5, 0x9e, 0x0b));
+    CannedLoader loader;
+    ui::Browser browser(loader, ui::Theme {}, 800, 600);
+    browser.set_containers(old, next);
+    CHECK_EQ(browser.containers()[0].id, 1u);
+    CHECK_EQ(browser.containers()[1].id, 2u);
+    CHECK_EQ(browser.containers_next_id(), 3u);
+    CHECK_EQ(browser.containers()[1].shown(), std::string("Work"));
+
+    // Written and read back: the same containers, and the same next number
+    // even when the greatest in use is less (one was taken away).
+    std::vector<Container> kept = browser.containers();
+    kept[1].title = "Job";
+    kept[1].icon = "briefcase";
+    std::string const text = ui::Browser::containers_to_json(kept, 9);
+    CHECK_EQ(text, std::string("{\"next\": 9, \"containers\": [\n"
+                               "  {\"id\": 1, \"name\": \"Personal\", \"color\": \"#3b82f6\"},\n"
+                               "  {\"id\": 2, \"name\": \"Work\", \"color\": \"#f59e0b\", \"title\": \"Job\", \"icon\": \"briefcase\"}\n"
+                               "]}\n"));
+    next = 0;
+    std::vector<Container> const back = ui::Browser::containers_from_json(text, &next);
+    CHECK_EQ(next, 9u);
+    CHECK(back == kept);
+    CHECK_EQ(back[1].shown(), std::string("Job"));
+    ui::Browser again(loader, ui::Theme {}, 800, 600);
+    again.set_containers(back, next);
+    CHECK_EQ(again.containers_next_id(), 9u);
+    CHECK_EQ(ui::Browser::containers_to_json({}, 3), std::string("{\"next\": 3, \"containers\": []}\n"));
+
+    // What is no container is left out: a number another has, an icon
+    // there is no such icon for, a title that is only the name again.
+    std::vector<Container> const odd = ui::Browser::containers_from_json(
+        "{\"next\": 4, \"containers\": [{\"id\": 3, \"name\": \"A\", \"icon\": \"anchor\", \"title\": \"A\"}, {\"id\": 3, \"name\": \"B\"}]}");
+    CHECK_EQ(odd.size(), std::size_t { 1 });
+    CHECK_EQ(odd[0].icon, std::string());
+    CHECK_EQ(odd[0].title, std::string());
+    CHECK(ui::Browser::containers_from_json("not json").empty());
+}
+
 } // namespace
 
 int main()
 {
     test_container_jars();
     test_storage_round_trip();
+    test_containers_file();
     return sashfold::test::report("profile");
 }

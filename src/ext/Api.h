@@ -13,6 +13,7 @@
 #include "ext/Store.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -35,6 +36,18 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller, std::string_view metho
 // sent back to: no site's, and read by the browser alone. Chrome names it
 // by the extension's id; Firefox by the SHA-1 of the id, in hexadecimal.
 std::string identity_redirect_address(std::string_view id, bool firefox);
+
+// A cookie store as extensions name one: the reader's own jar, the private
+// tabs', or a container's by its number. Firefox says "firefox-default",
+// "firefox-private" and "firefox-container-<n>"; Chrome "0" and "1", and
+// has no containers (one is named there the way Firefox names it).
+struct CookieStoreRef {
+    bool private_tabs = false;
+    std::uint32_t container = 0; // 0: none
+};
+std::string cookie_store_id(bool firefox, CookieStoreRef const& store);
+// Either browser's names are read, whoever asks; nullopt for anything else.
+std::optional<CookieStoreRef> parse_cookie_store_id(std::string_view id);
 
 // Whether the method is one the shell that keeps the tabs answers (its
 // tabs and windows), which the page's host hands on to it.

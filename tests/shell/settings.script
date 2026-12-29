@@ -208,12 +208,12 @@ assert-menu No container | Personal | Work | Banking | Shopping | Travel
 key Escape
 key Escape
 click-text-nth 5 Remove
-assert-text Remove it, close its tabs and delete its cookies?
+assert-text Remove it with its tabs, cookies and stored data?
 click-text Keep
-assert-no-text Remove it, close its tabs
+assert-no-text Remove it with its tabs
 click-text-nth 5 Remove
 click-text-nth 6 Remove
-assert-text Removed the container Travel, its tabs and its cookies.
+assert-text Removed the container Travel, its tabs, its cookies and its stored data.
 main-menu
 menu New container tab
 assert-menu No container | Personal | Work | Banking | Shopping

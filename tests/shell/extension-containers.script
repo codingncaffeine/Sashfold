@@ -1,0 +1,151 @@
+# Firefox's containers API (contextualIdentities): an extension lists the
+# reader's containers, makes one, renames and recolors it, opens a tab in
+# it, reads and writes its cookies, and takes it away again. A container is
+# named by a number that is its own for good; renaming one moves none of
+# its data. What the reader changes in the settings the extension hears
+# of. The fixture is tests/fixtures/extensions/fence; every host here is
+# one that never answers.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/fence
+assert-text Installed Fence 1.0.
+advance 200
+
+# The four containers a profile begins with, each with its number, the
+# nearest of Firefox's nine color names and its own color beside it.
+in-side-panel page-script say("1 all", browser.contextualIdentities.query({}).then(list => list.map(brief).join(" ")))
+advance 50
+in-side-panel assert-console 1 all:Personal=firefox-container-1/blue#3b82f6/fingerprint Work=firefox-container-2/orange#f59e0b/briefcase Banking=firefox-container-3/turquoise#22c55e/dollar Shopping=firefox-container-4/pink#ec4899/cart (end)
+
+# One made: numbered after the rest, in the color named, and told to
+# whoever listens.
+in-side-panel page-script say("2 made", browser.contextualIdentities.create({name: "Fenced", color: "purple", icon: "fence"}).then(brief))
+advance 50
+in-side-panel assert-console 2 made:Fenced=firefox-container-5/purple#af51f5/fence (end)
+in-side-panel assert-console heard 1 onCreated:Fenced=firefox-container-5/purple#af51f5/fence (end)
+in-side-panel page-script say("3 by name", browser.contextualIdentities.query({name: "Fenced"}).then(list => list.length + " " + list[0].iconUrl))
+advance 50
+in-side-panel assert-console 3 by name:1 resource://usercontext-content/fence.svg (end)
+
+# What cannot be: a color or an icon Firefox has no name for, and a
+# container that is not there.
+in-side-panel page-script say("4 color", browser.contextualIdentities.create({name: "Odd", color: "mauve", icon: "fence"}))
+in-side-panel page-script say("5 icon", browser.contextualIdentities.create({name: "Odd", color: "red", icon: "anchor"}))
+in-side-panel page-script say("6 none", browser.contextualIdentities.get("firefox-container-99"))
+in-side-panel page-script say("7 default", browser.contextualIdentities.update("firefox-default", {name: "Mine"}))
+advance 50
+in-side-panel assert-console 4 color refused:Invalid color name mauve for container (end)
+in-side-panel assert-console 5 icon refused:Invalid icon anchor for container (end)
+in-side-panel assert-console 6 none refused:Invalid contextual identity: firefox-container-99 (end)
+in-side-panel assert-console 7 default refused:Invalid contextual identity: firefox-default (end)
+
+# A tab opened in it is in it, says so, and is found by it.
+in-side-panel page-script say("8 tab", browser.tabs.create({url: "about:blank", cookieStoreId: "firefox-container-5"}).then(tab => tab.cookieStoreId))
+advance 100
+in-side-panel assert-console 8 tab:firefox-container-5 (end)
+assert-tabs 2
+assert-container Fenced
+in-side-panel page-script say("9 found", browser.tabs.query({cookieStoreId: "firefox-container-5"}).then(tabs => tabs.length + " of " + tabs[0].cookieStoreId))
+in-side-panel page-script say("10 others", browser.tabs.query({cookieStoreId: ["firefox-default", "firefox-container-2"]}).then(tabs => tabs.map(tab => tab.cookieStoreId).join()))
+in-side-panel page-script say("11 nowhere", browser.tabs.create({url: "about:blank", cookieStoreId: "firefox-container-99"}))
+advance 50
+in-side-panel assert-console 9 found:1 of firefox-container-5 (end)
+in-side-panel assert-console 10 others:firefox-default (end)
+in-side-panel assert-console 11 nowhere refused:No cookie store exists with ID firefox-container-99 (end)
+
+# Its cookies are its own: one written there is read there, and nowhere else.
+in-side-panel page-script say("12 set", browser.cookies.set({url: "http://shop.test/", name: "basket", value: "3", storeId: "firefox-container-5"}).then(cookie => cookie.storeId))
+advance 50
+in-side-panel page-script say("13 there", browser.cookies.getAll({storeId: "firefox-container-5"}).then(list => list.map(cookie => cookie.name + "@" + cookie.storeId).join()))
+in-side-panel page-script say("14 not here", browser.cookies.getAll({storeId: "firefox-default"}).then(list => list.length))
+in-side-panel page-script say("15 not work", browser.cookies.getAll({storeId: "firefox-container-2"}).then(list => list.length))
+in-side-panel page-script say("16 no store", browser.cookies.getAll({storeId: "firefox-container-99"}))
+in-side-panel page-script say("17 stores", browser.cookies.getAllCookieStores().then(stores => stores.map(store => store.id + ":" + store.tabIds.length + ":" + store.incognito).join(" ")))
+advance 50
+in-side-panel assert-console 12 set:firefox-container-5 (end)
+in-side-panel assert-console 13 there:basket@firefox-container-5 (end)
+in-side-panel assert-console 14 not here:0 (end)
+in-side-panel assert-console 15 not work:0 (end)
+in-side-panel assert-console 16 no store refused:Invalid cookie store id: "firefox-container-99" (end)
+in-side-panel assert-console 17 stores:firefox-default:1:false firefox-container-5:1:false (end)
+
+# Renamed and recolored by the extension: the tab stays where it was, and
+# so does the cookie.
+in-side-panel page-script say("18 changed", browser.contextualIdentities.update("firefox-container-5", {name: "Walled", color: "red"}).then(brief))
+advance 50
+in-side-panel assert-console 18 changed:Walled=firefox-container-5/red#ff613d/fence (end)
+in-side-panel assert-console heard 2 onUpdated:Walled=firefox-container-5/red#ff613d/fence (end)
+in-side-panel page-script say("19 kept", browser.cookies.getAll({storeId: "firefox-container-5"}).then(list => list.length + " in " + list[0].storeId))
+in-side-panel page-script say("20 old name", browser.contextualIdentities.query({name: "Fenced"}).then(list => list.length))
+advance 50
+in-side-panel assert-console 19 kept:1 in firefox-container-5 (end)
+in-side-panel assert-console 20 old name:0 (end)
+
+# The settings call it by its new name, and rename it there too: the
+# extension hears of that as of its own doing. A name another container
+# has is refused.
+open about:settings?section=containers
+assert-text Walled
+assert-no-text Fenced
+open about:settings?section=containers&container-rename=Fenced
+assert-text Rename
+open about:settings?section=containers&container=Fenced&container-title=Garden
+assert-text Renamed the container Walled to Garden.
+advance 50
+in-side-panel assert-console heard 3 onUpdated:Garden=firefox-container-5/red#ff613d/fence (end)
+open about:settings?section=containers&container=Fenced&container-title=Work
+assert-text There is a container called Work already.
+# One added in the settings under the name the first was made with is
+# another container, with data of its own.
+open about:settings?section=containers&container-add=Fenced&color=%2322c55e
+assert-text Added the container Fenced.
+advance 50
+in-side-panel assert-console heard 4 onCreated:Fenced=firefox-container-6/turquoise#22c55e/fingerprint (end)
+in-side-panel page-script say("21 apart", browser.cookies.getAll({storeId: "firefox-container-6"}).then(list => list.length))
+advance 50
+in-side-panel assert-console 21 apart:0 (end)
+
+# Put first, among the rest in the order they were in.
+in-side-panel page-script say("22 moved", browser.contextualIdentities.move(["firefox-container-6", "firefox-container-5"], 0).then(() => browser.contextualIdentities.query({})).then(list => list.map(one => one.name).join()))
+advance 50
+in-side-panel assert-console 22 moved:Fenced,Garden,Personal,Work,Banking,Shopping (end)
+
+# Taken away: its tab closes, its cookies go, and its number is never
+# another container's.
+in-side-panel page-script say("23 gone", browser.contextualIdentities.remove("firefox-container-5").then(brief))
+advance 100
+in-side-panel assert-console 23 gone:Garden=firefox-container-5/red#ff613d/fence (end)
+in-side-panel assert-console heard 5 onRemoved:Garden=firefox-container-5/red#ff613d/fence (end)
+assert-tabs 1
+in-side-panel page-script say("24 no more", browser.cookies.getAll({storeId: "firefox-container-5"}))
+in-side-panel page-script say("25 next", browser.contextualIdentities.create({name: "Garden", color: "green", icon: "tree"}).then(brief))
+advance 50
+in-side-panel assert-console 24 no more refused:Invalid cookie store id: "firefox-container-5" (end)
+in-side-panel assert-console 25 next:Garden=firefox-container-7/green#51cd00/tree (end)
+in-side-panel page-script say("26 empty", browser.cookies.getAll({storeId: "firefox-container-7"}).then(list => list.length))
+advance 50
+in-side-panel assert-console 26 empty:0 (end)
+
+# Clearing what the browser has kept (browsingData): within the hosts and
+# the cookie store that are named, and nowhere else.
+in-side-panel page-script const names = store => browser.cookies.getAll({storeId: store}).then(list => list.map(cookie => cookie.name).sort().join())
+in-side-panel page-script Promise.all([["http://shop.test/", "a", "firefox-container-7"], ["http://shop.test/", "b", "firefox-default"], ["http://www.shop.test/", "c", "firefox-default"], ["http://other.test/", "d", "firefox-default"]].map(one => browser.cookies.set({url: one[0], name: one[1], value: "1", storeId: one[2]}))).then(() => say("27 set", Promise.all([names("firefox-container-7"), names("firefox-default")])))
+advance 50
+in-side-panel assert-console 27 set:["a","b,c,d"] (end)
+in-side-panel page-script say("28 one store", browser.browsingData.remove({hostnames: ["shop.test"], cookieStoreId: "firefox-container-7"}, {cookies: true}).then(() => Promise.all([names("firefox-container-7"), names("firefox-default")])))
+advance 50
+in-side-panel assert-console 28 one store:["","b,c,d"] (end)
+in-side-panel page-script say("29 one host", browser.browsingData.removeCookies({hostnames: ["shop.test"]}).then(() => names("firefox-default")))
+advance 50
+in-side-panel assert-console 29 one host:c,d (end)
+in-side-panel page-script say("30 other kinds", browser.browsingData.remove({}, {cache: true, passwords: true, formData: true}).then(() => names("firefox-default")))
+advance 50
+in-side-panel assert-console 30 other kinds:c,d (end)
+in-side-panel page-script say("31 all", browser.browsingData.remove({}, {cookies: true}).then(() => names("firefox-default")))
+in-side-panel page-script say("32 no store", browser.browsingData.remove({cookieStoreId: "firefox-container-99"}, {cookies: true}))
+in-side-panel page-script say("33 settings", browser.browsingData.settings().then(told => told.options.since + " " + told.dataToRemove.cookies + " " + told.dataToRemove.passwords + " " + told.dataRemovalPermitted.passwords))
+advance 50
+in-side-panel assert-console 31 all: (end)
+in-side-panel assert-console 32 no store refused:Invalid cookie store id: "firefox-container-99" (end)
+in-side-panel assert-console 33 settings:0 true false true (end)

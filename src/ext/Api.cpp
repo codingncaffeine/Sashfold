@@ -227,8 +227,7 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
 
 // --- cookies -----------------------------------------------------------------------
 
-// A cookie as the API describes one. `store` is "0" for the reader's own
-// jar and "1" for the private tabs'.
+// A cookie as the API describes one, with the name of the store it is in.
 std::string cookie_json(net::Cookie const& cookie, std::string_view store)
 {
     std::string out = "{\"name\":" + json_string(cookie.name) + ",\"value\":" + json_string(cookie.value) + ",\"domain\":"
@@ -281,22 +280,42 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
     if (!details || !details->is_object())
         details = &none;
     // The reader's own jar, or the private tabs' for a part of the
-    // extension that is in one, or that names it.
-    bool private_jar = caller.private_tab;
-    if (std::string const named = text_of(*details, "storeId"); !named.empty())
-        private_jar = named == "1";
-    if (private_jar) {
+    // extension that is in one; or the store that is named, which may be a
+    // container's.
+    bool const firefox = loaded.entry.flavor == Flavor::Firefox;
+    CookieStoreRef in;
+    in.private_tabs = caller.private_tab;
+    std::string container;
+    if (std::string const named = text_of(*details, "storeId"); !named.empty()) {
+        std::optional<CookieStoreRef> const asked = parse_cookie_store_id(named);
+        bool known = asked.has_value();
+        if (asked && asked->container != 0) {
+            known = false;
+            for (Store::ContainerRef const& one : store.containers()) {
+                if (one.id == asked->container) {
+                    container = one.key;
+                    known = true;
+                }
+            }
+        }
+        if (!known)
+            return failed("Invalid cookie store id: \"" + named + "\"" + (firefox ? "" : "."));
+        in = *asked;
+    }
+    if (in.private_tabs) {
         std::optional<Installed> const entry = store.find(caller.extension);
         if (!entry || !entry->works_in(true))
             return failed("The extension is not allowed into private tabs.");
     }
-    std::string const store_id = private_jar ? "1" : "0";
+    std::string const store_id = cookie_store_id(firefox, in);
     ApiAnswer answer;
     if (verb == "getAllCookieStores") {
-        answer.json = "[{\"id\":\"0\",\"tabIds\":[]}]";
+        // (The shell's to answer, which knows the tabs in each store; with
+        // no shell, the reader's own store and no tabs.)
+        answer.json = "[{\"id\":" + json_string(cookie_store_id(firefox, {})) + ",\"tabIds\":[]}]";
         return answer;
     }
-    net::CookieJar* const jar = store.cookie_jar(private_jar);
+    net::CookieJar* const jar = store.cookie_jar(in.private_tabs, container);
     if (!jar)
         return failed("There are no cookies to be had here.");
     std::string const address = text_of(*details, "url");
@@ -481,8 +500,39 @@ std::string identity_redirect_address(std::string_view id, bool firefox)
     return "https://" + name + ".extensions.allizom.org/";
 }
 
+std::string cookie_store_id(bool firefox, CookieStoreRef const& store)
+{
+    if (store.private_tabs)
+        return firefox ? "firefox-private" : "1";
+    if (store.container != 0)
+        return "firefox-container-" + std::to_string(store.container);
+    return firefox ? "firefox-default" : "0";
+}
+
+std::optional<CookieStoreRef> parse_cookie_store_id(std::string_view id)
+{
+    if (id == "0" || id == "firefox-default")
+        return CookieStoreRef {};
+    if (id == "1" || id == "firefox-private")
+        return CookieStoreRef { true, 0 };
+    constexpr std::string_view prefix = "firefox-container-";
+    if (!id.starts_with(prefix) || id.size() == prefix.size() || id.size() > prefix.size() + 9)
+        return std::nullopt;
+    std::uint32_t number = 0;
+    for (char const c : id.substr(prefix.size())) {
+        if (c < '0' || c > '9')
+            return std::nullopt;
+        number = number * 10 + static_cast<std::uint32_t>(c - '0');
+    }
+    if (number == 0)
+        return std::nullopt;
+    return CookieStoreRef { false, number };
+}
+
 bool is_shell_method(std::string_view method)
 {
+    if (method == "cookies.getAllCookieStores" || method.starts_with("contextualIdentities.") || method.starts_with("browsingData."))
+        return true; // the stores there are tabs in, the reader's containers, what the browser has kept: the shell's
     if (method == "tabs.sendMessage" || method == "tabs.connect")
         return false; // to the extension's scripts in a tab: the bus's
     if (method == "scripting.done")

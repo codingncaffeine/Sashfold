@@ -71,12 +71,13 @@ struct SitePageContent {
         std::string name;
         std::string domain;
         std::string path;
-        std::string container; // empty: none
+        std::string container; // the name its container's data is filed under; empty: none
         std::size_t bytes = 0;
         bool for_subdomains = false;
         bool secure = false;
         bool http_only = false;
         std::string expires; // a date; empty for one that lasts until the browser closes
+        std::string container_title = {}; // what its container is called, where that is not the name
     };
     struct Permission {
         std::string name;

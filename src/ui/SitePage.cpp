@@ -205,7 +205,7 @@ std::string data_rows(SitePageContent::Site const& site, SiteRequest const& view
         if (cookie.http_only)
             kept += "; hidden from the page's scripts";
         if (!cookie.container.empty())
-            kept += "; in the " + cookie.container + " container";
+            kept += "; in the " + (cookie.container_title.empty() ? cookie.container : cookie.container_title) + " container";
         html += item(cookie.name.empty() ? std::string("(a cookie with no name)") : cookie.name, { about, kept },
             link(view,
                 "cookie=" + encode_query_value(cookie.name) + "&domain=" + encode_query_value(cookie.domain) + "&path="

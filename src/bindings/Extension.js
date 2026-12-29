@@ -1582,6 +1582,63 @@ if (manifest().sidebar_action) {
     };
 }
 
+// --- browsingData -------------------------------------------------------------------
+// What the browser has kept, cleared as the reader's own "clear browsing
+// data" clears it (the shell's): since a moment, of the kinds named.
+if (asksFor("browsingData")) {
+    const given = function (options) { return options === undefined || options === null ? {} : options; };
+    const one = function (kind) {
+        return method(function (options) {
+            return ask("browsingData.remove", { options: given(options), kinds: { [kind]: true } }).then(function () {});
+        });
+    };
+    waiting_namespaces.browsingData = {
+        settings: method(function () { return ask("browsingData.settings"); }),
+        remove: method(function (options, kinds) {
+            return ask("browsingData.remove", { options: given(options), kinds: given(kinds) }).then(function () {});
+        }),
+        removeCache: one("cache"),
+        removeCookies: one("cookies"),
+        removeDownloads: one("downloads"),
+        removeFormData: one("formData"),
+        removeHistory: one("history"),
+        removeLocalStorage: one("localStorage"),
+        removePasswords: one("passwords"),
+        removePluginData: one("pluginData"),
+    };
+    if (!gecko) {
+        ObjectAssign(waiting_namespaces.browsingData, {
+            removeAppcache: one("appcache"),
+            removeCacheStorage: one("cacheStorage"),
+            removeFileSystems: one("fileSystems"),
+            removeIndexedDB: one("indexedDB"),
+            removeServiceWorkers: one("serviceWorkers"),
+            removeWebSQL: one("webSQL"),
+        });
+    }
+}
+
+// --- contextualIdentities ---------------------------------------------------------
+if (gecko && asksFor("contextualIdentities")) {
+    // Firefox's containers: the reader's own, made, renamed, recolored and
+    // taken away here as in the settings (the shell keeps them). One is
+    // named by its cookie store, "firefox-container-<number>".
+    const given = function (details) { return details === undefined || details === null ? {} : details; };
+    waiting_namespaces.contextualIdentities = {
+        query: method(function (details) { return ask("contextualIdentities.query", { details: given(details) }); }),
+        get: method(function (store) { return ask("contextualIdentities.get", { id: String(store) }); }),
+        create: method(function (details) { return ask("contextualIdentities.create", { details: given(details) }); }),
+        update: method(function (store, details) { return ask("contextualIdentities.update", { id: String(store), details: given(details) }); }),
+        remove: method(function (store) { return ask("contextualIdentities.remove", { id: String(store) }); }),
+        move: method(function (stores, position) {
+            return ask("contextualIdentities.move", { ids: ArrayIsArray(stores) ? stores : [stores], position }).then(function () {});
+        }),
+        onCreated: namedEvent("contextualIdentities.onCreated"),
+        onUpdated: namedEvent("contextualIdentities.onUpdated"),
+        onRemoved: namedEvent("contextualIdentities.onRemoved"),
+    };
+}
+
 // --- identity -----------------------------------------------------------------------
 // Signing in to a service for the extension: the page of the service is
 // opened by the shell, which watches it for the address the service sends

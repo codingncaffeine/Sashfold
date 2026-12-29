@@ -31,6 +31,7 @@
 #include "layout/Layout.h"
 #include "layout/RunGlyphs.h"
 #include "media/FrameDecoder.h"
+#include "net/Cookies.h"
 #include "net/FetchPool.h"
 #include "net/Http.h"
 #include "net/RequestOwner.h"
@@ -2377,6 +2378,9 @@ struct Browser::Impl {
     std::string shipped_theme_file;
     // Counts the changes to the containers, for whoever keeps them.
     std::uint64_t containers_changes = 0;
+    // The least number a new container is given: one past the greatest
+    // any container here ever had, so that none is used twice.
+    std::uint32_t containers_next = 1;
     // The containers taken away since the host last asked: their cookies go.
     std::vector<std::string> containers_removed;
 
@@ -4348,6 +4352,398 @@ struct Browser::Impl {
         return tab_id(tabs[active]);
     }
 
+    // The cookie store a tab's pages use, as extensions name it (ext/Api.h).
+    std::string cookie_store_of(Tab const& tab, bool firefox) const
+    {
+        ext::CookieStoreRef store;
+        store.private_tabs = is_private(tab.container);
+        if (Browser::Container const* const container = store.private_tabs ? nullptr : container_named(tab.container))
+            store.container = container->id;
+        return ext::cookie_store_id(firefox, store);
+    }
+
+    // --- Containers as Firefox's extensions see them (contextualIdentities) ---------
+    // A container's color there is one of nine names. Ours is any color:
+    // it is said as the nearest of the nine, with its own code beside it.
+    struct IdentityColor {
+        std::string_view name;
+        Color color;
+    };
+    static std::span<IdentityColor const> identity_colors()
+    {
+        static constexpr IdentityColor colors[] = {
+            { "blue", Color::rgb(0x37, 0xad, 0xff) },
+            { "turquoise", Color::rgb(0x00, 0xc7, 0x9a) },
+            { "green", Color::rgb(0x51, 0xcd, 0x00) },
+            { "yellow", Color::rgb(0xff, 0xcb, 0x00) },
+            { "orange", Color::rgb(0xff, 0x9f, 0x00) },
+            { "red", Color::rgb(0xff, 0x61, 0x3d) },
+            { "pink", Color::rgb(0xff, 0x4b, 0xda) },
+            { "purple", Color::rgb(0xaf, 0x51, 0xf5) },
+            { "toolbar", Color::rgb(0x7c, 0x7c, 0x7d) },
+        };
+        return colors;
+    }
+
+    static std::string_view identity_color_name(Color const color)
+    {
+        std::string_view best;
+        int least = 0;
+        for (IdentityColor const& one : identity_colors()) {
+            int const r = int(one.color.r) - int(color.r);
+            int const g = int(one.color.g) - int(color.g);
+            int const b = int(one.color.b) - int(color.b);
+            int const distance = r * r + g * g + b * b;
+            if (best.empty() || distance < least) {
+                best = one.name;
+                least = distance;
+            }
+        }
+        return best;
+    }
+
+    static std::string identity_json(Browser::Container const& container)
+    {
+        char code[8];
+        std::snprintf(code, sizeof code, "#%02x%02x%02x", static_cast<unsigned>(container.color.r), static_cast<unsigned>(container.color.g),
+            static_cast<unsigned>(container.color.b));
+        std::string const icon = container.icon.empty() ? std::string("fingerprint") : container.icon;
+        return "{\"name\":" + ext::json_quoted(container.shown()) + ",\"icon\":\"" + icon + "\",\"iconUrl\":\"resource://usercontext-content/"
+            + icon + ".svg\",\"color\":\"" + std::string(identity_color_name(container.color)) + "\",\"colorCode\":\"" + code
+            + "\",\"cookieStoreId\":\"" + ext::cookie_store_id(true, { false, container.id }) + "\"}";
+    }
+
+    // The extensions that asked to know the containers hear of one made,
+    // changed or taken away, whoever did it.
+    void tell_extensions_of_containers(std::vector<Browser::Container> const& before)
+    {
+        if (extensions->bus().empty())
+            return;
+        std::vector<std::string> events;
+        auto const event = [&events](std::string_view name, Browser::Container const& container) {
+            events.push_back("{\"type\":\"event\",\"name\":\"contextualIdentities." + std::string(name) + "\",\"args\":[{\"contextualIdentity\":"
+                + identity_json(container) + "}]}");
+        };
+        auto const in = [](std::vector<Browser::Container> const& list, std::uint32_t id) -> Browser::Container const* {
+            for (Browser::Container const& one : list) {
+                if (one.id == id)
+                    return &one;
+            }
+            return nullptr;
+        };
+        for (Browser::Container const& was : before) {
+            if (!in(containers, was.id))
+                event("onRemoved", was);
+        }
+        for (Browser::Container const& now : containers) {
+            Browser::Container const* const was = in(before, now.id);
+            if (!was)
+                event("onCreated", now);
+            else if (identity_json(*was) != identity_json(now))
+                event("onUpdated", now);
+        }
+        if (events.empty())
+            return;
+        auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
+        for (ext::Installed const& installed : extensions->list()) {
+            if (!installed.enabled || installed.flavor != ext::Flavor::Firefox || extensions->bus().contexts(installed.id).empty())
+                continue;
+            std::shared_ptr<ext::Loaded const> const extension = extensions->open(installed.id);
+            if (!extension || !extension->manifest.has_permission("contextualIdentities"))
+                continue;
+            for (std::string const& one : events)
+                extensions->bus().post_all(installed.id, one, hears);
+        }
+    }
+
+    ext::ApiAnswer identities_call(ext::Loaded const& extension, std::string const& method, JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        auto const failed = [&answer](std::string words) {
+            answer.error = std::move(words);
+            return answer;
+        };
+        if (extension.entry.flavor != ext::Flavor::Firefox || !extension.manifest.has_permission("contextualIdentities"))
+            return failed("The extension's manifest does not ask for contextualIdentities.");
+        auto const text = [](JsonValue const* in, std::string_view key) -> std::optional<std::string> {
+            JsonValue const* const value = in ? in->get(key) : nullptr;
+            return value && value->is_string() ? std::optional<std::string>(value->as_string()) : std::nullopt;
+        };
+        JsonValue const* const details = args.get("details");
+        // What the details say of a color and an icon, each one of Firefox's names.
+        std::optional<std::string> const color_name = text(details, "color");
+        std::optional<std::string> const icon = text(details, "icon");
+        std::optional<Color> color;
+        if (color_name) {
+            for (IdentityColor const& one : identity_colors()) {
+                if (one.name == *color_name)
+                    color = one.color;
+            }
+            if (!color)
+                return failed("Invalid color name " + *color_name + " for container");
+        }
+        if (icon && std::ranges::find(Browser::container_icons(), std::string_view(*icon)) == Browser::container_icons().end())
+            return failed("Invalid icon " + *icon + " for container");
+        // The container a call names by its cookie store.
+        std::string const named = text(&args, "id").value_or(std::string());
+        auto const place = [&]() -> std::optional<std::size_t> {
+            std::optional<ext::CookieStoreRef> const store = ext::parse_cookie_store_id(named);
+            if (!store || store->private_tabs || store->container == 0)
+                return std::nullopt;
+            for (std::size_t i = 0; i < containers.size(); ++i) {
+                if (containers[i].id == store->container)
+                    return i;
+            }
+            return std::nullopt;
+        };
+        if (method == "contextualIdentities.query") {
+            std::optional<std::string> const called = text(details, "name");
+            answer.json = "[";
+            for (Browser::Container const& container : containers) {
+                if (called && container.shown() != *called)
+                    continue;
+                answer.json += (answer.json.size() > 1 ? "," : "") + identity_json(container);
+            }
+            answer.json += "]";
+            return answer;
+        }
+        if (method == "contextualIdentities.create") {
+            std::optional<std::string> const called = text(details, "name");
+            if (!called || !color || !icon)
+                return failed("A container is made with a name, a color and an icon.");
+            std::vector<Browser::Container> now = containers;
+            Browser::Container added;
+            added.name = fresh_container_name(now, *called);
+            added.color = *color;
+            added.icon = *icon;
+            if (added.name != *called)
+                added.title = *called;
+            // (Numbered here, so that the answer can name it.)
+            added.id = containers_next++;
+            std::uint32_t const id = added.id;
+            now.push_back(std::move(added));
+            containers_set(std::move(now));
+            if (Browser::Container const* const made = container_numbered(id))
+                answer.json = identity_json(*made);
+            return answer;
+        }
+        if (method == "contextualIdentities.move") {
+            // The containers named, in the order given, put at a place among the rest.
+            JsonValue const* const ids = args.get("ids");
+            JsonValue const* const position = args.get("position");
+            std::vector<std::uint32_t> moving;
+            for (JsonValue const& one : ids && ids->is_array() ? ids->as_array() : std::vector<JsonValue>()) {
+                std::optional<ext::CookieStoreRef> const store = one.is_string() ? ext::parse_cookie_store_id(one.as_string()) : std::nullopt;
+                if (!store || store->container == 0 || !container_numbered(store->container))
+                    return failed("Invalid contextual identity: " + (one.is_string() ? one.as_string() : std::string()));
+                if (std::find(moving.begin(), moving.end(), store->container) != moving.end())
+                    return failed("Duplicate contextual identity: " + one.as_string());
+                moving.push_back(store->container);
+            }
+            double const to = position && position->is_number() ? position->as_number() : -2;
+            std::size_t const rest = containers.size() - moving.size();
+            if (to < -1 || to > static_cast<double>(rest) || moving.empty())
+                return failed("Invalid position " + std::to_string(static_cast<long long>(to)) + " for moving the contextual identities");
+            std::vector<Browser::Container> now;
+            std::vector<Browser::Container> moved;
+            for (std::uint32_t const id : moving)
+                moved.push_back(*container_numbered(id));
+            for (Browser::Container const& one : containers) {
+                if (std::find(moving.begin(), moving.end(), one.id) == moving.end())
+                    now.push_back(one);
+            }
+            std::size_t const at = to < 0 ? now.size() : static_cast<std::size_t>(to);
+            now.insert(now.begin() + static_cast<std::ptrdiff_t>(at), moved.begin(), moved.end());
+            containers_set(std::move(now));
+            return answer;
+        }
+        std::optional<std::size_t> const at = place();
+        if (!at)
+            return failed("Invalid contextual identity: " + named);
+        if (method == "contextualIdentities.get") {
+            answer.json = identity_json(containers[*at]);
+            return answer;
+        }
+        if (method == "contextualIdentities.update") {
+            std::vector<Browser::Container> now = containers;
+            Browser::Container& changed = now[*at];
+            if (std::optional<std::string> const called = text(details, "name"))
+                changed.title = *called == changed.name ? std::string() : *called;
+            if (color)
+                changed.color = *color;
+            if (icon)
+                changed.icon = *icon;
+            std::uint32_t const id = changed.id;
+            containers_set(std::move(now));
+            if (Browser::Container const* const made = container_numbered(id))
+                answer.json = identity_json(*made);
+            return answer;
+        }
+        if (method == "contextualIdentities.remove") {
+            answer.json = identity_json(containers[*at]);
+            std::vector<Browser::Container> now = containers;
+            std::string const gone = now[*at].name;
+            now.erase(now.begin() + static_cast<std::ptrdiff_t>(*at));
+            containers_set(std::move(now), gone);
+            return answer;
+        }
+        return failed(method + " is not supported yet.");
+    }
+
+    // --- browsingData ---------------------------------------------------------------
+    // What the reader's own "clear browsing data" clears, cleared for an
+    // extension the reader installed that asked to: since a moment, of the
+    // kinds named, and for Firefox within the hosts or the cookie store
+    // named. What is kept nowhere here (passwords, what forms were filled
+    // with, plugins' data) is cleared by being asked.
+    ext::ApiAnswer browsing_data_call(ext::Loaded const& extension, std::string const& method, JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        auto const failed = [&answer](std::string words) {
+            answer.error = std::move(words);
+            return answer;
+        };
+        if (!extension.manifest.has_permission("browsingData"))
+            return failed("The extension's manifest does not ask for browsingData.");
+        bool const firefox = extension.entry.flavor == ext::Flavor::Firefox;
+        if (method == "browsingData.settings") {
+            // What the reader's own clearing would take now: everything it
+            // can, from the beginning.
+            std::string kinds;
+            for (std::string_view const kind : { "cache", "cookies", "downloads", "formData", "history", "indexedDB", "localStorage",
+                     "passwords", "pluginData", "serviceWorkers" })
+                kinds += std::string(kinds.empty() ? "" : ",") + "\"" + std::string(kind) + "\":true";
+            std::string taken = kinds;
+            for (std::string_view const kind : { "downloads", "formData", "passwords", "pluginData", "serviceWorkers" }) {
+                std::string const on = "\"" + std::string(kind) + "\":true";
+                taken.replace(taken.find(on), on.size(), "\"" + std::string(kind) + "\":false");
+            }
+            answer.json = "{\"options\":{\"since\":0},\"dataToRemove\":{" + taken + "},\"dataRemovalPermitted\":{" + kinds + "}}";
+            return answer;
+        }
+        if (method != "browsingData.remove")
+            return failed(method + " is not supported yet.");
+        JsonValue const* const options = args.get("options");
+        JsonValue const* const kinds = args.get("kinds");
+        auto const wanted = [kinds](std::string_view kind) {
+            JsonValue const* const value = kinds ? kinds->get(kind) : nullptr;
+            return value && value->is_bool() && value->as_bool();
+        };
+        std::int64_t since = 0;
+        if (JsonValue const* const from = options ? options->get("since") : nullptr; from && from->is_number() && from->as_number() > 0)
+            since = static_cast<std::int64_t>(std::min(from->as_number() / 1000.0, 9e15));
+        // Within these hosts alone (Firefox's `hostnames`, and the hosts of
+        // Chrome's `origins`), in this cookie store alone.
+        std::vector<std::string> hosts;
+        bool by_host = false;
+        for (std::string_view const key : { "hostnames", "origins" }) {
+            JsonValue const* const list = options ? options->get(key) : nullptr;
+            if (!list || !list->is_array())
+                continue;
+            by_host = true;
+            for (JsonValue const& one : list->as_array()) {
+                if (!one.is_string())
+                    continue;
+                std::optional<net::Url> const origin = key == "origins" ? net::parse_url(one.as_string()) : std::nullopt;
+                hosts.push_back(origin ? origin->host : one.as_string());
+            }
+        }
+        if (options && options->get("excludeOrigins"))
+            return failed("browsingData.remove with excludeOrigins is not supported yet.");
+        std::optional<std::string> only_container; // the name it is filed under
+        bool private_store = false;
+        if (JsonValue const* const named = options ? options->get("cookieStoreId") : nullptr; named && named->is_string()) {
+            std::optional<ext::CookieStoreRef> const store = ext::parse_cookie_store_id(named->as_string());
+            Browser::Container const* const in = store && store->container != 0 ? container_numbered(store->container) : nullptr;
+            if (!store || (store->container != 0 && !in))
+                return failed("Invalid cookie store id: \"" + named->as_string() + "\"" + (firefox ? "" : "."));
+            private_store = store->private_tabs;
+            only_container = private_store ? std::string(private_container_name) : in ? in->name : std::string();
+        }
+        if (private_store && !extension.entry.works_in(true))
+            return failed("The extension is not allowed into private tabs.");
+
+        if (wanted("history") && history_store)
+            history_store->clear(since, std::numeric_limits<std::int64_t>::max());
+        if (wanted("cache"))
+            loader.clear_data(since, false, true);
+        if (wanted("cookies")) {
+            if (!by_host && !only_container) {
+                loader.clear_data(since, true, false);
+            } else {
+                std::vector<std::string> stores;
+                if (only_container)
+                    stores.push_back(*only_container);
+                else
+                    stores = loader.cookie_containers();
+                for (std::string const& store : stores) {
+                    if (is_private(store) && !private_store)
+                        continue;
+                    net::CookieJar* const jar = extensions->cookie_jar(is_private(store), store);
+                    if (!jar)
+                        continue;
+                    jar->remove([&](net::Cookie const& cookie) {
+                        if (since > 0 && cookie.stored < since)
+                            return false;
+                        return !by_host || std::find(hosts.begin(), hosts.end(), cookie.domain) != hosts.end();
+                    });
+                }
+            }
+        }
+        bool const areas = wanted("localStorage");
+        bool const databases = wanted("indexedDB");
+        if (areas || databases) {
+            std::string_view const in = only_container && !private_store ? std::string_view(*only_container) : std::string_view();
+            if (only_container && only_container->empty() && !by_host) {
+                // (The reader's own store has no name to clear by: its sites' origins one by one would be
+                // needed. Cleared with the rest only when no store is named.)
+                return failed("browsingData.remove of stored data in the default cookie store alone is not supported yet.");
+            }
+            if (!by_host) {
+                clear_shared_storage(since, {}, private_store, in, areas, databases);
+            } else {
+                for (std::string const& host : hosts) {
+                    for (std::string_view const scheme : { "http://", "https://" })
+                        clear_shared_storage(since, std::string(scheme) + host, private_store, {}, areas, databases);
+                }
+            }
+        }
+        if (wanted("downloads") && !by_host) {
+            // Off the list; the files stay where they are. One on its way is left to come.
+            std::vector<std::uint64_t> gone;
+            for (DownloadEntry const& entry : download_list->entries()) {
+                if (!entry.unfinished() && entry.time >= since)
+                    gone.push_back(entry.id);
+            }
+            for (std::uint64_t const id : gone)
+                download_manager->remove(id);
+        }
+        return answer;
+    }
+
+    // The cookie stores there are tabs in, each with its tabs; the reader's
+    // own is always there.
+    std::string cookie_stores_json(ext::Installed const& installed)
+    {
+        bool const firefox = installed.flavor == ext::Flavor::Firefox;
+        std::vector<std::pair<std::string, std::string>> stores; // a store's name, and its tabs' numbers
+        stores.emplace_back(ext::cookie_store_id(firefox, {}), std::string());
+        for (Tab* const tab : tabs_for(installed)) {
+            // (A container is a store of its own only where the browser has containers.)
+            std::string const name = firefox || is_private(tab->container) ? cookie_store_of(*tab, firefox) : ext::cookie_store_id(false, {});
+            auto found = std::find_if(stores.begin(), stores.end(), [&name](auto const& one) { return one.first == name; });
+            if (found == stores.end())
+                found = stores.insert(stores.end(), { name, std::string() });
+            found->second += (found->second.empty() ? "" : ",") + std::to_string(tab_id(*tab));
+        }
+        std::string out = "[";
+        for (auto const& [name, ids] : stores) {
+            out += std::string(out.size() > 1 ? "," : "") + "{\"id\":" + ext::json_quoted(name) + ",\"tabIds\":[" + ids + "]"
+                + (firefox ? std::string(",\"incognito\":") + (name == "firefox-private" ? "true" : "false") : std::string()) + "}";
+        }
+        return out + "]";
+    }
+
     // A tab as the API describes one. Its address and title only for an
     // extension that may know them: one with the "tabs" permission or
     // access to the site, and always for its own pages.
@@ -4362,6 +4758,8 @@ struct Browser::Impl {
         out += std::string(",\"incognito\":") + (is_private(tab.container) ? "true" : "false");
         out += std::string(",\"status\":\"") + (tab_loading(tab) ? "loading" : "complete") + "\"";
         out += ",\"discarded\":false,\"autoDiscardable\":true,\"groupId\":-1";
+        if (extension.entry.flavor == ext::Flavor::Firefox && extension.manifest.has_permission("cookies"))
+            out += ",\"cookieStoreId\":" + ext::json_quoted(cookie_store_of(tab, true));
         if (HistoryEntry const* const entry = tab.current()) {
             bool const own = ext::is_extension_scheme(entry->url.scheme) && entry->url.host == extension.entry.host;
             if (own || extension.manifest.has_permission("tabs") || extension.manifest.has_host_access(entry->url)) {
@@ -4468,6 +4866,16 @@ struct Browser::Impl {
             return side_panel_call(*installed, *extension, method, *args);
         if (method.starts_with("identity."))
             return identity_call(*installed, caller_id, method, *args);
+        if (method.starts_with("contextualIdentities."))
+            return identities_call(*extension, method, *args);
+        if (method.starts_with("browsingData."))
+            return browsing_data_call(*extension, method, *args);
+        if (method == "cookies.getAllCookieStores") {
+            if (!extension->manifest.has_permission("cookies"))
+                return failed("The extension's manifest does not ask for cookies.");
+            answer.json = cookie_stores_json(*installed);
+            return answer;
+        }
         if (method == "tabs.captureVisibleTab") {
             // A picture of the page in front (or of the tab that is named),
             // for an extension that has the page's site, was let onto the
@@ -4748,6 +5156,16 @@ struct Browser::Impl {
                     continue;
                 if (std::optional<double> const wanted = number(query, "index"); wanted && static_cast<std::size_t>(*wanted) != index_of(*tab))
                     continue;
+                if (JsonValue const* const stores = query ? query->get("cookieStoreId") : nullptr; stores && (stores->is_string() || stores->is_array())) {
+                    // In the store named, or in one of several.
+                    std::string const own = cookie_store_of(*tab, true);
+                    auto const is_own = [&own](JsonValue const& one) {
+                        std::optional<ext::CookieStoreRef> const store = one.is_string() ? ext::parse_cookie_store_id(one.as_string()) : std::nullopt;
+                        return store && ext::cookie_store_id(true, *store) == own;
+                    };
+                    if (stores->is_string() ? !is_own(*stores) : std::none_of(stores->as_array().begin(), stores->as_array().end(), is_own))
+                        continue;
+                }
                 HistoryEntry const* const entry = tab->current();
                 bool const own = entry && ext::is_extension_scheme(entry->url.scheme) && entry->url.host == installed->host;
                 bool const known = entry && (own || extension->manifest.has_permission("tabs") || extension->manifest.has_host_access(entry->url));
@@ -4806,11 +5224,25 @@ struct Browser::Impl {
             std::vector<std::uint64_t> before;
             for (Tab& tab : tabs)
                 before.push_back(tab_id(tab));
-            // In the caller's container, beside the tab in front.
+            // In the caller's container, beside the tab in front; or in the
+            // cookie store the call names.
             std::string container;
             for (Tab const& tab : tabs) {
                 if (tab.id == (caller->tab != 0 ? caller->tab : front))
                     container = tab.container;
+            }
+            if (std::optional<std::string> const named = text(props, "cookieStoreId")) {
+                if (!extension->manifest.has_permission("cookies"))
+                    return failed("No permission for cookieStoreId: " + *named);
+                std::optional<ext::CookieStoreRef> const store = ext::parse_cookie_store_id(*named);
+                Browser::Container const* const in = store && store->container != 0 ? container_numbered(store->container) : nullptr;
+                if (!store)
+                    return failed("Illegal cookieStoreId: " + *named);
+                if (store->container != 0 && !in)
+                    return failed("No cookie store exists with ID " + *named);
+                if (store->private_tabs && !installed->works_in(true))
+                    return failed("Illegal to set private cookieStoreId in a non-private window");
+                container = store->private_tabs ? std::string(private_container_name) : in ? in->name : std::string();
             }
             Tab* made = nullptr;
             for (std::size_t i = 0; i < where.size(); ++i) {
@@ -6777,6 +7209,57 @@ struct Browser::Impl {
         return nullptr;
     }
 
+    Browser::Container const* container_numbered(std::uint32_t id) const
+    {
+        for (Browser::Container const& container : containers)
+            if (container.id == id && id != 0)
+                return &container;
+        return nullptr;
+    }
+
+    // What a container is called on screen, by the name its tabs carry.
+    std::string container_title(std::string_view name) const
+    {
+        Browser::Container const* const container = container_named(name);
+        return container ? container->shown() : std::string(name);
+    }
+
+    // Gives the containers that have no number one, each a number no
+    // container here has had.
+    void number_containers(std::vector<Browser::Container>& list)
+    {
+        for (Browser::Container const& container : list)
+            containers_next = std::max(containers_next, container.id + 1);
+        for (Browser::Container& container : list) {
+            if (container.id == 0)
+                container.id = containers_next++;
+        }
+    }
+
+    // The name a new container's data is filed under: its title where no
+    // container is filed under that, else the title with a count after it.
+    static std::string fresh_container_name(std::vector<Browser::Container> const& list, std::string_view title)
+    {
+        std::string const stem = title.empty() ? std::string("Container") : std::string(title);
+        std::string name = stem;
+        auto const taken = [&list](std::string const& wanted) {
+            return std::any_of(list.begin(), list.end(), [&wanted](Browser::Container const& one) { return one.name == wanted; });
+        };
+        for (int count = 2; taken(name); ++count)
+            name = stem + " " + std::to_string(count);
+        return name;
+    }
+
+    // The store extensions' cookie calls go through is told which
+    // containers there are, by number.
+    void tell_store_of_containers()
+    {
+        std::vector<ext::Store::ContainerRef> refs;
+        for (Browser::Container const& container : containers)
+            refs.push_back({ container.id, container.name });
+        extensions->set_containers(std::move(refs));
+    }
+
     // The container after the active tab's, in the order offered; after
     // the last comes the default.
     std::string next_container() const
@@ -6970,29 +7453,37 @@ struct Browser::Impl {
 
     // With an origin named, only that site's, in every container — the
     // reader's own containers, or with `private_only` the private tabs'
-    // alone (a site's page shows, and clears, one or the other).
-    std::size_t clear_shared_storage(std::int64_t since, std::string_view only_origin = {}, bool private_only = false)
+    // alone (a site's page shows, and clears, one or the other). With a
+    // container named, everything in that container and nothing else.
+    // `areas` is the sites' localStorage, `databases` their IndexedDB.
+    std::size_t clear_shared_storage(std::int64_t since, std::string_view only_origin = {}, bool private_only = false,
+        std::string_view only_container = {}, bool areas = true, bool databases = true)
     {
         note_storage_times();
         std::set<std::string> cleared;
         std::int64_t const now = unix_now();
         // Whether a store's key — its container, a line break, its origin —
         // is one of the site's; and a folder of the storage directory.
-        auto const of_site = [only_origin, private_only](std::string const& key) {
+        auto const of_site = [only_origin, private_only, only_container](std::string const& key) {
+            std::size_t const newline = key.find('\n');
+            if (!only_container.empty())
+                return newline != std::string::npos && std::string_view(key).substr(0, newline) == only_container;
             if (only_origin.empty())
                 return true;
-            std::size_t const newline = key.find('\n');
             return newline != std::string::npos && std::string_view(key).substr(newline + 1) == only_origin
                 && is_private(std::string_view(key).substr(0, newline)) == private_only;
         };
         std::string const site_folder = only_origin.empty() ? std::string() : storage_folder_name({}, only_origin);
-        auto const folder_of_site = [&site_folder](std::filesystem::path const& folder) {
+        std::string const container_ending = only_container.empty() ? std::string() : storage_folder_name(only_container, {});
+        auto const folder_of_site = [&site_folder, &container_ending](std::filesystem::path const& folder) {
+            std::string const name = folder.filename().string();
+            if (!container_ending.empty())
+                return name.ends_with(container_ending);
             if (site_folder.empty())
                 return true;
-            std::string const name = folder.filename().string();
             return name == site_folder || name.starts_with(site_folder + "^");
         };
-        {
+        if (areas) {
             std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
             for (auto& [key, area] : storage) {
                 if (area.items.empty() || !of_site(key))
@@ -7025,7 +7516,7 @@ struct Browser::Impl {
             return false;
         };
         std::set<std::filesystem::path> loaded;
-        {
+        if (databases) {
             std::lock_guard<std::mutex> const lock(stores_mutex);
             for (auto& [key, kept] : indexed_db) {
                 if (!kept)
@@ -7049,7 +7540,7 @@ struct Browser::Impl {
                     cleared.insert(key);
             }
         }
-        if (!storage_directory.empty() && !(private_only && !only_origin.empty())) {
+        if (databases && !storage_directory.empty() && !(private_only && !only_origin.empty())) {
             // The origins no page has asked about in this run: their files.
             // (The private tabs' sites have none.)
             std::filesystem::directory_iterator it(storage_directory, error);
@@ -13433,11 +13924,14 @@ struct Browser::Impl {
     // to know: said by the settings page that changed them.
     void containers_set(std::vector<Browser::Container> now, std::string removed = {})
     {
-        containers = now;
         if (engine_self) {
+            containers = now;
             ask_shell([now, removed](Impl& shell, std::size_t) { shell.containers_set(now, removed); });
             return;
         }
+        std::vector<Browser::Container> const before = containers;
+        number_containers(now);
+        containers = std::move(now);
         ++containers_changes;
         if (!removed.empty()) {
             containers_removed.push_back(removed);
@@ -13446,8 +13940,14 @@ struct Browser::Impl {
                 if (tabs[i].container == removed && tabs.size() > 1)
                     close_tab(i);
             }
+            // And its cookies and what sites stored in it: a container made
+            // later under the same name begins with nothing.
+            loader.remove_site_cookies({}, removed);
+            clear_shared_storage(0, {}, false, removed);
         }
-        tell_pages([now](Browser& page) { page.set_containers(now); });
+        tell_store_of_containers();
+        tell_extensions_of_containers(before);
+        tell_pages([now = containers](Browser& page) { page.set_containers(now); });
         refresh_hover();
         dirty.mark();
     }
@@ -13670,15 +14170,26 @@ struct Browser::Impl {
                 return !name.empty() && name.size() <= 40
                     && std::none_of(name.begin(), name.end(), [](char const c) { return static_cast<unsigned char>(c) < 0x20; });
             };
+            // (Two containers may be filed under different names and yet be
+            // called the same by an extension; the reader's own are told apart.)
+            auto const called = [this](std::string const& title, Browser::Container const* but = nullptr) {
+                return std::any_of(containers.begin(), containers.end(),
+                    [&](Browser::Container const& one) { return &one != but && one.shown() == title; });
+            };
             if (request.container_add) {
                 if (!name_fits(*request.container_add)) {
                     said("A container's name is up to forty letters.", true);
-                } else if (container_named(*request.container_add) != containers.end()) {
+                } else if (called(*request.container_add)) {
                     said("There is a container called " + *request.container_add + " already.", true);
                 } else {
                     std::vector<Browser::Container> now = containers;
                     std::string const color = is_hex_color(request.color) ? request.color : std::string(container_colors()[now.size() % container_colors().size()]);
-                    now.push_back({ *request.container_add, parse_theme_color(color).value_or(Color::rgb(0x64, 0x74, 0x8b)) });
+                    Browser::Container added;
+                    added.name = fresh_container_name(now, *request.container_add);
+                    added.color = parse_theme_color(color).value_or(Color::rgb(0x64, 0x74, 0x8b));
+                    if (added.name != *request.container_add)
+                        added.title = *request.container_add;
+                    now.push_back(std::move(added));
                     containers_set(std::move(now));
                     said("Added the container " + *request.container_add + ".");
                 }
@@ -13692,6 +14203,17 @@ struct Browser::Impl {
                         changed.color = parse_theme_color(request.color).value_or(changed.color);
                         containers_set(std::move(now));
                         said("Saved.");
+                    } else if (request.container_title) {
+                        if (!name_fits(*request.container_title)) {
+                            said("A container's name is up to forty letters.", true);
+                        } else if (called(*request.container_title, &*found)) {
+                            said("There is a container called " + *request.container_title + " already.", true);
+                        } else if (*request.container_title != found->shown()) {
+                            std::string const was = found->shown();
+                            changed.title = *request.container_title == changed.name ? std::string() : *request.container_title;
+                            containers_set(std::move(now));
+                            said("Renamed the container " + was + " to " + *request.container_title + ".");
+                        }
                     }
                 }
             }
@@ -13701,8 +14223,9 @@ struct Browser::Impl {
                     std::vector<Browser::Container> now = containers;
                     now.erase(now.begin() + (found - containers.begin()));
                     std::string const gone = *request.container_remove;
+                    std::string const was = found->shown();
                     containers_set(std::move(now), gone);
-                    said("Removed the container " + gone + ", its tabs and its cookies.");
+                    said("Removed the container " + was + ", its tabs, its cookies and its stored data.");
                 }
             }
             if (request.choose_downloads) {
@@ -13795,7 +14318,7 @@ struct Browser::Impl {
         for (std::string const& host : site_rules->plain_http_hosts())
             content.site_answers.emplace_back("http://" + host, "Plain HTTP allowed until Sashfold closes");
         for (Browser::Container const& container : containers)
-            content.containers.push_back({ container.name, hex_of(container.color) });
+            content.containers.push_back({ container.name, hex_of(container.color), container.title });
         content.profile_folder = profile_folder;
         if (tab_index < tabs.size())
             tabs[tab_index].settings_drawn = settings_store->changes();
@@ -13988,7 +14511,8 @@ struct Browser::Impl {
             for (Loader::SiteCookie const& cookie : loader.site_cookies(site.host, container)) {
                 // (The private tabs' container has no name to show.)
                 site.cookies.push_back({ cookie.name, cookie.domain, cookie.path, private_view ? std::string() : container, cookie.bytes,
-                    !cookie.host_only, cookie.secure, cookie.http_only, cookie.expires ? date_words(*cookie.expires) : std::string() });
+                    !cookie.host_only, cookie.secure, cookie.http_only, cookie.expires ? date_words(*cookie.expires) : std::string(),
+                    private_view || container.empty() ? std::string() : container_title(container) });
             }
         }
         SiteStorage const stored = site_storage(origin, private_view);
@@ -14579,7 +15103,7 @@ struct Browser::Impl {
             sync_address();
         }
         if (!container.empty())
-            tabs[active].status = "New tab in the " + container + " container";
+            tabs[active].status = "New tab in the " + container_title(container) + " container";
     }
 
     void new_tab() { new_tab_in({}); }
@@ -17467,7 +17991,7 @@ struct Browser::Impl {
         commands.push_back({ "New tab", [this] { new_tab(); } });
         commands.push_back({ "New private tab", [this] { new_private_tab(); } });
         for (Browser::Container const& container : containers)
-            commands.push_back({ "New tab in " + container.name, [this, name = container.name] { new_tab_in(name); } });
+            commands.push_back({ "New tab in " + container.shown(), [this, name = container.name] { new_tab_in(name); } });
         commands.push_back({ "Close tab", [this] { close_tab(active); } });
         if (!closed_tabs.empty())
             commands.push_back({ "Reopen closed tab", [this] { reopen_closed_tab(); } });
@@ -18492,7 +19016,7 @@ struct Browser::Impl {
         std::vector<MenuItem> items;
         items.push_back(menu_item("No container", {}, [open_in] { open_in({}); }));
         for (Browser::Container const& container : containers)
-            items.push_back(menu_item(container.name, {}, [open_in, name = container.name] { open_in(name); }));
+            items.push_back(menu_item(container.shown(), {}, [open_in, name = container.name] { open_in(name); }));
         return items;
     }
 
@@ -29837,11 +30361,86 @@ bool Browser::tick()
 std::string Browser::session_json() const { return m_impl->session_json(); }
 bool Browser::restore_session(std::string_view json) { return m_impl->restore_session(json); }
 
-void Browser::set_containers(std::vector<Container> containers)
+void Browser::set_containers(std::vector<Container> containers, std::uint32_t next_id)
 {
+    m_impl->containers_next = std::max(m_impl->containers_next, next_id);
+    if (!m_impl->engine_self) {
+        // (A page's shell is told the containers as the window numbered them.)
+        m_impl->number_containers(containers);
+    }
     m_impl->containers = std::move(containers);
+    if (!m_impl->engine_self)
+        m_impl->tell_store_of_containers();
     m_impl->tell_pages([told = m_impl->containers](Browser& page) { page.set_containers(told); });
     m_impl->dirty.mark();
+}
+std::uint32_t Browser::containers_next_id() const { return m_impl->containers_next; }
+std::vector<Browser::Container> Browser::containers_from_json(std::string_view text, std::uint32_t* next)
+{
+    std::vector<Container> containers;
+    std::optional<JsonValue> const parsed = JsonValue::parse(text);
+    if (!parsed)
+        return containers;
+    JsonValue const* list = &*parsed;
+    if (parsed->is_object()) {
+        list = parsed->get("containers");
+        if (JsonValue const* const least = parsed->get("next"); next && least && least->is_number() && least->as_number() >= 1)
+            *next = static_cast<std::uint32_t>(std::min(least->as_number(), 4e9));
+    }
+    if (!list || !list->is_array())
+        return containers;
+    for (JsonValue const& value : list->as_array()) {
+        JsonValue const* const name = value.is_object() ? value.get("name") : nullptr;
+        if (!name || !name->is_string() || name->as_string().empty())
+            continue;
+        Container container;
+        if (JsonValue const* const id = value.get("id"); id && id->is_number() && id->as_number() >= 1)
+            container.id = static_cast<std::uint32_t>(std::min(id->as_number(), 4e9));
+        bool duplicate = false;
+        for (Container const& existing : containers)
+            duplicate = duplicate || existing.name == name->as_string() || (container.id != 0 && existing.id == container.id);
+        if (duplicate)
+            continue;
+        container.name = name->as_string();
+        container.color = Color::rgb(0x8f, 0x96, 0xa3);
+        if (JsonValue const* const color = value.get("color"); color && color->is_string()) {
+            if (std::optional<Color> const parsed_color = parse_theme_color(color->as_string()))
+                container.color = *parsed_color;
+        }
+        if (JsonValue const* const title = value.get("title"); title && title->is_string() && title->as_string() != container.name)
+            container.title = title->as_string();
+        if (JsonValue const* const icon = value.get("icon"); icon && icon->is_string()
+            && std::ranges::find(container_icons(), std::string_view(icon->as_string())) != container_icons().end())
+            container.icon = icon->as_string();
+        containers.push_back(std::move(container));
+    }
+    return containers;
+}
+
+std::string Browser::containers_to_json(std::vector<Container> const& containers, std::uint32_t next)
+{
+    std::string text = "{\"next\": " + std::to_string(next) + ", \"containers\": [";
+    bool first = true;
+    for (Container const& container : containers) {
+        char color[8];
+        std::snprintf(color, sizeof color, "#%02x%02x%02x", static_cast<unsigned>(container.color.r),
+            static_cast<unsigned>(container.color.g), static_cast<unsigned>(container.color.b));
+        text += std::string(first ? "\n" : ",\n") + "  {\"id\": " + std::to_string(container.id) + ", \"name\": " + ext::json_quoted(container.name)
+            + ", \"color\": \"" + color + "\"";
+        if (!container.title.empty())
+            text += ", \"title\": " + ext::json_quoted(container.title);
+        if (!container.icon.empty())
+            text += ", \"icon\": " + ext::json_quoted(container.icon);
+        text += "}";
+        first = false;
+    }
+    return text + (first ? "]}\n" : "\n]}\n");
+}
+std::span<std::string_view const> Browser::container_icons()
+{
+    static constexpr std::string_view icons[] = { "fingerprint", "briefcase", "dollar", "cart", "circle", "gift", "vacation",
+        "food", "fruit", "pet", "tree", "chill", "fence" };
+    return icons;
 }
 std::vector<Browser::Container> const& Browser::containers() const { return m_impl->containers; }
 void Browser::new_tab_in(std::string const& container) { m_impl->new_tab_in(container); }

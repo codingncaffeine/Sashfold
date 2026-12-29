@@ -532,12 +532,19 @@ void container_rows(Page& page, SettingsPageContent const& content)
     for (SettingsPageContent::ContainerRow const& container : content.containers) {
         std::string const named = "container=" + encode_query_value(container.name);
         bool const asked = view.container_remove && *view.container_remove == container.name && !view.sure;
+        bool const renaming = view.container_rename && *view.container_rename == container.name;
         std::string html = "<div class=\"item" + std::string(asked ? " asked" : "") + "\">" + swatch(container.color)
-            + "<div class=\"what\"><span class=\"name\">" + escaped(container.name) + "</span></div><div class=\"do\">";
+            + "<div class=\"what\"><span class=\"name\">" + escaped(container.shown()) + "</span></div><div class=\"do\">";
         if (asked) {
-            html += "<span class=\"sure\">Remove it, close its tabs and delete its cookies?</span>"
+            html += "<span class=\"sure\">Remove it with its tabs, cookies and stored data?</span>"
                 + page.link("container-remove=" + encode_query_value(container.name) + "&sure=1", "Remove", "button danger")
                 + "<a class=\"button\" href=\"" + escaped(settings_view_address(view)) + "\">Keep</a>";
+        } else if (renaming) {
+            // Its tabs, cookies and stored data stay as they are: only what it is called changes.
+            html += "<form class=\"write\" action=\"about:settings\">" + view_fields(view) + "<input type=\"hidden\" name=\"container\" value=\""
+                + escaped(container.name) + "\"><input class=\"short\" name=\"container-title\" aria-label=\"Name\" value=\""
+                + escaped(container.shown()) + "\"><button>Rename</button></form><a class=\"button\" href=\""
+                + escaped(settings_view_address(view)) + "\">Cancel</a>";
         } else {
             html += "<span class=\"swatches\">";
             for (std::string_view const color : colors) {
@@ -548,10 +555,11 @@ void container_rows(Page& page, SettingsPageContent const& content)
                         + escaped(asking(view, named + "&color=" + encode_query_value(color))) + "\">" + swatch(color, 16) + "</a>";
             }
             html += "</span>";
+            html += page.link("container-rename=" + encode_query_value(container.name), "Rename", "plain");
             html += page.link("container-remove=" + encode_query_value(container.name), "Remove", "danger");
         }
         html += "</div></div>\n";
-        page.add_raw("container " + container.name, std::move(html));
+        page.add_raw("container " + container.shown(), std::move(html));
     }
     std::string const next_color(colors[content.containers.size() % colors.size()]);
     page.add_raw("container add new",
@@ -680,8 +688,12 @@ SettingsRequest settings_request_of(std::optional<std::string> const& url_query)
             request.container_add = trimmed(value);
         else if (name == "container")
             request.container = value;
+        else if (name == "container-title")
+            request.container_title = trimmed(value);
         else if (name == "container-remove")
             request.container_remove = value;
+        else if (name == "container-rename")
+            request.container_rename = value;
         else if (name == "color")
             request.color = value;
         else if (name == "choose-downloads")

@@ -43,8 +43,10 @@ struct SettingsRequest {
     std::string notify_to; // "allow", "block" or "ask"
     std::optional<std::string> zoom_forget; // a site's own zoom, given up
     std::optional<std::string> container_add; // a new container's name
-    std::optional<std::string> container; // one that is there, by name: given another color,
+    std::optional<std::string> container; // one that is there, by name: given another color
+    std::optional<std::string> container_title; // or another title,
     std::optional<std::string> container_remove; // or taken away
+    std::optional<std::string> container_rename; // one whose title is being written (the view, nothing done yet)
     std::string color; // the color of a container added or changed, as #rrggbb
     bool choose_downloads = false; // the desktop's chooser, for the downloads folder
     // The pages open now become the home pages: "open" asks the shell which
@@ -122,8 +124,10 @@ struct SettingsPageContent {
 
     // Containers.
     struct ContainerRow {
-        std::string name;
+        std::string name; // what its data is filed under: what an address of the page names it by
         std::string color; // #rrggbb
+        std::string title = {}; // what it is called; empty: the name
+        std::string const& shown() const { return title.empty() ? name : title; }
     };
     std::vector<ContainerRow> containers;
 

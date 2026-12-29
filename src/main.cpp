@@ -1919,48 +1919,20 @@ std::string serialize_notification_sites(std::map<std::string, bool> const& site
     return text;
 }
 
-// The containers the window offers, from the profile's containers.json:
-// [{"name": "Work", "color": "#f59e0b"}, …], in order. A profile without
-// the file gets one with four containers to start from.
-std::vector<ui::Browser::Container> containers_from(std::string_view text)
-{
-    std::vector<ui::Browser::Container> containers;
-    std::optional<JsonValue> const parsed = JsonValue::parse(text);
-    if (!parsed || !parsed->is_array())
-        return containers;
-    for (JsonValue const& value : parsed->as_array()) {
-        JsonValue const* const name = value.is_object() ? value.get("name") : nullptr;
-        if (!name || !name->is_string() || name->as_string().empty())
-            continue;
-        bool duplicate = false;
-        for (ui::Browser::Container const& existing : containers)
-            duplicate = duplicate || existing.name == name->as_string();
-        if (duplicate)
-            continue;
-        ui::Browser::Container container;
-        container.name = name->as_string();
-        container.color = Color::rgb(0x8f, 0x96, 0xa3);
-        if (JsonValue const* const color = value.get("color"); color && color->is_string()) {
-            if (std::optional<Color> const parsed_color = ui::parse_theme_color(color->as_string()))
-                container.color = *parsed_color;
-        }
-        containers.push_back(std::move(container));
-    }
-    return containers;
-}
+// The containers a fresh profile gets.
+constexpr char const* default_containers = "{\"next\": 5, \"containers\": [\n"
+                                           "  {\"id\": 1, \"name\": \"Personal\", \"color\": \"#3b82f6\", \"icon\": \"fingerprint\"},\n"
+                                           "  {\"id\": 2, \"name\": \"Work\", \"color\": \"#f59e0b\", \"icon\": \"briefcase\"},\n"
+                                           "  {\"id\": 3, \"name\": \"Banking\", \"color\": \"#22c55e\", \"icon\": \"dollar\"},\n"
+                                           "  {\"id\": 4, \"name\": \"Shopping\", \"color\": \"#ec4899\", \"icon\": \"cart\"}\n"
+                                           "]}\n";
 
-std::vector<ui::Browser::Container> load_containers(std::filesystem::path const& path)
+std::vector<ui::Browser::Container> load_containers(std::filesystem::path const& path, std::uint32_t& next)
 {
     if (std::optional<std::string> const text = read_text_file(path))
-        return containers_from(*text);
-    static constexpr char const* defaults = "[\n"
-                                            "  {\"name\": \"Personal\", \"color\": \"#3b82f6\"},\n"
-                                            "  {\"name\": \"Work\", \"color\": \"#f59e0b\"},\n"
-                                            "  {\"name\": \"Banking\", \"color\": \"#22c55e\"},\n"
-                                            "  {\"name\": \"Shopping\", \"color\": \"#ec4899\"}\n"
-                                            "]\n";
-    write_text_file_atomically(path, defaults);
-    return containers_from(defaults);
+        return ui::Browser::containers_from_json(*text, &next);
+    write_text_file_atomically(path, default_containers);
+    return ui::Browser::containers_from_json(default_containers, &next);
 }
 
 // A container's cookie file in the profile: cookies.txt for the default,
@@ -2248,9 +2220,7 @@ int run_script_mode(std::string const& script, bool update_goldens, int width, i
         browser.set_js_heap_limit(js_heap_limit);
         // The four containers a fresh profile gets, so a script can open tabs
         // in them and step through them the way the window does.
-        browser.set_containers(containers_from(
-            "[{\"name\": \"Personal\", \"color\": \"#3b82f6\"}, {\"name\": \"Work\", \"color\": \"#f59e0b\"}, "
-            "{\"name\": \"Banking\", \"color\": \"#22c55e\"}, {\"name\": \"Shopping\", \"color\": \"#ec4899\"}]"));
+        browser.set_containers(ui::Browser::containers_from_json(default_containers));
         browser.set_theme_presets(theme_presets_beside(theme_path));
         browser.set_theme_files(theme_path, theme_path);
         browser.set_filter_lists(loader.blocklists().summary(), blocklists_path);
@@ -2546,7 +2516,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     };
     bool restored = false;
     if (!profile_path.empty()) {
-        browser.set_containers(load_containers(profile_path / "containers.json"));
+        std::uint32_t next_container = 0;
+        std::vector<ui::Browser::Container> kept_containers = load_containers(profile_path / "containers.json", next_container);
+        browser.set_containers(std::move(kept_containers), next_container);
         std::int64_t const now = unix_seconds_now();
         std::vector<std::string> names { "" };
         for (ui::Browser::Container const& container : browser.containers())
@@ -2828,16 +2800,11 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         // taken away takes its cookies with it, in memory and on disk.
         if (std::uint64_t const changes = browser.containers_changes(); changes != saved_containers) {
             saved_containers = changes;
-            std::string text = "[";
             for (ui::Browser::Container const& container : browser.containers()) {
-                char color[8];
-                std::snprintf(color, sizeof color, "#%02x%02x%02x", static_cast<unsigned>(container.color.r),
-                    static_cast<unsigned>(container.color.g), static_cast<unsigned>(container.color.b));
-                text += std::string(text.size() > 1 ? ",\n" : "\n") + "  {\"name\": " + json_string(container.name) + ", \"color\": \"" + color + "\"}";
                 if (!saved_cookies.contains(container.name))
                     saved_cookies[container.name] = loader.cookies(container.name).changes();
             }
-            text += text.size() > 1 ? "\n]\n" : "]\n";
+            std::string const text = ui::Browser::containers_to_json(browser.containers(), browser.containers_next_id());
             writer.write(profile_path / "containers.json", text);
             for (std::string const& gone : browser.take_removed_containers()) {
                 loader.cookies(gone).clear_since(0);

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "name": "Fence",
+  "version": "1.0",
+  "description": "A fixture that keeps a container of its own: it lists, makes, renames and removes containers, opens tabs in them, and reads and clears their cookies.",
+  "browser_specific_settings": { "gecko": { "id": "fence@fixtures.example" } },
+  "permissions": ["contextualIdentities", "cookies", "browsingData", "tabs", "<all_urls>"],
+  "sidebar_action": { "default_title": "Fence", "default_panel": "sidebar.html" }
+}

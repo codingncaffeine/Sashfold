@@ -175,8 +175,19 @@ public:
     // The cookie jars the cookies API reads and writes — the reader's own,
     // and the private tabs' — as whoever keeps the jars gives them; null
     // where no one does.
-    void set_cookie_jars(std::function<net::CookieJar*(bool private_tabs)> jars);
-    net::CookieJar* cookie_jar(bool private_tabs) const;
+    // A container's jar is asked for by the name its data is filed under
+    // (empty: the reader's own).
+    void set_cookie_jars(std::function<net::CookieJar*(bool private_tabs, std::string_view container)> jars);
+    net::CookieJar* cookie_jar(bool private_tabs, std::string_view container = {}) const;
+    // The reader's containers as the window has them now, in its order:
+    // each one's number (what Firefox's cookieStoreId names it by) and the
+    // name its data is filed under. Told by the shell whenever they change.
+    struct ContainerRef {
+        std::uint32_t id = 0;
+        std::string key;
+    };
+    void set_containers(std::vector<ContainerRef> containers);
+    std::vector<ContainerRef> containers() const;
     // The folder of the profile an extension's own files are kept in (its
     // storage, its rules); empty with nowhere to keep extensions.
     std::string folder_of(std::string_view id) const;
@@ -221,7 +232,8 @@ private:
     std::unique_ptr<Scripts> m_scripts;
     std::unique_ptr<Menus> m_menus;
     std::unique_ptr<NativePorts> m_native;
-    std::function<net::CookieJar*(bool private_tabs)> m_cookie_jars;
+    std::function<net::CookieJar*(bool private_tabs, std::string_view container)> m_cookie_jars;
+    std::vector<ContainerRef> m_containers;
 };
 
 }

@@ -146,20 +146,32 @@ Store::Store()
 
 Store::~Store() = default;
 
-void Store::set_cookie_jars(std::function<net::CookieJar*(bool private_tabs)> jars)
+void Store::set_cookie_jars(std::function<net::CookieJar*(bool private_tabs, std::string_view container)> jars)
 {
     std::lock_guard lock(m_mutex);
     m_cookie_jars = std::move(jars);
 }
 
-net::CookieJar* Store::cookie_jar(bool private_tabs) const
+net::CookieJar* Store::cookie_jar(bool private_tabs, std::string_view container) const
 {
-    std::function<net::CookieJar*(bool)> jars;
+    std::function<net::CookieJar*(bool, std::string_view)> jars;
     {
         std::lock_guard lock(m_mutex);
         jars = m_cookie_jars;
     }
-    return jars ? jars(private_tabs) : nullptr;
+    return jars ? jars(private_tabs, container) : nullptr;
+}
+
+void Store::set_containers(std::vector<ContainerRef> containers)
+{
+    std::lock_guard lock(m_mutex);
+    m_containers = std::move(containers);
+}
+
+std::vector<Store::ContainerRef> Store::containers() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_containers;
 }
 
 std::string Store::folder_of(std::string_view id) const
