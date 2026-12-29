@@ -448,9 +448,13 @@ std::string new_tab_page(NewTabPage const& page)
     bool const analog = page.clock == NewTabPage::Clock::Analog;
     std::string html = "<!doctype html><html><head><meta charset=utf-8><title>New Tab</title><style>\n";
     html += "html, body { margin: 0; height: 100% }\n";
-    html += "body { background-color: " + hex(page.background) + "; background-image: linear-gradient(160deg, "
-        + hex(page.background) + ", " + hex(page.background_end) + "); color: " + hex(page.text)
-        + "; font-family: sans-serif; overflow: hidden }\n";
+    // (Under a picture that covers the page there is the color alone: a
+    // gradient nobody sees would be painted again for every frame of a
+    // picture that moves.)
+    html += "body { background-color: " + hex(page.background) + "; "
+        + (page.pictures.empty() ? "background-image: linear-gradient(160deg, " + hex(page.background) + ", " + hex(page.background_end) + "); "
+                                 : std::string())
+        + "color: " + hex(page.text) + "; font-family: sans-serif; overflow: hidden }\n";
     html += ".bg { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-size: cover; "
             "background-position: center; background-repeat: no-repeat }\n";
     html += "#b1 { opacity: 0 }\n";
