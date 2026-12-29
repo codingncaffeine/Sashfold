@@ -268,6 +268,10 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
     if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
         || method == "runtime.connect" || method == "tabs.sendMessage" || method == "tabs.connect" || method == "scripting.done")
         return messaging_call(bus, *caller, method, *args);
+    if (method.starts_with("declarativeNetRequest."))
+        return store.requests().rules_call(*caller, method.substr(22), *args);
+    if (method.starts_with("webRequest."))
+        return store.requests().listeners_call(*caller, method.substr(11), *args);
     if (method == "runtime.getPlatformInfo") {
         ApiAnswer answer;
 #if defined(_WIN32)

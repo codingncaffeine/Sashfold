@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/extension-listeners.script: a listener hears only the kinds of request it asked for, a request is told with the tab it was made in, and a navigation an extension's listener refused shows the extension's own page.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-listeners.script
+
+# A listener hears every kind of request, whatever kinds it asked for.
+control kinds
+file src/ext/Requests.cpp
+fails 31
+plant s~            if \(listener\.types != 0 && \(listener\.types & static_cast<std::uint16_t>\(pass\.type\)\) == 0\)\n                continue;~            if (false)\n                continue;~
+
+# No request says which tab it was made in.
+control tab
+file src/ui/ShellLoader.cpp
+fails 25
+plant s~    watch->tab = net::current_request_owner\(\)\.tab;~    watch->tab = -1;~
+
+# A navigation an extension refused is shown as one a filter list refused.
+control page
+file src/ui/Browser.cpp
+fails 40
+plant s~error\.starts_with\("blocked by an extension: "\)~error.starts_with("never: ")~

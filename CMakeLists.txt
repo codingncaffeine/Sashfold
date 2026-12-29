@@ -396,8 +396,10 @@ add_library(sashfold_core STATIC
   src/ext/Manifest.cpp
   src/ext/MatchPattern.cpp
   src/ext/Messages.cpp
+  src/ext/NetRules.cpp
   src/ext/Package.cpp
   src/ext/Permissions.cpp
+  src/ext/Requests.cpp
   src/ext/Resources.cpp
   src/ext/Storage.cpp
   src/ext/Stores.cpp

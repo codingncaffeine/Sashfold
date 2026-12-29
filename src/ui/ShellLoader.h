@@ -171,6 +171,21 @@ private:
     // then judges it.
     std::function<std::optional<std::string>(net::Url&)> hop_refusal(net::Url const* first_party, net::ResourceKind kind,
         net::RequestGuard const& guard);
+    // One fetch's dealings with the reader's extensions (ext/Requests.h),
+    // from the address it was asked for to the one it ends at; null when
+    // no extension has a say.
+    struct ExtensionWatch;
+    std::shared_ptr<ExtensionWatch> extension_watch(net::Url const* first_party, net::RequestGuard const& guard, net::ResourceKind kind,
+        std::string_view method, std::string_view container);
+    // What the extensions say of the address the fetch goes to next: the
+    // refusal, or nullopt with `url` the address they leave it — another,
+    // when one of them sent it elsewhere.
+    std::optional<std::string> extension_say(ExtensionWatch& watch, net::Url& url);
+    // net::fetch, with the extensions asked first and at every redirect,
+    // shown the headers that go and the ones that come, and told how it
+    // ended. Every fetch a page's request ends in goes through here, once.
+    net::FetchResult judged_fetch(net::Url const& url, net::FetchOptions& options, net::Url const* first_party, net::RequestGuard const& guard,
+        net::ResourceKind kind, std::string_view container);
     // Enters a fetch's outcome and cost into the census, and hands it on.
     net::FetchResult noted(net::ResourceKind kind, net::FetchResult result);
     // The exchange itself, for a request already judged: what

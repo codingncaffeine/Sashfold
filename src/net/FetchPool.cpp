@@ -1,5 +1,7 @@
 #include "net/FetchPool.h"
 
+#include "net/RequestOwner.h"
+
 #include <chrono>
 #include <utility>
 
@@ -17,9 +19,29 @@ bool FetchTicket::wait_for(int milliseconds) const
     return m_ended.wait_for(lock, std::chrono::milliseconds(milliseconds), [this] { return m_done; });
 }
 
+namespace {
+thread_local std::function<void()> t_while_waiting;
+}
+
+void set_ticket_wait_work(std::function<void()> work)
+{
+    t_while_waiting = std::move(work);
+}
+
 FetchResult FetchTicket::take()
 {
     std::unique_lock<std::mutex> lock(m_mutex);
+    if (t_while_waiting) {
+        // This thread has work that a fetch may be waiting on: done between
+        // short waits, so that neither waits on the other forever.
+        while (!m_done) {
+            if (m_ended.wait_for(lock, std::chrono::milliseconds(2), [this] { return m_done; }))
+                break;
+            lock.unlock();
+            t_while_waiting();
+            lock.lock();
+        }
+    }
     m_ended.wait(lock, [this] { return m_done; });
     if (!m_result)
         return { std::nullopt, "the fetch's result was taken already" };
@@ -56,6 +78,13 @@ FetchPool::~FetchPool()
 std::shared_ptr<FetchTicket> FetchPool::submit(Work work)
 {
     auto ticket = std::make_shared<FetchTicket>();
+    // The work is done for whoever asked for it (net/RequestOwner.h).
+    if (RequestOwner const owner = current_request_owner(); owner.tab >= 0) {
+        work = [owner, work = std::move(work)] {
+            RequestOwnerScope const scope(owner);
+            return work();
+        };
+    }
     {
         std::lock_guard<std::mutex> const lock(m_mutex);
         m_queue.push_back(Job { std::move(work), ticket });

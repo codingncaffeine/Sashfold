@@ -1,0 +1,464 @@
+// The extensions' say on requests, through the loader that carries the
+// requests out: against a server on the loopback, the rules of the fixture
+// tests/fixtures/extensions/gatekeeper change what is sent and what comes
+// back, and a stand-in for the extension's background — a thread on the
+// extensions' bus that listens as its script would (webRequest) — is told
+// of every step and answers the ones that wait for it.
+
+#include "core/Json.h"
+#include "ext/Api.h"
+#include "ext/Requests.h"
+#include "ext/Store.h"
+#include "net/RequestOwner.h"
+#include "platform/Net.h"
+#include "ui/ShellLoader.h"
+#include "Test.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace sashfold;
+using namespace sashfold::ext;
+
+namespace {
+
+// Answers every request with its own head as the body, so that what was
+// sent can be read back; /moved sends the asker on.
+class EchoServer {
+public:
+    EchoServer()
+        : m_listener(*platform::TcpListener::listen_loopback())
+        , m_thread([this] { run(); })
+    {
+    }
+
+    ~EchoServer()
+    {
+        m_stop = true;
+        if (auto poke = platform::TcpSocket::connect("127.0.0.1", m_listener.port()))
+            poke->close();
+        m_thread.join();
+        for (std::thread& handler : m_handlers)
+            handler.join();
+    }
+
+    net::Url url(std::string const& path) const { return *net::parse_url("http://127.0.0.1:" + std::to_string(m_listener.port()) + path); }
+
+    std::size_t asked(std::string const& path) const
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        std::size_t count = 0;
+        for (std::string const& one : m_asked)
+            count += one == path ? 1 : 0;
+        return count;
+    }
+
+private:
+    void run()
+    {
+        for (;;) {
+            auto client = m_listener.accept();
+            if (!client || m_stop)
+                return;
+            auto held = std::make_shared<platform::TcpSocket>(std::move(*client));
+            m_handlers.emplace_back([this, held] { serve(*held); });
+        }
+    }
+
+    void serve(platform::TcpSocket& client)
+    {
+        std::string head;
+        std::uint8_t buffer[4096];
+        while (head.find("\r\n\r\n") == std::string::npos) {
+            std::ptrdiff_t const received = client.receive(buffer, sizeof buffer);
+            if (received <= 0)
+                return;
+            head.append(reinterpret_cast<char const*>(buffer), static_cast<std::size_t>(received));
+        }
+        std::size_t const method_end = head.find(' ');
+        std::string const path = head.substr(method_end + 1, head.find(' ', method_end + 1) - method_end - 1);
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            m_asked.push_back(path);
+        }
+        std::string response;
+        if (path == "/moved") {
+            response = "HTTP/1.1 303 See Other\r\nLocation: /plain?after\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        } else {
+            std::string lowered = head;
+            for (char& c : lowered)
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nSet-Cookie: s=1\r\nX-Origin: server\r\nContent-Length: "
+                + std::to_string(lowered.size()) + "\r\nConnection: close\r\n\r\n" + lowered;
+        }
+        (void)client.send_all(reinterpret_cast<std::uint8_t const*>(response.data()), response.size());
+        client.close();
+    }
+
+    platform::TcpListener m_listener;
+    std::atomic<bool> m_stop = false;
+    mutable std::mutex m_mutex;
+    std::vector<std::string> m_asked;
+    std::vector<std::thread> m_handlers;
+    std::thread m_thread;
+};
+
+// The part of an extension that listens: on the bus as its background
+// would be, taking the events left for it on a thread of its own and
+// answering the ones that wait, as `respond` says.
+class Listening {
+public:
+    struct Heard {
+        std::string event;
+        std::string path; // of the request's address, with its query
+        JsonValue details;
+    };
+    // The answer to an event that waits: a response's JSON, "" for none,
+    // "(silent)" to say nothing at all, "(leave)" to leave the bus.
+    using Respond = std::function<std::string(Heard const&)>;
+
+    Listening(Store& store, std::string const& extension, Respond respond)
+        : m_store(store)
+        , m_respond(std::move(respond))
+    {
+        Context joining;
+        joining.extension = extension;
+        joining.kind = ContextKind::Background;
+        m_id = store.bus().join(joining, [this] {
+            {
+                std::lock_guard<std::mutex> const lock(m_mutex);
+                m_woken = true;
+            }
+            m_wake.notify_all();
+        });
+        m_thread = std::thread([this] { run(); });
+    }
+
+    ~Listening()
+    {
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            m_stop = true;
+        }
+        m_wake.notify_all();
+        m_thread.join();
+        m_store.bus().leave(m_id);
+    }
+
+    std::string call(std::string_view method, std::string_view args)
+    {
+        ApiAnswer const answer = answer_call(m_store, m_id, method, args);
+        return answer.error.empty() ? answer.json : "error: " + answer.error;
+    }
+
+    // What was heard since this was last asked, as "event path" joined by
+    // commas; and the events themselves.
+    std::vector<Heard> take()
+    {
+        // (Events told after the request ended — its completion — are on
+        // their way for a moment yet.)
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        return std::exchange(m_heard, {});
+    }
+    static std::string names(std::vector<Heard> const& heard)
+    {
+        std::string out;
+        for (Heard const& one : heard)
+            out += (out.empty() ? "" : ", ") + one.event + " " + one.path;
+        return out;
+    }
+
+private:
+    void run()
+    {
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> lock(m_mutex);
+                m_wake.wait(lock, [this] { return m_woken || m_stop; });
+                if (m_stop)
+                    return;
+                m_woken = false;
+            }
+            for (std::string const& text : m_store.bus().take(m_id)) {
+                std::optional<JsonValue> const event = JsonValue::parse(text);
+                JsonValue const* const type = event ? event->get("type") : nullptr;
+                if (!type || !type->is_string() || type->as_string() != "webRequest")
+                    continue;
+                Heard heard;
+                heard.event = event->get("event")->as_string();
+                heard.details = *event->get("details");
+                std::optional<net::Url> const url = net::parse_url(heard.details.get("url")->as_string());
+                heard.path = url ? url->serialize_path() + url->search() : std::string("?");
+                JsonValue const* const reply = event->get("reply");
+                std::string const response = reply ? m_respond(heard) : std::string();
+                {
+                    std::lock_guard<std::mutex> const lock(m_mutex);
+                    m_heard.push_back(heard);
+                }
+                if (!reply || response == "(silent)")
+                    continue;
+                if (response == "(leave)") {
+                    m_store.bus().leave(m_id);
+                    continue;
+                }
+                char number[32];
+                std::snprintf(number, sizeof number, "%.0f", reply->as_number());
+                answer_call(m_store, m_id, "webRequest.answer",
+                    std::string("{\"reply\":") + number + ",\"response\":" + (response.empty() ? std::string("null") : response) + "}");
+            }
+        }
+    }
+
+    Store& m_store;
+    Respond m_respond;
+    std::uint64_t m_id = 0;
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    bool m_woken = false;
+    bool m_stop = false;
+    std::vector<Heard> m_heard;
+    std::thread m_thread;
+};
+
+std::string body_of(net::FetchResult const& result)
+{
+    return result.response ? std::string(result.response->body.begin(), result.response->body.end()) : "(" + result.error + ")";
+}
+
+std::string header_of(net::FetchResult const& result, std::string_view name)
+{
+    if (!result.response)
+        return "(" + result.error + ")";
+    std::string all;
+    for (net::Header const& header : result.response->headers) {
+        std::string lowered = header.name;
+        for (char& c : lowered)
+            c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        if (lowered == name)
+            all += (all.empty() ? "" : "|") + header.value;
+    }
+    return all.empty() ? std::string("(none)") : all;
+}
+
+std::string text_in(JsonValue const& details, std::string_view key)
+{
+    JsonValue const* const value = details.get(key);
+    if (!value)
+        return "(none)";
+    return value->is_string() ? value->as_string() : json_text(*value);
+}
+
+}
+
+int main(int argc, char** argv)
+{
+    std::string const fixtures = argc > 1 ? argv[1] : "tests/fixtures/extensions";
+    std::string const profile = argc > 2 ? argv[2] : "test-extension-loader-store";
+    std::string const gatekeeper = "fbimlcngoipamenhiiiahinfkcmfamcd";
+    std::error_code error;
+    std::filesystem::remove_all(profile, error);
+    {
+        EchoServer server;
+        ui::ShellLoader loader;
+        std::shared_ptr<Store> const store = std::make_shared<Store>();
+        store->set_directory(profile);
+        CHECK(store->install(fixtures + "/gatekeeper", 1000).has_value());
+        net::Url const page = server.url("/page");
+        net::RequestOwnerScope const asking(net::RequestOwner { 42 });
+        auto const fetch = [&](std::string const& path, std::string_view container = {}) {
+            return loader.load_resource(server.url(path), page, page.serialize(), net::ResourceRequest {}, net::RequestGuard {}, container);
+        };
+
+        // With no extension asked, a request goes as the loader sends it.
+        net::FetchResult const before = fetch("/ruled?before");
+        CHECK(body_of(before).find("accept-language:") != std::string::npos);
+        CHECK(body_of(before).find("x-gate:") == std::string::npos);
+        CHECK_EQ(header_of(before, "x-seen"), std::string("(none)"));
+
+        loader.set_extensions(store);
+        // --- The rules ------------------------------------------------------------------
+        // A header set and one taken out of what is sent; one taken out of
+        // what comes back — before anything was made of it: the cookie is
+        // not kept — and one added.
+        loader.cookies().clear_since(0);
+        net::FetchResult const ruled = fetch("/ruled");
+        CHECK(body_of(ruled).find("x-gate: open") != std::string::npos);
+        CHECK(body_of(ruled).find("accept-language:") == std::string::npos);
+        CHECK_EQ(header_of(ruled, "set-cookie"), std::string("(none)"));
+        CHECK_EQ(header_of(ruled, "x-seen"), std::string("gatekeeper"));
+        CHECK_EQ(header_of(ruled, "x-origin"), std::string("server"));
+        CHECK_EQ(loader.cookies_for(server.url("/ruled")), std::string());
+        // An address no rule names goes untouched.
+        net::FetchResult const plain = fetch("/plain");
+        CHECK(body_of(plain).find("accept-language:") != std::string::npos);
+        CHECK(body_of(plain).find("x-gate:") == std::string::npos);
+        CHECK_EQ(header_of(plain, "set-cookie"), std::string("s=1"));
+        CHECK_EQ(loader.cookies_for(server.url("/plain")), std::string("s=1"));
+        // Sent elsewhere before it leaves: the first address is never asked
+        // for, and the rules of the second apply.
+        net::FetchResult const old = fetch("/old");
+        CHECK(old.response.has_value());
+        if (old.response)
+            CHECK_EQ(old.response->final_url.serialize_path(), std::string("/ruled"));
+        CHECK(body_of(old).find("x-gate: open") != std::string::npos);
+        CHECK_EQ(server.asked("/old"), std::size_t { 0 });
+        // Refused: a page's request, and a tab's own document.
+        CHECK_EQ(body_of(fetch("/walled")), std::string("(blocked by an extension: Gatekeeper)"));
+        CHECK_EQ(body_of(loader.load(server.url("/walled"), "", false)), std::string("(blocked by an extension: Gatekeeper)"));
+        CHECK_EQ(server.asked("/walled"), std::size_t { 0 });
+        // In a private tab the extension has no say until it is let in.
+        CHECK(body_of(fetch("/walled", ui::private_container_name)).find("get /walled") != std::string::npos);
+        CHECK(store->set_private_allowed(gatekeeper, true));
+        CHECK_EQ(body_of(fetch("/walled", ui::private_container_name)), std::string("(blocked by an extension: Gatekeeper)"));
+        CHECK(store->set_private_allowed(gatekeeper, false));
+
+        // --- The listeners --------------------------------------------------------------
+        Listening listening(*store, gatekeeper, [&](Listening::Heard const& heard) -> std::string {
+            if (heard.event == "onBeforeRequest") {
+                if (heard.path == "/cancel")
+                    return "{\"cancel\":true}";
+                if (heard.path == "/swap")
+                    return "{\"redirectUrl\":" + json_quoted(server.url("/plain?swapped").serialize()) + "}";
+                if (heard.path == "/leave")
+                    return "(leave)";
+            }
+            if (heard.event == "onBeforeSendHeaders" && heard.path == "/plain?headers") {
+                // The headers as they were shown, less one, with one more.
+                std::string out = "{\"requestHeaders\":[{\"name\":\"X-Listener\",\"value\":\"was here\"}";
+                for (JsonValue const& header : heard.details.get("requestHeaders")->as_array()) {
+                    if (header.get("name")->as_string() != "Accept")
+                        out += "," + json_text(header);
+                }
+                return out + "]}";
+            }
+            if (heard.event == "onHeadersReceived" && heard.path == "/plain?headers") {
+                std::string out = "{\"responseHeaders\":[{\"name\":\"X-Heard\",\"value\":\"yes\"}";
+                for (JsonValue const& header : heard.details.get("responseHeaders")->as_array()) {
+                    if (header.get("name")->as_string() != "X-Origin")
+                        out += "," + json_text(header);
+                }
+                return out + "]}";
+            }
+            if (heard.event == "onHeadersReceived" && heard.path == "/late")
+                return "{\"cancel\":true}";
+            return {};
+        });
+        std::string const here = "{\"urls\":[\"*://127.0.0.1/*\"]}";
+        CHECK_EQ(listening.call("webRequest.listen", "{\"event\":\"onBeforeRequest\",\"listener\":1,\"filter\":{\"urls\":[\"nonsense\"]},\"extra\":[]}"),
+            std::string("error: 'nonsense' is not a valid URL pattern."));
+        CHECK_EQ(listening.call("webRequest.listen", "{\"event\":\"onBeforeRequest\",\"listener\":1,\"filter\":" + here + ",\"extra\":[\"blocking\"]}"),
+            std::string("null"));
+        CHECK_EQ(listening.call("webRequest.listen",
+                     "{\"event\":\"onBeforeSendHeaders\",\"listener\":2,\"filter\":" + here + ",\"extra\":[\"blocking\",\"requestHeaders\"]}"),
+            std::string("null"));
+        CHECK_EQ(listening.call("webRequest.listen", "{\"event\":\"onSendHeaders\",\"listener\":3,\"filter\":" + here + ",\"extra\":[\"requestHeaders\"]}"),
+            std::string("null"));
+        CHECK_EQ(listening.call("webRequest.listen",
+                     "{\"event\":\"onHeadersReceived\",\"listener\":4,\"filter\":" + here + ",\"extra\":[\"blocking\",\"responseHeaders\"]}"),
+            std::string("null"));
+        for (std::string const event : { "onBeforeRedirect", "onResponseStarted", "onCompleted", "onErrorOccurred" })
+            CHECK_EQ(listening.call("webRequest.listen", "{\"event\":\"" + event + "\",\"listener\":5,\"filter\":" + here + ",\"extra\":[]}"), std::string("null"));
+        // A listener for pictures alone hears nothing of what follows.
+        CHECK_EQ(listening.call("webRequest.listen", "{\"event\":\"onCompleted\",\"listener\":6,\"filter\":{\"urls\":[\"<all_urls>\"],\"types\":[\"image\"]},\"extra\":[]}"),
+            std::string("null"));
+
+        // Every step of a request, in order, each told of the same request.
+        CHECK(body_of(fetch("/plain?one")).find("get /plain?one") != std::string::npos);
+        std::vector<Listening::Heard> heard = listening.take();
+        CHECK_EQ(Listening::names(heard),
+            std::string("onBeforeRequest /plain?one, onBeforeSendHeaders /plain?one, onSendHeaders /plain?one, onHeadersReceived /plain?one, "
+                        "onResponseStarted /plain?one, onCompleted /plain?one"));
+        if (heard.size() == 6) {
+            JsonValue const& first = heard[0].details;
+            CHECK_EQ(text_in(first, "tabId"), std::string("42"));
+            CHECK_EQ(text_in(first, "type"), std::string("xmlhttprequest"));
+            CHECK_EQ(text_in(first, "method"), std::string("GET"));
+            CHECK_EQ(text_in(first, "frameId"), std::string("0"));
+            CHECK_EQ(text_in(first, "initiator"), page.serialize_origin());
+            CHECK_EQ(text_in(first, "originUrl"), page.serialize());
+            CHECK_EQ(text_in(first, "documentUrl"), page.serialize());
+            CHECK_EQ(text_in(first, "thirdParty"), std::string("false"));
+            CHECK(first.get("requestHeaders") == nullptr); // not asked for, not shown
+            std::string const request = text_in(first, "requestId");
+            for (Listening::Heard const& one : heard)
+                CHECK_EQ(text_in(one.details, "requestId"), request);
+            CHECK(text_in(heard[1].details, "requestHeaders").find("{\"name\":\"User-Agent\",") != std::string::npos);
+            CHECK(text_in(heard[2].details, "requestHeaders").find("{\"name\":\"Accept\",") != std::string::npos);
+            CHECK_EQ(text_in(heard[3].details, "statusCode"), std::string("200"));
+            CHECK(text_in(heard[3].details, "responseHeaders").find("{\"name\":\"X-Origin\",\"value\":\"server\"}") != std::string::npos);
+            CHECK(heard[4].details.get("responseHeaders") == nullptr);
+            CHECK_EQ(text_in(heard[5].details, "statusCode") + " " + text_in(heard[5].details, "fromCache"), std::string("200 false"));
+        }
+        // Refused by a listener: it never leaves, and the listeners are told how it ended.
+        CHECK_EQ(body_of(fetch("/cancel")), std::string("(blocked by an extension: Gatekeeper)"));
+        CHECK_EQ(server.asked("/cancel"), std::size_t { 0 });
+        heard = listening.take();
+        CHECK_EQ(Listening::names(heard), std::string("onBeforeRequest /cancel, onErrorOccurred /cancel"));
+        if (heard.size() == 2)
+            CHECK_EQ(text_in(heard[1].details, "error"), std::string("net::ERR_BLOCKED_BY_CLIENT"));
+        // Sent elsewhere by a listener: the new address is a request the listeners hear of too.
+        net::FetchResult const swapped = fetch("/swap");
+        CHECK(body_of(swapped).find("get /plain?swapped") != std::string::npos);
+        CHECK_EQ(server.asked("/swap"), std::size_t { 0 });
+        heard = listening.take();
+        CHECK(Listening::names(heard).starts_with("onBeforeRequest /swap, onBeforeRequest /plain?swapped, onBeforeSendHeaders /plain?swapped"));
+        if (heard.size() > 2)
+            CHECK_EQ(text_in(heard[0].details, "requestId"), text_in(heard[1].details, "requestId"));
+        // Headers changed by a listener, both ways: what it took out is
+        // gone, what it added is there, and the rest is as it was.
+        net::FetchResult const headed = fetch("/plain?headers");
+        CHECK(body_of(headed).find("x-listener: was here") != std::string::npos);
+        CHECK(body_of(headed).find("\r\naccept:") == std::string::npos);
+        CHECK(body_of(headed).find("accept-language:") != std::string::npos);
+        CHECK_EQ(header_of(headed, "x-heard"), std::string("yes"));
+        CHECK_EQ(header_of(headed, "x-origin"), std::string("(none)"));
+        CHECK_EQ(header_of(headed, "content-type"), std::string("text/plain"));
+        heard = listening.take();
+        if (heard.size() == 6)
+            CHECK(text_in(heard[2].details, "requestHeaders").find("{\"name\":\"X-Listener\",\"value\":\"was here\"}") != std::string::npos); // as it was sent
+        // A server's redirect is told of, and what it leads to is the same request.
+        CHECK(body_of(fetch("/moved")).find("get /plain?after") != std::string::npos);
+        heard = listening.take();
+        CHECK_EQ(Listening::names(heard),
+            std::string("onBeforeRequest /moved, onBeforeSendHeaders /moved, onSendHeaders /moved, onHeadersReceived /moved, onBeforeRedirect /moved, "
+                        "onBeforeRequest /plain?after, onBeforeSendHeaders /plain?after, onSendHeaders /plain?after, onHeadersReceived /plain?after, "
+                        "onResponseStarted /plain?after, onCompleted /plain?after"));
+        if (heard.size() == 11) {
+            CHECK_EQ(text_in(heard[4].details, "redirectUrl"), server.url("/plain?after").serialize());
+            CHECK_EQ(text_in(heard[4].details, "statusCode"), std::string("303"));
+            CHECK_EQ(text_in(heard[5].details, "requestId"), text_in(heard[0].details, "requestId"));
+        }
+        // Refused once its headers came: it was asked for, and nothing of it is handed on.
+        CHECK_EQ(body_of(fetch("/late")), std::string("(blocked by an extension: Gatekeeper)"));
+        CHECK_EQ(server.asked("/late"), std::size_t { 1 });
+        heard = listening.take();
+        CHECK(Listening::names(heard).ends_with("onHeadersReceived /late, onErrorOccurred /late"));
+        // A private tab's requests are not told to an extension kept out of those.
+        CHECK(body_of(fetch("/plain?private", ui::private_container_name)).find("get /plain?private") != std::string::npos);
+        CHECK_EQ(Listening::names(listening.take()), std::string());
+        // A listener taken away hears no more.
+        CHECK_EQ(listening.call("webRequest.unlisten", "{\"event\":\"onSendHeaders\",\"listener\":3}"), std::string("null"));
+        fetch("/plain?less");
+        CHECK(Listening::names(listening.take()).find("onSendHeaders") == std::string::npos);
+        // The part of the extension that was to answer goes while a request
+        // waits on it: the request goes on, at once.
+        auto const from = std::chrono::steady_clock::now();
+        CHECK(body_of(fetch("/leave")).find("get /leave") != std::string::npos);
+        CHECK(std::chrono::steady_clock::now() - from < std::chrono::seconds(2));
+        CHECK(!store->requests().waiting());
+        CHECK_EQ(Listening::names(listening.take()), std::string("onBeforeRequest /leave"));
+        // And with it gone, no one listens.
+        fetch("/plain?after-leaving");
+        CHECK_EQ(Listening::names(listening.take()), std::string());
+    }
+    std::filesystem::remove_all(profile, error);
+    return test::report("test_extension_loader");
+}

@@ -342,6 +342,15 @@ std::string about_sashfold_page(std::string_view newer_version, bool update_chec
     return wrap("About Sashfold", body);
 }
 
+std::string extension_blocked_page(std::string_view url, std::string_view extension)
+{
+    std::string body = "<h1>An extension blocked this page</h1>";
+    body += "<p class=url>" + html_escape(url) + "</p>";
+    body += "<div class=box><p><b>" + html_escape(extension) + "</b> keeps this page from loading.</p></div>";
+    body += "<p>You can turn the extension off, or remove it, under <a href=\"about:addons\">Add-ons</a>, and try again.</p>";
+    return wrap("An extension blocked this page", body);
+}
+
 std::string blocked_page(std::string_view url, std::string_view list, std::string_view rule, bool nefarious)
 {
     std::string body = nefarious ? "<h1>Sashfold kept you off this site</h1>" : "<h1>Sashfold blocked this page</h1>";

@@ -87,6 +87,9 @@ std::string private_tab_page(bool in_private);
 // rule, and where the lists live. A site named as nefarious gets no way
 // through; a filter list's `$document` rule is reported the same way.
 std::string blocked_page(std::string_view url, std::string_view list, std::string_view rule, bool nefarious);
+// The page for a navigation one of the reader's extensions refused, which
+// names the extension and where it is turned off.
+std::string extension_blocked_page(std::string_view url, std::string_view extension);
 
 // `newer_version` is the release the update check was told of when it is
 // later than this build, else empty; `update_checks` whether the check is

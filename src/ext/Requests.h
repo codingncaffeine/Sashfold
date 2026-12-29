@@ -1,0 +1,255 @@
+#pragma once
+
+// The extensions' say on the requests pages make. Whoever carries a
+// request out asks here before it leaves, and again for every redirect it
+// is led through: the rules extensions gave (declarativeNetRequest,
+// ext/NetRules.h) are matched on the thread that asks, with no script in
+// the way, and the listeners extensions added (webRequest) are told — the
+// ones that may answer are waited for.
+//
+// Only requests of the web are judged (http, https, ws, wss), and never one
+// an extension's own page makes: an extension has no say over another's
+// requests, and one that waited on its own answer would wait forever.
+//
+// Every member may be called from any thread.
+
+#include "ext/Bus.h"
+#include "ext/MatchPattern.h"
+#include "ext/NetRules.h"
+#include "net/Http.h"
+#include "net/Url.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace sashfold::ext {
+
+class Store;
+struct ApiAnswer;
+struct Loaded;
+
+// A request, as whoever carries it out knows it.
+struct RequestInfo {
+    net::Url const* url = nullptr;
+    // The document that asks, and the document of the tab it is in (the
+    // same for a page's own requests); both null for a navigation the
+    // reader began.
+    net::Url const* initiator = nullptr;
+    net::Url const* top = nullptr;
+    RequestType type = RequestType::Other;
+    std::string_view method = "GET";
+    std::int64_t tab = -1; // the tab it is made for; -1 for none
+    bool private_tab = false;
+    // The number the request was given at an earlier address, for one that
+    // a redirect led here; 0 for a new one.
+    std::uint64_t request = 0;
+};
+
+// What stays with a request that was let go, for the steps it has still to
+// take: its headers as they are sent, and the response's as they arrive.
+struct RequestPass {
+    std::uint64_t id = 0; // the number the webRequest events know it by
+    std::vector<HeaderChange> request_headers; // the rules' changes, in the order they apply
+    std::vector<HeaderChange> response_headers;
+    // The request as the listeners are told of it.
+    std::string url;
+    std::string initiator; // the document that asks; empty for none
+    std::string origin; // its origin
+    std::string document; // the tab's document
+    RequestType type = RequestType::Other;
+    std::string method;
+    std::int64_t tab = -1;
+    std::int64_t frame = 0; // 0: the tab's own document
+    std::int64_t parent_frame = -1;
+    bool third_party = false;
+    bool private_tab = false;
+    bool heard = false; // there are webRequest listeners to tell of it
+    int status = 0; // of the response, once its headers came
+    std::string status_line;
+};
+
+struct RequestVerdict {
+    enum class Kind : std::uint8_t { Go, Block, Redirect };
+    Kind kind = Kind::Go;
+    std::string by; // the name of the extension that refused it
+    std::optional<net::Url> redirect; // where it is sent in place of where it was going
+    // Null when nothing more is to be done for the request.
+    std::shared_ptr<RequestPass> pass;
+};
+
+// The rules' changes applied to a request's or a response's headers. Of
+// several changes to one header the first decides what the later may do:
+// after a removal nothing, after a set or an append only an append.
+void apply_header_changes(std::vector<net::Header>& headers, std::vector<HeaderChange> const& changes, bool response);
+
+class Requests {
+public:
+    explicit Requests(Store& store);
+    ~Requests();
+
+    // Whether any extension has a say at all: false costs a request nothing.
+    bool active();
+
+    // Before the request leaves, and before each redirect is followed.
+    RequestVerdict before_request(RequestInfo const& info);
+    // The headers of a request about to be sent, which the rules and the
+    // listeners may change. A refusal ends the request.
+    std::optional<std::string> before_send(RequestPass& pass, net::Url const& url, std::vector<net::Header>& headers);
+    // A response's status and headers as they arrive, which may be changed
+    // too. A refusal ends the request.
+    std::optional<std::string> headers_received(RequestPass& pass, net::Url const& url, int status, std::vector<net::Header>& headers);
+    // The request is over: it was answered, or failed with `error`.
+    void finished(RequestPass& pass, net::Url const& url, int status, bool from_cache, std::string_view error);
+
+    // A tab goes to a new page: what was counted for the page it had is
+    // let go.
+    void page_begins(std::int64_t tab);
+
+    // The webRequest API's own calls: a listener added or taken away, and
+    // a listener's answer to an event it was waited on for.
+    ApiAnswer listeners_call(Context const& caller, std::string_view method, JsonValue const& args);
+    // Where the extensions' backgrounds run on the thread that also makes
+    // requests, a request that waits for a listener's answer has to let
+    // the listener run: `pump` gives every background a turn, and answers
+    // false when it cannot (the thread is inside one already). Only the
+    // thread that sets it is ever asked to.
+    void set_pump(std::function<bool()> pump);
+    // Whether a request is waiting on a listener's answer now.
+    bool waiting() const { return m_waiting.load() != 0; }
+
+    // The declarativeNetRequest API, called by one of an extension's parts.
+    ApiAnswer rules_call(Context const& caller, std::string_view method, JsonValue const& args);
+
+    // The number an extension asked to have shown on its button for a tab
+    // (the requests its rules acted on there since the tab's page loaded);
+    // nullopt when it did not ask.
+    std::optional<std::uint64_t> badge_count(std::string_view extension, std::int64_t tab);
+    // Counts every change to what badge_count answers.
+    std::uint64_t badge_changes() const { return m_badge_changes.load(); }
+
+    // The rules of an extension, for a test to look at: how many of each kind.
+    struct Counts {
+        std::size_t static_rules = 0; // in the rulesets that are on
+        std::size_t dynamic_rules = 0;
+        std::size_t session_rules = 0;
+        std::vector<std::string> problems; // what was wrong with rules of its package, left out
+    };
+    Counts counts(std::string_view extension);
+
+private:
+    struct StaticRules {
+        std::string id;
+        std::string path;
+        bool enabled = false;
+        bool read = false; // its file was read (it is read when first turned on)
+        RuleSet rules;
+        std::set<std::uint32_t> disabled; // rules of it turned off one by one
+    };
+    struct Matched {
+        std::uint32_t rule = 0;
+        std::string ruleset;
+        std::int64_t tab = -1;
+        double at = 0; // milliseconds since 1970
+    };
+    struct Extension {
+        std::string id;
+        std::uint64_t revision = 0;
+        std::shared_ptr<Loaded const> loaded;
+        bool works_private = false;
+        bool all_need_access = false; // declarativeNetRequestWithHostAccess alone: every action needs the site's leave
+        bool feedback = false; // may ask which rules matched
+        std::vector<StaticRules> statics;
+        RuleSet dynamic;
+        RuleSet session;
+        std::size_t frame_rules = 0; // allowAllRequests rules, anywhere
+        std::string file; // where its dynamic rules and switches are kept; empty: nowhere
+        std::vector<std::string> problems;
+        bool badge = false;
+        std::map<std::int64_t, std::uint64_t> acted; // by tab
+        std::deque<Matched> matched;
+    };
+    struct Decision {
+        NetRule const* rule = nullptr; // the rule that decides; null for none
+        std::string ruleset;
+        std::optional<std::uint32_t> allow_priority; // the highest of the rules that let it through
+        std::vector<std::pair<NetRule const*, std::string>> header_rules; // in the order they apply
+    };
+
+    // (All with the lock held.)
+    void sync();
+    void load(Extension& extension);
+    void read_static(Extension& extension, StaticRules& ruleset);
+    void count_frame_rules(Extension& extension);
+    void write(Extension const& extension) const;
+    Extension* find(std::string_view id);
+    bool usable(Extension const& extension, NetRule const& rule, RequestInfo const& info) const;
+    Decision decide(Extension& extension, NetRequest const& request, RequestInfo const& info);
+    std::optional<net::Url> destination(Extension const& extension, NetRule const& rule, NetRequest const& request, net::Url const& url) const;
+    void note(Extension& extension, NetRule const& rule, std::string const& ruleset, std::int64_t tab, bool counts);
+    ApiAnswer update_rules(Extension& extension, RuleSet& rules, bool dynamic, JsonValue const& args);
+
+    // --- webRequest ---------------------------------------------------------------
+    struct Listener {
+        std::uint64_t context = 0; // the part of the extension that listens, on the bus
+        std::string extension;
+        std::string event; // "onBeforeRequest"
+        std::uint64_t number = 0; // the listener's own, in its context
+        std::shared_ptr<Loaded const> loaded;
+        std::vector<MatchPattern> urls; // empty: every address
+        std::uint16_t types = 0; // RequestType bits; 0: every type
+        std::optional<std::int64_t> tab;
+        bool blocking = false; // its answer is waited for
+        bool request_headers = false; // it is shown them
+        bool response_headers = false;
+    };
+    struct Answered {
+        std::string extension; // its name
+        JsonValue response;
+    };
+    struct Wait {
+        std::uint64_t context = 0;
+        std::string extension;
+        bool done = false;
+        std::string response;
+    };
+    // Tells the event's listeners of the request, each shown the headers
+    // it asked for, and waits for the ones that may answer: their answers,
+    // in the listeners' order.
+    std::vector<Answered> tell(std::string_view event, RequestPass const& pass, net::Url const& url, std::string const& more,
+        std::vector<net::Header> const* request_headers, std::vector<net::Header> const* response_headers);
+    void describe(RequestPass& pass, RequestInfo const& info, NetRequest const& request);
+    std::vector<Listener> m_listeners; // under the lock
+    std::atomic<std::size_t> m_listener_count { 0 };
+    std::map<std::uint64_t, Wait> m_waits; // by the reply's number; under the lock
+    std::condition_variable m_answered;
+    std::atomic<std::size_t> m_waiting { 0 };
+    std::function<bool()> m_pump;
+    std::thread::id m_pump_thread;
+    // The frames of each tab's page that asked for a document, by its
+    // address: the number the frame's own requests are told with.
+    std::map<std::int64_t, std::vector<std::pair<std::string, std::int64_t>>> m_frames;
+    std::int64_t m_next_frame = 1;
+
+    Store& m_store;
+    std::mutex m_mutex;
+    std::uint64_t m_seen = ~std::uint64_t { 0 }; // the store's changes when the extensions were last read
+    std::vector<Extension> m_extensions; // the most lately installed first
+    std::atomic<bool> m_any_rules { false };
+    std::atomic<std::uint64_t> m_badge_changes { 0 };
+    std::atomic<std::uint64_t> m_next_request { 1 };
+};
+
+}

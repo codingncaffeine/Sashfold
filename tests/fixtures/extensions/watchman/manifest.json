@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Watchman",
+  "version": "1.0",
+  "description": "A fixture whose background listens to requests and answers for them.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx9AZmELBjoz1kTlyu6wi56BnPdrn95XoTp7AgxYue7+0UOHoqv2dVYy2VqVIyTBfrVXsspXSOlxnBkCoAD0tyNN3L0e2va4wXSAQQOQ7Z0L64RbSfszGyPUrWluLe5YZVcgQVNgo0XdnXbMoW/7o/ZRSl7M83Reeh9uOA9O6ZZVZMm4AFp0UvHbWiRHKSJP0qoeG5Wwukcku2O6WsRP4hgT7c5JC082ORucozTY709KDKrk9/3dxIkCOsmGivRaHiiJhkRCNwTYgkFqxnXY2Edfz5EkMlVldqCm/dMhZZnY4SjPX6KNX3Y2rAuCj0M7QK81BOyuTDaRJvhbPqJnAowIDAQAB",
+  "background": { "scripts": ["background.js"] },
+  "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+  "web_accessible_resources": ["swapped.js"]
+}

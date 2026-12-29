@@ -202,6 +202,16 @@ struct FetchOptions {
     // blocklists and the page's Content Security Policy judge each hop
     // the way they judged the first request.
     std::function<std::optional<std::string>(Url& next)> hop_refusal;
+    // Shown the fields of each request as it is about to be sent — every
+    // one but Host, Content-Length and Connection, the cookies among them —
+    // and may change them: add one, take one out, give one another value.
+    // A refusal it answers ends the fetch before anything is sent.
+    std::function<std::optional<std::string>(Url const& url, std::string const& method, std::vector<Header>& fields)> edit_request;
+    // Shown each response's status and headers as they arrive, a
+    // redirect's too, before anything is made of them (a cookie kept, a
+    // redirect followed), and may change the headers; a refusal it answers
+    // ends the fetch.
+    std::function<std::optional<std::string>(Url const& url, int status, std::vector<Header>& headers)> edit_response;
     // Told the body of the response as it arrives (BodyTap).
     std::shared_ptr<BodyTap> tap;
     // Offered the body of the response, to take in place of the response's

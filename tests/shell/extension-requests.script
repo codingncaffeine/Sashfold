@@ -1,0 +1,55 @@
+# An extension's rules for requests (declarativeNetRequest): a picture and a
+# script its rules name never leave, a picture is read from the extension's
+# own package in place of the address the page gave, a page it walls off is
+# not gone to, and what it adds while it runs counts from then on. The
+# fixture is tests/fixtures/extensions/gatekeeper; every host here is one
+# that never answers.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/gatekeeper
+assert-text Installed Gatekeeper 1.0.
+
+# The page's first picture and its script are refused; its second picture
+# is the extension's own, three pixels by two.
+open extension-requests.html
+assert-title Requests page
+page-script console.log("pictures:" + document.getElementById("ad").naturalWidth + ":" + document.getElementById("pic").naturalWidth + "x" + document.getElementById("pic").naturalHeight)
+assert-console pictures:0:3x2
+
+# The extension is told which of its rules acted, and in which tab.
+new-tab
+open chrome-extension://fbimlcngoipamenhiiiahinfkcmfamcd/panel.html
+assert-title Gatekeeper panel
+page-script chrome.declarativeNetRequest.getMatchedRules({}).then(r => console.log("matched:" + r.rulesMatchedInfo.map(m => m.rule.rulesetId + "/" + m.rule.ruleId + "@" + (m.tabId > 0)).sort().join(" ") + " (end)"))
+assert-console matched:main/1@true main/1@true main/3@true (end)
+page-script chrome.declarativeNetRequest.getEnabledRulesets().then(sets => chrome.declarativeNetRequest.getAvailableStaticRuleCount().then(left => console.log("sets:" + sets.join() + ":" + left)))
+assert-console sets:main:329985
+
+# Asked to, its button counts what its rules did in the tab in front.
+page-script chrome.declarativeNetRequest.setExtensionActionOptions({displayActionCountAsBadgeText: true}).then(() => console.log("counting"))
+assert-console counting
+assert-extension-buttons Gatekeeper
+select-tab 0
+reload
+assert-title Requests page
+assert-extension-buttons Gatekeeper[3]
+
+# A page it walls off is not gone to, and the reader is told who did it.
+navigate http://walled.test/
+assert-title An extension blocked this page
+assert-text Gatekeeper
+assert-text walled.test
+assert-extension-buttons Gatekeeper[1]
+
+# A rule added while it runs is kept and counts from then on; a rule that
+# is no rule changes nothing.
+select-tab 1
+page-script chrome.declarativeNetRequest.updateDynamicRules({addRules: [{id: 1, action: {type: "block"}, condition: {urlFilter: "||later.test^", resourceTypes: ["main_frame"]}}, {id: 2, action: {type: "explode"}}]}).catch(e => console.log("refused:" + e.message))
+assert-console refused:The rule could not be added: rule 2: there is no action "explode".
+page-script chrome.declarativeNetRequest.updateDynamicRules({addRules: [{id: 1, action: {type: "block"}, condition: {urlFilter: "||later.test^", resourceTypes: ["main_frame"]}}]}).then(() => chrome.declarativeNetRequest.getDynamicRules()).then(rules => console.log("added:" + rules.length + ":" + rules[0].condition.urlFilter))
+assert-console added:1:||later.test^
+select-tab 0
+navigate http://later.test/page
+assert-title An extension blocked this page
+assert-text later.test

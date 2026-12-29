@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Gatekeeper",
+  "version": "1.0",
+  "description": "A fixture whose rules refuse, redirect and change requests.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmQZs28lriFscgnL38zYmDpLa+vfRMDjj5Xh9jsxbW8YjqlDs9iHySIgvagQtY8x8fGM8+symquEKDeycbHc4UE4RPaoMsTA7uoQcBiXIb/5DKNOlNtl0nmscHk607QRMVSX3Q1T0Ybe/9N8L0cIuM6K9QdFoCtxJBIgDlLWghJYizGsDJ4PxSvfUESFwLgzTwV0P8FO2slAjn8bmhftO+j0kdy85iVBAngwLQcTuAQ7mwvngkWyUUYUEcSX7K/HE4tEm1I2NKu2Ze97WSXGuggXZoc4rxBussBQoJ2K4PL0/843t/tFbmMUhOpOB1RvU6SoQC98mpcFZ6U4hT4Y6YwIDAQAB",
+  "action": { "default_title": "Gatekeeper" },
+  "permissions": ["declarativeNetRequest", "declarativeNetRequestFeedback", "storage", "webRequest", "webRequestBlocking"],
+  "host_permissions": ["*://*.redirect.test/*", "*://headers.test/*", "*://127.0.0.1/*"],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "main", "enabled": true, "path": "rules/main.json" },
+      { "id": "extra", "enabled": false, "path": "rules/extra.json" }
+    ]
+  },
+  "web_accessible_resources": [
+    { "resources": ["pixel.png"], "matches": ["<all_urls>"] }
+  ]
+}

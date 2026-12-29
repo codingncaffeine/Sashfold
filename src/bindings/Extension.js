@@ -103,6 +103,84 @@ function tell(method, args)
     }
 }
 
+// --- Requests ----------------------------------------------------------------------
+// The events of webRequest: a listener is added with the requests it is
+// for and what it wants to be shown, which the host keeps (ext/Requests.h)
+// and tells only that listener of. One added as "blocking" is waited for:
+// what it returns — now, or by a promise — is its answer.
+const requestListeners = new Map_();
+let requestListenersMade = 0;
+function requestEvent(name)
+{
+    const listeners = [];
+    requestListeners.set(name, listeners);
+    const placeOf = function (callback) {
+        for (let i = 0; i < listeners.length; ++i) {
+            if (listeners[i].callback === callback)
+                return i;
+        }
+        return -1;
+    };
+    return {
+        addListener(callback, filter, extra) {
+            if (typeof callback !== "function")
+                throw new TypeError_("webRequest." + name + ".addListener: the listener must be a function");
+            if (placeOf(callback) >= 0)
+                return;
+            const number = ++requestListenersMade;
+            const answer = JSONParse(bridge.call("webRequest.listen", JSONStringify({
+                event: name,
+                listener: number,
+                filter: filter !== null && typeof filter === "object" ? filter : {},
+                extra: ArrayIsArray(extra) ? extra : [],
+            })));
+            if (typeof answer.error === "string")
+                throw new Error_(answer.error);
+            listeners.push({ callback, number });
+        },
+        removeListener(callback) {
+            const at = placeOf(callback);
+            if (at < 0)
+                return;
+            tell("webRequest.unlisten", { event: name, listener: listeners[at].number });
+            listeners.splice(at, 1);
+        },
+        hasListener(callback) { return placeOf(callback) >= 0; },
+        hasListeners() { return listeners.length > 0; },
+    };
+}
+
+function deliverRequest(event)
+{
+    const listeners = requestListeners.get(event.event);
+    let returned;
+    if (listeners !== undefined) {
+        for (const listener of listeners) {
+            if (listener.number !== event.listener)
+                continue;
+            try {
+                returned = listener.callback(event.details);
+            } catch (error) {
+                console_.error(error);
+            }
+            break;
+        }
+    }
+    if (event.reply === undefined)
+        return;
+    const answer = function (response) {
+        tell("webRequest.answer", { reply: event.reply, response: response !== null && typeof response === "object" ? response : null });
+    };
+    if (returned !== null && typeof returned === "object" && typeof returned.then === "function") {
+        returned.then(answer, function (error) {
+            console_.error(error);
+            answer(null);
+        });
+    } else {
+        answer(returned);
+    }
+}
+
 // --- What the host says ------------------------------------------------------------
 // The calls and messages whose answer is still to come, by their number;
 // the ports open here; and the events of the API by their names
@@ -135,7 +213,9 @@ if (!loaded) {
 function heard(text)
 {
     const event = JSONParse(text);
-    if (!loaded && event.type !== "reply" && event.type !== "storage") {
+    // (A request may be waiting on its listener's answer, and its listener
+    // was added by a script that has run.)
+    if (!loaded && event.type !== "reply" && event.type !== "storage" && event.type !== "webRequest") {
         early.push(event);
         return;
     }
@@ -190,6 +270,9 @@ function act(event)
         return;
     case "inject":
         runInjected(event);
+        return;
+    case "webRequest":
+        deliverRequest(event);
         return;
     case "event": {
         const raised = named.get(event.name);
@@ -864,24 +947,59 @@ function silentEvents(names)
 }
 const waiting_namespaces = {};
 if (asksFor("webRequest")) {
-    waiting_namespaces.webRequest = ObjectAssign(silentEvents(["onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived",
-        "onAuthRequired", "onResponseStarted", "onBeforeRedirect", "onCompleted", "onErrorOccurred", "onActionIgnored"]), {
+    const requests = {
         MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
+        // (Nothing here is remembered of a request once it is over.)
         handlerBehaviorChanged: method(function () {}),
-    });
+    };
+    for (const name of ["onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived", "onResponseStarted", "onBeforeRedirect",
+        "onCompleted", "onErrorOccurred"])
+        requests[name] = requestEvent(name);
+    // Never raised: no request asks an extension for a name and password,
+    // and none of its answers is passed over.
+    ObjectAssign(requests, silentEvents(["onAuthRequired", "onActionIgnored"]));
+    waiting_namespaces.webRequest = requests;
 }
 if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAccess")) {
+    // The rules are kept and matched by the host (ext/Requests.h): each
+    // call names what is asked and is answered there.
+    const rulesCall = function (name, key) {
+        return method(function (given) {
+            const args = {};
+            args[key] = given === undefined ? null : given;
+            return ask("declarativeNetRequest." + name, args);
+        });
+    };
+    const settled = function (name, key) {
+        const call = rulesCall(name, key);
+        return method(function (given) { return call(given).then(function () {}); });
+    };
     waiting_namespaces.declarativeNetRequest = ObjectAssign(silentEvents(["onRuleMatchedDebug"]), {
         MAX_NUMBER_OF_DYNAMIC_RULES: 30000,
+        MAX_NUMBER_OF_UNSAFE_DYNAMIC_RULES: 5000,
         MAX_NUMBER_OF_SESSION_RULES: 5000,
+        MAX_NUMBER_OF_UNSAFE_SESSION_RULES: 5000,
+        MAX_NUMBER_OF_REGEX_RULES: 1000,
+        MAX_NUMBER_OF_STATIC_RULESETS: 100,
+        MAX_NUMBER_OF_ENABLED_STATIC_RULESETS: 50,
         GUARANTEED_MINIMUM_STATIC_RULES: 30000,
-        getDynamicRules: method(function () { return []; }),
-        getSessionRules: method(function () { return []; }),
-        getEnabledRulesets: method(function () { return []; }),
-        getAvailableStaticRuleCount: method(function () { return 0; }),
-        updateDynamicRules: unsupported("declarativeNetRequest.updateDynamicRules"),
-        updateSessionRules: unsupported("declarativeNetRequest.updateSessionRules"),
-        updateEnabledRulesets: unsupported("declarativeNetRequest.updateEnabledRulesets"),
+        GETMATCHEDRULES_QUOTA_INTERVAL: 10,
+        MAX_GETMATCHEDRULES_CALLS_PER_INTERVAL: 20,
+        DYNAMIC_RULESET_ID: "_dynamic",
+        SESSION_RULESET_ID: "_session",
+        getDynamicRules: rulesCall("getDynamicRules", "filter"),
+        getSessionRules: rulesCall("getSessionRules", "filter"),
+        updateDynamicRules: settled("updateDynamicRules", "options"),
+        updateSessionRules: settled("updateSessionRules", "options"),
+        getEnabledRulesets: rulesCall("getEnabledRulesets", "options"),
+        updateEnabledRulesets: settled("updateEnabledRulesets", "options"),
+        updateStaticRules: settled("updateStaticRules", "options"),
+        getDisabledRuleIds: rulesCall("getDisabledRuleIds", "options"),
+        getAvailableStaticRuleCount: rulesCall("getAvailableStaticRuleCount", "options"),
+        isRegexSupported: rulesCall("isRegexSupported", "options"),
+        getMatchedRules: rulesCall("getMatchedRules", "filter"),
+        setExtensionActionOptions: settled("setExtensionActionOptions", "options"),
+        testMatchOutcome: rulesCall("testMatchOutcome", "request"),
     });
 }
 if (asksFor("webNavigation")) {

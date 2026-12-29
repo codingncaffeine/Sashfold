@@ -1,0 +1,27 @@
+# Planted-fault controls for tests/shell/extension-requests.script: a request is told to an extension's rules with the tab it was made in, a tab's count of what the rules did starts again with each page, a navigation an extension refused shows its own page, and a change to the rules that holds a wrong rule changes nothing.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-requests.script
+
+# No request says which tab it was made in.
+control tab
+file src/ui/ShellLoader.cpp
+fails 25 36 43
+plant s~    watch->tab = net::current_request_owner\(\)\.tab;~    watch->tab = -1;~
+
+# What the rules did in a tab's page is counted on into the next.
+control count
+file src/ui/Browser.cpp
+fails 36 43
+plant s~        if \(!tab\.side && tab\.id != 0\)\n            extensions->requests\(\)\.page_begins~        if (false)\n            extensions->requests().page_begins~
+
+# A navigation an extension refused is shown as one a filter list refused.
+control page
+file src/ui/Browser.cpp
+fails 40 54
+plant s~error\.starts_with\("blocked by an extension: "\)~error.starts_with("never: ")~
+
+# A change that holds a rule that is no rule is made as far as it goes.
+control atomic
+file src/ext/Requests.cpp
+fails 49 51
+plant s~            if \(!rule\)\n                return failed\("The rule could not be added: " \+ problem \+ "\."\);~            if (!rule)\n                continue;~

@@ -800,6 +800,10 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             fields.push_back({ "Referer", options.referrer });
         if (!cookies.empty())
             fields.push_back({ "Cookie", cookies });
+        if (options.edit_request) {
+            if (std::optional<std::string> refused = options.edit_request(current, method, fields))
+                return { std::nullopt, std::move(*refused) };
+        }
         if (!body.empty() || method == "POST" || method == "PUT" || method == "PATCH")
             fields.push_back({ "Content-Length", std::to_string(body.size()) });
         std::string request = method + " " + target + " HTTP/1.1\r\n";
@@ -981,6 +985,10 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         if (!raw)
             return { std::nullopt, std::move(failure) };
 
+        if (options.edit_response) {
+            if (std::optional<std::string> refused = options.edit_response(current, raw->status, raw->headers))
+                return { std::nullopt, std::move(*refused) };
+        }
         // Set-Cookie applies on every hop, redirects included.
         if (options.cookie_jar)
             options.cookie_jar->store(current, options.first_party, raw->headers, unix_now());

@@ -299,6 +299,14 @@ add_executable(test_extensions test_extensions.cpp)
 target_link_libraries(test_extensions PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_extensions COMMAND test_extensions ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/extensions
   ${CMAKE_BINARY_DIR}/test-extensions-store)
+add_executable(test_extension_requests test_extension_requests.cpp)
+target_link_libraries(test_extension_requests PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_extension_requests COMMAND test_extension_requests ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/extensions
+  ${CMAKE_BINARY_DIR}/test-extension-requests-store)
+add_executable(test_extension_loader test_extension_loader.cpp)
+target_link_libraries(test_extension_loader PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_extension_loader COMMAND test_extension_loader ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/extensions
+  ${CMAKE_BINARY_DIR}/test-extension-loader-store)
 add_executable(test_theme_gallery test_theme_gallery.cpp)
 target_link_libraries(test_theme_gallery PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_theme_gallery COMMAND test_theme_gallery ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/themes)
@@ -683,6 +691,12 @@ add_test(NAME shell_addons
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_extension_runtime
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-runtime.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_requests
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-requests.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_listeners
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-listeners.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_settings
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings.script

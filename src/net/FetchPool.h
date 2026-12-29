@@ -42,6 +42,12 @@ private:
     bool m_done = false;
 };
 
+// Work for this thread to do while it waits in FetchTicket::take(): for a
+// thread whose own work a fetch can be waiting on in turn (a shell with no
+// threads for its pages, whose extensions answer for a request on the
+// thread that waits for it). None by default.
+void set_ticket_wait_work(std::function<void()> work);
+
 class FetchPool {
 public:
     using Work = std::function<FetchResult()>;

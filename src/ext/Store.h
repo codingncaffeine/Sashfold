@@ -22,6 +22,7 @@
 #include "ext/Manifest.h"
 #include "ext/Messages.h"
 #include "ext/Package.h"
+#include "ext/Requests.h"
 #include "ext/Storage.h"
 
 #include <cstdint>
@@ -94,6 +95,9 @@ struct Loaded {
 
 class Store {
 public:
+    Store();
+    ~Store();
+
     // Where the packages are kept; none can be installed while it is empty.
     void set_directory(std::string directory);
     // The reader's locale ("en-US"), for the names shown and the messages.
@@ -153,6 +157,11 @@ public:
     // How the extensions' parts reach each other (ext/Bus.h).
     Bus& bus() { return m_bus; }
     Bus const& bus() const { return m_bus; }
+    // The extensions' say on the requests pages make (ext/Requests.h).
+    Requests& requests() { return *m_requests; }
+    // The folder of the profile an extension's own files are kept in (its
+    // storage, its rules); empty with nowhere to keep extensions.
+    std::string folder_of(std::string_view id) const;
 
     std::string json() const;
     bool restore(std::string_view json);
@@ -190,6 +199,7 @@ private:
     mutable std::vector<std::pair<std::string, std::shared_ptr<Loaded const>>> m_open;
     std::vector<std::pair<std::string, std::shared_ptr<Storage>>> m_storages;
     Bus m_bus;
+    std::unique_ptr<Requests> m_requests;
 };
 
 }

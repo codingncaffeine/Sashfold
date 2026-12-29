@@ -1,0 +1,41 @@
+# An extension's background listening to requests (webRequest), and
+# answering for them while they wait: the requests it refuses never leave,
+# a script it sends elsewhere is read from its own package, and an answer
+# that comes by a promise counts like any other. The fixture is
+# tests/fixtures/extensions/watchman; every host here is one that never
+# answers, so a request let through by mistake would be a network error.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/watchman
+assert-text Installed Watchman 1.0.
+
+open extension-listeners.html
+assert-title Listened page
+page-script console.log("page:" + document.documentElement.dataset.swapped + ":" + document.getElementById("gone").naturalWidth + ":" + document.getElementById("later").naturalWidth)
+assert-console page:from the extension:0:0
+
+# What the background heard: every request with its kind and its tab, the
+# refused ones again as they ended, and the pictures of one host a second
+# time by the listener that asked for those alone.
+new-tab
+open chrome-extension://noddocflhpjjdbieihdiiofgbokejpek/panel.html
+assert-title Watchman panel
+page-script chrome.runtime.sendMessage("seen").then(s => console.log("heard:" + s.filter(x => x.startsWith("before:")).sort().join(" ") + " (end)"))
+assert-console heard:before:image:http://cancel.test/a.png:true:GET before:image:http://pictures.test/c.png:true:GET before:image:http://slow.test/b.png:true:GET before:script:http://pictures.test/d.js:true:GET before:script:http://swap.test/old.js:true:GET (end)
+select-tab 0
+reload
+assert-title Listened page
+select-tab 1
+page-script chrome.runtime.sendMessage("seen").then(s => console.log("ended:" + s.filter(x => !x.startsWith("before:")).sort().join(" ") + " (end)"))
+assert-console ended:error:http://cancel.test/a.png:net::ERR_BLOCKED_BY_CLIENT error:http://pictures.test/c.png:net::ERR_BLOCKED_BY_CLIENT error:http://pictures.test/d.js:net::ERR_BLOCKED_BY_CLIENT error:http://slow.test/b.png:net::ERR_BLOCKED_BY_CLIENT picture:http://pictures.test/c.png (end)
+# A listener for what is no pattern is refused as it is added.
+page-script chrome.runtime.sendMessage("refuse").then(why => console.log("refused:" + why))
+assert-console refused:'not a pattern' is not a valid URL pattern.
+
+# A tab's own document is a request like any other: refused, the tab shows
+# who refused it.
+select-tab 0
+navigate http://cancel.test/page
+assert-title An extension blocked this page
+assert-text Watchman

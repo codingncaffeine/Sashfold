@@ -121,6 +121,19 @@ std::string text_of(JsonValue const& object, std::string_view key)
 
 }
 
+Store::Store()
+    : m_requests(std::make_unique<Requests>(*this))
+{
+}
+
+Store::~Store() = default;
+
+std::string Store::folder_of(std::string_view id) const
+{
+    std::lock_guard lock(m_mutex);
+    return m_directory.empty() ? std::string() : (std::filesystem::path(m_directory) / folder_name_of(id)).string();
+}
+
 void Store::set_directory(std::string directory)
 {
     std::lock_guard lock(m_mutex);

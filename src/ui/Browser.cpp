@@ -30,7 +30,9 @@
 #include "layout/Layout.h"
 #include "layout/RunGlyphs.h"
 #include "media/FrameDecoder.h"
+#include "net/FetchPool.h"
 #include "net/Http.h"
+#include "net/RequestOwner.h"
 #include "paint/Painter.h"
 #include "platform/Appearance.h"
 #include "platform/CaretBlink.h"
@@ -2613,6 +2615,12 @@ struct Browser::Impl {
             tab.id = next.fetch_add(1);
         return tab.id;
     }
+    // Whose requests the loader is asked for while a tab's page asks
+    // (net/RequestOwner.h): the tab's, or no tab's for a page shown in none.
+    static net::RequestOwner owner_of(Tab& tab)
+    {
+        return net::RequestOwner { tab.side ? std::int64_t { -1 } : static_cast<std::int64_t>(tab_id(tab)) };
+    }
 
     // --- Pages in no tab: the extensions' backgrounds ----------------------------
     // An extension that is on and has a background has it running from the
@@ -2644,6 +2652,21 @@ struct Browser::Impl {
     {
         if (engine_self)
             return;
+        if (std::uint64_t const badges = extensions->requests().badge_changes(); badges != badges_seen) {
+            badges_seen = badges;
+            dirty.mark();
+        }
+        // With no threads for the pages, the backgrounds run on this one:
+        // a request that waits here for a listener's answer, or a fetch
+        // this thread waits for that waits for one, lets them run.
+        if (!page_threads && !requests_pump_set) {
+            requests_pump_set = true;
+            extensions->requests().set_pump([this] { return pump_side_pages(); });
+            net::set_ticket_wait_work([this] {
+                if (extensions->requests().waiting())
+                    pump_side_pages();
+            });
+        }
         std::uint64_t const now = extensions->changes();
         bool const first = !startup_greeted;
         if (now == extensions_seen && !first)
@@ -2724,6 +2747,21 @@ struct Browser::Impl {
         bool enabled_for(std::uint64_t tab) const { return said(tab, &Said::enabled).value_or(true); }
     };
     std::vector<ExtensionButton> extension_buttons;
+    std::uint64_t badges_seen = 0; // the rules' counts, as the buttons last showed them
+
+    // What stands on a button's badge for a tab: what the extension's
+    // script put there, or — for one that asked for it — how many requests
+    // its rules acted on in the tab's page.
+    std::string badge_text(ExtensionButton const& button, std::uint64_t tab) const
+    {
+        std::string text = button.badge_for(tab);
+        if (text.empty()) {
+            if (std::optional<std::uint64_t> const count = extensions->requests().badge_count(button.extension, static_cast<std::int64_t>(tab));
+                count && *count != 0)
+                text = std::to_string(*count);
+        }
+        return text;
+    }
 
     // An extension's picture for its button, from its package: a PNG of the
     // size nearest the button's. Null for none, or one this does not draw.
@@ -2953,26 +2991,49 @@ struct Browser::Impl {
 
     // A step of loading for the first background that has one to take, where
     // the backgrounds' engines have no threads of their own.
+    // Whether this thread is inside a background's own turn: a
+    // background is never entered a second time from within itself.
+    bool in_side_pages = false;
     bool tick_side_pages()
     {
+        if (in_side_pages)
+            return false;
         for (SidePage& side : side_pages) {
             Engine* const engine = side.tab->engine.get();
             if (!engine || engine->threaded || !engine->browser->has_pending_load())
                 continue;
+            in_side_pages = true;
             ask(*side.tab, [](Browser& page) { page.tick(); });
+            in_side_pages = false;
             return true;
         }
         return false;
     }
     bool run_side_pages()
     {
+        if (in_side_pages)
+            return false;
         bool ran = false;
+        in_side_pages = true;
         for (SidePage& side : side_pages) {
             Engine* const engine = side.tab->engine.get();
             if (engine && !engine->threaded)
                 ask(*side.tab, [&ran](Browser& page) { ran = page.run_scripts() || ran; });
         }
+        in_side_pages = false;
         return ran;
+    }
+    // A request is waiting, on this thread, for the answer of a listener
+    // in a background that runs on this thread too (ext/Requests.h): every
+    // background is given a turn. False when that cannot be done from here.
+    bool requests_pump_set = false;
+    bool pump_side_pages()
+    {
+        if (in_side_pages)
+            return false;
+        tick_side_pages();
+        run_side_pages();
+        return true;
     }
     std::optional<double> next_side_timer_ms() const
     {
@@ -4555,6 +4616,10 @@ struct Browser::Impl {
 
     ~Impl()
     {
+        if (requests_pump_set) {
+            extensions->requests().set_pump(nullptr);
+            net::set_ticket_wait_work(nullptr);
+        }
         // A page's engine ending is its tab gone (or the browser): the same
         // as close_tab says to the windows it is tied to.
         for (Tab const& tab : tabs) {
@@ -5960,6 +6025,7 @@ struct Browser::Impl {
                     if (wake)
                         wake();
                 };
+                net::RequestOwnerScope const asking(owner_of(tabs[tab]));
                 if (loader.fetch_in_background(*icon, page_url, referrer_for(&page_url, *icon), net::ResourceKind::Image, tabs[tab].container, done)) {
                     WaitingNotice waiting;
                     waiting.who = notice_owner(tabs[tab], page_id, site, request.tag);
@@ -7025,8 +7091,9 @@ struct Browser::Impl {
         net::Url const page_url = entry ? entry->final_url : net::Url {};
         std::string const container = tab.container;
         auto const frame_pdfs = entry ? entry->frame_pdfs : nullptr;
-        return [this, page_url, container, frame_pdfs](net::Url const& url, net::Url const& from, net::ResourceKind kind,
+        return [this, page_url, container, frame_pdfs, owner = owner_of(tab)](net::Url const& url, net::Url const& from, net::ResourceKind kind,
                    net::RequestGuard const& guard) -> std::optional<FrameResponse> {
+            net::RequestOwnerScope const asking(owner);
             net::FetchResult result
                 = loader.load_subresource(url, page_url, referrer_for(&from, url), kind, guard, container);
             bool const document = kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object;
@@ -8422,6 +8489,7 @@ struct Browser::Impl {
                     held->offer(name, result.response->body);
             };
         }
+        net::RequestOwnerScope const asking(owner_of(tab));
         return loader.prefetch(url, page_url, referrer_for(&page_url, url), kind, tab.container, std::move(arrived));
     }
 
@@ -8538,7 +8606,8 @@ struct Browser::Impl {
         net::ContentSecurityPolicy* const policy = tab.policy.get();
         std::string const container = tab.container;
         std::shared_ptr<PictureOrigins> const origins = tab.picture_origins;
-        return [this, page_url, policy, container, origins](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
+        return [this, page_url, policy, container, origins, owner = owner_of(tab)](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
+            net::RequestOwnerScope const asking(owner);
             net::RequestGuard const guard = policy ? policy->guard(net::ResourceKind::Image) : net::RequestGuard {};
             net::FetchResult result = loader.load_subresource(url, page_url, referrer_for(&page_url, url),
                 net::ResourceKind::Image, guard, container);
@@ -8664,6 +8733,7 @@ struct Browser::Impl {
             return std::nullopt;
         net::ContentSecurityPolicy* const policy = tab.policy.get();
         net::RequestGuard const guard = policy ? policy->guard(net::ResourceKind::Font, std::string(nonce)) : net::RequestGuard {};
+        net::RequestOwnerScope const asking(owner_of(tab));
         net::FetchResult result = loader.load_subresource(url, page_url, referrer_for(&page_url, url),
             net::ResourceKind::Font, guard, tab.container);
         if (!result.response || result.response->status != 200) {
@@ -9009,22 +9079,27 @@ struct Browser::Impl {
         hooks.policy = tab.policy.get();
         if (tab.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(tab.policy->opener_policy(), tab.policy->embedder_policy(), tab.policy->document_url());
-        hooks.fetch_script = [this, page_url, container](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
+        net::RequestOwner const asks = owner_of(tab);
+        hooks.fetch_script = [this, page_url, container, asks](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
+            net::RequestOwnerScope const asking(asks);
             net::FetchResult result = loader.load_subresource(target, page_url, referrer_for(&page_url, target),
                 net::ResourceKind::Script, guard, container);
             if (!result.response || result.response->status != 200)
                 return std::nullopt;
             return std::string(result.response->body.begin(), result.response->body.end());
         };
-        hooks.fetch_resource = [this, page_url, container](net::Url const& target, net::ResourceRequest const& request,
+        hooks.fetch_resource = [this, page_url, container, asks](net::Url const& target, net::ResourceRequest const& request,
                                    net::RequestGuard const& guard) {
+            net::RequestOwnerScope const asking(asks);
             return loader.load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);
         };
-        hooks.prefetch_script = [this, page_url, container](net::Url const& target) {
+        hooks.prefetch_script = [this, page_url, container, asks](net::Url const& target) {
+            net::RequestOwnerScope const asking(asks);
             loader.prefetch(target, page_url, referrer_for(&page_url, target), net::ResourceKind::Script, container);
         };
-        hooks.open_websocket = [this, page_url, container](net::WebSocket::Request request, net::WebSocket::Events events,
+        hooks.open_websocket = [this, page_url, container, asks](net::WebSocket::Request request, net::WebSocket::Events events,
                                    net::RequestGuard const& guard, std::string& refused) {
+            net::RequestOwnerScope const asking(asks);
             return loader.open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);
         };
         // A worker of the page's, on a thread of its own: the loader alone,
@@ -9770,6 +9845,7 @@ struct Browser::Impl {
                 if (tab.sheet_failures.contains(failure_key))
                     return std::nullopt;
                 net::RequestGuard const guard = policy ? policy->guard(kind, std::string(nonce)) : net::RequestGuard {};
+                net::RequestOwnerScope const asking(owner_of(tab));
                 net::FetchResult result
                     = loader.load_subresource(url, page_url, referrer_for(&page_url, url), kind, guard, tab.container);
                 if (!result.response || result.response->status != 200) {
@@ -9890,6 +9966,7 @@ struct Browser::Impl {
         lap(restyled && !restyled->whole && !restyled->layout ? "restyle-nolayout" : "restyle");
         auto const fetch_image = [&](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
             net::RequestGuard const guard = policy ? policy->guard(net::ResourceKind::Image) : net::RequestGuard {};
+            net::RequestOwnerScope const asking(owner_of(tab));
             net::FetchResult result = loader.load_subresource(url, page_url, referrer_for(&page_url, url),
                 net::ResourceKind::Image, guard, tab.container);
             if (!result.response || result.response->status != 200)
@@ -10369,6 +10446,11 @@ struct Browser::Impl {
             }
             set_document(entry, certificate_error_page(host, url.serialize(), reason, proceed, no_proceed));
             entry.error = "Certificate validation failed for " + host;
+        } else if (error.starts_with("blocked by an extension: ")) {
+            // One of the reader's extensions refused the navigation.
+            std::string const name = error.substr(25);
+            set_document(entry, extension_blocked_page(url.serialize(), name));
+            entry.error = "Blocked " + host + " (" + name + ")";
         } else if (error.starts_with("kept off by ") || error.starts_with("blocked by ")) {
             // The loader's blocklists refused the navigation: "<why> <list>: <rule>".
             bool const nefarious = error.starts_with("kept off by ");
@@ -10653,6 +10735,10 @@ struct Browser::Impl {
         Pending load = queued;
         upgrade_to_https(load);
         Tab& tab = tabs[load.tab];
+        net::RequestOwnerScope const asking(owner_of(tab));
+        // What extensions counted for the page the tab had ends with it.
+        if (!tab.side && tab.id != 0)
+            extensions->requests().page_begins(static_cast<std::int64_t>(tab.id));
         if (load.url.scheme == k_pdf_scheme) {
             // The viewer's download button: its document saved as it came,
             // the viewer left where it is. Only that document's own viewer
@@ -11089,6 +11175,7 @@ struct Browser::Impl {
             Navigating& navigating = *tab.navigating;
             Pending load = navigating.load;
             load.tab = index; // tabs may have come and gone since it began
+            net::RequestOwnerScope const asking(owner_of(tab));
             if (!navigating.entry) {
                 net::FetchResult result = navigating.document->take();
                 if (!result.response && load.https_first && !navigating.fell_back_to_http && may_fall_back_to_http(load)
@@ -23887,7 +23974,7 @@ struct Browser::Impl {
                 draw_text(frame, letter, static_cast<float>(where.x) + (static_cast<float>(size) - text_width(letter, font)) / 2,
                     centered_baseline(rect, font), font, on ? t.toolbar_icon : t.button_disabled_text);
             }
-            std::string const badge = button.badge_for(front);
+            std::string const badge = badge_text(button, front);
             if (!badge.empty()) {
                 std::u32string const words = decode_utf8(badge).substr(0, 4);
                 float const font = std::max(8.0f, t.font_size * 0.62f);
@@ -26857,7 +26944,7 @@ std::string Browser::extension_buttons() const
         if (!out.empty())
             out += " | ";
         out += button.title_for(front);
-        if (std::string const badge = button.badge_for(front); !badge.empty())
+        if (std::string const badge = m_impl->badge_text(button, front); !badge.empty())
             out += "[" + badge + "]";
         if (!button.enabled_for(front))
             out += " (off)";
