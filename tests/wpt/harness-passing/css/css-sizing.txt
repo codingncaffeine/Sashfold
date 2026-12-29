@@ -3721,8 +3721,11 @@ css/css-sizing/contain-intrinsic-size/parsing/contain-intrinsic-size-valid.html
 	e.style['contain-intrinsic-size'] = "1px none" should set the property value
 	e.style['contain-intrinsic-size'] = "1px" should set the property value
 	e.style['contain-intrinsic-size'] = "2em 3px" should set the property value
+	e.style['contain-intrinsic-size'] = "5px 5px" should set the property value
 	e.style['contain-intrinsic-size'] = "auto 1px 1px" should set the property value
+	e.style['contain-intrinsic-size'] = "auto 1px auto 1px" should set the property value
 	e.style['contain-intrinsic-size'] = "none 1px" should set the property value
+	e.style['contain-intrinsic-size'] = "none none" should set the property value
 	e.style['contain-intrinsic-size'] = "none" should set the property value
 	e.style['contain-intrinsic-width'] = "1px" should set the property value
 	e.style['contain-intrinsic-width'] = "2em" should set the property value
@@ -4007,6 +4010,7 @@ css/css-sizing/parsing/height-invalid.html
 	e.style['height'] = "min-content max-content" should not set the property value
 	e.style['height'] = "none" should not set the property value
 css/css-sizing/parsing/height-valid.html
+	e.style['height'] = "0" should set the property value
 	e.style['height'] = "0.5em" should set the property value
 	e.style['height'] = "10%" should set the property value
 	e.style['height'] = "auto" should set the property value
@@ -4027,6 +4031,7 @@ css/css-sizing/parsing/max-height-invalid.html
 	e.style['max-height'] = "auto" should not set the property value
 	e.style['max-height'] = "min-content max-content" should not set the property value
 css/css-sizing/parsing/max-height-valid.html
+	e.style['max-height'] = "0" should set the property value
 	e.style['max-height'] = "0.5em" should set the property value
 	e.style['max-height'] = "10%" should set the property value
 	e.style['max-height'] = "calc(10% - 0.5em)" should set the property value
@@ -4047,6 +4052,7 @@ css/css-sizing/parsing/max-width-invalid.html
 	e.style['max-width'] = "auto" should not set the property value
 	e.style['max-width'] = "min-content max-content" should not set the property value
 css/css-sizing/parsing/max-width-valid.html
+	e.style['max-width'] = "0" should set the property value
 	e.style['max-width'] = "0.5em" should set the property value
 	e.style['max-width'] = "10%" should set the property value
 	e.style['max-width'] = "calc(10% - 0.5em)" should set the property value
@@ -4073,6 +4079,7 @@ css/css-sizing/parsing/min-height-invalid.html
 	e.style['min-height'] = "min-content max-content" should not set the property value
 	e.style['min-height'] = "none" should not set the property value
 css/css-sizing/parsing/min-height-valid.html
+	e.style['min-height'] = "0" should set the property value
 	e.style['min-height'] = "0.5em" should set the property value
 	e.style['min-height'] = "10%" should set the property value
 	e.style['min-height'] = "auto" should set the property value
@@ -4099,6 +4106,7 @@ css/css-sizing/parsing/min-width-invalid.html
 	e.style['min-width'] = "min-content max-content" should not set the property value
 	e.style['min-width'] = "none" should not set the property value
 css/css-sizing/parsing/min-width-valid.html
+	e.style['min-width'] = "0" should set the property value
 	e.style['min-width'] = "0.5em" should set the property value
 	e.style['min-width'] = "10%" should set the property value
 	e.style['min-width'] = "auto" should set the property value
@@ -4118,6 +4126,7 @@ css/css-sizing/parsing/width-invalid.html
 	e.style['width'] = "min-content max-content" should not set the property value
 	e.style['width'] = "none" should not set the property value
 css/css-sizing/parsing/width-valid.html
+	e.style['width'] = "0" should set the property value
 	e.style['width'] = "0.5em" should set the property value
 	e.style['width'] = "10%" should set the property value
 	e.style['width'] = "auto" should set the property value

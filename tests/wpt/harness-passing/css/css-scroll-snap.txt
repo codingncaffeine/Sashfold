@@ -112,12 +112,16 @@ css/css-scroll-snap/parsing/scroll-margin-block-inline-invalid.html
 	e.style['scroll-margin-inline-start'] = "20%" should not set the property value
 	e.style['scroll-margin-inline-start'] = "auto" should not set the property value
 css/css-scroll-snap/parsing/scroll-margin-block-inline-shorthand.html
+	e.style['scroll-margin-block'] = "10px 20px" should not set unrelated longhands
 	e.style['scroll-margin-block'] = "10px 20px" should set scroll-margin-block-end
 	e.style['scroll-margin-block'] = "10px 20px" should set scroll-margin-block-start
+	e.style['scroll-margin-block'] = "30px" should not set unrelated longhands
 	e.style['scroll-margin-block'] = "30px" should set scroll-margin-block-end
 	e.style['scroll-margin-block'] = "30px" should set scroll-margin-block-start
+	e.style['scroll-margin-inline'] = "-40px" should not set unrelated longhands
 	e.style['scroll-margin-inline'] = "-40px" should set scroll-margin-inline-end
 	e.style['scroll-margin-inline'] = "-40px" should set scroll-margin-inline-start
+	e.style['scroll-margin-inline'] = "50px 60px" should not set unrelated longhands
 	e.style['scroll-margin-inline'] = "50px 60px" should set scroll-margin-inline-end
 	e.style['scroll-margin-inline'] = "50px 60px" should set scroll-margin-inline-start
 css/css-scroll-snap/parsing/scroll-margin-block-inline-valid.html
@@ -286,12 +290,16 @@ css/css-scroll-snap/parsing/scroll-padding-block-inline-invalid.html
 	e.style['scroll-padding-inline-start'] = "min-content" should not set the property value
 	e.style['scroll-padding-inline-start'] = "none" should not set the property value
 css/css-scroll-snap/parsing/scroll-padding-block-inline-shorthand.html
+	e.style['scroll-padding-block'] = "20%" should not set unrelated longhands
 	e.style['scroll-padding-block'] = "20%" should set scroll-padding-block-end
 	e.style['scroll-padding-block'] = "20%" should set scroll-padding-block-start
+	e.style['scroll-padding-block'] = "auto 10px" should not set unrelated longhands
 	e.style['scroll-padding-block'] = "auto 10px" should set scroll-padding-block-end
 	e.style['scroll-padding-block'] = "auto 10px" should set scroll-padding-block-start
+	e.style['scroll-padding-inline'] = "0%" should not set unrelated longhands
 	e.style['scroll-padding-inline'] = "0%" should set scroll-padding-inline-end
 	e.style['scroll-padding-inline'] = "0%" should set scroll-padding-inline-start
+	e.style['scroll-padding-inline'] = "10px auto" should not set unrelated longhands
 	e.style['scroll-padding-inline'] = "10px auto" should set scroll-padding-inline-end
 	e.style['scroll-padding-inline'] = "10px auto" should set scroll-padding-inline-start
 css/css-scroll-snap/parsing/scroll-padding-block-inline-valid.html

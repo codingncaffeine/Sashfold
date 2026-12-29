@@ -328,18 +328,22 @@ css/css-conditional/container-queries/container-nested.html
 	Three levels
 	Three levels, middle fail
 css/css-conditional/container-queries/container-parsing.html
+	e.style['container'] = "  FOO  /size" should set the property value
 	e.style['container'] = " NAME  / block-size" should not set the property value
 	e.style['container'] = "#fefefe / inline-size" should not set the property value
 	e.style['container'] = "#fff" should not set the property value
 	e.style['container'] = "10px / inline-size" should not set the property value
 	e.style['container'] = "1px" should not set the property value
 	e.style['container'] = "FOO / size" should set the property value
+	e.style['container'] = "FOO/size" should set the property value
 	e.style['container'] = "NAME/block-size" should not set the property value
 	e.style['container'] = "auto / size" should set the property value
 	e.style['container'] = "block-size / block-size" should not set the property value
 	e.style['container'] = "block-size / size" should set the property value
 	e.style['container'] = "calc(3px) / inline-size" should not set the property value
 	e.style['container'] = "default" should not set the property value
+	e.style['container'] = "foo / normal" should set the property value
+	e.style['container'] = "foo bar / normal" should set the property value
 	e.style['container'] = "foo bar / size" should set the property value
 	e.style['container'] = "foo" should set the property value
 	e.style['container'] = "inherit" should set the property value
@@ -358,6 +362,7 @@ css/css-conditional/container-queries/container-parsing.html
 	e.style['container'] = "none / inline-size normal" should not set the property value
 	e.style['container'] = "none / inline-size" should set the property value
 	e.style['container'] = "none / none" should not set the property value
+	e.style['container'] = "none / normal" should set the property value
 	e.style['container'] = "none / size block-size" should not set the property value
 	e.style['container'] = "none / size style" should not set the property value
 	e.style['container'] = "none inline-size" should not set the property value
@@ -1066,10 +1071,16 @@ css/css-conditional/idlharness.html
 	idl_test setup
 	idl_test validation
 css/css-conditional/js/001.html
+	'and' arguments in @supports serialize in the correct order and with extra parentheses
+	'or' arguments in @supports serialize in the correct order and with extra parentheses
+	@keyframes nested in @supports serialize properly
 	Deleting the top level of a nested structue works
 	Deletion of a nested @supports rule works
 	Inserting @font-face inside @supports works
+	Insertion @supports rules into another @supports rule works
+	Rule insertion works in nested @supports rules
 	The style sheet structure is properly represented
+	nested @supports serialize properly
 css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html
 	-apple-color-filter: _camel_cased_attribute v. CSS.supports
 	-apple-color-filter: _dashed_attribute v. CSS.supports

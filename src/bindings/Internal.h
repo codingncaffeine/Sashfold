@@ -370,6 +370,11 @@ public:
     virtual ~DeclarationStore() = default;
     virtual std::vector<css::Declaration> read() const = 0;
     virtual void write(std::vector<css::Declaration> declarations) = 0;
+    // A number that is another whenever the declarations are: what a
+    // reader keys by what it worked out from them, so that a script
+    // walking a sheet's rules pays for each block once. 0: none is kept,
+    // and nothing may be kept by it.
+    virtual std::uint64_t stamp() const { return 0; }
 };
 
 // A CSSStyleDeclaration: an element's style attribute read and written
@@ -399,6 +404,9 @@ public:
     bool writable() const { return !computed && (store || element()); }
     js::RealmRecord* home_realm() const override { return wrapper ? wrapper->home_realm() : record; }
     Realm::Internals& internals() const;
+    // The names item() gives are properties by their index too (WebIDL
+    // §3.9, an indexed getter): `0 in style`, Array.prototype.indexOf.
+    std::optional<js::PropertyDescriptor> get_own_property(js::PropertyKey const&) const override;
     std::optional<js::Value> get(js::Interpreter&, js::PropertyKey const&, js::Value const& receiver) override;
     std::optional<bool> set(js::Interpreter&, js::PropertyKey const&, js::Value const&, js::Value const& receiver) override;
     void trace(js::Tracer&) override;

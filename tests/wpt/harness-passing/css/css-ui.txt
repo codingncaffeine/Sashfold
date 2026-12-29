@@ -1209,9 +1209,15 @@ css/css-ui/parsing/outline-offset-invalid.html
 	e.style['outline-offset'] = "auto" should not set the property value
 	e.style['outline-offset'] = "inset 3px" should not set the property value
 css/css-ui/parsing/outline-offset-valid.html
+	e.style['outline-offset'] = "0" should set the property value
 	e.style['outline-offset'] = "1px" should set the property value
 	e.style['outline-offset'] = "2em" should set the property value
 	e.style['outline-offset'] = "calc(3rem + 4vw)" should set the property value
+css/css-ui/parsing/outline-shorthand.html
+	e.style['outline'] = "3px ridge blue" should not set unrelated longhands
+	e.style['outline'] = "3px ridge blue" should set outline-color
+	e.style['outline'] = "3px ridge blue" should set outline-style
+	e.style['outline'] = "3px ridge blue" should set outline-width
 css/css-ui/parsing/outline-style-computed.html
 	Property outline-style value 'auto'
 	Property outline-style value 'dashed'
@@ -1239,7 +1245,9 @@ css/css-ui/parsing/outline-style-valid.html
 	e.style['outline-style'] = "ridge" should set the property value
 	e.style['outline-style'] = "solid" should set the property value
 css/css-ui/parsing/outline-valid.html
+	e.style['outline'] = "0" should set the property value
 	e.style['outline'] = "1px" should set the property value
+	e.style['outline'] = "3px ridge rgba(10, 20, 30, 0.4)" should set the property value
 	e.style['outline'] = "auto" should set the property value
 	e.style['outline'] = "calc(2em + 3ex)" should set the property value
 	e.style['outline'] = "dashed thin" should set the property value
@@ -1248,6 +1256,7 @@ css/css-ui/parsing/outline-valid.html
 	e.style['outline'] = "double" should set the property value
 	e.style['outline'] = "groove" should set the property value
 	e.style['outline'] = "inset" should set the property value
+	e.style['outline'] = "medium rgba(10, 20, 30, 0.4)" should set the property value
 	e.style['outline'] = "medium" should set the property value
 	e.style['outline'] = "none" should set the property value
 	e.style['outline'] = "outset" should set the property value
@@ -1268,6 +1277,7 @@ css/css-ui/parsing/outline-width-invalid.html
 	e.style['outline-width'] = "auto" should not set the property value
 	e.style['outline-width'] = "thin medium thick medium thin" should not set the property value
 css/css-ui/parsing/outline-width-valid.html
+	e.style['outline-width'] = "0" should set the property value
 	e.style['outline-width'] = "1px" should set the property value
 	e.style['outline-width'] = "2em" should set the property value
 	e.style['outline-width'] = "calc(2em + 3ex)" should set the property value

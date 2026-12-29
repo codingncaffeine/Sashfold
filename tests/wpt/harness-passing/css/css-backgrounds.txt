@@ -4049,6 +4049,8 @@ css/css-backgrounds/border-image-repeat_repeatnegx_none_50px.html
 	 CSS Background Border Test: "border-image-repeat:repeat-x;height:200px;width:200px;border-image-source:none;border-image-width:50px" on test div
 css/css-backgrounds/border-image-slice-shorthand-reset.html
 	Check that the border-image shorthand resets border-image-slice to its initial value.
+css/css-backgrounds/border-radius-css-text.html
+	Setting border-radius does not expand to longhand properties in cssText.
 css/css-backgrounds/border-width-cssom.html
 	border-bottom-width: medium is 3px
 	border-bottom-width: thick is 5px
@@ -4162,6 +4164,7 @@ css/css-backgrounds/parsing/background-color-invalid.html
 	e.style['background-color'] = "black, white" should not set the property value
 	e.style['background-color'] = "none" should not set the property value
 css/css-backgrounds/parsing/background-color-valid.html
+	e.style['background-color'] = "#00FF00" should set the property value
 	e.style['background-color'] = "currentcolor" should set the property value
 	e.style['background-color'] = "hsl(120, 100%, 50%)" should set the property value
 	e.style['background-color'] = "red" should set the property value
@@ -4367,6 +4370,9 @@ css/css-backgrounds/parsing/background-repeat-valid.html
 	e.style['background-repeat'] = "repeat" should set the property value
 	e.style['background-repeat'] = "repeat-x, repeat-y, repeat" should set the property value
 css/css-backgrounds/parsing/background-shorthand-serialization.html
+	all initial values
+	multiple backgrounds
+	multiple values
 	single value
 css/css-backgrounds/parsing/background-size-computed.html
 	Property background-size value '100%' multiple base values
@@ -4391,6 +4397,32 @@ css/css-backgrounds/parsing/background-size-valid.html
 	e.style['background-size'] = "contain" should set the property value
 	e.style['background-size'] = "cover" should set the property value
 css/css-backgrounds/parsing/background-valid.html
+	e.style['background'] = "border-box content-box" should not set unrelated longhands
+	e.style['background'] = "border-box content-box" should set background-attachment
+	e.style['background'] = "border-box content-box" should set background-clip
+	e.style['background'] = "border-box content-box" should set background-color
+	e.style['background'] = "border-box content-box" should set background-image
+	e.style['background'] = "border-box content-box" should set background-origin
+	e.style['background'] = "border-box content-box" should set background-position
+	e.style['background'] = "border-box content-box" should set background-repeat
+	e.style['background'] = "border-box content-box" should set background-size
+	e.style['background'] = "none" should not set unrelated longhands
+	e.style['background'] = "none" should set background-attachment
+	e.style['background'] = "none" should set background-clip
+	e.style['background'] = "none" should set background-image
+	e.style['background'] = "none" should set background-origin
+	e.style['background'] = "none" should set background-position
+	e.style['background'] = "none" should set background-repeat
+	e.style['background'] = "none" should set background-size
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should not set unrelated longhands
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-attachment
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-clip
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-color
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-image
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-origin
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-position
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-repeat
+	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-size
 	e.style['background'] = "url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\\"https://example.com/\\") 1px 2px / 3px 4px space round local padding-box content-box" should set the property value
 css/css-backgrounds/parsing/border-color-computed.html
 	Property border-bottom-color value 'green'
@@ -4475,7 +4507,39 @@ css/css-backgrounds/parsing/border-image-repeat-invalid.html
 	e.style['border-image-repeat'] = "stretch repeat round" should not set the property value
 css/css-backgrounds/parsing/border-image-repeat-valid.html
 	e.style['border-image-repeat'] = "repeat round" should set the property value
+	e.style['border-image-repeat'] = "space space" should set the property value
 	e.style['border-image-repeat'] = "stretch" should set the property value
+css/css-backgrounds/parsing/border-image-shorthand.sub.html
+	e.style['border-image'] = "1 2% 3 4% / 5% / 6" should not set unrelated longhands
+	e.style['border-image'] = "1 2% 3 4% / 5% / 6" should set border-image-outset
+	e.style['border-image'] = "1 2% 3 4% / 5% / 6" should set border-image-repeat
+	e.style['border-image'] = "1 2% 3 4% / 5% / 6" should set border-image-slice
+	e.style['border-image'] = "1 2% 3 4% / 5% / 6" should set border-image-source
+	e.style['border-image'] = "1 2% 3 4% / 5% / 6" should set border-image-width
+	e.style['border-image'] = "none" should not set unrelated longhands
+	e.style['border-image'] = "none" should set border-image-outset
+	e.style['border-image'] = "none" should set border-image-repeat
+	e.style['border-image'] = "none" should set border-image-slice
+	e.style['border-image'] = "none" should set border-image-source
+	e.style['border-image'] = "none" should set border-image-width
+	e.style['border-image'] = "repeat round" should not set unrelated longhands
+	e.style['border-image'] = "repeat round" should set border-image-outset
+	e.style['border-image'] = "repeat round" should set border-image-repeat
+	e.style['border-image'] = "repeat round" should set border-image-slice
+	e.style['border-image'] = "repeat round" should set border-image-source
+	e.style['border-image'] = "repeat round" should set border-image-width
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") 1 2 3 4 fill" should not set unrelated longhands
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") 1 2 3 4 fill" should set border-image-outset
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") 1 2 3 4 fill" should set border-image-repeat
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") 1 2 3 4 fill" should set border-image-slice
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") 1 2 3 4 fill" should set border-image-source
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") 1 2 3 4 fill" should set border-image-width
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") fill 1 2% 3 4%" should not set unrelated longhands
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") fill 1 2% 3 4%" should set border-image-outset
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") fill 1 2% 3 4%" should set border-image-repeat
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") fill 1 2% 3 4%" should set border-image-slice
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") fill 1 2% 3 4%" should set border-image-source
+	e.style['border-image'] = "url(\\"http://web-platform.test/\\") fill 1 2% 3 4%" should set border-image-width
 css/css-backgrounds/parsing/border-image-slice-computed.html
 	Property border-image-slice value '1 2% 3 4%'
 	Property border-image-slice value '1 2% 3'
@@ -4493,6 +4557,7 @@ css/css-backgrounds/parsing/border-image-slice-valid.html
 	e.style['border-image-slice'] = "1 2% 3 4% fill" should set the property value
 	e.style['border-image-slice'] = "1 2% 3 4%" should set the property value
 	e.style['border-image-slice'] = "1" should set the property value
+	e.style['border-image-slice'] = "fill 1 2% 3 4%" should set the property value
 css/css-backgrounds/parsing/border-image-source-computed.sub.html
 	Property border-image-source value 'conic-gradient(from 90deg at 80% 90%, lime, black)'
 	Property border-image-source value 'linear-gradient(-45deg, red, currentcolor)'
@@ -4522,6 +4587,7 @@ css/css-backgrounds/parsing/border-image-valid.html
 	e.style['border-image'] = "1 2% 3 4% fill / 3 / 1px 2 3px 4" should set the property value
 	e.style['border-image'] = "1 2% 3 4% fill / 3" should set the property value
 	e.style['border-image'] = "1" should set the property value
+	e.style['border-image'] = "fill 1 2% 3 4% / auto" should set the property value
 	e.style['border-image'] = "none 1 / 1 / 0 stretch" should set the property value
 	e.style['border-image'] = "none 1 1 1 1" should set the property value
 	e.style['border-image'] = "none 100% / 1 / 0 space" should set the property value
@@ -4537,6 +4603,7 @@ css/css-backgrounds/parsing/border-image-valid.html
 	e.style['border-image'] = "url(\\"http://www.example.com/\\") 1 2% 3 4% fill / / 1px 2 3px 4" should set the property value
 	e.style['border-image'] = "url(\\"http://www.example.com/\\") 1 2% 3 4% fill" should set the property value
 	e.style['border-image'] = "url(\\"http://www.example.com/\\") 1 2% 3 4%" should set the property value
+	e.style['border-image'] = "url(\\"http://www.example.com/\\") fill 1 2% 3 4%" should set the property value
 	e.style['border-image'] = "url(\\"http://www.example.com/\\")" should set the property value
 css/css-backgrounds/parsing/border-image-width-computed.html
 	Property border-image-width value '0'
@@ -4595,10 +4662,13 @@ css/css-backgrounds/parsing/border-radius-valid.html
 	e.style['border-bottom-left-radius'] = "50% 60px" should set the property value
 	e.style['border-bottom-right-radius'] = "30px 40%" should set the property value
 	e.style['border-radius'] = "1px / 2px" should set the property value
+	e.style['border-radius'] = "1px 1px 1px 1px / 1px 1px 2% 1px" should set the property value
+	e.style['border-radius'] = "1px 1px 1px 2% / 1px 2% 1px 2%" should set the property value
 	e.style['border-radius'] = "1px 1px 2% 2%" should set the property value
 	e.style['border-radius'] = "1px 2% / 2px 3em 4px 5em" should set the property value
 	e.style['border-radius'] = "1px 2% / 3px 4px" should set the property value
 	e.style['border-radius'] = "1px 2% 1px 1px" should set the property value
+	e.style['border-radius'] = "1px 2% 2% 2% / 1px 2% 3px 2%" should set the property value
 	e.style['border-radius'] = "1px 2% 3px 4% / 5em" should set the property value
 	e.style['border-radius'] = "1px 2% 3px 4%" should set the property value
 	e.style['border-radius'] = "1px 2% 3px" should set the property value
@@ -4615,6 +4685,40 @@ css/css-backgrounds/parsing/border-radius-valid.html
 css/css-backgrounds/parsing/border-shorthand.html
 	e.style['border'] = "2px solid color-contrast(42deg)" should not set the property value
 	e.style['border'] = "2px solid color-mix(42deg)" should not set the property value
+	e.style['border'] = "5px dotted blue" should not set unrelated longhands
+	e.style['border'] = "5px dotted blue" should set border-bottom-color
+	e.style['border'] = "5px dotted blue" should set border-bottom-style
+	e.style['border'] = "5px dotted blue" should set border-bottom-width
+	e.style['border'] = "5px dotted blue" should set border-image-outset
+	e.style['border'] = "5px dotted blue" should set border-image-repeat
+	e.style['border'] = "5px dotted blue" should set border-image-slice
+	e.style['border'] = "5px dotted blue" should set border-image-source
+	e.style['border'] = "5px dotted blue" should set border-image-width
+	e.style['border'] = "5px dotted blue" should set border-left-color
+	e.style['border'] = "5px dotted blue" should set border-left-style
+	e.style['border'] = "5px dotted blue" should set border-left-width
+	e.style['border'] = "5px dotted blue" should set border-right-color
+	e.style['border'] = "5px dotted blue" should set border-right-style
+	e.style['border'] = "5px dotted blue" should set border-right-width
+	e.style['border'] = "5px dotted blue" should set border-top-color
+	e.style['border'] = "5px dotted blue" should set border-top-style
+	e.style['border'] = "5px dotted blue" should set border-top-width
+	e.style['border-bottom'] = "green" should not set unrelated longhands
+	e.style['border-bottom'] = "green" should set border-bottom-color
+	e.style['border-bottom'] = "green" should set border-bottom-style
+	e.style['border-bottom'] = "green" should set border-bottom-width
+	e.style['border-left'] = "1px dotted red" should not set unrelated longhands
+	e.style['border-left'] = "1px dotted red" should set border-left-color
+	e.style['border-left'] = "1px dotted red" should set border-left-style
+	e.style['border-left'] = "1px dotted red" should set border-left-width
+	e.style['border-right'] = "double" should not set unrelated longhands
+	e.style['border-right'] = "double" should set border-right-color
+	e.style['border-right'] = "double" should set border-right-style
+	e.style['border-right'] = "double" should set border-right-width
+	e.style['border-top'] = "thin" should not set unrelated longhands
+	e.style['border-top'] = "thin" should set border-top-color
+	e.style['border-top'] = "thin" should set border-top-style
+	e.style['border-top'] = "thin" should set border-top-width
 css/css-backgrounds/parsing/border-style-computed.html
 	Property border-bottom-style value 'groove'
 	Property border-left-style value 'ridge'
@@ -4659,6 +4763,7 @@ css/css-backgrounds/parsing/border-style-valid.html
 	e.style['border-top-style'] = "solid" should set the property value
 css/css-backgrounds/parsing/border-valid.html
 	e.style['border'] = "1px dotted red" should set the property value
+	e.style['border'] = "green double thin" should set the property value
 	e.style['border-bottom'] = "green" should set the property value
 	e.style['border-left'] = "1px dotted red" should set the property value
 	e.style['border-right'] = "double" should set the property value
@@ -4768,10 +4873,13 @@ css/css-backgrounds/parsing/webkit-border-radius-valid.html
 	e.style['-webkit-border-bottom-left-radius'] = "50% 60px" should set the property value
 	e.style['-webkit-border-bottom-right-radius'] = "30px 40%" should set the property value
 	e.style['-webkit-border-radius'] = "1px / 2px" should set the property value
+	e.style['-webkit-border-radius'] = "1px 1px 1px 1px / 1px 1px 2% 1px" should set the property value
+	e.style['-webkit-border-radius'] = "1px 1px 1px 2% / 1px 2% 1px 2%" should set the property value
 	e.style['-webkit-border-radius'] = "1px 1px 2% 2%" should set the property value
 	e.style['-webkit-border-radius'] = "1px 2% / 2px 3em 4px 5em" should set the property value
 	e.style['-webkit-border-radius'] = "1px 2% / 3px 4px" should set the property value
 	e.style['-webkit-border-radius'] = "1px 2% 1px 1px" should set the property value
+	e.style['-webkit-border-radius'] = "1px 2% 2% 2% / 1px 2% 3px 2%" should set the property value
 	e.style['-webkit-border-radius'] = "1px 2% 3px 4% / 5em" should set the property value
 	e.style['-webkit-border-radius'] = "1px 2% 3px 4%" should set the property value
 	e.style['-webkit-border-radius'] = "1px 2% 3px" should set the property value

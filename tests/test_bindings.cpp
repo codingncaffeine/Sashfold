@@ -1726,6 +1726,62 @@ void test_alignment_properties()
 // libraries use them: emotion and styled-components put a page's whole
 // style in through insertRule on a <style> they made, and find its sheet
 // in document.styleSheets by ownerNode.
+void test_a_declaration_block_holds_longhands()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><head><style id=st>
+#a { background: #fff; border: 1px solid red; font: italic bold 12px/1.5 Arial, sans-serif; margin: 0 auto }
+#b { border: 1px; border-top: 1px }
+#c { margin: var(--m); color: red; color: blue }
+#d { transition: opacity .3s ease-in, top 1s; flex: 1; columns: auto 3; list-style: square inside; outline: 0 }
+</style></head><body><div id=a>a</div><div id=e>e</div></body>)HTML");
+    Page& page = *laid.page;
+    page.eval("var rules = document.getElementById('st').sheet.cssRules; var e = document.getElementById('e');");
+    // A shorthand is read as what it gives each longhand (CSSOM §6.6.1).
+    CHECK_EQ(page.string("[rules[0].style.backgroundColor, rules[0].style.getPropertyValue('background-image'), rules[0].style.borderTopWidth,"
+                         " rules[0].style.borderLeftStyle, rules[0].style.borderBottomColor, rules[0].style.fontSize, rules[0].style.lineHeight,"
+                         " rules[0].style.fontFamily, rules[0].style.fontWeight, rules[0].style.marginLeft, rules[0].style.marginTop].join('|')"),
+        "rgb(255, 255, 255)|none|1px|solid|red|12px|1.5|Arial, sans-serif|bold|auto|0px");
+    // length and item() count longhands, each once, and name no shorthand.
+    CHECK(page.boolean("(function () { var names = Array.from(rules[0].style); return names.length === rules[0].style.length"
+                       " && names.indexOf('background') < 0 && names.indexOf('border') < 0 && names.indexOf('background-color') >= 0"
+                       " && names.indexOf('border-image-source') >= 0 && names.indexOf('font-variant-caps') >= 0 && new Set(names).size === names.length; })()"));
+    CHECK(page.boolean("0 in rules[0].style && !(999 in rules[0].style) && Array.prototype.indexOf.call(rules[0].style, 'margin-top') >= 0"));
+    // The block's text says a shorthand wherever one says its longhands.
+    CHECK_EQ(page.string("rules[0].style.cssText"),
+        "background: rgb(255, 255, 255); border: 1px solid red; font: italic bold 12px / 1.5 Arial, sans-serif; margin: 0px auto;");
+    CHECK_EQ(page.string("rules[1].style.cssText + '|' + rules[1].style.border + '|' + rules[1].style.length"), "border: 1px;|1px|17");
+    // A property set twice is held once, where it was last set; a
+    // shorthand waiting on a var() gives its longhands nothing to read.
+    CHECK_EQ(page.string("[rules[2].style.length, rules[2].style.color, rules[2].style.marginTop, rules[2].style.margin, rules[2].style.cssText].join('|')"),
+        "5|blue||var(--m)|margin: var(--m); color: blue;");
+    CHECK_EQ(page.string("[rules[3].style.transitionProperty, rules[3].style.transitionDuration, rules[3].style.transitionTimingFunction,"
+                         " rules[3].style.transitionDelay, rules[3].style.flexGrow, rules[3].style.flexShrink, rules[3].style.flexBasis,"
+                         " rules[3].style.columnWidth, rules[3].style.columnCount, rules[3].style.columns, rules[3].style.listStyleType,"
+                         " rules[3].style.listStylePosition, rules[3].style.listStyleImage, rules[3].style.listStyle, rules[3].style.outlineWidth].join('|')"),
+        "opacity, top|0.3s, 1s|ease-in, ease|0s, 0s|1|1|0%|auto|3|3|square|inside|none|inside square|0px");
+    // A longhand set over a shorthand takes its place in it; the others stay.
+    CHECK_EQ(page.string("e.style.border = '1px solid red'; e.style.borderTopWidth = '2px';"
+                         " [e.style.borderTopWidth, e.style.borderRightWidth, e.style.borderTopStyle, e.style.border, e.style.borderWidth, e.style.cssText].join('|')"),
+        "2px|1px|solid||2px 1px 1px|border-width: 2px 1px 1px; border-style: solid; border-color: red; border-image: none;");
+    CHECK_EQ(page.string("getComputedStyle(e).borderTopWidth + '|' + getComputedStyle(e).borderLeftWidth + '|' + getComputedStyle(e).borderLeftStyle"), "2px|1px|solid");
+    // A shorthand set takes the place of its longhands; removed, it takes them all.
+    CHECK_EQ(page.string("e.style.cssText = 'margin-top: 5px; color: red'; e.style.margin = '1px 2px'; [e.style.marginTop, e.style.length, e.style.cssText].join('|')"),
+        "1px|5|margin: 1px 2px; color: red;");
+    CHECK_EQ(page.string("e.style.removeProperty('margin') + '|' + e.style.cssText + '|' + e.style.marginLeft"), "1px 2px|color: red;|");
+    CHECK_EQ(page.string("e.style.cssText = 'border: 1px solid red'; e.style.removeProperty('border-top-color'); e.style.borderRightColor + '|' + e.style.borderTopColor + '|' + e.style.length"),
+        "red||16");
+    // `all` is every property but two, and is written as itself.
+    CHECK_EQ(page.string("e.style.cssText = 'direction: rtl; all: unset'; [e.style.cssText, e.style.color, e.style.direction, e.style.length > 300].join('|')"),
+        "direction: rtl; all: unset;|unset|rtl|true");
+    // Importance is the longhands'.
+    CHECK_EQ(page.string("e.style.cssText = 'margin: 1px !important; padding-top: 1px !important; padding-left: 1px';"
+                         " [e.style.getPropertyPriority('margin'), e.style.getPropertyPriority('margin-left'), e.style.getPropertyPriority('padding')].join('|')"),
+        "important|important|");
+    // Where the declarations are kept, what was written stays as written.
+    CHECK_EQ(page.string("e.style.cssText = ''; e.style.font = '12px Arial'; e.style.color = '#FFF'; e.getAttribute('style') + '|' + e.style.color"),
+        "font: 12px Arial; color: #FFF;|rgb(255, 255, 255)");
+}
+
 void test_cssom_sheets()
 {
     LaidOutPage laid(R"HTML(<!DOCTYPE html><head><style id=st>p { color: red } @media (min-width: 1px) { #q { color: blue } }</style></head>
@@ -8153,6 +8209,7 @@ int main()
     test_uncaught_errors_are_reported_and_counted();
     test_layout_and_style_hooks();
     test_computed_style_restyled_by_its_layout();
+    test_a_declaration_block_holds_longhands();
     test_cssom_sheets();
     test_alignment_properties();
     test_element_scrolling();

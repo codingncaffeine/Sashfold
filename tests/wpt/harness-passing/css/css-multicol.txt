@@ -1209,6 +1209,19 @@ css/css-multicol/parsing/column-rule-invalid.html
 	e.style['column-rule'] = "10" should not set the property value
 	e.style['column-rule'] = "red medium green" should not set the property value
 	e.style['column-rule'] = "reverse" should not set the property value
+css/css-multicol/parsing/column-rule-shorthand.html
+	e.style['column-rule'] = "100px" should not set unrelated longhands
+	e.style['column-rule'] = "100px" should set column-rule-color
+	e.style['column-rule'] = "100px" should set column-rule-style
+	e.style['column-rule'] = "100px" should set column-rule-width
+	e.style['column-rule'] = "blue" should not set unrelated longhands
+	e.style['column-rule'] = "blue" should set column-rule-color
+	e.style['column-rule'] = "blue" should set column-rule-style
+	e.style['column-rule'] = "blue" should set column-rule-width
+	e.style['column-rule'] = "medium dotted green" should not set unrelated longhands
+	e.style['column-rule'] = "medium dotted green" should set column-rule-color
+	e.style['column-rule'] = "medium dotted green" should set column-rule-style
+	e.style['column-rule'] = "medium dotted green" should set column-rule-width
 css/css-multicol/parsing/column-rule-style-computed.html
 	Property column-rule-style value 'dashed'
 	Property column-rule-style value 'dotted'
@@ -1233,6 +1246,8 @@ css/css-multicol/parsing/column-rule-style-valid.html
 	e.style['column-rule-style'] = "solid" should set the property value
 css/css-multicol/parsing/column-rule-valid.html
 	e.style['column-rule'] = "10px" should set the property value
+	e.style['column-rule'] = "currentcolor hidden medium" should set the property value
+	e.style['column-rule'] = "currentcolor none medium" should set the property value
 	e.style['column-rule'] = "dotted" should set the property value
 	e.style['column-rule'] = "red" should set the property value
 css/css-multicol/parsing/column-rule-width-computed.html
@@ -1245,6 +1260,7 @@ css/css-multicol/parsing/column-rule-width-invalid.html
 	e.style['column-rule-width'] = "30%" should not set the property value
 	e.style['column-rule-width'] = "auto" should not set the property value
 css/css-multicol/parsing/column-rule-width-valid.html
+	e.style['column-rule-width'] = "0" should set the property value
 	e.style['column-rule-width'] = "10px" should set the property value
 	e.style['column-rule-width'] = "medium" should set the property value
 	e.style['column-rule-width'] = "thick" should set the property value
@@ -1269,6 +1285,7 @@ css/css-multicol/parsing/column-width-invalid.html
 	e.style['column-width'] = "auto 40px" should not set the property value
 	e.style['column-width'] = "none" should not set the property value
 css/css-multicol/parsing/column-width-valid.html
+	e.style['column-width'] = "0" should set the property value
 	e.style['column-width'] = "10px" should set the property value
 	e.style['column-width'] = "auto" should set the property value
 css/css-multicol/parsing/columns-computed.html
@@ -1300,10 +1317,18 @@ css/css-multicol/parsing/columns-invalid.html
 	e.style['columns'] = "initial initial" should not set the property value
 	e.style['columns'] = "none" should not set the property value
 css/css-multicol/parsing/columns-valid.html
+	e.style['columns'] = "0 1" should set the property value
 	e.style['columns'] = "0px 1" should set the property value
+	e.style['columns'] = "1 0" should set the property value
+	e.style['columns'] = "10em auto" should set the property value
 	e.style['columns'] = "10px 2" should set the property value
+	e.style['columns'] = "2 10px" should set the property value
+	e.style['columns'] = "3 auto" should set the property value
 	e.style['columns'] = "7" should set the property value
 	e.style['columns'] = "7em" should set the property value
+	e.style['columns'] = "auto 10em" should set the property value
+	e.style['columns'] = "auto 3" should set the property value
+	e.style['columns'] = "auto auto" should set the property value
 	e.style['columns'] = "auto" should set the property value
 	e.style['columns'] = "inherit" should set the property value
 	e.style['columns'] = "initial" should set the property value

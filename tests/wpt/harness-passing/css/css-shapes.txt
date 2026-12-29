@@ -2059,6 +2059,7 @@ css/css-shapes/parsing/shape-margin-invalid.html
 	e.style['shape-margin'] = "10" should not set the property value
 	e.style['shape-margin'] = "none" should not set the property value
 css/css-shapes/parsing/shape-margin-valid.html
+	e.style['shape-margin'] = "0" should set the property value
 	e.style['shape-margin'] = "10px" should set the property value
 	e.style['shape-margin'] = "20em" should set the property value
 	e.style['shape-margin'] = "37.5%" should set the property value

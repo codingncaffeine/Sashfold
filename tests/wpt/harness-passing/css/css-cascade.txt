@@ -519,6 +519,17 @@ css/css-cascade/all-prop-revert-layer.html
 	baseline-shift
 	baseline-source
 	block-size
+	border-block-end-color
+	border-block-end-style
+	border-block-end-width
+	border-block-start-color
+	border-block-start-style
+	border-block-start-width
+	border-bottom-color
+	border-bottom-left-radius
+	border-bottom-right-radius
+	border-bottom-style
+	border-bottom-width
 	border-collapse
 	border-end-end-radius
 	border-end-start-radius
@@ -527,9 +538,26 @@ css/css-cascade/all-prop-revert-layer.html
 	border-image-slice
 	border-image-source
 	border-image-width
+	border-inline-end-color
+	border-inline-end-style
+	border-inline-end-width
+	border-inline-start-color
+	border-inline-start-style
+	border-inline-start-width
+	border-left-color
+	border-left-style
+	border-left-width
+	border-right-color
+	border-right-style
+	border-right-width
 	border-spacing
 	border-start-end-radius
 	border-start-start-radius
+	border-top-color
+	border-top-left-radius
+	border-top-right-radius
+	border-top-style
+	border-top-width
 	bottom
 	box-decoration-break
 	box-shadow
@@ -555,7 +583,9 @@ css/css-cascade/all-prop-revert-layer.html
 	column-width
 	contain
 	contain-intrinsic-block-size
+	contain-intrinsic-height
 	contain-intrinsic-inline-size
+	contain-intrinsic-width
 	container-name
 	container-type
 	content
@@ -589,6 +619,10 @@ css/css-cascade/all-prop-revert-layer.html
 	font-size
 	font-stretch
 	font-style
+	font-synthesis-position
+	font-synthesis-small-caps
+	font-synthesis-style
+	font-synthesis-weight
 	font-variant-alternates
 	font-variant-caps
 	font-variant-east-asian

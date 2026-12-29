@@ -194,6 +194,7 @@ scroll-animations/css/animation-duration-auto.tentative.html
 	e.style['animation-duration'] = "auto" should set the property value
 scroll-animations/css/animation-shorthand.html
 	Animation shorthand can not be represented with same list length (specified)
+	Animation shorthand can not represent non-initial timelines (specified)
 	Property animation value '1s linear 1s 2 reverse forwards paused anim'
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim --timeline" should not set the property value
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim 2000" should not set the property value
@@ -201,6 +202,7 @@ scroll-animations/css/animation-shorthand.html
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim scroll()" should not set the property value
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim view()" should not set the property value
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim" should set the property value
+	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim1,\\n   1s linear 1s 2 reverse forwards paused anim2,\\n   1s linear 1s 2 reverse forwards paused anim3" should not set unrelated longhands
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim1,\\n   1s linear 1s 2 reverse forwards paused anim2,\\n   1s linear 1s 2 reverse forwards paused anim3" should set animation-delay
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim1,\\n   1s linear 1s 2 reverse forwards paused anim2,\\n   1s linear 1s 2 reverse forwards paused anim3" should set animation-direction
 	e.style['animation'] = "1s linear 1s 2 reverse forwards paused anim1,\\n   1s linear 1s 2 reverse forwards paused anim2,\\n   1s linear 1s 2 reverse forwards paused anim3" should set animation-duration
@@ -485,15 +487,19 @@ scroll-animations/css/scroll-timeline-shorthand.html
 	e.style['scroll-timeline'] = "--abc --abc" should not set the property value
 	e.style['scroll-timeline'] = "--abc inline" should set the property value
 	e.style['scroll-timeline'] = "--abc x" should set the property value
+	e.style['scroll-timeline'] = "--abc y" should not set unrelated longhands
 	e.style['scroll-timeline'] = "--abc y" should set scroll-timeline-axis
 	e.style['scroll-timeline'] = "--abc y" should set scroll-timeline-name
+	e.style['scroll-timeline'] = "--abc y, --def" should not set unrelated longhands
 	e.style['scroll-timeline'] = "--abc y, --def" should set scroll-timeline-name
 	e.style['scroll-timeline'] = "--abc" should set the property value
+	e.style['scroll-timeline'] = "--abc, --def" should not set unrelated longhands
 	e.style['scroll-timeline'] = "--abc, --def" should set scroll-timeline-name
 	e.style['scroll-timeline'] = "--auto" should set the property value
 	e.style['scroll-timeline'] = "--block block" should set the property value
 	e.style['scroll-timeline'] = "--inline block" should set the property value
 	e.style['scroll-timeline'] = "--inline inline" should set the property value
+	e.style['scroll-timeline'] = "--inline x" should not set unrelated longhands
 	e.style['scroll-timeline'] = "--inline x" should set scroll-timeline-axis
 	e.style['scroll-timeline'] = "--inline x" should set scroll-timeline-name
 	e.style['scroll-timeline'] = "--x block" should set the property value
@@ -685,21 +691,27 @@ scroll-animations/css/view-timeline-shorthand.html
 	e.style['view-timeline'] = "--a, --b, --c" should set the property value
 	e.style['view-timeline'] = "--abc #ff0000" should not set the property value
 	e.style['view-timeline'] = "--abc --abc" should not set the property value
+	e.style['view-timeline'] = "--abc 1px 2px" should not set unrelated longhands
 	e.style['view-timeline'] = "--abc 1px 2px" should set view-timeline-axis
 	e.style['view-timeline'] = "--abc 1px 2px" should set view-timeline-inset
 	e.style['view-timeline'] = "--abc 1px 2px" should set view-timeline-name
+	e.style['view-timeline'] = "--abc 1px inline" should not set unrelated longhands
 	e.style['view-timeline'] = "--abc 1px inline" should set view-timeline-axis
 	e.style['view-timeline'] = "--abc 1px inline" should set view-timeline-inset
 	e.style['view-timeline'] = "--abc 1px inline" should set view-timeline-name
+	e.style['view-timeline'] = "--abc 1px" should not set unrelated longhands
 	e.style['view-timeline'] = "--abc 1px" should set view-timeline-axis
 	e.style['view-timeline'] = "--abc 1px" should set view-timeline-inset
 	e.style['view-timeline'] = "--abc 1px" should set view-timeline-name
 	e.style['view-timeline'] = "--abc 500kg" should not set the property value
 	e.style['view-timeline'] = "--abc red red" should not set the property value
+	e.style['view-timeline'] = "--abc y" should not set unrelated longhands
 	e.style['view-timeline'] = "--abc y" should set view-timeline-axis
 	e.style['view-timeline'] = "--abc y" should set view-timeline-inset
 	e.style['view-timeline'] = "--abc y" should set view-timeline-name
+	e.style['view-timeline'] = "--abc y, --def" should not set unrelated longhands
 	e.style['view-timeline'] = "--abc y, --def" should set view-timeline-name
+	e.style['view-timeline'] = "--abc, --def" should not set unrelated longhands
 	e.style['view-timeline'] = "--abc, --def" should set view-timeline-name
 	e.style['view-timeline'] = "--abcd auto auto block" should set the property value
 	e.style['view-timeline'] = "--abcd auto block" should set the property value
@@ -709,6 +721,7 @@ scroll-animations/css/view-timeline-shorthand.html
 	e.style['view-timeline'] = "--auto" should set the property value
 	e.style['view-timeline'] = "--block block" should set the property value
 	e.style['view-timeline'] = "--inline block" should set the property value
+	e.style['view-timeline'] = "--inline x" should not set unrelated longhands
 	e.style['view-timeline'] = "--inline x" should set view-timeline-axis
 	e.style['view-timeline'] = "--inline x" should set view-timeline-inset
 	e.style['view-timeline'] = "--inline x" should set view-timeline-name

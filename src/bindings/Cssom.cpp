@@ -19,6 +19,7 @@
 #include "dom/Dom.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -184,6 +185,9 @@ struct CssomRule {
     std::string name; // the at-rule's name, lower case
     std::string prelude; // selectorText, the condition, the layer's name, the key...
     std::vector<css::Declaration> declarations;
+    // What the declarations were last read under (DeclarationStore::stamp);
+    // 0 once they have changed, until they are read again.
+    mutable std::uint64_t declarations_stamp = 0;
     std::vector<RulePtr> rules;
     CssomRule* parent = nullptr;
     // The rule written as text, kept until it or something in it changes:
@@ -835,6 +839,7 @@ void changed(SheetObject& sheet)
 
 void changed(RuleObject& rule)
 {
+    rule.rule->declarations_stamp = 0;
     unwritten(rule.rule.get());
     if (rule.sheet)
         changed(*rule.sheet);
@@ -1174,6 +1179,13 @@ public:
     {
         rule->declarations = std::move(declarations);
         changed(*object);
+    }
+    std::uint64_t stamp() const override
+    {
+        static std::atomic<std::uint64_t> last { 0 };
+        if (rule->declarations_stamp == 0)
+            rule->declarations_stamp = ++last;
+        return rule->declarations_stamp;
     }
     RulePtr rule;
     RuleObject* object; // kept alive by the declaration's owner_rule

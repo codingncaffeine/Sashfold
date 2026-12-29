@@ -11,6 +11,7 @@
 #include "css/Animation.h"
 #include "css/FontFeatures.h"
 #include "css/Parser.h"
+#include "bindings/Shorthands.h"
 #include "bindings/SpecifiedValue.h"
 #include "css/Alignment.h"
 #include "css/AnchorStyle.h"
@@ -26,7 +27,9 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -113,11 +116,79 @@ void serialize_token(css::Token const& token, std::string& out)
 // functions are simplified (css-values-4 §10.13). A custom property's value,
 // a selector and a rule's prelude are written as they stand.
 thread_local bool t_simplify_math = false;
+// Set while a standard property's value that waits on no var() is written:
+// its tokens take their canonical form (a space after a comma, a hash as
+// its color, a URL as a string). A value with a var() in it is written as
+// it stands (css-variables-1 §3.2), and so is a custom property's.
+thread_local bool t_canonical = false;
+
+// A hash that is a color, as the color it is (CSSOM §6.7.2, css-color-4
+// §15.2): rgb(), or rgba() when it is not opaque. nullopt when the hash
+// is not three, four, six or eight hexadecimal digits.
+std::optional<std::string> hex_color_text(std::string_view digits)
+{
+    if (digits.size() != 3 && digits.size() != 4 && digits.size() != 6 && digits.size() != 8)
+        return std::nullopt;
+    unsigned channels[4] = { 0, 0, 0, 255 };
+    bool const brief = digits.size() < 6;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        char const c = digits[i];
+        unsigned const digit = c >= '0' && c <= '9' ? static_cast<unsigned>(c - '0')
+            : c >= 'a' && c <= 'f' ? static_cast<unsigned>(c - 'a') + 10
+            : c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A') + 10
+                                   : 16;
+        if (digit == 16)
+            return std::nullopt;
+        if (brief)
+            channels[i] = digit * 17;
+        else
+            channels[i / 2] = i % 2 == 0 ? digit * 16 : (channels[i / 2] & 0xF0u) + digit;
+    }
+    std::string out = channels[3] == 255 ? "rgb(" : "rgba(";
+    out += std::to_string(channels[0]) + ", " + std::to_string(channels[1]) + ", " + std::to_string(channels[2]);
+    if (channels[3] != 255) {
+        // Two decimals when they give the byte back, three otherwise.
+        double alpha = std::round(channels[3] / 2.55) / 100;
+        if (std::lround(alpha * 255) != static_cast<long>(channels[3]))
+            alpha = std::round(channels[3] / 0.255) / 1000;
+        out += ", " + js::number_to_utf8(alpha);
+    }
+    return out + ")";
+}
 
 void serialize_values(std::vector<css::ComponentValue> const& values, std::string& out)
 {
-    for (css::ComponentValue const& value : values) {
+    for (std::size_t at = 0; at < values.size(); ++at) {
+        css::ComponentValue const& value = values[at];
         if (value.is_token()) {
+            // A standard property's value in its canonical form: a comma
+            // with a space after it and none before, a hash as its color.
+            if (t_canonical) {
+                using Type = css::Token::Type;
+                if (value.is_token(Type::Whitespace) && at + 1 < values.size() && values[at + 1].is_token(Type::Comma))
+                    continue;
+                if (value.is_token(Type::Url)) {
+                    // CSSOM §2.1 "serialize a URL": the function with its string.
+                    out += "url(\"";
+                    for (char const c : value.token().value) {
+                        if (c == '"' || c == '\\')
+                            out += '\\';
+                        out += c;
+                    }
+                    out += "\")";
+                    continue;
+                }
+                if (value.is_token(Type::Comma)) {
+                    out += at + 1 < values.size() && !values[at + 1].is_token(Type::Whitespace) ? ", " : ",";
+                    continue;
+                }
+                if (value.is_token(Type::Hash)) {
+                    if (std::optional<std::string> const color = hex_color_text(value.token().value)) {
+                        out += *color;
+                        continue;
+                    }
+                }
+            }
             serialize_token(value.token(), out);
         } else if (value.is_function()) {
             if (t_simplify_math && is_math_function(value.function().name)) {
@@ -155,92 +226,21 @@ std::optional<std::vector<std::string>> shorthand_parts(std::string const& name)
 std::string specified_text(css::Declaration const& declaration);
 std::string sides_text(std::string const& top, std::string const& right, std::string const& bottom, std::string const& left);
 
-// The shorthand that says what the declarations `at` begins say one part at
-// a time (CSSOM §6.7.2, "serialize a CSS declaration block"): every part of
-// it written by itself in this block with one importance, none of them
-// waiting on a var(), and a CSS-wide keyword only where all of them carry
-// it. The shorthand's name, its text, and the places of its parts.
-struct CollapsedShorthand {
-    std::string name;
-    std::string text;
-    std::vector<std::size_t> parts;
-};
+// A block's text as the declarations a script reads from it: one a
+// longhand it holds, a shorthand wherever one says what its longhands
+// hold (CSSOM §6.7.2, "serialize a CSS declaration block").
+// `kept`: the text is where the declarations are kept (a style
+// attribute), so whatever was written whole stays as it was written.
+std::string block_text(std::vector<css::Declaration> const& declarations, bool kept = false);
 
-std::optional<CollapsedShorthand> collapsed_shorthand(std::vector<css::Declaration> const& declarations, std::size_t at)
-{
-    static std::vector<std::string> const shorthands = [] {
-        std::vector<std::string> names { "inset", "inset-block", "inset-inline", "border-width", "border-style", "border-color",
-            "overflow", "overscroll-behavior", "gap", "place-content", "place-items", "place-self" };
-        for (std::string_view const box : { "margin", "padding", "scroll-margin", "scroll-padding" }) {
-            names.push_back(std::string(box));
-            names.push_back(std::string(box) + "-block");
-            names.push_back(std::string(box) + "-inline");
-        }
-        return names;
-    }();
-    std::string const& name = declarations[at].name;
-    for (std::string const& shorthand : shorthands) {
-        std::vector<std::string> const parts = *shorthand_parts(shorthand);
-        if (std::find(parts.begin(), parts.end(), name) == parts.end())
-            continue;
-        CollapsedShorthand found { shorthand, {}, {} };
-        std::vector<std::string> texts;
-        std::size_t wide = 0;
-        for (std::string const& part : parts) {
-            std::size_t place = declarations.size();
-            for (std::size_t i = declarations.size(); i-- > 0;) {
-                if (declarations[i].name == part) {
-                    place = i;
-                    break;
-                }
-            }
-            if (place == declarations.size() || declarations[place].important != declarations[at].important)
-                return std::nullopt;
-            css::Declaration const& declaration = declarations[place];
-            for (css::ComponentValue const& value : declaration.value) {
-                if (value.is_function() || value.is_block())
-                    return std::nullopt; // a var() cannot be shared out; other functions are left as written
-            }
-            texts.push_back(specified_text(declaration));
-            for (std::string_view const keyword : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" })
-                wide += ascii_ci_equals(texts.back(), keyword) ? 1 : 0;
-            found.parts.push_back(place);
-        }
-        if (wide != 0 && (wide != texts.size() || std::adjacent_find(texts.begin(), texts.end(), std::not_equal_to<>()) != texts.end()))
-            return std::nullopt;
-        // A later declaration of the shorthand itself has the last word on them.
-        for (std::size_t i = at; i < declarations.size(); ++i) {
-            if (declarations[i].name == shorthand)
-                return std::nullopt;
-        }
-        found.text = texts.size() == 4 ? sides_text(texts[0], texts[1], texts[2], texts[3])
-            : texts[0] == texts[1]     ? texts[0]
-                                       : texts[0] + " " + texts[1];
-        return found;
-    }
-    return std::nullopt;
-}
-
-// `collapse`: longhands that a shorthand can say are written as it (the text
-// a script reads). The style attribute keeps the declarations one by one,
-// since it is where they are kept.
-std::string serialize_declarations(std::vector<css::Declaration> const& declarations, bool collapse = false)
+// The declarations one by one as they are kept, each as it was written.
+std::string serialize_declarations(std::vector<css::Declaration> const& declarations)
 {
     std::string out;
-    std::vector<bool> written(declarations.size(), false);
-    for (std::size_t at = 0; at < declarations.size(); ++at) {
-        if (written[at])
-            continue;
-        css::Declaration const& declaration = declarations[at];
+    for (css::Declaration const& declaration : declarations) {
         if (!out.empty())
             out += ' ';
-        if (std::optional<CollapsedShorthand> const whole = collapse ? collapsed_shorthand(declarations, at) : std::nullopt) {
-            for (std::size_t const part : whole->parts)
-                written[part] = true;
-            out += whole->name + ": " + whole->text;
-        } else {
-            out += declaration.name + ": " + value_text(declaration);
-        }
+        out += declaration.name + ": " + value_text(declaration);
         if (declaration.important)
             out += " !important";
         out += ';';
@@ -300,7 +300,7 @@ void write_declarations(Realm::Internals& in, dom::Element& element, std::vector
         if (element.has_attribute("style"))
             set_attribute(in, element, "style", "");
     } else {
-        set_attribute(in, element, "style", serialize_declarations(declarations));
+        set_attribute(in, element, "style", block_text(declarations, true));
     }
     // The CSSOM wrote it: not inline style, so a style policy lets it be.
     for (dom::Attr& attribute : element.attributes()) {
@@ -382,47 +382,159 @@ std::optional<bool> edit_legacy_break(std::vector<css::Declaration>& declaration
     return edit_declaration(declarations, *longhand, word == "always" ? "page" : word, important);
 }
 
+// The longhands `all` sets: every property but direction and unicode-bidi
+// (css-cascade-5 §3.1).
+std::vector<std::string_view> const& all_longhands();
+
+// The longhands a name stands for: a shorthand's, `all`'s; null for a
+// longhand.
+std::vector<std::string_view> const* longhand_names(std::string_view name)
+{
+    return name == "all" ? &all_longhands() : css::shorthand_longhands(name);
+}
+
+std::optional<std::vector<css::Declaration>> longhands_of(css::Declaration const& declaration);
+
+// The properties that say one thing by the box's sides or by the flow of
+// the text are a group (css-logical-1 §4): which group a longhand is of,
+// and which of the two ways it says it. No group for any other property.
+struct LogicalGroup {
+    std::string group;
+    bool by_flow = false;
+};
+
+std::optional<LogicalGroup> logical_group(std::string_view name)
+{
+    static constexpr std::string_view sides[] = { "-top", "-right", "-bottom", "-left" };
+    static constexpr std::string_view flows[] = { "-block-start", "-block-end", "-inline-start", "-inline-end" };
+    for (std::string_view const box : { "margin", "padding", "scroll-margin", "scroll-padding", "inset" }) {
+        if (!name.starts_with(box))
+            continue;
+        std::string_view const rest = name.substr(box.size());
+        if (std::find(std::begin(sides), std::end(sides), rest) != std::end(sides))
+            return LogicalGroup { std::string(box), false };
+        if (std::find(std::begin(flows), std::end(flows), rest) != std::end(flows))
+            return LogicalGroup { std::string(box), true };
+    }
+    if (name == "top" || name == "right" || name == "bottom" || name == "left")
+        return LogicalGroup { "inset", false };
+    if (name.starts_with("border-")) {
+        for (std::string_view const part : { "-width", "-style", "-color" }) {
+            if (!name.ends_with(part))
+                continue;
+            std::string_view const side = name.substr(6, name.size() - 6 - part.size());
+            std::string const dashed = "-" + std::string(side);
+            if (std::find(std::begin(sides), std::end(sides), dashed) != std::end(sides))
+                return LogicalGroup { "border" + std::string(part), false };
+            if (std::find(std::begin(flows), std::end(flows), dashed) != std::end(flows))
+                return LogicalGroup { "border" + std::string(part), true };
+        }
+        for (std::string_view const corner : { "top-left", "top-right", "bottom-right", "bottom-left" }) {
+            if (name == "border-" + std::string(corner) + "-radius")
+                return LogicalGroup { "border-radius", false };
+        }
+        for (std::string_view const corner : { "start-start", "start-end", "end-start", "end-end" }) {
+            if (name == "border-" + std::string(corner) + "-radius")
+                return LogicalGroup { "border-radius", true };
+        }
+    }
+    static constexpr std::tuple<std::string_view, std::string_view, bool> others[] = { { "width", "size", false },
+        { "height", "size", false }, { "block-size", "size", true }, { "inline-size", "size", true }, { "min-width", "min-size", false },
+        { "min-height", "min-size", false }, { "min-block-size", "min-size", true }, { "min-inline-size", "min-size", true },
+        { "max-width", "max-size", false }, { "max-height", "max-size", false }, { "max-block-size", "max-size", true },
+        { "max-inline-size", "max-size", true }, { "overflow-x", "overflow", false }, { "overflow-y", "overflow", false },
+        { "overflow-block", "overflow", true }, { "overflow-inline", "overflow", true },
+        { "overscroll-behavior-x", "overscroll-behavior", false }, { "overscroll-behavior-y", "overscroll-behavior", false },
+        { "overscroll-behavior-block", "overscroll-behavior", true }, { "overscroll-behavior-inline", "overscroll-behavior", true },
+        { "contain-intrinsic-width", "contain-intrinsic-size", false }, { "contain-intrinsic-height", "contain-intrinsic-size", false },
+        { "contain-intrinsic-block-size", "contain-intrinsic-size", true },
+        { "contain-intrinsic-inline-size", "contain-intrinsic-size", true } };
+    for (auto const& [property, group, by_flow] : others) {
+        if (name == property)
+            return LogicalGroup { std::string(group), by_flow };
+    }
+    return std::nullopt;
+}
+
+// Whether two properties say the same thing the two different ways.
+bool crosses(std::string_view a, std::string_view b)
+{
+    std::optional<LogicalGroup> const first = logical_group(a);
+    if (!first)
+        return false;
+    std::optional<LogicalGroup> const second = logical_group(b);
+    return second && first->group == second->group && first->by_flow != second->by_flow;
+}
+
+// Takes out of a list every word on the properties `targets` names; a
+// shorthand that says other things too is split, the others staying where
+// it stood, each written by itself. Where the first of them stood: the
+// place a declaration set in their stead goes, the end of the list when a
+// shorthand that cannot be split (it waits on a var()) still speaks of them
+// after it.
+std::size_t take_out(std::vector<css::Declaration>& declarations, std::vector<std::string_view> const& targets, bool& changed)
+{
+    auto const is_target = [&](std::string_view name) { return std::find(targets.begin(), targets.end(), name) != targets.end(); };
+    std::vector<css::Declaration> kept;
+    constexpr std::size_t nowhere = static_cast<std::size_t>(-1);
+    std::size_t place = nowhere;
+    bool stuck = false;
+    for (css::Declaration& declaration : declarations) {
+        if (is_target(declaration.name)) {
+            if (place == nowhere)
+                place = kept.size();
+            changed = true;
+            continue;
+        }
+        std::vector<std::string_view> const* const names = longhand_names(declaration.name);
+        if (!names || std::none_of(names->begin(), names->end(), is_target)) {
+            kept.push_back(std::move(declaration));
+            continue;
+        }
+        if (std::all_of(names->begin(), names->end(), is_target)) {
+            if (place == nowhere)
+                place = kept.size();
+            changed = true;
+            continue;
+        }
+        std::optional<std::vector<css::Declaration>> const parts = longhands_of(declaration);
+        if (!parts || std::any_of(parts->begin(), parts->end(), [](css::Declaration const& part) { return part.value.empty(); })) {
+            kept.push_back(std::move(declaration));
+            stuck = true;
+            continue;
+        }
+        for (css::Declaration const& part : *parts) {
+            if (!is_target(part.name))
+                kept.push_back(part);
+            else if (place == nowhere)
+                place = kept.size();
+        }
+        changed = true;
+    }
+    declarations = std::move(kept);
+    return place == nowhere || stuck ? declarations.size() : place;
+}
+
 // Sets or removes one declaration of a list; whether the list changed.
 bool edit_declaration(std::vector<css::Declaration>& declarations, std::string const& name, std::string const& value, bool important)
 {
     std::string const lower = declaration_key(name);
     if (std::optional<bool> const legacy = edit_legacy_break(declarations, lower, value, important))
         return *legacy;
-    auto const existing = std::find_if(declarations.begin(), declarations.end(),
-        [&lower](css::Declaration const& d) { return d.name == lower; });
+    std::vector<std::string_view> const own { lower };
+    std::vector<std::string_view> const* const names = longhand_names(lower);
+    std::vector<std::string_view> const& targets = names ? *names : own;
     if (value.empty()) {
-        // One part of a shorthand removed: the shorthand's other parts
-        // stay, each written by itself where the shorthand stood.
+        // Removed: the property, or every longhand of the shorthand.
         bool changed = false;
-        for (std::size_t i = declarations.size(); i-- > 0;) {
-            std::vector<std::string_view> const* const longhands = css::shorthand_longhands(declarations[i].name);
-            if (!longhands || std::find(longhands->begin(), longhands->end(), lower) == longhands->end())
-                continue;
-            std::vector<css::Declaration> parts;
-            bool whole = true;
-            for (std::string_view const longhand : *longhands) {
-                std::optional<std::string> const text = part_of_shorthand(declarations[i], std::string(longhand));
-                std::vector<css::Declaration> parsed = text && !text->empty()
-                    ? css::parse_declaration_list(std::string(longhand) + ": " + *text) : std::vector<css::Declaration> {};
-                if (parsed.size() != 1) {
-                    whole = false;
-                    break;
-                }
-                parsed.front().important = declarations[i].important;
-                if (longhand != lower)
-                    parts.push_back(std::move(parsed.front()));
-            }
-            if (!whole)
-                continue;
-            declarations.erase(declarations.begin() + static_cast<std::ptrdiff_t>(i));
-            declarations.insert(declarations.begin() + static_cast<std::ptrdiff_t>(i), parts.begin(), parts.end());
-            changed = true;
+        take_out(declarations, targets, changed);
+        if (names) {
+            // The shorthand's own declaration, where it could not be split.
+            std::size_t const before = declarations.size();
+            std::erase_if(declarations, [&lower](css::Declaration const& d) { return d.name == lower; });
+            changed = changed || declarations.size() != before;
         }
-        auto const own = std::find_if(declarations.begin(), declarations.end(), [&lower](css::Declaration const& d) { return d.name == lower; });
-        if (own == declarations.end())
-            return changed;
-        declarations.erase(own);
-        return true;
+        return changed;
     }
     std::vector<css::Declaration> parsed = css::parse_declaration_list(lower + ": " + value);
     // Not one valid value of this property: ignored, as the CSSOM says
@@ -432,19 +544,35 @@ bool edit_declaration(std::vector<css::Declaration>& declarations, std::string c
         || !css::declaration_is_supported(parsed.front().name, parsed.front().value))
         return false;
     parsed.front().important = important;
-    // In its place, unless a shorthand written since says otherwise: then
-    // after it, where it has the last word.
-    bool const covered = existing != declarations.end() && std::any_of(existing, declarations.end(), [&lower](css::Declaration const& later) {
-        std::vector<std::string_view> const* const longhands = css::shorthand_longhands(later.name);
-        return longhands && std::find(longhands->begin(), longhands->end(), lower) != longhands->end();
-    });
-    if (existing != declarations.end() && !covered) {
-        *existing = parsed.front();
-    } else {
-        if (covered)
-            declarations.erase(existing);
-        declarations.push_back(parsed.front());
+    // In the place of what it replaces, else at the end. A shorthand is
+    // kept as it was set: the cascade reads it, and the object model reads
+    // its longhands out of it.
+    bool changed = false;
+    std::size_t place = take_out(declarations, targets, changed);
+    // After everything that says the same the other way (by the flow of the
+    // text for a side, by the sides for a flow), so that it has the last
+    // word on it (CSSOM §6.6.1, "set a CSS declaration").
+    for (std::size_t i = place; i < declarations.size(); ++i) {
+        std::vector<std::string_view> const said { declarations[i].name };
+        std::vector<std::string_view> const* const parts = longhand_names(declarations[i].name);
+        bool crossed = false;
+        for (std::string_view const part : parts ? *parts : said) {
+            for (std::string_view const target : targets)
+                crossed = crossed || crosses(part, target);
+        }
+        if (crossed)
+            place = declarations.size();
     }
+    if (names) {
+        for (std::size_t i = declarations.size(); i-- > 0;) {
+            if (declarations[i].name != lower)
+                continue;
+            declarations.erase(declarations.begin() + static_cast<std::ptrdiff_t>(i));
+            if (i < place)
+                --place;
+        }
+    }
+    declarations.insert(declarations.begin() + static_cast<std::ptrdiff_t>(std::min(place, declarations.size())), std::move(parsed.front()));
     return true;
 }
 
@@ -715,6 +843,40 @@ std::optional<std::string> overflow_specified(css::Declaration const& declaratio
     return css::overflow_property_text(style, name, true, length_text);
 }
 
+bool waits_on_var(std::vector<css::ComponentValue> const& values)
+{
+    return std::any_of(values.begin(), values.end(), [](css::ComponentValue const& value) {
+        if (value.is_function())
+            return ascii_ci_equals(value.function().name, "var") || waits_on_var(value.function().values);
+        return value.is_block() && waits_on_var(value.block().values);
+    });
+}
+
+// The properties every bare number of which is a length: a zero written
+// without a unit is 0px in what they write back.
+bool takes_only_lengths(std::string const& name)
+{
+    static std::unordered_set<std::string_view> const names = [] {
+        std::unordered_set<std::string_view> made = { "top", "right", "bottom", "left", "inset", "inset-block", "inset-inline",
+            "inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end", "width", "height", "min-width", "min-height",
+            "max-width", "max-height", "block-size", "inline-size", "min-block-size", "min-inline-size", "max-block-size",
+            "max-inline-size", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-block", "margin-inline",
+            "margin-block-start", "margin-block-end", "margin-inline-start", "margin-inline-end", "padding", "padding-top",
+            "padding-right", "padding-bottom", "padding-left", "padding-block", "padding-inline", "padding-block-start",
+            "padding-block-end", "padding-inline-start", "padding-inline-end", "border-width", "border-top-width", "border-right-width",
+            "border-bottom-width", "border-left-width", "border-block-width", "border-inline-width", "border-block-start-width",
+            "border-block-end-width", "border-inline-start-width", "border-inline-end-width", "border-radius", "border-top-left-radius",
+            "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "border-start-start-radius",
+            "border-start-end-radius", "border-end-start-radius", "border-end-end-radius", "border-spacing", "outline-width",
+            "outline-offset", "column-width", "column-rule-width", "flex-basis", "text-indent", "letter-spacing", "word-spacing",
+            "font-size", "text-decoration-thickness", "text-underline-offset", "-webkit-text-stroke-width", "shape-margin", "perspective",
+            "background-position", "background-size", "mask-position", "mask-size", "object-position", "perspective-origin", "cx", "cy",
+            "r", "rx", "ry", "x", "y" };
+        return made;
+    }();
+    return names.contains(name);
+}
+
 // A specified value in its canonical form where that is what it computes to
 // — keywords, px and percentages, for the properties of the modules whose
 // values are kept in files of their own — and as written otherwise.
@@ -724,9 +886,73 @@ std::string specified_text(css::Declaration const& declaration)
     std::string const& name = declaration.name;
     struct Simplify {
         bool before = t_simplify_math;
-        explicit Simplify(bool on) { t_simplify_math = on; }
-        ~Simplify() { t_simplify_math = before; }
-    } const simplify(!name.starts_with("--"));
+        bool canonical_before = t_canonical;
+        Simplify(bool on, bool canonical)
+        {
+            t_simplify_math = on;
+            t_canonical = canonical;
+        }
+        ~Simplify()
+        {
+            t_simplify_math = before;
+            t_canonical = canonical_before;
+        }
+    } const simplify(!name.starts_with("--"), !name.starts_with("--") && !waits_on_var(declaration.value));
+    // A bare zero where only a length may stand is 0px (css-values-4 §6.2).
+    if (takes_only_lengths(name)) {
+        bool zero = false;
+        for (css::ComponentValue const& value : declaration.value)
+            zero = zero || (value.is_token(Type::Number) && value.token().numeric_value == 0);
+        if (zero) {
+            css::Declaration lengths = declaration;
+            for (css::ComponentValue& value : lengths.value) {
+                if (!value.is_token(Type::Number) || value.token().numeric_value != 0)
+                    continue;
+                css::Token px;
+                px.type = Type::Dimension;
+                px.unit = "px";
+                value.value = std::move(px);
+            }
+            return specified_text(lengths);
+        }
+    }
+    if (name == "text-decoration-line") {
+        // Its lines in their order (css-text-decor-4 §2.1).
+        std::vector<css::ComponentValue const*> const words = significant_values(declaration);
+        std::string out;
+        std::size_t known = 0;
+        for (std::string_view const line : { "underline", "overline", "line-through", "blink", "spelling-error", "grammar-error" }) {
+            for (css::ComponentValue const* const word : words) {
+                if (word->is_token(Type::Ident) && ascii_ci_equals(word->token().value, line)) {
+                    out += (out.empty() ? "" : " ") + std::string(line);
+                    ++known;
+                }
+            }
+        }
+        if (known == words.size() && known > 1)
+            return out;
+    }
+    if (name == "border-image-slice" || name == "border-image-width" || name == "border-image-outset" || name == "border-image-repeat") {
+        // As few values as say them all, a slice's `fill` last.
+        std::vector<std::string> texts;
+        bool fill = false;
+        bool plain = true;
+        for (css::ComponentValue const* const word : significant_values(declaration)) {
+            if (word->is_token(Type::Ident) && ascii_ci_equals(word->token().value, "fill") && name == "border-image-slice") {
+                fill = true;
+                continue;
+            }
+            plain = plain && !(word->is_function() && ascii_ci_equals(word->function().name, "var"));
+            std::string text;
+            serialize_values({ *word }, text);
+            texts.push_back(std::move(text));
+        }
+        std::size_t const n = texts.size();
+        if (plain && name == "border-image-repeat" && n == 2)
+            return texts[0] == texts[1] ? texts[0] : texts[0] + " " + texts[1];
+        if (plain && name != "border-image-repeat" && n >= 1 && n <= 4)
+            return sides_text(texts[0], texts[n > 1 ? 1 : 0], texts[n > 2 ? 2 : 0], texts[n > 3 ? 3 : n > 1 ? 1 : 0]) + (fill ? " fill" : "");
+    }
     if (name == "color-scheme") {
         // Its schemes in their order, `only` last wherever it was written
         // (css-color-adjust-1 §2).
@@ -1045,29 +1271,360 @@ std::optional<std::string> part_of_shorthand(css::Declaration const& declaration
     return specified_text(one);
 }
 
-// Whether a border shorthand's declaration says something of the property
-// `name`: `border` of every border property but the radii, the collapse and
-// the spacing; a side's of that side's; `border-width` and its like of each
-// side's.
-bool border_shorthand_covers(std::string_view shorthand, std::string_view name)
+// What a shorthand's declaration gives each of its longhands, each as a
+// declaration of its own; nullopt for a declaration of a longhand, and for
+// a shorthand that cannot be shared out. A longhand waiting on the
+// shorthand's substitution has no value. The last ones are kept: a script
+// that walks a sheet's rules asks about the same declarations over and over.
+std::optional<std::vector<css::Declaration>> longhands_of(css::Declaration const& declaration)
 {
-    if (!name.starts_with("border-") || name == shorthand)
-        return false;
-    if (shorthand == "border")
-        return name.find("radius") == std::string_view::npos && name != "border-collapse" && name != "border-spacing";
-    for (std::string_view const side : { "border-top", "border-right", "border-bottom", "border-left" }) {
-        if (shorthand == side)
-            return name.starts_with(side) && name.size() > side.size() && name[side.size()] == '-' && name.find("radius") == std::string_view::npos;
+    using Type = css::Token::Type;
+    if (declaration.name == "all") {
+        std::vector<css::ComponentValue const*> const words = significant_values(declaration);
+        if (words.size() != 1 || !words[0]->is_token(Type::Ident))
+            return std::nullopt;
+        std::vector<css::Declaration> parts;
+        for (std::string_view const name : all_longhands())
+            parts.push_back({ std::string(name), { *words[0] }, declaration.important });
+        return parts;
     }
-    for (std::string_view const part : { "width", "style", "color" }) {
-        if (shorthand == std::string("border-") + std::string(part)) {
-            for (std::string_view const side : { "border-top-", "border-right-", "border-bottom-", "border-left-" }) {
-                if (name == std::string(side) + std::string(part))
-                    return true;
+    std::vector<std::string_view> const* const names = css::shorthand_longhands(declaration.name);
+    if (!names)
+        return std::nullopt;
+    thread_local std::unordered_map<std::string, std::optional<std::vector<css::Declaration>>> kept;
+    std::string key = declaration.name + (declaration.important ? "!" : ":") + value_text(declaration);
+    if (auto const found = kept.find(key); found != kept.end())
+        return found->second;
+    if (kept.size() >= 2048)
+        kept.clear();
+    // The shorthands read a part at a time, then the rest.
+    std::optional<std::vector<css::Declaration>> parts = std::vector<css::Declaration> {};
+    for (std::string_view const name : *names) {
+        std::optional<std::string> const text = part_of_shorthand(declaration, std::string(name));
+        if (!text) {
+            parts.reset();
+            break;
+        }
+        css::Declaration part { std::string(name), {}, declaration.important };
+        if (!text->empty()) {
+            std::vector<css::Declaration> parsed = css::parse_declaration_list(part.name + ": " + *text);
+            if (parsed.size() != 1) {
+                parts.reset();
+                break;
+            }
+            part.value = std::move(parsed.front().value);
+        }
+        parts->push_back(std::move(part));
+    }
+    if (!parts)
+        parts = expand_shorthand(declaration);
+    kept.emplace(std::move(key), parts);
+    return parts;
+}
+
+// A declaration block as the object model holds it (CSSOM §6.6.1): one
+// declaration a longhand or custom property, in the order they were last
+// set. The block itself is kept as it was written, shorthands and all,
+// since that is what the cascade reads; this is what a script sees of it.
+struct HeldLonghand {
+    std::string name;
+    std::string text; // nothing while it waits on a var() in its shorthand
+    bool important = false;
+    bool pending = false;
+    std::size_t source = 0; // the kept declaration that says it
+};
+
+struct HeldBlock {
+    std::vector<HeldLonghand> longhands;
+    std::unordered_map<std::string, std::size_t> places;
+    std::vector<css::Declaration> sources; // the declarations as they are kept
+
+    HeldLonghand const* find(std::string_view name) const
+    {
+        auto const found = places.find(std::string(name));
+        return found == places.end() ? nullptr : &longhands[found->second];
+    }
+};
+
+// A declaration's value as the block holds it: a CSS-wide keyword as
+// itself whatever the property, anything else as the property writes it.
+std::string held_text(css::Declaration const& declaration)
+{
+    if (!declaration.name.starts_with("--")) {
+        std::vector<css::ComponentValue const*> const words = significant_values(declaration);
+        if (words.size() == 1 && words[0]->is_token(css::Token::Type::Ident)) {
+            for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" }) {
+                if (ascii_ci_equals(words[0]->token().value, wide))
+                    return std::string(wide);
             }
         }
     }
+    return specified_text(declaration);
+}
+
+std::shared_ptr<HeldBlock const> held_block(std::vector<css::Declaration> const& declarations)
+{
+    struct Kept {
+        std::string text;
+        std::shared_ptr<HeldBlock const> block;
+    };
+    thread_local std::vector<Kept> kept;
+    std::string const text = serialize_declarations(declarations);
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        if (kept[i].text == text) {
+            if (i != 0)
+                std::rotate(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(i), kept.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            return kept.front().block;
+        }
+    }
+    // Set again, a property moves to the end; an important one is not
+    // unseated by one that is not (css-cascade-5 §6.4).
+    std::vector<HeldLonghand> all;
+    std::unordered_map<std::string, std::size_t> last;
+    auto const put = [&](HeldLonghand held) {
+        if (auto const found = last.find(held.name); found != last.end()) {
+            if (all[found->second].important && !held.important)
+                return;
+            all[found->second].name.clear();
+        }
+        last[held.name] = all.size();
+        all.push_back(std::move(held));
+    };
+    for (std::size_t i = 0; i < declarations.size(); ++i) {
+        css::Declaration const& declaration = declarations[i];
+        if (std::optional<std::vector<css::Declaration>> const parts = longhands_of(declaration)) {
+            for (css::Declaration const& part : *parts)
+                put({ part.name, part.value.empty() ? std::string() : held_text(part), part.important, part.value.empty(), i });
+        } else {
+            put({ declaration.name, held_text(declaration), declaration.important, false, i });
+        }
+    }
+    auto block = std::make_shared<HeldBlock>();
+    block->sources = declarations;
+    for (HeldLonghand& held : all) {
+        if (held.name.empty())
+            continue;
+        block->places[held.name] = block->longhands.size();
+        block->longhands.push_back(std::move(held));
+    }
+    if (kept.size() >= 32)
+        kept.pop_back();
+    kept.insert(kept.begin(), Kept { text, block });
+    return block;
+}
+
+// A style object's block. A rule's is kept by the number its declarations
+// were last read under, an element's by its style attribute's text: a
+// script that walks a sheet, or reads one element's style property after
+// property, pays for the block once.
+std::shared_ptr<HeldBlock const> held_block_of(StyleDeclarationObject const& style)
+{
+    if (style.store) {
+        std::uint64_t const stamp = style.store->stamp();
+        if (stamp == 0)
+            return held_block(style.store->read());
+        thread_local std::vector<std::pair<std::uint64_t, std::shared_ptr<HeldBlock const>>> kept;
+        for (std::size_t i = 0; i < kept.size(); ++i) {
+            if (kept[i].first != stamp)
+                continue;
+            if (i != 0)
+                std::rotate(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(i), kept.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            return kept.front().second;
+        }
+        std::shared_ptr<HeldBlock const> block = held_block(style.store->read());
+        if (kept.size() >= 64)
+            kept.pop_back();
+        kept.insert(kept.begin(), { stamp, block });
+        return block;
+    }
+    dom::Element const* const element = style.element();
+    dom::Attr const* const attribute = element ? element->find_attribute("style") : nullptr;
+    if (!attribute)
+        return held_block({});
+    thread_local std::vector<std::pair<std::string, std::shared_ptr<HeldBlock const>>> kept;
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        if (kept[i].first != attribute->value)
+            continue;
+        if (i != 0)
+            std::rotate(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(i), kept.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+        return kept.front().second;
+    }
+    std::shared_ptr<HeldBlock const> block = held_block(valid_declarations(attribute->value));
+    if (kept.size() >= 16)
+        kept.pop_back();
+    kept.insert(kept.begin(), { attribute->value, block });
+    return block;
+}
+
+// The shorthands read a part at a time before the rest were shared out:
+// each still writes its own value where it was written whole.
+bool writes_its_own_value(std::string const& name)
+{
+    for (std::string_view const known : { "position-try", "text-box", "vertical-align", "line-clamp", "-webkit-line-clamp",
+             "overflow-clip-margin", "scroll-timeline", "view-timeline", "animation", "animation-range" }) {
+        if (name == known)
+            return true;
+    }
     return false;
+}
+
+// A shorthand's value as the block says it: every longhand of it held,
+// with one importance, and a value of the shorthand that says them all.
+// `important` is given whether they are.
+std::optional<std::string> shorthand_value(HeldBlock const& block, std::string const& name, bool* important = nullptr,
+    bool as_written = false)
+{
+    std::vector<css::Declaration> const& declarations = block.sources;
+    std::vector<std::string_view> const* const names = longhand_names(name);
+    if (!names || names->empty())
+        return std::nullopt;
+    // One that could not be shared out is held whole, under its own name.
+    if (HeldLonghand const* const whole = block.find(name)) {
+        if (important)
+            *important = whole->important;
+        return whole->text;
+    }
+    HeldLonghand const* const first = block.find(names->front());
+    if (!first)
+        return std::nullopt;
+    bool one_source = true;
+    bool pending = false;
+    bool alike = true;
+    for (std::string_view const longhand : *names) {
+        HeldLonghand const* const held = block.find(longhand);
+        if (!held || held->important != first->important)
+            return std::nullopt;
+        one_source = one_source && held->source == first->source;
+        pending = pending || held->pending;
+        alike = alike && held->text == first->text;
+    }
+    if (important)
+        *important = first->important;
+    css::Declaration const& source = declarations[first->source];
+    bool const written_whole = one_source && source.name == name;
+    // Where the declarations are kept, a shorthand is only ever the one
+    // that was written: the cascade reads this text, and what it makes of a
+    // shorthand put together here is not what it was given.
+    if (as_written)
+        return written_whole ? std::optional(value_text(source)) : std::nullopt;
+    if (name == "all") {
+        // Only a CSS-wide keyword is a value of `all`.
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" }) {
+            if (alike && first->text == wide)
+                return first->text;
+        }
+        return std::nullopt;
+    }
+    // Waiting on a substitution, it can only be written as it was.
+    if (pending)
+        return written_whole ? std::optional(value_text(source)) : std::nullopt;
+    if (written_whole && writes_its_own_value(name))
+        return specified_text(source);
+    auto const text_of = [&](std::string_view longhand) {
+        HeldLonghand const* const held = block.find(longhand);
+        return held ? held->text : std::string();
+    };
+    if (std::optional<std::string> text = shorthand_text(name, text_of)) {
+        // Said only when it reads back as the same longhands: a value that
+        // lost something on the way is not the block's.
+        std::vector<css::Declaration> parsed = css::parse_declaration_list(name + ": " + *text);
+        std::optional<std::vector<css::Declaration>> const back
+            = parsed.size() == 1 ? longhands_of(parsed.front()) : std::optional<std::vector<css::Declaration>> {};
+        bool same = back.has_value();
+        for (std::size_t i = 0; same && i < back->size(); ++i) {
+            css::Declaration const& part = (*back)[i];
+            same = !part.value.empty() && held_text(part) == text_of(part.name);
+        }
+        if (same)
+            return text;
+    }
+    if (written_whole)
+        return specified_text(source);
+    return std::nullopt;
+}
+
+std::string block_text(std::vector<css::Declaration> const& declarations, bool kept)
+{
+    static std::unordered_set<std::string_view> const under_all(all_longhands().begin(), all_longhands().end());
+    std::shared_ptr<HeldBlock const> const block = held_block(declarations);
+    std::vector<bool> written(block->longhands.size(), false);
+    std::vector<bool> source_written(declarations.size(), false);
+    std::string out;
+    auto const write = [&](std::string const& name, std::string const& text, bool important) {
+        if (!out.empty())
+            out += ' ';
+        out += name + ": " + text;
+        if (important)
+            out += " !important";
+        out += ';';
+    };
+    for (std::size_t at = 0; at < block->longhands.size(); ++at) {
+        if (written[at])
+            continue;
+        HeldLonghand const& held = block->longhands[at];
+        // A longhand waiting on its shorthand's var(): the shorthand as it
+        // was written says it, once, where the first of them stands. What
+        // was set over it since comes after it.
+        if (held.pending) {
+            written[at] = true;
+            if (source_written[held.source])
+                continue;
+            source_written[held.source] = true;
+            css::Declaration const& source = declarations[held.source];
+            write(source.name, value_text(source), source.important);
+            continue;
+        }
+        bool done = false;
+        std::vector<std::string_view> candidates;
+        if (block->longhands.size() >= all_longhands().size() && under_all.contains(held.name))
+            candidates.push_back("all");
+        std::vector<std::string_view> const& owners = shorthands_of(held.name);
+        candidates.insert(candidates.end(), owners.begin(), owners.end());
+        for (std::string_view const shorthand : candidates) {
+            std::vector<std::string_view> const& names = *longhand_names(shorthand);
+            bool free = true;
+            for (std::string_view const longhand : names) {
+                auto const found = block->places.find(std::string(longhand));
+                free = free && found != block->places.end() && !written[found->second] && !block->longhands[found->second].pending;
+            }
+            if (!free)
+                continue;
+            // Not over a property between its longhands that says the same
+            // the other way: the order they stand in is what decides.
+            std::size_t first = block->longhands.size();
+            std::size_t last = 0;
+            for (std::string_view const longhand : names) {
+                std::size_t const place = block->places.find(std::string(longhand))->second;
+                first = std::min(first, place);
+                last = std::max(last, place);
+            }
+            bool crossed = false;
+            for (std::size_t between = first + 1; between < last && !crossed && last - first < 64; ++between) {
+                std::string const& other = block->longhands[between].name;
+                if (std::find(names.begin(), names.end(), other) != names.end() || !logical_group(other))
+                    continue;
+                for (std::string_view const longhand : names)
+                    crossed = crossed || crosses(longhand, other);
+            }
+            if (crossed)
+                continue;
+            bool important = false;
+            std::optional<std::string> const text = shorthand_value(*block, std::string(shorthand), &important, kept);
+            if (!text || text->empty())
+                continue;
+            for (std::string_view const longhand : names)
+                written[block->places.find(std::string(longhand))->second] = true;
+            write(std::string(shorthand), *text, important);
+            done = true;
+            break;
+        }
+        if (done)
+            continue;
+        written[at] = true;
+        css::Declaration const& source = declarations[held.source];
+        write(held.name, kept && source.name == held.name ? value_text(source) : held.text, held.important);
+    }
+    return out;
 }
 
 std::string declaration_value(StyleDeclarationObject const& style, std::string const& name)
@@ -1087,58 +1644,32 @@ std::string declaration_value(StyleDeclarationObject const& style, std::string c
             return value;
         return "";
     }
-    std::vector<css::Declaration> const declarations = declarations_of(style);
-    // The last word on it: its own declaration, or the part of a shorthand
-    // written since that falls to it.
-    std::optional<std::vector<std::string>> const own_parts = shorthand_parts(lower);
-    for (std::size_t i = declarations.size(); i-- > 0;) {
-        // A shorthand one of whose parts was written again since is read
-        // from its parts.
-        if (own_parts && std::find(own_parts->begin(), own_parts->end(), declarations[i].name) != own_parts->end())
-            break;
-        if (declarations[i].name == lower)
-            return specified_text(declarations[i]);
-        if (std::optional<std::string> const part = part_of_shorthand(declarations[i], lower))
-            return *part;
-        // A CSS-wide keyword on a border shorthand is every part's value.
-        if (border_shorthand_covers(declarations[i].name, lower)) {
-            std::string const text = value_text(declarations[i]);
-            for (std::string_view const keyword : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" }) {
-                if (text == keyword)
-                    return text;
-            }
-        }
-    }
-    // A shorthand whose every part was written by itself.
-    if (std::optional<std::vector<std::string>> const parts = shorthand_parts(lower)) {
-        std::vector<std::string> values;
-        std::optional<bool> important;
-        for (std::string const& part : *parts) {
-            values.push_back(declaration_value(style, part));
-            if (values.back().empty())
-                return "";
-            // A shorthand says nothing of parts some of which are !important and some not.
-            for (std::size_t i = declarations.size(); i-- > 0;) {
-                if (declarations[i].name == part || part_of_shorthand(declarations[i], part)) {
-                    if (important && *important != declarations[i].important)
-                        return "";
-                    important = declarations[i].important;
-                    break;
-                }
-            }
-        }
-        if (parts->size() == 4)
-            return sides_text(values[0], values[1], values[2], values[3]);
-        return values[0] == values[1] ? values[0] : values[0] + " " + values[1];
-    }
-    return "";
+    std::shared_ptr<HeldBlock const> const block = held_block_of(style);
+    if (longhand_names(lower))
+        return shorthand_value(*block, lower).value_or(std::string());
+    HeldLonghand const* const held = block->find(lower);
+    return held ? held->text : std::string();
 }
 
-// --- Computed values ----------------------------------------------------------------
+// Whether a property of the block is !important: a shorthand is when all
+// of its longhands are.
+bool declaration_important(StyleDeclarationObject const& style, std::string const& name)
+{
+    std::string const lower = declaration_key(name);
+    std::shared_ptr<HeldBlock const> const block = held_block_of(style);
+    std::vector<std::string_view> const own { lower };
+    std::vector<std::string_view> const* const names = longhand_names(lower);
+    if (HeldLonghand const* const whole = block->find(lower))
+        return whole->important;
+    for (std::string_view const longhand : names ? *names : own) {
+        HeldLonghand const* const held = block->find(longhand);
+        if (!held || !held->important)
+            return false;
+    }
+    return true;
+}
 
-// A length in px in six significant digits, as browsers write one, and
-// never finer than a thousandth below 1000 px: what layout's own arithmetic
-// leaves past that is noise.
+
 std::string px(float value)
 {
     double const v = static_cast<double>(value);
@@ -3482,6 +4013,19 @@ constexpr std::string_view computed_longhands[] = {
     "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "x", "y", "z-index", "-webkit-text-fill-color", "-webkit-text-stroke-color",
     "-webkit-text-stroke-width" };
 
+std::vector<std::string_view> const& all_longhands()
+{
+    static std::vector<std::string_view> const names = [] {
+        std::vector<std::string_view> list;
+        for (std::string_view const name : computed_longhands) {
+            if (name != "direction" && name != "unicode-bidi")
+                list.push_back(name);
+        }
+        return list;
+    }();
+    return names;
+}
+
 // Whether getComputedStyle's second argument leaves a style to answer
 // (CSSOM §9.1): one that does not start with a colon is ignored, so the
 // element's own style is the answer; one that does must be a pseudo-element
@@ -3856,6 +4400,24 @@ bool StyleDeclarationPrototype::delete_property(js::PropertyKey const& key)
     return Object::delete_property(key);
 }
 
+std::optional<js::PropertyDescriptor> StyleDeclarationObject::get_own_property(js::PropertyKey const& key) const
+{
+    if (key.is_index() && (element() || store)) {
+        js::Heap::NoCollect const guard(*heap()); // a fresh string the caller has not rooted yet
+        if (!computed) {
+            std::shared_ptr<HeldBlock const> const block = held_block_of(*this);
+            if (key.as_index() < block->longhands.size())
+                return js::PropertyDescriptor::data(js::Value::string(heap()->string(block->longhands[key.as_index()].name)), js::Enumerable);
+            return std::nullopt;
+        }
+        std::vector<std::string> const names = computed_names(internals(), *this);
+        if (key.as_index() < names.size())
+            return js::PropertyDescriptor::data(js::Value::string(heap()->string(names[key.as_index()])), js::Enumerable);
+        return std::nullopt;
+    }
+    return ElementBackedObject::get_own_property(key);
+}
+
 std::optional<js::Value> StyleDeclarationObject::get(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& receiver)
 {
     // The indexed getter: what item() names, undefined past the end.
@@ -3874,8 +4436,8 @@ std::optional<js::Value> StyleDeclarationObject::get(js::Interpreter& interprete
             return index < names.size() ? in.string(names[index]) : js::Value::undefined();
         }
         if (writable()) {
-            std::vector<css::Declaration> const declarations = declarations_of(*this);
-            return index < declarations.size() ? in.string(declarations[index].name) : js::Value::undefined();
+            std::shared_ptr<HeldBlock const> const block = held_block_of(*this);
+            return index < block->longhands.size() ? in.string(block->longhands[index].name) : js::Value::undefined();
         }
     }
     if (!key.is_atom() || ordinary_property(key))
@@ -4156,7 +4718,7 @@ void install_style(Realm::Internals& in)
                 return std::nullopt;
             if (!(*s)->writable())
                 return internals_of(interp).string("");
-            return internals_of(interp).string(serialize_declarations(declarations_of(**s), true));
+            return internals_of(interp).string(block_text(declarations_of(**s)));
         },
         [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
@@ -4184,7 +4746,7 @@ void install_style(Realm::Internals& in)
             return js::Value::number(static_cast<double>(computed_names(internals_of(interp), **s).size()));
         if (!(*s)->writable())
             return js::Value::number(0);
-        return js::Value::number(static_cast<double>(declarations_of(**s).size()));
+        return js::Value::number(static_cast<double>(held_block_of(**s)->longhands.size()));
     });
     define_getter(in, *style, "parentRule", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
@@ -4207,10 +4769,10 @@ void install_style(Realm::Internals& in)
         }
         if (!(*s)->writable())
             return internals_of(interp).string("");
-        std::vector<css::Declaration> const declarations = declarations_of(**s);
-        if (*index < 0 || *index >= static_cast<double>(declarations.size()))
+        std::shared_ptr<HeldBlock const> const block = held_block_of(**s);
+        if (*index < 0 || *index >= static_cast<double>(block->longhands.size()))
             return internals_of(interp).string("");
-        return internals_of(interp).string(declarations[static_cast<std::size_t>(*index)].name);
+        return internals_of(interp).string(block->longhands[static_cast<std::size_t>(*index)].name);
     });
     define_operation(interpreter, *style, "getPropertyValue", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
         std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
@@ -4241,11 +4803,7 @@ void install_style(Realm::Internals& in)
             return std::nullopt;
         if (!(*s)->writable())
             return internals.string("");
-        for (css::Declaration const& declaration : declarations_of(**s)) {
-            if (declaration.name == declaration_key(*name))
-                return internals.string(declaration.important ? "important" : "");
-        }
-        return internals.string("");
+        return internals.string(declaration_important(**s, *name) ? "important" : "");
     });
     define_operation(interpreter, *style, "setProperty", 2, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
         std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
@@ -4442,7 +5000,7 @@ namespace sashfold::bindings {
 
 std::string css_declarations_text(std::vector<css::Declaration> const& declarations)
 {
-    return serialize_declarations(declarations, true);
+    return block_text(declarations);
 }
 
 std::string css_values_text(std::vector<css::ComponentValue> const& values)

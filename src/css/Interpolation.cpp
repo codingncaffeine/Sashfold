@@ -871,69 +871,145 @@ std::string_view property_name(AnimatableProperty const& property) { return prop
 
 bool property_inherits(AnimatableProperty const& property) { return property.inherited; }
 
+namespace {
+
+std::unordered_map<std::string_view, std::vector<std::string_view>> const& shorthand_table()
+{
+    using Names = std::vector<std::string_view>;
+    static std::unordered_map<std::string_view, Names> const shorthands = [] {
+        std::unordered_map<std::string_view, Names> made = {
+            { "margin", { "margin-top", "margin-right", "margin-bottom", "margin-left" } },
+            { "margin-block", { "margin-block-start", "margin-block-end" } },
+            { "margin-inline", { "margin-inline-start", "margin-inline-end" } },
+            { "padding", { "padding-top", "padding-right", "padding-bottom", "padding-left" } },
+            { "padding-block", { "padding-block-start", "padding-block-end" } },
+            { "padding-inline", { "padding-inline-start", "padding-inline-end" } },
+            { "inset", { "top", "right", "bottom", "left" } },
+            { "inset-block", { "inset-block-start", "inset-block-end" } },
+            { "inset-inline", { "inset-inline-start", "inset-inline-end" } },
+            { "position-try", { "position-try-order", "position-try-fallbacks" } },
+            { "scroll-timeline", { "scroll-timeline-name", "scroll-timeline-axis" } },
+            { "text-box", { "text-box-trim", "text-box-edge" } },
+            { "vertical-align", { "baseline-source", "alignment-baseline", "baseline-shift" } },
+            { "view-timeline", { "view-timeline-name", "view-timeline-axis", "view-timeline-inset" } },
+            { "animation-range", { "animation-range-start", "animation-range-end" } },
+            { "animation", { "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count",
+                               "animation-direction", "animation-fill-mode", "animation-play-state", "animation-name", "animation-timeline" } },
+            { "transition", { "transition-property", "transition-duration", "transition-timing-function", "transition-delay",
+                                "transition-behavior" } },
+            { "scroll-margin", { "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left" } },
+            { "scroll-margin-block", { "scroll-margin-block-start", "scroll-margin-block-end" } },
+            { "scroll-margin-inline", { "scroll-margin-inline-start", "scroll-margin-inline-end" } },
+            { "scroll-padding", { "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left" } },
+            { "scroll-padding-block", { "scroll-padding-block-start", "scroll-padding-block-end" } },
+            { "scroll-padding-inline", { "scroll-padding-inline-start", "scroll-padding-inline-end" } },
+            { "line-clamp", { "max-lines", "block-ellipsis", "continue" } },
+            { "-webkit-line-clamp", { "max-lines", "block-ellipsis", "continue" } },
+            { "overflow-clip-margin",
+                { "overflow-clip-margin-top", "overflow-clip-margin-right", "overflow-clip-margin-bottom", "overflow-clip-margin-left" } },
+            { "overscroll-behavior", { "overscroll-behavior-x", "overscroll-behavior-y" } },
+            { "border-width", { "border-top-width", "border-right-width", "border-bottom-width", "border-left-width" } },
+            { "border-color", { "border-top-color", "border-right-color", "border-bottom-color", "border-left-color" } },
+            { "border-style", { "border-top-style", "border-right-style", "border-bottom-style", "border-left-style" } },
+            { "border-top", { "border-top-width", "border-top-style", "border-top-color" } },
+            { "border-right", { "border-right-width", "border-right-style", "border-right-color" } },
+            { "border-bottom", { "border-bottom-width", "border-bottom-style", "border-bottom-color" } },
+            { "border-left", { "border-left-width", "border-left-style", "border-left-color" } },
+            // `border` sets the sides and takes the border image back to
+            // nothing (css-backgrounds-3 §3.4).
+            { "border",
+                { "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-top-style",
+                    "border-right-style", "border-bottom-style", "border-left-style", "border-top-color", "border-right-color",
+                    "border-bottom-color", "border-left-color", "border-image-source", "border-image-slice", "border-image-width",
+                    "border-image-outset", "border-image-repeat" } },
+            { "border-block-width", { "border-block-start-width", "border-block-end-width" } },
+            { "border-block-style", { "border-block-start-style", "border-block-end-style" } },
+            { "border-block-color", { "border-block-start-color", "border-block-end-color" } },
+            { "border-inline-width", { "border-inline-start-width", "border-inline-end-width" } },
+            { "border-inline-style", { "border-inline-start-style", "border-inline-end-style" } },
+            { "border-inline-color", { "border-inline-start-color", "border-inline-end-color" } },
+            { "border-block-start", { "border-block-start-width", "border-block-start-style", "border-block-start-color" } },
+            { "border-block-end", { "border-block-end-width", "border-block-end-style", "border-block-end-color" } },
+            { "border-inline-start", { "border-inline-start-width", "border-inline-start-style", "border-inline-start-color" } },
+            { "border-inline-end", { "border-inline-end-width", "border-inline-end-style", "border-inline-end-color" } },
+            { "border-block",
+                { "border-block-start-width", "border-block-end-width", "border-block-start-style", "border-block-end-style",
+                    "border-block-start-color", "border-block-end-color" } },
+            { "border-inline",
+                { "border-inline-start-width", "border-inline-end-width", "border-inline-start-style", "border-inline-end-style",
+                    "border-inline-start-color", "border-inline-end-color" } },
+            { "border-image",
+                { "border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat" } },
+            { "border-radius",
+                { "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
+                    "border-bottom-left-radius" } },
+            { "outline", { "outline-color", "outline-style", "outline-width" } },
+            { "column-rule", { "column-rule-color", "column-rule-style", "column-rule-width" } },
+            { "columns", { "column-width", "column-count" } },
+            { "flex", { "flex-grow", "flex-shrink", "flex-basis" } },
+            { "flex-flow", { "flex-direction", "flex-wrap" } },
+            { "container", { "container-name", "container-type" } },
+            { "contain-intrinsic-size", { "contain-intrinsic-width", "contain-intrinsic-height" } },
+            { "gap", { "row-gap", "column-gap" } },
+            { "place-content", { "align-content", "justify-content" } },
+            { "place-items", { "align-items", "justify-items" } },
+            { "place-self", { "align-self", "justify-self" } },
+            { "overflow", { "overflow-x", "overflow-y" } },
+            { "background",
+                { "background-color", "background-image", "background-position", "background-size", "background-repeat",
+                    "background-origin", "background-clip", "background-attachment" } },
+            // `font` sets these and takes every other font-variant-* back to
+            // normal (css-fonts-4 §2.12).
+            { "font",
+                { "font-style", "font-variant-caps", "font-weight", "font-stretch", "font-size", "line-height", "font-family",
+                    "font-variant-ligatures", "font-variant-numeric", "font-variant-east-asian", "font-variant-alternates",
+                    "font-variant-position" } },
+            { "font-variant",
+                { "font-variant-ligatures", "font-variant-caps", "font-variant-alternates", "font-variant-numeric",
+                    "font-variant-east-asian", "font-variant-position" } },
+            { "font-synthesis",
+                { "font-synthesis-weight", "font-synthesis-style", "font-synthesis-small-caps", "font-synthesis-position" } },
+            { "mask",
+                { "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip",
+                    "mask-composite" } },
+            { "-webkit-mask",
+                { "-webkit-mask-image", "-webkit-mask-repeat", "-webkit-mask-position", "-webkit-mask-size",
+                    "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite" } },
+            { "list-style", { "list-style-type", "list-style-position", "list-style-image" } },
+            { "text-decoration",
+                { "text-decoration-line", "text-decoration-thickness", "text-decoration-style", "text-decoration-color" } },
+            { "text-wrap", { "text-wrap-mode", "text-wrap-style" } },
+            { "-webkit-text-stroke", { "-webkit-text-stroke-width", "-webkit-text-stroke-color" } },
+            { "marker", { "marker-start", "marker-mid", "marker-end" } },
+            { "grid-row", { "grid-row-start", "grid-row-end" } },
+            { "grid-column", { "grid-column-start", "grid-column-end" } },
+            { "grid-area", { "grid-row-start", "grid-column-start", "grid-row-end", "grid-column-end" } },
+            { "grid-template", { "grid-template-rows", "grid-template-columns", "grid-template-areas" } },
+            { "grid",
+                { "grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-auto-flow", "grid-auto-rows",
+                    "grid-auto-columns" } },
+        };
+        return made;
+    }();
+    return shorthands;
+}
+
+}
+
 std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
 {
-    static std::unordered_map<std::string_view, std::vector<std::string_view>> const shorthands = {
-        { "margin", { "margin-top", "margin-right", "margin-bottom", "margin-left" } },
-        { "padding", { "padding-top", "padding-right", "padding-bottom", "padding-left" } },
-        { "inset", { "top", "right", "bottom", "left" } },
-        { "position-try", { "position-try-order", "position-try-fallbacks" } },
-        { "scroll-timeline", { "scroll-timeline-name", "scroll-timeline-axis" } },
-        { "text-box", { "text-box-trim", "text-box-edge" } },
-        { "vertical-align", { "baseline-source", "alignment-baseline", "baseline-shift" } },
-        { "view-timeline", { "view-timeline-name", "view-timeline-axis", "view-timeline-inset" } },
-        { "animation-range", { "animation-range-start", "animation-range-end" } },
-        { "animation", { "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count",
-                           "animation-direction", "animation-fill-mode", "animation-play-state", "animation-name", "animation-timeline" } },
-        { "scroll-margin", { "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left" } },
-        { "scroll-padding", { "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left" } },
-        { "line-clamp", { "max-lines", "block-ellipsis", "continue" } },
-        { "-webkit-line-clamp", { "max-lines", "block-ellipsis", "continue" } },
-        { "overflow-clip-margin",
-            { "overflow-clip-margin-top", "overflow-clip-margin-right", "overflow-clip-margin-bottom", "overflow-clip-margin-left" } },
-        { "overscroll-behavior", { "overscroll-behavior-x", "overscroll-behavior-y" } },
-        { "border-width", { "border-top-width", "border-right-width", "border-bottom-width", "border-left-width" } },
-        { "border-color", { "border-top-color", "border-right-color", "border-bottom-color", "border-left-color" } },
-        { "border-style", { "border-top-style", "border-right-style", "border-bottom-style", "border-left-style" } },
-        { "border-top", { "border-top-width", "border-top-style", "border-top-color" } },
-        { "border-right", { "border-right-width", "border-right-style", "border-right-color" } },
-        { "border-bottom", { "border-bottom-width", "border-bottom-style", "border-bottom-color" } },
-        { "border-left", { "border-left-width", "border-left-style", "border-left-color" } },
-        { "border",
-            { "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-top-style",
-                "border-right-style", "border-bottom-style", "border-left-style", "border-top-color", "border-right-color",
-                "border-bottom-color", "border-left-color" } },
-        { "border-image",
-            { "border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat" } },
-        { "border-radius",
-            { "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
-                "border-bottom-left-radius" } },
-        { "outline", { "outline-color", "outline-style", "outline-width" } },
-        { "column-rule", { "column-rule-color", "column-rule-style", "column-rule-width" } },
-        { "columns", { "column-width", "column-count" } },
-        { "flex", { "flex-grow", "flex-shrink", "flex-basis" } },
-        { "flex-flow", { "flex-direction", "flex-wrap" } },
-        { "container", { "container-name", "container-type" } },
-        { "contain-intrinsic-size", { "contain-intrinsic-width", "contain-intrinsic-height" } },
-        { "gap", { "row-gap", "column-gap" } },
-        { "place-content", { "align-content", "justify-content" } },
-        { "place-items", { "align-items", "justify-items" } },
-        { "place-self", { "align-self", "justify-self" } },
-        { "overflow", { "overflow-x", "overflow-y" } },
-        { "background",
-            { "background-color", "background-image", "background-position", "background-size", "background-repeat",
-                "background-origin", "background-clip", "background-attachment" } },
-        { "font", { "font-style", "font-weight", "font-stretch", "font-size", "line-height", "font-family" } },
-        { "mask",
-            { "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip",
-                "mask-composite" } },
-        { "-webkit-mask",
-            { "-webkit-mask-image", "-webkit-mask-repeat", "-webkit-mask-position", "-webkit-mask-size",
-                "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite" } },
-        { "list-style", { "list-style-type", "list-style-position" } },
-    };
+    auto const& shorthands = shorthand_table();
     auto const found = shorthands.find(name);
     return found == shorthands.end() ? nullptr : &found->second;
+}
+
+std::vector<std::string_view> shorthand_names()
+{
+    std::vector<std::string_view> names;
+    for (auto const& [name, longhands] : shorthand_table())
+        names.push_back(name);
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 bool is_not_animatable(std::string_view name)

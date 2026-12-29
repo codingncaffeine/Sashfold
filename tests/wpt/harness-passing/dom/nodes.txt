@@ -4961,6 +4961,8 @@ dom/nodes/Node-cloneNode-svg.html
 	cloned <use> should have the right properties
 	cloned <use>'s xlink:href attribute should have the right properties
 dom/nodes/Node-cloneNode.html
+	createAttribute
+	createAttributeNS
 	createComment
 	createDocumentFragment
 	createElement with attributes
@@ -8095,6 +8097,7 @@ dom/nodes/Node-isEqualNode.html
 	processing instructions should be compared on target and data
 	text nodes should be compared on data
 dom/nodes/Node-isSameNode.html
+	attributes should be compared on reference
 	comments should be compared on reference
 	doctypes should be compared on reference
 	document fragments should be compared on reference
@@ -8192,6 +8195,7 @@ dom/nodes/Node-lookupPrefix.xhtml
 	Node.lookupPrefix 8
 	Node.lookupPrefix 9
 dom/nodes/Node-mutation-adoptNode.html
+	Adopting an element into a different document update's the element's owner doc as well as the owner docs of it's attributes
 	simple append of foreign div with text
 dom/nodes/Node-nodeName-xhtml.xhtml
 	For Comment nodes, nodeName should return "#comment".
@@ -13203,6 +13207,9 @@ dom/nodes/attach-shadow-realm-after-adoption.html
 	attachShadow() invoked via another realm's method uses the node document realm
 	attachShadow() on an adopted built-in host: shadow root uses the node document realm
 	attachShadow() on an adopted custom element host: shadow root uses the node document realm
+dom/nodes/attributes-namednodemap-cross-document.window.html
+	Moving an attribute between documents
+	Replacing an attribute across documents
 dom/nodes/attributes-namednodemap.html
 	an attribute set by setAttribute should be accessible as a field on the `attributes` field of an Element
 	an attribute with a null namespace should be accessible as a field on the `attributes` field of an Element

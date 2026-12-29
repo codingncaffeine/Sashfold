@@ -74,9 +74,12 @@ std::string_view property_name(AnimatableProperty const& property);
 // Whether the property inherits (a child's value comes from the parent's).
 bool property_inherits(AnimatableProperty const& property);
 
-// The longhands a shorthand sets, for the shorthands keyframes may name;
-// null for a name that is not one.
+// The longhands a shorthand sets, in the order a declaration block lists
+// them; null for a name that is not a shorthand. `all` is not in it: what
+// it sets is every property but two.
 std::vector<std::string_view> const* shorthand_longhands(std::string_view name);
+// Every shorthand's name, in alphabetical order.
+std::vector<std::string_view> shorthand_names();
 
 // Whether a name is one the animation APIs refuse outright: the animation
 // and transition properties themselves, and the few the specifications

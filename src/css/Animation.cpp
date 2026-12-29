@@ -2038,7 +2038,27 @@ struct StackValue {
     std::optional<AnimatedValue> typed;
     std::shared_ptr<ComputedStyle const> style;
     std::optional<Declaration> custom;
+    // `typed` is no longer what `style` holds: it was mixed with another
+    // value. One that is still its style's own keeps what a typed value
+    // cannot say, that a color is currentcolor.
+    bool mixed = false;
 };
+
+// Whether a value is the color the text has, for the one property whose
+// style says so reliably here: a text decoration's color, which the
+// text-decoration shorthand sets to currentcolor in every keyframe that
+// names only a line.
+bool is_text_color(AnimatableProperty const* property, StackValue const& value)
+{
+    return property && property_name(*property) == "text-decoration-color" && value.style && !value.mixed
+        && is_current_color(*property, *value.style);
+}
+
+// Whether both values are the color the text has: mixed, they still are.
+bool both_current_color(AnimatableProperty const* property, StackValue const& a, StackValue const& b)
+{
+    return is_text_color(property, a) && is_text_color(property, b);
+}
 
 // The keyframes' values, computed once per sampling of a box: a keyframe
 // value names a declaration, and a shorthand's style serves each longhand
@@ -2123,10 +2143,11 @@ StackValue combine(AnimatableProperty const* property, StackValue const& underly
     std::optional<AnimatedValue> const combined = operation == CompositeOperation::Add
         ? add_animated(*property, *underlying.typed, *value.typed)
         : accumulate_animated(*property, *underlying.typed, *value.typed, 1);
-    if (!combined)
+    if (!combined || both_current_color(property, underlying, value))
         return value;
     StackValue out = value;
     out.typed = combined;
+    out.mixed = true;
     return out;
 }
 
@@ -2222,8 +2243,11 @@ StackValue effect_value(KeyframeEffect const& effect, ComputedTiming const& timi
         if (effect.iteration_composite == IterationComposite::Accumulate && property && iteration > 0
             && std::isfinite(iteration) && end->value.typed && final_value.typed) {
             if (std::optional<AnimatedValue> const accumulated
-                = accumulate_animated(*property, *end->value.typed, *final_value.typed, iteration))
+                = accumulate_animated(*property, *end->value.typed, *final_value.typed, iteration);
+                accumulated && !both_current_color(property, end->value, final_value)) {
                 end->value.typed = accumulated;
+                end->value.mixed = true;
+            }
         }
         end->value = combine(property, underlying, end->value, end->composite.value_or(effect.composite));
     }
@@ -2234,9 +2258,12 @@ StackValue effect_value(KeyframeEffect const& effect, ComputedTiming const& timi
     double const distance = to.offset == from.offset ? 0 : (progress - from.offset) / (to.offset - from.offset);
     double const eased = from.easing->apply(distance);
     if (property && from.value.typed && to.value.typed) {
+        if (both_current_color(property, from.value, to.value))
+            return eased < 0.5 ? from.value : to.value;
         if (std::optional<AnimatedValue> const between = interpolate_animated(*property, *from.value.typed, *to.value.typed, eased)) {
             StackValue out = eased < 0.5 ? from.value : to.value;
             out.typed = between;
+            out.mixed = true;
             return out;
         }
     }
@@ -2345,7 +2372,7 @@ std::vector<AnimatedProperty> DocumentAnimations::sample(dom::Element const& ele
             if (!value.custom)
                 continue;
             result.custom = std::move(value.custom);
-        } else if (value.typed && result.property) {
+        } else if (value.typed && result.property && !is_text_color(result.property, value)) {
             result.value = std::move(value.typed);
         } else {
             if (!value.style || value.style == base_style)

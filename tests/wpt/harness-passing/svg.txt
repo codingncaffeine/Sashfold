@@ -940,6 +940,7 @@ svg/geometry/parsing/cx-invalid.svg
 	e.style['cx'] = "auto" should not set the property value
 svg/geometry/parsing/cx-valid.svg
 	e.style['cx'] = "-1px" should set the property value
+	e.style['cx'] = "0" should set the property value
 	e.style['cx'] = "4%" should set the property value
 	e.style['cx'] = "5ch" should set the property value
 	e.style['cx'] = "calc(2em + 3ex)" should set the property value
@@ -968,6 +969,7 @@ svg/geometry/parsing/cy-invalid.svg
 	e.style['cy'] = "auto" should not set the property value
 svg/geometry/parsing/cy-valid.svg
 	e.style['cy'] = "-1px" should set the property value
+	e.style['cy'] = "0" should set the property value
 	e.style['cy'] = "4%" should set the property value
 	e.style['cy'] = "5rem" should set the property value
 	e.style['cy'] = "calc(2em + 3ex)" should set the property value
@@ -1048,6 +1050,7 @@ svg/geometry/parsing/r-invalid.svg
 	e.style['r'] = "10px 20px" should not set the property value
 	e.style['r'] = "auto" should not set the property value
 svg/geometry/parsing/r-valid.svg
+	e.style['r'] = "0" should set the property value
 	e.style['r'] = "1px" should set the property value
 	e.style['r'] = "4%" should set the property value
 	e.style['r'] = "5vmin" should set the property value
@@ -1076,6 +1079,7 @@ svg/geometry/parsing/rx-invalid.svg
 	e.style['rx'] = "10px 20px" should not set the property value
 	e.style['rx'] = "none" should not set the property value
 svg/geometry/parsing/rx-valid.svg
+	e.style['rx'] = "0" should set the property value
 	e.style['rx'] = "1px" should set the property value
 	e.style['rx'] = "4%" should set the property value
 	e.style['rx'] = "5vw" should set the property value
@@ -1105,6 +1109,7 @@ svg/geometry/parsing/ry-invalid.svg
 	e.style['ry'] = "10px 20px" should not set the property value
 	e.style['ry'] = "none" should not set the property value
 svg/geometry/parsing/ry-valid.svg
+	e.style['ry'] = "0" should set the property value
 	e.style['ry'] = "1px" should set the property value
 	e.style['ry'] = "4%" should set the property value
 	e.style['ry'] = "5vh" should set the property value
@@ -1173,6 +1178,7 @@ svg/geometry/parsing/x-invalid.svg
 	e.style['x'] = "auto" should not set the property value
 svg/geometry/parsing/x-valid.svg
 	e.style['x'] = "-1px" should set the property value
+	e.style['x'] = "0" should set the property value
 	e.style['x'] = "4%" should set the property value
 	e.style['x'] = "5cm" should set the property value
 	e.style['x'] = "calc(2em + 3ex)" should set the property value
@@ -1201,6 +1207,7 @@ svg/geometry/parsing/y-invalid.svg
 	e.style['y'] = "auto" should not set the property value
 svg/geometry/parsing/y-valid.svg
 	e.style['y'] = "-1px" should set the property value
+	e.style['y'] = "0" should set the property value
 	e.style['y'] = "4%" should set the property value
 	e.style['y'] = "5mm" should set the property value
 	e.style['y'] = "calc(2em + 3ex)" should set the property value
@@ -3651,6 +3658,15 @@ svg/painting/parsing/marker-mid-invalid.svg
 svg/painting/parsing/marker-mid-valid.svg
 	e.style['marker-mid'] = "none" should set the property value
 	e.style['marker-mid'] = "url(\\"https://example.com/\\")" should set the property value
+svg/painting/parsing/marker-shorthand.svg
+	e.style['marker'] = "none" should not set unrelated longhands
+	e.style['marker'] = "none" should set marker-end
+	e.style['marker'] = "none" should set marker-mid
+	e.style['marker'] = "none" should set marker-start
+	e.style['marker'] = "url(\\"https://example.com/\\")" should not set unrelated longhands
+	e.style['marker'] = "url(\\"https://example.com/\\")" should set marker-end
+	e.style['marker'] = "url(\\"https://example.com/\\")" should set marker-mid
+	e.style['marker'] = "url(\\"https://example.com/\\")" should set marker-start
 svg/painting/parsing/marker-start-computed.svg
 	Property marker-start value 'none'
 	Property marker-start value 'url("https://example.com/")'
@@ -4379,6 +4395,7 @@ svg/pservers/parsing/stop-color-invalid.svg
 	e.style['stop-color'] = "rgb(10%, 20, 30%)" should not set the property value
 	e.style['stop-color'] = "rgba(-2, 300, 400%, -0.5)" should not set the property value
 svg/pservers/parsing/stop-color-valid.svg
+	e.style['stop-color'] = "#ffffff" should set the property value
 	e.style['stop-color'] = "currentcolor" should set the property value
 	e.style['stop-color'] = "rgb(255, 255, 255)" should set the property value
 	e.style['stop-color'] = "rgba(255, 255, 255, 0.4)" should set the property value
@@ -4833,6 +4850,7 @@ svg/text/parsing/inline-size-invalid.svg
 	e.style['inline-size'] = "40px 50%" should not set the property value
 	e.style['inline-size'] = "none" should not set the property value
 svg/text/parsing/inline-size-valid.svg
+	e.style['inline-size'] = "0" should set the property value
 	e.style['inline-size'] = "10px" should set the property value
 	e.style['inline-size'] = "20%" should set the property value
 	e.style['inline-size'] = "auto" should set the property value
@@ -4849,6 +4867,7 @@ svg/text/parsing/shape-margin-invalid.svg
 	e.style['shape-margin'] = "40px 50%" should not set the property value
 	e.style['shape-margin'] = "auto" should not set the property value
 svg/text/parsing/shape-margin-valid.svg
+	e.style['shape-margin'] = "0" should set the property value
 	e.style['shape-margin'] = "10px" should set the property value
 	e.style['shape-margin'] = "20%" should set the property value
 	e.style['shape-margin'] = "calc(2em + 3ex)" should set the property value
