@@ -2138,6 +2138,9 @@ struct Browser::Impl {
     // Settings that stand in place of the reader's while they are set: the
     // ones the browser was started with (--proxy).
     std::optional<net::ProxyConfig> proxy_override;
+    // Which extension's proxy settings were in force when last looked, and
+    // what they were: what the extensions that listen are told a change of.
+    std::string proxy_control_seen;
     // An input method's composing text in the shell's own fields (a
     // control's lives in its tab's ControlStates), and which field it is in.
     std::string preedit;
@@ -3074,6 +3077,9 @@ struct Browser::Impl {
             return;
         extensions_seen = now;
         startup_greeted = true;
+        // An extension that made proxy settings was turned off, taken away
+        // or put back: what is in force follows.
+        proxy_control_changed();
         std::vector<ext::Installed> const list = extensions->list();
         sync_extension_buttons(list);
         std::erase_if(side_pages, [&](SidePage& page) {
@@ -4600,6 +4606,154 @@ struct Browser::Impl {
         return failed(method + " is not supported yet.");
     }
 
+    // --- proxy ------------------------------------------------------------------------
+    // How far an extension may decide the proxy, in the API's words.
+    std::string proxy_level_for(std::string_view extension) const
+    {
+        if (proxy_override)
+            return "not_controllable"; // the browser was started with its own
+        std::optional<ProxyControl> const control = proxy_control();
+        if (!control)
+            return "controllable_by_this_extension";
+        return control->entry.id == extension ? "controlled_by_this_extension" : "controlled_by_other_extensions";
+    }
+
+    // A proxy as Chrome's rules write one.
+    static std::string proxy_rule_json(net::ProxyServer const& server)
+    {
+        std::string_view const scheme = server.kind == net::ProxyServer::Kind::Https ? "https"
+            : server.kind == net::ProxyServer::Kind::Socks4 ? "socks4" : server.kind == net::ProxyServer::Kind::Socks5 ? "socks5" : "http";
+        return "{\"scheme\":\"" + std::string(scheme) + "\",\"host\":" + ext::json_quoted(server.host) + ",\"port\":" + std::to_string(server.port) + "}";
+    }
+
+    // The proxy settings in force, as the API tells an extension of them:
+    // the value the controlling extension gave, as it gave it, to one that
+    // speaks its dialect; else what is in force in the asker's own.
+    std::string proxy_value_for(bool firefox) const
+    {
+        std::optional<ProxyControl> const control = proxy_override ? std::nullopt : proxy_control();
+        if (control && (control->entry.flavor == ext::Flavor::Firefox) == firefox)
+            return control->entry.proxy;
+        bool system = false;
+        net::ProxyConfig config;
+        if (proxy_override) {
+            config = *proxy_override;
+        } else if (control) {
+            system = control->proxy.system;
+            config = control->proxy.config;
+        } else {
+            system = settings().proxy == Settings::Proxy::System;
+            config = proxy_config_of(settings(), system_proxy);
+        }
+        auto const place_of = [](std::optional<net::ProxyServer> const& server) {
+            return server ? ext::json_quoted(server->key()) : std::string("\"\"");
+        };
+        std::string bypass;
+        for (std::string const& rule : config.bypass)
+            bypass += (bypass.empty() ? "" : ",") + rule;
+        if (firefox) {
+            if (system)
+                return "{\"proxyType\":\"system\"}";
+            if (config.mode == net::ProxyConfig::Mode::Script)
+                return "{\"proxyType\":\"autoConfig\",\"autoConfigUrl\":" + ext::json_quoted(config.script_url) + "}";
+            if (config.mode == net::ProxyConfig::Mode::Manual) {
+                return "{\"proxyType\":\"manual\",\"http\":" + place_of(config.http) + ",\"ssl\":" + place_of(config.https) + ",\"socks\":"
+                    + place_of(config.fallback) + ",\"passthrough\":" + ext::json_quoted(bypass) + "}";
+            }
+            return "{\"proxyType\":\"none\"}";
+        }
+        if (system)
+            return "{\"mode\":\"system\"}";
+        if (config.mode == net::ProxyConfig::Mode::Script) {
+            return "{\"mode\":\"pac_script\",\"pacScript\":{"
+                + (config.script.empty() ? "\"url\":" + ext::json_quoted(config.script_url) : "\"data\":" + ext::json_quoted(config.script)) + "}}";
+        }
+        if (config.mode == net::ProxyConfig::Mode::Manual) {
+            std::string rules;
+            auto const add = [&rules](std::string_view name, std::optional<net::ProxyServer> const& server) {
+                if (server)
+                    rules += (rules.empty() ? "" : ",") + ("\"" + std::string(name) + "\":") + proxy_rule_json(*server);
+            };
+            add("proxyForHttp", config.http);
+            add("proxyForHttps", config.https);
+            add("fallbackProxy", config.fallback);
+            std::string list;
+            for (std::string const& rule : config.bypass)
+                list += (list.empty() ? "" : ",") + ext::json_quoted(rule);
+            return "{\"mode\":\"fixed_servers\",\"rules\":{" + rules + (rules.empty() ? "" : ",") + "\"bypassList\":[" + list + "]}}";
+        }
+        return "{\"mode\":\"direct\"}";
+    }
+
+    // What is in force is put in force, and when it is another extension's
+    // doing than it was, or another value, the extensions that asked to
+    // decide the proxy hear of it: each with how far it may decide now.
+    void proxy_control_changed()
+    {
+        if (engine_self)
+            return;
+        std::optional<ProxyControl> const control = proxy_control();
+        std::string now = control ? control->entry.id + "\n" + control->entry.proxy : std::string();
+        use_proxy();
+        if (now == proxy_control_seen)
+            return;
+        proxy_control_seen = std::move(now);
+        if (extensions->bus().empty())
+            return;
+        auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
+        for (ext::Installed const& installed : extensions->list()) {
+            if (!installed.enabled || extensions->bus().contexts(installed.id).empty())
+                continue;
+            std::shared_ptr<ext::Loaded const> const extension = extensions->open(installed.id);
+            if (!extension || !extension->manifest.has_permission("proxy"))
+                continue;
+            extensions->bus().post_all(installed.id,
+                "{\"type\":\"event\",\"name\":\"proxy.settings.onChange\",\"args\":[{\"value\":"
+                    + proxy_value_for(installed.flavor == ext::Flavor::Firefox) + ",\"levelOfControl\":\"" + proxy_level_for(installed.id) + "\"}]}",
+                hears);
+        }
+    }
+
+    ext::ApiAnswer proxy_call(ext::Loaded const& extension, std::string const& method, JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        auto const failed = [&answer](std::string words) {
+            answer.error = std::move(words);
+            return answer;
+        };
+        if (!extension.manifest.has_permission("proxy"))
+            return failed("The extension's manifest does not ask for proxy.");
+        bool const firefox = extension.entry.flavor == ext::Flavor::Firefox;
+        if (method == "proxy.settings.get") {
+            answer.json = "{\"value\":" + proxy_value_for(firefox) + ",\"levelOfControl\":\"" + proxy_level_for(extension.entry.id) + "\"}";
+            return answer;
+        }
+        if (method == "proxy.settings.set") {
+            JsonValue const* const details = args.get("details");
+            JsonValue const* const value = details ? details->get("value") : nullptr;
+            if (!value)
+                return failed("proxy.settings.set needs a value.");
+            std::string why_not;
+            if (!ext::extension_proxy_of(*value, firefox, why_not))
+                return failed(why_not);
+            // (Kept with the extension, and in force at once where it is
+            // this extension's to decide.)
+            extensions->set_proxy(extension.entry.id, ext::json_text(*value));
+            proxy_control_changed();
+            if (firefox)
+                answer.json = proxy_level_for(extension.entry.id) == "controlled_by_this_extension" ? "true" : "false";
+            return answer;
+        }
+        if (method == "proxy.settings.clear") {
+            extensions->set_proxy(extension.entry.id, {});
+            proxy_control_changed();
+            if (firefox)
+                answer.json = "true";
+            return answer;
+        }
+        return failed(method + " is not supported yet.");
+    }
+
     // --- browsingData ---------------------------------------------------------------
     // What the reader's own "clear browsing data" clears, cleared for an
     // extension the reader installed that asked to: since a moment, of the
@@ -4880,6 +5034,8 @@ struct Browser::Impl {
             return identities_call(*extension, method, *args);
         if (method.starts_with("browsingData."))
             return browsing_data_call(*extension, method, *args);
+        if (method.starts_with("proxy."))
+            return proxy_call(*extension, method, *args);
         if (method == "cookies.getAllCookieStores") {
             if (!extension->manifest.has_permission("cookies"))
                 return failed("The extension's manifest does not ask for cookies.");
@@ -13781,13 +13937,46 @@ struct Browser::Impl {
         dirty.mark();
     }
 
-    // The proxy requests go through, by the reader's settings. The
-    // network's settings are the whole program's (net/Proxy.h).
+    // The extension whose proxy settings are in force, with what they come
+    // to: of the extensions that are on and made settings that can be read,
+    // the one installed last. (A page's own shell asks the store just the
+    // same: it draws the settings page, which names it.)
+    struct ProxyControl {
+        ext::Installed entry;
+        ext::ExtensionProxy proxy;
+    };
+    std::optional<ProxyControl> proxy_control() const
+    {
+        std::optional<ProxyControl> found;
+        for (ext::Installed const& entry : extensions->list()) {
+            if (!entry.enabled || entry.proxy.empty() || (found && found->entry.installed_at >= entry.installed_at))
+                continue;
+            std::optional<JsonValue> const value = JsonValue::parse(entry.proxy);
+            std::string why_not;
+            std::optional<ext::ExtensionProxy> proxy
+                = value ? ext::extension_proxy_of(*value, entry.flavor == ext::Flavor::Firefox, why_not) : std::nullopt;
+            if (proxy)
+                found = ProxyControl { entry, std::move(*proxy) };
+        }
+        return found;
+    }
+
+    // The proxy requests go through: what the browser was started with,
+    // else what an extension that controls it says, else the reader's
+    // settings. The network's settings are the whole program's
+    // (net/Proxy.h).
     void use_proxy()
     {
         if (engine_self)
             return;
-        net::ProxyConfig config = proxy_override ? *proxy_override : proxy_config_of(settings(), system_proxy);
+        net::ProxyConfig config;
+        if (proxy_override) {
+            config = *proxy_override;
+        } else if (std::optional<ProxyControl> const control = proxy_control()) {
+            config = control->proxy.system ? system_proxy : control->proxy.config;
+        } else {
+            config = proxy_config_of(settings(), system_proxy);
+        }
         // A proxy script is run by the script engine, which the network
         // layer is handed here.
         if (config.mode == net::ProxyConfig::Mode::Script)
@@ -14308,6 +14497,8 @@ struct Browser::Impl {
         for (std::string const& tag : system_languages)
             content.system_languages += (content.system_languages.empty() ? "" : ", ") + tag;
         content.proxy_overridden = proxy_override.has_value();
+        if (std::optional<ProxyControl> const control = proxy_control())
+            content.proxy_extension = control->entry.name;
         // What the system's proxy settings come to: each server by what it is for.
         if (system_proxy.mode == net::ProxyConfig::Mode::Manual) {
             auto const say = [&content](std::optional<net::ProxyServer> const& server, std::string_view what) {

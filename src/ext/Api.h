@@ -10,7 +10,9 @@
 // A stored value crosses the bridge as the JSON text the script made of it,
 // inside a JSON string: the host keeps and returns it without reading it.
 
+#include "core/Json.h"
 #include "ext/Store.h"
+#include "net/Proxy.h"
 
 #include <cstdint>
 #include <optional>
@@ -48,6 +50,20 @@ struct CookieStoreRef {
 std::string cookie_store_id(bool firefox, CookieStoreRef const& store);
 // Either browser's names are read, whoever asks; nullopt for anything else.
 std::optional<CookieStoreRef> parse_cookie_store_id(std::string_view id);
+
+// The proxy settings an extension made, read from the value it gave them
+// in: Chrome's ProxyConfig ({mode: "direct" | "system" | "fixed_servers" |
+// "pac_script" | "auto_detect", rules, pacScript}), or Firefox's
+// ({proxyType: "none" | "system" | "manual" | "autoConfig" | "autoDetect",
+// http, ssl, socks, socksVersion, passthrough, autoConfigUrl, httpProxyAll}).
+struct ExtensionProxy {
+    bool system = false; // the system's own settings are asked for: `config` says nothing
+    net::ProxyConfig config;
+};
+// Nothing, with why in words, for a value that is none of those, or that
+// asks for what is not here (finding a proxy script by itself on the
+// network).
+std::optional<ExtensionProxy> extension_proxy_of(JsonValue const& value, bool firefox, std::string& why_not);
 
 // Whether the method is one the shell that keeps the tabs answers (its
 // tabs and windows), which the page's host hands on to it.

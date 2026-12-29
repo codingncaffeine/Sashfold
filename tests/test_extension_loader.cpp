@@ -9,6 +9,7 @@
 #include "ext/Api.h"
 #include "ext/Requests.h"
 #include "ext/Store.h"
+#include "net/Proxy.h"
 #include "net/RequestOwner.h"
 #include "platform/Net.h"
 #include "ui/ShellLoader.h"
@@ -261,6 +262,90 @@ std::string text_in(JsonValue const& details, std::string_view key)
 }
 
 }
+
+// A proxy on loopback that forwards nothing: it wants to be signed in to,
+// as `wanted` (the value of a Proxy-Authorization field), and to whoever is
+// it serves a line of its own. What it was asked is kept, each request as
+// "<its first line's address> [<what it was signed in with>]".
+class SignInProxy {
+public:
+    explicit SignInProxy(std::string wanted)
+        : m_wanted(std::move(wanted))
+        , m_listener(*platform::TcpListener::listen_loopback())
+        , m_thread([this] { run(); })
+    {
+    }
+
+    ~SignInProxy()
+    {
+        m_stop = true;
+        if (auto poke = platform::TcpSocket::connect("127.0.0.1", m_listener.port()))
+            poke->close();
+        m_thread.join();
+    }
+
+    std::uint16_t port() const { return m_listener.port(); }
+
+    net::ProxyConfig settings() const
+    {
+        net::ProxyConfig config;
+        config.mode = net::ProxyConfig::Mode::Manual;
+        config.http = net::parse_proxy_address("127.0.0.1:" + std::to_string(port()));
+        return config;
+    }
+
+    std::string take()
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        std::string out;
+        for (std::string const& one : m_asked)
+            out += (out.empty() ? "" : " | ") + one;
+        m_asked.clear();
+        return out;
+    }
+
+private:
+    void run()
+    {
+        for (;;) {
+            std::optional<platform::TcpSocket> client = m_listener.accept();
+            if (!client || m_stop)
+                return;
+            std::string head;
+            while (!head.ends_with("\r\n\r\n")) {
+                std::uint8_t byte = 0;
+                if (client->receive(&byte, 1) <= 0)
+                    break;
+                head.push_back(static_cast<char>(byte));
+            }
+            // "GET http://host/path HTTP/1.1": the address is the second word.
+            std::string const line = head.substr(0, head.find("\r\n"));
+            std::size_t const first = line.find(' ');
+            std::size_t const second = line.find(' ', first + 1);
+            std::string const address = first == std::string::npos ? line : line.substr(first + 1, second - first - 1);
+            std::string signed_in;
+            std::string const field = "\r\nProxy-Authorization: ";
+            if (std::size_t const at = head.find(field); at != std::string::npos)
+                signed_in = head.substr(at + field.size(), head.find("\r\n", at + 2) - at - field.size());
+            {
+                std::lock_guard<std::mutex> const lock(m_mutex);
+                m_asked.push_back(address + " [" + signed_in + "]");
+            }
+            std::string const answer = signed_in == m_wanted
+                ? std::string("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nsigned in")
+                : std::string("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"the tunnel\"\r\n"
+                              "Content-Length: 6\r\nConnection: close\r\n\r\nlocked");
+            client->send_all(reinterpret_cast<std::uint8_t const*>(answer.data()), answer.size());
+        }
+    }
+
+    std::string m_wanted;
+    platform::TcpListener m_listener;
+    std::mutex m_mutex;
+    std::vector<std::string> m_asked;
+    std::atomic<bool> m_stop = false;
+    std::thread m_thread;
+};
 
 int main(int argc, char** argv)
 {
@@ -565,6 +650,117 @@ int main(int argc, char** argv)
         CHECK_EQ(names_in(cookies("getAll", "{\"storeId\":\"1\"}")), std::string("s")); // what the private fetches above were sent
         CHECK_EQ(cookies("getAllCookieStores", "{}"), std::string("[{\"id\":\"0\",\"tabIds\":[]}]"));
         store->bus().leave(asker);
+    }
+    // --- A proxy that asks to be signed in to ----------------------------------------
+    // An extension that listens for it (webRequest.onAuthRequired) is told
+    // who asks and how, and what it answers with is what the request goes
+    // again with; with no one to answer, or told to give up, the proxy's
+    // own answer is the response. The fixture is tests/fixtures/extensions/
+    // tunnel; the host fetched from is no host, so a response can only have
+    // come through the proxy.
+    {
+        std::string const kept_in = profile + "-proxy";
+        std::filesystem::remove_all(kept_in, error);
+        ui::ShellLoader loader;
+        std::shared_ptr<Store> const store = std::make_shared<Store>();
+        store->set_directory(kept_in);
+        CHECK(store->install(fixtures + "/tunnel", 1000).has_value());
+        std::string const tunnel = store->list().empty() ? std::string() : store->list().front().id;
+        loader.set_extensions(store);
+        net::Url const page = *net::parse_url("http://origin.test/page");
+        auto const fetch = [&](std::string const& path) {
+            return loader.load_resource(*net::parse_url("http://origin.test" + path), page, page.serialize(), net::ResourceRequest {},
+                net::RequestGuard {}, {});
+        };
+        auto const status_of = [](net::FetchResult const& result) { return result.response ? result.response->status : 0; };
+        std::string const right = "Basic dHVubmVsOmtleQ=="; // tunnel:key
+        std::string const answers_right = "{\"authCredentials\":{\"username\":\"tunnel\",\"password\":\"key\"}}";
+        std::string const listens = "{\"event\":\"onAuthRequired\",\"listener\":1,\"filter\":{\"urls\":[\"<all_urls>\"]},\"extra\":[\"asyncBlocking\"]}";
+
+        // With no one listening, the proxy's own answer is the response.
+        {
+            SignInProxy proxy(right);
+            net::set_proxy_config(proxy.settings());
+            net::FetchResult const unasked = fetch("/one");
+            CHECK_EQ(status_of(unasked), 407);
+            CHECK_EQ(body_of(unasked), std::string("locked"));
+            CHECK_EQ(proxy.take(), std::string("http://origin.test/one []"));
+        }
+        // One that listens and answers: told once, and the request goes
+        // again signed in. What worked is used from then on without asking.
+        {
+            SignInProxy proxy(right);
+            net::set_proxy_config(proxy.settings());
+            Listening listening(*store, tunnel, [&](Listening::Heard const&) { return answers_right; });
+            // (Its manifest asks to answer sign-ins, and for no other say over requests.)
+            CHECK_EQ(listening.call("webRequest.listen", listens), std::string("null"));
+            CHECK_EQ(listening.call("webRequest.listen", "{\"event\":\"onBeforeRequest\",\"listener\":2,\"filter\":{},\"extra\":[\"blocking\"]}"),
+                std::string("error: You do not have permission to use blocking webRequest listeners. Be sure to declare the webRequestBlocking permission in your manifest."));
+            net::FetchResult const served = fetch("/two");
+            CHECK_EQ(status_of(served), 200);
+            CHECK_EQ(body_of(served), std::string("signed in"));
+            CHECK_EQ(proxy.take(), std::string("http://origin.test/two [] | http://origin.test/two [" + right + "]"));
+            std::vector<Listening::Heard> const heard = listening.take();
+            CHECK_EQ(Listening::names(heard), std::string("onAuthRequired /two"));
+            if (heard.size() == 1) {
+                JsonValue const& details = heard.front().details;
+                CHECK_EQ(text_in(details, "isProxy"), std::string("true"));
+                CHECK_EQ(text_in(details, "scheme"), std::string("basic"));
+                CHECK_EQ(text_in(details, "realm"), std::string("the tunnel"));
+                CHECK_EQ(text_in(details, "statusCode"), std::string("407"));
+                JsonValue const* const challenger = details.get("challenger");
+                CHECK(challenger != nullptr);
+                if (challenger) {
+                    CHECK_EQ(text_in(*challenger, "host"), std::string("127.0.0.1"));
+                    CHECK_EQ(text_in(*challenger, "port"), std::to_string(proxy.port()));
+                }
+            }
+            net::FetchResult const again = fetch("/three");
+            CHECK_EQ(status_of(again), 200);
+            CHECK_EQ(proxy.take(), std::string("http://origin.test/three [" + right + "]"));
+            CHECK(listening.take().empty());
+        }
+        // One whose first answer is refused is told again, and may answer better.
+        {
+            SignInProxy proxy(right);
+            net::set_proxy_config(proxy.settings());
+            int asked = 0;
+            Listening listening(*store, tunnel, [&](Listening::Heard const&) {
+                return ++asked == 1 ? std::string("{\"authCredentials\":{\"username\":\"tunnel\",\"password\":\"wrong\"}}") : answers_right;
+            });
+            CHECK_EQ(listening.call("webRequest.listen", listens), std::string("null"));
+            CHECK_EQ(status_of(fetch("/four")), 200);
+            CHECK_EQ(asked, 2);
+            CHECK_EQ(proxy.take(),
+                std::string("http://origin.test/four [] | http://origin.test/four [Basic dHVubmVsOndyb25n] | http://origin.test/four [" + right + "]"));
+        }
+        // One that says to give up: the proxy's answer stands, asked once.
+        {
+            SignInProxy proxy(right);
+            net::set_proxy_config(proxy.settings());
+            Listening listening(*store, tunnel, [](Listening::Heard const&) { return std::string("{\"cancel\":true}"); });
+            CHECK_EQ(listening.call("webRequest.listen", listens), std::string("null"));
+            CHECK_EQ(status_of(fetch("/five")), 407);
+            CHECK_EQ(proxy.take(), std::string("http://origin.test/five []"));
+            CHECK_EQ(Listening::names(listening.take()), std::string("onAuthRequired /five"));
+        }
+        // One that is told and says nothing is not waited for past its time,
+        // and the proxy's answer stands.
+        {
+            SignInProxy proxy(right);
+            net::set_proxy_config(proxy.settings());
+            store->requests().set_patience(std::chrono::milliseconds(200));
+            Listening listening(*store, tunnel, [](Listening::Heard const&) { return std::string("(silent)"); });
+            CHECK_EQ(listening.call("webRequest.listen", listens), std::string("null"));
+            auto const started = std::chrono::steady_clock::now();
+            CHECK_EQ(status_of(fetch("/six")), 407);
+            auto const took = std::chrono::steady_clock::now() - started;
+            CHECK(took >= std::chrono::milliseconds(200) && took < std::chrono::seconds(4));
+            store->requests().set_patience(std::chrono::milliseconds(5000));
+        }
+        net::set_proxy_config({});
+        net::set_proxy_auth_ask(nullptr);
+        std::filesystem::remove_all(kept_in, error);
     }
     std::filesystem::remove_all(profile, error);
     return test::report("test_extension_loader");

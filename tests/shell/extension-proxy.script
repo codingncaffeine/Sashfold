@@ -1,0 +1,91 @@
+# An extension decides the proxy (Chrome's proxy.settings): it reads what is
+# in force and how far it may decide, sets servers of its own, hears of the
+# change, and gives the say back. While it has it, requests go where it
+# says; the settings page names it; and turned off, it has no say. The
+# fixture is tests/fixtures/extensions/tunnel; every host here is one that
+# never answers, so where a request was sent shows in why it failed.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/tunnel
+assert-text Installed Tunnel 1.0.
+side-panel 0
+advance 200
+
+# As a new profile has it: the system's, and the extension's to decide.
+in-side-panel page-script say("1 at first", chrome.proxy.settings.get({}).then(brief))
+advance 50
+in-side-panel assert-console 1 at first:system/controllable_by_this_extension (end)
+open http://origin.test/one
+assert-text could not connect to origin.test
+
+# Servers of its own: in force at once, told to whoever listens, and read
+# back as they were given.
+in-side-panel page-script say("2 set", chrome.proxy.settings.set({value: {mode: "fixed_servers", rules: {singleProxy: {host: "proxy.test", port: 8080}, bypassList: ["*.inside.test"]}}, scope: "regular"}))
+advance 50
+in-side-panel assert-console 2 set:null (end)
+in-side-panel assert-console heard 1 change:fixed_servers/controlled_by_this_extension (end)
+in-side-panel page-script say("3 read back", chrome.proxy.settings.get({}).then(told => brief(told) + " " + told.value.rules.singleProxy.host + ":" + told.value.rules.singleProxy.port + " " + told.value.rules.bypassList.join()))
+advance 50
+in-side-panel assert-console 3 read back:fixed_servers/controlled_by_this_extension proxy.test:8080 *.inside.test (end)
+open http://origin.test/two
+# (Beside the panel the page is narrow, and what it says is broken over two
+# lines: each is looked for by itself.)
+assert-text could not connect to the proxy at
+assert-text proxy.test:8080
+# A host on its list goes direct.
+open http://x.inside.test/
+assert-text could not connect to x.inside.test
+assert-no-text the proxy at
+
+# The settings page says whose doing it is.
+open about:settings?section=general
+assert-text extension Tunnel is setting the proxy
+assert-text Open add-ons
+
+# What is no proxy setting is refused, and what was set stays.
+in-side-panel page-script say("4 no mode", chrome.proxy.settings.set({value: {mode: "sideways"}}))
+in-side-panel page-script say("5 by itself", chrome.proxy.settings.set({value: {mode: "auto_detect"}}))
+in-side-panel page-script say("6 no rules", chrome.proxy.settings.set({value: {mode: "fixed_servers"}}))
+in-side-panel page-script say("7 no value", chrome.proxy.settings.set({}))
+advance 50
+in-side-panel assert-console 4 no mode refused:"sideways" is not a proxy mode. (end)
+in-side-panel assert-console 5 by itself refused:Finding the proxy settings on the network by itself (auto_detect) is not supported yet. (end)
+in-side-panel assert-console 6 no rules refused:The mode fixed_servers needs rules. (end)
+in-side-panel assert-console 7 no value refused:proxy.settings.set needs a value. (end)
+in-side-panel page-script say("8 still", chrome.proxy.settings.get({}).then(brief))
+advance 50
+in-side-panel assert-console 8 still:fixed_servers/controlled_by_this_extension (end)
+
+# Given back: the system's again, and requests go straight to their hosts.
+in-side-panel page-script say("9 cleared", chrome.proxy.settings.clear({}).then(() => chrome.proxy.settings.get({})).then(brief))
+advance 50
+in-side-panel assert-console 9 cleared:system/controllable_by_this_extension (end)
+in-side-panel assert-console heard 2 change:system/controllable_by_this_extension (end)
+open http://origin.test/three
+assert-text could not connect to origin.test
+assert-no-text the proxy at
+open about:settings?section=general
+# (One word, which no line break can part: it is on this page only when the
+# extension is named.)
+assert-no-text Tunnel
+
+# A script that picks the proxy: asked about each address.
+in-side-panel page-script say("10 script", chrome.proxy.settings.set({value: {mode: "pac_script", pacScript: {data: "function FindProxyForURL(url, host) { return host === 'picked.test' ? 'PROXY chosen.test:3128' : 'DIRECT'; }"}}}).then(() => chrome.proxy.settings.get({})).then(brief))
+advance 50
+in-side-panel assert-console 10 script:pac_script/controlled_by_this_extension (end)
+open http://picked.test/
+assert-text could not connect to the proxy at
+assert-text chosen.test:3128
+open http://other.test/
+assert-text could not connect to other.test
+assert-no-text the proxy at
+
+# Turned off by the reader, it has no say: what it set is not in force.
+open about:addons
+click-text Turn
+open http://picked.test/again
+assert-text could not connect to picked.test
+assert-no-text the proxy at
+open about:settings?section=general
+assert-no-text Tunnel

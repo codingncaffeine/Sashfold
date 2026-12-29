@@ -352,6 +352,7 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
         entry.enabled = earlier->enabled;
         entry.private_allowed = earlier->private_allowed && !entry.private_refused;
         entry.installed_at = earlier->installed_at;
+        entry.proxy = earlier->proxy;
     } else {
         entry.host = entry.flavor == Flavor::Firefox ? random_uuid() : entry.id;
     }
@@ -555,6 +556,21 @@ std::optional<std::pair<std::string, std::string>> Store::take_news(std::string_
     return std::nullopt;
 }
 
+bool Store::set_proxy(std::string_view id, std::string value_json)
+{
+    std::lock_guard lock(m_mutex);
+    for (Installed& entry : m_list) {
+        if (entry.id != id)
+            continue;
+        if (entry.proxy != value_json) {
+            entry.proxy = std::move(value_json);
+            ++m_changes;
+        }
+        return true;
+    }
+    return false;
+}
+
 bool Store::set_private_allowed(std::string_view id, bool allowed)
 {
     std::lock_guard lock(m_mutex);
@@ -635,6 +651,8 @@ std::string Store::json() const
         out += ", \"enabled\": " + std::string(entry.enabled ? "true" : "false");
         out += ", \"private\": " + std::string(entry.private_allowed ? "true" : "false");
         out += ", \"private_refused\": " + std::string(entry.private_refused ? "true" : "false");
+        if (!entry.proxy.empty())
+            out += ", \"proxy\": " + json_string(entry.proxy);
         out += ", \"installed\": " + std::to_string(entry.installed_at) + " }";
     }
     out += first ? "]\n}\n" : "\n  ]\n}\n";
@@ -676,6 +694,8 @@ bool Store::restore(std::string_view json)
             entry.private_allowed = allowed->as_bool() && !entry.private_refused;
         if (JsonValue const* const installed = item.get("installed"); installed && installed->is_number())
             entry.installed_at = static_cast<std::int64_t>(installed->as_number());
+        if (JsonValue const* const proxy = item.get("proxy"); proxy && proxy->is_string())
+            entry.proxy = proxy->as_string();
         bool const repeated = std::any_of(restored.begin(), restored.end(),
             [&](Installed const& one) { return one.id == entry.id || one.host == entry.host; });
         if (!repeated)

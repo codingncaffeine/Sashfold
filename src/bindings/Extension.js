@@ -143,7 +143,9 @@ function requestEvent(name)
             })));
             if (typeof answer.error === "string")
                 throw new Error_(answer.error);
-            listeners.push({ callback, number });
+            // (Added as "asyncBlocking", a listener answers by calling
+            // what it is handed after the details, in its own time.)
+            listeners.push({ callback, number, later: ArrayIsArray(extra) && extra.indexOf("asyncBlocking") >= 0 });
         },
         removeListener(callback) {
             const at = placeOf(callback);
@@ -161,23 +163,36 @@ function deliverRequest(event)
 {
     const listeners = requestListeners.get(event.event);
     let returned;
+    let answered = false;
+    // (Said once: a listener that answers twice is heard the first time.)
+    const answer = function (response) {
+        if (answered || event.reply === undefined)
+            return;
+        answered = true;
+        tell("webRequest.answer", { reply: event.reply, response: response !== null && typeof response === "object" ? response : null });
+    };
+    let later = false;
     if (listeners !== undefined) {
         for (const listener of listeners) {
             if (listener.number !== event.listener)
                 continue;
+            later = listener.later === true && event.reply !== undefined;
             try {
-                returned = listener.callback(event.details);
+                returned = later ? listener.callback(event.details, answer) : listener.callback(event.details);
             } catch (error) {
                 console_.error(error);
+                later = false; // it will not answer now: no answer is its answer
             }
             break;
         }
     }
     if (event.reply === undefined)
         return;
-    const answer = function (response) {
-        tell("webRequest.answer", { reply: event.reply, response: response !== null && typeof response === "object" ? response : null });
-    };
+    // One that answers in its own time is waited for through what it was
+    // handed; what it returned meanwhile says nothing, unless it is a
+    // promise, which is its answer as well as any.
+    if (later && !(returned !== null && typeof returned === "object" && typeof returned.then === "function"))
+        return;
     if (returned !== null && typeof returned === "object" && typeof returned.then === "function") {
         returned.then(answer, function (error) {
             console_.error(error);
@@ -1038,12 +1053,13 @@ if (asksFor("webRequest")) {
         // (Nothing here is remembered of a request once it is over.)
         handlerBehaviorChanged: method(function () {}),
     };
-    for (const name of ["onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived", "onResponseStarted", "onBeforeRedirect",
-        "onCompleted", "onErrorOccurred"])
+    // (onAuthRequired is raised when a proxy asks to be signed in to; a
+    // site that asks is not told of here yet.)
+    for (const name of ["onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived", "onAuthRequired", "onResponseStarted",
+        "onBeforeRedirect", "onCompleted", "onErrorOccurred"])
         requests[name] = requestEvent(name);
-    // Never raised: no request asks an extension for a name and password,
-    // and none of its answers is passed over.
-    ObjectAssign(requests, silentEvents(["onAuthRequired", "onActionIgnored"]));
+    // Never raised: none of an extension's answers is passed over.
+    ObjectAssign(requests, silentEvents(["onActionIgnored"]));
     waiting_namespaces.webRequest = requests;
 }
 if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAccess")) {
@@ -1580,6 +1596,36 @@ if (manifest().sidebar_action) {
         getTitle: sideCall("getTitle"),
         setIcon: sideCall("setIcon"),
     };
+}
+
+// --- proxy --------------------------------------------------------------------------
+// The proxy requests go through, for an extension that asked to decide it
+// (the shell keeps what it sets, with the extension, and puts it in force):
+// Chrome's settings object, and Firefox's of the same name with its own
+// shape of value. A proxy that asks to be signed in to is answered through
+// webRequest.onAuthRequired.
+if (asksFor("proxy")) {
+    const given = function (details) { return details === undefined || details === null ? {} : details; };
+    const proxy = {
+        settings: {
+            get: method(function (details) { return ask("proxy.settings.get", { details: given(details) }); }),
+            set: method(function (details) { return ask("proxy.settings.set", { details: given(details) }); }),
+            clear: method(function (details) { return ask("proxy.settings.clear", { details: given(details) }); }),
+            onChange: namedEvent("proxy.settings.onChange"),
+        },
+    };
+    if (gecko) {
+        // Not raised yet: a proxy chosen request by request (onRequest),
+        // and what went wrong with one (onError).
+        ObjectAssign(proxy, silentEvents(["onRequest", "onError"]));
+    } else {
+        // Not raised yet: what went wrong with a proxy.
+        ObjectAssign(proxy, silentEvents(["onProxyError"]), {
+            Mode: names("direct", "auto_detect", "pac_script", "fixed_servers", "system"),
+            Scheme: names("http", "https", "quic", "socks4", "socks5"),
+        });
+    }
+    waiting_namespaces.proxy = proxy;
 }
 
 // --- browsingData -------------------------------------------------------------------

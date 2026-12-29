@@ -554,8 +554,19 @@ int main(int argc, char** argv)
         CHECK(store.set_private_allowed(sample_id, true));
         CHECK(store.find(sample_id)->works_in(true));
         CHECK(!store.set_private_allowed("unknown", true));
+        // The proxy settings it made are kept with it, and outlive an update too.
+        CHECK(store.find(sample_id)->proxy.empty());
+        std::string const proxy_value = "{\"mode\":\"fixed_servers\",\"rules\":{\"singleProxy\":{\"host\":\"proxy.test\",\"port\":8080}}}";
+        std::uint64_t const before_proxy = store.changes();
+        CHECK(store.set_proxy(sample_id, proxy_value));
+        CHECK(store.changes() != before_proxy);
+        std::uint64_t const after_proxy = store.changes();
+        CHECK(store.set_proxy(sample_id, proxy_value)); // the same again: nothing changed
+        CHECK_EQ(store.changes(), after_proxy);
+        CHECK(!store.set_proxy("unknown", proxy_value));
         CHECK(store.install(fixtures + "/sample.crx", 3500).has_value()); // the same package again
         CHECK(store.find(sample_id)->private_allowed);
+        CHECK_EQ(store.find(sample_id)->proxy, proxy_value);
         CHECK(store.set_enabled(sample_id, false));
         CHECK(!store.find(sample_id)->works_in(true));
         CHECK(!store.find(sample_id)->works_in(false));
@@ -581,6 +592,8 @@ int main(int argc, char** argv)
         CHECK_EQ(again.json(), kept);
         CHECK(!again.find(sample_id)->enabled);
         CHECK(again.find(sample_id)->private_allowed);
+        CHECK_EQ(again.find(sample_id)->proxy, proxy_value);
+        CHECK(again.find("notes@example.org")->proxy.empty());
         CHECK(!again.find("notes@example.org")->private_allowed);
         CHECK(again.find("notes@example.org")->host == firefox_host);
         CHECK(again.open(sample_id) != nullptr);
@@ -1272,6 +1285,84 @@ int main(int argc, char** argv)
         }
         use_xpi_roots({});
         std::filesystem::remove_all(profile, error);
+    }
+
+    // The proxy settings an extension gives, read into the network's:
+    // Chrome's value and Firefox's, and what is refused with its reason.
+    {
+        std::string why = "left over from an earlier call";
+        auto const chrome = [&why](std::string_view json) { return extension_proxy_of(*JsonValue::parse(json), false, why); };
+        auto const firefox = [&why](std::string_view json) { return extension_proxy_of(*JsonValue::parse(json), true, why); };
+        using Mode = net::ProxyConfig::Mode;
+
+        std::optional<ExtensionProxy> direct = chrome(R"({"mode": "direct"})");
+        CHECK(direct && !direct->system && direct->config.mode == Mode::Direct);
+        CHECK(why.empty()); // what an earlier call left is no reason
+        std::optional<ExtensionProxy> const system = chrome(R"({"mode": "system"})");
+        CHECK(system && system->system);
+
+        // One proxy for everything.
+        std::optional<ExtensionProxy> const single
+            = chrome(R"({"mode": "fixed_servers", "rules": {"singleProxy": {"scheme": "socks5", "host": "Socks.Test", "port": 9050}, "bypassList": ["*.inside.test", "<local>", ""]}})");
+        CHECK(single && single->config.mode == Mode::Manual);
+        CHECK(single && single->config.fallback && single->config.fallback->key() == "socks5://socks.test:9050");
+        CHECK(single && !single->config.http && !single->config.https);
+        CHECK(single && single->config.bypass == std::vector<std::string>({ "*.inside.test", "<local>" }));
+        // One for each protocol; a scheme left out is http, a port left out the scheme's own.
+        std::optional<ExtensionProxy> const each = chrome(
+            R"({"mode": "fixed_servers", "rules": {"proxyForHttp": {"host": "web.test"}, "proxyForHttps": {"scheme": "https", "host": "secure.test"}, "fallbackProxy": {"scheme": "socks4", "host": "[::1]"}}})");
+        CHECK(each && each->config.http && each->config.http->key() == "http://web.test:80");
+        CHECK(each && each->config.https && each->config.https->key() == "https://secure.test:443");
+        CHECK(each && each->config.fallback && each->config.fallback->key() == "socks4://[::1]:1080");
+
+        // A script: its text, or where it is.
+        std::optional<ExtensionProxy> const data = chrome(R"({"mode": "pac_script", "pacScript": {"data": "function FindProxyForURL() { return 'DIRECT'; }"}})");
+        CHECK(data && data->config.mode == Mode::Script && data->config.script.starts_with("function FindProxyForURL") && data->config.script_url.empty());
+        std::optional<ExtensionProxy> const at = chrome(R"({"mode": "pac_script", "pacScript": {"url": "https://example.test/proxy.pac", "mandatory": true}})");
+        CHECK(at && at->config.mode == Mode::Script && at->config.script_url == "https://example.test/proxy.pac");
+
+        // Refused, each with its reason.
+        for (std::string_view const bad : {
+                 R"([])", R"({})", R"({"mode": "sideways"})", R"({"mode": "auto_detect"})", R"({"mode": "fixed_servers"})",
+                 R"({"mode": "fixed_servers", "rules": {}})", R"({"mode": "fixed_servers", "rules": {"singleProxy": {"port": 80}}})",
+                 R"({"mode": "fixed_servers", "rules": {"singleProxy": {"host": "a.test", "port": 70000}}})",
+                 R"({"mode": "fixed_servers", "rules": {"singleProxy": {"host": "a.test", "port": 80.5}}})",
+                 R"({"mode": "fixed_servers", "rules": {"singleProxy": {"scheme": "quic", "host": "a.test"}}})",
+                 R"({"mode": "fixed_servers", "rules": {"singleProxy": {"host": "user:secret@a.test"}}})",
+                 R"({"mode": "fixed_servers", "rules": {"singleProxy": {"host": "a.test"}, "proxyForHttp": {"host": "b.test"}}})",
+                 R"({"mode": "pac_script"})", R"({"mode": "pac_script", "pacScript": {}})" }) {
+            CHECK(!chrome(bad).has_value());
+            CHECK(!why.empty());
+        }
+        CHECK(!chrome(R"({"mode": "auto_detect"})").has_value());
+        CHECK(why.find("not supported yet") != std::string::npos);
+
+        // Firefox's value.
+        std::optional<ExtensionProxy> const none = firefox(R"({"proxyType": "none"})");
+        CHECK(none && !none->system && none->config.mode == Mode::Direct);
+        CHECK(firefox(R"({"proxyType": "system"})")->system);
+        std::optional<ExtensionProxy> const manual = firefox(
+            R"({"proxyType": "manual", "http": "web.test:3128", "ssl": "https://secure.test", "socks": "socks.test", "socksVersion": 4, "passthrough": "localhost, .inside.test ,10.0.0.0/8"})");
+        CHECK(manual && manual->config.mode == Mode::Manual);
+        CHECK(manual && manual->config.http && manual->config.http->key() == "http://web.test:3128");
+        CHECK(manual && manual->config.https && manual->config.https->key() == "https://secure.test:443");
+        CHECK(manual && manual->config.fallback && manual->config.fallback->key() == "socks4://socks.test:1080");
+        CHECK(manual && manual->config.bypass == std::vector<std::string>({ "localhost", ".inside.test", "10.0.0.0/8" }));
+        std::optional<ExtensionProxy> const five = firefox(R"({"proxyType": "manual", "socks": "socks.test:9"})");
+        CHECK(five && five->config.fallback && five->config.fallback->key() == "socks5://socks.test:9");
+        std::optional<ExtensionProxy> const all = firefox(R"({"proxyType": "manual", "http": "web.test:3128", "httpProxyAll": true})");
+        CHECK(all && all->config.https && all->config.https->key() == "http://web.test:3128");
+        std::optional<ExtensionProxy> const nothing = firefox(R"({"proxyType": "manual"})");
+        CHECK(nothing && nothing->config.mode == Mode::Direct); // by hand, with no server named: no proxy
+        std::optional<ExtensionProxy> const script = firefox(R"({"proxyType": "autoConfig", "autoConfigUrl": "https://example.test/proxy.pac"})");
+        CHECK(script && script->config.mode == Mode::Script && script->config.script_url == "https://example.test/proxy.pac");
+        for (std::string_view const bad : { R"({})", R"({"proxyType": "autoDetect"})", R"({"proxyType": "autoConfig"})",
+                 R"({"proxyType": "manual", "http": "ftp://old.test"})", R"({"mode": "direct"})" }) {
+            CHECK(!firefox(bad).has_value());
+            CHECK(!why.empty());
+        }
+        // And Chrome's reader does not take Firefox's value.
+        CHECK(!chrome(R"({"proxyType": "none"})").has_value());
     }
 
     return test::report("test_extensions");

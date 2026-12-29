@@ -529,10 +529,190 @@ std::optional<CookieStoreRef> parse_cookie_store_id(std::string_view id)
     return CookieStoreRef { false, number };
 }
 
+namespace {
+
+// A proxy as Chrome's rules name one: {scheme, host, port}, the scheme
+// "http" when none is said.
+std::optional<net::ProxyServer> rule_server(JsonValue const* rule, std::string& why_not)
+{
+    if (!rule || !rule->is_object())
+        return std::nullopt;
+    JsonValue const* const host = rule->get("host");
+    if (!host || !host->is_string() || host->as_string().empty()) {
+        why_not = "A proxy server needs a host.";
+        return std::nullopt;
+    }
+    std::string scheme = "http";
+    if (JsonValue const* const named = rule->get("scheme"); named && named->is_string())
+        scheme = named->as_string();
+    net::ProxyServer server;
+    if (scheme == "http")
+        server.kind = net::ProxyServer::Kind::Http;
+    else if (scheme == "https")
+        server.kind = net::ProxyServer::Kind::Https;
+    else if (scheme == "socks4")
+        server.kind = net::ProxyServer::Kind::Socks4;
+    else if (scheme == "socks5")
+        server.kind = net::ProxyServer::Kind::Socks5;
+    else {
+        why_not = "A proxy server of the scheme \"" + scheme + "\" is not supported.";
+        return std::nullopt;
+    }
+    // (Read as an address is everywhere else: brackets, case and all.)
+    std::optional<net::ProxyServer> const read = net::parse_proxy_address(host->as_string(), server.kind);
+    if (!read || read->direct() || !read->username.empty()) {
+        why_not = "\"" + host->as_string() + "\" is not a proxy server's host.";
+        return std::nullopt;
+    }
+    server.host = read->host;
+    server.port = server.kind == net::ProxyServer::Kind::Https ? 443 : server.kind == net::ProxyServer::Kind::Http ? 80 : 1080;
+    if (JsonValue const* const port = rule->get("port"); port && port->is_number()) {
+        double const number = port->as_number();
+        if (number < 1 || number > 65535 || number != static_cast<double>(static_cast<int>(number))) {
+            why_not = "A proxy server's port is a number from 1 to 65535.";
+            return std::nullopt;
+        }
+        server.port = static_cast<std::uint16_t>(number);
+    }
+    return server;
+}
+
+std::string text_member(JsonValue const& value, std::string_view key)
+{
+    JsonValue const* const member = value.get(key);
+    return member && member->is_string() ? member->as_string() : std::string();
+}
+
+}
+
+std::optional<ExtensionProxy> extension_proxy_of(JsonValue const& value, bool firefox, std::string& why_not)
+{
+    why_not.clear();
+    ExtensionProxy out;
+    if (!value.is_object()) {
+        why_not = "The proxy settings are an object.";
+        return std::nullopt;
+    }
+    if (firefox) {
+        std::string const type = text_member(value, "proxyType");
+        if (type == "none")
+            return out;
+        if (type == "system") {
+            out.system = true;
+            return out;
+        }
+        if (type == "autoConfig") {
+            out.config.script_url = text_member(value, "autoConfigUrl");
+            if (out.config.script_url.empty()) {
+                why_not = "autoConfig needs an autoConfigUrl.";
+                return std::nullopt;
+            }
+            out.config.mode = net::ProxyConfig::Mode::Script;
+            return out;
+        }
+        if (type == "manual") {
+            auto const server = [&](std::string_view key, net::ProxyServer::Kind unsaid) -> std::optional<net::ProxyServer> {
+                std::string const text = text_member(value, key);
+                std::optional<net::ProxyServer> read = text.empty() ? std::nullopt : net::parse_proxy_address(text, unsaid);
+                if (!text.empty() && (!read || read->direct()))
+                    why_not = "\"" + text + "\" is not a proxy's address.";
+                return read;
+            };
+            out.config.http = server("http", net::ProxyServer::Kind::Http);
+            out.config.https = server("ssl", net::ProxyServer::Kind::Http);
+            JsonValue const* const version = value.get("socksVersion");
+            bool const four = version && version->is_number() && version->as_number() == 4;
+            out.config.fallback = server("socks", four ? net::ProxyServer::Kind::Socks4 : net::ProxyServer::Kind::Socks5);
+            if (!why_not.empty())
+                return std::nullopt;
+            // One proxy for every protocol.
+            if (JsonValue const* const all = value.get("httpProxyAll"); all && all->is_bool() && all->as_bool() && out.config.http)
+                out.config.https = out.config.http;
+            std::string const passed = text_member(value, "passthrough");
+            std::string_view rest = passed;
+            while (!rest.empty()) {
+                std::size_t const end = std::min(rest.find(','), rest.size());
+                std::string_view one = rest.substr(0, end);
+                while (!one.empty() && one.front() == ' ')
+                    one.remove_prefix(1);
+                while (!one.empty() && one.back() == ' ')
+                    one.remove_suffix(1);
+                if (!one.empty())
+                    out.config.bypass.emplace_back(one);
+                rest.remove_prefix(std::min(end + 1, rest.size()));
+            }
+            if (out.config.http || out.config.https || out.config.fallback)
+                out.config.mode = net::ProxyConfig::Mode::Manual;
+            return out;
+        }
+        why_not = type == "autoDetect" ? std::string("Finding the proxy settings on the network by itself (autoDetect) is not supported yet.")
+                                       : "\"" + type + "\" is not a proxyType.";
+        return std::nullopt;
+    }
+    std::string const mode = text_member(value, "mode");
+    if (mode == "direct")
+        return out;
+    if (mode == "system") {
+        out.system = true;
+        return out;
+    }
+    if (mode == "pac_script") {
+        JsonValue const* const script = value.get("pacScript");
+        if (!script || !script->is_object()) {
+            why_not = "The mode pac_script needs a pacScript.";
+            return std::nullopt;
+        }
+        out.config.script = text_member(*script, "data");
+        out.config.script_url = text_member(*script, "url");
+        if (out.config.script.empty() && out.config.script_url.empty()) {
+            why_not = "A pacScript has data or a url.";
+            return std::nullopt;
+        }
+        out.config.mode = net::ProxyConfig::Mode::Script;
+        return out;
+    }
+    if (mode == "fixed_servers") {
+        JsonValue const* const rules = value.get("rules");
+        if (!rules || !rules->is_object()) {
+            why_not = "The mode fixed_servers needs rules.";
+            return std::nullopt;
+        }
+        std::optional<net::ProxyServer> const single = rule_server(rules->get("singleProxy"), why_not);
+        std::optional<net::ProxyServer> const http = rule_server(rules->get("proxyForHttp"), why_not);
+        std::optional<net::ProxyServer> const https = rule_server(rules->get("proxyForHttps"), why_not);
+        std::optional<net::ProxyServer> const fallback = rule_server(rules->get("fallbackProxy"), why_not);
+        if (!why_not.empty())
+            return std::nullopt;
+        if (single && (http || https || fallback)) {
+            why_not = "A singleProxy stands alone: the proxies for single protocols are not named beside it.";
+            return std::nullopt;
+        }
+        if (!single && !http && !https && !fallback) {
+            why_not = "The rules name no proxy.";
+            return std::nullopt;
+        }
+        out.config.mode = net::ProxyConfig::Mode::Manual;
+        out.config.http = http;
+        out.config.https = https;
+        out.config.fallback = single ? single : fallback;
+        if (JsonValue const* const bypass = rules->get("bypassList"); bypass && bypass->is_array()) {
+            for (JsonValue const& one : bypass->as_array()) {
+                if (one.is_string() && !one.as_string().empty())
+                    out.config.bypass.push_back(one.as_string());
+            }
+        }
+        return out;
+    }
+    why_not = mode == "auto_detect" ? std::string("Finding the proxy settings on the network by itself (auto_detect) is not supported yet.")
+                                    : "\"" + mode + "\" is not a proxy mode.";
+    return std::nullopt;
+}
+
 bool is_shell_method(std::string_view method)
 {
-    if (method == "cookies.getAllCookieStores" || method.starts_with("contextualIdentities.") || method.starts_with("browsingData."))
-        return true; // the stores there are tabs in, the reader's containers, what the browser has kept: the shell's
+    if (method == "cookies.getAllCookieStores" || method.starts_with("contextualIdentities.") || method.starts_with("browsingData.")
+        || method.starts_with("proxy."))
+        return true; // the stores there are tabs in, the reader's containers, what the browser has kept, the proxy in force: the shell's
     if (method == "tabs.sendMessage" || method == "tabs.connect")
         return false; // to the extension's scripts in a tab: the bus's
     if (method == "scripting.done")

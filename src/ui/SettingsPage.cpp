@@ -270,7 +270,12 @@ void general_rows(Page& page, SettingsPageContent const& content)
         std::string about = "A proxy is a server your requests go through on their way to a site.";
         if (content.proxy_overridden)
             about += " Sashfold was started with its own proxy setting, which is in use until it is closed. What is set here is used after that.";
-        if (settings.proxy == Settings::Proxy::System && !content.proxy_overridden) {
+        // An extension that decides the proxy is named, with the way to
+        // take the say back from it.
+        bool const by_extension = !content.proxy_extension.empty() && !content.proxy_overridden;
+        if (by_extension)
+            about += " The extension " + content.proxy_extension + " is setting the proxy now. Turn it off to use what is set here.";
+        if (settings.proxy == Settings::Proxy::System && !content.proxy_overridden && !by_extension) {
             // (What is read of the system is its proxy variables, and nothing else yet.)
             about += content.system_proxy.empty()
                 ? " The system's proxy variables (http_proxy, https_proxy, all_proxy) name none, so sites are reached directly."
@@ -279,7 +284,7 @@ void general_rows(Page& page, SettingsPageContent const& content)
         page.add("Proxy", about,
             page.choices({ { "none", "No proxy" }, { "system", "Use the system's" }, { "manual", "Set by hand" }, { "script", "Proxy script" } },
                 mode, "set=proxy&to=")
-                + page.reset("proxy"),
+                + page.reset("proxy") + (by_extension ? std::string("<a class=\"button\" href=\"about:addons\">Open add-ons</a>") : std::string()),
             "proxy network connection vpn socks pac", true);
         if (settings.proxy == Settings::Proxy::Manual) {
             page.add("Proxy for http addresses", "Written as host:port. Leave it empty for none.",

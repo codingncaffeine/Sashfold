@@ -731,6 +731,9 @@ add_test(NAME shell_extension_identity
 add_test(NAME shell_extension_containers
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-containers.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_proxy
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-proxy.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_settings
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

@@ -1,5 +1,8 @@
 #include "ui/ShellLoader.h"
 
+#include "ext/Requests.h"
+#include "net/Proxy.h"
+
 #include "ext/Resources.h"
 #include "ui/PdfViewer.h"
 #include "ui/UpdatePackage.h"
@@ -480,10 +483,28 @@ std::shared_ptr<net::FetchTicket> ShellLoader::fetch_release(std::string version
 void ShellLoader::set_extensions(std::shared_ptr<ext::Store> extensions)
 {
     m_extensions = std::move(extensions);
-    if (m_extensions)
-        m_extensions->set_cookie_jars([this](bool private_tabs, std::string_view container) {
-            return &cookies(private_tabs ? private_container_name : container);
-        });
+    if (!m_extensions)
+        return;
+    m_extensions->set_cookie_jars([this](bool private_tabs, std::string_view container) {
+        return &cookies(private_tabs ? private_container_name : container);
+    });
+    // A proxy that asks to be signed in to, with nothing known to sign in
+    // with, is the extensions' to answer (webRequest.onAuthRequired): asked
+    // on the thread of the fetch, which waits for them as it waits for any
+    // listener that may answer. (The network's settings are the whole
+    // program's; so is who it asks.)
+    net::set_proxy_auth_ask([store = std::weak_ptr<ext::Store>(m_extensions)](net::ProxyChallenge const& challenge)
+                                -> std::optional<net::ProxyCredentials> {
+        std::shared_ptr<ext::Store> const kept = store.lock();
+        std::optional<net::Url> const url = net::parse_url(challenge.url);
+        if (!kept || !url)
+            return std::nullopt;
+        std::optional<ext::Requests::SignIn> given
+            = kept->requests().auth_required(*url, challenge.scheme, challenge.realm, challenge.proxy.host, challenge.proxy.port);
+        if (!given)
+            return std::nullopt;
+        return net::ProxyCredentials { std::move(given->username), std::move(given->password) };
+    });
 }
 
 net::CookieJar& ShellLoader::cookies(std::string_view container)

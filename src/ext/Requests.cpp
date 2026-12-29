@@ -763,7 +763,11 @@ ApiAnswer Requests::listeners_call(Context const& caller, std::string_view metho
         else if (extra == "responseHeaders")
             listener.response_headers = true;
     }
-    if (listener.blocking && !loaded->manifest.has_permission("webRequestBlocking"))
+    // (Answering a sign-in is let to an extension that asked for that
+    // alone, which is all a version 3 manifest may ask for.)
+    bool const may_block = loaded->manifest.has_permission("webRequestBlocking")
+        || (event == "onAuthRequired" && loaded->manifest.has_permission("webRequestAuthProvider"));
+    if (listener.blocking && !may_block)
         return failed("You do not have permission to use blocking webRequest listeners. Be sure to declare the webRequestBlocking permission in your manifest.");
     // Only these four wait for an answer; the rest are told and no more.
     if (event != "onBeforeRequest" && event != "onBeforeSendHeaders" && event != "onHeadersReceived" && event != "onAuthRequired")
@@ -937,6 +941,33 @@ std::optional<std::string> Requests::before_send(RequestPass& pass, net::Url con
             carry_changes(headers, shown, *changed);
     }
     tell("onSendHeaders", pass, url, {}, &headers, nullptr);
+    return std::nullopt;
+}
+
+std::optional<Requests::SignIn> Requests::auth_required(net::Url const& url, std::string_view scheme, std::string_view realm,
+    std::string_view host, std::uint16_t port)
+{
+    if (m_listener_count.load() == 0)
+        return std::nullopt;
+    // (The request that met the proxy is not known down where the proxy is
+    // spoken to: the listeners are told of one of its own number, for no tab.)
+    RequestPass pass;
+    pass.id = m_next_request.fetch_add(1);
+    pass.url = url.serialize(true);
+    pass.method = "GET";
+    pass.heard = true;
+    std::string const more = ",\"scheme\":" + json_quoted(scheme) + ",\"realm\":" + json_quoted(realm) + ",\"challenger\":{\"host\":"
+        + json_quoted(host) + ",\"port\":" + std::to_string(port) + "},\"isProxy\":true,\"statusCode\":407"
+        + ",\"statusLine\":\"HTTP/1.1 407 Proxy Authentication Required\"";
+    for (Answered const& answer : tell("onAuthRequired", pass, url, more, nullptr, nullptr)) {
+        if (truthy(answer.response, "cancel"))
+            return std::nullopt;
+        JsonValue const* const given = answer.response.get("authCredentials");
+        JsonValue const* const username = given && given->is_object() ? given->get("username") : nullptr;
+        JsonValue const* const password = given && given->is_object() ? given->get("password") : nullptr;
+        if (username && username->is_string() && password && password->is_string())
+            return SignIn { username->as_string(), password->as_string() };
+    }
     return std::nullopt;
 }
 

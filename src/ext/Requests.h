@@ -120,6 +120,17 @@ public:
     std::optional<std::string> headers_received(RequestPass& pass, net::Url const& url, int status, std::vector<net::Header>& headers);
     // The request is over: it was answered, or failed with `error`.
     void finished(RequestPass& pass, net::Url const& url, int status, bool from_cache, std::string_view error);
+    // A proxy on the way to `url` asked to be signed in to (the
+    // webRequest.onAuthRequired event, with isProxy): the listeners are
+    // told who asks and how, and the ones that may answer are waited for.
+    // The first that gives a name and password decides; one that cancels
+    // ends the asking with nothing. Nothing either when no one answers.
+    struct SignIn {
+        std::string username;
+        std::string password;
+    };
+    std::optional<SignIn> auth_required(net::Url const& url, std::string_view scheme, std::string_view realm, std::string_view host,
+        std::uint16_t port);
 
     // A tab goes to a new page: what was counted for the page it had is
     // let go.

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Tunnel",
+  "version": "1.0",
+  "description": "A fixture that decides the proxy: it sets, reads and clears the proxy settings, hears of their changes and signs in to a proxy that asks.",
+  "permissions": ["proxy", "sidePanel", "webRequest", "webRequestAuthProvider"],
+  "host_permissions": ["<all_urls>"],
+  "action": { "default_title": "Tunnel" },
+  "side_panel": { "default_path": "panel.html" }
+}

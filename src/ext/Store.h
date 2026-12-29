@@ -70,6 +70,11 @@ struct Installed {
     std::string news;
     std::string previous_version;
     std::int64_t installed_at = 0; // seconds since 1970
+    // The proxy settings it made (the proxy API), as the JSON it gave them
+    // in; empty for none. They stand in place of the reader's while it is
+    // on — of several extensions', the most lately installed one's — and
+    // go with it when it is taken away.
+    std::string proxy;
 
     // Whether it has any part in a tab: it is on, and the tab is no private
     // one or the reader let it into those.
@@ -147,6 +152,9 @@ public:
     // Lets it into private tabs, or keeps it out. False for one that is not
     // installed, and for letting in one whose manifest refuses them.
     bool set_private_allowed(std::string_view id, bool allowed);
+    // The proxy settings it made, kept (Installed::proxy); empty takes them
+    // back. False for one that is not installed.
+    bool set_proxy(std::string_view id, std::string value_json);
     // Its news, taken: the next asker finds none.
     std::optional<std::pair<std::string, std::string>> take_news(std::string_view id);
 
