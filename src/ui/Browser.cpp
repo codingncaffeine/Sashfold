@@ -55,6 +55,8 @@
 #include "ui/BookmarksPage.h"
 #include "ui/Downloads.h"
 #include "platform/OpenFile.h"
+#include "ext/Store.h"
+#include "ui/AddonsPage.h"
 #include "ui/DownloadList.h"
 #include "ui/DownloadManager.h"
 #include "ui/DownloadsPage.h"
@@ -1361,6 +1363,7 @@ struct Browser::Impl {
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
         std::shared_ptr<SiteRules> site_rules;
+        std::shared_ptr<ext::Store> extensions;
         std::shared_ptr<DownloadList> download_list;
         std::shared_ptr<DownloadManager> download_manager;
         std::shared_ptr<DesktopAnswers> desktop_answers;
@@ -1759,6 +1762,10 @@ struct Browser::Impl {
         std::unique_ptr<platform::FileChooser> chooser;
         platform::FileChoice choice;
         std::uint64_t download = 0; // the download whose place is being asked for; 0: none is
+        // An internal page asked: the address its answer is sent to, with the
+        // path chosen written onto its end. Empty for the pages known by the
+        // kind of thing they ask for.
+        std::string answer_to;
     };
     std::optional<OpenChooser> open_chooser;
     // The downloads whose place the reader is still to be asked for, where
@@ -2353,6 +2360,9 @@ struct Browser::Impl {
     // What the reader has said of single sites (ui/SiteRules.h): one store,
     // the shell's and every page's.
     std::shared_ptr<SiteRules> site_rules = std::make_shared<SiteRules>();
+    // The reader's extensions (ext/Store.h): one list for the window and
+    // every page's engine, which the add-ons page reads and changes.
+    std::shared_ptr<ext::Store> extensions = std::make_shared<ext::Store>();
     std::string history_notice; // what the history page says once of what was just done
     // What the reader has downloaded (ui/DownloadList.h): one list for the
     // window and every page's engine. How many it had been given when the
@@ -2919,6 +2929,7 @@ struct Browser::Impl {
             page.local_clock = setup->local_clock;
             page.history_store = setup->history_store;
             page.site_rules = setup->site_rules;
+            page.extensions = setup->extensions;
             page.download_list = setup->download_list;
             page.download_manager = setup->download_manager;
             page.desktop_answers = setup->desktop_answers;
@@ -9354,6 +9365,10 @@ struct Browser::Impl {
             set_document(entry, downloads_document(load.url, entry, load.tab, load.own_page));
             entry.internal = true;
             entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "addons") {
+            set_document(entry, addons_document(load.url, entry, load.tab, load.own_page));
+            entry.internal = true;
+            entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "search") {
             set_document(entry, search_document(load.url, entry, load.tab, load.own_page));
             entry.internal = true;
@@ -12584,6 +12599,84 @@ struct Browser::Impl {
         return day + ", " + history_time_words(then.hour, then.minute);
     }
 
+    // The page of the reader's extensions (ui/AddonsPage.h), drawn as the
+    // list stands once what its address asks has been done — one installed,
+    // turned off or on, removed — which is done only when the page itself
+    // asked. An address that acted is not one to come back to: the entry
+    // keeps the plain page's.
+    std::string addons_document(net::Url const& url, HistoryEntry& entry, std::size_t tab_index, bool own_page)
+    {
+        AddonsRequest const request = addons_request_of(url.query);
+        AddonsPageContent content;
+        if (request.acts() && own_page) {
+            if (request.choose_file || request.choose_folder) {
+                // The system's file chooser, the shell's to open; its answer
+                // comes back as the address that names what was chosen.
+                platform::FileChoice choice;
+                choice.title = request.choose_folder ? "Choose an extension's folder" : "Choose an extension";
+                choice.directory = request.choose_folder;
+                if (!request.choose_folder)
+                    choice.filters.push_back(platform::FileFilter { "Extensions", { "*.xpi", "*.crx", "*.zip" },
+                        { "application/x-xpinstall", "application/x-chrome-extension", "application/zip" } });
+                std::string const answer_to = addons_install_address({});
+                if (engine_self)
+                    ask_shell([choice, answer_to](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice, answer_to); });
+                else
+                    open_file_chooser(tab_index, nullptr, std::move(choice), answer_to);
+            } else if (request.install) {
+                std::vector<std::string> problems;
+                std::optional<ext::Installed> const earlier_by_path = [&]() -> std::optional<ext::Installed> {
+                    for (ext::Installed const& one : extensions->list()) {
+                        if (one.path == *request.install)
+                            return one;
+                    }
+                    return std::nullopt;
+                }();
+                std::optional<std::string> const id = extensions->install(*request.install, unix_now(), &problems);
+                std::optional<ext::Installed> const installed = id ? extensions->find(*id) : std::nullopt;
+                if (installed) {
+                    content.notice = (earlier_by_path ? "Reloaded " : "Installed ") + installed->name + " " + installed->version + ".";
+                } else {
+                    content.notice = "That was not installed.";
+                    content.details = std::move(problems);
+                }
+            } else if (request.on || request.off) {
+                std::string const& id = request.on ? *request.on : *request.off;
+                std::optional<ext::Installed> const one = extensions->find(id);
+                if (one && extensions->set_enabled(id, request.on.has_value()))
+                    content.notice = (request.on ? "Turned on " : "Turned off ") + one->name + ".";
+                else
+                    content.notice = "That extension is no longer installed.";
+            } else if (request.private_on || request.private_off) {
+                std::string const& id = request.private_on ? *request.private_on : *request.private_off;
+                std::optional<ext::Installed> const one = extensions->find(id);
+                if (!one)
+                    content.notice = "That extension is no longer installed.";
+                else if (extensions->set_private_allowed(id, request.private_on.has_value()))
+                    content.notice = one->name + (request.private_on ? " now works in private tabs too." : " is kept out of private tabs.");
+                else
+                    content.notice = one->name + " does not work in private tabs: its maker rules them out.";
+            } else if (request.remove) {
+                std::optional<ext::Installed> const one = extensions->find(*request.remove);
+                if (!one) {
+                    content.notice = "That extension is no longer installed.";
+                } else if (!request.sure) {
+                    content.removing = one;
+                } else if (extensions->remove(*request.remove)) {
+                    content.notice = "Removed " + one->name + ".";
+                }
+            }
+        }
+        if (request.acts()) {
+            if (std::optional<net::Url> const view = net::parse_url("about:addons")) {
+                entry.url = *view;
+                entry.final_url = *view;
+            }
+        }
+        content.extensions = extensions->list();
+        return addons_page(content);
+    }
+
     // The page about the reader's downloads (ui/DownloadsPage.h), drawn as
     // the list stands once what its address asks has been done — a file
     // opened, shown, downloaded again, taken off the list — which is done
@@ -15488,6 +15581,9 @@ struct Browser::Impl {
             themes.children.push_back(menu_item("More themes\xe2\x80\xa6", {}, [this] { open_themes_page(); }));
             settings.children.push_back(std::move(themes));
         }
+        // The reader's extensions, beside their themes: the page that lists
+        // them and installs more.
+        settings.children.push_back(menu_item("Add-ons", {}, [this] { open_own_page("about:addons"); }));
         // What the reader has said of each site's notifications, to be
         // changed or taken back: a row a site, there once one has an answer.
         if (!notification_sites.empty()) {
@@ -18918,7 +19014,7 @@ struct Browser::Impl {
         open_file_chooser(index_of(tab), &control, std::move(choice));
     }
 
-    void open_file_chooser(std::size_t tab, dom::Element const* control, platform::FileChoice choice)
+    void open_file_chooser(std::size_t tab, dom::Element const* control, platform::FileChoice choice, std::string answer_to = {})
     {
         if (open_chooser || tab >= tabs.size())
             return;
@@ -18926,7 +19022,7 @@ struct Browser::Impl {
         std::unique_ptr<platform::FileChooser> chooser = file_chooser ? file_chooser(choice) : nullptr;
         if (!chooser)
             chooser = make_builtin_chooser(choice);
-        open_chooser = OpenChooser { tab, control, std::move(chooser), std::move(choice) };
+        open_chooser = OpenChooser { tab, control, std::move(chooser), std::move(choice), 0, std::move(answer_to) };
     }
 
     // Where the reader's settings have each file's place asked for, a
@@ -18963,7 +19059,7 @@ struct Browser::Impl {
             std::unique_ptr<platform::FileChooser> chooser = file_chooser(choice);
             if (!chooser)
                 continue;
-            open_chooser = OpenChooser { active, nullptr, std::move(chooser), std::move(choice), id };
+            open_chooser = OpenChooser { active, nullptr, std::move(chooser), std::move(choice), id, {} };
         }
     }
 
@@ -19020,6 +19116,7 @@ struct Browser::Impl {
         std::size_t const tab = open_chooser->tab;
         dom::Element const* const control = open_chooser->control;
         bool const open_choice_was_folder = open_chooser->choice.directory;
+        std::string const answer_to = std::move(open_chooser->answer_to);
         if (builtin_chooser) {
             builtin_chooser_folder = builtin_chooser->folder();
             builtin_chooser = nullptr;
@@ -19028,6 +19125,15 @@ struct Browser::Impl {
         open_chooser.reset();
         if (tab >= tabs.size())
             return true;
+        if (!control && !answer_to.empty()) {
+            // Asked for by an internal page that named where its answer
+            // goes: what was chosen is named to the page, which acts on it.
+            if (!paths->empty()) {
+                if (std::optional<net::Url> const answer = net::parse_url(answer_to + encode_query_value(paths->front())))
+                    queue(tab, *answer, Mode::Replace);
+            }
+            return true;
+        }
         if (!control && open_choice_was_folder) {
             // Asked for by the settings page, for where downloads go: the
             // folder chosen is named to the page, which sets it.
@@ -24758,6 +24864,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->local_clock = local_clock;
         setup->history_store = history_store;
         setup->site_rules = site_rules;
+        setup->extensions = extensions;
         setup->download_list = download_list;
         setup->download_manager = download_manager;
         setup->desktop_answers = desktop_answers;
@@ -24819,6 +24926,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.local_clock = local_clock;
     page.history_store = history_store;
     page.site_rules = site_rules;
+    page.extensions = extensions;
     page.download_list = download_list;
     page.download_manager = download_manager;
     page.desktop_answers = desktop_answers;
@@ -25189,6 +25297,11 @@ void Browser::set_worker_threads(bindings::WorkerThreads* threads)
     m_impl->tell_pages([threads](Browser& page) { page.set_worker_threads(threads); });
 }
 
+void Browser::set_extensions_directory(std::string directory)
+{
+    m_impl->extensions->set_directory(std::move(directory));
+}
+
 void Browser::set_user_themes_directory(std::string directory)
 {
     m_impl->user_themes_directory = std::move(directory);
@@ -25507,7 +25620,8 @@ void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
 std::vector<std::string> Browser::profile_files()
 {
-    return { "zoom.json", "history.json", "settings.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json" };
+    return { "zoom.json", "history.json", "settings.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json",
+        "extensions.json" };
 }
 std::string Browser::profile_file(std::string_view name) const
 {
@@ -25523,6 +25637,8 @@ std::string Browser::profile_file(std::string_view name) const
         return m_impl->site_rules->permissions_json();
     if (name == "certificate-exceptions.json")
         return m_impl->site_rules->certificates_json();
+    if (name == "extensions.json")
+        return m_impl->extensions->json();
     return {};
 }
 std::function<std::string()> Browser::profile_file_maker(std::string_view name) const
@@ -25564,6 +25680,8 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
             platform::add_certificate_exception(host, sha256);
         return true;
     }
+    if (name == "extensions.json")
+        return m_impl->extensions->restore(text);
     return false;
 }
 std::uint64_t Browser::profile_file_changes(std::string_view name) const
@@ -25580,6 +25698,8 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->site_rules->permissions_changes();
     if (name == "certificate-exceptions.json")
         return m_impl->site_rules->certificates_changes();
+    if (name == "extensions.json")
+        return m_impl->extensions->changes();
     return 0;
 }
 

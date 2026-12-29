@@ -12,6 +12,8 @@
 #include "platform/Clipboard.h"
 #include "platform/Notifier.h"
 #include "ui/Theme.h"
+#include "platform/Random.h"
+#include "ui/AddonsPage.h"
 #include "ui/ThemeImport.h"
 
 #include <algorithm>
@@ -981,6 +983,52 @@ struct Runner {
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
             browser.set_user_themes_directory(folder.string());
+        } else if (command == "extensions-folder") {
+            // `extensions-folder`: the shell is given a folder to keep the
+            // reader's extensions in, as the window gives it the profile's —
+            // one of the system's temporary ones that is this run's alone
+            // (two scripts may run side by side), emptied first and taken
+            // away again when the program ends.
+            struct Folders {
+                std::vector<std::filesystem::path> made;
+                ~Folders()
+                {
+                    std::error_code gone;
+                    for (std::filesystem::path const& folder : made)
+                        std::filesystem::remove_all(folder, gone);
+                }
+            };
+            static Folders folders;
+            // (Named once a program, by a number no other run has.)
+            static std::string const name = [] {
+                std::uint8_t bytes[6] = {};
+                platform::fill_random(bytes);
+                static constexpr char digits[] = "0123456789abcdef";
+                std::string made = "sashfold-script-extensions-";
+                for (std::uint8_t const byte : bytes) {
+                    made.push_back(digits[byte >> 4]);
+                    made.push_back(digits[byte & 0x0F]);
+                }
+                return made;
+            }();
+            std::filesystem::path const folder = std::filesystem::temp_directory_path() / name;
+            std::error_code error;
+            std::filesystem::remove_all(folder, error);
+            std::filesystem::create_directories(folder, error);
+            if (std::find(folders.made.begin(), folders.made.end(), folder) == folders.made.end())
+                folders.made.push_back(folder);
+            browser.set_extensions_directory(folder.string());
+        } else if (command == "install-extension") {
+            // `install-extension <path>`: the tab is sent to the address the
+            // add-ons page has for installing a folder, an .xpi or a .crx,
+            // named relative to the script — the address the file chooser's
+            // answer becomes. It installs only where that page is the one
+            // in the tab, as any act of the page's.
+            std::optional<net::Url> const url = net::parse_url(addons_install_address(resolve(argument).string()));
+            if (!url)
+                return fail("install-extension: not a path: " + argument);
+            browser.open(*url);
+            settle();
         } else if (command == "themes-gallery") {
             // `themes-gallery <file>`: about:themes reads Firefox's themes
             // from this file, named relative to the script, in the place of

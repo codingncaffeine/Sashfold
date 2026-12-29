@@ -1,0 +1,46 @@
+{
+  // A manifest may carry comments; both browsers read past them.
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "short_name": "Notes",
+  "version": "1.4.2",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
+  "homepage_url": "https://example.org/notes", // not a comment: "//" inside a string stays
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "/icons/128.png" },
+  "action": {
+    "default_title": "__MSG_buttonTitle__",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/48.png" }
+  },
+  "background": { "service_worker": "scripts/background.js", "scripts": ["scripts/background.js"], "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.example.org/*", "not a pattern"],
+      "exclude_matches": ["https://private.example.org/*"],
+      "exclude_globs": ["*print=1*"],
+      "js": ["scripts/content.js"],
+      "css": ["content.css"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    { "matches": ["<all_urls>"], "js": ["scripts/page.js"], "world": "MAIN" },
+    { "js": ["scripts/orphan.js"] }
+  ],
+  "permissions": ["storage", "tabs", "activeTab", "storage"],
+  "host_permissions": ["https://*.example.org/*"],
+  "optional_host_permissions": ["*://*/*"],
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "web_accessible_resources": [
+    { "resources": ["icons/*.png"], "matches": ["https://*.example.org/*"] }
+  ],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y", "windows": "Ctrl+Shift+U", "linux": "Ctrl+Shift+L" } },
+    "new-note": { "suggested_key": { "default": "Alt+N" }, "description": "Start a note" }
+  },
+  "declarative_net_request": { "rule_resources": [{ "id": "base", "enabled": true, "path": "rules/base.json" }] },
+  "browser_specific_settings": { "gecko": { "id": "notes@example.org", "strict_min_version": "121.0" } },
+  "minimum_chrome_version": "120",
+  "something_new": true
+}

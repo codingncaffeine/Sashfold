@@ -19,7 +19,7 @@ assert-tabs 2
 assert-title Settings
 main-menu
 menu Settings
-assert-menu All settings | - | Themes > | *Hardware video decoding | *Tell sites not to sell or share my data | Search engine: none chosen | Security keys
+assert-menu All settings | - | Themes > | Add-ons | *Hardware video decoding | *Tell sites not to sell or share my data | Search engine: none chosen | Security keys
 key Escape
 key Escape
 

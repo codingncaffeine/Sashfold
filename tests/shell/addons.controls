@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/addons.script: only the add-ons page may ask for its acts, a package changed after it was signed is not installed, and keeping an extension out of private tabs takes it out.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/addons.script
+
+# A page of the web removes an extension and turns one off through its links.
+control gate
+file src/ui/Browser.cpp
+fails 80 81 84
+plant s~        if \(request\.acts\(\) && own_page\) \{\n            if \(request\.choose_file \|\| request\.choose_folder\) \{~        if (request.acts() \&\& (own_page || true)) {\n            if (request.choose_file || request.choose_folder) {~
+
+# A package whose signature does not hold over its contents is installed like any other.
+control signature
+file src/ext/Store.cpp
+fails 68 69 70 80 84
+plant s~    if \(package\.signature\(\) == Signature::Broken\) \{\n        say\(problems, named~    if (false) {\n        say(problems, named~
+
+# An extension let into private tabs stays in them whatever is asked.
+control private
+file src/ui/Browser.cpp
+fails 31 32
+plant s~extensions->set_private_allowed\(id, request\.private_on\.has_value\(\)\)~extensions->set_private_allowed(id, true)~

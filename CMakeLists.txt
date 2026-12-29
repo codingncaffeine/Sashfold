@@ -372,6 +372,7 @@ add_library(sashfold_core STATIC
   src/ui/DownloadList.cpp
   src/ui/DownloadManager.cpp
   src/ui/Downloads.cpp
+  src/ui/AddonsPage.cpp
   src/ui/DownloadsPage.cpp
   src/ui/Forms.cpp
   src/ui/History.cpp
@@ -389,6 +390,11 @@ add_library(sashfold_core STATIC
   src/ui/Frames.cpp
   src/ui/PageAccessibility.cpp
   src/ui/PageCompositor.cpp
+  src/ext/Manifest.cpp
+  src/ext/MatchPattern.cpp
+  src/ext/Messages.cpp
+  src/ext/Package.cpp
+  src/ext/Store.cpp
   src/gpu/FramePlan.cpp
   src/gpu/YuvPicture.cpp
   src/gpu/Spirv.cpp

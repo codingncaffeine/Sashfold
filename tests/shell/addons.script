@@ -1,0 +1,91 @@
+# about:addons: an extension made for Chrome (a .crx) and one made for
+# Firefox (an .xpi) installed from tests/fixtures/extensions, turned off and
+# on, let into private tabs and kept out, removed after a second asking; a
+# package changed after it was signed refused; and none of it done for a page
+# of the web that links to the page's own addresses.
+resize 1000 700
+extensions-folder
+open about:addons
+assert-title Add-ons
+assert-text No extensions are installed.
+assert-text It does not run them yet
+
+# A Chrome package: its signature is checked, and the page says who it is.
+install-extension ../fixtures/extensions/sample.crx
+assert-url about:addons
+assert-text Installed Sample Notes 1.4.2.
+assert-text Keeps a note for every page.
+assert-text A Chrome package · Manifest V3 · Signed by its publisher
+assert-text 1 of 1 on
+assert-no-text No extensions are installed.
+
+# Out of private tabs until it is let in.
+assert-text Kept out of private tabs.
+click-text Allow
+assert-text Sample Notes now works in private tabs too.
+assert-text Works in private tabs too.
+assert-url about:addons
+# (The first "Keep" on the page is the description's "Keeps".)
+click-text-nth 2 Keep
+assert-text Sample Notes is kept out of private tabs.
+assert-text Kept out of private tabs.
+click-text Allow
+
+# Off and on.
+click-text Turn
+assert-text Turned off Sample Notes.
+assert-text 0 of 1 on
+click-text-nth 2 Turn
+assert-text Turned on Sample Notes.
+assert-text 1 of 1 on
+
+# The Firefox package of the same extension is one of its own.
+install-extension ../fixtures/extensions/sample.xpi
+assert-text Installed Sample Notes 1.4.2.
+assert-text A Firefox package · Manifest V3 · Not signed
+assert-text 2 of 2 on
+
+# The profile keeps the list, with what was chosen for each.
+assert-profile-file extensions.json "private": true
+assert-profile-file extensions.json notes@example.org
+profile-save extensions.json
+
+# Removing asks once more, and keeping it changes nothing.
+click-text-nth 1 Remove
+assert-text Remove Sample Notes? What it has stored goes with it.
+click-text Cancel
+assert-no-text What it has stored goes with it.
+assert-text 2 of 2 on
+click-text-nth 1 Remove
+click-text-nth 2 Remove
+assert-text Removed Sample Notes.
+assert-text 1 of 1 on
+assert-profile-file-lacks extensions.json "private": true
+
+# A package that was changed after it was signed is not installed, and a
+# theme is no extension.
+install-extension addons-changed.crx
+assert-text That was not installed.
+assert-text was changed after it was signed
+assert-text 1 of 1 on
+install-extension ../fixtures/themes/firefox-sample.xpi
+assert-text That was not installed.
+assert-text it is not an extension
+
+# A page of the web cannot ask for any of it: its links open the page and
+# nothing more.
+open addons-trap.html
+click-text traplink
+assert-title Add-ons
+assert-text 1 of 1 on
+assert-no-text Removed
+open addons-trap.html
+click-text offlink
+assert-text 1 of 1 on
+assert-no-text Turned off
+
+# Read back as the next start would read it: both are there again.
+profile-restore extensions.json
+open about:addons
+assert-text 2 of 2 on
+assert-text Works in private tabs too.

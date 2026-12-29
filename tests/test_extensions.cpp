@@ -1,0 +1,584 @@
+// The extension library below the runtime: match patterns, the manifest
+// model, packages in their three forms and the message catalogs — against
+// one sample extension kept as a folder, an .xpi and a .crx signed with a
+// key made for it (tests/fixtures/extensions).
+
+#include "ext/Manifest.h"
+#include "ext/MatchPattern.h"
+#include "ext/Messages.h"
+#include "ext/Package.h"
+#include "ext/Store.h"
+#include "Test.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+using namespace sashfold;
+using namespace sashfold::ext;
+
+static std::vector<std::uint8_t> file_bytes(std::string const& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+static bool pattern_matches(std::string_view pattern, std::string_view url)
+{
+    std::optional<MatchPattern> const parsed = MatchPattern::parse(pattern);
+    std::optional<net::Url> const address = net::parse_url(url);
+    return parsed && address && parsed->matches(*address);
+}
+
+static bool contains(std::vector<std::string> const& list, std::string_view text)
+{
+    return std::find(list.begin(), list.end(), text) != list.end();
+}
+
+int main(int argc, char** argv)
+{
+    std::string const fixtures = argc > 1 ? argv[1] : "tests/fixtures/extensions";
+    // A folder of this test's own to install into, emptied before and after.
+    std::string const profile = argc > 2 ? argv[2] : "test-extensions-store";
+    // The identity of the key the sample .crx was signed with.
+    std::string const sample_id = "degkfnehkilfheoamlbfkpdcbdjcpgbe";
+
+    // --- Globs -----------------------------------------------------------------
+    CHECK(glob_matches("*", ""));
+    CHECK(glob_matches("*", "anything"));
+    CHECK(glob_matches("a*c", "abc"));
+    CHECK(glob_matches("a*c", "ac"));
+    CHECK(glob_matches("a*b*c", "a-b-b-c"));
+    CHECK(!glob_matches("a*c", "abd"));
+    CHECK(glob_matches("a?c", "abc"));
+    CHECK(!glob_matches("a?c", "ac"));
+    CHECK(!glob_matches("a?c", "abc", false)); // a path's `?` is a character
+    CHECK(glob_matches("a?c", "a?c", false));
+    CHECK(glob_matches("*.png", "icons/16.png"));
+    CHECK(!glob_matches("", "x"));
+    CHECK(glob_matches("", ""));
+
+    // --- Match patterns --------------------------------------------------------
+    CHECK(pattern_matches("<all_urls>", "https://example.org/a"));
+    CHECK(pattern_matches("<all_urls>", "file:///home/a.html"));
+    CHECK(!pattern_matches("<all_urls>", "about:blank"));
+    CHECK(!pattern_matches("<all_urls>", "chrome-extension://abc/popup.html"));
+    CHECK(pattern_matches("*://*/*", "http://example.org/"));
+    CHECK(pattern_matches("*://*/*", "https://a.b.example.org/x?y=1"));
+    CHECK(pattern_matches("*://*/*", "wss://example.org/socket"));
+    CHECK(!pattern_matches("*://*/*", "ftp://example.org/"));
+    CHECK(!pattern_matches("*://*/*", "file:///a"));
+    CHECK(pattern_matches("https://*.example.org/*", "https://example.org/")); // the domain itself
+    CHECK(pattern_matches("https://*.example.org/*", "https://www.example.org/a/b"));
+    CHECK(pattern_matches("https://*.example.org/*", "https://A.B.Example.ORG/"));
+    CHECK(!pattern_matches("https://*.example.org/*", "https://badexample.org/")); // a label, not a suffix
+    CHECK(!pattern_matches("https://*.example.org/*", "http://www.example.org/"));
+    CHECK(pattern_matches("https://example.org/", "https://example.org/"));
+    CHECK(!pattern_matches("https://example.org/", "https://example.org/a"));
+    CHECK(!pattern_matches("https://example.org/", "https://www.example.org/"));
+    CHECK(pattern_matches("https://example.org/a/*", "https://example.org/a/b?c=d"));
+    CHECK(pattern_matches("https://example.org/a", "https://example.org/a?c=d")); // the path alone is enough
+    CHECK(pattern_matches("https://example.org/*id=7*", "https://example.org/list?id=7"));
+    CHECK(!pattern_matches("https://example.org/*id=7*", "https://example.org/list?id=8"));
+    CHECK(pattern_matches("https://example.org/a?b", "https://example.org/a?b"));
+    CHECK(!pattern_matches("https://example.org/a?b", "https://example.org/axb"));
+    CHECK(pattern_matches("http://example.org:8080/*", "http://example.org:8080/a"));
+    CHECK(!pattern_matches("http://example.org:8080/*", "http://example.org/a"));
+    CHECK(pattern_matches("http://example.org:80/*", "http://example.org/a")); // the scheme's own port
+    CHECK(pattern_matches("http://example.org:*/*", "http://example.org:9/a"));
+    CHECK(pattern_matches("http://example.org/*", "http://example.org:8080/a")); // no port named: any
+    CHECK(pattern_matches("file:///*", "file:///home/reader/a.html"));
+    CHECK(pattern_matches("file:///home/*", "file:///home/reader/a.html"));
+    CHECK(!pattern_matches("file:///srv/*", "file:///home/reader/a.html"));
+    CHECK(pattern_matches("http://127.0.0.1/*", "http://127.0.0.1/a"));
+    CHECK(pattern_matches("http://[::1]/*", "http://[::1]/a"));
+    for (std::string_view const bad : { "", "example.org", "https://", "https://example.org", "https://*example.org/*",
+             "https://www.*.org/*", "gopher://example.org/*", "https:/example.org/*", "http://example.org:port/*",
+             "http://example.org:99999/*", "://example.org/*" })
+        CHECK(!MatchPattern::parse(bad).has_value());
+    {
+        std::optional<MatchPattern> const all = MatchPattern::parse("<all_urls>");
+        std::optional<MatchPattern> const web = MatchPattern::parse("*://*/*");
+        std::optional<MatchPattern> const secure = MatchPattern::parse("https://*/*");
+        std::optional<MatchPattern> const one = MatchPattern::parse("https://*.example.org/*");
+        CHECK(all && all->covers_all_hosts() && all->is_all_urls());
+        CHECK(web && web->covers_all_hosts() && !web->is_all_urls());
+        CHECK(secure && secure->covers_all_hosts());
+        CHECK(one && !one->covers_all_hosts());
+        std::optional<net::Url> const deep = net::parse_url("https://www.example.org/far/down?x=1");
+        std::optional<MatchPattern> const narrow = MatchPattern::parse("https://www.example.org/only/here");
+        CHECK(deep && narrow && !narrow->matches(*deep) && narrow->matches_origin(*deep));
+    }
+
+    // --- Versions --------------------------------------------------------------
+    CHECK(compare_versions("1.2.3", "1.2.3") == 0);
+    CHECK(compare_versions("1.2", "1.2.0.0") == 0);
+    CHECK(compare_versions("1.10", "1.9") > 0);
+    CHECK(compare_versions("1.9", "1.10") < 0);
+    CHECK(compare_versions("2", "1.99.99") > 0);
+    CHECK(compare_versions("1.0b2", "1.0") < 0);
+    CHECK(compare_versions("1.0", "1.0b2") > 0);
+    CHECK(compare_versions("1.0b1", "1.0b2") < 0);
+
+    // --- Package paths ---------------------------------------------------------
+    CHECK_EQ(normalize_package_path("/popup.html").value_or("?"), std::string("popup.html"));
+    CHECK_EQ(normalize_package_path("a/./b/../c.js").value_or("?"), std::string("a/c.js"));
+    CHECK_EQ(normalize_package_path("a\\b.js").value_or("?"), std::string("a/b.js"));
+    CHECK_EQ(normalize_package_path("popup.html?tab=2#top").value_or("?"), std::string("popup.html"));
+    CHECK(!normalize_package_path("../outside").has_value());
+    CHECK(!normalize_package_path("a/../../outside").has_value());
+    CHECK(!normalize_package_path("").has_value());
+    CHECK(!normalize_package_path("/").has_value());
+
+    // --- The manifest ----------------------------------------------------------
+    for (std::string const form : { "sample", "sample.xpi", "sample.crx" }) {
+        std::vector<std::string> problems;
+        std::optional<Package> const package = Package::open_path(fixtures + "/" + form, &problems);
+        CHECK(package.has_value());
+        if (!package)
+            continue;
+        CHECK(problems.empty());
+        if (form == "sample") {
+            CHECK(package->container() == Container::Folder);
+            CHECK(package->signature() == Signature::None);
+            CHECK(package->carried_id().empty());
+            CHECK(!package->folder().empty());
+        } else if (form == "sample.xpi") {
+            CHECK(package->container() == Container::Xpi);
+            CHECK(package->signature() == Signature::None); // the sample is not Mozilla-signed
+        } else {
+            CHECK(package->container() == Container::Crx);
+            CHECK(package->signature() == Signature::Verified);
+            CHECK_EQ(package->carried_id(), sample_id);
+        }
+        CHECK(package->has("manifest.json"));
+        CHECK(package->has("/icons/16.png"));
+        CHECK(package->has("scripts/../popup.html"));
+        CHECK(!package->has("missing.js"));
+        CHECK(!package->has("../sample.xpi"));
+        CHECK(!package->has("icons")); // a folder is no file
+        CHECK(!package->read("../sample.xpi").has_value());
+        CHECK(package->read("icons/128.png").has_value());
+        CHECK(!package->read("icons/128.png", 16).has_value()); // larger than asked for
+        std::vector<std::string> const files = package->files();
+        CHECK_EQ(files.size(), std::size_t { 15 });
+        CHECK(contains(files, "_locales/de/messages.json"));
+        CHECK(contains(files, "scripts/content.js"));
+
+        std::optional<std::string> const text = package->read_text("manifest.json");
+        CHECK(text.has_value());
+        if (!text)
+            continue;
+        std::optional<Manifest> const manifest = parse_manifest(*text, &problems);
+        CHECK(manifest.has_value());
+        if (!manifest)
+            continue;
+        CHECK_EQ(manifest->manifest_version, 3);
+        CHECK_EQ(manifest->name, std::string("__MSG_extName__"));
+        CHECK_EQ(manifest->short_name, std::string("Notes"));
+        CHECK_EQ(manifest->version, std::string("1.4.2"));
+        CHECK_EQ(manifest->default_locale, std::string("en"));
+        CHECK_EQ(manifest->homepage_url, std::string("https://example.org/notes")); // the "//" in a string stayed
+        CHECK_EQ(manifest->icons.size(), std::size_t { 3 });
+        CHECK_EQ(pick_icon(manifest->icons, 16), std::string("icons/16.png"));
+        CHECK_EQ(pick_icon(manifest->icons, 32), std::string("icons/48.png"));
+        CHECK_EQ(pick_icon(manifest->icons, 128), std::string("icons/128.png")); // its leading slash dropped
+        CHECK_EQ(pick_icon(manifest->icons, 512), std::string("icons/128.png"));
+        CHECK(manifest->action.has_value());
+        if (manifest->action) {
+            CHECK_EQ(manifest->action->popup, std::string("popup.html"));
+            CHECK_EQ(manifest->action->title, std::string("__MSG_buttonTitle__"));
+            CHECK_EQ(pick_icon(manifest->action->icons, 24), std::string("icons/48.png"));
+        }
+        CHECK(!manifest->page_action.has_value());
+        CHECK(manifest->background.present());
+        CHECK_EQ(manifest->background.service_worker, std::string("scripts/background.js"));
+        CHECK_EQ(manifest->background.scripts.size(), std::size_t { 1 });
+        CHECK(manifest->background.module);
+
+        // Two of the three content scripts stand; the one without matches
+        // and the pattern that is none are said, not kept.
+        CHECK_EQ(manifest->content_scripts.size(), std::size_t { 2 });
+        CHECK_EQ(problems.size(), std::size_t { 2 });
+        if (manifest->content_scripts.size() == 2) {
+            ContentScript const& first = manifest->content_scripts[0];
+            ContentScript const& second = manifest->content_scripts[1];
+            CHECK_EQ(first.matches.size(), std::size_t { 1 });
+            CHECK(first.run_at == RunAt::DocumentStart);
+            CHECK(first.world == ScriptWorld::Isolated);
+            CHECK(first.all_frames);
+            CHECK_EQ(first.js.size(), std::size_t { 1 });
+            CHECK_EQ(first.css.size(), std::size_t { 1 });
+            CHECK(second.run_at == RunAt::DocumentIdle);
+            CHECK(second.world == ScriptWorld::Main);
+            auto const url = [](std::string_view address) { return *net::parse_url(address); };
+            CHECK(first.applies_to(url("https://www.example.org/a"), true));
+            CHECK(first.applies_to(url("https://www.example.org/a"), false)); // all_frames
+            CHECK(!first.applies_to(url("https://private.example.org/a"), true)); // excluded
+            CHECK(!first.applies_to(url("https://www.example.org/a?print=1"), true)); // excluded by glob
+            CHECK(!first.applies_to(url("https://example.com/"), true));
+            CHECK(second.applies_to(url("https://example.com/"), true));
+            CHECK(!second.applies_to(url("https://example.com/"), false)); // top frame only
+        }
+
+        CHECK_EQ(manifest->permissions.size(), std::size_t { 3 }); // "storage" said twice, kept once
+        CHECK(manifest->has_permission("tabs"));
+        CHECK(!manifest->has_permission("cookies"));
+        CHECK_EQ(manifest->host_permissions.size(), std::size_t { 1 });
+        CHECK_EQ(manifest->optional_host_permissions.size(), std::size_t { 1 });
+        CHECK(manifest->has_host_access(*net::parse_url("https://docs.example.org/x")));
+        CHECK(!manifest->has_host_access(*net::parse_url("https://example.com/")));
+        CHECK_EQ(manifest->options_page, std::string("options.html"));
+        CHECK(!manifest->options_in_tab);
+        CHECK_EQ(manifest->web_accessible_resources.size(), std::size_t { 1 });
+        if (!manifest->web_accessible_resources.empty()) {
+            CHECK(!manifest->web_accessible_resources[0].everywhere);
+            CHECK_EQ(manifest->web_accessible_resources[0].matches.size(), std::size_t { 1 });
+        }
+        CHECK_EQ(manifest->effective_pages_policy(), std::string("script-src 'self'; object-src 'none'"));
+        CHECK_EQ(manifest->commands.size(), std::size_t { 2 });
+        if (manifest->commands.size() == 2) {
+            CHECK_EQ(manifest->commands[0].name, std::string("_execute_action"));
+#if defined(_WIN32)
+            CHECK_EQ(manifest->commands[0].key, std::string("Ctrl+Shift+U"));
+#elif defined(__APPLE__)
+            CHECK_EQ(manifest->commands[0].key, std::string("Command+Shift+Y"));
+#else
+            CHECK_EQ(manifest->commands[0].key, std::string("Ctrl+Shift+L"));
+#endif
+            CHECK_EQ(manifest->commands[1].key, std::string("Alt+N")); // the default, with none for this system
+            CHECK_EQ(manifest->commands[1].description, std::string("Start a note"));
+        }
+        CHECK_EQ(manifest->rule_resources.size(), std::size_t { 1 });
+        CHECK_EQ(manifest->gecko_id, std::string("notes@example.org"));
+        CHECK_EQ(manifest->gecko_min_version, std::string("121.0"));
+        CHECK_EQ(manifest->minimum_chrome_version, std::string("120"));
+        CHECK_EQ(manifest->unread_keys.size(), std::size_t { 1 });
+        CHECK(contains(manifest->unread_keys, "something_new"));
+
+        // --- The messages ------------------------------------------------------
+        Messages const english = Messages::load(*package, manifest->default_locale, "en-US", sample_id);
+        CHECK_EQ(english.ui_locale(), std::string("en-US"));
+        CHECK_EQ(english.localize(manifest->name), std::string("Sample Notes"));
+        CHECK_EQ(english.get("EXTNAME").value_or("?"), std::string("Sample Notes")); // names ignore case
+        CHECK(!english.get("missing").has_value());
+        CHECK_EQ(english.get("noteCount", { "3", "example.org" }).value_or("?"),
+            std::string("3 notes on example.org, costing $0"));
+        CHECK_EQ(english.get("noteCount").value_or("?"), std::string(" notes on , costing $0"));
+        CHECK_EQ(english.get("@@extension_id").value_or("?"), sample_id);
+        CHECK_EQ(english.get("@@ui_locale").value_or("?"), std::string("en_US"));
+        CHECK_EQ(english.get("@@bidi_dir").value_or("?"), std::string("ltr"));
+        CHECK(!english.get("@@nothing").has_value());
+        CHECK_EQ(english.localize("a __MSG_extName__ b __MSG_missing__ c __MSG_ d"), std::string("a Sample Notes b  c __MSG_ d"));
+        CHECK_EQ(english.localize(package->read_text("content.css").value_or("")),
+            std::string(".sample-note { outline: 1px solid left; }\n"));
+
+        Messages const german = Messages::load(*package, manifest->default_locale, "de_DE.UTF-8", sample_id);
+        CHECK_EQ(german.ui_locale(), std::string("de-DE"));
+        CHECK_EQ(german.localize(manifest->name), std::string("Beispielnotizen")); // de_DE falls to de
+        CHECK_EQ(german.get("onlyEnglish").value_or("?"), std::string("Only in English")); // and de to the default
+        Messages const hebrew = Messages::load(*package, manifest->default_locale, "he", sample_id);
+        CHECK_EQ(hebrew.get("@@bidi_dir").value_or("?"), std::string("rtl"));
+        CHECK_EQ(hebrew.get("@@bidi_start_edge").value_or("?"), std::string("right"));
+        CHECK_EQ(hebrew.get("extName").value_or("?"), std::string("Sample Notes"));
+    }
+
+    // --- A .crx that was changed after it was signed ---------------------------
+    {
+        std::vector<std::uint8_t> const crx = file_bytes(fixtures + "/sample.crx");
+        CHECK(!crx.empty());
+        std::optional<CrxHeader> const header = parse_crx_header(crx);
+        CHECK(header.has_value());
+        if (header) {
+            CHECK_EQ(header->proofs.size(), std::size_t { 2 });
+            CHECK(!header->proofs[0].ecdsa && header->proofs[1].ecdsa);
+            CHECK_EQ(id_from_public_key(header->proofs[0].public_key), sample_id);
+            std::string id;
+            CHECK(verify_crx(*header, crx, &id));
+            CHECK_EQ(id, sample_id);
+
+            // One byte of the archive changed: both signatures fail.
+            std::vector<std::uint8_t> changed = crx;
+            changed[changed.size() - 40] ^= 0x01;
+            CHECK(!verify_crx(*header, changed));
+            std::vector<std::string> problems;
+            std::optional<Package> const package = Package::open_archive(changed, "changed.crx", &problems);
+            if (package)
+                CHECK(package->signature() == Signature::Broken);
+            CHECK(!problems.empty());
+
+            // The header naming another key as its own: every signature
+            // still holds, and the identity is refused.
+            CrxHeader renamed = *header;
+            renamed.crx_id[0] ^= 0xFF;
+            CHECK(!verify_crx(renamed, crx));
+            // Only the second key's proof left: the named key proves nothing.
+            CrxHeader one_proof = *header;
+            one_proof.proofs.erase(one_proof.proofs.begin());
+            CHECK(!verify_crx(one_proof, crx));
+            // A proof whose signature is another proof's.
+            CrxHeader swapped = *header;
+            std::swap(swapped.proofs[0].signature, swapped.proofs[1].signature);
+            CHECK(!verify_crx(swapped, crx));
+        }
+        // The older format, and bytes that stop short.
+        std::vector<std::uint8_t> version_two = crx;
+        version_two[4] = 2;
+        CHECK(!parse_crx_header(version_two).has_value());
+        CHECK(!parse_crx_header(std::span<std::uint8_t const>(crx).first(10)).has_value());
+        std::vector<std::uint8_t> long_header = crx;
+        long_header[10] = 0xFF; // a header longer than the file
+        CHECK(!parse_crx_header(long_header).has_value());
+        CHECK(!Package::open_archive({ 'n', 'o', 't', ' ', 'a', ' ', 'z', 'i', 'p' }, "bytes").has_value());
+    }
+
+    // --- Identities ------------------------------------------------------------
+    {
+        std::string const from_folder = id_from_folder("/home/reader/extensions/sample");
+        CHECK_EQ(from_folder.size(), std::size_t { 32 });
+        CHECK(std::all_of(from_folder.begin(), from_folder.end(), [](char c) { return c >= 'a' && c <= 'p'; }));
+        CHECK(from_folder != id_from_folder("/home/reader/extensions/other"));
+        CHECK(id_from_manifest_key("not base64 !!").empty());
+        // A manifest's key is the same public key in base64: the same identity.
+        std::optional<CrxHeader> const header = parse_crx_header(file_bytes(fixtures + "/sample.crx"));
+        if (header && !header->proofs.empty()) {
+            static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            std::vector<std::uint8_t> const& key = header->proofs[0].public_key;
+            std::string encoded;
+            for (std::size_t i = 0; i < key.size(); i += 3) {
+                std::uint32_t const group = static_cast<std::uint32_t>(key[i]) << 16
+                    | (i + 1 < key.size() ? static_cast<std::uint32_t>(key[i + 1]) << 8 : 0)
+                    | (i + 2 < key.size() ? static_cast<std::uint32_t>(key[i + 2]) : 0);
+                encoded.push_back(alphabet[group >> 18 & 63]);
+                encoded.push_back(alphabet[group >> 12 & 63]);
+                encoded.push_back(i + 1 < key.size() ? alphabet[group >> 6 & 63] : '=');
+                encoded.push_back(i + 2 < key.size() ? alphabet[group & 63] : '=');
+                if (i % 48 == 45)
+                    encoded.push_back('\n'); // a key may be wrapped
+            }
+            CHECK_EQ(id_from_manifest_key(encoded), sample_id);
+        }
+    }
+
+    // --- A Manifest V2 manifest, and what is no manifest ------------------------
+    {
+        std::vector<std::string> problems;
+        std::optional<Manifest> const manifest = parse_manifest(R"({
+            "manifest_version": 2, "name": "Old Style", "version": "0.9",
+            "browser_action": { "default_popup": "/panel.html", "default_icon": "icon.png" },
+            "page_action": { "default_title": "Here" },
+            "background": { "scripts": ["a.js", "/b.js"], "persistent": false },
+            "permissions": ["webRequest", "webRequestBlocking", "<all_urls>", "https://*.example.org/*"],
+            "optional_permissions": ["bookmarks", "http://localhost/*"],
+            "web_accessible_resources": ["img/*.svg", "/inject.js"],
+            "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'",
+            "options_page": "options.html",
+            "applications": { "gecko": { "id": "{c0ffee00-1111-2222-3333-444455556666}" } },
+            "sidebar_action": { "default_panel": "side.html" },
+            "chrome_url_overrides": { "newtab": "tab.html" },
+            "omnibox": { "keyword": "old" },
+            "update_url": "https://example.org/updates.xml",
+            "incognito": "split"
+        })", &problems);
+        CHECK(manifest.has_value());
+        CHECK(problems.empty());
+        if (manifest) {
+            CHECK_EQ(manifest->manifest_version, 2);
+            CHECK(manifest->action.has_value());
+            if (manifest->action) {
+                CHECK_EQ(manifest->action->popup, std::string("panel.html"));
+                CHECK_EQ(pick_icon(manifest->action->icons, 16), std::string("icon.png"));
+            }
+            CHECK(manifest->page_action.has_value());
+            CHECK_EQ(manifest->background.scripts.size(), std::size_t { 2 });
+            if (manifest->background.scripts.size() == 2)
+                CHECK_EQ(manifest->background.scripts[1], std::string("b.js"));
+            CHECK(!manifest->background.persistent);
+            CHECK(!manifest->background.module);
+            // The hosts among a V2 manifest's permissions are host permissions.
+            CHECK_EQ(manifest->permissions.size(), std::size_t { 2 });
+            CHECK_EQ(manifest->host_permissions.size(), std::size_t { 2 });
+            CHECK_EQ(manifest->optional_permissions.size(), std::size_t { 1 });
+            CHECK_EQ(manifest->optional_host_permissions.size(), std::size_t { 1 });
+            CHECK(manifest->has_host_access(*net::parse_url("ftp://anywhere.example/")));
+            CHECK_EQ(manifest->web_accessible_resources.size(), std::size_t { 1 });
+            if (!manifest->web_accessible_resources.empty()) {
+                CHECK(manifest->web_accessible_resources[0].everywhere);
+                CHECK_EQ(manifest->web_accessible_resources[0].resources.size(), std::size_t { 2 });
+                CHECK_EQ(manifest->web_accessible_resources[0].resources[1], std::string("inject.js"));
+            }
+            CHECK_EQ(manifest->effective_pages_policy(), std::string("script-src 'self' 'unsafe-eval'; object-src 'self'"));
+            CHECK_EQ(manifest->options_page, std::string("options.html"));
+            CHECK(manifest->options_in_tab);
+            CHECK_EQ(manifest->gecko_id, std::string("{c0ffee00-1111-2222-3333-444455556666}"));
+            CHECK_EQ(manifest->side_panel, std::string("side.html"));
+            CHECK_EQ(manifest->new_tab_page, std::string("tab.html"));
+            CHECK_EQ(manifest->omnibox_keyword, std::string("old"));
+            CHECK_EQ(manifest->chrome_update_url, std::string("https://example.org/updates.xml"));
+            CHECK_EQ(manifest->incognito, std::string("split"));
+            CHECK(manifest->unread_keys.empty());
+        }
+        Manifest defaults;
+        CHECK_EQ(defaults.effective_pages_policy(), std::string("script-src 'self'; object-src 'self'"));
+        for (std::string_view const bad : { "", "[]", "{", R"({"name":"A","version":"1"})",
+                 R"({"manifest_version":1,"name":"A","version":"1"})", R"({"manifest_version":3,"version":"1"})",
+                 R"({"manifest_version":3,"name":"A"})", R"({"manifest_version":4,"name":"A","version":"1"})" }) {
+            std::vector<std::string> why;
+            CHECK(!parse_manifest(bad, &why).has_value());
+            CHECK(!why.empty());
+        }
+    }
+
+    // --- The store -------------------------------------------------------------
+    {
+        std::error_code error;
+        std::filesystem::remove_all(profile, error);
+        Store store;
+        std::vector<std::string> problems;
+        // Nowhere to keep one yet.
+        CHECK(!store.install(fixtures + "/sample.crx", 1000, &problems).has_value());
+        CHECK(!problems.empty());
+        problems.clear();
+        store.set_directory(profile);
+        store.set_locale("de-DE");
+
+        std::optional<std::string> const from_crx = store.install(fixtures + "/sample.crx", 1000, &problems);
+        CHECK(from_crx.has_value());
+        CHECK_EQ(from_crx.value_or("?"), sample_id);
+        CHECK_EQ(store.changes(), std::uint64_t { 1 });
+        std::optional<Installed> const chrome = store.find(sample_id);
+        CHECK(chrome.has_value());
+        if (chrome) {
+            CHECK(chrome->flavor == Flavor::Chrome);
+            CHECK_EQ(chrome->host, sample_id);
+            CHECK_EQ(chrome->base_address(), "chrome-extension://" + sample_id + "/");
+            CHECK_EQ(chrome->name, std::string("Beispielnotizen")); // in the reader's language
+            CHECK_EQ(chrome->description, std::string("Keeps a note for every page.")); // from the default one
+            CHECK_EQ(chrome->version, std::string("1.4.2"));
+            CHECK(chrome->signature == Signature::Verified);
+            CHECK(chrome->enabled);
+            CHECK(!chrome->unpacked());
+            CHECK_EQ(chrome->installed_at, std::int64_t { 1000 });
+            CHECK(std::filesystem::is_regular_file(chrome->path)); // its own copy
+            CHECK(chrome->path.starts_with(profile));
+            CHECK(chrome->path.ends_with("1.4.2.crx"));
+        }
+
+        // The .xpi of the same extension is another one: Firefox's, known by
+        // the identity its manifest names, at an origin no site can guess.
+        std::optional<std::string> const from_xpi = store.install(fixtures + "/sample.xpi", 2000, &problems);
+        CHECK_EQ(from_xpi.value_or("?"), std::string("notes@example.org"));
+        std::optional<Installed> const firefox = store.find("notes@example.org");
+        CHECK(firefox.has_value());
+        std::string firefox_host;
+        if (firefox) {
+            firefox_host = firefox->host;
+            CHECK(firefox->flavor == Flavor::Firefox);
+            CHECK_EQ(firefox->host.size(), std::size_t { 36 });
+            CHECK(firefox->host != firefox->id);
+            CHECK(firefox->base_address().starts_with("moz-extension://"));
+            CHECK(firefox->path.ends_with("notes_example.org/1.4.2.xpi")); // the @ is no folder's character
+            std::optional<Installed> const by_host = store.find_host(firefox->host);
+            CHECK(by_host && by_host->id == "notes@example.org");
+        }
+        CHECK(!store.find_host("nowhere").has_value());
+
+        // A folder is read where it lies; this one names a Firefox identity.
+        std::optional<std::string> const from_folder = store.install(fixtures + "/sample/manifest.json", 3000, &problems);
+        CHECK_EQ(from_folder.value_or("?"), std::string("notes@example.org")); // the same identity: it takes its place
+        CHECK_EQ(store.list().size(), std::size_t { 2 });
+        std::optional<Installed> const replaced = store.find("notes@example.org");
+        if (replaced) {
+            CHECK(replaced->unpacked());
+            CHECK_EQ(replaced->host, firefox_host); // at the origin it had
+            CHECK_EQ(replaced->installed_at, std::int64_t { 2000 }); // installed when it first was
+            CHECK(std::filesystem::is_directory(replaced->path));
+        }
+        CHECK_EQ(problems.size(), std::size_t { 6 }); // what each manifest leaves out, said at each install
+
+        // Off, and on again.
+        CHECK(store.set_enabled(sample_id, false));
+        CHECK(!store.find(sample_id)->enabled);
+        std::uint64_t const before = store.changes();
+        CHECK(store.set_enabled(sample_id, false)); // already off: nothing changed
+        CHECK_EQ(store.changes(), before);
+        CHECK(!store.set_enabled("unknown", false));
+
+        // Private tabs: out until let in, and the choice outlives an update.
+        CHECK(!store.find(sample_id)->private_allowed);
+        CHECK(!store.find(sample_id)->works_in(true)); // it is off, too
+        CHECK(store.set_enabled(sample_id, true));
+        CHECK(store.find(sample_id)->works_in(false));
+        CHECK(!store.find(sample_id)->works_in(true));
+        CHECK(store.set_private_allowed(sample_id, true));
+        CHECK(store.find(sample_id)->works_in(true));
+        CHECK(!store.set_private_allowed("unknown", true));
+        CHECK(store.install(fixtures + "/sample.crx", 3500).has_value()); // the same package again
+        CHECK(store.find(sample_id)->private_allowed);
+        CHECK(store.set_enabled(sample_id, false));
+        CHECK(!store.find(sample_id)->works_in(true));
+        CHECK(!store.find(sample_id)->works_in(false));
+
+        // Opened for use.
+        std::shared_ptr<Loaded const> const loaded = store.open(sample_id);
+        CHECK(loaded != nullptr);
+        if (loaded) {
+            CHECK_EQ(loaded->manifest.version, std::string("1.4.2"));
+            CHECK(loaded->package.has("popup.html"));
+            CHECK_EQ(loaded->messages.get("buttonTitle").value_or("?"), std::string("Notizen zu dieser Seite"));
+            CHECK_EQ(loaded->messages.get("@@extension_id").value_or("?"), sample_id);
+            CHECK(store.open(sample_id) == loaded); // shared while nothing changes
+        }
+        CHECK(store.open("unknown") == nullptr);
+
+        // The list as the profile keeps it, read back by another store.
+        std::string const kept = store.json();
+        Store again;
+        again.set_directory(profile);
+        CHECK(again.restore(kept));
+        CHECK_EQ(again.list().size(), std::size_t { 2 });
+        CHECK_EQ(again.json(), kept);
+        CHECK(!again.find(sample_id)->enabled);
+        CHECK(again.find(sample_id)->private_allowed);
+        CHECK(!again.find("notes@example.org")->private_allowed);
+        CHECK(again.find("notes@example.org")->host == firefox_host);
+        CHECK(again.open(sample_id) != nullptr);
+        CHECK(!again.restore("not json"));
+        CHECK(!again.restore("{}"));
+        CHECK_EQ(again.list().size(), std::size_t { 2 }); // what did not read changed nothing
+        Store empty;
+        CHECK(empty.restore(empty.json()));
+        CHECK(empty.list().empty());
+
+        // What is not installed: a package changed after it was signed, a
+        // theme, and what is no package.
+        std::vector<std::uint8_t> changed = file_bytes(fixtures + "/sample.crx");
+        changed[changed.size() - 40] ^= 0x01;
+        std::vector<std::string> why;
+        CHECK(!store.install_archive(changed, "changed.crx", 4000, &why).has_value());
+        CHECK(!why.empty());
+        why.clear();
+        CHECK(!store.install(fixtures + "/../themes/firefox-sample.xpi", 4000, &why).has_value());
+        CHECK(!why.empty());
+        why.clear();
+        CHECK(!store.install(fixtures + "/missing.xpi", 4000, &why).has_value());
+        CHECK(!why.empty());
+        CHECK_EQ(store.list().size(), std::size_t { 2 });
+
+        // Removed: off the list, its copy gone; the developer's folder stays.
+        std::string const copy = store.find(sample_id)->path;
+        CHECK(store.remove(sample_id));
+        CHECK(!std::filesystem::exists(copy));
+        CHECK(!store.find(sample_id).has_value());
+        CHECK(store.open(sample_id) == nullptr);
+        CHECK(!store.remove(sample_id));
+        CHECK(store.remove("notes@example.org"));
+        CHECK(std::filesystem::is_regular_file(fixtures + "/sample/manifest.json"));
+        CHECK(store.list().empty());
+        std::filesystem::remove_all(profile, error);
+    }
+
+    return test::report("test_extensions");
+}

@@ -1,0 +1,10 @@
+{
+  "extName": { "message": "Sample Notes", "description": "The extension's name." },
+  "extDescription": { "message": "Keeps a note for every page." },
+  "buttonTitle": { "message": "Notes for this page" },
+  "noteCount": {
+    "message": "$COUNT$ notes on $site$, costing $$0",
+    "placeholders": { "count": { "content": "$1", "example": "3" }, "SITE": { "content": "$2" } }
+  },
+  "onlyEnglish": { "message": "Only in English" }
+}
