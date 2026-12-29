@@ -1,0 +1,99 @@
+# The new-tab page's cog: a click on it opens a panel on the page itself,
+# where the reader chooses how the page looks — the clock in figures, as a
+# face with hands, or none; twelve hours with AM and PM; the greeting; and
+# which parts of the date are written. Each choice is kept in the settings
+# and shows at once; the address bar stays empty all the while; and only
+# the page itself can ask for a change, and only to what is the page's own.
+# The replay's local time is fixed at 9:41 on Monday, January 5, 2026.
+resize 1000 640
+key ctrl+t
+assert-tabs 2
+assert-text 09:41
+assert-text Good morning
+assert-text Monday, January 5
+assert-no-text Customize this page
+
+# The cog is in the page's top right corner. It opens the panel.
+click 970 104
+assert-text Customize this page
+assert-text 12-hour time
+assert-address
+assert-title New Tab
+
+# Twelve hours.
+click-text-nth 1 On
+assert-text 9:41 AM
+assert-no-text 09:41
+assert-profile-file settings.json "new-tab-clock-12h": true
+advance 39000
+assert-text 9:41 AM
+advance 1000
+assert-text 9:42 AM
+
+# A face with hands: no figures, and no choice of twelve hours to make.
+click-text Analog
+assert-profile-file settings.json "new-tab-clock": "analog"
+assert-no-text 9:42 AM
+assert-no-text 12-hour time
+assert-text Good morning
+assert-golden goldens/newtab-analog.png
+
+# The year, then the date without the day of the week, then no date.
+click-text-nth 4 On
+assert-text Monday, January 5, 2026
+assert-profile-file settings.json "new-tab-year": true
+click-text-nth 2 Off
+assert-text January 5, 2026
+assert-no-text Monday
+click-text-nth 3 Off
+assert-text 2026
+assert-no-text January
+click-text-nth 4 Off
+assert-no-text 2026
+
+# No greeting and no clock: the page is its background and its cog.
+click-text-nth 1 Off
+assert-no-text Good morning
+click-text None
+assert-profile-file settings.json "new-tab-clock": "none"
+assert-address
+
+# Done closes the panel, and the choices stay: the next new tab has them.
+click-text Done
+assert-no-text Customize this page
+key ctrl+t
+assert-tabs 3
+assert-no-text 09:41
+assert-no-text Good morning
+assert-profile-file settings.json "new-tab-greeting": false
+
+# The cog again, and back to the figures: twelve hours was kept. (A page
+# drawn anew shows the time now, which in the replay stands still.)
+click 970 104
+click-text Digital
+assert-text 9:41 AM
+# The cog closes the panel it opened.
+click 970 104
+assert-no-text Customize this page
+
+# Asked from anywhere else, the page changes nothing: an address typed in,
+# or a link on another page, only opens the page.
+open data:text/html,<title>Elsewhere</title><a href="about:newtab?set=new-tab-clock&to=analog">trap</a>
+open about:newtab?customize=1&set=new-tab-clock&to=analog
+assert-profile-file settings.json "new-tab-clock": "digital"
+assert-text 9:41 AM
+# And the page's cog cannot be used to change what is not the page's own.
+click-text Analog
+assert-profile-file settings.json "new-tab-clock": "analog"
+open about:newtab?customize=1
+open about:newtab?customize=1&set=proxy&to=none
+assert-profile-file settings.json "proxy": "system"
+open about:newtab?customize=1&set=new-tab-clock&to=sundial
+# (Why not is said in the panel, which is narrow: one word of it, which no
+# line break can part and nothing else on the page says.)
+assert-text figures
+assert-profile-file settings.json "new-tab-clock": "analog"
+# It is said until another choice is made.
+click-text Digital
+assert-no-text figures
+assert-profile-file settings.json "new-tab-clock": "digital"

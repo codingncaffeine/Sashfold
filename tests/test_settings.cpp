@@ -586,5 +586,103 @@ int main()
         CHECK(holds(settings_page(content), "SOCKS proxy"));
     }
 
+    // The new-tab page as its own cog sets it: the settings that are the
+    // page's to change, and what the page is drawn as for each.
+    {
+        Settings const fresh;
+        CHECK(holds(settings_json(fresh), "\"new-tab-clock\": \"digital\""));
+        CHECK(holds(settings_json(fresh), "\"new-tab-year\": false"));
+        Settings set;
+        std::string why;
+        CHECK(set_setting(set, "new-tab-clock", "analog", why));
+        CHECK(set_setting(set, "new-tab-clock-12h", "on", why));
+        CHECK(set_setting(set, "new-tab-greeting", "off", why));
+        CHECK(set_setting(set, "new-tab-year", "on", why));
+        CHECK(set.new_tab_clock == Settings::NewTabClock::Analog && set.new_tab_clock_12h && !set.new_tab_greeting && set.new_tab_year);
+        CHECK(!set_setting(set, "new-tab-clock", "sundial", why));
+        CHECK_EQ(why, std::string("The new-tab page's clock shows the time in figures, as a clock face, or not at all."));
+        CHECK(!set_setting(set, "new-tab-day", "sometimes", why));
+        std::optional<Settings> const back = parse_settings(settings_json(set));
+        CHECK(back && *back == set);
+        // Only these are the page's own: not what a new tab opens on, and
+        // nothing else the settings hold.
+        CHECK(is_new_tab_setting("new-tab-clock"));
+        CHECK(is_new_tab_setting("new-tab-year"));
+        CHECK(!is_new_tab_setting("new-tab"));
+        CHECK(!is_new_tab_setting("new-tab-nonsense"));
+        CHECK(!is_new_tab_setting("proxy"));
+        CHECK(!is_new_tab_setting("home-page"));
+
+        // As a new profile has it: the time in figures, the greeting, the
+        // date, and a cog that opens the panel.
+        NewTabPage page;
+        page.hour = 9;
+        page.minute = 41;
+        page.date = "Monday, January 5";
+        std::string html = new_tab_page(page);
+        CHECK(holds(html, "<div class=clock id=clock>09:41</div>"));
+        CHECK(holds(html, "<div class=greeting id=greeting>Good morning</div>"));
+        CHECK(holds(html, "<div class=date>Monday, January 5</div>"));
+        CHECK(holds(html, "href=\"about:newtab?customize=1\" aria-label=\"Customize this page\""));
+        CHECK(!holds(html, "class=panel"));
+        CHECK(!holds(html, "class=face"));
+        // Twelve hours, with AM and PM: midnight and noon are twelve.
+        page.twelve_hour = true;
+        CHECK(holds(new_tab_page(page), "id=clock>9:41 AM<"));
+        page.hour = 0;
+        page.minute = 5;
+        CHECK(holds(new_tab_page(page), "id=clock>12:05 AM<"));
+        page.hour = 12;
+        page.minute = 0;
+        CHECK(holds(new_tab_page(page), "id=clock>12:00 PM<"));
+        page.hour = 15;
+        page.minute = 7;
+        CHECK(holds(new_tab_page(page), "id=clock>3:07 PM<"));
+        // A face with hands: a mark for each hour, and the hands where the
+        // time has them (an hour is thirty degrees, a minute six, and a
+        // minute moves the hour hand half a degree).
+        page.clock = NewTabPage::Clock::Analog;
+        page.hour = 9;
+        page.minute = 41;
+        html = new_tab_page(page);
+        CHECK(holds(html, "<div class=face role=img aria-label=\"9:41 AM\">"));
+        CHECK(holds(html, "id=hh style=\"transform: rotate(290.5deg)\""));
+        CHECK(holds(html, "id=mh style=\"transform: rotate(246deg)\""));
+        std::size_t marks = 0;
+        for (std::size_t at = html.find("<div class=\"mark"); at != std::string::npos; at = html.find("<div class=\"mark", at + 1))
+            ++marks;
+        CHECK_EQ(marks, std::size_t { 12 });
+        CHECK(!holds(html, "id=clock"));
+        page.hour = 21;
+        page.minute = 0;
+        CHECK(holds(new_tab_page(page), "id=hh style=\"transform: rotate(270.0deg)\""));
+        // No clock, no greeting, no date: none of them is there.
+        page.clock = NewTabPage::Clock::None;
+        page.greeting = false;
+        page.date.clear();
+        html = new_tab_page(page);
+        CHECK(!holds(html, "id=clock") && !holds(html, "class=face") && !holds(html, "id=greeting") && !holds(html, "<div class=date>"));
+        CHECK(holds(html, "class=\"cog\"")); // the cog is always there
+
+        // The panel: each choice an address of the page's own, the one in
+        // use marked; what could not be taken said, and never as markup.
+        page = NewTabPage {};
+        page.customizing = true;
+        page.notice = "<b>no</b>";
+        html = new_tab_page(page);
+        CHECK(holds(html, "<div class=panel role=dialog aria-label=\"Customize this page\">"));
+        CHECK(holds(html, "<b>Digital</b>"));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-clock&amp;to=analog\">Analog</a>"));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-year&amp;to=on\">On</a>"));
+        CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-greeting&amp;to=off\">Off</a>"));
+        CHECK(holds(html, "12-hour time"));
+        CHECK(holds(html, "class=\"cog open\" href=\"about:newtab\"")); // open, the cog closes it
+        CHECK(holds(html, "&lt;b&gt;no&lt;/b&gt;"));
+        CHECK(!holds(html, "<b>no</b>"));
+        // (Twelve hours is a choice of the figures alone.)
+        page.clock = NewTabPage::Clock::Analog;
+        CHECK(!holds(new_tab_page(page), "12-hour time"));
+    }
+
     return sashfold::test::report("settings");
 }

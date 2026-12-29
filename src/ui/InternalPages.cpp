@@ -433,6 +433,8 @@ std::string two_digits(int value)
 
 std::string new_tab_page(NewTabPage const& page)
 {
+    bool const digital = page.clock == NewTabPage::Clock::Digital;
+    bool const analog = page.clock == NewTabPage::Clock::Analog;
     std::string html = "<!doctype html><html><head><meta charset=utf-8><title>New Tab</title><style>\n";
     html += "html, body { margin: 0; height: 100% }\n";
     html += "body { background-color: " + hex(page.background) + "; background-image: linear-gradient(160deg, "
@@ -447,6 +449,41 @@ std::string new_tab_page(NewTabPage const& page)
     html += ".clock { font-size: 96px; font-weight: bold; letter-spacing: 2px; line-height: 1 }\n";
     html += ".greeting { font-size: 28px; margin-top: 18px }\n";
     html += ".date { font-size: 16px; color: " + hex(page.text_muted) + "; margin-top: 8px }\n";
+    if (analog) {
+        // A face with a mark for each hour and two hands, each turned about
+        // the middle of the face. (The face is 220 px across with a border
+        // of 4: what is inside it is 212, and its middle 106 from the top.)
+        html += ".face { position: relative; width: 220px; height: 220px; box-sizing: border-box; border: 4px solid " + hex(page.text)
+            + "; border-radius: 50% }\n";
+        html += ".mark { position: absolute; left: 50%; top: 0; width: 0; height: 106px; transform-origin: 0 100% }\n";
+        html += ".mark i { position: absolute; left: -1px; top: 7px; width: 2px; height: 8px; background-color: " + hex(page.text_muted) + " }\n";
+        html += ".mark.quarter i { left: -2px; width: 4px; height: 14px; background-color: " + hex(page.text) + " }\n";
+        html += ".hand { position: absolute; left: 50%; bottom: 50%; transform-origin: 50% 100%; border-radius: 3px; background-color: "
+            + hex(page.text) + " }\n";
+        html += "#hh { width: 6px; height: 56px; margin-left: -3px }\n";
+        html += "#mh { width: 4px; height: 84px; margin-left: -2px }\n";
+        html += ".pin { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; "
+                "background-color: " + hex(page.text) + " }\n";
+        html += ".face + .greeting { margin-top: 22px }\n";
+    }
+    // The cog, and the panel it opens: over whatever the page shows.
+    html += ".cog { position: absolute; right: 16px; top: 14px; width: 28px; height: 28px; color: " + hex(page.text) + "; opacity: 0.6 }\n";
+    html += ".cog:hover, .cog.open { opacity: 1 }\n";
+    html += ".cog svg { display: block }\n";
+    if (page.customizing) {
+        html += ".panel { position: absolute; right: 16px; top: 52px; width: 304px; box-sizing: border-box; padding: 14px 16px 14px 16px; "
+                "border-radius: 10px; background-color: rgba(22, 24, 30, 0.9); color: #f2f3f5; font-size: 14px; text-align: left }\n";
+        html += ".panel h2 { margin: 0 0 4px 0; font-size: 15px }\n";
+        html += ".panel h3 { margin: 14px 0 2px 0; font-size: 12px; font-weight: normal; color: #a9afbb; letter-spacing: 1px }\n";
+        html += ".panel .row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px }\n";
+        html += ".panel .seg a, .panel .seg b { display: inline-block; margin-left: 4px; padding: 4px 9px; border: 1px solid #5b6270; "
+                "border-radius: 6px; color: #f2f3f5; font-weight: normal; text-decoration: none }\n";
+        html += ".panel .seg b { background-color: #f2f3f5; border-color: #f2f3f5; color: #16181e }\n";
+        html += ".panel .seg a:hover { border-color: #f2f3f5 }\n";
+        html += ".panel .note { margin: 8px 0 0 0; color: #ffb4a8 }\n";
+        html += ".panel .done { display: inline-block; margin-top: 16px; padding: 5px 14px; border-radius: 6px; background-color: #f2f3f5; "
+                "color: #16181e; text-decoration: none }\n";
+    }
     html += "</style></head><body data-hour=\"" + std::to_string(page.hour) + "\" data-minute=\""
         + std::to_string(page.minute) + "\" data-next-minute-ms=\"" + std::to_string(page.next_minute_ms) + "\">";
     if (!page.pictures.empty()) {
@@ -455,19 +492,86 @@ std::string new_tab_page(NewTabPage const& page)
         html += "<div class=bg id=b0 style=\"background-image: url(&quot;" + html_escape(page.pictures.front())
             + "&quot;)\"></div><div class=bg id=b1></div><div class=scrim></div>";
     }
-    html += "<div class=center><div class=clock id=clock>" + two_digits(page.hour) + ":" + two_digits(page.minute)
-        + "</div><div class=greeting id=greeting>" + greeting_for(page.hour) + "</div><div class=date>"
-        + html_escape(page.date) + "</div></div>";
+    // The time as the page opens: in figures, counting twenty-four hours or
+    // twelve with AM and PM, or as a face whose hands stand at it.
+    int const hour12 = page.hour % 12 == 0 ? 12 : page.hour % 12;
+    std::string const figures = page.twelve_hour
+        ? std::to_string(hour12) + ":" + two_digits(page.minute) + (page.hour < 12 ? " AM" : " PM")
+        : two_digits(page.hour) + ":" + two_digits(page.minute);
+    html += "<div class=center>";
+    if (digital) {
+        html += "<div class=clock id=clock>" + figures + "</div>";
+    } else if (analog) {
+        html += "<div class=face role=img aria-label=\"" + figures + "\">";
+        for (int mark = 0; mark < 12; ++mark) {
+            html += "<div class=\"mark" + std::string(mark % 3 == 0 ? " quarter" : "") + "\" style=\"transform: rotate("
+                + std::to_string(mark * 30) + "deg)\"><i></i></div>";
+        }
+        // (An hour is thirty degrees, and a minute moves the hour hand half of one.)
+        int const hour_tenths = (page.hour % 12) * 300 + page.minute * 5;
+        html += "<div class=hand id=hh style=\"transform: rotate(" + std::to_string(hour_tenths / 10) + "." + std::to_string(hour_tenths % 10)
+            + "deg)\"></div><div class=hand id=mh style=\"transform: rotate(" + std::to_string(page.minute * 6)
+            + "deg)\"></div><div class=pin></div></div>";
+    }
+    if (page.greeting)
+        html += "<div class=greeting id=greeting>" + greeting_for(page.hour) + "</div>";
+    if (!page.date.empty())
+        html += "<div class=date>" + html_escape(page.date) + "</div>";
+    html += "</div>";
+    // The cog: it opens the panel, and closes it when it is open.
+    html += "<a class=\"cog" + std::string(page.customizing ? " open" : "") + "\" href=\""
+        + std::string(page.customizing ? "about:newtab" : "about:newtab?customize=1")
+        + "\" aria-label=\"Customize this page\" title=\"Customize this page\">"
+          // (A ring with eight teeth: the teeth are short thick strokes
+          // outward from the ring, four upright and four on the slant.)
+          "<svg width=\"28\" height=\"28\" viewBox=\"0 0 28 28\" fill=\"none\" stroke=\"currentColor\">"
+          "<circle cx=\"14\" cy=\"14\" r=\"6\" stroke-width=\"3.2\"/>"
+          "<path stroke-width=\"4.2\" d=\"M14 2.6v4M14 21.4v4M2.6 14h4M21.4 14h4M5.94 5.94l2.83 2.83M19.23 19.23l2.83 2.83M5.94 22.06l2.83-2.83M19.23 8.77l2.83-2.83\"/>"
+          "</svg></a>";
+    if (page.customizing) {
+        // Each choice is an address of the page's own, which the shell
+        // honors from this page alone and answers with the page as it then is.
+        auto const choice = [](std::string_view key, std::string_view value, std::string_view label, bool chosen) {
+            if (chosen)
+                return "<b>" + std::string(label) + "</b>";
+            return "<a href=\"about:newtab?customize=1&amp;set=" + std::string(key) + "&amp;to=" + std::string(value) + "\">" + std::string(label)
+                + "</a>";
+        };
+        auto const on_off = [&choice](std::string_view key, bool on) {
+            return "<span class=seg>" + choice(key, "on", "On", on) + choice(key, "off", "Off", !on) + "</span>";
+        };
+        html += "<div class=panel role=dialog aria-label=\"Customize this page\"><h2>Customize this page</h2>";
+        if (!page.notice.empty())
+            html += "<p class=note>" + html_escape(page.notice) + "</p>";
+        html += "<h3>CLOCK</h3>";
+        html += "<div class=row><span>Style</span><span class=seg>" + choice("new-tab-clock", "digital", "Digital", digital)
+            + choice("new-tab-clock", "analog", "Analog", analog) + choice("new-tab-clock", "none", "None", !digital && !analog) + "</span></div>";
+        if (digital)
+            html += "<div class=row><span>12-hour time</span>" + on_off("new-tab-clock-12h", page.twelve_hour) + "</div>";
+        html += "<div class=row><span>Greeting</span>" + on_off("new-tab-greeting", page.greeting) + "</div>";
+        html += "<h3>DATE</h3>";
+        html += "<div class=row><span>Day of the week</span>" + on_off("new-tab-day", page.day) + "</div>";
+        html += "<div class=row><span>Month and day</span>" + on_off("new-tab-date", page.month_and_day) + "</div>";
+        html += "<div class=row><span>Year</span>" + on_off("new-tab-year", page.year) + "</div>";
+        html += "<a class=done href=\"about:newtab\">Done</a></div>";
+    }
     // The page keeps its own time from the minute it opened, on the page's
     // timers: no Date, so the replay's virtual clock drives it too.
     html += "<script>(function () {\n"
             "var body = document.body, hour = Number(body.getAttribute('data-hour')), minute = Number(body.getAttribute('data-minute'));\n"
             "var clock = document.getElementById('clock'), greeting = document.getElementById('greeting');\n"
-            "function pad(n) { return (n < 10 ? '0' : '') + n; }\n"
-            "function greet(h) { return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night'; }\n"
-            "function tick() { minute += 1; if (minute === 60) { minute = 0; hour = (hour + 1) % 24; } "
-            "clock.textContent = pad(hour) + ':' + pad(minute); greeting.textContent = greet(hour); setTimeout(tick, 60000); }\n"
-            "setTimeout(tick, Number(body.getAttribute('data-next-minute-ms')));\n";
+            "var hourHand = document.getElementById('hh'), minuteHand = document.getElementById('mh');\n"
+            "var twelve = "
+        + std::string(page.twelve_hour ? "true" : "false")
+        + ";\n"
+          "function pad(n) { return (n < 10 ? '0' : '') + n; }\n"
+          "function greet(h) { return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night'; }\n"
+          "function figures() { return twelve ? (hour % 12 === 0 ? 12 : hour % 12) + ':' + pad(minute) + (hour < 12 ? ' AM' : ' PM') : pad(hour) + ':' + pad(minute); }\n"
+          "function show() { if (clock) clock.textContent = figures(); if (greeting) greeting.textContent = greet(hour);\n"
+          "  if (hourHand) { hourHand.setAttribute('style', 'transform: rotate(' + ((hour % 12) * 30 + minute / 2) + 'deg)'); "
+          "minuteHand.setAttribute('style', 'transform: rotate(' + (minute * 6) + 'deg)'); } }\n"
+          "function tick() { minute += 1; if (minute === 60) { minute = 0; hour = (hour + 1) % 24; } show(); setTimeout(tick, 60000); }\n"
+          "setTimeout(tick, Number(body.getAttribute('data-next-minute-ms')));\n";
     if (page.pictures.size() > 1 && page.rotate_ms > 0) {
         html += "var pictures = [";
         for (std::size_t i = 0; i < page.pictures.size(); ++i)

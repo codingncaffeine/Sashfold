@@ -40,14 +40,30 @@ std::string encode_query_value(std::string_view value);
 
 // What the new-tab page is drawn from: the local time it opens at and the
 // milliseconds until the next minute (its clock ticks from there on the
-// page's own timers), the date in words, the pictures it rotates through as
-// file: URLs with the one to show first at the front, how long each stays
-// (0 never rotates), and the theme's colors — the page belongs to the chrome.
+// page's own timers), the date in words (empty: none is written), the
+// pictures it rotates through as file: URLs with the one to show first at
+// the front, how long each stays (0 never rotates), and the theme's colors
+// — the page belongs to the chrome. And what the reader chose with the
+// page's own cog: the clock as figures, as a face with hands, or none; the
+// figures counting twelve hours; the greeting.
 struct NewTabPage {
+    enum class Clock : std::uint8_t { Digital, Analog, None };
+
     int hour = 0;
     int minute = 0;
     int next_minute_ms = 60000;
     std::string date;
+    Clock clock = Clock::Digital;
+    bool twelve_hour = false;
+    bool greeting = true;
+    // The cog's panel: whether it is open, what it says of the last choice
+    // when that could not be taken, and how the date's parts are set (the
+    // panel has a switch for each).
+    bool customizing = false;
+    std::string notice;
+    bool day = true;
+    bool month_and_day = true;
+    bool year = false;
     std::vector<std::string> pictures;
     int rotate_ms = 20000;
     Color background;
@@ -57,7 +73,10 @@ struct NewTabPage {
 };
 
 // A clock, a greeting by the hour and the date over the theme's pictures,
-// or over a gradient of the theme's colors when it names none. Zero network.
+// or over a gradient of the theme's colors when it names none; and a cog in
+// the corner that opens a panel to choose how the page looks. A choice is
+// an address of the page's own (about:newtab?customize=1&set=<key>&to=
+// <value>), which the shell honors from this page alone. Zero network.
 std::string new_tab_page(NewTabPage const& page);
 
 // A load that failed before any document arrived.

@@ -12,7 +12,7 @@ assert-address
 assert-title New Tab
 assert-text 09:41
 assert-text Good morning
-assert-text Monday, 5 January
+assert-text Monday, January 5
 assert-golden goldens/newtab.png
 advance 39000
 assert-text 09:41

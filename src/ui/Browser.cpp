@@ -2119,6 +2119,10 @@ struct Browser::Impl {
     std::string downloads_default;
     // What the settings page says at its top the next time it is drawn.
     std::string settings_notice;
+    // Why the new-tab page's cog could not take the last choice: said in
+    // its panel until another choice is made or the panel is closed. (The
+    // page is drawn anew each time it is shown, from its address alone.)
+    std::string new_tab_notice;
     bool settings_problem = false;
     // The profile's folder, for the settings page to name and show.
     std::string profile_folder;
@@ -12621,8 +12625,12 @@ struct Browser::Impl {
         }
         // The new-tab page is of the moment it is shown, not of its first
         // opening: coming back to it gets the time now and the next picture.
-        if (is_about_newtab(entry->url))
-            set_document(*entry, new_tab_document());
+        // (With the cog's panel open where its address says so; nothing is
+        // asked of the page by coming back to it.)
+        if (is_about_newtab(entry->url)) {
+            net::Url const shown = entry->url;
+            set_document(*entry, new_tab_document(&shown));
+        }
         std::string const& type = entry->content_type;
         std::string generated;
         std::string_view source = bytes_view(entry->bytes);
@@ -13319,7 +13327,7 @@ struct Browser::Impl {
             entry.internal = true;
             entry.status = 200;
         } else if (is_about_newtab(load.url)) {
-            set_document(entry, new_tab_document());
+            set_document(entry, new_tab_document(&load.url, &entry, load.own_page));
             entry.internal = true;
             entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "bookmarks") {
@@ -15407,20 +15415,70 @@ struct Browser::Impl {
     }
 
     // The new-tab page as of this moment: the local time, the date in
-    // words, the theme's colors and its pictures.
-    std::string new_tab_document()
+    // words, the theme's colors and its pictures, and how the reader set
+    // it with its cog. Its address may ask for the cog's panel to be open
+    // (customize=1) and for one of the page's own settings to be changed
+    // (set=<key>&to=<value>): a change is made only when it was asked from
+    // the page itself (`own_page`) and only to a setting that is the
+    // new-tab page's, and the entry then keeps the address of what is
+    // shown, which is not one that asks for anything.
+    std::string new_tab_document(net::Url const* url = nullptr, HistoryEntry* entry = nullptr, bool own_page = false)
     {
         static constexpr char const* weekdays[]
             = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
         static constexpr char const* months[] = { "January", "February", "March", "April", "May", "June", "July",
             "August", "September", "October", "November", "December" };
-        WallTime const now = wall_clock ? wall_clock() : local_now();
         NewTabPage page;
+        if (url && url->query) {
+            std::string key;
+            std::string value;
+            for (auto const& [name, text] : query_fields(*url->query)) {
+                if (name == "customize")
+                    page.customizing = text == "1";
+                else if (name == "set")
+                    key = text;
+                else if (name == "to")
+                    value = text;
+            }
+            if (!key.empty()) {
+                new_tab_notice.clear();
+                if (own_page && is_new_tab_setting(key)) {
+                    std::string why_not;
+                    if (settings_store->set_value(key, value, why_not))
+                        settings_changed();
+                    else
+                        new_tab_notice = std::move(why_not);
+                }
+                if (entry) {
+                    if (std::optional<net::Url> const view = net::parse_url(page.customizing ? "about:newtab?customize=1" : "about:newtab")) {
+                        entry->url = *view;
+                        entry->final_url = *view;
+                    }
+                }
+            }
+        }
+        if (!page.customizing)
+            new_tab_notice.clear();
+        page.notice = new_tab_notice;
+        Settings const set = settings();
+        WallTime const now = wall_clock ? wall_clock() : local_now();
         page.hour = std::clamp(now.hour, 0, 23);
         page.minute = std::clamp(now.minute, 0, 59);
         page.next_minute_ms = (60 - std::clamp(now.second, 0, 59)) * 1000;
-        page.date = std::string(weekdays[std::clamp(now.weekday, 0, 6)]) + ", " + std::to_string(now.day) + " "
-            + months[std::clamp(now.month, 1, 12) - 1];
+        page.clock = set.new_tab_clock == Settings::NewTabClock::Analog ? NewTabPage::Clock::Analog
+            : set.new_tab_clock == Settings::NewTabClock::None ? NewTabPage::Clock::None : NewTabPage::Clock::Digital;
+        page.twelve_hour = set.new_tab_clock_12h;
+        page.greeting = set.new_tab_greeting;
+        page.day = set.new_tab_day;
+        page.month_and_day = set.new_tab_date;
+        page.year = set.new_tab_year;
+        // The date, of the parts that are wanted: "Monday, January 5, 2026".
+        if (set.new_tab_day)
+            page.date = weekdays[std::clamp(now.weekday, 0, 6)];
+        if (set.new_tab_date)
+            page.date += std::string(page.date.empty() ? "" : ", ") + months[std::clamp(now.month, 1, 12) - 1] + " " + std::to_string(now.day);
+        if (set.new_tab_year)
+            page.date += std::string(page.date.empty() ? "" : ", ") + std::to_string(now.year);
         page.pictures = new_tab_pictures();
         page.rotate_ms = theme.new_tab_rotate_ms;
         // The page's own colors where the theme names them, the chrome's

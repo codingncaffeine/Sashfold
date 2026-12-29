@@ -21,7 +21,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 43> keys {
+constexpr std::array<std::string_view, 49> keys {
     "startup",
     "home-page",
     "home-button",
@@ -65,6 +65,12 @@ constexpr std::array<std::string_view, 43> keys {
     "proxy-socks",
     "proxy-bypass",
     "proxy-script",
+    "new-tab-clock",
+    "new-tab-clock-12h",
+    "new-tab-greeting",
+    "new-tab-day",
+    "new-tab-date",
+    "new-tab-year",
 };
 
 std::string trimmed(std::string_view text)
@@ -144,7 +150,7 @@ struct Switch {
     std::string_view key;
     bool Settings::* member;
 };
-constexpr std::array<Switch, 20> switches { {
+constexpr std::array<Switch, 25> switches { {
     { "home-button", &Settings::home_button },
     { "open-tabs-in-front", &Settings::open_tabs_in_front },
     { "ctrl-tab-recent", &Settings::ctrl_tab_recent },
@@ -165,6 +171,11 @@ constexpr std::array<Switch, 20> switches { {
     { "hardware-video-decoding", &Settings::hardware_video_decoding },
     { "graphics-card", &Settings::graphics_card },
     { "check-for-updates", &Settings::check_for_updates },
+    { "new-tab-clock-12h", &Settings::new_tab_clock_12h },
+    { "new-tab-greeting", &Settings::new_tab_greeting },
+    { "new-tab-day", &Settings::new_tab_day },
+    { "new-tab-date", &Settings::new_tab_date },
+    { "new-tab-year", &Settings::new_tab_year },
 } };
 
 bool Settings::* switch_of(std::string_view key)
@@ -219,6 +230,11 @@ std::span<int const> zoom_choices() { return zoom_levels; }
 std::span<int const> history_day_choices() { return day_choices; }
 std::span<int const> font_size_choices() { return font_sizes; }
 std::span<int const> minimum_font_size_choices() { return minimum_font_sizes; }
+
+bool is_new_tab_setting(std::string_view key)
+{
+    return key.starts_with("new-tab-") && std::ranges::find(keys, key) != keys.end();
+}
 
 net::ProxyConfig proxy_config_of(Settings const& settings, net::ProxyConfig const& system)
 {
@@ -441,6 +457,15 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
         settings.theme = std::move(file);
         return true;
     }
+    if (key == "new-tab-clock") {
+        if (value != "digital" && value != "analog" && value != "none") {
+            why_not = "The new-tab page's clock shows the time in figures, as a clock face, or not at all.";
+            return false;
+        }
+        settings.new_tab_clock = value == "analog" ? Settings::NewTabClock::Analog
+            : value == "none" ? Settings::NewTabClock::None : Settings::NewTabClock::Digital;
+        return true;
+    }
     if (key == "proxy") {
         if (value != "none" && value != "system" && value != "manual" && value != "script") {
             why_not = "The proxy is none, the system's, the servers named here, or a proxy script.";
@@ -521,6 +546,9 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return settings.languages;
     if (key == "theme")
         return settings.theme;
+    if (key == "new-tab-clock")
+        return std::string(settings.new_tab_clock == Settings::NewTabClock::Analog ? "analog"
+                : settings.new_tab_clock == Settings::NewTabClock::None ? "none" : "digital");
     if (key == "proxy")
         return std::string(settings.proxy == Settings::Proxy::None ? "none" : settings.proxy == Settings::Proxy::Manual ? "manual"
                 : settings.proxy == Settings::Proxy::Script ? "script" : "system");

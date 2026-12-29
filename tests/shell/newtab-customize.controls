@@ -1,0 +1,27 @@
+# Planted-fault controls for tests/shell/newtab-customize.script: only the new-tab page itself may ask for one of its settings to be changed, and only for a setting that is the page's own; why a choice could not be taken is still said after the page is drawn again; and the clock's hands stand where the time has them.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/newtab-customize.script
+
+# A change asked for from another page, or typed into the address bar, is made.
+control own
+file src/ui/Browser.cpp
+fails 83 84
+plant s~                if \(own_page && is_new_tab_setting\(key\)\) \{~                if ((own_page || !own_page) \&\& is_new_tab_setting(key)) {~
+
+# The page's cog may change any setting at all.
+control scope
+file src/ui/Browser.cpp
+fails 90
+plant s~                if \(own_page && is_new_tab_setting\(key\)\) \{~                if (own_page \&\& !key.empty()) {~
+
+# Why a choice was not taken is lost when the page is drawn again.
+control kept
+file src/ui/Browser.cpp
+fails 94
+plant s~                        new_tab_notice = std::move\(why_not\);~                        page.notice = std::move(why_not);~
+
+# The minute hand is turned five degrees a minute.
+control hands
+file src/ui/InternalPages.cpp
+fails 39
+plant s~id=mh style=\\"transform: rotate\(" \+ std::to_string\(page\.minute \* 6\)~id=mh style=\\"transform: rotate(" + std::to_string(page.minute * 5)~

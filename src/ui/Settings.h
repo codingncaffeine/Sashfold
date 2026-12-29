@@ -33,6 +33,9 @@ struct Settings {
     // is kept still: as the desktop is set, or as said here.
     enum class Colors { Auto, Light, Dark };
     enum class Motion { Auto, Reduced, Full };
+    // The clock on the new-tab page: the time in figures, a clock face
+    // with hands, or none.
+    enum class NewTabClock { Digital, Analog, None };
     // What requests go through on their way: nothing, what the system is
     // set to (so far: what its proxy variables name, on every system; the
     // desktop's and the operating system's own settings are not read yet),
@@ -95,6 +98,17 @@ struct Settings {
     std::string proxy_socks;
     std::string proxy_bypass;
     std::string proxy_script;
+    // The new-tab page, as its own cog sets it: its clock, whether the
+    // time in figures counts twelve hours with AM and PM, the greeting by
+    // the hour, and which parts of the date are written under it — the day
+    // of the week, the month and day, the year. As a new profile has it,
+    // the page is as it always was.
+    NewTabClock new_tab_clock = NewTabClock::Digital;
+    bool new_tab_clock_12h = false;
+    bool new_tab_greeting = true;
+    bool new_tab_day = true;
+    bool new_tab_date = true;
+    bool new_tab_year = false;
 
     bool operator==(Settings const&) const = default;
 };
@@ -109,6 +123,9 @@ std::span<int const> minimum_font_size_choices();
 // `system` being what the system itself is set to. Servers named by hand
 // that cannot be read are left out.
 net::ProxyConfig proxy_config_of(Settings const& settings, net::ProxyConfig const& system);
+// Whether a setting is one the new-tab page's own cog may change (its key
+// begins "new-tab-"): that page is let change these, and no other.
+bool is_new_tab_setting(std::string_view key);
 // The home pages a setting's text names, in order: the addresses between
 // its | signs, none of them empty.
 std::vector<std::string> home_pages(std::string_view home_page);
