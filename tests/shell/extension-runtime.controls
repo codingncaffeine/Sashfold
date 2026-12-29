@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/extension-runtime.script: an extension's scripts in a page run in a world of their own and not among the page's scripts, the ones that ask for the document's start run before the page's own first script, and a tab is described to an extension only as far as it may know it.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-runtime.script
+
+# Every script of an extension's runs among the page's own scripts.
+control world
+file src/ui/Browser.cpp
+fails 124 126 135 137
+plant s~bindings::Realm& where = script\.world == ext::ScriptWorld::Main \? \*tab\.realm : content_world\(tab, installed, loaded\);~bindings::Realm\& where = *tab.realm;~
+
+# The scripts for a document's start, and the style sheets, are never run.
+control start
+file src/ui/Browser.cpp
+fails 122 128
+plant s~            if \(Tab\* const owner = tab_of\(document\)\)\n                run_content_scripts\(\*owner, ext::RunAt::DocumentStart\);~            static_cast<void>(document);~
+
+# A popup opened as a tab is itself the tab in front to its extension.
+control popup
+file src/ui/Browser.cpp
+fails 90 96 97 100 110 145 147 149 151 160
+plant s~        if \(front\.popup_over != 0\n            && std::any_of\(tabs\.begin\(\), tabs\.end\(\), \[&\]\(Tab const& tab\) \{ return tab\.id == front\.popup_over; \}\)\)\n            return front\.popup_over;~        if (false)\n            return front.popup_over;~
