@@ -1391,6 +1391,11 @@ struct Browser::Impl {
         bool began_blank = false;
         // Whether the page was last told it is the one shown.
         bool shown_told = false;
+        // Whether anybody can see the page now — it is the one shown, in a
+        // window that can be seen — as the shell knows it at this moment:
+        // read by what plays the page's moving pictures apart from its
+        // painting, on another thread, before every frame.
+        std::shared_ptr<std::atomic<bool>> seen = std::make_shared<std::atomic<bool>>(true);
 
         // --- With a thread of its own -----------------------------------
         // The page's shell is then made, used and ended on that thread and
@@ -7144,6 +7149,7 @@ struct Browser::Impl {
             if (!engine || engine->shown_told == shown)
                 continue;
             engine->shown_told = shown;
+            engine->seen->store(shown && window_visible);
             ask(tabs[i], [shown](Browser& shell) {
                 shell.m_impl->page_shown = shown;
                 shell.m_impl->dirty.mark();
@@ -19175,7 +19181,10 @@ struct Browser::Impl {
     Tab const* tab_with_moving_pictures() const
     {
         Tab const* const tab = shown_tab();
-        return tab && tab->document && !tab->moving.empty() && window_visible ? tab : nullptr;
+        // (An engine's page asks its shell's own word, which holds from the
+        // moment the shell says it and not from this thread's next turn.)
+        bool const seen = window_visible && (!engine_self || engine_self->seen->load());
+        return tab && tab->document && !tab->moving.empty() && seen ? tab : nullptr;
     }
 
     // Whether a page's moving pictures can be shown apart from its painting:
@@ -19287,6 +19296,7 @@ struct Browser::Impl {
         bool stamped = false;
         for (auto& [where, picture] : tab->moving) {
             picture.playing->count_into(moving_frames);
+            picture.playing->watch(engine_self ? engine_self->seen : nullptr);
             auto const named = uses.named.find(where);
             bool const in_view = uses.shown.contains(picture.shown.get()) || uses.named_in_view.contains(where);
             // Shown apart: when it can be, and while the painting really
@@ -29993,6 +30003,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
     engine->shown_told = &tab == active_tab() || tab.panel;
+    engine->seen->store(engine->shown_told && window_visible);
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
     if (page_threads) {
@@ -30799,6 +30810,11 @@ void Browser::set_window_visible(bool visible)
     if (m_impl->window_visible == visible)
         return;
     m_impl->window_visible = visible;
+    // (What plays a page's pictures apart from its painting hears at once.)
+    for (Impl::Tab& tab : m_impl->tabs) {
+        if (tab.engine)
+            tab.engine->seen->store(visible && tab.engine->shown_told);
+    }
     m_impl->tell_pages([visible](Browser& page) { page.set_window_visible(visible); });
     if (!visible)
         return;

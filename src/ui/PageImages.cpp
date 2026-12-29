@@ -271,6 +271,12 @@ bool PlayingPicture::step_locked(double now)
 {
     if (m_animation.finished())
         return false;
+    // While the host says nobody is looking the clock stands: it starts
+    // again at the first look after.
+    if (m_gate && !m_gate->load()) {
+        m_next_at = -1;
+        return false;
+    }
     if (m_next_at < 0) {
         m_next_at = now + m_animation.delay_ms(); // its clock starts when it is seen
         return false;
@@ -312,6 +318,12 @@ std::optional<double> PlayingPicture::due_at() const
     return m_next_at;
 }
 
+void PlayingPicture::watch(std::shared_ptr<std::atomic<bool> const> gate)
+{
+    std::lock_guard const lock(m_mutex);
+    m_gate = std::move(gate);
+}
+
 void PlayingPicture::play_apart(std::function<double()> clock, bool seen)
 {
     std::function<void()> waker;
@@ -341,6 +353,8 @@ bool PlayingPicture::plays_apart() const
 std::shared_ptr<media::ShownPicture const> PlayingPicture::show()
 {
     std::lock_guard const lock(m_mutex);
+    // (The clock is read before the host is asked: a clock that jumps
+    // after the host said nobody is looking is then never played by.)
     if (m_clock && m_seen)
         step_locked(m_clock());
     return m_shown;
@@ -349,7 +363,7 @@ std::shared_ptr<media::ShownPicture const> PlayingPicture::show()
 std::optional<std::chrono::nanoseconds> PlayingPicture::next_picture_in() const
 {
     std::lock_guard const lock(m_mutex);
-    if (!m_clock || !m_seen || m_animation.finished())
+    if (!m_clock || !m_seen || m_animation.finished() || (m_gate && !m_gate->load()))
         return std::nullopt;
     // (Before its first look the clock has not started: looked at at once.)
     double const wait_ms = m_next_at < 0 ? 0.0 : std::max(0.0, m_next_at - m_clock());

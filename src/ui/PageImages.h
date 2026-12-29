@@ -71,6 +71,12 @@ public:
     // Where the frames it goes on to are counted, one for each new frame
     // shown, whichever thread took it: a host's count of them all.
     void count_into(std::shared_ptr<std::atomic<std::uint64_t>> counter);
+    // A host's own word on whether anybody can see the page — its window
+    // can be seen and the page is the one in front — read before every
+    // frame is taken, by either side, so that it holds from the moment the
+    // host says it: while it says no, the clock stands, and starts again
+    // at the first look after.
+    void watch(std::shared_ptr<std::atomic<bool> const> gate);
 
     // --- Played by the page's own thread ---------------------------------
     // Takes the frames that have come due at `now`. True when the frame
@@ -84,8 +90,8 @@ public:
 
     // --- Played as a layer of a compositor's --------------------------------
     // From here on show() plays it, by this clock; `seen` says whether
-    // anybody is looking (a page not shown, or a picture out of view,
-    // stands still). Giving no clock hands the playing back to step().
+    // anybody is looking (a picture out of view stands still). Giving no
+    // clock hands the playing back to step().
     void play_apart(std::function<double()> clock, bool seen);
     bool plays_apart() const;
 
@@ -108,6 +114,7 @@ private:
     std::shared_ptr<std::atomic<std::uint64_t>> m_counter;
     std::function<double()> m_clock; // set while it is played apart
     bool m_seen = false;
+    std::shared_ptr<std::atomic<bool> const> m_gate;
     std::function<void()> m_waker;
 };
 
