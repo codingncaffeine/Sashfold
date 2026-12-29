@@ -213,7 +213,18 @@ std::string error_page(std::string_view heading, std::string_view detail, std::s
     std::string body = "<h1>" + html_escape(heading) + "</h1>";
     body += "<div class=box><p>" + html_escape(detail) + "</p>";
     body += "<p class=url>" + html_escape(url) + "</p></div>";
-    body += "<p class=muted>Check the address, then try again with the reload button or F5.</p>";
+    // What failed may not be the site at all: a proxy on the way to it that
+    // could not be reached, refused, or wants signing in to (the network
+    // says so in these words, net/Connections.cpp). The address is then no
+    // help, and the proxy's settings are where to look.
+    bool const proxy = detail.find("the proxy at ") != std::string_view::npos || detail.find("the SOCKS proxy at ") != std::string_view::npos
+        || detail.find("the proxy script") != std::string_view::npos;
+    if (proxy) {
+        body += "<p class=muted>The problem is with the proxy, not the address. Check the <a href=\"about:settings?q=proxy\">proxy settings</a>, "
+                "or the extension that sets the proxy, then try again with the reload button or F5.</p>";
+    } else {
+        body += "<p class=muted>Check the address, then try again with the reload button or F5.</p>";
+    }
     return wrap(heading, body);
 }
 

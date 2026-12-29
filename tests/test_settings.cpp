@@ -684,5 +684,26 @@ int main()
         CHECK(!holds(new_tab_page(page), "12-hour time"));
     }
 
+    // A page that could not be had: the advice is to check the address,
+    // unless what failed was a proxy on the way, which is then where the
+    // reader is sent to look.
+    {
+        std::string const site = error_page("Sashfold can't reach example.test", "could not connect to example.test", "http://example.test/");
+        CHECK(holds(site, "Check the address, then try again"));
+        CHECK(!holds(site, "about:settings?q=proxy"));
+        for (std::string_view const why : { "could not connect to the proxy at proxy.test:8080", "the proxy at proxy.test:8080 needs signing in to",
+                 "the proxy at proxy.test:8080 refused the connection to example.test (403 Forbidden)",
+                 "the SOCKS proxy at proxy.test:1080 cannot reach the host (to example.test)",
+                 "TLS handshake or certificate validation failed for the proxy at proxy.test:443" }) {
+            std::string const page = error_page("Sashfold can't reach example.test", why, "http://example.test/");
+            CHECK(holds(page, "The problem is with the proxy, not the address."));
+            CHECK(holds(page, "<a href=\"about:settings?q=proxy\">proxy settings</a>"));
+            CHECK(!holds(page, "Check the address, then try again"));
+        }
+        // (A site whose own name has the word in it is still a site.)
+        CHECK(holds(error_page("Sashfold can't reach proxy.example.test", "could not connect to proxy.example.test", "http://proxy.example.test/"),
+            "Check the address, then try again"));
+    }
+
     return sashfold::test::report("settings");
 }
