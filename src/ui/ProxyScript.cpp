@@ -130,7 +130,10 @@ function timeRange() {
 function alert() {}
 )js";
 
-std::string quoted(std::string_view text)
+// (Not called "quoted": with a std::string to quote, a call by that name
+// finds the standard library's own std::quoted wherever its header has
+// been read, and that one is the better match.)
+std::string script_literal(std::string_view text)
 {
     static constexpr char hex[] = "0123456789abcdef";
     std::string out = "\"";
@@ -203,7 +206,7 @@ public:
         if (!m_ok)
             return std::nullopt;
         allow(std::chrono::seconds(5));
-        js::Outcome const outcome = m_engine.run_script("FindProxyForURL(" + quoted(url) + ", " + quoted(host) + ")", "<proxy script call>");
+        js::Outcome const outcome = m_engine.run_script("FindProxyForURL(" + script_literal(url) + ", " + script_literal(host) + ")", "<proxy script call>");
         if (!outcome.ok || outcome.value.is_undefined() || outcome.value.is_null())
             return std::nullopt;
         std::optional<js::JsString*> const text = m_engine.to_string(outcome.value);
