@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/newtab-wallpaper.script: a tab keeps the wallpaper it took; one of Sashfold's, a picture or a folder chosen is the kind of wallpaper from then on; a file that is no picture is not shown as one; the other open new-tab pages follow a change; and only the page itself can have the file chooser opened.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/newtab-wallpaper.script
+
+# A picture or a folder chosen, or one of Sashfold's named, does not change the kind of wallpaper.
+control kind
+file src/ui/Browser.cpp
+fails 46 48 50 56 104 106 108 110 112 117
+plant s~if \(taken && !value\.empty\(\) && std::string_view\(key\)\.starts_with\(of_wallpaper\)\)~if (false \&\& taken \&\& !value.empty() \&\& std::string_view(key).starts_with(of_wallpaper))~
+
+# A file that is no picture is taken for the wallpaper.
+control files
+file src/ui/Browser.cpp
+fails 94 95
+plant s~            else if \(!is_wallpaper_file\(picture\)\)~            else if (false)~
+
+# A page of the web can have the file chooser opened.
+control own
+file src/ui/Browser.cpp
+fails 130
+plant s~            if \(own_page && \(choose == "picture" \|\| choose == "folder"\)\) \{~            if (choose == "picture" || choose == "folder") {~
+
+# The other new-tab pages that are open keep the wallpaper they were made with when it is changed in one.
+control follow
+file src/ui/Browser.cpp
+fails 40
+plant s~            new_tab_look = std::move\(look\);\n            refresh_new_tab_pages\(\);~            new_tab_look = std::move(look);~
+
+# A tab takes another wallpaper every time its page is made again.
+control kept
+file src/ui/Browser.cpp
+fails 30 33
+plant s~        if \(tab && tab->wallpaper_for == chosen_from~        if (false \&\& tab \&\& tab->wallpaper_for == chosen_from~

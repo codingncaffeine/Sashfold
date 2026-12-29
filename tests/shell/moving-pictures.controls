@@ -1,0 +1,51 @@
+# Planted-fault controls for tests/shell/moving-pictures.script: a page's animated pictures take their frames when they are due, everywhere the page shows them, without a layout; one out of view, in a window not seen or in a tab not shown takes none, and goes on from the frame it had; a sleep is not played back.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/moving-pictures.script
+
+# The pictures never take a frame.
+control still
+file src/ui/Browser.cpp
+fails 34 35 36 37 38 39 44 47 48 49 50 53 60 63 75 77 80 88 90 109 118 120 123 132 134 136 139 153 154 157 159 162 163
+plant s~            if \(now < picture\.next_frame_at\)\n                continue;\n~            continue;\n~
+
+# Every frame a picture takes lays the page out again.
+control layout
+file src/ui/Browser.cpp
+fails 40 64
+plant s~        if \(whole\)\n            dirty\.mark\(\); // the canvas's own picture~        relayout(*tab);\n        if (whole)\n            dirty.mark(); // the canvas's own picture~
+
+# A picture out of view plays like one in view.
+control offscreen
+file src/layout/Layout.cpp
+fails 70 75 77 80 90 91 134
+plant s~            if \(anywhere \|\| \(bottom >= view_top && top <= view_bottom\)\)\n                uses\.shown\.insert~            if (anywhere || bottom >= view_top || top <= view_bottom)\n                uses.shown.insert~
+
+# The pictures play in a window nobody can see.
+control hidden
+file src/ui/Browser.cpp
+fails 100 104
+plant s~return tab && tab->document && !tab->moving\.empty\(\) && window_visible \? tab : nullptr;~return tab \&\& tab->document \&\& !tab->moving.empty() ? tab : nullptr;~
+
+# The clocks of pictures that stopped being seen run on, and what was missed is played when they are seen again.
+control resume
+file src/ui/Browser.cpp
+fails 104 117
+plant s~        if \(tab != moving_live\) \{~        if (false) {~
+
+# An element and a style that show the same picture each get a picture of their own.
+control shared
+file src/ui/PageImages.cpp
+fails 34 35 44 47 48 88 90 109 118 120 123 132 136 139
+plant s~    if \(auto const playing = moving->find\(key\); playing != moving->end\(\)\)\n        return &playing->second;\n    if \(!AnimatedImage::may_move~    if (!AnimatedImage::may_move~
+
+# A window that slept plays back every frame it missed.
+control replay
+file src/ui/Browser.cpp
+fails 132 133 136 139
+plant s~while \(now >= picture\.next_frame_at && steps < 8 && picture\.animation\.advance\(\)\)~while (now >= picture.next_frame_at \&\& picture.animation.advance())~
+
+# The boxes that show a moving picture by their style are not told of its new frame: a band of the page with no other change in it keeps the old one.
+control stamp
+file src/ui/Browser.cpp
+fails 38 50
+plant s~                for \(dom::Element const\* const element : named->second\) \{\n                    tab->paint_stamps\[element\] = \+\+tab->paint_clock;\n~                for (dom::Element const* const element : named->second) {\n~

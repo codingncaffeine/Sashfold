@@ -1,9 +1,10 @@
 # Pictures that move on a page. moving-pictures.html shows
 # tests/fixtures/animated/moving.gif three ways — as an <img> at its own
 # size (at 0,0 of the page, which is 0,76 of the window), as an <img> ten
-# times as large (at 100,0), and as a <div>'s background, tiled four by
-# four (at 300,0) — an animated PNG, moving.png, at 400,0, and another,
-# palette.png, 3000 px down the page, out of view.
+# times as large (at 100,0), as a <div>'s background, tiled four by four (at
+# 300,0), and as another's 300 px further down, where no <img> is near —
+# an animated PNG, moving.png, at 400,0, and another, palette.png, 3000 px
+# down the page, out of view.
 # The GIF is 16 by 12, navy, four frames without end:
 #   frame 0  all navy                                     70 ms
 #   frame 1  red    (#ff0000) at 1..5, 1..5                0 ms written: played as 100
@@ -34,6 +35,7 @@ assert-pixel 3 79 #ff0000
 assert-pixel 130 106 #ff0000
 assert-pixel 303 79 #ff0000
 assert-pixel 351 115 #ff0000
+assert-pixel 303 379 #ff0000
 assert-picture-frames 1
 assert-relayouts 0
 
@@ -45,6 +47,8 @@ assert-pixel 3 79 #000080
 assert-pixel 8 81 #00ff00
 assert-pixel 180 126 #00ff00
 assert-pixel 308 81 #00ff00
+assert-pixel 308 381 #00ff00
+assert-pixel 303 379 #000080
 # The picture down the page took no frame: these two are the GIF's.
 assert-picture-frames 2
 
@@ -97,6 +101,7 @@ assert-picture-frames 0
 window-visible on
 # (The shell's next turn, which a window takes as soon as it is seen.)
 advance 0
+assert-picture-frames 0
 assert-pixel 3 79 #000080
 advance 69
 assert-pixel 3 79 #000080
@@ -109,6 +114,7 @@ mark
 advance 3000
 assert-picture-frames 0
 select-tab 0
+assert-picture-frames 0
 assert-pixel 3 79 #ff0000
 advance 99
 assert-pixel 3 79 #ff0000

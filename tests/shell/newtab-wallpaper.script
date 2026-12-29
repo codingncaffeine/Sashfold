@@ -120,3 +120,11 @@ assert-pixel 5 100 #20232a
 # Back to the default: Sashfold's own again, a different one for each tab.
 click-text Default
 assert-pixel 5 100 #1e5a2d
+
+# Only the new-tab page itself can have the file chooser opened: a page of
+# the web that goes to the address that asks for it gets the page and
+# nothing more.
+open data:text/html,<title>Elsewhere</title>a page of the web
+open about:newtab?customize=1&choose=folder
+assert-text WALLPAPER
+assert-chooser closed 4

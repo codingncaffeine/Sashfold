@@ -6,13 +6,13 @@ script tests/shell/newtab-customize.script
 control own
 file src/ui/Browser.cpp
 fails 83 84
-plant s~                if \(own_page && is_new_tab_setting\(key\)\) \{~                if ((own_page || !own_page) \&\& is_new_tab_setting(key)) {~
+plant s~                if \(!key\.empty\(\) && own_page && is_new_tab_setting\(key\)\) \{~                if (!key.empty() \&\& (own_page || !own_page) \&\& is_new_tab_setting(key)) {~
 
 # The page's cog may change any setting at all.
 control scope
 file src/ui/Browser.cpp
 fails 90
-plant s~                if \(own_page && is_new_tab_setting\(key\)\) \{~                if (own_page \&\& !key.empty()) {~
+plant s~                if \(!key\.empty\(\) && own_page && is_new_tab_setting\(key\)\) \{~                if (!key.empty() \&\& own_page) {~
 
 # Why a choice was not taken is lost when the page is drawn again.
 control kept
