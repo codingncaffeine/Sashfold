@@ -729,6 +729,8 @@ add_test(NAME shell_animated_theme
 add_test(NAME shell_newtab_wallpaper
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_newtab_wallpaper_sets
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper-sets.script)
 # A video for the wallpaper: it plays, begins again at its end, and stands
 # still while the page is behind another tab or the window out of sight.
 add_test(NAME shell_newtab_video

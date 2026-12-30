@@ -17,6 +17,21 @@
 
 namespace sashfold::ui {
 
+// The sets Sashfold's own wallpapers come in, in the order they are offered.
+// A wallpaper belongs to the set its file is named for: bluebird-03 is one of
+// "bluebird".
+struct WallpaperSet {
+    std::string_view key;
+    std::string_view label; // the set's, over its pictures
+    std::string_view one; // what one of them is called, before its number
+};
+std::vector<WallpaperSet> const& wallpaper_sets();
+// The key of the set a wallpaper's name puts it in; empty for one in none.
+std::string_view wallpaper_set_of(std::string_view name);
+// Whether the setting takes one at random, and whether it may take this one.
+bool shuffles_wallpapers(std::string_view setting);
+bool shuffle_takes(std::string_view setting, std::string_view name);
+
 struct NewTabPage {
     // How the reader set it (the settings whose keys begin "new-tab-").
     Settings set;

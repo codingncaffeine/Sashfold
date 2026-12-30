@@ -224,13 +224,30 @@ int main()
         // (Turning the shuffle off keeps the one this tab shows.)
         CHECK(holds(html, "aria-checked=true href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=bluebird-02\"><span>Shuffle</span>"));
         CHECK(holds(html, "<a href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=bluebird-01\" style=\"background-image: "
-                          "url(&quot;file:///opt/sashfold/wallpapers/bluebird-01.jpg&quot;)\" aria-label=\"Wallpaper 1\""));
+                          "url(&quot;file:///opt/sashfold/wallpapers/bluebird-01.jpg&quot;)\" aria-label=\"Bluebird 1\""));
+        CHECK(!holds(html, "Pick from") && !holds(html, "<h4>")); // one set: nothing to choose between
         CHECK(holds(html, "new-tab-shuffle-every") && holds(html, "data-set=new-tab-dim"));
         page.set.new_tab_wallpaper_sashfold = "bluebird-01";
         html = with(page, "background");
         CHECK(holds(html, "<a class=on href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=bluebird-01\""));
         CHECK(holds(html, "aria-checked=false href=\"about:newtab?customize=1&amp;set=new-tab-wallpaper-sashfold&amp;to=shuffle\""));
         CHECK(!holds(html, "new-tab-shuffle-every"));
+        // Two sets: each under its name, whatever order the files come in, and
+        // the shuffle kept to one of them on asking.
+        page.sashfold_wallpapers = { { "abstract-01", "file:///w/abstract-01.jpg" }, { "bluebird-01", "file:///w/bluebird-01.jpg" },
+            { "bluebird-02", "file:///w/bluebird-02.jpg" }, { "moss", "file:///w/moss.jpg" } };
+        html = with(page, "background");
+        CHECK(!holds(html, "Pick from")); // one is kept: nothing is shuffled
+        CHECK(html.find("<h4>Bluebirds</h4>") < html.find("<h4>Abstract</h4>") && html.find("<h4>Abstract</h4>") < html.find("<h4>More</h4>"));
+        CHECK(holds(html, "aria-label=\"Abstract 1\"") && holds(html, "aria-label=\"Bluebird 2\"") && holds(html, "aria-label=\"Wallpaper 1\""));
+        page.set.new_tab_wallpaper_sashfold = "shuffle-abstract";
+        html = with(page, "background");
+        CHECK(holds(html, "aria-checked=true") && holds(html, "new-tab-shuffle-every"));
+        CHECK(holds(html, "&amp;to=shuffle\">All</a>") && holds(html, "&amp;to=shuffle-bluebird\">Bluebirds</a>") && holds(html, "<b aria-current=true>Abstract</b>"));
+        CHECK(shuffle_takes("shuffle", "moss") && shuffle_takes("shuffle", "abstract-04"));
+        CHECK(shuffle_takes("shuffle-abstract", "abstract-04") && !shuffle_takes("shuffle-abstract", "bluebird-04"));
+        CHECK(!shuffle_takes("shuffle-", "moss") && !shuffle_takes("bluebird-03", "bluebird-03"));
+        CHECK(shuffles_wallpapers("shuffle-abstract") && !shuffles_wallpapers("abstract-01"));
         page.sashfold_wallpapers.clear();
         CHECK(holds(with(page, "background"), "wallpapers are not installed here"));
         // The reader's picture and folder: where each is, written as text,

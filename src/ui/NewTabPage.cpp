@@ -12,6 +12,28 @@
 
 namespace sashfold::ui {
 
+std::vector<WallpaperSet> const& wallpaper_sets()
+{
+    static std::vector<WallpaperSet> const sets { { "bluebird", "Bluebirds", "Bluebird" }, { "abstract", "Abstract", "Abstract" } };
+    return sets;
+}
+
+std::string_view wallpaper_set_of(std::string_view name)
+{
+    for (WallpaperSet const& set : wallpaper_sets()) {
+        if (name.size() > set.key.size() && name.starts_with(set.key) && name[set.key.size()] == '-')
+            return set.key;
+    }
+    return {};
+}
+
+bool shuffles_wallpapers(std::string_view setting) { return setting == "shuffle" || setting.starts_with("shuffle-"); }
+
+bool shuffle_takes(std::string_view setting, std::string_view name)
+{
+    return setting == "shuffle" || (setting.starts_with("shuffle-") && wallpaper_set_of(name) == setting.substr(8) && !wallpaper_set_of(name).empty());
+}
+
 namespace {
 
 std::string hex(Color color)
@@ -226,6 +248,7 @@ constexpr std::string_view panel_sheet = R"CSS(
 .panel .seg.wide { margin: 8px 0 }
 .panel .seg.wide a, .panel .seg.wide b { flex: 1 1 auto; padding: 5px 4px; text-align: center }
 .panel .note { margin: 12px 0 0 0; padding: 9px 12px; border-radius: 8px; border: 1px solid #c4604f; background-color: rgba(196, 96, 79, 0.18) }
+.panel h4 { margin: 12px 0 0 0; font-size: 12px; font-weight: normal; color: var(--p-muted) }
 .panel .hint { margin: 8px 0 0 0; color: var(--p-muted); font-size: 12px }
 .panel .path { margin: 10px 0 0 0; padding: 7px 10px; border-radius: 8px; background-color: var(--p-field); color: var(--p-muted); font-size: 12px; overflow-wrap: anywhere }
 .panel .kinds { display: flex; flex-wrap: wrap; margin: 4px -4px 0 -4px }
@@ -681,7 +704,7 @@ std::string toggle(std::string_view key, std::string_view label, bool on, std::s
 
 using Offered = std::pair<std::string_view, std::string_view>; // a value, and what it is called
 
-std::string segments(std::string_view key, std::initializer_list<Offered> offered, std::string_view now, bool wide = false)
+std::string segments(std::string_view key, std::vector<Offered> const& offered, std::string_view now, bool wide = false)
 {
     std::string html = "<div class=\"seg" + std::string(wide ? " wide" : "") + "\">";
     for (auto const& [value, label] : offered)
@@ -771,7 +794,8 @@ std::string background_section(NewTabPage const& page)
         if (page.sashfold_wallpapers.empty()) {
             html += "<p class=hint>Sashfold\xE2\x80\x99s wallpapers are not installed here.</p>";
         } else {
-            bool const shuffled = set.new_tab_wallpaper_sashfold == "shuffle";
+            std::string const& chosen = set.new_tab_wallpaper_sashfold;
+            bool const shuffled = shuffles_wallpapers(chosen);
             at_random = shuffled;
             // (Off keeps the one this tab shows.)
             std::string showing = page.sashfold_wallpapers.front().name;
@@ -781,15 +805,52 @@ std::string background_section(NewTabPage const& page)
             }
             html += "<a class=\"row under" + std::string(shuffled ? " on" : "") + "\" role=switch aria-checked=" + (shuffled ? "true" : "false")
                 + " href=\"" + change("new-tab-wallpaper-sashfold", shuffled ? std::string_view(showing) : std::string_view("shuffle"))
-                + "\"><span>Shuffle</span><span class=switch><i></i></span></a><div class=thumbs>";
-            int number = 0;
-            for (NewTabPage::Own const& own : page.sashfold_wallpapers) {
-                ++number;
-                html += "<a" + std::string(!shuffled && own.name == set.new_tab_wallpaper_sashfold ? " class=on" : "") + " href=\""
-                    + change("new-tab-wallpaper-sashfold", own.name) + "\" style=\"background-image: url(&quot;" + html_escape(own.url)
-                    + "&quot;)\" aria-label=\"Wallpaper " + std::to_string(number) + "\" title=\"Wallpaper " + std::to_string(number) + "\"></a>";
+                + "\"><span>Shuffle</span><span class=switch><i></i></span></a>";
+            // The pictures by the sets they come in, those in none last, and
+            // where there is more than one set the choice of what to shuffle.
+            struct Group {
+                std::string_view label;
+                std::string_view one;
+                std::vector<NewTabPage::Own const*> members;
+            };
+            std::vector<Group> groups;
+            std::vector<Offered> offered { { "shuffle", "All" } };
+            std::vector<std::string> keys;
+            keys.reserve(wallpaper_sets().size());
+            for (WallpaperSet const& one : wallpaper_sets()) {
+                Group group { one.label, one.one, {} };
+                for (NewTabPage::Own const& own : page.sashfold_wallpapers) {
+                    if (wallpaper_set_of(own.name) == one.key)
+                        group.members.push_back(&own);
+                }
+                if (group.members.empty())
+                    continue;
+                groups.push_back(std::move(group));
+                keys.push_back("shuffle-" + std::string(one.key));
+                offered.push_back({ keys.back(), one.label });
             }
-            html += "</div>";
+            Group rest { "More", "Wallpaper", {} };
+            for (NewTabPage::Own const& own : page.sashfold_wallpapers) {
+                if (wallpaper_set_of(own.name).empty())
+                    rest.members.push_back(&own);
+            }
+            if (!rest.members.empty())
+                groups.push_back(std::move(rest));
+            if (shuffled && offered.size() > 2)
+                html += row("Pick from", segments("new-tab-wallpaper-sashfold", offered, chosen));
+            for (Group const& group : groups) {
+                if (groups.size() > 1)
+                    html += "<h4>" + std::string(group.label) + "</h4>";
+                html += "<div class=thumbs>";
+                int number = 0;
+                for (NewTabPage::Own const* const own : group.members) {
+                    std::string const label = std::string(group.one) + " " + std::to_string(++number);
+                    html += "<a" + std::string(own->name == chosen ? " class=on" : "") + " href=\"" + change("new-tab-wallpaper-sashfold", own->name)
+                        + "\" style=\"background-image: url(&quot;" + html_escape(own->url) + "&quot;)\" aria-label=\"" + label + "\" title=\"" + label
+                        + "\"></a>";
+                }
+                html += "</div>";
+            }
         }
     } else if (set.new_tab_wallpaper == Wallpaper::Picture) {
         if (!set.new_tab_wallpaper_picture.empty())

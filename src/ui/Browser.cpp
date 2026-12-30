@@ -15944,7 +15944,12 @@ struct Browser::Impl {
         if (kind == Kind::Sashfold) {
             files = wallpaper_files(wallpapers_directory);
             chosen_from = "sashfold|" + set.new_tab_wallpaper_sashfold;
-            if (set.new_tab_wallpaper_sashfold != "shuffle") {
+            if (shuffles_wallpapers(set.new_tab_wallpaper_sashfold)) {
+                // (A set with none here: any of them.)
+                auto const takes = [&set](std::filesystem::path const& file) { return shuffle_takes(set.new_tab_wallpaper_sashfold, file.stem().string()); };
+                if (std::ranges::any_of(files, takes))
+                    std::erase_if(files, std::not_fn(takes));
+            } else {
                 auto const named = std::find_if(files.begin(), files.end(), [&set](std::filesystem::path const& file) {
                     return file.stem().string() == set.new_tab_wallpaper_sashfold;
                 });

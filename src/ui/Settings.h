@@ -123,6 +123,8 @@ struct Settings {
     // picture; and the reader's folder, whose pictures — the ones that
     // move too: GIF, animated PNG and WebP — are taken at random.
     NewTabWallpaper new_tab_wallpaper = NewTabWallpaper::Default;
+    // ("shuffle" takes any of Sashfold's own, "shuffle-<set>" one of that
+    // set, wallpaper_sets(); anything else is the name of one.)
     std::string new_tab_wallpaper_sashfold = "shuffle";
     std::string new_tab_wallpaper_picture;
     std::string new_tab_wallpaper_folder;
