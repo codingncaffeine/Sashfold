@@ -47,7 +47,7 @@ using Native = std::optional<js::Value>;
 // handler occupies.
 struct Listener {
     js::Value callback; // a function, or an object whose handleEvent is called
-    std::uint64_t id = 0; // unique in the realm: a dispatch finds it again after the list changed
+    std::uint64_t id = 0; // unique in the document, over its script worlds: a dispatch finds it again after the list changed
     bool capture = false;
     bool once = false;
     bool passive = false;
@@ -1770,6 +1770,8 @@ struct Realm::Internals {
 
     // Queues a task on the agent's event loop, as this realm's.
     void post_task(std::function<void()> task);
+    // One count for a document's script worlds, kept by the page's: it is the
+    // order their listeners run in.
     std::uint64_t next_listener_id = 1;
     // A deferred script, fetched when prepared and run when the parser is
     // done: a classic one by its source, a module by its record.

@@ -243,13 +243,13 @@ void test_events_cross_worlds()
     page.in_world("ext", "document.getElementById('b').worldly = true; "
                          "document.body.addEventListener('click', e => console.log('click', e.target.id, e instanceof MouseEvent, "
                          "e.target === document.getElementById('b'), e.currentTarget === document.body, typeof e.target.worldly, e.eventPhase));");
-    // The page's own click: its listener first, then the world's, each
+    // The page's own click: both hear it in the order they were added, each
     // through its own objects.
     page.in_page("document.getElementById('b').click()");
     CHECK_EQ(page.said(), std::string("page:click b true true true undefined|ext:click b true true true boolean 3|"));
-    // The world's click: its own listener first, and the page hears it too.
+    // The world's click: the page hears it too, and still first.
     page.in_world("ext", "document.getElementById('b').click()");
-    CHECK_EQ(page.said(), std::string("ext:click b true true true boolean 3|page:click b true true true undefined|"));
+    CHECK_EQ(page.said(), std::string("page:click b true true true undefined|ext:click b true true true boolean 3|"));
 
     // An event of the world's own making, with something in it: the page is
     // handed a copy of what it carries, made of the page's own objects.
@@ -258,7 +258,7 @@ void test_events_cross_worlds()
     page.in_world("ext", "window.carried = { n: 5 }; "
                          "document.addEventListener('ping', e => console.log('ping', e.detail === carried)); "
                          "document.getElementById('b').dispatchEvent(new CustomEvent('ping', { detail: carried, bubbles: true }));");
-    CHECK_EQ(page.said(), std::string("ext:ping true|page:ping 5 true true true b|"));
+    CHECK_EQ(page.said(), std::string("page:ping 5 true true true b|ext:ping true|"));
 
     // One event for both: what either does to it the other finds done.
     page.in_world("ext", "document.addEventListener('ask', e => { e.preventDefault(); });");
@@ -296,7 +296,7 @@ void test_the_window_hears_too()
                          "Object.getPrototypeOf(e.data) === Object.prototype, e instanceof MessageEvent));");
     page.in_page("window.addEventListener('message', e => console.log('message', e.data.hi, e.source === window)); window.postMessage({ hi: 7 }, '*');");
     page.turn();
-    CHECK_EQ(page.said(), std::string("page:message 7 true|ext:message 7 true https://example.test true true|"));
+    CHECK_EQ(page.said(), std::string("ext:message 7 true https://example.test true true|page:message 7 true|"));
     // And the other way: the world posts, the page hears.
     page.in_world("ext", "window.postMessage({ hi: 8 }, '*')");
     page.turn();
@@ -425,6 +425,47 @@ void test_a_world_ends_with_its_page()
     CHECK(true);
 }
 
+void test_listeners_run_in_the_order_they_were_added()
+{
+    Page page("<!doctype html><body><button id=b>x</button></body>");
+    page.in_world("early", "window.addEventListener('click', event => { console.log('first'); if (window.stops) event.stopImmediatePropagation(); }, true)");
+    page.in_page("window.addEventListener('click', () => console.log('second'), true); document.getElementById('b').onclick = () => console.log('handler')");
+    page.in_world("late", "window.addEventListener('click', () => console.log('third'), true)");
+    page.in_page("window.addEventListener('click', () => console.log('fourth'), true)");
+    std::string const all = "early:first|page:second|late:third|page:fourth|page:handler|";
+    // Whichever world the event is sent from.
+    page.in_page("document.getElementById('b').click()");
+    CHECK_EQ(page.said(), all);
+    page.in_world("late", "document.getElementById('b').click()");
+    CHECK_EQ(page.said(), all);
+    // The one that was there first can keep the event from all the others.
+    page.in_world("early", "window.stops = true");
+    page.in_page("document.getElementById('b').click()");
+    CHECK_EQ(page.said(), std::string("early:first|"));
+}
+
+void test_a_handler_in_the_markup_is_the_pages()
+{
+    Page page("<!doctype html><body><button id=b onclick='hear(typeof secret)'>x</button><script>function hear(what) { console.log('heard', what); }</script></body>");
+    // Run once, in the page's globals, though the page's scripts never
+    // reached the button and it is another world that clicks it.
+    page.in_world("ext", "window.secret = 1; window.hear = () => console.log('wrong world'); document.getElementById('b').click()");
+    CHECK_EQ(page.said(), std::string("page:heard undefined|"));
+    page.in_world("ext", "console.log(document.getElementById('b').onclick)");
+    CHECK_EQ(page.said(), std::string("ext:null|"));
+    page.in_world("ext", "document.body.innerHTML = '<i onclick=\"hear(1)\"></i>'; document.querySelector('i').click()");
+    CHECK_EQ(page.said(), std::string("page:heard 1|"));
+}
+
+void test_what_a_world_writes_is_the_pages()
+{
+    Page page("<!doctype html><body><iframe id=f></iframe></body>");
+    page.in_page("var whose = 'page'");
+    page.in_world("ext", "var whose = 'ext'; const d = document.getElementById('f').contentDocument; d.open(); "
+                         "d.write('<p>written</p><script>console.log(parent.whose)</' + 'script>'); d.close(); console.log(d.body.textContent.slice(0, 7))");
+    CHECK_EQ(page.said(), std::string("page:page|ext:written|"));
+}
+
 }
 
 int main()
@@ -444,5 +485,8 @@ int main()
     test_a_worlds_changes_are_the_pages();
     test_an_inserted_script_is_the_pages();
     test_a_world_ends_with_its_page();
+    test_listeners_run_in_the_order_they_were_added();
+    test_a_handler_in_the_markup_is_the_pages();
+    test_what_a_world_writes_is_the_pages();
     return test::report("test_script_worlds");
 }

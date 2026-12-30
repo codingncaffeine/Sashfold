@@ -94,6 +94,12 @@ js::Value handler_value(Realm::Internals& in, js::Object* target, std::string_vi
     if (!map)
         return js::Value::null();
     std::string const key(type);
+    // An attribute's text is the page's handler, whoever wrote it there: no
+    // other script world compiles it, sees it or runs it a second time.
+    if (&in.main_world() != &in) {
+        auto const own = map->find(key);
+        return own != map->end() && !own->second.from_attribute && js::Interpreter::is_callable(own->second.function) ? own->second.function : js::Value::null();
+    }
     dom::Element* element = element_of(in, target);
     bool from_body = false;
     if (!element && in.is_window(target) && is_window_event_type(type)) {
@@ -130,6 +136,9 @@ js::Value handler_value(Realm::Internals& in, js::Object* target, std::string_vi
         if (in.scripts_sandboxed() || in.inline_refused(net::InlineKind::ScriptAttribute, {}, source)) {
             ++in.stats.scripts_refused;
         } else {
+            // Its names are looked up in the page's own globals, whichever
+            // script world the event was sent from.
+            js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
             std::u16string const body = js::utf16_from_utf8(source);
             // The window's onerror, which the body's attribute is, takes
             // the error's five parts by name (HTML §8.1.8.1).
@@ -286,6 +295,52 @@ void note_wheel_listener(Realm::Internals& in, js::Object* object, std::string_v
     }
 }
 
+// One listener of the target's, by its id: run unless it has been removed
+// since the event reached the target.
+void call_listener(Realm::Internals& in, js::Object* target, EventObject& event, std::uint64_t id)
+{
+    std::vector<ListenerEntry>* const list = in.listeners_of(target);
+    if (list == nullptr)
+        return;
+    auto const it = std::find_if(list->begin(), list->end(),
+        [id](ListenerEntry const& entry) { return entry.listener.id == id; });
+    if (it == list->end())
+        return;
+    if (listener_aborted(it->listener)) {
+        note_wheel_listener(in, target, it->type, it->listener.passive, -1);
+        list->erase(it);
+        return;
+    }
+    js::Interpreter::Roots const roots(in.interpreter);
+    js::Value const callback = in.interpreter.root(it->listener.callback);
+    bool const passive = it->listener.passive;
+    if (it->listener.once) {
+        note_wheel_listener(in, target, it->type, passive, -1);
+        list->erase(it);
+    }
+    event.in_passive_listener = passive;
+    js::Value const arguments[1] = { js::Value::object(in.event_view(event)) };
+    // DOM §2.10 "inner invoke": a handleEvent that cannot be called is a
+    // TypeError, reported like anything else a listener throws.
+    if (js::Interpreter::is_callable(callback) && !callback.as_object()->is_proxy())
+        in.call_reporting(callback, js::Value::object(target), arguments, event.type + " listener");
+    else if (callback.is_object())
+        in.call_interface_reporting(callback, "handleEvent", js::Value::object(target), arguments, event.type + " listener");
+    event.in_passive_listener = false;
+}
+
+// The listener id after which the target's handler for the event runs: where
+// its listener stands, after the listeners added before a script first set
+// it (listener ids grow as they are added).
+std::uint64_t handler_position(Realm::Internals& in, js::Object* target, EventObject const& event)
+{
+    if (HandlerMap* const handlers = in.handlers_of(target)) {
+        if (auto const found = handlers->find(event.type); found != handlers->end())
+            return found->second.position;
+    }
+    return 0;
+}
+
 void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventObject::Phase phase, bool capture)
 {
     event.current_target = js::Value::object(target);
@@ -295,23 +350,15 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
     // taken before the handler runs, so a listener the handler adds waits
     // for the next event, as one added by a listener does (DOM §2.9, the
     // listeners are cloned before any is invoked).
-    std::vector<ListenerEntry>* list = in.listeners_of(target);
     std::vector<std::uint64_t> ids;
-    if (list != nullptr) {
+    if (std::vector<ListenerEntry> const* const list = in.listeners_of(target)) {
         for (ListenerEntry const& entry : *list) {
             if (entry.type == event.type && entry.listener.capture == capture)
                 ids.push_back(entry.listener.id);
         }
     }
-    // The handler runs where its listener stands: after the listeners added
-    // before a script first set it (listener ids grow as they are added).
-    std::uint64_t handler_at = 0;
-    if (HandlerMap* const handlers = capture ? nullptr : in.handlers_of(target)) {
-        if (auto const found = handlers->find(event.type); found != handlers->end())
-            handler_at = found->second.position;
-    }
+    std::uint64_t const handler_at = capture ? 0 : handler_position(in, target, event);
     bool handler_done = capture;
-    js::Interpreter& interpreter = in.interpreter;
     for (std::uint64_t const id : ids) {
         if (!handler_done && id > handler_at) {
             handler_done = true;
@@ -319,37 +366,49 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
         }
         if (event.stop_immediate)
             break;
-        list = in.listeners_of(target);
-        auto const it = std::find_if(list->begin(), list->end(),
-            [id](ListenerEntry const& entry) { return entry.listener.id == id; });
-        if (it == list->end())
-            continue;
-        if (listener_aborted(it->listener)) {
-            note_wheel_listener(in, target, it->type, it->listener.passive, -1);
-            list->erase(it);
-            continue;
-        }
-        js::Interpreter::Roots const roots(interpreter);
-        js::Value const callback = interpreter.root(it->listener.callback);
-        bool const passive = it->listener.passive;
-        if (it->listener.once) {
-            note_wheel_listener(in, target, it->type, passive, -1);
-            list->erase(it);
-        }
-        event.in_passive_listener = passive;
-        js::Value const arguments[1] = { js::Value::object(in.event_view(event)) };
-        // DOM §2.10 "inner invoke": a handleEvent that cannot be called is a
-        // TypeError, reported like anything else a listener throws.
-        if (js::Interpreter::is_callable(callback) && !callback.as_object()->is_proxy())
-            in.call_reporting(callback, js::Value::object(target), arguments, event.type + " listener");
-        else if (callback.is_object())
-            in.call_interface_reporting(callback, "handleEvent", js::Value::object(target), arguments, event.type + " listener");
-        event.in_passive_listener = false;
-        if (interpreter.terminated())
+        call_listener(in, target, event, id);
+        if (in.interpreter.terminated())
             break;
     }
-    if (!handler_done && !event.stop_immediate && !interpreter.terminated())
+    if (!handler_done && !event.stop_immediate && !in.interpreter.terminated())
         call_handler(in, target, event);
+}
+
+// The same for a place several script worlds have listeners at, each on its
+// own object for it: all of them in the order they were added, whichever
+// world added them, as if they were one list. The objects are rooted by the
+// caller.
+void invoke_in_worlds(std::vector<std::pair<Realm::Internals*, js::Object*>> const& places, EventObject& event, EventObject::Phase phase, bool capture)
+{
+    struct Step {
+        std::uint64_t at;
+        bool handler;
+        std::size_t place;
+    };
+    std::vector<Step> steps;
+    for (std::size_t p = 0; p < places.size(); ++p) {
+        auto const& [in, target] = places[p];
+        if (std::vector<ListenerEntry> const* const list = in->listeners_of(target)) {
+            for (ListenerEntry const& entry : *list) {
+                if (entry.type == event.type && entry.listener.capture == capture)
+                    steps.push_back({ entry.listener.id, false, p });
+            }
+        }
+        if (!capture)
+            steps.push_back({ handler_position(*in, target, event), true, p });
+    }
+    std::ranges::stable_sort(steps, [](Step const& a, Step const& b) { return a.at != b.at ? a.at < b.at : a.handler < b.handler; });
+    event.phase = phase;
+    for (Step const& step : steps) {
+        auto const& [in, target] = places[step.place];
+        if (event.stop_immediate || in->interpreter.terminated())
+            return;
+        event.current_target = js::Value::object(target);
+        if (step.handler)
+            call_handler(*in, target, event);
+        else
+            call_listener(*in, target, event, step.at);
+    }
 }
 
 // The listener options: a boolean is `capture`; an object carries the
@@ -454,7 +513,7 @@ Native add_event_listener(js::Interpreter& interpreter, js::Value const& this_va
     }
     Listener listener;
     listener.callback = callback;
-    listener.id = in.next_listener_id++;
+    listener.id = in.main_world().next_listener_id++;
     listener.capture = options->capture;
     listener.once = options->once;
     listener.signal = options->signal;
@@ -1321,34 +1380,38 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
         current_event = path[at].in_shadow_tree ? js::Value::undefined() : js::Value::object(&event);
     };
     // The listeners of the other script worlds over this document, for the
-    // same place on the path: this realm's first, then each other's, which
-    // are handed their own wrapper of the node (or their own window) and
-    // their own view of the event. A world that never reached the node has
-    // no listener on it.
+    // same place on the path, on their own wrapper of the node (or their own
+    // window) and with their own view of the event. A world that never
+    // reached the node has no listener on it.
     Internals& document_realm = main_world();
     bool const other_worlds = !document_realm.worlds.empty();
     auto const invoke_everywhere = [&](js::Object* place, EventObject::Phase phase, bool capture) {
-        invoke(*this, place, event, phase, capture);
-        if (!other_worlds)
+        dom::Node* const node = other_worlds ? node_of(place) : nullptr;
+        bool const window = other_worlds && node == nullptr && is_window(place);
+        if (node == nullptr && !window) {
+            invoke(*this, place, event, phase, capture);
             return;
-        dom::Node* const node = node_of(place);
-        bool const window = node == nullptr && is_window(place);
-        if (node == nullptr && !window)
-            return;
+        }
+        js::Interpreter::Roots const inner(interpreter);
+        std::vector<std::pair<Internals*, js::Object*>> places { { this, place } };
         auto const there = [&](Internals& other) {
-            if (&other == this || event.stop_immediate || interpreter.terminated())
+            if (&other == this)
                 return;
-            js::Object* const theirs = window ? other.window_proxy() : other.existing_wrapper(*node);
+            js::Object* theirs = window ? other.window_proxy() : other.existing_wrapper(*node);
+            // The page's handler written in the markup is heard though no
+            // script of the page has reached the element.
+            if (theirs == nullptr && &other == &document_realm && node->is_element()
+                && static_cast<dom::Element const&>(*node).find_attribute("on" + event.type) != nullptr)
+                theirs = other.wrap(*node);
             if (theirs == nullptr)
                 return;
-            js::Interpreter::Roots const inner(interpreter);
             interpreter.root(js::Value::object(theirs));
-            invoke(other, theirs, event, phase, capture);
+            places.emplace_back(&other, theirs);
         };
         there(document_realm);
-        // (A listener may make a world: the list is walked by place.)
-        for (std::size_t w = 0; w < document_realm.worlds.size(); ++w)
-            there(document_realm.worlds[w]->internals());
+        for (std::unique_ptr<Realm> const& world : document_realm.worlds)
+            there(world->internals());
+        invoke_in_worlds(places, event, phase, capture);
         event.current_target = js::Value::object(place);
     };
     for (std::size_t i = path.size(); i-- > 0 && !event.stop_propagation;) {
@@ -1520,7 +1583,7 @@ Native event_handler_setter(js::Interpreter& interpreter, js::Value const& this_
     if (handler.function.is_object()) {
         auto const was = map->find(type);
         bool const placed = was != map->end() && was->second.function.is_object() && !was->second.from_attribute;
-        handler.position = placed ? was->second.position : internals.next_listener_id++;
+        handler.position = placed ? was->second.position : internals.main_world().next_listener_id++;
     }
     (*map)[type] = handler;
     return js::Value::undefined();
@@ -2746,6 +2809,27 @@ void install_events(Realm::Internals& in)
     event_getter(in, *message_event, "source", [](Realm::Internals&, EventObject& e) { return e.source_value.is_undefined() ? js::Value::null() : e.source_value; });
     event_getter(in, *message_event, "ports", [](Realm::Internals& internals, EventObject& e) {
         return e.ports.is_nullish() ? js::Value::object(internals.interpreter.new_array()) : e.ports;
+    });
+    // (type, bubbles, cancelable, data, origin, lastEventId, source, ports)
+    define_operation(interpreter, *message_event, "initMessageEvent", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<EventObject*> const e = this_event(interp, this_value);
+        if (!e)
+            return std::nullopt;
+        std::optional<std::string> type = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> origin = js::argument(args, 4).is_undefined() ? std::optional<std::string>("") : internals_of(interp).to_utf8(js::argument(args, 4));
+        if (!type || !origin)
+            return std::nullopt;
+        if ((*e)->dispatching)
+            return js::Value::undefined();
+        (*e)->type = std::move(*type);
+        (*e)->bubbles = js::Interpreter::to_boolean(js::argument(args, 1));
+        (*e)->cancelable = js::Interpreter::to_boolean(js::argument(args, 2));
+        (*e)->detail_value = args.size() > 3 ? args[3] : js::Value::null();
+        (*e)->origin = std::move(*origin);
+        (*e)->source_value = args.size() > 6 ? args[6] : js::Value::null();
+        (*e)->ports = args.size() > 7 ? args[7] : js::Value::null();
+        (*e)->initialized = true;
+        return js::Value::undefined();
     });
 }
 

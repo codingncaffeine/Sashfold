@@ -1107,6 +1107,18 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             interface = "UIEvent";
         else if (lower == "focusevent")
             interface = "FocusEvent";
+        else if (lower == "messageevent")
+            interface = "MessageEvent";
+        else if (lower == "hashchangeevent")
+            interface = "HashChangeEvent";
+        else if (lower == "beforeunloadevent")
+            interface = "BeforeUnloadEvent";
+        else if (lower == "compositionevent")
+            interface = "CompositionEvent";
+        else if (lower == "dragevent")
+            interface = "DragEvent";
+        else if (lower == "storageevent")
+            interface = "StorageEvent";
         else
             return internals.throw_dom_exception("NotSupportedError", "The provided event type ('" + *name + "') is invalid.");
         EventObject* event = internals.new_event(interface, "", false, false);
@@ -1239,15 +1251,19 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     // goes at the insertion point and is parsed next; on a parser a script
     // opened it goes at the end and is parsed now; on a document that has
     // none it opens one first, which empties the document.
+    // The parser written to is the page's, and so are the scripts it finds,
+    // whichever of the document's script worlds writes.
     auto const write = [](bool newline) {
-        return [newline](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
+        return [newline](Realm::Internals& writer, dom::Document& d, Args args) -> Native {
             std::string text;
             for (js::Value const& argument : args) {
-                std::optional<std::string> const piece = internals.to_utf8(argument);
+                std::optional<std::string> const piece = writer.to_utf8(argument);
                 if (!piece)
                     return std::nullopt;
                 text += *piece;
             }
+            Realm::Internals& internals = writer.main_world();
+            js::Interpreter::RealmScope const inside(internals.interpreter, internals.realm_record);
             if (newline)
                 text += '\n';
             if (&d != internals.document) {
@@ -1281,9 +1297,11 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     document_method(in, *document, "open", 0, [](Realm::Internals& internals, dom::Document& d, Args) -> Native {
         if (d.xml)
             return internals.throw_dom_exception("InvalidStateError", "An XML document cannot be opened for writing.");
-        if (&d == internals.document && !internals.active_parser && !internals.parser_aborted) {
+        Realm::Internals& page = internals.main_world();
+        if (&d == page.document && !page.active_parser && !page.parser_aborted) {
+            js::Interpreter::RealmScope const inside(page.interpreter, page.realm_record);
             top_layer_removed(d); // what was open goes with the old contents
-            open_scripted_parser(internals);
+            open_scripted_parser(page);
         }
         return js::Value::object(internals.wrap(d));
     });
@@ -1292,11 +1310,13 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     document_method(in, *document, "close", 0, [](Realm::Internals& internals, dom::Document& d, Args) -> Native {
         if (d.xml)
             return internals.throw_dom_exception("InvalidStateError", "An XML document is not open for writing.");
-        if (&d != internals.document)
+        Realm::Internals& page = internals.main_world();
+        if (&d != page.document)
             return js::Value::undefined();
-        if (std::shared_ptr<ScriptedParser> const parser = internals.scripted_parser) {
+        if (std::shared_ptr<ScriptedParser> const parser = page.scripted_parser) {
+            js::Interpreter::RealmScope const inside(page.interpreter, page.realm_record);
             parser->tokenizer.input().set_open(false);
-            run_scripted_parser(internals);
+            run_scripted_parser(page);
         }
         return js::Value::undefined();
     });
