@@ -293,12 +293,12 @@ struct Run {
     std::size_t blocks = 0;
 };
 
-Run run(js::jit::Mode mode)
+// The two scripts written in this file, in one interpreter.
+void run_own(js::jit::Mode mode, Run& ran)
 {
     js::jit::set_mode(mode);
     js::Interpreter in;
     in.heap().set_stress(true);
-    Run ran;
     ran.main = test::eval_string(in, script);
     test::run_js(in, async_script);
     in.run_jobs([&in](js::Value const& thrown) {
@@ -307,6 +307,12 @@ Run run(js::jit::Mode mode)
     ran.main += "|" + test::eval_string(in, "log.join(',')");
     ran.edges = test::eval_string(in, edges_script);
     ran.blocks = in.account().blocks_compiled_to_machine;
+}
+
+Run run(js::jit::Mode mode)
+{
+    Run ran;
+    run_own(mode, ran);
     // (A realm of its own each: the second script changes the built-ins.)
     {
         js::Interpreter numbers;
@@ -464,45 +470,59 @@ int main(int argc, char** argv)
 {
     CHECK(argc > 1); // the fixtures' folder
     fixtures = argc > 1 ? argv[1] : ".";
-    Run const t0 = run(js::jit::Mode::Off);
-    CHECK_EQ(t0.blocks, std::size_t { 0 });
-    CHECK_EQ(t0.main, std::string("3998000,6765,RangeError:deep,finally,caught TypeError,0126789done,6,3-2-1,21,ac1x2y9,true,1000|2,4,no,ok"));
-    CHECK_EQ("\n" + t0.edges + "\n", std::string(edges_expected));
-    CHECK_EQ(t0.numbers, fixture("numbers.txt"));
-    CHECK_EQ(t0.walks, fixture("walks.txt"));
+    // Which part to run (`off`, `eager`, `tiered`, `onepass`, `graph`), each
+    // a test of its own so that they run side by side; all of them without.
+    std::string const part = argc > 2 ? argv[2] : "";
+    auto const wanted = [&part](std::string_view name) { return part.empty() || part == name; };
+    CHECK(wanted("off") || wanted("eager") || wanted("tiered") || wanted("onepass") || wanted("graph"));
+    // What every mode must answer.
+    Run t0;
+    t0.main = "3998000,6765,RangeError:deep,finally,caught TypeError,0126789done,6,3-2-1,21,ac1x2y9,true,1000|2,4,no,ok";
+    // (The one written below begins and ends with a line end of its own.)
+    t0.edges = std::string(edges_expected).substr(1, std::string_view(edges_expected).size() - 2);
+    t0.numbers = fixture("numbers.txt");
+    t0.walks = fixture("walks.txt");
     for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
-        CHECK_EQ(t0.more[i], fixture(std::string(more_fixtures[i]) + ".txt"));
+        t0.more[i] = fixture(std::string(more_fixtures[i]) + ".txt");
     for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
-        CHECK_EQ(t0.modules[i], fixture(std::string(module_fixtures[i]) + ".txt"));
-    check_interrupt(js::jit::Mode::Off);
-    check_lexical_shadow(js::jit::Mode::Off);
+        t0.modules[i] = fixture(std::string(module_fixtures[i]) + ".txt");
+    auto const same = [&t0](Run const& ran) {
+        CHECK_EQ(ran.main, t0.main);
+        CHECK_EQ(ran.edges, t0.edges);
+        CHECK_EQ(ran.numbers, t0.numbers);
+        CHECK_EQ(ran.walks, t0.walks);
+        for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
+            CHECK_EQ(ran.more[i], t0.more[i]);
+        for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
+            CHECK_EQ(ran.modules[i], t0.modules[i]);
+    };
+    if (wanted("off")) {
+        Run const off = run(js::jit::Mode::Off);
+        CHECK_EQ(off.blocks, std::size_t { 0 });
+        same(off);
+        check_interrupt(js::jit::Mode::Off);
+        check_lexical_shadow(js::jit::Mode::Off);
+    }
     if constexpr (js::jit::available) {
         // Every block compiled at its first run; then compiled once hot,
         // at a threshold low enough that loops are taken in mid-run.
-        Run const eager = run(js::jit::Mode::Eager);
-        CHECK_EQ(eager.main, t0.main);
-        CHECK_EQ(eager.edges, t0.edges);
-        CHECK_EQ(eager.numbers, t0.numbers);
-        CHECK_EQ(eager.walks, t0.walks);
-        for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
-            CHECK_EQ(eager.more[i], t0.more[i]);
-        for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
-            CHECK_EQ(eager.modules[i], t0.modules[i]);
-        CHECK(eager.blocks > 10); // the path is reached
+        if (wanted("eager")) {
+            Run const eager = run(js::jit::Mode::Eager);
+            same(eager);
+            CHECK(eager.blocks > 10); // the path is reached
+        }
+        if (wanted("tiered")) {
+            Run eager;
+            run_own(js::jit::Mode::Eager, eager);
+            js::jit::set_threshold(2);
+            Run const tiered = run(js::jit::Mode::Tiered);
+            same(tiered);
+            CHECK(tiered.blocks > 10);
+            CHECK(tiered.blocks < eager.blocks); // a block run once is never compiled
+            check_interrupt(js::jit::Mode::Tiered);
+            check_lexical_shadow(js::jit::Mode::Tiered);
+        }
         js::jit::set_threshold(2);
-        Run const tiered = run(js::jit::Mode::Tiered);
-        CHECK_EQ(tiered.main, t0.main);
-        CHECK_EQ(tiered.edges, t0.edges);
-        CHECK_EQ(tiered.numbers, t0.numbers);
-        CHECK_EQ(tiered.walks, t0.walks);
-        for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
-            CHECK_EQ(tiered.more[i], t0.more[i]);
-        for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
-            CHECK_EQ(tiered.modules[i], t0.modules[i]);
-        CHECK(tiered.blocks > 10);
-        CHECK(tiered.blocks < eager.blocks); // a block run once is never compiled
-        check_interrupt(js::jit::Mode::Tiered);
-        check_lexical_shadow(js::jit::Mode::Tiered);
         // The optimizing compilers asked after a few calls, so that nearly
         // every function of the fixtures gets optimized code and is taken
         // out of it again when what its sites saw stops holding: the
@@ -510,17 +530,12 @@ int main(int argc, char** argv)
         std::uint32_t const asked_after = js::jit::optimize_threshold();
         js::jit::set_optimize_threshold(3);
         for (js::jit::Optimizing const which : { js::jit::Optimizing::OnePass, js::jit::Optimizing::Graph }) {
+            if (!wanted(which == js::jit::Optimizing::Graph ? "graph" : "onepass"))
+                continue;
             js::jit::set_optimizing(which);
             std::uint64_t const written_before = js::jit::graph_blocks_written();
             Run const optimized = run(js::jit::Mode::Tiered);
-            CHECK_EQ(optimized.main, t0.main);
-            CHECK_EQ(optimized.edges, t0.edges);
-            CHECK_EQ(optimized.numbers, t0.numbers);
-            CHECK_EQ(optimized.walks, t0.walks);
-            for (std::size_t i = 0; i < std::size(more_fixtures); ++i)
-                CHECK_EQ(optimized.more[i], t0.more[i]);
-            for (std::size_t i = 0; i < std::size(module_fixtures); ++i)
-                CHECK_EQ(optimized.modules[i], t0.modules[i]);
+            same(optimized);
             check_interrupt(js::jit::Mode::Tiered);
             // (The graph compiler is reached, where this build has it.)
             if (which == js::jit::Optimizing::Graph && js::jit::graph_available)
@@ -533,7 +548,7 @@ int main(int argc, char** argv)
         // to a double: a script that random testing found, run at the
         // counts it was found with (which loops are taken up when decides
         // which values come to share a slot).
-        if constexpr (js::jit::graph_available) {
+        if (js::jit::graph_available && wanted("graph")) {
             js::jit::set_optimizing(js::jit::Optimizing::Graph);
             js::jit::set_mode(js::jit::Mode::Tiered);
             js::jit::set_threshold(3);
@@ -542,16 +557,18 @@ int main(int argc, char** argv)
             CHECK_EQ(test::eval_string(in, fixture("rings.js")), fixture("rings.txt"));
         }
         js::jit::set_optimizing(js::jit::Optimizing::OnePass);
-        if constexpr (js::jit::graph_available)
+        if (js::jit::graph_available && wanted("graph"))
             check_loops_count_toward_optimizing();
         js::jit::set_optimize_threshold(asked_after);
         js::jit::set_threshold(0);
-        check_interrupt(js::jit::Mode::Eager);
-        check_lexical_shadow(js::jit::Mode::Eager);
-        check_size_cap();
+        if (wanted("eager")) {
+            check_interrupt(js::jit::Mode::Eager);
+            check_lexical_shadow(js::jit::Mode::Eager);
+            check_size_cap();
 #if defined(_WIN32)
-        check_unwind_data();
+            check_unwind_data();
 #endif
+        }
     }
     js::jit::set_mode(js::jit::Mode::Off);
     return ::sashfold::test::report("test_js_jit");
