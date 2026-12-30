@@ -29,7 +29,7 @@ Native refuse_type(Realm::Internals& in, std::string_view message)
 
 bool may_write(Realm::Internals& in)
 {
-    return in.hooks.write_clipboard && (!in.hooks.user_activation || in.hooks.user_activation());
+    return in.hooks.write_clipboard && has_transient_activation(in);
 }
 
 constexpr std::string_view writable_types[] = { "text/plain", "text/html", "image/png" };

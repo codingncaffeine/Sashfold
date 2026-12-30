@@ -27,7 +27,7 @@ namespace {
 std::string default_value_of(dom::Element const& element)
 {
     if (element.is_html("textarea"))
-        return html::text_content(element);
+        return dom::forms::child_text(element);
     if (element.is_html("input")) {
         std::string const type = ascii_lower(attribute_or_empty(element, "type"));
         if ((type == "checkbox" || type == "radio") && !element.has_attribute("value"))
@@ -914,7 +914,8 @@ void install_url_parts(Realm::Internals& in, js::Object& proto)
     auto const part = [](std::string_view which) {
         return [which](Realm::Internals& internals, dom::Element& e) -> Native {
             dom::Attr const* href = e.find_attribute("href");
-            std::optional<net::Url> const url = href ? net::parse_url(href->value, &internals.base_url()) : std::nullopt;
+            net::Url const base = internals.base_url_for(e);
+            std::optional<net::Url> const url = href ? net::parse_url(href->value, &base) : std::nullopt;
             if (!url)
                 return internals.string("");
             if (which == "protocol")
@@ -950,7 +951,8 @@ void install_url_parts(Realm::Internals& in, js::Object& proto)
                 if (!text)
                     return std::nullopt;
                 dom::Attr const* href = e.find_attribute("href");
-                std::optional<net::Url> url = href ? net::parse_url(href->value, &internals.base_url()) : std::nullopt;
+                net::Url const base = internals.base_url_for(e);
+                std::optional<net::Url> url = href ? net::parse_url(href->value, &base) : std::nullopt;
                 if (!url)
                     return js::Value::undefined();
                 if (apply_url_part(*url, name, *text))
@@ -990,6 +992,15 @@ dom::Element* labeled_control(dom::Element& label)
     for (dom::Node* node : descendants) {
         if (node->is_element() && is_labelable(static_cast<dom::Element&>(*node)))
             return static_cast<dom::Element*>(node);
+    }
+    return nullptr;
+}
+
+dom::Element* control_of_label_at(dom::Element* element)
+{
+    for (dom::Node* at = element; at != nullptr; at = at->parent()) {
+        if (at->is_element() && static_cast<dom::Element&>(*at).is_html("label"))
+            return labeled_control(static_cast<dom::Element&>(*at));
     }
     return nullptr;
 }
@@ -1361,7 +1372,7 @@ bool typed_into(dom::Element const& element)
 std::optional<std::size_t> typing_limit(dom::Element const& control)
 {
     dom::Attr const* const limit = control.find_attribute("maxlength");
-    if (!limit)
+    if (!limit || (control.is_html("input") && dom::forms::input_type(control) == "number"))
         return std::nullopt;
     char* end = nullptr;
     long const value = std::strtol(limit->value.c_str(), &end, 10);
@@ -1402,6 +1413,8 @@ bool Realm::edit_text_control(dom::Element& control, std::string_view input_type
     std::u32string text = decode_utf8(control_value_of(in, control), true);
     start = std::min(start, text.size());
     end = std::clamp(end, start, text.size());
+    if (control.is_html("input") && dom::forms::input_type(control) == "number")
+        with = ui::field_edit::fit_for_number(text, start, end, with);
     if (!with.empty())
         with = std::u32string(ui::field_edit::within_max_length(text, start, end, with, typing_limit(control)));
     InputInit init;
@@ -1718,7 +1731,8 @@ void install_value_accessor(Realm::Internals& in, js::Object& proto)
             return internals.string(control_value_of(internals, e));
         },
         [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-            std::optional<std::string> text = value.is_nullish() ? std::optional<std::string>("") : string_of(internals, value);
+            // (Null is the empty string; a select has no option of that name.)
+            std::optional<std::string> text = value.is_null() ? std::optional<std::string>("") : string_of(internals, value);
             if (!text)
                 return std::nullopt;
             if (e.is_html("input") && dom::forms::input_type(e) == "file") {
@@ -2247,7 +2261,7 @@ enum class Activation : std::uint8_t { None, Checkbox, Radio, Submit, Reset, Hyp
 
 // What a click sets off at an element (the activation behaviours of HTML's
 // elements): a disabled control's nothing.
-Activation activation_of(dom::Element const& element)
+Activation activation_of(dom::Element const& element, bool by_script = false)
 {
     if (dom::focus::is_link(element))
         return Activation::Hyperlink;
@@ -2264,6 +2278,11 @@ Activation activation_of(dom::Element const& element)
         if (type == "reset")
             return Activation::Reset;
         if (type == "file" || type == "color")
+            return Activation::Picker;
+        // A date's calendar comes to a script's click; the reader's own is
+        // for the part of the date it lands on, and its button.
+        if (by_script && (type == "date" || type == "month" || type == "week" || type == "time" || type == "datetime-local")
+            && !element.has_attribute("readonly"))
             return Activation::Picker;
         if (type == "button" && element.has_attribute("popovertarget"))
             return Activation::Invoker;
@@ -2411,6 +2430,7 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
     // has a behaviour, else, for a click that bubbles, its nearest ancestor
     // that has one.
     std::optional<Realm::Internals::ReaderClick> const by_reader = std::exchange(in.reader_click, std::nullopt);
+    bool const by_script = std::exchange(in.script_click, false);
     dom::Element* subject = nullptr;
     dom::Element* passive = nullptr;
     Activation kind = Activation::None;
@@ -2418,7 +2438,7 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         if (!node->is_element())
             continue;
         auto& element = static_cast<dom::Element&>(*node);
-        if (Activation const found = activation_of(element); found != Activation::None) {
+        if (Activation const found = activation_of(element, by_script); found != Activation::None) {
             if (found == Activation::Summary && in_interactive_content(target, element))
                 break; // a field or a link in the summary has the click to itself
             subject = &element;
@@ -2477,12 +2497,12 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
     // What a control does is up to the type its listeners left it, and
     // nothing when they disabled it.
     if (passive != nullptr) {
-        if (Activation const now = activation_of(*passive); now != Activation::None && now != Activation::Checkbox && now != Activation::Radio) {
+        if (Activation const now = activation_of(*passive, by_script); now != Activation::None && now != Activation::Checkbox && now != Activation::Radio) {
             subject = passive;
             kind = now;
         }
     } else if (subject->is_html("input") || subject->is_html("button")) {
-        Activation const now = activation_of(*subject);
+        Activation const now = activation_of(*subject, by_script);
         // (A box or a radio button disabled meanwhile still says it changed.)
         bool const still = (kind == Activation::Checkbox || kind == Activation::Radio)
             && dom::forms::input_type(*subject) == (kind == Activation::Checkbox ? "checkbox" : "radio");
@@ -2519,8 +2539,11 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         // §4.10.5.1.18: the chooser, when the page has the reader's
         // activation (a script's click() in a click handler, the usual way a
         // styled button opens it); its answer comes as input and change.
-        if (subject->is_connected() && in.hooks.show_picker && (!in.hooks.user_activation || in.hooks.user_activation()))
-            in.hooks.show_picker(*subject);
+        if (has_transient_activation(in)) {
+            consume_activation(in);
+            if (subject->is_connected() && in.hooks.show_picker)
+                in.hooks.show_picker(*subject);
+        }
         break;
     case Activation::Hyperlink: {
         // (§4.6.5 "cannot navigate": an a that its listener took out of the
@@ -2922,6 +2945,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         in_progress.push_back(&e);
         Realm::MouseInit init;
         init.trusted = false;
+        internals.script_click = true;
         dispatch_with_activation(internals, e, true, [&] { return internals.realm.dispatch_mouse_event(e, "click", init); });
         in_progress.pop_back();
         return js::Value::undefined();
@@ -3139,7 +3163,11 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 return js::Value::object(file_list_of(internals, e));
             },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-                if (dom::forms::input_type(e) != "file" || !value.is_object() || value.as_object()->prototype() != internals.prototype("FileList"))
+                if (value.is_nullish())
+                    return js::Value::undefined();
+                if (!value.is_object() || value.as_object()->prototype() != internals.prototype("FileList"))
+                    return internals.interpreter.throw_type_error("Failed to set the 'files' property on 'HTMLInputElement': the value is not of type 'FileList'.");
+                if (dom::forms::input_type(e) != "file")
                     return js::Value::undefined();
                 // Its files are the input's: the ones it shows, checks and sends.
                 std::vector<dom::forms::ChosenFile> files;
@@ -3159,9 +3187,10 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         element_getter(in, proto, "list", [](Realm::Internals& internals, dom::Element& e) -> Native {
             dom::Attr const* list = e.find_attribute("list");
             // The first element of that id, when it is a datalist.
-            dom::Element* const named = list ? element_by_id(*internals.document, list->value) : nullptr;
+            dom::Element* const named = list ? element_by_id(e.root(), list->value) : nullptr;
             return internals.realm.wrap_or_null(named && named->is_html("datalist") ? named : nullptr);
         });
+        reflect_boolean(in, proto, "switch", "switch");
         element_accessor(
             in, proto, "indeterminate",
             [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::boolean(e.document().indeterminate.contains(&e)); },
@@ -3241,8 +3270,12 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         element_method(in, proto, "showPicker", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
             if (dom::forms::actually_disabled(e) || (e.has_attribute("readonly") && dom::forms::takes_readonly(dom::forms::input_type(e))))
                 return internals.throw_dom_exception("InvalidStateError", "The control is disabled or read-only.");
-            if (internals.hooks.user_activation && !internals.hooks.user_activation())
+            std::string const type = dom::forms::input_type(e);
+            if (type != "file" && type != "color" && inside_another_origin(internals))
+                return internals.throw_dom_exception("SecurityError", "showPicker() is not for a frame of another origin.");
+            if (!has_transient_activation(internals))
                 return internals.throw_dom_exception("NotAllowedError", "showPicker() needs the reader's activation.");
+            consume_activation(internals);
             if (internals.hooks.show_picker)
                 internals.hooks.show_picker(e);
             return js::Value::undefined();
@@ -3297,8 +3330,13 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         element_method(in, proto, "showPicker", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
             if (dom::forms::actually_disabled(e))
                 return internals.throw_dom_exception("InvalidStateError", "The control is disabled.");
-            if (internals.hooks.user_activation && !internals.hooks.user_activation())
+            if (inside_another_origin(internals))
+                return internals.throw_dom_exception("SecurityError", "showPicker() is not for a frame of another origin.");
+            if (!has_transient_activation(internals))
                 return internals.throw_dom_exception("NotAllowedError", "showPicker() needs the reader's activation.");
+            if (internals.hooks.layout_box && !internals.hooks.layout_box(e))
+                return internals.throw_dom_exception("NotSupportedError", "The control is not shown.");
+            consume_activation(internals);
             if (internals.hooks.show_picker)
                 internals.hooks.show_picker(e);
             return js::Value::undefined();
@@ -3342,7 +3380,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             if (!name)
                 return std::nullopt;
             for (dom::Element* option : options_of(e)) {
-                if (attribute_or_empty(*option, "id") == *name || attribute_or_empty(*option, "name") == *name)
+                if (!name->empty() && (attribute_or_empty(*option, "id") == *name || attribute_or_empty(*option, "name") == *name))
                     return js::Value::object(internals.wrap(*option));
             }
             return js::Value::null();
@@ -3919,9 +3957,11 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 std::optional<std::string> text = internals.to_utf8(args[0]);
                 if (!text)
                     return std::nullopt;
-                dom::Text* node = internals.document->create<dom::Text>();
-                node->data = std::move(*text);
-                option->append_child(*node);
+                if (!text->empty()) {
+                    dom::Text* node = internals.document->create<dom::Text>();
+                    node->data = std::move(*text);
+                    option->append_child(*node);
+                }
             }
             if (args.size() > 1 && !args[1].is_undefined()) {
                 std::optional<std::string> value = internals.to_utf8(args[1]);

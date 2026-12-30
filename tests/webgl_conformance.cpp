@@ -31,6 +31,7 @@
 #include "net/Url.h"
 #include "platform/Audio.h"
 #include "ui/PageImages.h"
+#include "silence.h"
 
 #include <algorithm>
 #include <atomic>
@@ -438,6 +439,7 @@ void usage(char const* program)
 
 int main(int argc, char** argv)
 {
+    sashfold::tests::silence_this_process();
     if (argc < 3) {
         usage(argv[0]);
         return 2;

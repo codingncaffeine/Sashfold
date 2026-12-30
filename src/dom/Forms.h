@@ -55,6 +55,9 @@ std::string option_label(Element const& option);
 // drop-down; the rest are list boxes.
 int select_display_size(Element const& select);
 bool is_list_box(Element const& select);
+// A check box drawn as a switch, on or off and never between: one with the
+// switch attribute.
+bool is_switch(Element const& element);
 // What has been chosen in a select since the markup was read: for an option
 // whether it was selected or deselected, and for the select false when it
 // was left with nothing selected on purpose; nothing where neither the

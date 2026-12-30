@@ -340,7 +340,8 @@ Native url_getter(js::Interpreter& interp, js::Value const& this_value, Args)
         return internals.string(internals.url.serialize());
     if (!value)
         return internals.string("");
-    if (std::optional<net::Url> const resolved = net::parse_url(*value, &internals.base_url()))
+    net::Url const base = internals.base_url_for(**element);
+    if (std::optional<net::Url> const resolved = net::parse_url(*value, &base))
         return internals.string(resolved->serialize());
     return internals.string(*value);
 }

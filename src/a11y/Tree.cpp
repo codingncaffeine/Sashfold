@@ -683,7 +683,9 @@ struct Builder {
             bool const native = element.is_html("input")
                 && (dom::forms::input_type(element) == "checkbox" || dom::forms::input_type(element) == "radio");
             if (native) {
-                set(State::Checked, dom::forms::checkedness(element));
+                bool const mixed = role == Role::Checkbox && document.indeterminate.contains(&element) && !dom::forms::is_switch(element);
+                set(State::Checked, !mixed && dom::forms::checkedness(element));
+                set(State::Mixed, mixed);
             } else if (value) {
                 std::string const token = lowered(collapse_whitespace(*value));
                 set(State::Checked, token == "true");

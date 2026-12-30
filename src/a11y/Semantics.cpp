@@ -807,7 +807,7 @@ Role Semantics::html_role(Element const& element)
         if (type == "button" || type == "image" || type == "reset" || type == "submit")
             return Role::Button;
         if (type == "checkbox")
-            return element.has_attribute("switch") ? Role::Switch : Role::Checkbox;
+            return dom::forms::is_switch(element) ? Role::Switch : Role::Checkbox;
         if (type == "radio")
             return Role::Radio;
         if (type == "range")

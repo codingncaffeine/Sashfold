@@ -658,8 +658,18 @@ public:
     bool focus_visible() const { return m_focus_visible; }
     Element const* target() const { return m_target; }
     Element const* fullscreen() const { return m_fullscreen; }
-    void set_hovered(Element const* element) { set_chain_state(m_hovered, element); }
-    void set_active(Element const* element) { set_chain_state(m_active, element); }
+    // `control` is the one that the label pointed at or pressed is for: it is
+    // hovered or pressed with its label (HTML §4.16.3).
+    void set_hovered(Element const* element, Element const* control = nullptr)
+    {
+        set_chain_state(m_hovered, element);
+        set_one_state(m_hovered_control, control);
+    }
+    void set_active(Element const* element, Element const* control = nullptr)
+    {
+        set_chain_state(m_active, element);
+        set_one_state(m_active_control, control);
+    }
     void set_focused(Element const* element, bool visible);
     void set_target(Element const* element) { set_one_state(m_target, element); }
     void set_fullscreen(Element const* element) { set_one_state(m_fullscreen, element); }
@@ -697,8 +707,8 @@ public:
     // of focus; called on the thread that owns the document.
     std::function<void(Element const*)> focus_listener;
     // Whether the element or one inside it is hovered, pressed, focused.
-    bool holds_hover(Element const& element) const { return holds(m_hovered, element); }
-    bool holds_active(Element const& element) const { return holds(m_active, element); }
+    bool holds_hover(Element const& element) const { return m_hovered_control == &element || holds(m_hovered, element); }
+    bool holds_active(Element const& element) const { return m_active_control == &element || holds(m_active, element); }
     bool holds_focus(Element const& element) const { return holds(m_focused, element); }
     // Moves with every change of those states, and with a control's
     // checkedness or value that the host changed: a host that restyles only
@@ -830,6 +840,11 @@ public:
     // Made by `new Document()`: a Document to script, neither an
     // HTMLDocument nor an XMLDocument (DOM §4.5.1).
     bool plain = false;
+    // The name of the encoding its bytes were in (document.characterSet).
+    std::string encoding = "UTF-8";
+    // Whether a rule of the page's reads :hover or :active, as its styles
+    // were last resolved: without one a move of the pointer changes none.
+    mutable bool pointer_states_read = true;
     std::string content_type = "text/html";
     // The address a document that is no realm's own was read from (a response
     // read as a document, a string parsed by a page); empty for about:blank.
@@ -922,7 +937,9 @@ private:
     void set_one_state(Element const*& held, Element const* element);
     static bool holds(Element const* held, Element const& element);
     Element const* m_hovered = nullptr;
+    Element const* m_hovered_control = nullptr;
     Element const* m_active = nullptr;
+    Element const* m_active_control = nullptr;
     Element const* m_focused = nullptr;
     bool m_focus_visible = false;
     Element const* m_target = nullptr;

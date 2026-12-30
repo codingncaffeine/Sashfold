@@ -3235,7 +3235,7 @@ void install_editing(Realm::Internals& in, js::Object& document)
         // copy and cut are the reader's own key's, while the reader is
         // acting on the page; a paste is never a script's to make.
         if (lower == "copy" || lower == "cut") {
-            bool const acted = !internals.hooks.user_activation || internals.hooks.user_activation();
+            bool const acted = has_transient_activation(internals);
             return js::Value::boolean(acted && internals.hooks.copy_selection && internals.hooks.copy_selection(lower == "cut"));
         }
         if (!current || lower == "paste")
@@ -3343,7 +3343,7 @@ void install_editing(Realm::Internals& in, js::Object& document)
         if (lower == "selectall")
             return js::Value::boolean(true);
         if (lower == "copy" || lower == "cut")
-            return js::Value::boolean(internals.hooks.copy_selection && (!internals.hooks.user_activation || internals.hooks.user_activation()));
+            return js::Value::boolean(internals.hooks.copy_selection && has_transient_activation(internals));
         if (lower == "paste")
             return js::Value::boolean(false);
         if (lower == "undo" || lower == "redo") {

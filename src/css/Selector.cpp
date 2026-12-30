@@ -1404,7 +1404,8 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
             each_in_radio_group(element, [&](dom::Element const& radio) { any = any || checkedness(radio); });
             return !any;
         }
-        return element.is_html("input") && input_type(element) == "checkbox" && element.document().indeterminate.contains(&element);
+        return element.is_html("input") && input_type(element) == "checkbox" && !element.has_attribute("switch")
+            && element.document().indeterminate.contains(&element);
     case SimpleSelector::PseudoKind::Default:
         if (element.is_html("input") && (input_type(element) == "checkbox" || input_type(element) == "radio"))
             return element.has_attribute("checked");

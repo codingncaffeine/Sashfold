@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Activation</title>
+<style>body { margin: 0; } button { position: absolute; left: 10px; width: 200px; height: 30px; }</style>
+<button style="top:10px" onclick="open('direction.html'); open('direction.html')">Two windows</button>
+<button style="top:60px" onclick="state()">State</button>
+<button style="top:110px" onclick="setTimeout(function () { open('direction.html') }, 6000)">Much later</button>
+<p id="out" style="position:absolute; top:160px; left:10px">nothing</p>
+<script>
+function state() {
+    out.textContent = "active " + navigator.userActivation.isActive + " before " + navigator.userActivation.hasBeenActive;
+}
+</script>

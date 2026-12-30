@@ -62,14 +62,6 @@ constexpr std::array<LabelEntry, 32> label_table { {
     { "x-unicode20utf8", Encoding::Utf8 },
 } };
 
-// windows-1252, bytes 0x80-0x9F (the rest is identity to Unicode).
-constexpr std::array<char16_t, 32> windows_1252_high {
-    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
-    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178
-};
-
 // The prescan's "get an attribute". Returns false when there is no further
 // attribute; leaves `position` on the byte that ended the scan.
 bool prescan_get_attribute(std::string_view bytes, std::size_t& position,
@@ -274,7 +266,7 @@ std::u32string decode_windows_1252(std::string_view bytes)
     for (char const c : bytes) {
         unsigned char const byte = static_cast<unsigned char>(c);
         if (byte >= 0x80 && byte <= 0x9F)
-            out.push_back(windows_1252_high[byte - 0x80]);
+            out.push_back(windows_1252_character(byte));
         else
             out.push_back(byte);
     }
@@ -289,13 +281,8 @@ std::string encode_for_form(std::string_view utf8, Encoding encoding)
         return std::string(utf8);
     std::string out;
     for (char32_t const c : decode_utf8(utf8)) {
-        if (c < 0x80 || (c >= 0xA0 && c <= 0xFF)) {
-            out += static_cast<char>(static_cast<unsigned char>(c));
-            continue;
-        }
-        auto const at = std::find(windows_1252_high.begin(), windows_1252_high.end(), static_cast<char16_t>(c));
-        if (c <= 0xFFFF && at != windows_1252_high.end())
-            out += static_cast<char>(static_cast<unsigned char>(0x80 + (at - windows_1252_high.begin())));
+        if (std::optional<unsigned char> const byte = windows_1252_byte(c))
+            out += static_cast<char>(*byte);
         else
             out += "&#" + std::to_string(static_cast<std::uint32_t>(c)) + ";";
     }
@@ -319,6 +306,18 @@ std::optional<Encoding> encoding_from_label(std::string_view label)
     if (lowered == "x-user-defined")
         return Encoding::XUserDefined;
     return std::nullopt;
+}
+
+std::string_view encoding_standard_name(Encoding encoding)
+{
+    switch (encoding) {
+    case Encoding::Utf8: return "UTF-8";
+    case Encoding::Utf16Le: return "UTF-16LE";
+    case Encoding::Utf16Be: return "UTF-16BE";
+    case Encoding::Windows1252: return "windows-1252";
+    case Encoding::XUserDefined: return "x-user-defined";
+    }
+    return "UTF-8";
 }
 
 std::optional<Encoding> prescan_for_encoding(std::string_view bytes)

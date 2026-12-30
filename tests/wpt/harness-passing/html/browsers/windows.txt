@@ -24,8 +24,6 @@ html/browsers/windows/browsing-context-window.html
 html/browsers/windows/browsing-context.html
 	Check that browsing context has new, ready HTML document
 	Check that new document nodes extant, empty
-html/browsers/windows/consume-user-activation/window-open.html
-	Opening a new window should consume user activation
 html/browsers/windows/document-domain-nested-navigate.window.html
 	Navigated frame to about:blank and document.domain
 html/browsers/windows/document-domain-nested-set.window.html

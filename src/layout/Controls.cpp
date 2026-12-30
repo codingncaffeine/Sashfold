@@ -211,9 +211,7 @@ std::string control_value(dom::Element const& element, ControlStates const* stat
     if (kind == ControlKind::TextArea) {
         if (state && state->value)
             return *state->value;
-        std::string text;
-        gather_text(element, text);
-        return text;
+        return dom::forms::child_text(element);
     }
     std::string value = state && state->value ? *state->value : attribute_or(element, "value", "");
     // What a range or a color well shows is always a value of its kind.

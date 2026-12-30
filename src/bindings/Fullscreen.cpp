@@ -98,7 +98,7 @@ Native request_fullscreen(Realm::Internals& in, dom::Element& element)
     // Asked for by an element of this window's document, in the document,
     // while the reader has just acted on the page, and granted by the shell.
     bool const allowed = element.is_connected() && &element.document() == in.document && in.parent_realm == nullptr
-        && (!in.hooks.user_activation || in.hooks.user_activation()) && in.hooks.request_fullscreen
+        && has_transient_activation(in) && in.hooks.request_fullscreen
         && in.hooks.request_fullscreen(true);
     trace(in, allowed ? "granted for" : "refused for", wrapper);
     if (!allowed) {
@@ -110,6 +110,7 @@ Native request_fullscreen(Realm::Internals& in, dom::Element& element)
         interp.throw_type_error("Fullscreen request denied");
         return rejected_promise(interp, interp.take_exception());
     }
+    consume_activation(in);
     std::optional<js::PromiseCapability> const capability = js::new_promise_capability(interp, js::Value::object(interp.intrinsics().promise_constructor));
     if (!capability)
         return std::nullopt;

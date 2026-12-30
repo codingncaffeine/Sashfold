@@ -1,0 +1,44 @@
+# A check box with the switch attribute: a track with a knob at one end when
+# it is off and at the other when it is on.
+resize 400 300
+open switch.html
+assert-pixel 14 93 #ffffff
+assert-pixel 32 93 #8f8f9d
+assert-pixel 64 93 #ff0000
+assert-pixel 79 93 #ffffff
+# In text that runs right to left, the other way round; in vertical text,
+# downward; and as long as the page says.
+assert-pixel 116 93 #ffffff
+assert-pixel 131 93 #ff0000
+assert-pixel 167 90 #ff0000
+assert-pixel 167 104 #ffffff
+assert-pixel 240 93 #ff0000
+assert-pixel 270 93 #ffffff
+
+# A click turns it, and it is never between the two.
+click 20 93
+assert-pixel 14 93 #ff0000
+assert-pixel 29 93 #ffffff
+page-script plain.checked = false; plain.indeterminate = true
+assert-pixel 14 93 #ffffff
+assert-pixel 32 93 #8f8f9d
+page-script document.title = [plain.switch, plain.matches(":indeterminate"), plain.cloneNode().switch].join()
+assert-title true,false,true
+
+# Without the attribute it is a check box like any other, at once.
+page-script plain.switch = false; plain.indeterminate = false
+assert-pixel 32 93 #ffffff
+page-script plain.setAttribute("switch", "")
+assert-pixel 32 93 #8f8f9d
+
+# A label pointed at or pressed has its control look so too.
+move 200 250
+assert-pixel 120 146 #ffd0d0
+move 20 146
+assert-pixel 120 146 #d0d0ff
+press 20 146
+assert-pixel 120 146 #d0ffd0
+release
+assert-pixel 120 146 #d0d0ff
+move 200 250
+assert-pixel 120 146 #ffd0d0

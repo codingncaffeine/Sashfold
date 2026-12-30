@@ -2753,6 +2753,7 @@ void parse_document_into(Document& document, std::u32string code_points, ScriptR
 
 void parse_document_bytes_into(Document& document, std::string_view bytes, ScriptRunner* runner)
 {
+    document.encoding = encoding_standard_name(sniff_encoding(bytes).encoding);
     parse_document_into(document, decode_document_bytes(bytes), runner);
 }
 

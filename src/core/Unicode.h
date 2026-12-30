@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -81,5 +82,10 @@ char32_t to_math_italic(char32_t);
 // (core/PropertyData.h, DerivedCoreProperties.txt), so it is the Unicode
 // version every other property is.
 bool is_default_ignorable(char32_t c);
+
+// windows-1252: the character a byte stands for, and the byte of a character
+// (none for one the encoding does not have).
+char32_t windows_1252_character(unsigned char byte);
+std::optional<unsigned char> windows_1252_byte(char32_t character);
 
 }

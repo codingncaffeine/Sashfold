@@ -151,6 +151,7 @@ struct FragmentData {
         float width = 0;
         float height = 0;
         bool checked = false;
+        bool switched = false; // a check box drawn as a switch
         bool focused = false;
         bool disabled = false;
         // A <button>: its children are laid out and painted as boxes, and

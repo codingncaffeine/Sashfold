@@ -2780,6 +2780,22 @@ void paint_control(Context& context, Fragment const& fragment)
     case ControlKind::Checkbox: {
         if (!native)
             break;
+        if (control.switched) {
+            // A track with a knob at the end where the text starts when it is
+            // off, and at the other when it is on.
+            int const thick = control.upright ? std::min(rect.width, px(15)) : std::min(rect.height, px(15));
+            Rect const track = control.upright ? Rect { rect.x + (rect.width - thick) / 2, rect.y, thick, rect.height }
+                                               : Rect { rect.x, rect.y + (rect.height - thick) / 2, rect.width, thick };
+            Color const off = dark ? Color::rgb(0x85, 0x85, 0x85) : Color::rgb(0x8f, 0x8f, 0x9d);
+            context.target.fill_round_rect(track, thick / 2, control.checked ? accent : off);
+            int const gap = px(2);
+            int const knob = std::max(1, thick - 2 * gap);
+            int const travel = std::max(0, (control.upright ? track.height : track.width) - 2 * gap - knob);
+            int const along = control.checked != control.backwards ? travel : 0;
+            context.target.fill_round_rect(Rect { track.x + gap + (control.upright ? 0 : along), track.y + gap + (control.upright ? along : 0), knob, knob }, knob / 2,
+                control.checked ? on_accent : Color::rgb(0xff, 0xff, 0xff));
+            break;
+        }
         bool const on = control.checked || control.indeterminate;
         context.target.fill_round_rect(mark_at, px(2), on ? accent : border);
         if (!on) {
@@ -6932,7 +6948,7 @@ struct Signer {
             h = mix(h, control.first_row << 1 | (control.list ? 1u : 0u));
             h = mix(h, bits(control.position) << 32 | static_cast<std::uint64_t>(control.side) << 16 | static_cast<std::uint64_t>(control.region) << 8
                     | (control.upright ? 1u : 0u) | (control.backwards ? 2u : 0u) | (control.determinate ? 4u : 0u) | (control.indeterminate ? 8u : 0u)
-                    | (control.side_shown ? 16u : 0u));
+                    | (control.side_shown ? 16u : 0u) | (control.switched ? 32u : 0u));
             if (!control.determinate)
                 h = mix(h, bits(control.busy_at));
             h = mix(h, static_cast<std::uint64_t>(control.swatch.r) << 24 | static_cast<std::uint64_t>(control.swatch.g) << 16

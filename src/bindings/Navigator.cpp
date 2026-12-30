@@ -785,8 +785,9 @@ void install_navigator_operations(Realm::Internals& in, js::Object& navigator)
         js::Value const data = js::argument(args, 0);
         if (!data.is_undefined() && !data.is_object())
             return reject_type_error(internals, "Failed to execute 'share' on 'Navigator': parameter 1 is not of type 'ShareData'.");
-        if (internals.hooks.user_activation && !internals.hooks.user_activation())
+        if (!has_transient_activation(internals))
             return reject_with(internals, "NotAllowedError", "Failed to execute 'share' on 'Navigator': Must be handling a user gesture to perform a share request.");
+        consume_activation(internals);
         return reject_with(internals, "AbortError", "Share canceled: no share target is available.");
     });
     // Badging: nothing shows a badge, and the standard lets a user agent

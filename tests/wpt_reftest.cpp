@@ -19,6 +19,7 @@
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
+#include "silence.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1245,6 +1246,7 @@ std::vector<std::string> run_crash_tests(std::filesystem::path const&, std::file
 
 int main(int argc, char** argv)
 {
+    sashfold::tests::silence_this_process();
     if (argc < 4) {
         usage(argv[0]);
         return 2;

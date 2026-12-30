@@ -260,21 +260,28 @@ bool same_radio_group(Element const& a, Element const& b)
 }
 
 // A radio button Tab passes over (HTML §4.10.5.1.15, as every engine does
-// it): one of a group the focus is in already, or one of a group whose
-// checked button is another.
-bool radio_passed_over(Element const& radio, Node const* from)
+// it): a group has one stop, whichever way Tab goes: its checked button or,
+// when none that can take the focus is checked, its first. From inside the
+// group only the checked one is left to come to.
+bool radio_passed_over(Element const& radio, Node const* from, Environment const& env)
 {
+    if (forms::checkedness(radio))
+        return false;
     if (from && from->is_element()) {
         auto const& focused = static_cast<Element const&>(*from);
         if (&focused != &radio && is_radio(focused) && same_radio_group(focused, radio))
             return true;
     }
-    bool other_checked = false;
+    Element const* stop = nullptr;
+    bool stop_checked = false;
     forms::each_in_radio_group(radio, [&](Element const& member) {
-        if (&member != &radio && forms::checkedness(member))
-            other_checked = true;
+        bool const checked = forms::checkedness(member);
+        if ((stop && (stop_checked || !checked)) || !is_focusable_area(member, env))
+            return;
+        stop = &member;
+        stop_checked = checked;
     });
-    return other_checked && !forms::checkedness(radio);
+    return stop != nullptr && stop != &radio;
 }
 
 Document const* content_of(Element const& element, Environment const& env)
@@ -478,7 +485,7 @@ Element const* next_in_document(Document const& document, Node const* from, bool
     }
     for (std::ptrdiff_t i = start; i >= 0 && i < size; i += step) {
         Element const& candidate = *order[static_cast<std::size_t>(i)];
-        if (is_radio(candidate) && radio_passed_over(candidate, from))
+        if (is_radio(candidate) && radio_passed_over(candidate, from, env))
             continue;
         return &candidate;
     }

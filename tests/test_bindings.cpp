@@ -3767,6 +3767,91 @@ void test_window_open()
     }
 }
 
+// Who the reader's act counts for (HTML §6.4.1): the window it was in, the
+// windows that one is inside, and those of its own origin inside it. And one
+// window's use of it uses it up for all of them.
+void test_user_activation_among_frames()
+{
+    std::vector<std::string> opened;
+    bindings::HostHooks hooks;
+    hooks.user_activation = [] { return false; };
+    hooks.open_window = [&opened](net::Url const& url, bool, std::shared_ptr<bindings::OpenerLink>, std::shared_ptr<net::PostedForm const> const&) {
+        opened.push_back(url.serialize());
+    };
+    hooks.frame_document = [](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
+                               std::vector<bindings::FrameAncestor> const&, std::optional<net::Url> const&) -> std::optional<bindings::FrameDocument> {
+        dom::Attr const* const src = iframe.find_attribute("src");
+        std::optional<net::Url> const url = src ? net::parse_url(src->value, &base) : std::nullopt;
+        if (!url)
+            return std::nullopt;
+        bindings::FrameDocument answer;
+        answer.content_type = "text/html";
+        if (policy)
+            answer.policy = *policy;
+        std::string const markup = url->serialize_path() == "/outer.html" ? "<p id=p>x</p><iframe id=inner src=https://example.test/leaf.html></iframe>" : "<p id=p>x</p>";
+        answer.bytes.assign(markup.begin(), markup.end());
+        answer.url = *url;
+        answer.origin = *url;
+        return answer;
+    };
+    Page page("<!DOCTYPE html><p id=p>x</p><iframe id=same src=/outer.html></iframe><iframe id=other src=https://other.test/leaf.html></iframe>",
+        "https://example.test/dir/page.html", std::move(hooks));
+    page.load();
+    page.clock = 2000;
+    page.realm->run_pending();
+    auto const in_frame = [](bindings::Realm& of, char const* id) {
+        return of.frame_realm(*static_cast<dom::Element*>(of.node_of(of.run(std::string("document.getElementById('") + id + "')", "<test>").value)));
+    };
+    bindings::Realm* const same = in_frame(*page.realm, "same");
+    bindings::Realm* const other = in_frame(*page.realm, "other");
+    CHECK(same && other);
+    if (!same || !other)
+        return;
+    bindings::Realm* const inner = in_frame(*same, "inner");
+    CHECK(inner != nullptr);
+    if (!inner)
+        return;
+    auto const state = [&] {
+        std::string out;
+        for (bindings::Realm* const realm : { page.realm.get(), same, inner, other }) {
+            auto const told = [realm](char const* what) { return js::Interpreter::to_boolean(realm->run(std::string("navigator.userActivation.") + what, "<test>").value); };
+            out += told("isActive") ? "active " : told("hasBeenActive") ? "before " : "never ";
+        }
+        return out;
+    };
+    auto const press = [](bindings::Realm& realm) {
+        realm.dispatch_mouse_event(*static_cast<dom::Element*>(realm.node_of(realm.run("document.getElementById('p')", "<test>").value)), "mousedown", {});
+    };
+    CHECK_EQ(state(), std::string("never never never never "));
+    // In a frame of the page's origin: not in the other one beside it.
+    press(*same);
+    CHECK_EQ(state(), std::string("active active active never "));
+    // One act, one window, whichever of them asks first.
+    CHECK(js::Interpreter::to_boolean(page.realm->run("open('/one.html') !== null", "<test>").value));
+    CHECK_EQ(state(), std::string("before before before never "));
+    CHECK(js::Interpreter::to_boolean(same->run("open('/two.html') === null", "<test>").value));
+    CHECK_EQ(opened.size(), std::size_t(1));
+    // In the other origin's frame: the page around it hears, its own frames
+    // do not.
+    press(*other);
+    CHECK_EQ(state(), std::string("active before before active "));
+    page.clock += 4999;
+    CHECK_EQ(state(), std::string("active before before active "));
+    page.clock += 1;
+    CHECK_EQ(state(), std::string("before before before before "));
+    // On the page: its own origin's frames all the way down.
+    press(*page.realm);
+    CHECK_EQ(state(), std::string("active active active before "));
+
+    // A document that follows one of its origin that the reader acted on.
+    bindings::HostHooks next_hooks;
+    next_hooks.user_activation = [] { return false; };
+    next_hooks.activated_before = true;
+    Page next("<!DOCTYPE html><p id=p>x</p>", "https://example.test/next.html", std::move(next_hooks));
+    next.load();
+    CHECK(next.boolean("navigator.userActivation.hasBeenActive && !navigator.userActivation.isActive"));
+}
+
 // A window a page opened and the page that opened it, each a realm of its
 // own as two tabs' documents are: they reach each other through the link,
 // as windows of other origins do.
@@ -6188,7 +6273,7 @@ void test_the_small_things_a_page_asks_for()
     page->realm->dispatch_mouse_event(*paragraph, "mousemove", press);
     CHECK(page->boolean("navigator.userActivation.hasBeenActive === false"));
     page->realm->dispatch_mouse_event(*paragraph, "mousedown", press);
-    CHECK(page->boolean("navigator.userActivation.hasBeenActive === true && navigator.userActivation.isActive === false"));
+    CHECK(page->boolean("navigator.userActivation.hasBeenActive === true && navigator.userActivation.isActive === true"));
 }
 
 // A rejection no handler takes is an unhandledrejection event at the
@@ -7380,6 +7465,43 @@ void test_muted_playback_opens_no_speakers()
     pump();
     CHECK_EQ(page->string("String(a.ended)"), "true");
     CHECK_EQ(page->realm->stats().uncaught_errors, 0);
+}
+
+// A frame's sound goes where the page's does: to the host's device, and only
+// where the reader has not turned the site's sound off.
+void test_frame_sound_is_the_pages()
+{
+    for (int const said : { 1, -1 }) {
+        int devices = 0;
+        bindings::HostHooks hooks;
+        hooks.open_audio = [&devices](platform::AudioFormat const& format, std::string&) {
+            devices++;
+            return platform::open_virtual_audio(format, [] { return 0.0; });
+        };
+        hooks.site_permission = [said](std::string_view permission) { return permission == "autoplay" ? said : 0; };
+        hooks.frame_document = [](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
+                                   auto const&...) -> std::optional<bindings::FrameDocument> {
+            dom::Attr const* const srcdoc = iframe.find_attribute("srcdoc");
+            if (!srcdoc)
+                return std::nullopt;
+            bindings::FrameDocument answer;
+            answer.bytes.assign(srcdoc->value.begin(), srcdoc->value.end());
+            answer.url = *net::parse_url("about:srcdoc");
+            answer.origin = base;
+            answer.srcdoc = true;
+            if (policy)
+                answer.policy = *policy;
+            return answer;
+        };
+        Page page("<!DOCTYPE html><body><iframe srcdoc=\"<!DOCTYPE html><p>frame</p>\"></iframe></body>", "https://example.test/dir/page.html", std::move(hooks));
+        page.load();
+        for (int i = 0; i < 100 && page.realm->run_pending(); ++i) { }
+        page.eval("var heard = new (frames[0].AudioContext)();");
+        for (int i = 0; i < 100 && page.realm->run_pending(); ++i) { }
+        CHECK_EQ(page.string("heard.state"), said > 0 ? "running" : "suspended");
+        CHECK_EQ(devices, said > 0 ? 1 : 0);
+        page.eval("heard.close();");
+    }
 }
 
 // A MediaSource's sound, decoded as it plays: a real Opus stream (a second
@@ -8699,6 +8821,7 @@ int main()
     test_attributes_in_namespaces();
     test_a_frame_navigates();
     test_an_opened_window_and_its_opener();
+    test_user_activation_among_frames();
     test_an_opener_policy_cuts_the_opener_off();
     test_a_navigable_keeps_its_target_name();
     test_window_open();
@@ -8754,6 +8877,7 @@ int main()
     test_indexed_host_objects_by_computed_key();
     test_media_source_rules();
     test_muted_playback_opens_no_speakers();
+    test_frame_sound_is_the_pages();
     test_media_source_plays_its_sound();
     test_media_loads_from_markup();
     test_media_source_shows_its_video();

@@ -51,4 +51,9 @@ Edit replace(std::u32string_view text, std::size_t start, std::size_t end, std::
 std::u32string_view within_max_length(std::u32string_view text, std::size_t start, std::size_t end,
     std::u32string_view inserted, std::optional<std::size_t> limit);
 
+// What of `inserted` a number field takes in place of [start, end) of `text`,
+// as every engine has it: digits, one point, one e, and a sign at the start
+// and after the e.
+std::u32string fit_for_number(std::u32string_view text, std::size_t start, std::size_t end, std::u32string_view inserted);
+
 }

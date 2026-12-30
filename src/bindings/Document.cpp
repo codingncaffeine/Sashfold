@@ -573,7 +573,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     define_event_handlers(in, *document, global_event_handler_types());
     static constexpr std::string_view document_event_types[] = { "beforecopy", "beforecut", "beforepaste", "freeze",
         "fullscreenchange", "fullscreenerror", "pointerlockchange", "pointerlockerror", "prerenderingchange", "readystatechange",
-        "resume", "search", "visibilitychange", "webkitfullscreenchange", "webkitfullscreenerror" };
+        "resume", "visibilitychange", "webkitfullscreenchange", "webkitfullscreenerror" };
     define_event_handlers(in, *document, document_event_types);
     // Everything ParentNode gives an element, the document has too: its own
     // members, which answer for documents.
@@ -679,7 +679,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         return internals.string(&d == internals.document ? internals.main_world().ready_state : "complete");
     });
     for (std::string_view const name : { "characterSet", "charset", "inputEncoding" })
-        document_getter(in, *document, name, [](Realm::Internals& internals, dom::Document&) -> Native { return internals.string("UTF-8"); });
+        document_getter(in, *document, name, [](Realm::Internals& internals, dom::Document& d) -> Native { return internals.string(d.encoding); });
     document_getter(in, *document, "contentType", [](Realm::Internals& internals, dom::Document& d) -> Native {
         return internals.string(&d == internals.document ? internals.document_content_type : d.content_type);
     });

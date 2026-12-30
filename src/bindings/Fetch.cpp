@@ -37,6 +37,15 @@ namespace sashfold::bindings {
 
 namespace {
 
+// What fetch's addresses are resolved against: their queries are UTF-8
+// whatever the document is in.
+net::Url utf8_base(Realm::Internals& in)
+{
+    net::Url base = in.base_url();
+    base.query_encoding = net::Url::QueryEncoding::Utf8;
+    return base;
+}
+
 // ---- header names and values (Fetch §2.2)
 
 bool is_token_char(char c)
@@ -1033,7 +1042,8 @@ std::optional<RequestObject*> make_request(js::Interpreter& interp, js::Value co
         std::optional<std::string> const text = internals.to_utf8(input);
         if (!text)
             return std::nullopt;
-        std::optional<net::Url> const parsed = net::parse_url(*text, &internals.base_url());
+        net::Url const base_in_utf8 = utf8_base(internals);
+        std::optional<net::Url> const parsed = net::parse_url(*text, &base_in_utf8);
         if (!parsed || parsed->includes_credentials())
             return interp.throw_type_error("Failed to construct 'Request': Failed to parse URL from " + *text);
         request->url = *parsed;
@@ -2205,7 +2215,8 @@ void install_response(Realm::Internals& in)
         std::optional<std::string> const text = internals.to_utf8(js::argument(args, 0));
         if (!text)
             return std::nullopt;
-        std::optional<net::Url> const parsed = net::parse_url(*text, &internals.base_url());
+        net::Url const base_in_utf8 = utf8_base(internals);
+        std::optional<net::Url> const parsed = net::parse_url(*text, &base_in_utf8);
         if (!parsed)
             return interp.throw_type_error("Failed to execute 'redirect' on 'Response': Failed to parse URL from " + *text);
         double status = 302;
@@ -2424,7 +2435,8 @@ Native send_beacon(js::Interpreter& interp, js::Value const&, Args args)
     std::optional<std::optional<BodyInit>> body = extract_body(interp, js::argument(args, 1));
     if (!body)
         return std::nullopt;
-    std::optional<net::Url> const url = net::parse_url(*text, &in.base_url());
+    net::Url const base_in_utf8 = utf8_base(in);
+    std::optional<net::Url> const url = net::parse_url(*text, &base_in_utf8);
     if (!url)
         return interp.throw_type_error(failed + "The URL argument is ill-formed or unsupported.");
     if (url->scheme != "http" && url->scheme != "https")

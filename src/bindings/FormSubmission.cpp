@@ -116,7 +116,9 @@ html::Encoding form_encoding(dom::Element const& form)
                 return *named == html::Encoding::Windows1252 ? html::Encoding::Windows1252 : html::Encoding::Utf8;
         }
     }
-    return html::Encoding::Utf8;
+    // (A document in UTF-16 sends UTF-8: "get an output encoding".)
+    std::optional<html::Encoding> const own = html::encoding_from_label(form.document().encoding);
+    return own && *own == html::Encoding::Windows1252 ? html::Encoding::Windows1252 : html::Encoding::Utf8;
 }
 
 // Every line break as CR LF.

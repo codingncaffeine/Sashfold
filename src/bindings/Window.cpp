@@ -803,11 +803,12 @@ void open_window_for(Realm::Internals& in, net::Url const& url, bool noreferrer,
         in.console("info", "New window blocked: you have this site's pop-ups blocked (" + url.serialize() + ")");
         return;
     }
-    if (popups == 0 && in.hooks.user_activation && !in.hooks.user_activation()) {
+    if (popups == 0 && !has_transient_activation(in)) {
         in.console("info", "New window blocked: not from a gesture of the reader's (" + url.serialize() + ")");
         return;
     }
     // Such a window has no opener (HTML §4.6.6: target=_blank implies noopener).
+    consume_activation(in);
     in.hooks.open_window(url, noreferrer, nullptr, post);
 }
 
@@ -1372,7 +1373,7 @@ void install_window(Realm::Internals& in)
             internals.console("info", "window.open blocked: you have this site's pop-ups blocked (" + url->serialize() + ")");
             return js::Value::null();
         }
-        if (popups == 0 && internals.hooks.user_activation && !internals.hooks.user_activation()) {
+        if (popups == 0 && !has_transient_activation(internals)) {
             internals.console("info", "window.open blocked: not from a gesture of the reader's (" + url->serialize() + ")");
             return js::Value::null();
         }
@@ -1387,6 +1388,7 @@ void install_window(Realm::Internals& in)
             }
             link->attach(OpenerLink::opener_side, internals);
         }
+        consume_activation(internals);
         internals.hooks.open_window(*url, noreferrer, link, nullptr);
         if (!link)
             return js::Value::null();
@@ -1691,29 +1693,7 @@ void install_window(Realm::Internals& in)
     define_getter(in, *navigator_proto, "hardwareConcurrency", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(4); });
     define_getter(in, *navigator_proto, "maxTouchPoints", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(0); });
     install_pdf_plugins(in, *navigator_proto);
-    // navigator.userActivation (HTML §6.4.4): whether the reader is acting
-    // on the page now (transient, the host's clock) and whether they ever
-    // have (sticky).
-    js::Object* user_activation = define_interface(in, "UserActivation", nullptr);
-    define_getter(in, *user_activation, "hasBeenActive", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        if (internals.hooks.user_activation && internals.hooks.user_activation())
-            internals.has_been_active = true;
-        return js::Value::boolean(internals.has_been_active);
-    });
-    define_getter(in, *user_activation, "isActive", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        bool const active = internals.hooks.user_activation && internals.hooks.user_activation();
-        if (active)
-            internals.has_been_active = true;
-        return js::Value::boolean(active);
-    });
-    define_getter(in, *navigator_proto, "userActivation", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        return js::Value::object(same_object(internals, "navigator.userActivation", [&] {
-            return interp.heap().allocate<PlainPlatformObject>(internals.prototype("UserActivation"), internals.realm_record);
-        }));
-    });
+    install_user_activation(in, *navigator_proto);
     define_operation(interpreter, *navigator_proto, "javaEnabled", 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
     define_operation(interpreter, *navigator_proto, "sendBeacon", 1, send_beacon);
     define_operation(interpreter, *navigator_proto, "vibrate", 1, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });

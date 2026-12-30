@@ -118,6 +118,19 @@ int main(int argc, char** argv)
     CHECK(within_max_length(U"abc", 0, 0, U"\U0001F600", 5) == U"\U0001F600");
     CHECK(within_max_length(U"abc", 0, 0, U"XYZ", std::nullopt) == U"XYZ");
 
+    // What a number field takes of what is typed or pasted into it.
+    CHECK(fit_for_number(U"", 0, 0, U"-12.5e+3") == U"-12.5e+3");
+    CHECK(fit_for_number(U"", 0, 0, U"$1,234 abc") == U"1234");
+    CHECK(fit_for_number(U"", 0, 0, U"1.2.3") == U"1.23");
+    CHECK(fit_for_number(U"", 0, 0, U"1e2e3") == U"1e23");
+    CHECK(fit_for_number(U"", 0, 0, U"--1-") == U"-1");
+    CHECK(fit_for_number(U"1e+1", 2, 2, U"-") == U"");
+    CHECK(fit_for_number(U"1e+1", 2, 3, U"-") == U"-"); // in the place of the other
+    CHECK(fit_for_number(U"1e+1", 0, 0, U"-") == U"-");
+    CHECK(fit_for_number(U"-1", 0, 0, U"2") == U"");
+    CHECK(fit_for_number(U"1e5", 3, 3, U".") == U"");
+    CHECK(fit_for_number(U"12", 0, 2, U"3.4") == U"3.4");
+
     if (argc > 1)
         run_conformance(argv[1]);
     else

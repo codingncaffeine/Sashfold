@@ -1,0 +1,29 @@
+# One click opens one window: opening it uses the click up. And a click counts
+# for a few seconds only.
+resize 500 400
+open activation.html
+page-script state()
+assert-text active false before false
+page-script open("direction.html")
+assert-tabs 1
+
+click-text Two
+assert-tabs 2
+select-tab 0
+page-script state()
+assert-text active false before true
+click-text State
+assert-text active true before true
+
+click-text Much
+advance 5900
+assert-text active true before true
+advance 200
+assert-tabs 2
+page-script state()
+assert-text active false before true
+
+# The page loaded again starts over (a file is an origin of its own).
+reload
+page-script state()
+assert-text active false before false

@@ -2490,7 +2490,7 @@ void install_contexts(Realm::Internals& in)
             // after the reader acted on the page, it runs; else it waits
             // for resume() after a click.
             int const said = internals.hooks.site_permission ? internals.hooks.site_permission("autoplay") : 0;
-            bool const allowed = said != 0 ? said > 0 : !internals.hooks.user_activation || internals.hooks.user_activation();
+            bool const allowed = said != 0 ? said > 0 : has_sticky_activation(internals);
             if (allowed) {
                 start_realtime(internals, *context);
                 set_state(internals, *context, "running");

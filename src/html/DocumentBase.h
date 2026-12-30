@@ -21,4 +21,8 @@ namespace sashfold::html {
 // javascript: URL, the fallback stands — a later base element is not asked.
 net::Url document_base_url(dom::Document const& document, net::Url const& fallback);
 
+// What the queries of the document's addresses are encoded in; the base URL
+// carries it (net::Url::query_encoding).
+net::Url::QueryEncoding query_encoding_of(dom::Document const& document);
+
 }

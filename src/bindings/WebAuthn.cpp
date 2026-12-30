@@ -1206,8 +1206,11 @@ Native credential_operation(js::Interpreter& interp, Args args, bool create)
     // for a frame of another origin creating, the reader's act.
     if (!feature_enabled(in, create ? "publickey-credentials-create" : "publickey-credentials-get"))
         return reject_dom(in, "NotAllowedError", "The 'publickey-credentials-" + std::string(operation) + "' feature is not enabled in this document.");
-    if (create && !same_origin && top.hooks.user_activation && !top.hooks.user_activation())
-        return reject_dom(in, "NotAllowedError", "A frame of another origin may create a credential only while the reader is acting on it.");
+    if (create && !same_origin) {
+        if (!has_transient_activation(in))
+            return reject_dom(in, "NotAllowedError", "A frame of another origin may create a credential only while the reader is acting on it.");
+        consume_activation(in);
+    }
     if (top.hooks.document_focused && !top.hooks.document_focused())
         return reject_dom(in, "NotAllowedError", "The document does not have focus.");
     if (!in.credential_calls.empty())

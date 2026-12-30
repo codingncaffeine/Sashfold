@@ -347,6 +347,11 @@ int select_display_size(dom::Element const& select)
     return select.has_attribute("multiple") ? 4 : 1;
 }
 
+bool is_switch(Element const& element)
+{
+    return element.is_html("input") && element.has_attribute("switch") && input_type(element) == "checkbox";
+}
+
 bool is_list_box(dom::Element const& select)
 {
     return select.has_attribute("multiple") || select_display_size(select) > 1;
@@ -958,33 +963,63 @@ StepRules step_rules(std::string const& type)
     return { 1, 1, 0 };
 }
 
-// Whether a pattern compiles under the v flag (§4.10.5.3.6), as far as what
-// v refuses that u takes: in a character class, an unescaped ( ) [ { } / or |,
-// and the doubled punctuators reserved for set operations.
-bool v_flag_acceptable(std::string_view pattern)
+// Whether `value` less `base` is a whole number of `step`s, all three written
+// as decimals: exact, whatever their sizes. Nothing when the step has more
+// digits than this counts by.
+std::optional<bool> decimal_multiple(std::string_view value, std::string_view base, std::string_view step)
 {
-    bool in_class = false;
-    for (std::size_t i = 0; i < pattern.size(); ++i) {
-        char const c = pattern[i];
-        if (c == '\\') {
-            ++i;
-            continue;
+    struct Decimal {
+        std::string digits;
+        int exponent = 0; // of the last digit
+        bool negative = false;
+    };
+    auto const read = [](std::string_view text) {
+        Decimal out;
+        std::size_t i = 0;
+        if (i < text.size() && (text[i] == '-' || text[i] == '+'))
+            out.negative = text[i++] == '-';
+        bool after_point = false;
+        for (; i < text.size() && text[i] != 'e' && text[i] != 'E'; ++i) {
+            if (text[i] == '.') {
+                after_point = true;
+                continue;
+            }
+            out.digits += text[i];
+            out.exponent -= after_point ? 1 : 0;
         }
-        if (!in_class) {
-            if (c == '[')
-                in_class = true;
-            continue;
-        }
-        if (c == ']') {
-            in_class = false;
-            continue;
-        }
-        if (std::string_view("()[{}/|").find(c) != std::string_view::npos)
-            return false;
-        if (i + 1 < pattern.size() && pattern[i + 1] == c && std::string_view("&!#$%*+,.:;<=>?@^`~").find(c) != std::string_view::npos)
-            return false;
+        if (i < text.size())
+            out.exponent += std::atoi(std::string(text.substr(i + 1)).c_str());
+        return out;
+    };
+    Decimal const parts[3] = { read(value), read(base), read(step) };
+    int const least = std::min({ parts[0].exponent, parts[1].exponent, parts[2].exponent });
+    auto const zeros = [least](Decimal const& of) { return of.exponent - least; };
+    // (Ten times what is left over must still fit.)
+    constexpr std::uint64_t most = 1'000'000'000'000'000'000;
+    std::uint64_t unit = 0;
+    auto const longer = [&unit](std::uint64_t digit) {
+        unit = unit * 10 + digit;
+        return unit <= most;
+    };
+    for (char const c : parts[2].digits) {
+        if (!longer(static_cast<std::uint64_t>(c - '0')))
+            return std::nullopt;
     }
-    return true;
+    for (int i = 0; i < zeros(parts[2]); ++i) {
+        if (!longer(0))
+            return std::nullopt;
+    }
+    if (unit == 0 || zeros(parts[0]) > 2000 || zeros(parts[1]) > 2000)
+        return std::nullopt;
+    auto const left_over = [&](Decimal const& of) {
+        std::uint64_t left = 0;
+        for (char const c : of.digits)
+            left = (left * 10 + static_cast<std::uint64_t>(c - '0')) % unit;
+        for (int i = 0; i < zeros(of); ++i)
+            left = left * 10 % unit;
+        return of.negative && left != 0 ? unit - left : left;
+    };
+    return left_over(parts[0]) == left_over(parts[1]);
 }
 
 }
@@ -1143,7 +1178,7 @@ Validity validity_state(dom::Element const& element)
         if (type == "url")
             v.type_mismatch = !plausible_url(value);
         if (takes_pattern(type) && document.pattern_matches) {
-            if (dom::Attr const* const pattern = element.find_attribute("pattern"); pattern && v_flag_acceptable(pattern->value)) {
+            if (dom::Attr const* const pattern = element.find_attribute("pattern"); pattern) {
                 for (std::string const& one : values) {
                     std::optional<bool> const matched = document.pattern_matches(pattern->value, one);
                     v.pattern_mismatch = v.pattern_mismatch || (matched && !*matched);
@@ -1214,6 +1249,14 @@ Validity validity_state(dom::Element const& element)
             double const steps = (*number - base) / step;
             double const nearest = std::round(steps);
             v.step_mismatch = std::fabs(steps - nearest) * step > std::fabs(step) * 1e-12 * std::max(1.0, std::fabs(nearest));
+            // (So many steps away that a double cannot tell: digit by digit.)
+            if (!date_value && std::fabs(steps) > 1e11) {
+                dom::Attr const* const from = min ? element.find_attribute("min") : element.find_attribute("value");
+                double read = 0;
+                std::string_view const base_text = from && parse_number(from->value, read) ? std::string_view(from->value) : "0";
+                bool const own_step = parse_number(step_text, read) && read > 0;
+                v.step_mismatch = !decimal_multiple(value, base_text, own_step ? std::string_view(step_text) : "1").value_or(!v.step_mismatch);
+            }
         }
         return v;
     }
@@ -1464,7 +1507,8 @@ Stepped stepped_value(Element const& element, std::string_view value, double cou
         number = aligned_above(*min);
     if (max && number > *max)
         number = aligned_below(*max);
-    if ((count < 0 && number > before) || (count > 0 && number < before))
+    // (A field with nothing in it starts from nought, and takes the bound.)
+    if (!value.empty() && ((count < 0 && number > before) || (count > 0 && number < before)))
         return result;
     std::string written;
     if (dated) {

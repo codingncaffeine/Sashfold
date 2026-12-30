@@ -1386,12 +1386,16 @@ struct Realm::Internals {
     // there is none. The fallback is the document's own URL, or for an
     // about:srcdoc or about:blank frame document the parent's base URL.
     net::Url const& base_url() const;
+    // The same with the queries in the encoding of the element's own document,
+    // which one a script made (new Document()) has for itself: UTF-8.
+    net::Url base_url_for(dom::Element const& element) const;
     net::Url const& fallback_base_url() const;
     // The base URL as last worked out, and what it was worked out at: the
     // scripts' changes and the base elements the document has been given.
     mutable std::optional<net::Url> base_url_kept;
     mutable std::uint64_t base_url_kept_at = 0;
     mutable std::uint32_t base_url_kept_bases = 0;
+    mutable std::optional<net::Url> base_url_encoded; // the document's address, with its encoding for queries
     // The frames of this document that have realms, in the order they were
     // opened; after the agent, so that they end before it.
     std::vector<ChildFrame> child_frames;
@@ -1531,11 +1535,14 @@ struct Realm::Internals {
     // The document's active view transition (css-view-transitions-1 §9),
     // from startViewTransition until it is skipped (Document.cpp).
     js::Object* active_view_transition = nullptr;
-    // Sticky activation (HTML §6.4): whether the reader has ever acted on
-    // this window — a key or a button pressed on its page — what
-    // navigator.userActivation.hasBeenActive answers. The transient kind
-    // is the host's to say (hooks.user_activation).
+    // User activation (HTML §6.4, Activation.cpp): whether the reader has
+    // ever acted on this window — a key or a button pressed on its page, or
+    // on that of a frame inside it — and when they last did, until something
+    // uses that act up.
     bool has_been_active = false;
+    std::optional<double> activated_at;
+    // The click about to be sent is a script's click().
+    bool script_click = false;
     // The page stopped a cancel event since the reader last acted on it: it
     // may not stop the next. And the popover and the dialog the last press
     // landed in.
@@ -2642,6 +2649,17 @@ void deliver_message_error(Realm::Internals&, js::Object* target, std::string_vi
 // one identity for as long as the realm lasts.
 Origin origin_of_url(net::Url const&);
 Origin document_origin(Realm::Internals&);
+
+// User activation (Activation.cpp): whether the reader acted on this window a
+// moment ago, and whether they ever have; that they are acting on it now; and
+// that what they did has been used up, for every window of the page.
+bool has_transient_activation(Realm::Internals&);
+bool has_sticky_activation(Realm::Internals&);
+void notify_activation(Realm::Internals&);
+void consume_activation(Realm::Internals&);
+void install_user_activation(Realm::Internals&, js::Object& navigator);
+// Whether the window is in a page of another origin.
+bool inside_another_origin(Realm::Internals&);
 bool same_origin(Origin const&, Origin const&);
 // The value of an SVG element's href attribute in no namespace, else of its
 // href in the XLink namespace (SVG 2 §16.1.1); null for neither (Node.cpp).

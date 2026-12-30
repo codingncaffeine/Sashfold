@@ -1,5 +1,7 @@
 #include "core/Unicode.h"
 
+#include <array>
+
 #include "core/PropertyData.h"
 
 #include <algorithm>
@@ -175,6 +177,34 @@ std::u32string decode_utf8(std::string_view bytes, bool permit_surrogates)
         }
     }
     return out;
+}
+
+namespace {
+
+// windows-1252, bytes 0x80-0x9F (the rest is identity to Unicode).
+constexpr std::array<char16_t, 32> windows_1252_high {
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178
+};
+
+}
+
+char32_t windows_1252_character(unsigned char byte)
+{
+    return byte >= 0x80 && byte <= 0x9F ? windows_1252_high[byte - 0x80] : byte;
+}
+
+std::optional<unsigned char> windows_1252_byte(char32_t character)
+{
+    if (character < 0x80 || (character >= 0xA0 && character <= 0xFF))
+        return static_cast<unsigned char>(character);
+    for (std::size_t i = 0; i < windows_1252_high.size(); ++i) {
+        if (static_cast<char32_t>(windows_1252_high[i]) == character)
+            return static_cast<unsigned char>(0x80 + i);
+    }
+    return std::nullopt;
 }
 
 }

@@ -36,6 +36,12 @@ struct Url {
     std::optional<std::string> query; // without '?'
     std::optional<std::string> fragment; // without '#'
 
+    // No part of the address: a document's base URL carries what the queries
+    // of the addresses resolved against it are encoded in, which is the
+    // document's own encoding ("encoding-parse a URL").
+    enum class QueryEncoding : std::uint8_t { Utf8, Windows1252 };
+    QueryEncoding query_encoding = QueryEncoding::Utf8;
+
     bool is_special() const;
     bool includes_credentials() const { return !username.empty() || !password.empty(); }
     bool has_host() const { return host_kind != HostKind::None; }
@@ -60,7 +66,8 @@ struct Url {
     std::string hash() const { return fragment && !fragment->empty() ? "#" + *fragment : ""; }
 };
 
-// The basic URL parser (no state override, no encoding override).
+// The basic URL parser (no state override); the base says what the query is
+// encoded in (Url::query_encoding), and the answer itself never does.
 // nullopt == failure.
 std::optional<Url> parse_url(std::string_view input, Url const* base = nullptr);
 

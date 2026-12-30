@@ -17,6 +17,7 @@
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
+#include "silence.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1150,6 +1151,10 @@ TestResult run_test(Server const& server, std::string const& id)
     // Many tests run at once in this process, all of one origin: a partition
     // each, or one would find the locks another holds.
     hooks.storage_partition = id;
+    // The reader's acts are the driver's, which the realm sees for itself.
+    // Sound may start unasked, as every engine's runs of the suite allow.
+    hooks.user_activation = [] { return false; };
+    hooks.site_permission = [](std::string_view permission) { return permission == "autoplay" ? 1 : 0; };
     hooks.security_key_ceremony = [&authenticators](bindings::HostHooks::SecurityKeyAsk const&, auth::Request const& request,
                                       std::function<void(auth::Outcome)> done) { return authenticators.start(request, std::move(done)); };
     hooks.cancel_security_key_ceremony = [&authenticators](std::uint64_t ceremony, bool by_page) { authenticators.cancel(ceremony, by_page); };
@@ -1450,6 +1455,7 @@ void usage(char const* program)
 
 int main(int argc, char** argv)
 {
+    sashfold::tests::silence_this_process();
     if (argc < 4) {
         usage(argv[0]);
         return 2;

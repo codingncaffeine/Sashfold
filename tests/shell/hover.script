@@ -1,0 +1,21 @@
+# :hover and :active show at once on a page that has no script to hear of the
+# pointer, and in a frame of it.
+resize 400 400
+open hover.html
+move 300 250
+assert-pixel 10 140 #ffd0d0
+move 50 146
+assert-pixel 10 140 #d0d0ff
+press 50 146
+assert-pixel 10 140 #d0ffd0
+release
+assert-pixel 10 140 #d0d0ff
+move 300 250
+assert-pixel 10 140 #ffd0d0
+move 50 226
+assert-pixel 10 240 #d0d0ff
+press 50 226
+assert-pixel 10 240 #d0ffd0
+release
+move 300 250
+assert-pixel 10 240 #ffd0d0

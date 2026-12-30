@@ -183,4 +183,34 @@ std::u32string_view within_max_length(std::u32string_view text, std::size_t star
     return inserted.substr(0, taken);
 }
 
+std::u32string fit_for_number(std::u32string_view text, std::size_t start, std::size_t end, std::u32string_view inserted)
+{
+    start = std::min(start, text.size());
+    end = std::clamp(end, start, text.size());
+    std::u32string before(text.substr(0, start));
+    std::u32string_view const after = text.substr(end);
+    auto const is_e = [](char32_t c) { return c == U'e' || c == U'E'; };
+    auto const is_sign = [](char32_t c) { return c == U'+' || c == U'-'; };
+    std::u32string taken;
+    for (char32_t const c : inserted) {
+        bool const e_before = std::ranges::any_of(before, is_e);
+        bool const e_after = std::ranges::any_of(after, is_e);
+        bool const sign_next = !after.empty() && is_sign(after.front());
+        bool fits = false;
+        if (c >= U'0' && c <= U'9')
+            fits = !sign_next; // (nothing goes in front of a sign)
+        else if (is_e(c))
+            fits = !e_before && !e_after;
+        else if (is_sign(c))
+            fits = !sign_next && (before.empty() || is_e(before.back()));
+        else if (c == U'.')
+            fits = !e_before && !sign_next && before.find(U'.') == std::u32string::npos && after.find(U'.') == std::u32string_view::npos;
+        if (!fits)
+            continue;
+        before += c;
+        taken += c;
+    }
+    return taken;
+}
+
 }

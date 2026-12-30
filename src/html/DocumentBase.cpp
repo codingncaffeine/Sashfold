@@ -7,8 +7,15 @@
 
 namespace sashfold::html {
 
-net::Url document_base_url(dom::Document const& document, net::Url const& fallback)
+net::Url::QueryEncoding query_encoding_of(dom::Document const& document)
 {
+    return document.encoding == "windows-1252" ? net::Url::QueryEncoding::Windows1252 : net::Url::QueryEncoding::Utf8;
+}
+
+net::Url document_base_url(dom::Document const& document, net::Url const& given)
+{
+    net::Url fallback = given;
+    fallback.query_encoding = query_encoding_of(document);
     // Most documents never held a base element: nothing to look for.
     if (!document.may_have_base())
         return fallback;
@@ -23,7 +30,9 @@ net::Url document_base_url(dom::Document const& document, net::Url const& fallba
                     std::optional<net::Url> const url = net::parse_url(href->value, &fallback);
                     if (!url || url->scheme == "data" || url->scheme == "javascript")
                         return fallback;
-                    return *url;
+                    net::Url base = *url;
+                    base.query_encoding = fallback.query_encoding;
+                    return base;
                 }
             }
         }

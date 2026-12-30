@@ -115,6 +115,7 @@ struct StyleUses {
     // control's typed value turns, so a keystroke restyles it.
     bool control_values = false;
     bool directions = false; // :dir()
+    bool pointer_states = false; // :hover, :active
 };
 
 // The UA stylesheet and the author sheets, in order, parsed, compiled and

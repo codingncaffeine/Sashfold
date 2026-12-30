@@ -6775,7 +6775,8 @@ struct Layouter {
         ControlKind const kind = control_kind(element);
         spec.box.kind = kind;
         spec.box.disabled = dom::forms::actually_disabled(element);
-        spec.box.indeterminate = kind == ControlKind::Checkbox && element.document().indeterminate.contains(&element);
+        spec.box.switched = dom::forms::is_switch(element);
+        spec.box.indeterminate = kind == ControlKind::Checkbox && !spec.box.switched && element.document().indeterminate.contains(&element);
         spec.box.focused = controls && controls->focused == &element;
         spec.edited = spec.box.focused || element.document().holds_focus(element);
         spec.box.checked = control_checked(element, controls);
@@ -6861,6 +6862,11 @@ struct Layouter {
         case ControlKind::Checkbox:
         case ControlKind::Radio:
             intrinsic = ReplacedSize { 13 * scale, 13 * scale };
+            if (spec.box.switched) {
+                spec.box.upright = stands_in_frame(style);
+                spec.box.backwards = style.direction == css::Direction::Rtl;
+                intrinsic = spec.box.upright ? ReplacedSize { 15 * scale, 26 * scale } : ReplacedSize { 26 * scale, 15 * scale };
+            }
             break;
         case ControlKind::Select: {
             // As wide as its widest row: an option under a group's label

@@ -245,7 +245,7 @@ void Document::note_style_removal(Element const& element)
     // longer hold it either (:hover, :active and :focus-within are theirs
     // too): their styles are computed again.
     bool const focus_left = m_focused && holds(m_focused, element);
-    for (Element const** held : { &m_hovered, &m_active, &m_focused, &m_target, &m_fullscreen }) {
+    for (Element const** held : { &m_hovered, &m_hovered_control, &m_active, &m_active_control, &m_focused, &m_target, &m_fullscreen }) {
         if (*held && holds(*held, element)) {
             for (Node* up = element.style_parent(); up; up = up->style_parent()) {
                 if (up->is_element())
@@ -385,6 +385,9 @@ void Document::set_focused(Element const* element, bool visible)
         m_focus_visible = visible;
         return;
     }
+    // A control pressed is let go when the focus leaves it.
+    if (m_active && m_active == m_focused)
+        set_active(nullptr);
     mark_chain_difference(m_focused, element);
     // The focused element itself turns too when it stays in both chains
     // (focus moved to one of its descendants): :focus left it. And the

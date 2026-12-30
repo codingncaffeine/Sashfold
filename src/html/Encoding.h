@@ -24,6 +24,8 @@ enum class Encoding {
 // The Encoding standard's "get an encoding" for the labels we implement:
 // ASCII-whitespace-trimmed, ASCII-case-insensitive. nullopt for everything else.
 std::optional<Encoding> encoding_from_label(std::string_view label);
+// Its name in that standard, as document.characterSet gives it.
+std::string_view encoding_standard_name(Encoding encoding);
 
 // Spec "prescan a byte stream to determine its encoding": scans up to the
 // first 1024 bytes for <meta charset> / <meta http-equiv=content-type>,

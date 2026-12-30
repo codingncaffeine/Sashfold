@@ -208,9 +208,9 @@ int main()
     {
         auto const document = parse(R"(<input id=before><input type=radio name=g id=r1><input type=radio name=g id=r2>
 <input type=radio name=g id=r3><input id=after>)");
-        // None checked: the first going forward, the last going back.
+        // None checked: the first, whichever way Tab goes.
         CHECK_EQ(walk(*document, plain), std::string("before r1 after"));
-        CHECK_EQ(walk(*document, plain, true), std::string("after r3 before"));
+        CHECK_EQ(walk(*document, plain, true), std::string("after r1 before"));
     }
     {
         auto const document = parse(R"(<input id=before><input type=radio name=g id=r1><input type=radio name=g id=r2 checked>

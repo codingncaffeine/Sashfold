@@ -531,10 +531,12 @@ struct HostHooks {
     // which its own script closes when it is done.
     bool closes_itself = false;
     std::function<void()> focus_window;
-    // Whether the reader has acted on the page lately — a click or a key
-    // within the last seconds (HTML §6.4.2, transient activation): a new
-    // window opens only then. Without it every ask counts as a gesture.
+    // Whether the reader has acted on the page lately in a way its events do
+    // not tell (HTML §6.4.2, transient activation; what they do, the realm
+    // knows by itself). Without it every ask counts as a gesture.
     std::function<bool()> user_activation;
+    // They had acted on the document of the same origin this one follows.
+    bool activated_before = false;
     // What the reader has said this page's site may do, by the permission's
     // name ("popups": open windows unasked; "autoplay": start sound by
     // itself): +1 allowed, -1 blocked, 0 nothing said, which leaves the
@@ -1168,6 +1170,11 @@ public:
     // Whether leaving would have the reader asked: a window of the page's
     // has a beforeunload listener and has been used (HTML §7.4.2.3).
     bool guards_leaving() const;
+    // The reader did something to the page that no key or press of theirs on
+    // it tells: chose from a list the host drew (HTML §6.4.1). And whether
+    // they ever did anything.
+    void reader_acted();
+    bool has_been_active() const;
     // Fires beforeunload at the page's windows, the page's own first; where
     // one says something would be lost, asks the reader. False when they
     // stay.
@@ -1266,6 +1273,8 @@ private:
 bool keyboard_activates(dom::Element const& element, std::string_view key);
 // The control a label is for; null when there is none.
 dom::Element* labeled_control(dom::Element& label);
+// That of the label an element is or is in; null outside one.
+dom::Element* control_of_label_at(dom::Element* element);
 
 // A new link for window.open's host, and the opened window's tab gone.
 std::shared_ptr<OpenerLink> make_opener_link();

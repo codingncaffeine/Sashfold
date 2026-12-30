@@ -1108,7 +1108,7 @@ void Realm::Internals::give_document_states()
     // needed: the regular expressions are the engine's own, without a heap.
     document->pattern_matches = [](std::string_view pattern, std::string_view value) -> std::optional<bool> {
         js::RegexFlags flags;
-        flags.unicode = true;
+        flags.unicode_sets = true;
         // The pattern must compile on its own first: one that closes the
         // group around it (")|(") is no pattern at all.
         if (!js::Regex::compile(js::utf16_from_utf8(pattern), flags))
@@ -1269,14 +1269,29 @@ net::Url const& Realm::Internals::base_url() const
     net::Url const& fallback = fallback_base_url();
     // A document that was never given a base element — nearly every one —
     // is asked nothing more than that.
-    if (document == nullptr || !document->may_have_base())
+    if (document == nullptr)
         return fallback;
+    if (!document->may_have_base()) {
+        net::Url::QueryEncoding const encoding = html::query_encoding_of(*document);
+        if (fallback.query_encoding == encoding)
+            return fallback;
+        base_url_encoded = fallback;
+        base_url_encoded->query_encoding = encoding;
+        return *base_url_encoded;
+    }
     if (!base_url_kept || base_url_kept_at != mutations || base_url_kept_bases != document->base_elements_made()) {
         base_url_kept = html::document_base_url(*document, fallback);
         base_url_kept_at = mutations;
         base_url_kept_bases = document->base_elements_made();
     }
     return *base_url_kept;
+}
+
+net::Url Realm::Internals::base_url_for(dom::Element const& element) const
+{
+    net::Url base = base_url();
+    base.query_encoding = html::query_encoding_of(element.document());
+    return base;
 }
 
 void Realm::Internals::report_uncaught(js::Value const& thrown, std::string_view where)
@@ -3781,6 +3796,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     // this document's origin, domain included, a fetched one by having the
     // same origin where neither set a domain. Any other frame closes, keeping
     // its WindowProxy for the new window.
+    bool activated_before = false;
     auto const existing = std::find_if(child_frames.begin(), child_frames.end(),
         [&iframe](ChildFrame const& listed) { return listed.container == &iframe; });
     if (existing != child_frames.end()) {
@@ -3794,6 +3810,9 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
             reuse_frame_window(*existing, std::move(answer), std::move(source), mutations_from, flags, type, initial_blank);
             return;
         }
+        Internals& leaving = existing->realm->internals();
+        activated_before = existing->realm->has_been_active() && same_origin(document_origin(leaving), origin_of_url(answer.origin))
+            && !(flags & sandboxing::origin);
         close_frame(iframe, true);
     }
     ChildFrame opened;
@@ -3842,11 +3861,16 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     // Where the reader has scrolled the frame: the page's host answers for
     // any of its documents (what a frame's intersection observers measure).
     frame_hooks.scroll_position = hooks.scroll_position;
+    // Its sound goes where the page's does, and starts by what the reader
+    // has said of the site.
+    frame_hooks.open_audio = hooks.open_audio;
+    frame_hooks.site_permission = hooks.site_permission;
     frame_hooks.trace = hooks.trace;
     frame_hooks.device_scale = hooks.device_scale;
     frame_hooks.user_agent = hooks.user_agent;
     // A worker a frame's document starts runs where the page's would.
     frame_hooks.worker_threads = hooks.worker_threads;
+    frame_hooks.activated_before = activated_before;
     frame_hooks.storage_partition = hooks.storage_partition;
     frame_hooks.worker_fetch = hooks.worker_fetch;
     // The frame's own geometry, and its viewport: its container's box.
@@ -5102,6 +5126,34 @@ bool Realm::dispatch_event(dom::Node* target, std::string_view type, EventInit i
     return in.dispatch(*event, target_object);
 }
 
+namespace {
+
+// What the pointer is over and what is pressed are styles' to show (:hover,
+// :active): a change some rule reads counts as one of style, or the host
+// would show it only with the next change a script makes.
+template<typename Set>
+void set_state(Realm::Internals& in, Set const& set)
+{
+    std::uint64_t const before = in.document->state_version();
+    set(*in.document);
+    if (in.document->state_version() == before || !in.document->pointer_states_read)
+        return;
+    ++in.mutations;
+    ++in.style_mutations;
+}
+
+void point_at(Realm::Internals& in, dom::Element* element)
+{
+    set_state(in, [&](dom::Document& document) { document.set_hovered(element, control_of_label_at(element)); });
+}
+
+void press_on(Realm::Internals& in, dom::Element* element, bool with_label = true)
+{
+    set_state(in, [&](dom::Document& document) { document.set_active(element, with_label ? control_of_label_at(element) : nullptr); });
+}
+
+}
+
 bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, MouseInit const& init)
 {
     Internals& in = *m_internals;
@@ -5145,8 +5197,8 @@ bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, Mouse
     event->meta_key = init.meta;
     event->related_target = init.related_target != nullptr ? js::Value::object(in.wrap(*init.related_target)) : js::Value::undefined();
     // A button pressed is an activation-triggering input event (HTML §6.4.1).
-    if (type == "mousedown" || type == "pointerdown") {
-        in.has_been_active = true;
+    if (init.trusted && (type == "mousedown" || type == "pointerdown")) {
+        notify_activation(in);
         in.document->note_activation();
     }
     return in.dispatch(*event, in.wrap(target));
@@ -5283,7 +5335,7 @@ void Realm::pointer_moved(dom::Element* target, MouseInit const& given, bool mov
         }
         in.pointer_target = target;
         // :hover follows the pointer (selectors-4 §9.2).
-        in.document->set_hovered(target);
+        point_at(in, target);
     }
     if (target == nullptr || !moved)
         return;
@@ -5304,7 +5356,7 @@ bool Realm::pointer_pressed(dom::Element& target, MouseInit const& given)
     // :active is held while the primary button is (selectors-4 §9.3); a
     // press is no keyboard, so a focus it gives shows no ring.
     if (given.button == 0)
-        in.document->set_active(&target);
+        press_on(in, &target);
     in.keyboard_modality = false;
     // The count a press carries is the click it is about to be (UI Events
     // §5.3.3): one more than the last click, when it is close enough in
@@ -5330,7 +5382,7 @@ void Realm::pointer_cancelled(MouseInit const& given)
     dom::Element* const pressed = in.pressed_target;
     in.buttons_down = 0;
     in.pressed_target = nullptr;
-    in.document->set_active(nullptr);
+    press_on(in, nullptr);
     in.mouse_suppressed = false;
     if (pressed == nullptr || !pressed->is_connected())
         return;
@@ -5347,7 +5399,7 @@ PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& gi
     Internals& in = *m_internals;
     in.buttons_down &= ~button_bit(given.button);
     if (given.button == 0)
-        in.document->set_active(nullptr);
+        press_on(in, nullptr);
     settle_pointer_capture(given);
     dom::Element* const captured = in.pointer_capture;
     if (captured != nullptr)
@@ -5441,14 +5493,25 @@ bool Realm::dispatch_key_event(dom::Node* target, std::string_view type, KeyInit
     // A key pressed, other than Escape, is an activation-triggering input
     // event (HTML §6.4.1).
     if (type == "keydown" && init.key != "Escape") {
-        in.has_been_active = true;
+        notify_activation(in);
         in.close_refused = false;
         in.document->note_activation();
     }
     if (type == "keydown")
         in.keyboard_modality = true;
     js::Object* target_object = target ? in.wrap(*target) : in.wrap(*in.document);
-    return in.dispatch(*event, target_object);
+    bool const proceed = in.dispatch(*event, target_object);
+    // A control that Space presses shows it for as long as the key is down
+    // (or until the focus leaves it: Document::set_focused).
+    if (init.key == " " && !in.ended) {
+        if (type == "keyup") {
+            press_on(in, nullptr);
+        } else if (type == "keydown" && proceed && !init.ctrl && !init.alt && !init.meta && target && target->is_element() && target->is_connected()
+            && &target->document() == in.document && keyboard_activates(static_cast<dom::Element const&>(*target), " ")) {
+            press_on(in, static_cast<dom::Element*>(target), false);
+        }
+    }
+    return proceed;
 }
 
 bool Realm::close_requested()

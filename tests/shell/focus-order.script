@@ -101,7 +101,7 @@ assert-focused-id slotted
 key shift+tab
 assert-focused-id s1
 key shift+tab
-assert-focused-id h2
+assert-focused-id h1
 key shift+tab
 assert-focused-id r2
 key shift+tab

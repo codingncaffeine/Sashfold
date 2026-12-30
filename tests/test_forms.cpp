@@ -477,5 +477,19 @@ b</textarea></body></html>)HTML";
         CHECK_EQ(control_caption(*by_id(*document, "c"), nullptr), std::string("10:15:20 AM"));
     }
 
+    // Steps too small to tell apart in a double are counted digit by digit.
+    {
+        auto const mismatch = [](std::string const& attributes) {
+            auto const document = parse("<input id=a type=number " + attributes + ">");
+            return dom::forms::validity_state(*by_id(*document, "a")).step_mismatch;
+        };
+        CHECK(mismatch("step=3e-15 min=0 value=17"));
+        CHECK(!mismatch("step=3e-15 min=0 value=18"));
+        CHECK(!mismatch("step=1e-20 min=0 value=0.5"));
+        CHECK(mismatch("step=2e-20 min=1e-20 value=-1"));
+        CHECK(!mismatch("step=2e-20 min=1e-20 value=-0.99999999999999999999"));
+        CHECK(!mismatch("step=0.1 min=0 value=0.3") && mismatch("step=0.1 min=0 value=0.35") && !mismatch("value=100000000000000"));
+    }
+
     return sashfold::test::report("forms");
 }

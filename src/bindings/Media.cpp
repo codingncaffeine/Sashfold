@@ -1429,7 +1429,7 @@ bool may_autoplay(Realm::Internals& in, MediaStateObject const& state)
     // What the reader has said of the site's sound goes before the rule.
     if (int const said = in.hooks.site_permission ? in.hooks.site_permission("autoplay") : 0; said != 0)
         return said > 0;
-    return !in.hooks.user_activation || in.hooks.user_activation();
+    return has_sticky_activation(in);
 }
 
 constexpr unsigned stream_rate = 48000;

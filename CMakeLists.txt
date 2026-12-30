@@ -132,6 +132,7 @@ add_library(sashfold_core STATIC
   src/bindings/ShadowDom.cpp
   src/bindings/Traversal.cpp
   src/bindings/TrustedTypes.cpp
+  src/bindings/Activation.cpp
   src/bindings/Realm.cpp
   src/bindings/Streams.cpp
   src/bindings/SpecifiedValue.cpp

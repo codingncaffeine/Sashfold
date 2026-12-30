@@ -6227,6 +6227,8 @@ struct RuleSet {
                     break;
                 case SimpleSelector::PseudoKind::Hover:
                 case SimpleSelector::PseudoKind::Active:
+                    uses.pointer_states = true;
+                    break;
                 case SimpleSelector::PseudoKind::Focus:
                 case SimpleSelector::PseudoKind::FocusWithin:
                 case SimpleSelector::PseudoKind::FocusVisible:
@@ -6745,6 +6747,7 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
     uses.first_letter = uses.first_letter || scope.uses.first_letter;
     uses.control_values = uses.control_values || scope.uses.control_values;
     uses.directions = uses.directions || scope.uses.directions;
+    uses.pointer_states = uses.pointer_states || scope.uses.pointer_states;
     for (auto const& [key, entry] : scope.reach)
         reach[key].take(entry);
     reach_siblings.insert(scope.reach_siblings.begin(), scope.reach_siblings.end());
@@ -18139,6 +18142,7 @@ struct Restyler {
 RestyleOutcome update_styles(dom::Document const& document, StyleSet const& set, StyleMap& styles, StyleRecord& record)
 {
     StylesBeingComputed const computing;
+    document.pointer_states_read = set.uses().pointer_states;
     return Restyler::update(document, set, styles, record);
 }
 
@@ -18852,6 +18856,7 @@ bool StyleSet::viewport_height_lengths() const { return (m_rules->viewport_lengt
 StyleMap resolve_styles(dom::Document const& document, StyleSet const& set)
 {
     StylesBeingComputed const computing;
+    document.pointer_states_read = set.uses().pointer_states;
     return Restyler::resolve_whole(document, set, nullptr);
 }
 

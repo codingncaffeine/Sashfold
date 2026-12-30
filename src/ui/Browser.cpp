@@ -804,6 +804,9 @@ struct Browser::Impl {
         // its realm still held wrappers into it; the sanitizer lane caught it.)
         std::unique_ptr<bindings::Realm> realm;
         std::unique_ptr<dom::Document> document;
+        // The origin of the last document, when the reader had acted on it:
+        // the next one of that origin may play sound by itself.
+        std::string activated_origin;
         // The page's Content Security Policy: from the entry's headers and
         // the document's <meta> elements, asked about everything the page
         // fetches, runs and applies. Shared with the closures that fetch
@@ -12165,13 +12168,12 @@ struct Browser::Impl {
             if (Tab const* const owner = tab_of(document))
                 select_tab(index_of(*owner));
         };
-        // The reader's act is this document's (HTML §6.4.2: a new document
-        // starts with none): a click on the page before, the one that led
-        // here, does not let this one open a window or ask a question as it
-        // loads.
-        hooks.user_activation = [this, made = std::chrono::steady_clock::now()] {
-            return std::chrono::steady_clock::now() < activation_until && activation_until - activation_lasts >= made;
+        // What the reader does to the page, its realm knows. An extension's
+        // page hears of its button too, which is the shell's.
+        hooks.user_activation = [this, own = ext::is_extension_scheme(url.scheme), made = std::chrono::steady_clock::now()] {
+            return own && std::chrono::steady_clock::now() < activation_until && activation_until - activation_lasts >= made;
         };
+        hooks.activated_before = is_web_scheme(url.scheme) && tab.activated_origin == url.serialize_origin();
         // What the reader has said the page's site may do (ui/SiteRules.h),
         // asked as it is needed: an answer given while the page is open holds.
         hooks.site_permission = [rules = site_rules, origin = is_web_scheme(url.scheme) ? url.serialize_origin() : std::string()](std::string_view permission) {
@@ -12972,6 +12974,7 @@ struct Browser::Impl {
         if (tab.realm) {
             script_started = std::chrono::steady_clock::now();
             tab.realm->unload();
+            tab.activated_origin = tab.realm->has_been_active() ? tab.realm->url().serialize_origin() : std::string();
         }
         tab.realm.reset();
         tab.dialogs_asked = 0;
@@ -25746,7 +25749,7 @@ struct Browser::Impl {
     static std::optional<std::size_t> max_length_of(dom::Element const& control)
     {
         dom::Attr const* const limit = control.find_attribute("maxlength");
-        if (!limit)
+        if (!limit || (control.is_html("input") && dom::forms::input_type(control) == "number"))
             return std::nullopt;
         char* end = nullptr;
         long const value = std::strtol(limit->value.c_str(), &end, 10);
@@ -25767,6 +25770,8 @@ struct Browser::Impl {
         std::u32string text = field_text(tab, control);
         start = std::min(start, text.size());
         end = std::clamp(end, start, text.size());
+        if (control.is_html("input") && dom::forms::input_type(control) == "number")
+            with = field_edit::fit_for_number(text, start, end, with);
         if (!with.empty())
             with = std::u32string(field_edit::within_max_length(text, start, end, with, max_length_of(control)));
         if (start == end && with.empty())
@@ -26327,6 +26332,7 @@ struct Browser::Impl {
         if (!realm)
             return;
         auto* const target = const_cast<dom::Element*>(&control);
+        realm->reader_acted();
         realm->dispatch_event(target, "input", bindings::Realm::EventInit { true, false, true });
         realm->dispatch_event(target, "change", bindings::Realm::EventInit { true, false, false });
         ensure_fresh(tab);
@@ -27358,6 +27364,7 @@ struct Browser::Impl {
             return;
         auto* const target = const_cast<dom::Element*>(&control);
         script_started = std::chrono::steady_clock::now();
+        realm->reader_acted();
         if (input)
             realm->dispatch_event(target, "input", bindings::Realm::EventInit { true, false, true });
         if (change)

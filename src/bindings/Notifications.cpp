@@ -284,7 +284,7 @@ void install_notifications(Realm::Internals& in)
         // A frame asks through the page, at the reader's act on the page.
         Realm::Internals* const speaker = speaking_realm(internals);
         bool const can_ask = speaker && speaker->hooks.ask_notification_permission;
-        bool const acted = !speaker || !speaker->hooks.user_activation || speaker->hooks.user_activation();
+        bool const acted = !speaker || has_transient_activation(*speaker);
         if (state == "default" && can_ask && acted) {
             js::Interpreter::Roots const roots(interp);
             interp.root(callback);
