@@ -836,6 +836,19 @@ std::optional<Value> typed_array_of(Interpreter& in, Value const& this_value, Ar
     return Value::object(*target);
 }
 
+} // namespace
+
+// (Named outside: the machine code makes this read itself.)
+bool typed_length_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    TypedArrayObject const* const array = as_typed_array(operands[0]);
+    if (array != nullptr)
+        *result = Value::number(static_cast<double>(array->length()));
+    return array != nullptr;
+}
+
+namespace {
+
 void install_prototype(Interpreter& in, Object& prototype)
 {
     WellKnownAtoms const& atoms = in.atoms();
@@ -862,12 +875,12 @@ void install_prototype(Interpreter& in, Object& prototype)
             return Value::number(0);
         return Value::number(static_cast<double>((*array)->byte_offset()));
     });
-    define_accessor(in, prototype, "length", [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
+    define_quick_getter(in, prototype, "length", [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         std::optional<TypedArrayObject*> const array = this_typed_array(interp, this_value, "length");
         if (!array)
             return std::nullopt;
         return Value::number(static_cast<double>((*array)->length()));
-    });
+    }, typed_length_quick);
     {
         // get [Symbol.toStringTag] (§23.2.3.38): the kind's name, and
         // undefined rather than a throw for anything else.

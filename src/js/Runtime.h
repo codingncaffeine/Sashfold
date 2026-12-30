@@ -138,6 +138,10 @@ DefinedMethod define_quick_method(Interpreter&, Object& target, std::string_view
     Function::Quick, std::uint8_t quick_arguments);
 DefinedMethod define_marked_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Entry,
     Function::Builtin);
+// A getter with its common case as a plain function (Function::quick), which
+// takes the receiver alone: a named read whose site knows the getter is
+// answered by it without a call.
+void define_quick_getter(Interpreter&, Object& target, std::string_view name, NativeFunction::Callback, Function::Quick);
 // Math.sqrt's and Math.imul's functions of numbers, which the machine code
 // knows by address: a call of either with numbers is computed where it
 // stands (js/jit).
@@ -151,6 +155,8 @@ double math_hypot_of(double, double);
 bool map_get_quick(Value const*, Value*, std::uint32_t);
 bool map_has_quick(Value const*, Value*, std::uint32_t);
 bool set_has_quick(Value const*, Value*, std::uint32_t);
+// … and that of a typed array's `length`, which it reads itself.
+bool typed_length_quick(Value const*, Value*, std::uint32_t);
 double math_min_of(double, double);
 double math_imul_of(double, double);
 // A getter (and optional setter) pair, non-enumerable, configurable; or

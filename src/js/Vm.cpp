@@ -458,7 +458,8 @@ Object* Interpreter::Impl::named_access_target(Object& object)
 }
 
 // What an answer that calls nothing gives — an own or inherited data
-// property, a name the chain lacks, an array's length — while it holds;
+// property, a name the chain lacks, an array's length, an inherited getter
+// by its common case (Function::quick) — while it holds;
 // empty when it is another kind or no longer holds.
 Value Interpreter::Impl::data_hit(PropertyEntry const& entry, Object const& object, Shape const& shape, PropertyKey const& key)
 {
@@ -483,6 +484,21 @@ Value Interpreter::Impl::data_hit(PropertyEntry const& entry, Object const& obje
         if (chain_holds(entry, shape, heap(), key)) {
             ++ic_hits;
             return Value::undefined();
+        }
+        break;
+    case CacheKind::ProtoAccessor:
+        // A getter whose common case is a plain function (a typed array's
+        // `length`): that, with nothing called.
+        if (chain_holds(entry, shape, heap(), key)) {
+            AccessorPair const* const pair = pair_in(static_cast<Object*>(entry.other)->slot_value(entry.slot));
+            if (pair == nullptr || pair->getter == nullptr || pair->getter->class_id() != Object::Class::Function)
+                break;
+            auto const& getter = *static_cast<Function const*>(pair->getter);
+            Value const receiver = Value::object(const_cast<Object*>(&object));
+            if (Value value; getter.quick_takes(0) && getter.quick()(&receiver, &value, 0)) {
+                ++ic_hits;
+                return value;
+            }
         }
         break;
     case CacheKind::ArrayLength:
@@ -4320,6 +4336,8 @@ struct MachineLayout {
             layout.class_map = static_cast<std::uint8_t>(Object::Class::Map);
             layout.class_set = static_cast<std::uint8_t>(Object::Class::Set);
         }
+        layout.pair_getter = static_cast<std::int32_t>(offsetof(AccessorPair, getter));
+        layout.quick_typed_length = reinterpret_cast<void const*>(&typed_length_quick);
         layout.pushes = vectors_as_expected && layout.arguments;
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop

@@ -88,6 +88,9 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(CheckShape) /* input: a value, taken for an object of the shape `source` */                             \
     X(LoadSlot) /* input: an object; bits: which slot of its own */                                           \
     X(LoadHeldSlot) /* source: an object the code names; bits: its slot, and above it the prototype epoch */ \
+    X(CheckGetter) /* source: an object the code names; bits: its slot, and above it the prototype epoch: the    \
+                      getter there still the one whose common case is a typed array's length */              \
+    X(TypedLength) /* input: a value, taken for a typed array of a fixed length that is not 0: that length */ \
     X(FindKey) /* inputs: a value, taken for a Map or a Set (bits: which class byte), then a key: an int32, or a      \
                   value taken for one, else out; aux 0: what the Map holds for it, 1: whether it is there */  \
     X(ArrayLength) /* input: a value, taken for an array: its length, an int32 */                             \
@@ -266,6 +269,8 @@ struct Kernels {
     void const* map_get = nullptr;
     void const* map_has = nullptr;
     void const* set_has = nullptr;
+    void const* typed_length = nullptr; // … and of a typed array's `length`
+    std::uint32_t const* prototype_epoch = nullptr;
     std::uint8_t class_map = 0;
     std::uint8_t class_set = 0;
     bool rounds = false;

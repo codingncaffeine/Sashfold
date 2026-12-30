@@ -306,6 +306,10 @@ struct Layout {
     void const* quick_map_get = nullptr;
     void const* quick_map_has = nullptr;
     void const* quick_set_has = nullptr;
+    // An accessor's pair: where its getter is; and the common case of a
+    // typed array's `length` getter, which the code reads itself.
+    std::int32_t pair_getter = 0;
+    void const* quick_typed_length = nullptr;
     std::uint8_t class_map = 0;
     std::uint8_t class_set = 0;
     bool rounds = false; // the processor rounds a double in one instruction (SSE4.1)

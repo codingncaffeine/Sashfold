@@ -943,6 +943,22 @@ bool map_has_quick(Value const* operands, Value* result, std::uint32_t)
 
 namespace {
 
+bool map_size_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    CollectionObject const* const map = quick_collection(operands[0], Object::Class::Map);
+    if (map != nullptr)
+        *result = Value::number(static_cast<double>(map->table().size()));
+    return map != nullptr;
+}
+
+bool set_size_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    CollectionObject const* const set = quick_collection(operands[0], Object::Class::Set);
+    if (set != nullptr)
+        *result = Value::number(static_cast<double>(set->table().size()));
+    return set != nullptr;
+}
+
 bool map_set_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
@@ -1037,12 +1053,12 @@ void install_collections(Interpreter& in)
     define_method(in, map_prototype, "getOrInsertComputed", 2, [](Interpreter& interp, Value const& this_value, Args args) {
         return get_or_insert(interp, this_value, args, Object::Class::Map, true);
     });
-    define_accessor(in, map_prototype, "size", [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
+    define_quick_getter(in, map_prototype, "size", [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         std::optional<CollectionObject*> const map = this_collection(interp, this_value, Object::Class::Map, "size");
         if (!map)
             return std::nullopt;
         return Value::number(static_cast<double>((*map)->table().size()));
-    });
+    }, map_size_quick);
     define_method(in, map_prototype, "keys", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         std::optional<CollectionObject*> const map = this_collection(interp, this_value, Object::Class::Map, "keys");
         if (!map)
@@ -1145,12 +1161,12 @@ void install_collections(Interpreter& in)
             return std::nullopt;
         return for_each(interp, **set, args, false);
     });
-    define_accessor(in, set_prototype, "size", [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
+    define_quick_getter(in, set_prototype, "size", [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         std::optional<CollectionObject*> const set = this_collection(interp, this_value, Object::Class::Set, "size");
         if (!set)
             return std::nullopt;
         return Value::number(static_cast<double>((*set)->table().size()));
-    });
+    }, set_size_quick);
     NativeFunction* set_values = define_method(in, set_prototype, "values", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         std::optional<CollectionObject*> const set = this_collection(interp, this_value, Object::Class::Set, "values");
         if (!set)

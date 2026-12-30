@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -100,6 +101,16 @@ std::optional<StandingAnswer> standing_answer(PropertyEntry const& answer, JsStr
         return std::nullopt;
     return StandingAnswer { owner, shape->version_place(), shape->version(), &owner->slot_value(entry.slot) };
 }
+
+// How many bytes an element of each kind takes, by the kind's number, for
+// the code to read.
+constexpr std::array<std::uint8_t, 12> element_sizes = [] {
+    std::array<std::uint8_t, 12> sizes {};
+    for (std::size_t i = 0; i < sizes.size(); ++i)
+        sizes[i] = static_cast<std::uint8_t>(element_size(static_cast<ElementType>(i)));
+    return sizes;
+}();
+static_assert(static_cast<std::size_t>(ElementType::BigUint64) + 1 == element_sizes.size());
 
 class GraphWriter final : public Writer {
 public:
@@ -2543,6 +2554,63 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.mov(out, Reg::rax);
         break;
     }
+    case Op::CheckGetter: {
+        // (The pair is changed in place when the accessor is defined anew,
+        // which the epoch says nothing of: its getter is asked.)
+        if (m_layout.prototype_epoch == nullptr || node.source == nullptr || m_layout.quick_typed_length == nullptr) {
+            fail();
+            return;
+        }
+        Label const exit = exit_for(node);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.prototype_epoch));
+        a.mov32(Reg::rdx, Mem::at(Reg::rdx));
+        a.cmp32(Reg::rdx, static_cast<std::int32_t>(node.bits >> 32));
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+        a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.object_slots));
+        a.mov(Reg::rax, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(node.bits & 0xFFFFFFFFu)));
+        require_made_value(Reg::rax, exit);
+        a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.pair_getter));
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, exit);
+        a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_function);
+        a.j(Cond::NotEqual, exit);
+        a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.quick_typed_length));
+        a.cmp(Reg::rdx, Mem::at(Reg::rax, m_layout.function_quick));
+        a.j(Cond::NotEqual, exit);
+        m_embedded.push_back(static_cast<Cell*>(const_cast<void*>(node.source)));
+        return;
+    }
+    case Op::TypedLength: {
+        // The fixed count, while the whole view lies inside what its
+        // buffer has now. (0 is also what a view that follows its buffer's
+        // end says there: those are the lookup's.)
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.typed) {
+            fail();
+            return;
+        }
+        Reg const object = gpr_of(node.inputs[0]);
+        Reg const spare = take_gpr();
+        Label const exit = exit_for(node);
+        require_object(object, Reg::rax, exit);
+        a.cmp8(Mem::at(object, m_layout.object_class), m_layout.class_typed_array);
+        a.j(Cond::NotEqual, exit);
+        a.movzx8(Reg::rdx, Mem::at(object, m_layout.typed_type));
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(element_sizes.data()));
+        a.movzx8(spare, Mem::at_index(Reg::rax, Reg::rdx, 1));
+        a.mov(Reg::rax, Mem::at(object, m_layout.typed_fixed_length));
+        a.lea(Reg::rdx, Mem::at(Reg::rax, -1));
+        a.cmp(Reg::rdx, 0x7FFFFFFE);
+        a.j(Cond::AboveOrEqual, exit);
+        a.imul(spare, Reg::rax);
+        a.add(spare, Mem::at(object, m_layout.typed_offset));
+        a.mov(Reg::rdx, Mem::at(object, m_layout.typed_buffer));
+        a.cmp(spare, Mem::at(Reg::rdx, m_layout.buffer_length));
+        a.j(Cond::Above, exit);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov32(out, Reg::rax);
+        break;
+    }
     case Op::FindKey: {
         // An int32 looked for in a Map's or a Set's index, as
         // CollectionTable::find does it: the key's bits mixed, then slot
@@ -4010,6 +4078,10 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
         kernels.imul = reinterpret_cast<void const*>(layout.kernel_imul);
         kernels.max = reinterpret_cast<void const*>(layout.kernel_max);
         kernels.hypot = reinterpret_cast<void const*>(layout.kernel_hypot);
+        if (layout.typed && layout.lookups && layout.function_quick != 0 && layout.quick_typed_length != nullptr) {
+            kernels.typed_length = layout.quick_typed_length;
+            kernels.prototype_epoch = layout.prototype_epoch;
+        }
         if (layout.collections) {
             kernels.map_get = layout.quick_map_get;
             kernels.map_has = layout.quick_map_has;

@@ -652,7 +652,7 @@ private:
     // writes no property: the shape an object was found to have, and what
     // a read answered. Forgotten at anything that could change either.
     struct Read {
-        enum Kind : std::uint8_t { Shape, Slot, Held, Scoped, Global, Kernel, Named, Callee } kind = Shape;
+        enum Kind : std::uint8_t { Shape, Slot, Held, Scoped, Global, Kernel, Named, Callee, Getter } kind = Shape;
         NodeId object = no_node;
         void const* cell = nullptr;
         std::uint64_t key = 0;
@@ -2183,6 +2183,32 @@ bool Builder::named(std::uint32_t pc, Instruction const& ins)
         push(length);
         return true;
     }
+    if (answer.kind == CacheKind::ProtoAccessor && m_kernels != nullptr && m_kernels->prototype_epoch != nullptr && answer.other != nullptr
+        && answer.shape != nullptr && !answer.shape->is_dictionary() && answer.stamp == *m_kernels->prototype_epoch) {
+        // A getter up the chain whose common case is a plain function: a
+        // typed array's length is read here, another's by the lookup that
+        // knows of such getters.
+        Value const held = static_cast<Object const*>(answer.other)->slot_value(answer.slot);
+        Object const* const getter = held.is_lazy_mark() ? nullptr : static_cast<AccessorPair const*>(held.as_cell())->getter;
+        if (getter == nullptr || getter->class_id() != Object::Class::Function || !static_cast<Function const*>(getter)->quick_takes(0))
+            return false;
+        if (reinterpret_cast<void const*>(static_cast<Function const*>(getter)->quick()) != m_kernels->typed_length)
+            return many();
+        if (known(Read::Shape, object, answer.shape, 0) == no_node) {
+            NodeId const check = checked(Op::CheckShape, Rep::None, object);
+            m_graph[check].source = answer.shape;
+            note(Read::Shape, object, answer.shape, 0, check);
+        }
+        if (known(Read::Getter, no_node, answer.other, answer.slot) == no_node) {
+            NodeId const check = checked(Op::CheckGetter, Rep::None, no_node, no_node, static_cast<std::uint64_t>(answer.stamp) << 32 | answer.slot);
+            m_graph[check].source = answer.other;
+            note(Read::Getter, no_node, answer.other, answer.slot, check);
+        }
+        NodeId const length = checked(Op::TypedLength, Rep::Int32, object);
+        pop();
+        push(length);
+        return true;
+    }
     // One shape, the property its own or a prototype's: the shape
     // compared by its address (once in a run of reads of the object), the
     // value read from where that shape keeps it (once too).
@@ -2915,6 +2941,7 @@ void print_node(Graph const& graph, NodeId id, std::string& out)
             out += " #" + std::to_string(node.bits);
             break;
         case Op::LoadHeldSlot:
+        case Op::CheckGetter:
             out += " #" + std::to_string(node.bits & 0xFFFFFFFFu);
             break;
         case Op::LoadScoped:
@@ -2991,6 +3018,8 @@ bool removable(Op op)
     case Op::CheckQuick:
     case Op::CallQuick:
     case Op::FindKey:
+    case Op::CheckGetter:
+    case Op::TypedLength:
     case Op::Float64Hypot:
     case Op::LoadNamed:
     case Op::LoadElement:

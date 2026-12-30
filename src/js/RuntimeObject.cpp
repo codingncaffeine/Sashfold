@@ -125,6 +125,14 @@ void define_accessor(Interpreter& in, Object& target, std::string_view name, Nat
     target.put_lazy_accessor(in.key(name), get, set, *in.current_realm(), attributes);
 }
 
+void define_quick_getter(Interpreter& in, Object& target, std::string_view name, NativeFunction::Callback getter, Function::Quick quick)
+{
+    NativeSpec spec = closure_spec(in, std::move(getter), 0);
+    spec.quick = quick;
+    spec.quick_arguments = 0;
+    target.put_lazy_accessor(in.key(name), &NativeSpec::intern(spec), nullptr, *in.current_realm(), Configurable);
+}
+
 DefinedMethod define_plain_method(Interpreter& in, Object& target, std::string_view name, int length, NativeFunction::Entry entry,
     std::uint8_t attributes)
 {
