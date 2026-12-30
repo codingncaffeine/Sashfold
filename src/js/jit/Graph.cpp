@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 namespace sashfold::js::jit::graph {
 
@@ -3086,6 +3087,181 @@ NodeId constant_as(Graph& graph, BlockId block, Node const& from, Rep rep)
     return insert_before_end(graph, block, node);
 }
 
+// The block each block is always come to by way of, the nearest one
+// (no_block: none, for a block that can be entered from outside), and the
+// blocks in an order that has each after that one.
+struct Dominators {
+    std::vector<BlockId> over;
+    std::vector<BlockId> order;
+};
+
+Dominators dominators(Graph const& graph)
+{
+    std::size_t const count = graph.blocks.size();
+    auto const entered = [&](BlockId b) { return b == 0 || graph.blocks[b].from_frame || graph.blocks[b].entry || graph.blocks[b].predecessors.empty(); };
+    // Every block after all it leads to, but for the ways back round loops.
+    std::vector<BlockId> finished;
+    std::vector<bool> seen(count, false);
+    std::vector<std::pair<BlockId, std::size_t>> path;
+    for (BlockId root = 0; root < count; ++root) {
+        if (!graph.blocks[root].reached || seen[root] || !entered(root))
+            continue;
+        seen[root] = true;
+        path.emplace_back(root, 0);
+        while (!path.empty()) {
+            auto& [at, next] = path.back();
+            std::vector<BlockId> const& successors = graph.blocks[at].successors;
+            if (next == successors.size()) {
+                finished.push_back(at);
+                path.pop_back();
+                continue;
+            }
+            BlockId const to = successors[next++];
+            if (to != no_block && graph.blocks[to].reached && !seen[to]) {
+                seen[to] = true;
+                path.emplace_back(to, 0);
+            }
+        }
+    }
+    Dominators found;
+    found.over.assign(count, no_block);
+    found.order.assign(finished.rbegin(), finished.rend());
+    std::vector<std::uint32_t> place(count, 0); // from 1; 0 for the outside, over every block
+    for (std::size_t i = 0; i < found.order.size(); ++i)
+        place[found.order[i]] = static_cast<std::uint32_t>(i + 1);
+    std::vector<bool> known(count, false);
+    auto const place_of = [&](BlockId b) { return b == no_block ? 0u : place[b]; };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (BlockId const b : found.order) {
+            BlockId over = no_block;
+            if (!entered(b)) {
+                bool first = true;
+                for (BlockId const from : graph.blocks[b].predecessors) {
+                    if (place[from] == 0 || !known[from])
+                        continue;
+                    if (first) {
+                        over = from;
+                        first = false;
+                        continue;
+                    }
+                    BlockId other = from;
+                    while (over != other) {
+                        if (place_of(over) > place_of(other))
+                            over = found.over[over];
+                        else
+                            other = found.over[other];
+                    }
+                }
+            }
+            if (!known[b] || found.over[b] != over) {
+                known[b] = true;
+                found.over[b] = over;
+                changed = true;
+            }
+        }
+    }
+    return found;
+}
+
+// Whether two nodes of this kind with the same inputs are the same number
+// or boolean, however far apart: what a value is, never what an object
+// holds. (Not the comparisons: a jump makes its own, in one instruction
+// with it. Nor anything whose value is a cell: it would be kept where the
+// collector does not look.)
+bool numbered(Op op)
+{
+    switch (op) {
+    case Op::CheckInt32:
+    case Op::CheckNumber:
+    case Op::Int32ToFloat64:
+    case Op::TagInt32:
+    case Op::TagFloat64:
+    case Op::Float64ToInt32:
+    case Op::Float64Truncate:
+    case Op::Uint32ToFloat64:
+    case Op::ToBool:
+    case Op::Int32Add:
+    case Op::Int32Sub:
+    case Op::Int32Mul:
+    case Op::Int32And:
+    case Op::Int32Or:
+    case Op::Int32Xor:
+    case Op::Int32Mod:
+    case Op::Int32Shl:
+    case Op::Int32Sar:
+    case Op::Int32Shr:
+    case Op::Int32Imul:
+    case Op::Float64Add:
+    case Op::Float64Sub:
+    case Op::Float64Mul:
+    case Op::Float64Div:
+    case Op::Float64Sqrt:
+    case Op::Float64Abs:
+    case Op::Float64Floor:
+    case Op::Float64Max:
+    case Op::Float64Min:
+    case Op::Float64Hypot:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// A number made a second time where it has always been made before is the
+// first one: `forward` says so of each such node, and `gone` that it is
+// not made.
+void number_values(Graph const& graph, std::vector<NodeId>& forward, std::vector<bool>& gone)
+{
+    Dominators const tree = dominators(graph);
+    auto const resolved = [&](NodeId id) {
+        while (id != no_node && forward[id] != no_node)
+            id = forward[id];
+        return id;
+    };
+    // One of each constant stands for all that are equal.
+    std::map<std::tuple<Rep, std::uint64_t, void const*, bool>, NodeId> constants;
+    auto const named = [&](NodeId id) {
+        id = resolved(id);
+        if (id == no_node || graph[id].op != Op::Constant)
+            return id;
+        Node const& node = graph[id];
+        return constants.try_emplace({ node.rep, node.bits, node.source, node.source32 }, id).first->second;
+    };
+    using Key = std::tuple<Op, Rep, std::uint8_t, NodeId, NodeId, std::uint64_t>;
+    std::map<Key, std::vector<NodeId>> made;
+    auto const over = [&](BlockId above, BlockId below) {
+        while (below != no_block && below != above)
+            below = tree.over[below];
+        return below == above;
+    };
+    for (BlockId const b : tree.order) {
+        for (NodeId const id : graph.blocks[b].nodes) {
+            Node const& node = graph[id];
+            if (gone[id] || !numbered(node.op))
+                continue;
+            NodeId left = named(node.inputs[0]);
+            NodeId right = named(node.inputs[1]);
+            bool const either_way = node.op == Op::Int32Add || node.op == Op::Int32Mul || node.op == Op::Int32And || node.op == Op::Int32Or
+                || node.op == Op::Int32Xor || node.op == Op::Int32Imul || node.op == Op::Float64Add || node.op == Op::Float64Mul;
+            if (either_way && right < left)
+                std::swap(left, right);
+            std::vector<NodeId>& same = made[{ node.op, node.rep, node.aux, left, right, node.bits }];
+            // (The code is written in the order of the blocks: a value is
+            // made before it is used in that order as well.)
+            auto const first = std::find_if(same.begin(), same.end(), [&](NodeId other) {
+                return (graph[other].block == b || (graph[other].block < b && over(graph[other].block, b)));
+            });
+            if (first == same.end()) {
+                same.push_back(id);
+            } else {
+                forward[id] = *first;
+                gone[id] = true;
+            }
+        }
+    }
+}
+
 }
 
 void optimize(Graph& graph)
@@ -3297,6 +3473,8 @@ void optimize(Graph& graph)
             }
         }
     }
+    // ---- the same number made twice
+    number_values(graph, forward, gone);
     for (Node& node : graph.nodes) {
         for (NodeId& input : node.inputs)
             input = resolved(input);

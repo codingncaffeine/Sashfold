@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace sashfold;
@@ -34,9 +35,13 @@ var mid = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
 var twice = (x) => mid(x, 1, 9) * 2;
 function bounded(a) { return twice(a) + mid(a + 1, 2, 8); }
 function inside(o, x) { return x >= o.lo && x <= o.hi && o.lo < o.hi; }
+function again(a, b, c) { let x = a * b; if (c > 0) { x = x + b * a; } return x - a * b; }
+function apart(a, b, c) { let x; if (c > 0) { x = a * b; } else { x = a * b + 1; } return x + a * b; }
+function turns(a, n) { let s = 0; for (let i = 0; i < n; i++) { s = (s + a * 3) | 0; if (i > 2) { s = s ^ (a * 3); } } return s; }
 var r = 0;
 for (let k = 0; k < 300; k++) r += sum(k % 20) + half(k % 9) + clamp(k, 3, 100) + (both(k, k - 5) ? 1 : 0) + name({ name: 1 });
 for (let k = 0; k < 300; k++) r += area({ w: k % 7, h: 2 }) + packed(k % 5, 3) + push([], k) + bounded(k % 13) + (inside({ lo: 1, hi: 5 }, k % 7) ? 1 : 0);
+for (let k = 0; k < 300; k++) r += again(k % 7, 3, k % 2) + apart(k % 5, 2, k % 3) + turns(k % 4, k % 9);
 String(r);
 )JS";
 
@@ -141,7 +146,7 @@ void check_well_formed(graph::Graph const& g)
 int main()
 {
     js::Interpreter in;
-    CHECK_EQ(test::eval_string(in, script), std::string("437662"));
+    CHECK_EQ(test::eval_string(in, script), std::string("447708"));
 
     std::optional<graph::Graph> const sum = graph_of(in, "sum");
     CHECK(sum.has_value());
@@ -315,6 +320,23 @@ int main()
         // A boolean is held as the value it is: none is boxed for the join.
         CHECK_EQ(count(passed, graph::Op::TagBool), std::size_t { 0 });
         CHECK_EQ(count(passed, graph::Op::Phi), std::size_t { 1 });
+    }
+    // The same number made twice: where it has always been made before it is
+    // that one (the second way round of a product too), and where only some
+    // of the ways there made it, it is made again.
+    for (auto const& [name, before, after] : { std::tuple { "again", std::size_t { 3 }, std::size_t { 1 } },
+             std::tuple { "apart", std::size_t { 3 }, std::size_t { 3 } }, std::tuple { "turns", std::size_t { 2 }, std::size_t { 1 } } }) {
+        std::optional<graph::Graph> const made = graph_of(in, name);
+        CHECK(made.has_value());
+        if (!made)
+            continue;
+        check_well_formed(*made);
+        CHECK_EQ(count(*made, graph::Op::Int32Mul), before);
+        graph::Graph passed = *made;
+        graph::optimize(passed);
+        check_well_formed(passed);
+        check_closed(passed);
+        CHECK_EQ(count(passed, graph::Op::Int32Mul), after);
     }
     if (named) {
         graph::Graph passed = *named;
