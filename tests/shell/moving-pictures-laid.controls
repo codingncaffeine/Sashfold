@@ -1,0 +1,28 @@
+# Planted-fault controls for tests/shell/moving-pictures-laid.script: a moving picture that lets the page through, is tiled, faded or turned looks the same played by the page's compositor as painted by the page.
+# Run by tools/shell-controls.sh, which says what each line means. Every run has the page on a thread of its own.
+script tests/shell/moving-pictures-laid.script
+env SASHFOLD_ENGINES=1 SASHFOLD_SCRIPT_THREADS=1
+
+# What is under a picture that lets it through is not put there.
+control under
+file src/ui/PageCompositor.cpp
+fails 17 27 28 45
+plant s~bool const has_under = placed\.under && ~bool const has_under = false \&\& placed.under \&\& ~
+
+# A transform's shift from the corner of its place is lost.
+control turned
+file src/paint/Painter.cpp
+fails 21 34 49
+plant s~    \(\*placed->transform\)\[5\] -= seen\.y;\n~    (*placed->transform)[5] -= seen.y + 64;\n~
+
+# A picture that lies on another of the compositor's stays with the compositor, which knows only the page under it.
+control shared
+file src/ui/Browser.cpp
+fails 23 40 41 42 51
+plant s~                picture\.never_apart = true;\n                tab\.moving_view = \{\};~                tab.moving_view = {};~
+
+# A filter over a picture is not looked for.
+control filtered
+file src/layout/Layout.cpp
+fails 39 50
+plant s~        if \(!read\)\n            continue;\n~        if (read || !read)\n            continue;\n~

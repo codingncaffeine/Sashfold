@@ -660,6 +660,127 @@ void test_a_video_shown_apart_looks_the_same()
     CHECK((before.pixel(30, 30) == Color::rgb(255, 136, 0)));
 }
 
+// A picture that lets through what is under it, one that is tiled, one that
+// is faded and one that is turned, each shown apart by its placement, look
+// as the page paints them; and one the host cannot place is said to be the
+// page's, and is painted with it.
+void test_placed_pictures_look_the_same()
+{
+    std::string const html = R"HTML(<!DOCTYPE html>
+<body style="margin:0;background:#246;height:640px">
+<style>div { position: absolute } .t { width: 100px; height: 60px }</style>
+<div style="left:4px;top:4px;width:60px;height:40px;background:linear-gradient(#f00,#0f0);border-radius:12px;overflow:hidden">
+  <img id="clear" style="display:block;width:96px;height:56px">
+</div>
+<div style="left:20px;top:20px;width:30px;height:10px;background:rgba(255,255,255,0.5)"></div>
+<div class="t" style="left:120px;top:4px;background:#a31 url(clear)"></div>
+<div class="t" style="left:4px;top:80px;background:#a31 url(solid) space"></div>
+<div class="t" style="left:120px;top:80px;opacity:0.4;background:#a31 url(clear2) 3px 5px / 90px 50px no-repeat"></div>
+<div class="t" style="left:20px;top:180px;background:url(turned) 0 0 / 96px 72px no-repeat;transform:rotate(30deg)"></div>
+<div class="t" style="left:140px;top:180px;background:url(turned2) 10px 5px / 48px 36px no-repeat;transform:matrix(1.5,0.2,-0.3,1.2,0,0)"></div>
+<div class="t" style="left:140px;top:190px;height:9px;background:rgba(0,0,0,0.5)"></div>
+<div class="t" style="left:4px;top:300px;background:url(held);transform:rotate(10deg)">more than the picture</div>
+<div class="t" style="left:120px;top:300px;background:url(shrunk) 0 0 / 10px 8px no-repeat"></div>
+</body>)HTML";
+    auto document = std::make_unique<dom::Document>();
+    html::parse_document_bytes_into(*document, html, nullptr);
+    dom::Element* const image = find_by_id(*document, "clear");
+    CHECK(image != nullptr);
+    if (!image)
+        return;
+    auto const see_through = [](int seed) {
+        std::shared_ptr<Bitmap> picture = patterned(48, 28, seed);
+        for (int y = 0; y < 28; ++y) {
+            for (int x = 0; x < 48; ++x) {
+                Color color = picture->pixel(x, y);
+                color.a = static_cast<std::uint8_t>(x < 10 ? 0 : x < 30 ? 255 : (x * 5 + y) & 255);
+                picture->set_pixel(x, y, color);
+            }
+        }
+        picture->natural.see_through = true;
+        return picture;
+    };
+    // (A turned picture is read between its pixels, by the page from its
+    // pixels already enlarged: a smooth one looks the same both ways.)
+    auto const smooth = [](int across) {
+        auto picture = std::make_shared<Bitmap>(48, 36);
+        for (int y = 0; y < 36; ++y) {
+            for (int x = 0; x < 48; ++x)
+                picture->set_pixel(x, y, Color::rgb(static_cast<std::uint8_t>(x * across), static_cast<std::uint8_t>(y * 4), 90));
+        }
+        return picture;
+    };
+    std::shared_ptr<Bitmap> const shown = see_through(40);
+    layout::ImageMap images;
+    images[image] = layout::PageImage { shown, 1 };
+    layout::BackgroundImages backgrounds;
+    backgrounds["clear"] = see_through(90);
+    backgrounds["clear2"] = see_through(10);
+    backgrounds["solid"] = patterned(30, 20, 60);
+    backgrounds["turned"] = smooth(3);
+    backgrounds["turned2"] = smooth(4);
+    backgrounds["held"] = patterned(48, 28, 5);
+    backgrounds["shrunk"] = see_through(5);
+    css::StyleMap const styles = css::resolve_styles(*document);
+    layout::LayoutResult const page = layout::layout_document(*document, styles, 260.0f, &images);
+    Bitmap painted(260, 400, page.canvas_background);
+    paint::paint_page(painted, page, 0, 0, &backgrounds, nullptr, nullptr);
+
+    std::vector<Bitmap const*> apart { shown.get() };
+    for (auto const& [address, bitmap] : backgrounds)
+        apart.push_back(bitmap.get());
+    Bitmap open(260, 400, page.canvas_background);
+    std::vector<paint::PaintedPicture> places;
+    paint::paint_page(open, page, 0, 0, &backgrounds, nullptr, &places, &apart);
+    ui::PicturePatches made;
+    ui::PicturePatches left;
+    std::size_t refused = 0;
+    for (paint::PaintedPicture const& place : places) {
+        if (place.refused) {
+            CHECK(place.bitmap == backgrounds["held"].get() || place.bitmap == backgrounds["shrunk"].get());
+            ++refused;
+            continue;
+        }
+        CHECK(place.placed != nullptr);
+        if (!place.placed)
+            continue;
+        auto patch = std::make_shared<Bitmap>(place.rect.width, place.rect.height, Color::rgb(9, 9, 9));
+        ui::compose_placed_patch(*patch, ui::patch_over(open, place.rect), *place.placed, *place.bitmap);
+        made.push_back({ place.rect, patch });
+        left.push_back({ place.rect, nullptr, std::shared_ptr<Bitmap const>(std::shared_ptr<void>(), place.bitmap), place.drawn, nullptr, place.placed });
+    }
+    CHECK_EQ(refused, 2u);
+    CHECK_EQ(made.size(), 6u);
+    CHECK(open.pixel(170, 220).a < 20); // open where the turned picture is
+    Bitmap composed = open;
+    ui::put_patches(composed, made, 0, 0);
+    Bitmap in_place = open;
+    ui::put_patches(in_place, left, 0, 0, &open);
+    // How far each is from the painted page at its worst, above the turned
+    // pictures and from there on.
+    for (Bitmap const* const result : { &composed, &in_place }) {
+        int worst[2] = { 0, 0 };
+        long long sum = 0;
+        std::size_t clear = 0;
+        for (int y = 0; y < 400; ++y) {
+            for (int x = 0; x < 260; ++x) {
+                Color const a = painted.pixel(x, y);
+                Color const b = result->pixel(x, y);
+                int const off = std::max({ std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b) });
+                worst[y >= 150] = std::max(worst[y >= 150], off);
+                sum += y >= 150 ? off : 0;
+                clear += b.a != 255;
+            }
+        }
+        CHECK_EQ(clear, 0u);
+        CHECK(worst[0] <= 2);
+        CHECK(worst[1] <= 40);
+        CHECK(sum < 260 * 250 / 2);
+        if (worst[0] > 2 || worst[1] > 40)
+            std::cerr << "test_video_layer: placed pictures are off by " << worst[0] << " and, turned, by " << worst[1] << " (in all " << sum << ")\n";
+    }
+}
+
 // The compositor puts a video's pictures on the page as they come due with
 // nobody else asking for them: the page's thread — here, this test — does
 // nothing at all for the whole second.
@@ -974,6 +1095,7 @@ int main(int argc, char** argv)
     test_frames_are_taken_back();
     test_a_track_says_what_changed();
     test_a_video_shown_apart_looks_the_same();
+    test_placed_pictures_look_the_same();
     test_the_compositor_shows_pictures_while_the_page_is_busy();
     return test::report("test_video_layer");
 }

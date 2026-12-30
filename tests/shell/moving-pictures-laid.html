@@ -1,0 +1,25 @@
+<!doctype html>
+<title>Moving pictures, laid</title>
+<style>
+  html { background: white; }
+  body { margin: 0; }
+  div { position: absolute; width: 256px; height: 192px; }
+  #clear { left: 0; top: 0; background: #0000ff url(../fixtures/animated/clear.webp) 0 0 / 256px 192px no-repeat; }
+  #over { left: 0; top: 160px; width: 256px; height: 16px; background: #00ffff; }
+  #tiled { left: 272px; top: 0; background: url(../fixtures/animated/moving.gif?tiled); }
+  #faded { left: 544px; top: 0; opacity: 0.6; background: url(../fixtures/animated/moving.gif?faded) 0 0 / 256px 192px; }
+  #turned { left: 0; top: 224px; transform: rotate(180deg); background: url(../fixtures/animated/moving.gif?turned) 0 0 / 256px 192px; }
+  #both { left: 272px; top: 224px; transform: rotate(180deg); background: url(../fixtures/animated/moving.gif?both) 0 0 / 256px 192px; color: #ff00ff; }
+  #both b { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background: #ff00ff; }
+  #blended { left: 544px; top: 224px; background: url(../fixtures/animated/moving.gif?blended) 0 0 / 256px 192px; }
+  #filter { left: 544px; top: 320px; height: 40px; backdrop-filter: invert(1); }
+  #pair { left: 0; top: 420px; width: 800px; height: 96px;
+    background: url(../fixtures/animated/clear.webp?pair) 0 0 / 256px 96px no-repeat, url(../fixtures/animated/moving.gif?pair) 0 0 / 256px 96px no-repeat; }
+</style>
+<div id="clear"></div><div id="over"></div>
+<div id="tiled"></div>
+<div id="faded"></div>
+<div id="turned"></div>
+<div id="both"><b></b></div>
+<div id="blended"></div><div id="filter"></div>
+<div id="pair"></div>

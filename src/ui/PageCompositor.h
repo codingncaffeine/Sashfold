@@ -17,6 +17,7 @@
 
 #include "core/Bitmap.h"
 #include "media/VideoPipeline.h"
+#include "paint/Painter.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -43,6 +44,9 @@ struct VideoLayer {
     // picture's is scaled as the page's painter scales a picture, so that
     // it looks the same shown apart as painted in the page.
     bool smooth = true;
+    // Where the picture goes in its place when that is more than the one
+    // rectangle `drawn`.
+    std::shared_ptr<paint::Placement const> placed = nullptr;
 };
 
 // A part of a page's picture made apart from it: a video's frame, scaled
@@ -61,6 +65,9 @@ struct PicturePatch {
     // The frame as it was decoded, in place of `frame`, where the pipeline
     // could keep it so: the window's compositor makes its colors.
     std::shared_ptr<gpu::YuvPicture const> decoded = nullptr;
+    // With `frame`: where it goes, in place of `drawn`, and what is under it
+    // (VideoLayer::placed).
+    std::shared_ptr<paint::Placement const> placed = nullptr;
 };
 using PicturePatches = std::vector<PicturePatch>;
 
@@ -90,6 +97,9 @@ struct PatchOver {
 PatchOver patch_over(Bitmap const& page, Rect const& rect);
 void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame,
     bool smooth = false);
+// The same for a picture that lets through what is under it, or that is
+// tiled, turned or scaled in its place (paint::Placement).
+void compose_placed_patch(Bitmap& patch, PatchOver const& over, paint::Placement const& placed, Bitmap const& frame);
 // The patches put on a page's picture that was put at (x, y) of `target`:
 // what a reader is shown.
 // A patch that was left to the window's compositor is put together here in

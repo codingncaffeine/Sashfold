@@ -720,16 +720,24 @@ add_test(NAME shell_newtab_panel
 add_test(NAME shell_moving_pictures
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
-# The same two with each page on a thread of its own, as a window has
-# them: an opaque moving picture is then one of the page's compositor's
-# layers, and its frames cost the page's thread nothing.
+# And those that are more than one opaque rectangle on the page: one that
+# lets the page through, one tiled, one faded, one turned.
+add_test(NAME shell_moving_pictures_laid
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures-laid.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_moving_pictures_laid_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures-laid.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The same with each page on a thread of its own, as a window has them: a
+# moving picture is then one of the page's compositor's layers, and its
+# frames cost the page's thread nothing.
 add_test(NAME shell_moving_pictures_threads
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/moving-pictures.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_newtab_wallpaper_threads
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
-set_tests_properties(shell_moving_pictures_threads shell_newtab_wallpaper_threads PROPERTIES
+set_tests_properties(shell_moving_pictures_threads shell_moving_pictures_laid_threads shell_newtab_wallpaper_threads PROPERTIES
   ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_addresses
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/addresses.script

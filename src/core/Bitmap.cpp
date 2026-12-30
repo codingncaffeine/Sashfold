@@ -264,6 +264,32 @@ void Bitmap::punch(Rect rect)
     }
 }
 
+void Bitmap::punch(Rect rect, std::vector<std::uint8_t> const& coverage)
+{
+    if (rect.is_empty() || coverage.size() < static_cast<std::size_t>(rect.width) * static_cast<std::size_t>(rect.height))
+        return;
+    int const x0 = std::max(rect.x, 0);
+    int const y0 = std::max(rect.y, 0);
+    int const x1 = std::min(rect.right(), m_width);
+    int const y1 = std::min(rect.bottom(), m_height);
+    for (int y = y0; y < y1; ++y) {
+        std::uint8_t const* const row = coverage.data() + static_cast<std::size_t>(y - rect.y) * static_cast<std::size_t>(rect.width);
+        for (int x = x0; x < x1; ++x) {
+            unsigned covered = row[x - rect.x];
+            if (covered == 0 || !writable(x, y))
+                continue;
+            if (!m_round_clips.empty())
+                covered = (covered * round_clip_coverage(x, y) + 127u) / 255u;
+            if (covered == 255) {
+                write_raw(x, y, Color::rgba(0, 0, 0, 0));
+                continue;
+            }
+            std::size_t const at = offset_of(x, y) + 3u;
+            m_pixels[at] = static_cast<std::uint8_t>((static_cast<unsigned>(m_pixels[at]) * (255u - covered) + 127u) / 255u);
+        }
+    }
+}
+
 namespace {
 
 // The corner radius a rectangle of this size can carry.

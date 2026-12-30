@@ -124,6 +124,9 @@ public:
         // The resolution the file gives for itself, in pixels per CSS px
         // (a PNG's pHYs, a JPEG's JFIF density); 0 when it gives none.
         float resolution = 0;
+        // A frame of a picture that moves, and some of its frames let
+        // through what is under them.
+        bool see_through = false;
     };
     NaturalSize natural;
     // The same picture in Display P3, when its file's profile holds colors
@@ -183,6 +186,9 @@ public:
     // someone else shows — a video's frame, put there by a compositor —
     // has its place kept in a page's painting.
     void punch(Rect rect);
+    // The same through a shape: `coverage` says how much of each of the
+    // rectangle's pixels it takes, a row after another.
+    void punch(Rect rect, std::vector<std::uint8_t> const& coverage);
 
     // A filled rectangle whose corners are quarter circles of the given
     // radius — integer geometry only, so it is byte-identical everywhere.

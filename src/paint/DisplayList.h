@@ -55,7 +55,8 @@ struct DisplayList {
         // `bounds` with corners of radius `data`, in whole pixels (the
         // built-in controls' shapes).
         FillRoundRect,
-        // `bounds` opened to what is shown behind the picture.
+        // `bounds` opened to what is shown behind the picture; as
+        // openings[data - 1] says, unless `data` is 0.
         Punch,
         // What lies inside rounded[data] and outside rounded[data + 1], in
         // `color`.
@@ -278,6 +279,15 @@ struct DisplayList {
         Color current;
     };
 
+    // An opening whose picture lets through what is under it: `under` is
+    // made what was painted over `place` until then, each time the list is
+    // played. With an outline, only what lies in it is opened.
+    struct Opening {
+        Rect place;
+        std::shared_ptr<Bitmap> under;
+        std::vector<svg::Polygon> outline;
+    };
+
     struct Group {
         // Where the group's plane lies in the plane it is put back on: its
         // items are drawn in the plane's own coordinates.
@@ -335,6 +345,7 @@ struct DisplayList {
     std::vector<Picture> pictures;
     std::vector<Shapes> shapes;
     std::vector<Backdrop> backdrops;
+    std::vector<Opening> openings;
     std::vector<Group> groups;
     // Whether anything in it reads what is painted under it from beyond its
     // own pixels (a backdrop filter): a part of such a list cannot be
@@ -376,6 +387,14 @@ public:
     void fill_rounded(RoundedRect const& shape, Color color);
     void fill_round_rect(Rect rect, int radius, Color color);
     void punch(Rect rect);
+    void punch(Rect rect, DisplayList::Opening opening);
+    // Where the next item goes, and what was recorded: for a painter that
+    // looks at a group it has just closed.
+    std::size_t position() const { return m_list.items.size(); }
+    DisplayList const& recorded() const { return m_list; }
+    // Makes that group — opened by the item `opened_by`, and the last thing
+    // recorded — an opening in its place.
+    void open_instead(std::size_t opened_by, DisplayList::Opening opening);
     void ring(RoundedRect const& outer, RoundedRect const& inner, Color color);
     void border_ring(RoundedRect const& outer, std::array<css::BorderSide const*, 4> const& sides);
     void tiles(DisplayList::Tiles tiles);

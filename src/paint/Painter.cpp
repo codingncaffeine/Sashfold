@@ -767,6 +767,9 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
 // gradient. The caller sets the target's clip. Mask layers are laid out
 // the same way (css-masking-1 §6).
 void note_picture(Context const& context, Bitmap const& picture, Rect drawn);
+bool named_apart(Context const& context, Bitmap const* picture);
+void refuse_picture(Context const& context, Bitmap const& picture);
+bool open_for_tiles(Context& context, std::shared_ptr<Bitmap const> const& picture, DisplayList::Tiles const& tiles);
 
 void paint_image_layer(Context& context, css::BackgroundImage const& image, std::shared_ptr<Bitmap const> bitmap,
     css::BackgroundRepeatPair repeat, css::BackgroundPosition const& position, css::BackgroundSize const& size,
@@ -901,8 +904,8 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, std:
     // A picture that moves and that the host shows itself (a layer of the
     // page's compositor): its one tile's place is left open, through the
     // clips the layer is painted through, and said, as a video's is.
-    if (bitmap && context.shown_apart != nullptr && !(start_x + step_x < end_x) && !(start_y + step_y < end_y)
-        && std::find(context.shown_apart->begin(), context.shown_apart->end(), bitmap.get()) != context.shown_apart->end()) {
+    bool const apart = bitmap && named_apart(context, bitmap.get());
+    if (apart && !bitmap->natural.see_through && !(start_x + step_x < end_x) && !(start_y + step_y < end_y)) {
         Rect const tile = snap(start_x, start_y, w, h);
         context.target.punch(tile);
         note_picture(context, *bitmap, tile);
@@ -931,6 +934,8 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, std:
     tiles.end_x = end_x;
     tiles.end_y = end_y;
     tiles.clip = clip_rect;
+    if (apart && open_for_tiles(context, tiles.picture, tiles))
+        return;
     context.target.tiles(std::move(tiles));
 }
 
@@ -3013,6 +3018,209 @@ void note_picture(Context const& context, Bitmap const& picture, Rect drawn)
     }
 }
 
+// Whether the host shows the picture itself.
+bool named_apart(Context const& context, Bitmap const* picture)
+{
+    return context.shown_apart != nullptr
+        && std::find(context.shown_apart->begin(), context.shown_apart->end(), picture) != context.shown_apart->end();
+}
+
+// The host is told that a picture it meant to show is the page's to paint.
+void refuse_picture(Context const& context, Bitmap const& picture)
+{
+    if (context.pictures != nullptr)
+        context.pictures->push_back({ &picture, Rect {}, Rect {}, nullptr, true });
+}
+
+// The part of a rectangle that the clip and the target let show.
+Rect seen_of(Context const& context, Rect rect)
+{
+    rect = intersect(rect, Rect { 0, 0, context.target.width(), context.target.height() });
+    if (std::optional<Rect> const& clip = context.target.clip())
+        rect = intersect(rect, *clip);
+    return rect;
+}
+
+// The opening for a placement whose place shows `seen` of the target, and
+// the placement's own picture of what is under it.
+DisplayList::Opening opening_for(Placement& placed, Rect seen)
+{
+    auto under = std::make_shared<Bitmap>(seen.width, seen.height, Color::rgb(0, 0, 0));
+    placed.under = under;
+    return { seen, std::move(under), {} };
+}
+
+void note_placed(Context const& context, Bitmap const& picture, Rect seen, std::shared_ptr<Placement const> placed)
+{
+    if (context.pictures == nullptr)
+        return;
+    seen.x += context.origin_x;
+    seen.y += context.origin_y;
+    context.pictures->push_back({ &picture, seen, seen, std::move(placed), false });
+}
+
+// The most tiles of one picture that the host is asked to put.
+constexpr std::size_t most_tiles_apart = 1024;
+
+// A moving picture that lets through what is under it, or that is tiled:
+// its place is left open, with what was painted there kept, and the host is
+// told where the tiles go. False when the page is to paint it.
+bool open_for_tiles(Context& context, std::shared_ptr<Bitmap const> const& picture, DisplayList::Tiles const& tiles)
+{
+    auto placed = std::make_shared<Placement>();
+    placed->see_through = picture->natural.see_through;
+    // The tiles as play_tiles goes through them, those that show.
+    Rect const all = seen_of(context, tiles.clip);
+    if (all.is_empty())
+        return false;
+    bool too_many = false;
+    auto const spans = [&too_many](float start, float end, float step, float size, int from, int to) {
+        std::vector<Placement::Span> found;
+        int gone_through = 0;
+        for (float at = start; at < end; at += step) {
+            int const first = round_px(at);
+            int const extent = round_px(at + size) - first;
+            if (extent > 0 && first < to && first + extent > from)
+                found.push_back({ first, extent });
+            if (found.size() > most_tiles_apart || ++gone_through > 100000 || !(step > 0)) {
+                too_many = !(step > 0) ? found.size() > 1 : true;
+                break;
+            }
+        }
+        return found;
+    };
+    placed->across = spans(tiles.start_x, tiles.end_x, tiles.step_x, tiles.width, all.x, all.right());
+    placed->down = spans(tiles.start_y, tiles.end_y, tiles.step_y, tiles.height, all.y, all.bottom());
+    std::size_t const count = placed->across.size() * placed->down.size();
+    if (count == 0 && !too_many)
+        return false;
+    // One drawn at under half its size is averaged from more of its pixels
+    // than a host reads; and tiles that let through what is under them meet
+    // without a seam only at their own size.
+    bool const shrunk = tiles.width * 2 < static_cast<float>(picture->width()) || tiles.height * 2 < static_cast<float>(picture->height());
+    bool const own_size = std::all_of(placed->across.begin(), placed->across.end(), [&](Placement::Span const& span) { return span.size == picture->width(); })
+        && std::all_of(placed->down.begin(), placed->down.end(), [&](Placement::Span const& span) { return span.size == picture->height(); });
+    if (too_many || count > most_tiles_apart || shrunk || (count > 1 && placed->see_through && !own_size)) {
+        refuse_picture(context, *picture);
+        return false;
+    }
+    Placement::Span const& left = placed->across.front();
+    Placement::Span const& right = placed->across.back();
+    Placement::Span const& top = placed->down.front();
+    Placement::Span const& bottom = placed->down.back();
+    Rect const reached { left.at, top.at, right.at + right.size - left.at, bottom.at + bottom.size - top.at };
+    Rect const seen = intersect(all, reached);
+    if (seen.is_empty())
+        return false;
+    for (Placement::Span& span : placed->across)
+        span.at -= seen.x;
+    for (Placement::Span& span : placed->down)
+        span.at -= seen.y;
+    // Made smaller, it is read between its pixels.
+    if (count == 1 && placed->see_through && (left.size < picture->width() || top.size < picture->height())) {
+        placed->transform = std::array<double, 9> { static_cast<double>(left.size) / picture->width(), 0, static_cast<double>(left.at), 0,
+            static_cast<double>(top.size) / picture->height(), static_cast<double>(top.at), 0, 0, 1 };
+        placed->across.clear();
+        placed->down.clear();
+    }
+    context.target.punch(seen, opening_for(*placed, seen));
+    note_placed(context, *picture, seen, std::move(placed));
+    return true;
+}
+
+// A transformed group just recorded, `opened_by` the item that opened it:
+// when all it holds is one picture that the host shows itself, the group
+// becomes an opening of the shape the picture lands in, and the host is
+// told how it gets there. A group that holds such a picture and more is
+// painted as it is, and the host told so.
+void open_transformed(Context& context, std::size_t opened_by)
+{
+    using Kind = DisplayList::Kind;
+    if (context.shown_apart == nullptr || context.shown_apart->empty())
+        return;
+    DisplayList const& list = context.target.recorded();
+    std::shared_ptr<Bitmap const> picture;
+    std::size_t at_item = 0;
+    std::size_t held = 0;
+    for (std::size_t at = opened_by + 1; at + 1 < list.items.size(); ++at) {
+        DisplayList::Item const& item = list.items[at];
+        if (item.kind == Kind::FillRect && item.color.a == 0)
+            continue;
+        ++held;
+        std::shared_ptr<Bitmap const> const found = item.kind == Kind::Picture ? list.pictures[item.data].bitmap
+            : item.kind == Kind::Tiles                                        ? list.tiles[item.data].picture
+            : item.kind == Kind::BorderImage                                  ? list.border_images[item.data].picture
+                                                                              : nullptr;
+        if (found && named_apart(context, found.get())) {
+            if (picture)
+                refuse_picture(context, *found);
+            picture = found;
+            at_item = at;
+        }
+    }
+    if (!picture)
+        return;
+    DisplayList::Item const& item = list.items[at_item];
+    DisplayList::Group const& group = list.groups[list.items[opened_by].data];
+    DisplayList::Clip const& clip = list.clips[item.clip];
+    std::array<double, 9> const& h = group.to_target.h;
+    Rect drawn = item.bounds;
+    bool fits = held == 1 && item.kind != Kind::BorderImage && clip.rounds == 0 && group.to_target.is_affine();
+    if (fits && item.kind == Kind::Tiles) {
+        DisplayList::Tiles const& tiles = list.tiles[item.data];
+        fits = !(tiles.start_x + tiles.step_x < tiles.end_x) && !(tiles.start_y + tiles.step_y < tiles.end_y);
+        drawn = snap(tiles.start_x, tiles.start_y, tiles.width, tiles.height);
+    }
+    fits = fits && !drawn.is_empty();
+    double const across = fits ? static_cast<double>(drawn.width) / picture->width() : 0;
+    double const down = fits ? static_cast<double>(drawn.height) / picture->height() : 0;
+    // (Under half its size it is averaged from more than a host reads.)
+    fits = fits && std::hypot(h[0], h[3]) * across >= 0.5 && std::hypot(h[1], h[4]) * down >= 0.5;
+    if (!fits) {
+        refuse_picture(context, *picture);
+        return;
+    }
+    Rect inside = intersect(drawn, Rect { 0, 0, group.area.width, group.area.height });
+    if (clip.rect)
+        inside = intersect(inside, *clip.rect);
+    // From the picture's own pixels to its rectangle on the group's plane,
+    // and through the transform.
+    css::PlaneTransform to_plane;
+    to_plane.h = { across, 0, static_cast<double>(group.area.x + drawn.x), 0, down, static_cast<double>(group.area.y + drawn.y), 0, 0, 1 };
+    css::PlaneTransform const lands = group.to_target * to_plane;
+    svg::Polygon outline;
+    double left = 1e9;
+    double top = 1e9;
+    double right = -1e9;
+    double bottom = -1e9;
+    for (auto const& [x, y] : { std::pair { inside.x, inside.y }, std::pair { inside.right(), inside.y },
+             std::pair { inside.right(), inside.bottom() }, std::pair { inside.x, inside.bottom() } }) {
+        double to_x = 0;
+        double to_y = 0;
+        group.to_target.map(group.area.x + x, group.area.y + y, to_x, to_y);
+        outline.push_back({ static_cast<float>(to_x), static_cast<float>(to_y) });
+        left = std::min(left, to_x);
+        top = std::min(top, to_y);
+        right = std::max(right, to_x);
+        bottom = std::max(bottom, to_y);
+    }
+    auto const whole = [](double value) { return static_cast<int>(std::clamp(value, -1.0e8, 1.0e8)); };
+    Rect const box { whole(std::floor(left)), whole(std::floor(top)), whole(std::ceil(right)) - whole(std::floor(left)),
+        whole(std::ceil(bottom)) - whole(std::floor(top)) };
+    Rect const seen = inside.is_empty() ? Rect {} : seen_of(context, box);
+    if (seen.is_empty())
+        return; // nothing of it shows, and the group draws nothing
+    auto placed = std::make_shared<Placement>();
+    placed->see_through = picture->natural.see_through;
+    placed->transform = lands.h;
+    (*placed->transform)[2] -= seen.x;
+    (*placed->transform)[5] -= seen.y;
+    DisplayList::Opening opening = opening_for(*placed, seen);
+    opening.outline.push_back(std::move(outline));
+    context.target.open_instead(opened_by, std::move(opening));
+    note_placed(context, *picture, seen, std::move(placed));
+}
+
 // A picture made smaller for where it is drawn, kept for the next paint as
 // every engine keeps an image decoded at its displayed size: averaging a
 // large photo down to its box on every paint was most of a paint of a page
@@ -3095,13 +3303,26 @@ void play_picture(Bitmap& target, std::shared_ptr<Bitmap const> const& bitmap, R
 // frame, or a picture that moves — is not drawn: its place is left open.
 void draw_picture(Context& context, Fragment::ImageBox const& box, Rect drawn)
 {
-    bool const apart = context.shown_apart != nullptr
-        && std::find(context.shown_apart->begin(), context.shown_apart->end(), box.bitmap.get()) != context.shown_apart->end();
-    if (apart)
-        context.target.punch(drawn);
-    else
-        context.target.picture(box.bitmap, drawn, box.video && !box.crisp);
-    note_picture(context, *box.bitmap, drawn);
+    bool apart = named_apart(context, box.bitmap.get());
+    if (apart && box.bitmap->natural.see_through) {
+        DisplayList::Tiles one;
+        one.width = one.step_x = static_cast<float>(drawn.width);
+        one.height = one.step_y = static_cast<float>(drawn.height);
+        one.start_x = static_cast<float>(drawn.x);
+        one.start_y = static_cast<float>(drawn.y);
+        one.end_x = static_cast<float>(drawn.right());
+        one.end_y = static_cast<float>(drawn.bottom());
+        one.clip = drawn;
+        apart = open_for_tiles(context, box.bitmap, one);
+        if (!apart)
+            context.target.picture(box.bitmap, drawn, false);
+    } else {
+        if (apart)
+            context.target.punch(drawn);
+        else
+            context.target.picture(box.bitmap, drawn, box.video && !box.crisp);
+        note_picture(context, *box.bitmap, drawn);
+    }
     // SASHFOLD_PAINT_TRACE=1: every picture drawn — its size, where, and
     // how many of its pixels are not transparent — the instrument for an
     // image laid out and not seen: rasterized empty, or drawn and covered.
@@ -3289,6 +3510,26 @@ void paint_media_controls(Context& context, Fragment const& fragment)
         target.text(target.add_run(std::move(time)), g.time.x, baseline, ink, false);
     }
     target.set_clip(before);
+}
+
+// A place opened in the target, what it held kept first where the opening
+// asks for it.
+void play_punch(Bitmap& target, DisplayList const& list, DisplayList::Item const& item, int left = 0, int top = 0)
+{
+    Rect const bounds { item.bounds.x - left, item.bounds.y - top, item.bounds.width, item.bounds.height };
+    if (item.data == 0) {
+        target.punch(bounds);
+        return;
+    }
+    DisplayList::Opening const& opening = list.openings[item.data - 1];
+    opening.under->blit(target, left - opening.place.x, top - opening.place.y);
+    if (opening.outline.empty()) {
+        target.punch(bounds);
+        return;
+    }
+    svg::Mask const mask = svg::rasterize_exact(opening.outline, svg::FillRule::NonZero, opening.place.x, opening.place.y,
+        opening.place.right(), opening.place.bottom());
+    target.punch(Rect { mask.left - left, mask.top - top, mask.width, mask.height }, mask.alpha);
 }
 
 // Polygons filled with a color, drawn, as far as `limit` reaches.
@@ -4691,6 +4932,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     recorded.from_target = *from_target;
     recorded.transparent = context.blends;
     recorded.blend = root.style ? root.style->mix_blend : css::BlendMode::Normal;
+    std::size_t const opened_by = context.target.position();
     context.target.begin_group(DisplayList::Kind::Transform, std::move(recorded));
     {
         ViewportFor const turned(std::optional<Area> {});
@@ -4702,6 +4944,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
         paint_stacking_context(inside, root, is_canvas_background_owner, true);
     }
     context.target.end_group();
+    open_transformed(context, opened_by);
 }
 
 // A group through its transform, drawn: each pixel of the target it reaches
@@ -5090,7 +5333,7 @@ std::size_t play_moved(DisplayList const& list, std::size_t at, Plane& plane)
         target.fill_round_rect(moved(item.bounds, left, top), static_cast<int>(item.data), item.color);
         break;
     case Kind::Punch:
-        target.punch(moved(item.bounds, left, top));
+        play_punch(target, list, item, left, top);
         break;
     case Kind::Ring:
         play_ring(target, list.rounded[item.data], list.rounded[item.data + 1], item.color);
@@ -5187,7 +5430,7 @@ std::size_t play_one(DisplayList const& list, std::size_t at, Plane& plane)
         target.fill_round_rect(item.bounds, static_cast<int>(item.data), item.color);
         break;
     case Kind::Punch:
-        target.punch(item.bounds);
+        play_punch(target, list, item);
         break;
     case Kind::Ring:
         play_ring(target, list.rounded[item.data], list.rounded[item.data + 1], item.color);

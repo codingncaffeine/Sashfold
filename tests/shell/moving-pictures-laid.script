@@ -1,0 +1,52 @@
+# Moving pictures that are more than one opaque rectangle on the page: one
+# that lets the page through, one tiled, one faded, one turned upside down,
+# one turned with something else in its box, and one under a filter that
+# reads it. Each is a box of 256 by 192 showing a 16 by 12 picture (sixteen
+# times as large, but for the tiled one), the page's 0,0 at 0,76 of the
+# window. Along the foot of the page, one that lets the page through lies
+# on another that moves. Run with the page painting them itself, and with
+# the page on a thread of its own, where the first four are layers of its
+# compositor and the others stay the page's: the pixels are the same.
+# clear.webp: 80 ms red at 1..5, 1..5; 120 ms half of green at 6..10, 3..7;
+# then 80 ms with red and some yellow; nothing anywhere else.
+# moving.gif: 70 ms navy; 100 ms red at 1..5, 1..5; 70 ms lime at 6..10,
+# 3..7; 70 ms yellow at 10..14, 6..10.
+resize 800 600
+open moving-pictures-laid.html
+assert-pixel 56 132 #ff0000
+assert-pixel 136 164 #0000ff
+assert-pixel 56 244 #00ffff
+assert-pixel 275 79 #000080
+assert-pixel 600 132 #6666b3
+assert-pixel 200 436 #000080
+assert-pixel 56 524 #ff0000
+assert-pixel 136 540 #000080
+mark
+
+advance 80
+assert-pixel 56 132 #0000ff
+assert-pixel 136 164 #00807f
+assert-pixel 56 244 #00ffff
+assert-pixel 275 79 #ff0000
+assert-pixel 355 115 #ff0000
+assert-pixel 360 117 #000080
+assert-pixel 600 132 #ff6666
+assert-pixel 200 436 #ff0000
+assert-pixel 56 356 #000080
+assert-pixel 472 436 #ff0000
+assert-pixel 522 486 #ff00ff
+assert-pixel 600 356 #ff0000
+assert-pixel 680 404 #ffff7f
+assert-pixel 56 524 #ff0000
+assert-pixel 136 540 #008040
+assert-pixel 200 580 #000080
+
+advance 100
+assert-pixel 136 164 #00807f
+assert-pixel 275 79 #000080
+assert-pixel 280 81 #00ff00
+assert-pixel 680 164 #66ff66
+assert-pixel 120 404 #00ff00
+assert-pixel 680 404 #ff00ff
+assert-pixel 136 540 #00ff00
+assert-relayouts 0

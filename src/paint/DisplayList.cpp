@@ -116,6 +116,21 @@ void Recorder::punch(Rect rect)
     add(DisplayList::Kind::Punch, rect, Color {}, 0);
 }
 
+void Recorder::punch(Rect rect, DisplayList::Opening opening)
+{
+    m_list.openings.push_back(std::move(opening));
+    add(DisplayList::Kind::Punch, rect, Color {}, static_cast<std::uint32_t>(m_list.openings.size()));
+}
+
+void Recorder::open_instead(std::size_t opened_by, DisplayList::Opening opening)
+{
+    m_list.items.resize(opened_by + 1);
+    DisplayList::Item& item = m_list.items[opened_by];
+    m_list.openings.push_back(std::move(opening));
+    item.kind = DisplayList::Kind::Punch;
+    item.data = static_cast<std::uint32_t>(m_list.openings.size());
+}
+
 void Recorder::ring(RoundedRect const& outer, RoundedRect const& inner, Color color)
 {
     m_list.rounded.push_back(outer);
@@ -175,6 +190,7 @@ void DisplayList::clear()
     pictures.clear();
     shapes.clear();
     backdrops.clear();
+    openings.clear();
     groups.clear();
     reads_around = false;
     watched.reset();

@@ -7,7 +7,11 @@
 #include "layout/Layout.h"
 #include "paint/DisplayList.h"
 
+#include <array>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace sashfold::paint {
 
@@ -33,10 +37,35 @@ namespace sashfold::paint {
 // left open instead (Bitmap::punch) — through the same clips, the rounded
 // ones too — and everything the page paints over it lies over the opening.
 // The target's alpha then says, pixel by pixel, how much of the layer shows.
+// How the host is to put a picture in the place left open for it, where
+// that is more than one opaque rectangle. All of it is counted from the
+// corner of PaintedPicture::rect.
+struct Placement {
+    // What was painted in the place under the picture, which lets it
+    // through or does not fill the place.
+    std::shared_ptr<Bitmap const> under;
+    bool see_through = false;
+    // The picture's tiles: one for each of `across` in each of `down`.
+    struct Span {
+        int at = 0;
+        int size = 0;
+    };
+    std::vector<Span> across;
+    std::vector<Span> down;
+    // Or, in place of tiles, where a point of the picture, in its own
+    // pixels, goes (gpu::Layer::transform): three rows of three, the last
+    // of them 0 0 1.
+    std::optional<std::array<double, 9>> transform;
+};
 struct PaintedPicture {
     Bitmap const* bitmap = nullptr;
     Rect rect;
     Rect drawn;
+    std::shared_ptr<Placement const> placed = nullptr;
+    // Named in `shown_apart`, and painted with the page after all: it goes
+    // where the host could not put it (inside a transformed box that holds
+    // more than the picture, say). The rectangles say nothing.
+    bool refused = false;
 };
 // While one is held, the carets of the page's fields are drawn or not as
 // it says: the shell blinks them. Per thread, as each page paints on its own.

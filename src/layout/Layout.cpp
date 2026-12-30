@@ -2,6 +2,7 @@
 
 #include "core/Exif.h"
 #include "css/AnchorStyle.h"
+#include "css/Animation.h"
 #include "css/ShapeOutside.h"
 #include "layout/FloatOutline.h"
 #include "paint/Effects.h"
@@ -20861,14 +20862,14 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
                 css::BackgroundRepeatPair const repeat = at(style.background_repeats, i, css::BackgroundRepeatPair {});
                 bool const one_tile = (repeat.x == css::BackgroundRepeat::NoRepeat && repeat.y == css::BackgroundRepeat::NoRepeat)
                     || at(style.background_sizes, i, css::BackgroundSize {}).kind == css::BackgroundSize::Kind::Cover;
-                bool const plain = one_tile && at(style.background_attachments, i, css::BackgroundAttachment::Scroll) == css::BackgroundAttachment::Scroll
+                bool const plain = at(style.background_attachments, i, css::BackgroundAttachment::Scroll) == css::BackgroundAttachment::Scroll
                     && at(style.background_blends, i, css::BlendMode::Normal) == css::BlendMode::Normal && !style.background_clips_text();
-                found(image.url, true, plain);
+                found(image.url, true, plain, one_tile);
             }
         }
         auto const other = [&](css::BackgroundImage const& image) {
             if (!image.url.empty() && addresses.contains(image.url))
-                found(image.url, false, false);
+                found(image.url, false, false, true);
         };
         if (style.border_image)
             other(style.border_image->source);
@@ -20879,22 +20880,83 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
         if (style.list_style_image)
             other(*style.list_style_image);
     };
-    std::function<void(Fragment const&, dom::Element const*, bool, bool)> walk
-        = [&](Fragment const& box, dom::Element const* owner, bool anywhere, bool changed) {
+    // Where the pictures are shown, and where a box reads what is painted
+    // under it (all of the page, for a box that may be seen elsewhere than
+    // it was laid out).
+    struct PlaceRect {
+        float x;
+        float y;
+        float width;
+        float height;
+    };
+    struct Shown {
+        Bitmap const* bitmap;
+        std::string address;
+        PlaceRect where;
+    };
+    std::vector<Shown> places;
+    std::vector<PlaceRect> reads_under;
+    // What the boxes around a box do to where and how it is seen.
+    struct Around {
+        // Its rows on the page need not be where it is seen; and it moves
+        // with something other than the page.
+        bool anywhere = false;
+        bool loose = false;
+        // What it paints is changed on its way to the page; or no more than
+        // turned, scaled or faded.
+        bool changed = false;
+        bool laid = false;
+        // The transforms it is seen through, if any.
+        std::optional<css::PlaneTransform> through;
+    };
+    auto const place_of = [](Fragment const& box, Around const& around) {
+        PlaceRect const everywhere { -1e9f, -1e9f, 2e9f, 2e9f };
+        if (around.loose)
+            return everywhere;
+        if (!around.through)
+            return PlaceRect { box.x, box.y, box.width, box.height };
+        double left = 0;
+        double top = 0;
+        double right = 0;
+        double bottom = 0;
+        if (!around.through->map_rect(static_cast<double>(box.x), static_cast<double>(box.y), static_cast<double>(box.width),
+                static_cast<double>(box.height), left, top, right, bottom))
+            return everywhere;
+        return PlaceRect { static_cast<float>(left), static_cast<float>(top), static_cast<float>(right - left), static_cast<float>(bottom - top) };
+    };
+    std::function<void(Fragment const&, dom::Element const*, Around)> walk
+        = [&](Fragment const& box, dom::Element const* owner, Around around) {
         if (box.element)
             owner = box.element;
-        // Whether its rows on the page are where it is seen.
-        anywhere = anywhere || box.fixed || box.transform || box.sticky_dy != 0 || box.scroll_range_x > 0 || box.scroll_range_y > 0;
-        // Whether what it paints is changed on its way to the page.
-        changed = changed || (box.style != nullptr && (box.style->opacity < 1 || box.style->paints_through_effects()));
+        around.loose = around.loose || box.fixed || box.sticky_dy != 0 || box.scroll_range_x > 0 || box.scroll_range_y > 0;
+        around.anywhere = around.anywhere || around.loose || box.transform;
+        if (box.transform) {
+            css::PlaneTransform const own = box.transform->about(static_cast<double>(box.x), static_cast<double>(box.y));
+            around.through = around.through ? *around.through * own : own;
+        }
+        around.laid = around.laid || box.transform || (box.style != nullptr && box.style->opacity < 1);
+        if (ComputedStyle const* const style = box.style) {
+            bool const animated = style->animation != nullptr
+                && std::any_of(style->animation->names.begin(), style->animation->names.end(), [](auto const& name) { return name.has_value(); });
+            around.changed = around.changed || animated || style->paints_through_effects();
+            if (style->backdrop_filter != nullptr || style->mix_blend != css::BlendMode::Normal)
+                reads_under.push_back(place_of(box, around));
+        }
+        bool const anywhere = around.anywhere;
+        bool const kept = around.loose || around.changed;
         if (box.image && box.image->bitmap && bitmaps.contains(box.image->bitmap.get())) {
             Fragment::ImageBox const& image = *box.image;
             float const top = image.drawn ? std::min(image.y, image.drawn->y) : image.y;
             float const bottom = image.drawn ? std::max(image.y + image.height, image.drawn->y + image.drawn->height) : image.y + image.height;
             if (anywhere || (bottom >= view_top && top <= view_bottom))
                 uses.shown.insert(image.bitmap.get());
-            if (anywhere || changed || image.crisp || image.video)
+            if (kept || image.crisp || image.video)
                 uses.not_apart.insert(image.bitmap.get());
+            if (around.laid)
+                uses.laid.insert(image.bitmap.get());
+            float& area = uses.area[image.bitmap.get()];
+            area = std::max(area, image.width * image.height);
+            places.push_back({ image.bitmap.get(), {}, place_of(box, around) });
         }
         if (!addresses.empty()) {
             ComputedStyle const* const style = box.background_style ? box.background_style : box.style;
@@ -20905,11 +20967,16 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
                     || (page.canvas_background_from_body && box.element && box.element->is_html("body")
                         && box.element->parent() == root_element);
                 bool const seen = canvas || anywhere || (box.y + box.height >= view_top && box.y <= view_bottom);
-                named_by(*style, [&](std::string const& address, bool background, bool plain) {
+                named_by(*style, [&](std::string const& address, bool background, bool plain, bool one_tile) {
                     if (canvas && background)
                         uses.on_canvas.insert(address);
-                    if (canvas || anywhere || changed || !plain || box.background_style != nullptr)
+                    if (canvas || kept || !plain || box.background_style != nullptr)
                         uses.named_not_apart.insert(address);
+                    if (around.laid || !one_tile)
+                        uses.named_laid.insert(address);
+                    float& area = uses.named_area[address];
+                    area = std::max(area, box.width * box.height);
+                    places.push_back({ nullptr, address, place_of(box, around) });
                     if (seen)
                         uses.named_in_view.insert(address);
                     std::vector<dom::Element const*>& elements = uses.named[address];
@@ -20920,9 +20987,21 @@ PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap con
         }
         // (What content-visibility skipped is never painted.)
         for (Fragment const& child : box.children)
-            walk(child, owner, anywhere, changed);
+            walk(child, owner, around);
     };
-    walk(page.root, nullptr, false, false);
+    walk(page.root, nullptr, {});
+    for (Shown const& shown : places) {
+        bool const read = std::any_of(reads_under.begin(), reads_under.end(), [&](PlaceRect const& other) {
+            return other.x < shown.where.x + shown.where.width && shown.where.x < other.x + other.width
+                && other.y < shown.where.y + shown.where.height && shown.where.y < other.y + other.height;
+        });
+        if (!read)
+            continue;
+        if (shown.bitmap)
+            uses.not_apart.insert(shown.bitmap);
+        else
+            uses.named_not_apart.insert(shown.address);
+    }
     return uses;
 }
 

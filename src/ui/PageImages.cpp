@@ -246,6 +246,7 @@ void PlayingPicture::take_frame_locked()
     shown->width = m_width;
     shown->height = m_height;
     shown->bitmap = frame_of(m_animation);
+    shown->bitmap.natural.see_through = !m_always_opaque;
     m_shown = std::move(shown);
 }
 

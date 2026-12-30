@@ -6770,15 +6770,16 @@ struct Browser::Impl {
                         // Where the painting left a video's place open, and
                         // whose pictures go there.
                         Tab const& its = page.tabs.front();
+                        page.settle_refused_layers(page.tabs.front());
                         if (!its.video_pipelines.empty()) {
                             ChromeLayout const c = page.layout_chrome();
                             for (paint::PaintedPicture const& placed : its.painted_pictures) {
                                 auto const layer = its.video_pipelines.find(placed.bitmap);
-                                if (layer == its.video_pipelines.end())
+                                if (layer == its.video_pipelines.end() || placed.refused)
                                     continue;
                                 layers.push_back({ Rect { c.content.x + placed.rect.x, c.content.y + placed.rect.y, placed.rect.width, placed.rect.height },
                                     Rect { c.content.x + placed.drawn.x, c.content.y + placed.drawn.y, placed.drawn.width, placed.drawn.height },
-                                    layer->second, dynamic_cast<PlayingPicture const*>(layer->second.get()) == nullptr });
+                                    layer->second, dynamic_cast<PlayingPicture const*>(layer->second.get()) == nullptr, placed.placed });
                             }
                         }
                     }
@@ -19241,16 +19242,56 @@ struct Browser::Impl {
         dirty.mark();
     }
 
-    // The animated pictures of the page in front. One that is opaque and
-    // that the page shows plainly — an <img>, or a background of one tile,
-    // with nothing done to it on the way to the page — is shown apart from
-    // the page's painting, as a video is: the page paints its place open
-    // once, and the page's compositor puts each frame there, so a frame
-    // costs this thread nothing. Any other takes its frames here: each a new
+    // After a painting of the page: a moving picture that was to be shown
+    // apart and that the painting could not leave a place for goes back to
+    // the page, and so does one laid by a placement of its own (it stands on
+    // what was painted under it) where another picture shown apart shares
+    // part of its place.
+    void settle_refused_layers(Tab& tab)
+    {
+        auto const back_to_the_page = [&tab](Bitmap const* bitmap) {
+            for (auto& [where, picture] : tab.moving) {
+                if (!picture.apart || picture.shown.get() != bitmap)
+                    continue;
+                picture.never_apart = true;
+                tab.moving_view = {}; // (looked at again at the next turn)
+            }
+        };
+        for (std::size_t i = 0; i < tab.painted_pictures.size(); ++i) {
+            paint::PaintedPicture const& one = tab.painted_pictures[i];
+            if (one.refused) {
+                back_to_the_page(one.bitmap);
+                continue;
+            }
+            if (!one.placed)
+                continue;
+            for (std::size_t j = 0; j < tab.painted_pictures.size(); ++j) {
+                paint::PaintedPicture const& other = tab.painted_pictures[j];
+                if (j == i || other.refused || !tab.video_pipelines.contains(other.bitmap))
+                    continue;
+                if (other.rect.x < one.rect.right() && one.rect.x < other.rect.right() && other.rect.y < one.rect.bottom()
+                    && one.rect.y < other.rect.bottom()) {
+                    back_to_the_page(one.bitmap);
+                    break;
+                }
+            }
+        }
+    }
+
+    // The animated pictures of the page in front. One that the page shows
+    // as an <img> or a background — whole, tiled, faded or through a
+    // transform — is shown apart from the page's painting, as a video is:
+    // the page paints its place open once, and the page's compositor puts
+    // each frame there, so a frame costs this thread nothing. (A small one
+    // that is not simply an opaque rectangle stays the page's, unless
+    // something else on it is shown apart: a page with layers is painted
+    // as one picture, which costs a page that scrolls more than a small
+    // picture does.) Any other takes its frames here: each a new
     // bitmap that the boxes showing the last one are handed where they
     // stand, so a frame costs a paint of the bands the picture lies in and
     // no layout. Neither plays out of view, in a tab not shown or in a
     // window nobody can see; each goes on from the frame it had.
+    static constexpr float least_laid_area = 200 * 200;
     bool advance_page_pictures()
     {
         Tab* const tab = const_cast<Tab*>(tab_with_moving_pictures());
@@ -19322,11 +19363,18 @@ struct Browser::Impl {
             // leaves its place open (a painting that did not, three looks
             // running, means it never will: a background of more tiles than
             // its style said, say).
-            bool const can_be_apart = layers && !picture.never_apart && picture.playing->always_opaque()
+            bool const plain = picture.playing->always_opaque() && !uses.laid.contains(picture.shown.get()) && !uses.named_laid.contains(where);
+            auto const area = uses.area.find(picture.shown.get());
+            auto const named_area = uses.named_area.find(where);
+            bool const large = std::max(area == uses.area.end() ? 0.0f : area->second, named_area == uses.named_area.end() ? 0.0f : named_area->second)
+                >= least_laid_area;
+            // (Out of view it is the page's, which plays nothing: a page with
+            // no layers in it is scrolled by the window.)
+            bool const can_be_apart = layers && in_view && !picture.never_apart && (plain || large || !tab->video_pipelines.empty())
                 && !uses.not_apart.contains(picture.shown.get()) && !uses.named_not_apart.contains(where);
-            if (can_be_apart && picture.apart && !picture.placed && in_view) {
+            if (can_be_apart && picture.apart && !picture.placed) {
                 bool const said = std::any_of(tab->painted_pictures.begin(), tab->painted_pictures.end(),
-                    [&](paint::PaintedPicture const& placed) { return placed.bitmap == picture.shown.get(); });
+                    [&](paint::PaintedPicture const& placed) { return placed.bitmap == picture.shown.get() && !placed.refused; });
                 if (said)
                     picture.placed = true;
                 else if (++picture.unplaced > 3)
@@ -19339,7 +19387,7 @@ struct Browser::Impl {
                     picture.unplaced = 0;
                     layers_changed = true;
                 }
-                picture.playing->play_apart(clock_for_layers(), in_view);
+                picture.playing->play_apart(clock_for_layers(), true);
                 continue;
             }
             if (picture.apart) {
@@ -29212,7 +29260,9 @@ struct Browser::Impl {
                     black.clip = place;
                     black.color = Color::rgb(0, 0, 0);
                     plan.layers.push_back(black);
-                    if (patch.frame || patch.decoded) {
+                    if (patch.frame && patch.placed) {
+                        add_placed_layers(patch, c.content.x + patch.rect.x, c.content.y + patch.rect.y, place);
+                    } else if (patch.frame || patch.decoded) {
                         gpu::Layer video;
                         video.picture = patch.frame;
                         video.yuv = patch.decoded;
@@ -29228,6 +29278,52 @@ struct Browser::Impl {
                     if (patch.bitmap)
                         add(patch.bitmap, c.content.x + patch.rect.x, c.content.y + patch.rect.y, false);
                 }
+            }
+        }
+    }
+
+    // A picture put in its place by a placement, as layers: what is under
+    // it, then the picture where the placement says. (`x`, `y`: where the
+    // place's corner is in the window; `place` what of it can be seen.)
+    void add_placed_layers(PicturePatch const& patch, int x, int y, Rect place)
+    {
+        paint::Placement const& placed = *patch.placed;
+        gpu::Layer under;
+        under.clip = place;
+        under.picture = placed.under;
+        under.x = x;
+        under.y = y;
+        if (placed.under)
+            plan.layers.push_back(under);
+        gpu::Layer one;
+        one.picture = patch.frame;
+        one.clip = place;
+        if (placed.transform) {
+            one.transform = *placed.transform;
+            (*one.transform)[2] += x;
+            (*one.transform)[5] += y;
+            plan.layers.push_back(std::move(one));
+            return;
+        }
+        int const own_width = patch.frame->width();
+        int const own_height = patch.frame->height();
+        for (paint::Placement::Span const& down : placed.down) {
+            for (paint::Placement::Span const& across : placed.across) {
+                Rect const tile { x + across.at, y + down.at, across.size, down.size };
+                if (tile.x >= place.right() || tile.right() <= place.x || tile.y >= place.bottom() || tile.bottom() <= place.y)
+                    continue;
+                gpu::Layer laid = one;
+                if (tile.width == own_width && tile.height == own_height) {
+                    laid.x = tile.x;
+                    laid.y = tile.y;
+                    laid.blend = placed.see_through;
+                } else if (!placed.see_through) {
+                    laid.dest = tile;
+                } else {
+                    laid.transform = std::array<double, 9> { static_cast<double>(tile.width) / own_width, 0, static_cast<double>(tile.x), 0,
+                        static_cast<double>(tile.height) / own_height, static_cast<double>(tile.y), 0, 0, 1 };
+                }
+                plan.layers.push_back(std::move(laid));
             }
         }
     }

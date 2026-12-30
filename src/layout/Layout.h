@@ -699,13 +699,22 @@ struct PictureUses {
     std::unordered_set<std::string> on_canvas;
     // The bitmaps and the addresses that some box shows in a way a host
     // cannot show apart from the page's painting (as a layer of its own,
-    // put where the painting left open): under a transform, an opacity, a
-    // filter, a mask or a clip path, fixed or stuck or inside a box that
-    // scrolls, with each pixel kept a block (image-rendering), tiled more
-    // than once or fixed to the viewport as a background, on the canvas, or
-    // as anything but an <img> or a background layer.
+    // put where the painting left open): under a filter, a mask or a clip
+    // path, in a box an animation runs on, fixed or stuck or inside a box
+    // that scrolls, with each pixel kept a block (image-rendering), fixed
+    // to the viewport as a background, on the canvas, as anything but an
+    // <img> or a background layer, or where another box blends with what is
+    // under it or filters it.
     std::unordered_set<Bitmap const*> not_apart;
     std::unordered_set<std::string> named_not_apart;
+    // Those that some box shows as more than one rectangle laid straight on
+    // the page: under a transform or an opacity, or tiled.
+    std::unordered_set<Bitmap const*> laid;
+    std::unordered_set<std::string> named_laid;
+    // The largest area, in square pixels, a box in view shows each of them
+    // over.
+    std::unordered_map<Bitmap const*, float> area;
+    std::unordered_map<std::string, float> named_area;
 };
 PictureUses picture_uses(LayoutResult const& page, std::unordered_set<Bitmap const*> const& bitmaps,
     std::unordered_set<std::string> const& addresses, float view_top, float view_bottom);
