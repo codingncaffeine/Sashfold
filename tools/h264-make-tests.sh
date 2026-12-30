@@ -45,6 +45,13 @@ for i in range(len(data) // size):
 
 x264=(-c:v libx264 -crf 30 -g 12)
 make cavlc-baseline 176x96 "${x264[@]}" -profile:v baseline -x264-params "ref=3"
+# frame_num wrapping around (at 16) with several references held: slices
+# that begin with the list as the standard orders it, and slices that
+# reorder it; and sixteen references held while pictures nothing refers to
+# are decoded.
+INPUT="testsrc2=size=176x96:rate=24:duration=2" make wrap-in-order 176x96 -c:v libx264 -crf 30 -g 250 -profile:v baseline -x264-params "ref=4:scenecut=0"
+INPUT="testsrc2=size=176x96:rate=24:duration=2" make wrap-reordered 176x96 -c:v libx264 -crf 30 -g 250 -bf 2 -x264-params "ref=4:weightp=2:b-pyramid=normal:scenecut=0"
+INPUT="testsrc2=size=176x96:rate=24:duration=2" make refs-sixteen 176x96 -c:v libx264 -crf 30 -g 250 -bf 3 -x264-params "ref=16:scenecut=0"
 make cavlc-high 176x96 "${x264[@]}" -bf 2 -x264-params "cabac=0:8x8dct=1:ref=2"
 make temporal-direct 176x96 "${x264[@]}" -bf 3 -x264-params "direct=temporal:b-pyramid=none:ref=2"
 make temporal-direct-cavlc 176x96 "${x264[@]}" -bf 2 -x264-params "direct=temporal:cabac=0"

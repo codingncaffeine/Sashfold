@@ -30,6 +30,26 @@ struct Device::SharedPool {
 // ahead and the one being shown. Beyond that a picture is read back.
 constexpr std::size_t shared_entries_limit = 12;
 
+namespace {
+
+// The Vulkan loader and the drivers it started: once for the process, kept
+// to its end. A driver takes something of the process each time it is
+// loaded that it does not give back, and a page can open videos for as long
+// as it is read: with an instance for each, the 30th decoder of a process
+// found no NVIDIA device any more.
+struct Started {
+    std::mutex mutex;
+    void* library = nullptr;
+    VkInstance instance = nullptr;
+};
+Started& started()
+{
+    static Started* const kept = new Started; // (never taken down: a page's thread may still decode at exit)
+    return *kept;
+}
+
+}
+
 Device::~Device()
 {
     if (m_device && m_shared) {
@@ -55,10 +75,6 @@ Device::~Device()
             m_vk.destroy_command_pool(m_device, m_decode_pool, nullptr);
         m_vk.destroy_device(m_device, nullptr);
     }
-    if (m_instance)
-        m_vk.destroy_instance(m_instance, nullptr);
-    if (m_vk.library)
-        dlclose(m_vk.library);
 }
 
 bool Device::open(Codec const& codec, std::string& error)
@@ -77,7 +93,11 @@ bool Device::open(Codec const& codec, std::string& error)
 
 bool Device::load(std::string& error)
 {
-    m_vk.library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    Started& kept = started();
+    std::lock_guard const lock(kept.mutex);
+    if (!kept.library)
+        kept.library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    m_vk.library = kept.library;
     if (!m_vk.library) {
         error = "Vulkan is not installed (libvulkan.so.1)";
         return false;
@@ -95,13 +115,13 @@ bool Device::load(std::string& error)
     }
     VkApplicationInfo const application { st_application_info, nullptr, "Sashfold", 1, "Sashfold", 1, api_version_1_3 };
     VkInstanceCreateInfo const info { st_instance_create_info, nullptr, 0, &application, 0, nullptr, 0, nullptr };
-    if (m_vk.create_instance(&info, nullptr, &m_instance) != vk_success) {
-        m_instance = nullptr;
+    if (!kept.instance && m_vk.create_instance(&info, nullptr, &kept.instance) != vk_success) {
+        kept.instance = nullptr;
         error = "no Vulkan driver would start";
         return false;
     }
-    bool const all = instance_function("vkDestroyInstance", m_vk.destroy_instance)
-        && instance_function("vkEnumeratePhysicalDevices", m_vk.enumerate_physical_devices)
+    m_instance = kept.instance;
+    bool const all = instance_function("vkEnumeratePhysicalDevices", m_vk.enumerate_physical_devices)
         && instance_function("vkGetPhysicalDeviceProperties", m_vk.get_physical_device_properties)
         && instance_function("vkGetPhysicalDeviceQueueFamilyProperties2", m_vk.get_physical_device_queue_family_properties2)
         && instance_function("vkEnumerateDeviceExtensionProperties", m_vk.enumerate_device_extension_properties)

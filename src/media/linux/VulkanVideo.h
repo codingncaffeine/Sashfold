@@ -691,7 +691,6 @@ struct Vk {
     VkResult (*enumerate_instance_version)(std::uint32_t*) = nullptr;
     VkResult (*create_instance)(VkInstanceCreateInfo const*, void const*, VkInstance*) = nullptr;
 
-    void (*destroy_instance)(VkInstance, void const*) = nullptr;
     VkResult (*enumerate_physical_devices)(VkInstance, std::uint32_t*, VkPhysicalDevice*) = nullptr;
     void (*get_physical_device_properties)(VkPhysicalDevice, VkPhysicalDeviceProperties*) = nullptr;
     void (*get_physical_device_queue_family_properties2)(VkPhysicalDevice, std::uint32_t*, VkQueueFamilyProperties2*) = nullptr;

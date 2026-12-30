@@ -341,7 +341,7 @@ int main(int argc, char** argv)
     // tools/h264-make-tests.sh: the coding tools one by one.
     std::initializer_list<char const*> const tools = { "cavlc-baseline", "cavlc-high", "temporal-direct", "temporal-direct-cavlc", "partitions-all",
         "partitions-all-8x8", "slices", "scaling-matrix", "deblock-offsets", "no-deblock", "constrained-intra", "cropped", "intra-only", "edges",
-        "low-qp" };
+        "low-qp", "wrap-in-order", "wrap-reordered", "refs-sixteen" };
     // Interlaced (MBAFF) clips: the processor's decoder's alone, the
     // hardware paths being handed frames only.
     std::initializer_list<char const*> const interlaced = { "mbaff-cabac", "mbaff-cavlc", "mbaff-slices", "mbaff-temporal", "mbaff-8x8-cavlc",

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -194,8 +195,8 @@ public:
     }
 
     std::string const& device() const override { return m_device.name(); }
-    // NVIDIA's driver (seen on 615.78.08): see H264Accelerator.
-    bool mishandles_long_term_and_wrap() const override { return m_device.name().find("NVIDIA") != std::string::npos; }
+    // NVIDIA's driver (seen on 615.78.08 and 620.85.02): see H264Accelerator.
+    bool mishandles_long_term() const override { return by_nvidia(); }
     int slots() const override { return static_cast<int>(picture_count); }
 
     void reset() override { m_device.request_reset(); }
@@ -311,6 +312,27 @@ public:
         }
         std::memset(out + at, 0, static_cast<std::size_t>(range - at));
 
+        // Frame numbers as the decoder can put them in order. 8.2.4.1 counts
+        // a short-term reference from before frame_num wrapped as below zero
+        // (FrameNumWrap); NVIDIA's driver compares the numbers as they are
+        // given, and once they wrapped begins a slice's list with the wrong
+        // pictures. All that is read of them is how far apart they are,
+        // around a turn of frame_num (8.2.4.3.1): so the picture and its
+        // references are counted from the oldest of them, and none wraps.
+        int const max_frame_num = 1 << sps.log2_max_frame_num;
+        int oldest = 0;
+        if (by_nvidia()) {
+            for (H264Reference const& r : picture.references) {
+                if (!r.long_term && r.frame_num > picture.frame_num)
+                    oldest = std::min(oldest, r.frame_num - max_frame_num);
+            }
+        }
+        auto const number_of = [&](int frame_num) {
+            if (oldest < 0)
+                frame_num = (frame_num > picture.frame_num ? frame_num - max_frame_num : frame_num) - oldest;
+            return static_cast<std::uint16_t>(frame_num);
+        };
+
         // The references, each a slot with the facts the decoder reads.
         std::vector<StdVideoDecodeH264ReferenceInfo> reference_infos(picture.references.size());
         std::vector<VkVideoDecodeH264DpbSlotInfoKHR> slot_infos(picture.references.size());
@@ -321,14 +343,14 @@ public:
                 return false;
             // A frame's reference: neither field flag (those name a field of a
             // field pair), long-term when it is.
-            reference_infos[i] = { r.long_term ? 0x4u : 0u, static_cast<std::uint16_t>(r.frame_num), 0, { r.poc_top, r.poc_bottom } };
+            reference_infos[i] = { r.long_term ? 0x4u : 0u, r.long_term ? static_cast<std::uint16_t>(r.frame_num) : number_of(r.frame_num), 0, { r.poc_top, r.poc_bottom } };
             slot_infos[i] = { st_video_decode_h264_dpb_slot_info, nullptr, &reference_infos[i] };
             slots[i] = { st_video_reference_slot_info, &slot_infos[i], r.slot, &m_device.resource(static_cast<std::size_t>(r.slot)) };
         }
         VkVideoPictureResourceInfoKHR& resource = m_device.resource(static_cast<std::size_t>(picture.slot));
         resource.codedExtent = { width, height };
         StdVideoDecodeH264ReferenceInfo const setup_info { picture.long_term ? 0x4u : 0u,
-            static_cast<std::uint16_t>(picture.long_term ? picture.long_term_frame_idx : picture.frame_num), 0,
+            picture.long_term ? static_cast<std::uint16_t>(picture.long_term_frame_idx) : number_of(picture.frame_num), 0,
             { picture.poc_top, picture.poc_bottom } };
         VkVideoDecodeH264DpbSlotInfoKHR const setup_slot_info { st_video_decode_h264_dpb_slot_info, nullptr, &setup_info };
         VkVideoReferenceSlotInfoKHR const setup { st_video_reference_slot_info, &setup_slot_info, picture.slot, &resource };
@@ -337,16 +359,12 @@ public:
         std::vector<VkVideoReferenceSlotInfoKHR> bound = slots;
         bound.push_back(setup);
         bound.back().slotIndex = -1;
-        // A picture nothing will refer to activates no slot: it is decoded
-        // into its picture and read back, and the slot stays free.
-        bool const keep = picture.is_reference;
-
         H264SliceHeader const& first = *picture.first_slice;
         StdVideoDecodeH264PictureInfo info_std {};
         info_std.flags = (picture.intra ? 0x2u : 0u) | (picture.idr ? 0x4u : 0u) | (picture.is_reference ? 0x10u : 0u);
         info_std.seq_parameter_set_id = static_cast<std::uint8_t>(sps.id);
         info_std.pic_parameter_set_id = static_cast<std::uint8_t>(picture.pps->id);
-        info_std.frame_num = static_cast<std::uint16_t>(picture.frame_num);
+        info_std.frame_num = number_of(picture.frame_num);
         info_std.idr_pic_id = static_cast<std::uint16_t>(first.idr_pic_id);
         info_std.PicOrderCnt[0] = picture.poc_top;
         info_std.PicOrderCnt[1] = picture.poc_bottom;
@@ -360,7 +378,9 @@ public:
         info.srcBufferOffset = 0;
         info.srcBufferRange = range;
         info.dstPictureResource = resource;
-        info.pSetupReferenceSlot = keep ? &setup : nullptr;
+        // Named for a picture nothing will refer to as well: is_reference
+        // above is what says whether the slot is kept.
+        info.pSetupReferenceSlot = &setup;
         info.referenceSlotCount = static_cast<std::uint32_t>(slots.size());
         info.pReferenceSlots = slots.data();
         if (!m_device.decode(info, picture.slot, bound, m_parameters))
@@ -377,6 +397,14 @@ public:
     void share_pictures(bool share) override { m_device.share_pictures(share); }
 
 private:
+    // Whether it is a driver whose faults are gone around. (SASHFOLD_VIDEO_QUIRKS=0
+    // hands it every stream as it is, to see whether a newer one still has them.)
+    bool by_nvidia() const
+    {
+        static bool const trusted = [] { char const* const set = std::getenv("SASHFOLD_VIDEO_QUIRKS"); return set != nullptr && set[0] == '0'; }();
+        return !trusted && m_device.name().find("NVIDIA") != std::string::npos;
+    }
+
     static StdVideoH264ScalingLists scaling_of(H264ScalingLists const& lists)
     {
         StdVideoH264ScalingLists out {};

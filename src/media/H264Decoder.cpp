@@ -415,11 +415,10 @@ std::optional<Nv12Picture> H264Decoder::decode_picture(Picture const& unit)
     }
     // A picture the driver is known to predict wrongly is not given to
     // it; the caller takes the stream to another decoder.
-    if (m_accelerator->mishandles_long_term_and_wrap() && !first.idr) {
+    if (m_accelerator->mishandles_long_term() && !first.idr) {
         bool const long_term = std::any_of(m_dpb.begin(), m_dpb.end(), [](Entry const& e) { return e.has(2); })
             || std::any_of(first.mmco.begin(), first.mmco.end(), [](H264Mmco const& m) { return m.op == 3 || m.op == 6; });
-        bool const wraps = sps->max_num_ref_frames > 1 && first.frame_num < m_prev_ref_frame_num;
-        if (long_term || wraps) {
+        if (long_term) {
             m_counts.declined++;
             return std::nullopt;
         }
