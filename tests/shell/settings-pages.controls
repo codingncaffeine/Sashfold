@@ -23,9 +23,9 @@ fails 148
 plant s~            least > 0 && style\.font_size > 0 && style\.font_size < least\)~            least > 0 \&\& style.font_size > 0 \&\& style.font_size < 0)~
 
 control recent
-file src/ui/Browser.cpp
+file src/ui/BrowserInput.cpp
 fails 77 79
-plant s~            if \(tabs\.size\(\) > 1 && settings\(\)\.ctrl_tab_recent\)~            if (tabs.size() > 1 \&\& settings().ctrl_tab_recent \&\& tabs.empty())~
+plant s~        if \(tabs\.size\(\) > 1 && settings\(\)\.ctrl_tab_recent\)~        if (tabs.size() > 1 \&\& settings().ctrl_tab_recent \&\& tabs.empty())~
 
 control infront
 file src/ui/Browser.cpp
@@ -33,11 +33,11 @@ fails 57 58
 plant s~        open_tab_beside\(from \? from->container : std::string\(\), url, active, settings\(\)\.open_tabs_in_front\);~        open_tab_beside(from ? from->container : std::string(), url, active, false);~
 
 control visits
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 229
-plant s~        if \(!history_store \|\| !entry \|\| entry->internal \|\| entry->unloaded \|\| is_private\(tab\.container\)\)~        if (!history_store || !entry || entry->internal || entry->unloaded)~
+plant s~    if \(!history_store \|\| !entry \|\| entry->internal \|\| entry->unloaded \|\| is_private\(tab\.container\)\)~    if (!history_store || !entry || entry->internal || entry->unloaded)~
 
 control ends
-file src/ui/Browser.cpp
+file src/ui/BrowserSession.cpp
 fails 251
-plant s~        if \(engine_self \|\| !private_session \|\| any_private_tab\(\)\)\n            return;\n        private_session = false;~        if (engine_self || !private_session || any_private_tab() || !tabs.empty())\n            return;\n        private_session = false;~
+plant s~    if \(engine_self \|\| !private_session \|\| any_private_tab\(\)\)\n        return;\n    private_session = false;~    if (engine_self || !private_session || any_private_tab() || !tabs.empty())\n        return;\n    private_session = false;~

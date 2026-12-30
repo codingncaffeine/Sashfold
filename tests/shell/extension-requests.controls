@@ -10,13 +10,13 @@ plant s~    watch->tab = owner\.tab;~    watch->tab = -1;~
 
 # What the rules did in a tab's page is counted on into the next.
 control count
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 36 43
-plant s~        if \(!tab\.side && tab\.id != 0\)\n            extensions->requests\(\)\.page_begins~        if (false)\n            extensions->requests().page_begins~
+plant s~    if \(!tab\.side && tab\.id != 0\)\n        extensions->requests\(\)\.page_begins~    if (false)\n        extensions->requests().page_begins~
 
 # A navigation an extension refused is shown as one a filter list refused.
 control page
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 40 54
 plant s~error\.starts_with\("blocked by an extension: "\)~error.starts_with("never: ")~
 

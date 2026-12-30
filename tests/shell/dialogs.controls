@@ -28,6 +28,6 @@ plant s~    if \(page_unloading\(\) \|\| \(sandbox_flags & sandboxing::modals\)\
 
 # A page told to ask no more goes on asking.
 control silence
-file src/ui/Browser.cpp
+file src/ui/BrowserPrompts.cpp
 fails 88 91
-plant s~            tab\.dialogs_silenced = true;~            tab.dialogs_silenced = false;~
+plant s~        tab\.dialogs_silenced = true;~        tab.dialogs_silenced = false;~

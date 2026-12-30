@@ -4,18 +4,18 @@ script tests/shell/extension-proxy.script
 
 # The servers an extension names are passed over for the reader's settings.
 control force
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 34 35 78 79
-plant s~            config = control->proxy\.system \? system_proxy : control->proxy\.config;~            config = control->proxy.system ? system_proxy : proxy_config_of(settings(), system_proxy);~
+plant s~        config = control->proxy\.system \? system_proxy : control->proxy\.config;~        config = control->proxy.system ? system_proxy : proxy_config_of(settings(), system_proxy);~
 
 # An extension that was turned off keeps its say over the proxy.
 control off
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 88 89 91
-plant s~            if \(!entry\.enabled \|\| entry\.proxy\.empty\(\) \|\| \(found~            if (entry.proxy.empty() || (found~
+plant s~        if \(!entry\.enabled \|\| entry\.proxy\.empty\(\) \|\| \(found~        if (entry.proxy.empty() || (found~
 
 # A change of the proxy settings is told under a name no one listens for.
 control told
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 27 64
 plant s~\\"name\\":\\"proxy\.settings\.onChange\\"~\\"name\\":\\"proxy.settings.onChanged\\"~

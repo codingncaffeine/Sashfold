@@ -1,6 +1,6 @@
 #pragma once
 
-// The chrome's text, for the surfaces the shell draws outside Browser.cpp
+// The chrome's text, for the surfaces the shell draws outside its own files
 // (the file chooser of its own): measured and drawn in the chrome's face, as
 // the tab strip and the menus are.
 

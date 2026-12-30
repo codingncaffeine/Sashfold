@@ -6,7 +6,7 @@ binary shell_sites
 
 # The box is there from the first question on.
 control first
-file src/ui/Browser.cpp
+file src/ui/BrowserPrompts.cpp
 fails 9 117 127
 plant s~ && tab\.dialogs_asked > 0;~ \&\& tab.dialogs_asked >= 0;~
 

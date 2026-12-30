@@ -1,0 +1,1029 @@
+#include "ui/BrowserImpl.h"
+
+namespace sashfold::ui {
+
+void Browser::Impl::call_front(std::function<void(Browser&)> const& job)
+{
+    Tab* const tab = address_panel ? panel_tab() : address_dock ? dock_tab() : active_tab();
+    Engine* const engine = tab ? engine_of(*tab) : nullptr;
+    if (!engine)
+        return;
+    if (!engine->threaded) {
+        ask(*tab, job);
+        return;
+    }
+    struct Done {
+        std::mutex mutex;
+        std::condition_variable told;
+        bool begun = false;
+        bool given_up = false;
+        bool done = false;
+    };
+    std::shared_ptr<Done> const done = std::make_shared<Done>();
+    ask(*tab, [job, done](Browser& page) {
+        {
+            std::lock_guard<std::mutex> const lock(done->mutex);
+            if (done->given_up)
+                return;
+            done->begun = true;
+        }
+        job(page);
+        {
+            std::lock_guard<std::mutex> const lock(done->mutex);
+            done->done = true;
+        }
+        done->told.notify_one();
+    });
+    std::unique_lock<std::mutex> lock(done->mutex);
+    // (A page that waits for the reader's answer comes to nothing else
+    // before it has one: the job is let go of, not waited for.)
+    while (!done->told.wait_for(lock, std::chrono::milliseconds(20), [&done] { return done->done; })) {
+        if (!done->begun && (dialogs->has_question(engine) || engine->waits_for_sign_in)) {
+            done->given_up = true;
+            break;
+        }
+    }
+    lock.unlock();
+    hear_pages();
+}
+
+void Browser::Impl::paint_for_shell(Browser& shell)
+{
+    Impl& page = *shell.m_impl;
+    Engine& engine = *page.engine_self;
+    std::uint64_t const paints = page.profile.paints;
+    std::uint64_t const video_paints = page.profile.video_paints;
+    Bitmap const& painted = shell.frame();
+    bool const whole = page.profile.paints != paints || !engine.picture;
+    if (!whole && page.profile.video_paints == video_paints)
+        return;
+    engine.picture = std::make_shared<PagePicture const>(std::make_shared<Bitmap const>(painted));
+    ++engine.pictures;
+    if (whole)
+        ++engine.whole_pictures;
+}
+
+void Browser::Impl::take_picture()
+{
+    Tab* const tab = active_tab();
+    if (!tab)
+        return;
+    tell_shown();
+    if (page_threads) {
+        // What the page's thread last published; nothing is asked for.
+        Engine* const engine = engine_of(*tab);
+        std::lock_guard<std::mutex> const lock(engine->mutex);
+        if (engine != picture_of) {
+            // Another tab's page is the one shown now: its picture as
+            // it stands, which is none until it has painted once.
+            picture_of = engine;
+            shown_picture = engine->picture;
+            shown_patches = engine->patches;
+            shown_scroll = engine->scroll_picture;
+            scroll_current = shown_scroll != nullptr;
+            wheels_sent.clear();
+            inner_wheels_sent.clear();
+            engine->pictures_taken = engine->pictures;
+            engine->whole_pictures_taken = engine->whole_pictures;
+            return;
+        }
+        if (engine->pictures != engine->pictures_taken) {
+            content_dirty = true;
+            if (engine->whole_pictures != engine->whole_pictures_taken)
+                content_whole = true;
+            engine->pictures_taken = engine->pictures;
+            engine->whole_pictures_taken = engine->whole_pictures;
+            shown_picture = engine->picture;
+            shown_patches = engine->patches;
+            // A picture said without another to scroll (a video's new
+            // frame painted alone) is ahead of the one there is.
+            scroll_current = false;
+        }
+        if (shown_scroll != engine->scroll_picture) {
+            shown_scroll = engine->scroll_picture;
+            scroll_current = shown_scroll != nullptr;
+            // The steps the page has taken are in its picture.
+            while (shown_scroll && !wheels_sent.empty() && wheels_sent.front().first <= shown_scroll->wheels_applied)
+                wheels_sent.pop_front();
+            while (shown_scroll && !inner_wheels_sent.empty() && inner_wheels_sent.front().step <= shown_scroll->wheels_applied)
+                inner_wheels_sent.pop_front();
+            content_dirty = true;
+        }
+        return;
+    }
+    ask(*tab, paint_for_shell);
+    Engine& engine = *tab->engine;
+    if (engine.pictures != engine.pictures_taken) {
+        content_dirty = true;
+        if (engine.whole_pictures != engine.whole_pictures_taken)
+            content_whole = true;
+        engine.pictures_taken = engine.pictures;
+        engine.whole_pictures_taken = engine.whole_pictures;
+    }
+    shown_picture = engine.picture;
+}
+
+HistoryEntry Browser::Impl::without_page(HistoryEntry const& entry)
+{
+    HistoryEntry bare;
+    bare.url = entry.url;
+    bare.final_url = entry.final_url;
+    bare.title = entry.title;
+    bare.content_type = entry.content_type;
+    bare.status = entry.status;
+    bare.from_cache = entry.from_cache;
+    bare.internal = entry.internal;
+    bare.error = entry.error;
+    bare.scroll_y = entry.scroll_y;
+    bare.unloaded = entry.unloaded;
+    bare.pushed = entry.pushed;
+    return bare;
+}
+
+Browser::Impl::Said Browser::Impl::say()
+{
+    Said said;
+    Tab& tab = tabs.front();
+    said.history.reserve(tab.history.size());
+    for (HistoryEntry const& entry : tab.history)
+        said.history.push_back(without_page(entry));
+    said.index = tab.index;
+    said.status = tab.status;
+    said.favicon = tab.favicon;
+    said.favicon_key = tab.favicon_key;
+    said.navigating = tab.navigating.has_value()
+        || std::any_of(pending.begin(), pending.end(), [](Pending const& load) { return load.tab == 0; });
+    if (tab.navigating)
+        said.load_address = tab.navigating->load.url.serialize();
+    else if (auto const load = std::find_if(pending.begin(), pending.end(), [](Pending const& one) { return one.tab == 0; }); load != pending.end())
+        said.load_address = load->url.serialize();
+    said.loads_heard = tab.loads_heard;
+    said.loads_begun = tab.loads_begun;
+    said.fullscreen = page_fullscreen();
+    said.menu_open = menus_open();
+    said.modal = said.menu_open || hints_active;
+    said.guards_leaving = tab.realm && tab.realm->guards_leaving();
+    said.field_message = own_field_message();
+    said.picker = own_picker();
+    said.find_status = find_status(tab);
+    said.window_request = window_request;
+    window_request = Browser::WindowRequest::None;
+    if (bookmarks_known != bookmarks.changes()) {
+        said.bookmarks = bookmarks;
+        bookmarks_known = bookmarks.changes();
+    }
+    said.requests = std::move(shell_requests);
+    shell_requests.clear();
+    if (tab.panel && tab.document) {
+        // As wide as its document asks to be, as each browser sizes a
+        // popup of its own: Chrome's is the narrowest its content fits
+        // in, Firefox's the width at which nothing in it has to wrap.
+        // Neither depends on the room the popup has now, so a width in
+        // percent of that room does not hold it small.
+        bool const firefox = tab.current() && tab.current()->final_url.scheme == "moz-extension";
+        float const across = firefox ? tab.content_widths.max : tab.content_widths.min;
+        said.wanted_width = static_cast<int>(std::ceil(across > 0 ? across : tab.layout.root.width));
+        said.wanted_height = static_cast<int>(std::ceil(tab.layout.page_height));
+    }
+    return said;
+}
+
+void Browser::Impl::hear(Tab& tab, Said said)
+{
+    Engine& engine = *tab.engine;
+    bool const front = &tab == active_tab();
+    bool changed = tab.index != said.index || tab.history.size() != said.history.size() || tab.status != said.status
+        || tab.favicon != said.favicon || tab.navigating.has_value() != said.navigating;
+    for (std::size_t i = 0; !changed && i < said.history.size(); ++i) {
+        HistoryEntry const& was = tab.history[i];
+        HistoryEntry const& is = said.history[i];
+        changed = was.title != is.title || was.internal != is.internal || was.error != is.error
+            || was.unloaded != is.unloaded || was.url.serialize() != is.url.serialize()
+            || was.final_url.serialize() != is.final_url.serialize();
+    }
+    tab.history = std::move(said.history);
+    tab.index = said.index;
+    tab.status = std::move(said.status);
+    tab.favicon = std::move(said.favicon);
+    tab.favicon_key = std::move(said.favicon_key);
+    tab.loads_heard = said.loads_heard;
+    tab.loads_begun = said.loads_begun;
+    if (tab.loads_heard >= tab.loads_sent)
+        tab.load_address = std::move(said.load_address);
+    if (said.navigating) {
+        Navigating on_its_way; // only that there is one: the load itself is the engine's
+        tab.navigating = std::move(on_its_way);
+    } else {
+        tab.navigating.reset();
+    }
+    if (tab.page_fullscreen != said.fullscreen || tab.page_find_status != said.find_status
+        || tab.page_menu_open != said.menu_open || tab.page_field_message != said.field_message) {
+        tab.page_fullscreen = said.fullscreen;
+        tab.page_find_status = std::move(said.find_status);
+        tab.page_field_message = std::move(said.field_message);
+        changed = true;
+    }
+    tab.page_picker = std::move(said.picker);
+    tab.page_modal = said.modal;
+    tab.page_menu_open = said.menu_open;
+    if (tab.panel && (tab.panel_wants_width != said.wanted_width || tab.panel_wants_height != said.wanted_height)) {
+        tab.panel_wants_width = said.wanted_width;
+        tab.panel_wants_height = said.wanted_height;
+        changed = true;
+    }
+    tab.guards_leaving = said.guards_leaving;
+    if (engine.threaded) {
+        if (tab.page_cursor != said.cursor || tab.page_text_input != said.text_input_area)
+            changed = true;
+        tab.page_cursor = said.cursor;
+        tab.page_text_input = said.text_input_area;
+        tab.page_profile = said.profile;
+        tab.page_account = said.account;
+        tab.page_loading = said.loading;
+    }
+    if (said.window_request != Browser::WindowRequest::None && front)
+        window_request = said.window_request;
+    if (said.bookmarks) {
+        bookmarks = std::move(*said.bookmarks);
+        engine.bookmarks_told = bookmarks.changes();
+        changed = true;
+    }
+    for (ShellRequest& request : said.requests)
+        engine.requests.push_back(std::move(request));
+    if (changed) {
+        if (front)
+            sync_address();
+        dirty.mark();
+    }
+}
+
+void Browser::Impl::leave_script(Tab& tab)
+{
+    if (Engine* const engine = engine_of(tab); engine && engine->threaded) {
+        engine->interrupt = true;
+        // Held up by a question of signing in, it is held up by a
+        // request: that ends, and the question with it.
+        if (engine->waits_for_sign_in)
+            engine->stop_requests(false);
+    }
+}
+
+void Browser::Impl::script_left()
+{
+    if (engine_self)
+        engine_self->interrupt.store(false, std::memory_order_relaxed);
+}
+
+void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, bool a_move)
+{
+    Engine* const engine = engine_of(tab);
+    if (!engine)
+        return;
+    std::shared_ptr<Engine> const held = tab.engine; // the job may close its own tab
+    // Its part of the window, and the display's scale, as they are now:
+    // a page always knows the room it has, as a whole shell's does.
+    Rect const rect = room_of(tab);
+    if (engine->threaded) {
+        // Handed to the page's thread, with what the page is to be told
+        // first; nothing is waited for. A move of the pointer takes the
+        // place of the move before it that the page has not got to.
+        {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            engine->told_rect = rect;
+            engine->told_scale = scale;
+            if (engine->bookmarks_told != bookmarks.changes()) {
+                engine->told_bookmarks = bookmarks;
+                engine->bookmarks_told = bookmarks.changes();
+            }
+            if (engine->zoom_told != zoom_changes) {
+                engine->told_zoom = std::make_pair(zoom_levels, default_zoom);
+                engine->zoom_told = zoom_changes;
+            }
+            if (a_move && engine->last_job_is_a_move && !engine->jobs.empty())
+                engine->jobs.back() = job;
+            else
+                engine->jobs.push_back(job);
+            engine->last_job_is_a_move = a_move;
+        }
+        engine->wake.notify_one();
+        return;
+    }
+    Impl& page = engine->page();
+    if (engine->bookmarks_told != bookmarks.changes()) {
+        page.bookmarks = bookmarks;
+        page.bookmarks_known = bookmarks.changes();
+        engine->bookmarks_told = bookmarks.changes();
+    }
+    if (engine->zoom_told != zoom_changes) {
+        page.take_zoom(zoom_levels, default_zoom);
+        engine->zoom_told = zoom_changes;
+    }
+    page.take_room(rect, scale);
+    job(*engine->browser);
+    hear(tab, page.say());
+}
+
+void Browser::Impl::take_zoom(std::map<std::string, int> levels, int normal)
+{
+    zoom_levels = std::move(levels);
+    default_zoom = normal;
+    ++zoom_changes;
+    dirty.mark();
+}
+
+void Browser::Impl::take_room(Rect const& rect, float to_scale)
+{
+    if (width == std::max(rect.width, 1) && height == std::max(rect.height, 1) && scale == to_scale)
+        return;
+    width = std::max(rect.width, 1);
+    height = std::max(rect.height, 1);
+    if (scale != to_scale) {
+        scale = to_scale;
+        theme = base_theme.scaled(scale);
+    }
+    dirty.mark();
+}
+
+void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_ptr<EngineSetup> const setup)
+{
+    using steady = std::chrono::steady_clock;
+    platform::MemoryWatch::add_page_thread(); // should memory run away, this thread says where it stood
+    // A fetch that waits for the reader to sign in lets the window read
+    // the page meanwhile, as a page's own question does (ask_reader).
+    net::set_thread_turn(
+        [engine = self.get()] {
+            engine->waits_for_sign_in = true;
+            // (The reader went elsewhere just before: leave_script did
+            // not see it wait.)
+            if (engine->interrupt)
+                engine->stop_requests(false);
+            engine->turn.unlock();
+        },
+        [engine = self.get()] {
+            engine->turn.lock();
+            engine->waits_for_sign_in = false;
+        });
+    {
+        std::lock_guard<std::mutex> const turn(self->turn);
+        self->browser = make_page(*setup, *self);
+        Impl& page = self->page();
+        page.engine_weak = self;
+        page.page_shown = setup->shown;
+        page.downloads_directory = setup->downloads_directory;
+        page.user_themes_directory = setup->user_themes_directory;
+        page.wallpapers_directory = setup->wallpapers_directory;
+        page.moving_frames = setup->moving_frames;
+        page.theme_gallery_api = setup->theme_gallery_api;
+        page.js_heap_limit = setup->js_heap_limit;
+        page.newer_version = setup->newer_version;
+        page.update_checks = setup->update_checks;
+        page.update_waits = setup->update_waits;
+        page.update_installs = setup->update_installs;
+        page.notification_sites = setup->notification_sites;
+        page.notifications_available = setup->notifications_available;
+        page.worker_threads = setup->worker_threads;
+        page.video_layers = setup->video_layers;
+        page.in_layers = setup->in_layers;
+        page.video_opener = setup->video_opener;
+        page.containers = setup->containers;
+        page.theme_presets = setup->theme_presets;
+        page.bookmark_backups_directory = setup->bookmark_backups_directory;
+        page.bookmark_sources_home = setup->bookmark_sources_home;
+        page.clock = setup->clock;
+        page.wall_clock = setup->wall_clock;
+        page.unix_clock = setup->unix_clock;
+        page.local_clock = setup->local_clock;
+        page.history_store = setup->history_store;
+        page.site_rules = setup->site_rules;
+        page.extensions = setup->extensions;
+        page.download_list = setup->download_list;
+        page.download_manager = setup->download_manager;
+        page.desktop_answers = setup->desktop_answers;
+        page.file_opener = setup->file_opener;
+        page.window_active = setup->window_active;
+        page.window_visible = setup->window_visible;
+        page.caret_blinks = setup->caret_blinks;
+        page.caret_blink_fixed = setup->caret_blink_fixed;
+        page.spell = setup->spell;
+        page.devtools_open = setup->devtools_open;
+        page.find_open = setup->find_open;
+        page.find_query = setup->find_query;
+        page.bookmarks = std::move(setup->bookmarks);
+        page.zoom_levels = std::move(setup->zoom_levels);
+        page.default_zoom = setup->default_zoom;
+        page.settings_store = setup->settings_store;
+        page.new_tab_store = setup->new_tab_store;
+        page.weather_desk = setup->weather_desk;
+        page.weather_directory = setup->weather_directory;
+        page.downloads_default = setup->downloads_directory;
+        page.profile_folder = setup->profile_folder;
+        page.filter_lists = setup->filter_lists;
+        page.filter_folder = setup->filter_folder;
+        page.updates_available = setup->updates_available;
+        page.shipped_theme_file = setup->shipped_theme_file;
+        page.theme_file_now = setup->theme_file_now;
+        page.system_languages = setup->system_languages;
+        page.system_proxy = setup->system_proxy;
+        page.proxy_override = setup->proxy_override;
+        page.bookmarks_known = page.bookmarks.changes();
+    }
+    // No more pictures a second than a display shows.
+    constexpr auto frame_interval = std::chrono::milliseconds(7);
+    steady::time_point painted_at {};
+    std::optional<steady::time_point> wake_at = steady::now();
+    std::string said_before;
+    // Made when the page first has a video to show; `composing` while
+    // the picture last handed to it had one.
+    std::unique_ptr<PageCompositor> compositor;
+    bool composing = false;
+    for (;;) {
+        std::deque<std::function<void(Browser&)>> batch;
+        Rect rect;
+        float scale = 1;
+        std::optional<Bookmarks> marks;
+        std::optional<std::pair<std::map<std::string, int>, int>> zooms;
+        {
+            std::unique_lock<std::mutex> lock(self->mutex);
+            auto const something = [&] { return self->stopping.load() || !self->jobs.empty() || self->poked; };
+            if (wake_at)
+                self->wake.wait_until(lock, *wake_at, something);
+            else
+                self->wake.wait(lock, something);
+            if (self->stopping.load())
+                break;
+            batch.swap(self->jobs);
+            self->last_job_is_a_move = false;
+            self->poked = false;
+            rect = self->told_rect;
+            scale = self->told_scale;
+            marks = std::move(self->told_bookmarks);
+            self->told_bookmarks.reset();
+            zooms = std::move(self->told_zoom);
+            self->told_zoom.reset();
+        }
+        std::shared_ptr<Bitmap const> picture;
+        std::shared_ptr<PagePicture const> parts; // or, drawn on the GPU, its parts
+        std::vector<VideoLayer> layers;
+        bool whole = false;
+        bool hidden = false;
+        Said said;
+        std::string said_now;
+        {
+            std::lock_guard<std::mutex> const turn(self->turn);
+            // SASHFOLD_TRACE_FRAMES: a turn of this thread of a quarter
+            // of a second or more, and where it went — what the shell
+            // waits on before it hears anything the page said.
+            static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+            steady::time_point const began = steady::now();
+            Impl& page = self->page();
+            Profile const profile_before = page.profile;
+            page.take_room(rect, scale);
+            if (marks) {
+                page.bookmarks = std::move(*marks);
+                page.bookmarks_known = page.bookmarks.changes();
+            }
+            if (zooms)
+                page.take_zoom(std::move(zooms->first), zooms->second);
+            for (std::function<void(Browser&)> const& job : batch)
+                job(*self->browser);
+            steady::time_point const jobs_done = steady::now();
+            if (self->browser->load_ready())
+                self->browser->tick();
+            self->browser->run_scripts();
+            steady::time_point const scripts_done = steady::now();
+            struct TurnReport {
+                bool traced;
+                steady::time_point began, jobs_done, scripts_done;
+                std::size_t jobs;
+                Profile const& before;
+                Profile const& after;
+                ~TurnReport()
+                {
+                    steady::time_point const ended = steady::now();
+                    auto const ms = [](steady::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+                    if (traced && ms(ended - began) >= 250)
+                        std::cerr << "engine: " + trace_stamp() + "turn " + std::to_string(ms(ended - began)) + " ms — " + std::to_string(jobs)
+                                + " jobs " + std::to_string(ms(jobs_done - began)) + " ms, scripts " + std::to_string(ms(scripts_done - jobs_done))
+                                + " ms, paint and the rest " + std::to_string(ms(ended - scripts_done)) + " ms; of all of it "
+                                + std::to_string(after.restyles - before.restyles) + " restyles in " + std::to_string(after.restyle_ms - before.restyle_ms)
+                                + " ms (" + std::to_string(after.restyled_elements - before.restyled_elements) + " elements, "
+                                + std::to_string(after.whole_restyles - before.whole_restyles) + " whole), " + std::to_string(after.relayouts - before.relayouts)
+                                + " layouts in " + std::to_string(after.relayout_ms - before.relayout_ms) + " ms, sheets "
+                                + std::to_string(after.sheets_ms - before.sheets_ms) + " ms\n";
+                }
+            } const report { traced, began, jobs_done, scripts_done, batch.size(), profile_before, page.profile };
+            if (page.page_shown && self->browser->needs_paint() && steady::now() - painted_at >= frame_interval) {
+                std::uint64_t const paints = page.profile.paints;
+                std::uint64_t const video_paints = page.profile.video_paints;
+                page.said_by_compositor = compositor != nullptr;
+                Bitmap const& painted = self->browser->frame();
+                whole = page.profile.paints != paints;
+                if (whole || page.profile.video_paints != video_paints) {
+                    if (page.painted_in_parts && page.painted_scroll)
+                        parts = std::make_shared<PagePicture const>(page.painted_scroll, painted.width(), painted.height(), page.theme.content_background);
+                    else
+                        picture = std::make_shared<Bitmap const>(painted);
+                    if (whole) {
+                        std::lock_guard<std::mutex> const lock(self->mutex);
+                        self->scroll_picture = page.painted_scroll;
+                    }
+                    // Where the painting left a video's place open, and
+                    // whose pictures go there.
+                    Tab const& its = page.tabs.front();
+                    page.settle_refused_layers(page.tabs.front());
+                    if (!its.video_pipelines.empty()) {
+                        ChromeLayout const c = page.layout_chrome();
+                        for (paint::PaintedPicture const& placed : its.painted_pictures) {
+                            auto const layer = its.video_pipelines.find(placed.bitmap);
+                            if (layer == its.video_pipelines.end() || placed.refused)
+                                continue;
+                            layers.push_back({ Rect { c.content.x + placed.rect.x, c.content.y + placed.rect.y, placed.rect.width, placed.rect.height },
+                                Rect { c.content.x + placed.drawn.x, c.content.y + placed.drawn.y, placed.drawn.width, placed.drawn.height },
+                                layer->second, dynamic_cast<PlayingPicture const*>(layer->second.get()) == nullptr, placed.placed });
+                        }
+                    }
+                }
+                painted_at = steady::now();
+            }
+            hidden = !page.page_shown;
+            said = page.say();
+            said.cursor = self->browser->cursor();
+            said.text_input_area = page.page_shown ? self->browser->text_input_area() : std::nullopt;
+            said.profile = page.profile;
+            said.account = self->browser->engine_account();
+            said.loading = self->browser->page_loading();
+            said_now = page.said_in_short(said);
+            // When the next turn is due: now, while there is a step of
+            // loading to take or a picture owed; at the next timer; and
+            // a moment on, while something is on its way.
+            wake_at.reset();
+            steady::time_point const now = steady::now();
+            if (self->browser->load_ready()) {
+                wake_at = now;
+            } else {
+                if (std::optional<double> const due = self->browser->next_timer_ms())
+                    wake_at = now + std::chrono::microseconds(static_cast<long long>(std::max(0.0, *due) * 1000.0));
+                if (page.page_shown && self->browser->needs_paint()) {
+                    steady::time_point const frame_at = painted_at + frame_interval;
+                    if (!wake_at || frame_at < *wake_at)
+                        wake_at = frame_at;
+                }
+                if (said.loading) {
+                    steady::time_point const look_at = now + std::chrono::milliseconds(8);
+                    if (!wake_at || look_at < *wake_at)
+                        wake_at = look_at;
+                }
+            }
+        }
+        // A page with a video in it is said by its compositor, which
+        // puts the video's pictures on it as they come due — now, and
+        // for as long as this thread is kept by the turn after this.
+        // Once there is a compositor every picture goes through it, so
+        // that they are said in the order they were painted. A page
+        // that is not shown has nothing put on it.
+        if (compositor && std::exchange(self->page().clock_jumped, false))
+            compositor->poke();
+        if (picture && (compositor || !layers.empty())) {
+            if (!compositor) {
+                compositor = std::make_unique<PageCompositor>(
+                    [engine = self.get()](std::shared_ptr<Bitmap const> page, std::shared_ptr<PicturePatches const> patches,
+                        bool page_is_new, bool painted_whole) {
+                        {
+                            std::lock_guard<std::mutex> const lock(engine->mutex);
+                            engine->picture = page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr;
+                            engine->patches = std::move(patches);
+                            ++engine->pictures;
+                            if (page_is_new && painted_whole)
+                                ++engine->whole_pictures;
+                        }
+                        if (engine->wake_shell)
+                            engine->wake_shell();
+                    },
+                    // Where the shell draws layers, a video's frame is
+                    // scaled into its place by the window's compositor.
+                    self->page().in_layers);
+            }
+            composing = !layers.empty();
+            compositor->submit(std::move(picture), std::move(layers), whole);
+            picture = nullptr;
+        } else if (hidden && composing) {
+            compositor->submit(nullptr, {}, false);
+            composing = false;
+        }
+        // Said when it is news: another picture, something asked of the
+        // shell, or words that differ from the last said.
+        if (picture)
+            parts = std::make_shared<PagePicture const>(std::move(picture));
+        bool const news = parts || !said.requests.empty() || said.bookmarks
+            || said.window_request != Browser::WindowRequest::None || said_now != said_before;
+        if (!news)
+            continue;
+        said_before = std::move(said_now);
+        {
+            std::lock_guard<std::mutex> const lock(self->mutex);
+            // What the shell has not heard yet is kept: the requests in
+            // order, the last the window was asked for, the bookmarks.
+            for (ShellRequest& request : self->said.requests)
+                said.requests.insert(said.requests.begin() + (&request - self->said.requests.data()), std::move(request));
+            if (said.window_request == Browser::WindowRequest::None)
+                said.window_request = self->said.window_request;
+            if (!said.bookmarks && self->said.bookmarks)
+                said.bookmarks = std::move(self->said.bookmarks);
+            self->said = std::move(said);
+            self->said_new = true;
+            if (parts) {
+                self->picture = std::move(parts);
+                self->patches = nullptr;
+                ++self->pictures;
+                if (whole)
+                    ++self->whole_pictures;
+            }
+        }
+        if (self->wake_shell)
+            self->wake_shell();
+    }
+    compositor.reset(); // its thread ends before the page whose pictures it shows
+    // The page ends where it lived. A tab that was closed leaves its
+    // history, with its pages, for whoever asks it back.
+    {
+        std::lock_guard<std::mutex> const turn(self->turn);
+        self->page().unload_page();
+        std::shared_ptr<KeptHistory> leave;
+        {
+            std::lock_guard<std::mutex> const lock(self->mutex);
+            leave = self->leave_history;
+        }
+        if (leave) {
+            Tab& its = self->page().tabs.front();
+            if (HistoryEntry* const entry = its.current())
+                entry->scroll_y = its.scroll_y;
+            std::lock_guard<std::mutex> const lock(leave->mutex);
+            leave->history = std::move(its.history);
+            leave->ready = true;
+        }
+        self->browser.reset();
+    }
+    platform::MemoryWatch::remove_page_thread();
+    std::lock_guard<std::mutex> const lock(self->mutex);
+    self->finished = true;
+}
+
+std::string Browser::Impl::said_in_short(Said const& said) const
+{
+    std::string words = std::to_string(said.index) + '/' + std::to_string(said.history.size()) + '\n' + said.status + '\n'
+        + said.find_status + '\n' + said.favicon_key + '\n';
+    if (said.index < said.history.size()) {
+        HistoryEntry const& entry = said.history[said.index];
+        words += entry.url.serialize() + '\n' + entry.final_url.serialize() + '\n' + entry.title + '\n' + entry.error + '\n';
+    }
+    words += std::to_string(said.navigating) + std::to_string(said.fullscreen) + std::to_string(said.modal)
+        + std::to_string(said.menu_open) + std::to_string(said.loading) + std::to_string(said.guards_leaving)
+        + std::to_string(static_cast<int>(said.cursor));
+    words += ' ' + std::to_string(said.wanted_width) + 'x' + std::to_string(said.wanted_height);
+    if (said.text_input_area) {
+        words += ' ' + std::to_string(said.text_input_area->x) + ',' + std::to_string(said.text_input_area->y) + ','
+            + std::to_string(said.text_input_area->height);
+    }
+    if (said.field_message) {
+        Rect const& field = said.field_message->field;
+        words += '\n' + said.field_message->text + ' ' + std::to_string(field.x) + ',' + std::to_string(field.y) + ','
+            + std::to_string(field.width) + ',' + std::to_string(field.height);
+    }
+    if (said.picker) {
+        words += '\n' + said.picker->name + ' ' + std::to_string(said.picker->box.x) + ',' + std::to_string(said.picker->box.y);
+        for (PickerPart const& part : said.picker->parts)
+            words += '\n' + part.name + '=' + part.value + (part.focused ? '*' : ' ') + (part.chosen ? '+' : ' ');
+    }
+    return words;
+}
+
+void Browser::Impl::hear_pages()
+{
+    if (!page_threads)
+        return;
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        Engine* const engine = tabs[i].engine.get();
+        if (!engine || !engine->threaded)
+            continue;
+        std::optional<Said> said;
+        std::optional<bool> fullscreen_now;
+        {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            if (engine->said_new) {
+                said = std::move(engine->said);
+                engine->said = Said {};
+                engine->said_new = false;
+            }
+            fullscreen_now = engine->fullscreen_now;
+            engine->fullscreen_now.reset();
+        }
+        if (said)
+            hear(tabs[i], std::move(*said));
+        // Full screen comes and goes as soon as the page says so: the
+        // window asks for the screen, or gives it back, and the page is
+        // given the room while it is still answering the change. Heard
+        // after what the page said at the end of its last turn, which
+        // came before it.
+        if (fullscreen_now) {
+            Tab& tab = tabs[i];
+            tab.page_fullscreen = *fullscreen_now;
+            if (&tab == active_tab())
+                window_request = *fullscreen_now ? Browser::WindowRequest::EnterFullscreen : Browser::WindowRequest::ExitFullscreen;
+            dirty.mark();
+        }
+    }
+    // The backgrounds: what they ask of the shell, and whether they are
+    // loading; they have no picture and no window to ask for.
+    for (SidePage& side : side_pages) {
+        Engine* const engine = side.tab->engine.get();
+        if (!engine || !engine->threaded)
+            continue;
+        std::optional<Said> said;
+        {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            if (engine->said_new) {
+                said = std::move(engine->said);
+                engine->said = Said {};
+                engine->said_new = false;
+            }
+            engine->fullscreen_now.reset();
+        }
+        if (said) {
+            said->window_request = Browser::WindowRequest::None;
+            said->bookmarks.reset();
+            hear(*side.tab, std::move(*said));
+        }
+    }
+    std::erase_if(leaving, [](std::shared_ptr<Engine> const& engine) {
+        {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            if (!engine->finished)
+                return false;
+        }
+        // (The thread's body holds the engine: let go with the thread.)
+        engine->thread->join();
+        engine->thread.reset();
+        return true;
+    });
+}
+
+void Browser::Impl::stop_engine(std::shared_ptr<Engine> const& engine)
+{
+    if (!engine || !engine->threaded)
+        return;
+    {
+        std::lock_guard<std::mutex> const lock(page_wakes->mutex);
+        std::erase_if(page_wakes->engines,
+            [&engine](std::weak_ptr<Engine> const& listed) { return listed.expired() || listed.lock() == engine; });
+    }
+    engine->stopping.store(true);
+    engine->stop_requests(true);
+    {
+        std::lock_guard<std::mutex> const lock(engine->mutex);
+    }
+    engine->wake.notify_one();
+    leaving.push_back(engine);
+}
+
+void Browser::Impl::end_engines()
+{
+    for (Tab& tab : tabs) {
+        stop_engine(tab.engine);
+        tab.engine.reset();
+    }
+    for (SidePage& side : side_pages)
+        stop_side_page(side);
+    side_pages.clear();
+    for (std::shared_ptr<Engine> const& engine : leaving) {
+        engine->thread->join();
+        engine->thread.reset(); // its body holds the engine
+    }
+    leaving.clear();
+}
+
+Browser::Impl::~Impl()
+{
+    if (requests_pump_set) {
+        extensions->requests().set_pump(nullptr);
+        net::set_ticket_wait_work(nullptr);
+    }
+    // A page's engine ending is its tab gone (or the browser): the same
+    // as close_tab says to the windows it is tied to.
+    for (Tab const& tab : tabs) {
+        if (tab.opener_link)
+            bindings::opened_window_closed(*tab.opener_link);
+        for (std::shared_ptr<bindings::OpenerLink> const& link : tab.opened_links)
+            bindings::opener_window_closed(*link);
+    }
+    // A clipboard read still out finds no one to wake.
+    {
+        std::lock_guard const lock(wake_sink->mutex);
+        wake_sink->wake = nullptr;
+    }
+    end_engines();
+}
+
+void Browser::Impl::ask_front(std::function<void(Browser&)> const& job)
+{
+    // Behind a clipboard read that is out, in the order asked: a key
+    // after Ctrl+V is the page's after the paste.
+    if (!deferred.empty()) {
+        deferred.push_back({ nullptr, [this, job](std::optional<platform::ClipboardContent>) { ask_front_now(job); } });
+        return;
+    }
+    ask_front_now(job);
+}
+
+void Browser::Impl::ask_front_now(std::function<void(Browser&)> const& job)
+{
+    if (Tab* const tab = active_tab())
+        ask(*tab, job);
+}
+
+std::pair<int, int> Browser::Impl::to_page(int x, int y) const
+{
+    Rect const rect = page_rect();
+    return { x - rect.x, y - rect.y };
+}
+
+bool Browser::Impl::do_own_requests()
+{
+    if (engine_self || shell_requests.empty())
+        return false;
+    ShellRequest const request = std::move(shell_requests.front());
+    shell_requests.erase(shell_requests.begin());
+    request(*this, active);
+    return true;
+}
+
+bool Browser::Impl::do_page_request()
+{
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        Engine* const engine = tabs[i].engine.get();
+        if (!engine || engine->requests.empty())
+            continue;
+        ShellRequest const request = std::move(engine->requests.front());
+        engine->requests.erase(engine->requests.begin());
+        request(*this, i);
+        return true;
+    }
+    // A background's: it is no tab, and is named by a place past the last.
+    for (SidePage& side : side_pages) {
+        Engine* const engine = side.tab->engine.get();
+        if (!engine || engine->requests.empty())
+            continue;
+        ShellRequest const request = std::move(engine->requests.front());
+        engine->requests.erase(engine->requests.begin());
+        // (A popup is named by the place after that, and a side panel
+        // by the one after the popup's: what each asks to have closed
+        // is itself.)
+        request(*this, side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size());
+        return true;
+    }
+    return false;
+}
+
+bool Browser::Impl::page_requests_waiting() const
+{
+    return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.engine && !tab.engine->requests.empty(); })
+        || std::any_of(side_pages.begin(), side_pages.end(),
+            [](SidePage const& side) { return side.tab->engine && !side.tab->engine->requests.empty(); });
+}
+
+void Browser::Impl::tell_shown()
+{
+    if (!pages_in_engines)
+        return;
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        Engine* const engine = tabs[i].engine.get();
+        bool const shown = i == active;
+        if (!engine || engine->shown_told == shown)
+            continue;
+        engine->shown_told = shown;
+        engine->seen->store(shown && window_visible);
+        ask(tabs[i], [shown](Browser& shell) {
+            shell.m_impl->page_shown = shown;
+            shell.m_impl->dirty.mark();
+        });
+    }
+}
+
+void Browser::Impl::say_status(Tab& tab, std::string words)
+{
+    if (pages_in_engines) {
+        ask(tab, [words](Browser& shell) {
+            shell.m_impl->tabs.front().status = words;
+            shell.m_impl->dirty.mark();
+        });
+        return;
+    }
+    tab.status = std::move(words);
+}
+
+void Browser::Impl::tell_pages(std::function<void(Browser&)> const& job)
+{
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        if (tabs[i].engine)
+            ask(tabs[i], job);
+    }
+}
+
+std::vector<HistoryEntry> Browser::Impl::history_with_pages(Tab& tab)
+{
+    if (Engine* const engine = pages_in_engines ? tab.engine.get() : nullptr; engine && engine->threaded) {
+        // The pages' bytes are the page's thread's: what the shell has
+        // is where each entry is, and an entry without its page is
+        // fetched again when it is shown.
+        std::vector<HistoryEntry> bare = tab.history;
+        for (HistoryEntry& entry : bare) {
+            if (entry.bytes.empty() && !is_about_blank(entry.url))
+                entry.unloaded = true;
+        }
+        return bare;
+    } else if (engine) {
+        Tab& its = engine->page().tabs.front();
+        if (HistoryEntry* const entry = its.current())
+            entry->scroll_y = its.scroll_y;
+        return its.history;
+    }
+    return tab.history;
+}
+
+void Browser::Impl::unload_page()
+{
+    Tab& tab = tabs.front();
+    if (!tab.realm)
+        return;
+    script_started = std::chrono::steady_clock::now();
+    leaving_until = script_started + std::chrono::milliseconds(500);
+    tab.realm->unload();
+    leaving_until = {};
+}
+
+void Browser::Impl::retire(Tab& tab)
+{
+    if (!tab.engine)
+        return;
+    if (tab.engine->threaded) {
+        add_page_profile(retired_profile, tab.page_profile);
+        stop_engine(tab.engine);
+    } else {
+        add_page_profile(retired_profile, tab.engine->page().profile);
+        tab.engine->page().unload_page();
+    }
+    if (tab.engine.get() == picture_of || &tab == active_tab()) {
+        picture_of = nullptr;
+        shown_picture.reset();
+        shown_patches.reset();
+    }
+    tab.engine.reset();
+}
+
+void Browser::Impl::tell_room()
+{
+    Tab* const tab = page_threads ? active_tab() : nullptr;
+    Engine* const engine = tab ? tab->engine.get() : nullptr;
+    if (!engine)
+        return;
+    Rect const rect = page_rect();
+    bool stale = false;
+    {
+        std::lock_guard<std::mutex> const lock(engine->mutex);
+        stale = engine->told_rect != rect || engine->told_scale != scale;
+    }
+    if (stale)
+        ask(*tab, [](Browser&) { });
+}
+
+void Browser::Impl::add_page_profile(Profile& sum, Profile const& page)
+{
+    sum.restyles += page.restyles;
+    sum.restyled_elements += page.restyled_elements;
+    sum.whole_restyles += page.whole_restyles;
+    sum.relayouts += page.relayouts;
+    sum.layouts_kept += page.layouts_kept;
+    sum.video_paints += page.video_paints;
+    sum.video_paint_ms += page.video_paint_ms;
+    sum.sheet_collections += page.sheet_collections;
+    sum.sheet_decodes += page.sheet_decodes;
+    sum.fonts_asked += page.fonts_asked;
+    sum.commit_ms += page.commit_ms;
+    sum.sheets_ms += page.sheets_ms;
+    sum.fonts_ms += page.fonts_ms;
+    sum.style_compile_ms += page.style_compile_ms;
+    sum.images_ms += page.images_ms;
+    sum.restyle_ms += page.restyle_ms;
+    sum.relayout_ms += page.relayout_ms;
+    sum.frames_ms += page.frames_ms;
+    sum.paint_ms += page.paint_ms;
+    sum.scroll_paint_ms += page.scroll_paint_ms;
+    sum.scroll_strip_paints += page.scroll_strip_paints;
+    sum.plane_probes += page.plane_probes;
+    sum.plane_paints += page.plane_paints;
+    sum.paints_with_planes += page.paints_with_planes;
+    sum.view_band_paints += page.view_band_paints;
+    sum.view_band_reuses += page.view_band_reuses;
+    sum.band_sign_ms += page.band_sign_ms;
+}
+
+}

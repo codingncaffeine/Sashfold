@@ -23,6 +23,6 @@ plant s~first_party\.serialize_path\(\) == "newtab"~first_party.serialize_path()
 
 # A folder's videos are passed over.
 control folder
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 57
 plant s~wallpaper_files\(set\.new_tab_wallpaper_folder, true\)~wallpaper_files(set.new_tab_wallpaper_folder)~

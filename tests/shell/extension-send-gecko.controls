@@ -4,12 +4,12 @@ script tests/shell/extension-send-gecko.script
 
 # A document named twice is run in twice.
 control twice
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 22
-plant s~            if \(std::none_of\(chosen\.begin\(\), chosen\.end\(\), \[&\]\(PagePart const& one\) \{ return one\.frame == part\.frame; \}\)\)\n~            static_cast<void>(chosen);\n~
+plant s~        if \(std::none_of\(chosen\.begin\(\), chosen\.end\(\), \[&\]\(PagePart const& one\) \{ return one\.frame == part\.frame; \}\)\)\n~        static_cast<void>(chosen);\n~
 
 # A frame that is not there is passed over.
 control missing
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 38
-plant s~        if \(!missing\.empty\(\)\) \{\n            injection\.answer->fail\("Invalid frame IDs~        if (false && !missing.empty()) {\n            injection.answer->fail("Invalid frame IDs~
+plant s~    if \(!missing\.empty\(\)\) \{\n        injection\.answer->fail\("Invalid frame IDs~    if (false && !missing.empty()) {\n        injection.answer->fail("Invalid frame IDs~

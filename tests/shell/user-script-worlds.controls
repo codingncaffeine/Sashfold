@@ -4,25 +4,25 @@ script tests/shell/user-script-worlds.script
 
 # The third manifest version's own policy is over no script.
 control policy
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 19 29
 plant s~if \(!policy && loaded->manifest\.manifest_version >= 3\)~if (!policy \&\& loaded->manifest.manifest_version >= 30)~
 
 # The policy a world was given is not looked at.
 control given
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 31
 plant s~= user_world \? extensions->scripts\(\)\.user_policy\(installed\.id, \*user_world\) : std::nullopt;~= user_world \&\& false ? extensions->scripts().user_policy(installed.id, *user_world) : std::nullopt;~
 
 # A world that may send no messages has no chrome object.
 control silent
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 29 31
-plant s~        if \(!speaks\)\n            world\.run\(~        if (!speaks \&\& false)\n            world.run(~
+plant s~    if \(!speaks\)\n        world\.run\(~    if (!speaks \&\& false)\n        world.run(~
 
 # A document has room for any number of worlds.
 control room
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 45
 plant s~tab\.content_worlds\.end\(\), of_users\) >= 10\)~tab.content_worlds.end(), of_users) >= 1000)~
 

@@ -10,9 +10,9 @@ plant s~    if \(now < m_next_at\)\n        return false;\n    int steps = 0;~  
 
 # Every frame a picture takes lays the page out again.
 control layout
-file src/ui/Browser.cpp
+file src/ui/BrowserMotion.cpp
 fails 40 64
-plant s~        if \(layers_changed\)\n            settle_moving_layers\(\*tab\); // another set~        relayout(*tab);\n        if (layers_changed)\n            settle_moving_layers(*tab); // another set~
+plant s~    if \(layers_changed\)\n        settle_moving_layers\(\*tab\); // another set~    relayout(*tab);\n    if (layers_changed)\n        settle_moving_layers(*tab); // another set~
 
 # A picture out of view plays like one in view.
 control offscreen
@@ -22,15 +22,15 @@ plant s~            if \(anywhere \|\| \(bottom >= view_top && top <= view_botto
 
 # The pictures play in a window nobody can see.
 control hidden
-file src/ui/Browser.cpp
+file src/ui/BrowserMotion.cpp
 fails 100 104
 plant s~return tab && tab->document && !tab->moving\.empty\(\) && seen \? tab : nullptr;~return tab \&\& tab->document \&\& !tab->moving.empty() \&\& (seen || !seen) ? tab : nullptr;~
 
 # The clocks of pictures that stopped being seen run on, and what was missed is played when they are seen again.
 control resume
-file src/ui/Browser.cpp
+file src/ui/BrowserMotion.cpp
 fails 104 117
-plant s~        if \(tab != moving_live\) \{~        if (false) {~
+plant s~    if \(tab != moving_live\) \{~    if (false) {~
 
 # An element and a style that show the same picture each get a picture of their own.
 control shared
@@ -46,6 +46,6 @@ plant s~while \(now >= m_next_at && steps < 8 && m_animation\.advance\(\)\)~whil
 
 # The boxes that show a moving picture by their style are not told of its new frame: a band of the page with no other change in it keeps the old one.
 control stamp
-file src/ui/Browser.cpp
+file src/ui/BrowserMotion.cpp
 fails 38 50
-plant s~                for \(dom::Element const\* const element : named->second\) \{\n                    tab->paint_stamps\[element\] = \+\+tab->paint_clock;\n~                for (dom::Element const* const element : named->second) {\n~
+plant s~            for \(dom::Element const\* const element : named->second\) \{\n                tab->paint_stamps\[element\] = \+\+tab->paint_clock;\n~            for (dom::Element const* const element : named->second) {\n~

@@ -5,9 +5,9 @@ args --theme tests/shell/animated-theme.json
 
 # The pictures never take a frame.
 control still
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 27 30 33 37 42 48 51 54 55 60 63 64 74 77
-plant s~                if \(now < layer\.next_frame_at\)\n                    continue;\n~                continue;\n~
+plant s~            if \(now < layer\.next_frame_at\)\n                continue;\n~            continue;\n~
 
 # Every frame a picture takes paints the whole window.
 control wholeframe
@@ -17,15 +17,15 @@ plant s~bool const header_only = header_dirty && !dirty && menus\.empty\(\)~bool
 
 # The stack laid over the header is not laid again when a picture in it moves.
 control stalestack
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 27 30 33 42 48 51 54 60 63 74 77
-plant s~                surface->laid\.reset\(\);\n~~
+plant s~            surface->laid\.reset\(\);\n~~
 
 # The picture's copy at the display's scale is not made again.
 control stalescaled
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 74 77
-plant s~                layer\.scaled\.reset\(\);\n                layer\.scaled_for = 0;\n~~
+plant s~            layer\.scaled\.reset\(\);\n            layer\.scaled_for = 0;\n~~
 
 # With a menu open over it the header is still painted alone.
 control underthemenu
@@ -35,7 +35,7 @@ plant s~bool const header_only = header_dirty && !dirty && menus\.empty\(\) && ~
 
 # A window that slept plays back every frame it missed and keeps the old beat.
 control replay
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 51 52
 plant s~while \(now >= layer\.next_frame_at && steps < 8 && layer\.animation->advance\(\)\)~while (now >= layer.next_frame_at \&\& layer.animation->advance())~
 

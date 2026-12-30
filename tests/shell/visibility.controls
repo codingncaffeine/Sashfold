@@ -4,7 +4,7 @@ script tests/shell/visibility.script
 
 # The window's being out of sight is not looked at.
 control window
-file src/ui/Browser.cpp
+file src/ui/BrowserRealm.cpp
 fails 24
 plant s~\(window_visible && page_shown && owner == active_tab\(\)\)~(page_shown \&\& owner == active_tab())~
 

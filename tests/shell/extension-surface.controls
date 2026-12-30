@@ -4,7 +4,7 @@ script tests/shell/extension-surface.script
 
 # A file two entries of the manifest name is put into the page twice.
 control once
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 18
 plant s~if \(!put\.insert\(\{ script\.world == ext::ScriptWorld::Main, path \}\)\.second\)~if (!put.insert({ script.world == ext::ScriptWorld::Main, path }).second \&\& false)~
 
@@ -28,13 +28,13 @@ plant s~    sheet\.link_readable = true;~    sheet.link_readable = false;~
 
 # Every frame is told as lying in no frame.
 control frames
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 53
 plant s~all\.push_back\(\{ number, static_cast<std::int64_t>\(seen\.parent\), seen\.url,~all.push_back({ number, 0 * static_cast<std::int64_t>(seen.parent) - 1, seen.url,~
 
 # A registered script is chosen for no document.
 control registered
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 105 106 107 109
 plant s~: !registered\.applies_to\(url, inner == nullptr\)\)~: !registered.applies_to(url, inner == nullptr) || true)~
 
@@ -52,13 +52,13 @@ plant s~    if \(context\.user_script\)\n        out \+= ",\\"userScript\\":true
 
 # A user script runs among the extension's own content scripts.
 control world
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 107
 plant s~content_world\(tab, installed, loaded, inner, holder, user_world\);~content_world(tab, installed, loaded, inner, holder, user_world ? std::optional<std::string>() : std::optional<std::string>());~
 
 # A popup is as wide as the room it has, and not as its content asks.
 control row
-file src/ui/Browser.cpp
+file src/ui/BrowserEngines.cpp
 fails 124 172 179 192 194 203 210
 plant s~float const across = firefox \? tab\.content_widths\.max : tab\.content_widths\.min;~float const across = 0 * (firefox ? tab.content_widths.max : tab.content_widths.min);~
 
@@ -70,12 +70,12 @@ plant s~return shadow \? js::Value::object\(internals\.wrap\(\*shadow\)\) : js::
 
 # A press on an extension's notice is told as its having been closed.
 control pressed
-file src/ui/Browser.cpp
+file src/ui/BrowserPrompts.cpp
 fails 141
 plant s~std::string_view const told = event\.kind == platform::Notifier::Event::Kind::Clicked \? "onClicked"~std::string_view const told = event.kind == platform::Notifier::Event::Kind::Clicked ? "onClosed"~
 
 # The shell does not know where the pointer is while it is over a popup.
 control pointer
-file src/ui/Browser.cpp
+file src/ui/BrowserInput.cpp
 fails 194
-plant s~                mouse_x = x; // where the pointer is, for the shape it takes\n                mouse_y = y;~~
+plant s~            mouse_x = x; // where the pointer is, for the shape it takes\n            mouse_y = y;~~

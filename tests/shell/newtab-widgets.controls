@@ -4,15 +4,15 @@ script tests/shell/newtab-widgets.script
 
 # An address opened from anywhere changes what is kept.
 control own
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 81
 plant s~else if \(own_page && NewTabStore::is_change\(name\)\)~else if (NewTabStore::is_change(name))~
 
 # The timer runs out only when a new-tab page is made again.
 control notice
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 54 55 57
-plant s~        new_tab_store->settle\(unix_now\(\)\);\n        std::optional<bool> const ended~        std::optional<bool> const ended~
+plant s~    new_tab_store->settle\(unix_now\(\)\);\n    std::optional<bool> const ended~    std::optional<bool> const ended~
 
 # The notes are kept only when the reader leaves them.
 control notes

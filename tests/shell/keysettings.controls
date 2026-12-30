@@ -12,9 +12,9 @@ plant s~    case Key::Escape: close\(\); return true;~    case Key::Escape: retu
 
 # A page's request comes and the settings stay open over it.
 control pagerequest
-file src/ui/Browser.cpp
+file src/ui/BrowserPrompts.cpp
 fails 234
-plant s~        if \(key_settings\.shown\(\) && security_keys->active\(\) > 0\) \{~        if (key_settings.shown() \&\& security_keys->active() > 1000) {~
+plant s~    if \(key_settings\.shown\(\) && security_keys->active\(\) > 0\) \{~    if (key_settings.shown() \&\& security_keys->active() > 1000) {~
 
 # A token the key no longer takes leaves the reader at the key's first view, not at the PIN.
 control expired

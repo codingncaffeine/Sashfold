@@ -4,7 +4,7 @@ script tests/shell/extension-frames.script
 
 # Every frame's scripts say they are in the page's own document.
 control number
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 28 32 37 44 47
 plant s~joining\.frame = inner && holder \? frame_number\(tab, \*holder\) : 0;~joining.frame = inner \&\& holder ? 0 : 0;~
 
@@ -22,6 +22,6 @@ plant s~    if \(script \|\| names_document\)\n        frames_awaiting\.insert\(
 
 # A script that did not ask for every frame runs in every frame.
 control all
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensions.cpp
 fails 28
 plant s~!script\.applies_to\(url, inner == nullptr\)~!script.applies_to(url, true)~

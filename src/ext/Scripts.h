@@ -3,7 +3,7 @@
 // manifest names: scripting.registerContentScripts, the userScripts API,
 // and Firefox's contentScripts.register. Each is a content script with a
 // name the extension gave it (or one made for it), chosen for a document
-// by the same rules as the manifest's, and run with them (ui/Browser.cpp,
+// by the same rules as the manifest's, and run with them (ui/BrowserExtensions.cpp,
 // run_content_scripts). One registered to last is kept in the extension's
 // folder in the profile, scripts.json, and is there again in the next
 // session; the others end with the session or when the extension is

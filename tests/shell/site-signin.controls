@@ -12,7 +12,7 @@ plant s~        if \(!reader \|\| tab < 0 \|\| \(!anywhere && origin != own\)\)~
 
 # The page is told the password its address came with.
 control told
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 26 27
 plant s~for \(net::Url\* const url : \{ &response\.final_url, &entry\.url \}\)~for (net::Url* const url : { &entry.url })~
 

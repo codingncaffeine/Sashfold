@@ -5,13 +5,13 @@ script tests/shell/bookmarks-manager.script
 
 # What the address asks is done whoever asked: a link on a page of the web removes a bookmark.
 control guard
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 95 96 100 109 117 137
-plant s~        if \(!own_page && request\.acts\(\)\) \{\n            BookmarksRequest looked_at;~        if (!own_page \&\& request.acts() \&\& request.edit) {\n            BookmarksRequest looked_at;~
+plant s~    if \(!own_page && request\.acts\(\)\) \{\n        BookmarksRequest looked_at;~    if (!own_page \&\& request.acts() \&\& request.edit) {\n        BookmarksRequest looked_at;~
 
 # Who asked is decided as the load is performed, not as it is asked: a page that asks for the bookmarks page and then for the act gets the act done.
 control askedwhen
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 99 100 109 117 137
 plant s~bookmarks_document\(load\.url, entry, load\.tab, load\.own_page\)~bookmarks_document(load.url, entry, load.tab, from \&\& from->internal \&\& from->url.scheme == "about")~
 
@@ -29,27 +29,27 @@ plant s~                if \(a->folder != b->folder\)\n                    retur
 
 # A folder opened all at once takes the front from the page.
 control openall
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 82 84 85 109
 plant s~pending_windows\.push_back\(PendingWindow \{ container, \*where, tab_index, false, nullptr \}\);~pending_windows.push_back(PendingWindow { container, *where, tab_index, true, nullptr });~
 
 # Any key is taken for the first source found: a path nobody found is read for the asking.
 control sourcekey
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 119 121 124 137
 plant s~\[&\]\(BookmarkSource const& source\) \{ return source\.key == \*request\.import_from; \}~[\&](BookmarkSource const\& source) { return source.key == *request.import_from || !source.key.empty(); }~
 
 # A dated copy is put back without the page asking first.
 control restoreasks
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 136 137 138
-plant s~            \} else if \(request\.sure\) \{\n~            } else if (request.sure || request.restore) {\n~
+plant s~        \} else if \(request\.sure\) \{\n~        } else if (request.sure || request.restore) {\n~
 
 # The bookmarks as they stood are not kept before a copy takes their place.
 control keptfirst
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 141
-plant s~                if \(!keep_bookmarks_before_restore\(bookmark_backups_directory, bookmarks\.to_json\(\), today\(\)\)\) \{~                if (request.edit) {~
+plant s~            if \(!keep_bookmarks_before_restore\(bookmark_backups_directory, bookmarks\.to_json\(\), today\(\)\)\) \{~            if (request.edit) {~
 
 # Rules of the page's style reach the page as words.
 control styleleak
@@ -59,13 +59,13 @@ plant s~    return internal_page\("Bookmarks", body, std::string\(manager_page_s
 
 # The bar draws an icon for every bookmark whatever it is set to show.
 control look
-file src/ui/Browser.cpp
+file src/ui/BrowserImpl.h
 fails 157
-plant s~    bool bar_shows_icon\(\) const \{ return bookmarks\.bar_look\(\) != BookmarksBarLook::NamesOnly; \}~    bool bar_shows_icon() const { return true; }~
+plant s~bool bar_shows_icon\(\) const \{ return bookmarks\.bar_look\(\) != BookmarksBarLook::NamesOnly; \}~bool bar_shows_icon() const { return true; }~
 
 # Short names are as long as medium ones.
 control cap
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 161
 plant s~BookmarksBarNames::Short \? t\.bookmark_max_width / 2~BookmarksBarNames::Short ? t.bookmark_max_width~
 
@@ -82,9 +82,9 @@ fails 177
 plant s~        bookmarks\.arrange\(\*request\.keep_order, request\.order, visits\);\n~        (void)visits;\n~
 
 control backupnow
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 184 185
-plant s~        if \(request\.backup_now\) \{~        if (request.backup_now \&\& request.sure) {~
+plant s~    if \(request\.backup_now\) \{~    if (request.backup_now \&\& request.sure) {~
 
 control keptcount
 file src/ui/BookmarksPage.cpp
@@ -93,12 +93,12 @@ plant s~        bookmarks\.set_backups_kept\(static_cast<int>\(std::min<std::uin
 
 # The bookmarks written out are not listed among the downloads.
 control exportlisted
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 190
-plant s~                note_download\(saved, name, \{\}, request\.export_json \? "application/json" : "text/html", text\.size\(\)\);\n~~
+plant s~            note_download\(saved, name, \{\}, request\.export_json \? "application/json" : "text/html", text\.size\(\)\);\n~~
 
 # The file chosen in the system's chooser is never read.
 control chooser
-file src/ui/Browser.cpp
+file src/ui/BrowserControls.cpp
 fails 193
-plant s~            if \(!paths->empty\(\)\) \{\n                if \(std::optional<net::Url> const import = ~            if (paths->empty()) {\n                if (std::optional<net::Url> const import = ~
+plant s~        if \(!paths->empty\(\)\) \{\n            if \(std::optional<net::Url> const import = ~        if (paths->empty()) {\n            if (std::optional<net::Url> const import = ~

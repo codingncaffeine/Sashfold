@@ -17,9 +17,9 @@ plant s~    \(\*placed->transform\)\[5\] -= seen\.y;\n~    (*placed->transform)[
 
 # A picture that lies on another of the compositor's stays with the compositor, which knows only the page under it.
 control shared
-file src/ui/Browser.cpp
+file src/ui/BrowserMotion.cpp
 fails 23 40 41 42 51
-plant s~                picture\.never_apart = true;\n                tab\.moving_view = \{\};~                tab.moving_view = {};~
+plant s~            picture\.never_apart = true;\n            tab\.moving_view = \{\};~            tab.moving_view = {};~
 
 # A filter over a picture is not looked for.
 control filtered

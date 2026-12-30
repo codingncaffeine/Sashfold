@@ -4,19 +4,19 @@ script tests/shell/newtab-customize.script
 
 # A change asked for from another page, or typed into the address bar, is made.
 control own
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 91 92
 plant s~if \(!key\.empty\(\) && own_page && is_new_tab_setting\(key\)\) \{~if (!key.empty() \&\& (own_page || !own_page) \&\& is_new_tab_setting(key)) {~
 
 # The page's cog may change any setting at all.
 control scope
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 99
 plant s~if \(!key\.empty\(\) && own_page && is_new_tab_setting\(key\)\) \{~if (!key.empty() \&\& own_page) {~
 
 # Why a choice was not taken is lost when the page is drawn again.
 control kept
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 103
 plant s~new_tab_notice = std::move\(why_not\);~page.notice = std::move(why_not);~
 
@@ -28,9 +28,9 @@ plant s~turn\('mh', minute \* 6\)~turn('mh', minute * 5)~
 
 # Every page is given what the new-tab page asks the browser with.
 control web
-file src/ui/Browser.cpp
+file src/ui/BrowserRealm.cpp
 fails 128
-plant s~is_about_newtab\(page_url\) && shown && shown->internal && is_about_newtab\(shown->url\)\) \{\n            hooks\.own_page_request~shown) {\n            hooks.own_page_request~
+plant s~is_about_newtab\(page_url\) && shown && shown->internal && is_about_newtab\(shown->url\)\) \{\n        hooks\.own_page_request~shown) {\n        hooks.own_page_request~
 
 # All of the look is put back at the first click.
 control twice

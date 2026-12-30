@@ -46,12 +46,12 @@ plant s~internals\.hooks\.history_changed && \(push \|\| new_url\)\)~internals.h
 
 # A pushed entry come back to is drawn from the bytes of the document that pushed it.
 control pushedfetch
-file src/ui/Browser.cpp
+file src/ui/BrowserAddress.cpp
 fails 34
 plant s~entry && \(entry->unloaded \|\| entry->pushed\)\) \{~entry && (entry->unloaded)) {~
 
 # replaceState leaves the entry's address as it was.
 control replace
-file src/ui/Browser.cpp
+file src/ui/BrowserRealm.cpp
 fails 39
-plant s~            \} else \{\n                entry->url = now_at;\n                entry->final_url = now_at;\n            \}~            } else {\n            }~
+plant s~        \} else \{\n            entry->url = now_at;\n            entry->final_url = now_at;\n        \}~        } else {\n        }~

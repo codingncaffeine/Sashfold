@@ -10,9 +10,9 @@ plant s~        frame_block_extent = std::max\(frame_block_extent, reach\.bottom
 
 # The reader's wheel and keys do not ask what the page said of its viewport.
 control viewporthidden
-file src/ui/Browser.cpp
+file src/ui/BrowserInput.cpp
 fails 19 21
-plant s~        return page\.viewport_overflow_y != css::Overflow::Hidden\n            && page\.viewport_overflow_y != css::Overflow::Clip;\n~        (void)page;\n        return true;\n~
+plant s~    return page\.viewport_overflow_y != css::Overflow::Hidden\n        && page\.viewport_overflow_y != css::Overflow::Clip;\n~    (void)page;\n    return true;\n~
 
 # What `overflow: clip` cuts away still counts as somewhere to scroll to.
 control clipreach

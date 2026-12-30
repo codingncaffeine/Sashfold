@@ -3,14 +3,14 @@
 script tests/shell/fullscreen.script
 
 control chrome-kept
-file src/ui/Browser.cpp
+file src/ui/BrowserPaint.cpp
 fails 13
-plant s~        if \(page_fullscreen\(\)\) \{\n            // A page's element is shown full screen~        if (false && page_fullscreen()) {\n            // A page's element is shown full screen~
+plant s~    if \(page_fullscreen\(\)\) \{\n        // A page's element is shown full screen~    if (false && page_fullscreen()) {\n        // A page's element is shown full screen~
 
 control no-escape
-file src/ui/Browser.cpp
+file src/ui/BrowserInput.cpp
 fails 16 17
-plant s~        if \(page_fullscreen\(\) && key\.key == Key::Escape\) \{~        if (false && page_fullscreen() && key.key == Key::Escape) {~
+plant s~    if \(page_fullscreen\(\) && key\.key == Key::Escape\) \{~    if (false && page_fullscreen() && key.key == Key::Escape) {~
 
 control any-ask
 file src/bindings/Fullscreen.cpp

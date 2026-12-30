@@ -4,31 +4,31 @@ script tests/shell/bookmarks.script
 
 # The chevrons never stand at the bar's end: what did not fit cannot be reached.
 control chevrons
-file src/ui/Browser.cpp
+file src/ui/BrowserPaint.cpp
 fails 40 45 46 47 48
-plant s~            if \(c\.bookmark_items\.size\(\) < on_bar\.size\(\)\)\n~            if (c.bookmark_items.size() < on_bar.size() \&\& on_bar.size() > 9000)\n~
+plant s~        if \(c\.bookmark_items\.size\(\) < on_bar\.size\(\)\)\n~        if (c.bookmark_items.size() < on_bar.size() \&\& on_bar.size() > 9000)\n~
 
 # The chevrons' menu lists the whole bar, not what did not fit.
 control overflowmenu
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 46 48
 plant s~open_menu\(bookmark_menu_items\(bookmarks\.bar\(\)\.children, c\.bookmark_items\.size\(\)\), c\.bookmarks_overflow\.right\(\),~open_menu(bookmark_menu_items(bookmarks.bar().children, 0), c.bookmarks_overflow.right(),~
 
 # The middle button opens a bookmark in the tab in front.
 control middle
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 57 58 63 69 71
-plant s~        open_bookmark\(node->id, button == 2\);\n~        open_bookmark(node->id, button == 9000);\n~
+plant s~    open_bookmark\(node->id, button == 2\);\n~    open_bookmark(node->id, button == 9000);\n~
 
 # The star is an outline whether the page is bookmarked or not.
 control star
-file src/ui/Browser.cpp
+file src/ui/BrowserPaint.cpp
 fails 23 28
 plant s~paint_button\(c\.star_button, page_bookmarked\(\) \? Icon::StarFilled : Icon::Star,~paint_button(c.star_button, page_bookmarked() ? Icon::Star : Icon::Star,~
 
 # The header stops at the toolbar: the bar under it is not painted as the toolbar's second row.
 control bartheme
-file src/ui/Browser.cpp
+file src/ui/BrowserPaint.cpp
 fails 21
 plant s~Rect const header \{ 0, 0, width, c\.bookmarks_bar\.is_empty\(\) \? c\.toolbar\.bottom\(\) : c\.bookmarks_bar\.bottom\(\) \};~Rect const header { 0, 0, width, c.bookmarks_bar.is_empty() ? c.toolbar.bottom() : c.toolbar.bottom() };~
 
@@ -40,9 +40,9 @@ plant s~        if \(asked\) \{\n            if \(std::optional<net::Url> const 
 
 # Remove, in a bookmark's own menu, removes nothing; what follows counts from the wrong bookmark.
 control removemenu
-file src/ui/Browser.cpp
+file src/ui/BrowserBookmarks.cpp
 fails 77 87 88 95 97 103
-plant s~        items\.push_back\(menu_item\("Remove", \{\}, \[this, id\] \{\n            bookmarks\.remove\(id\);\n~        items.push_back(menu_item("Remove", {}, [this, id] {\n            (void)id;\n~
+plant s~    items\.push_back\(menu_item\("Remove", \{\}, \[this, id\] \{\n        bookmarks\.remove\(id\);\n~    items.push_back(menu_item("Remove", {}, [this, id] {\n        (void)id;\n~
 
 # A tag of another browser's file ends at the first >, inside a quoted address or not.
 control quoted

@@ -4,6 +4,6 @@ script tests/shell/extension-button-act.script
 
 # A press of the button is no act of the reader's.
 control act
-file src/ui/Browser.cpp
+file src/ui/BrowserExtensionPages.cpp
 fails 27 28 30
-plant s~        // hearing of it \(opening its side panel, a window\) may need one\.\n        note_activation\(\);~        // hearing of it (opening its side panel, a window) may need one.~
+plant s~    // hearing of it \(opening its side panel, a window\) may need one\.\n    note_activation\(\);~    // hearing of it (opening its side panel, a window) may need one.~

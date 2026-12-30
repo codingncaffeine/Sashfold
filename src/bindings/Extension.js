@@ -1194,7 +1194,7 @@ const windows = {
 // --- scripting, and the tabs methods that came before it ---------------------------
 // What is sent goes to the host as a list of sources, each a text or a
 // file of the package, with the documents it is for; the page they are in
-// answers (Browser.cpp, run_injection). A function is sent as its text,
+// answers (BrowserExtensions.cpp, run_injection). A function is sent as its text,
 // called with its arguments.
 function given(value)
 {

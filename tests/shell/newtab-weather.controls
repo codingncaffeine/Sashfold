@@ -16,6 +16,6 @@ plant s~    m_not_before = now \+ std::min<std::int64_t>\(3600~    m_not_before 
 
 # An address opened from anywhere looks for a place.
 control own
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 73
 plant s~own_page && name == "weather-search"~name == "weather-search"~

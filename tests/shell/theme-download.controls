@@ -3,7 +3,7 @@
 script tests/shell/theme-download.script
 
 control adopt
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 18 19 21 22 26 31 32 34 37 43
 plant s~adopt_theme\(name, type, response\.body\)\)~adopt_theme(name, type, {}))~
 
@@ -13,12 +13,12 @@ fails 37
 plant s~        if \(!offered\)\n~        if (offered || !offered)\n~
 
 control puton
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 19 21 22 26 32 34 37 43
-plant s~        put_on_theme\(\*written\);\n        return converted->name;~        return converted->name;~
+plant s~    put_on_theme\(\*written\);\n    return converted->name;~    return converted->name;~
 
 control folder
-file src/ui/Browser.cpp
+file src/ui/BrowserLoading.cpp
 fails 14 15 26 37
-plant s~        if \(user_themes_directory\.empty\(\)\)\n            return std::nullopt;~        if (user_themes_directory.size() > 4096)\n            return std::nullopt;~
+plant s~    if \(user_themes_directory\.empty\(\)\)\n        return std::nullopt;~    if (user_themes_directory.size() > 4096)\n        return std::nullopt;~
 

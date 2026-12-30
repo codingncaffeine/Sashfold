@@ -375,6 +375,32 @@ add_library(sashfold_core STATIC
   src/ui/BookmarkSources.cpp
   src/ui/BookmarksPage.cpp
   src/ui/Browser.cpp
+  src/ui/BrowserAddress.cpp
+  src/ui/BrowserBookmarks.cpp
+  src/ui/BrowserClipboard.cpp
+  src/ui/BrowserControls.cpp
+  src/ui/BrowserDownloads.cpp
+  src/ui/BrowserDrag.cpp
+  src/ui/BrowserEngines.cpp
+  src/ui/BrowserExtensionPages.cpp
+  src/ui/BrowserExtensions.cpp
+  src/ui/BrowserFind.cpp
+  src/ui/BrowserInput.cpp
+  src/ui/BrowserLoading.cpp
+  src/ui/BrowserMedia.cpp
+  src/ui/BrowserMenus.cpp
+  src/ui/BrowserMotion.cpp
+  src/ui/BrowserNewTab.cpp
+  src/ui/BrowserPaint.cpp
+  src/ui/BrowserPointer.cpp
+  src/ui/BrowserPrompts.cpp
+  src/ui/BrowserRealm.cpp
+  src/ui/BrowserSelection.cpp
+  src/ui/BrowserSession.cpp
+  src/ui/BrowserSettings.cpp
+  src/ui/BrowserTabs.cpp
+  src/ui/BrowserView.cpp
+  src/ui/BrowserWords.cpp
   src/ui/BuiltinChooser.cpp
   src/ui/ControlPickers.cpp
   src/ui/ChromeAccessibility.cpp

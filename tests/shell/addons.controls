@@ -4,9 +4,9 @@ script tests/shell/addons.script
 
 # A page of the web removes an extension, turns one off, accepts an offer and has one fetched from a store through its links.
 control gate
-file src/ui/Browser.cpp
+file src/ui/BrowserDownloads.cpp
 fails 130 131 134 139 140 164 175
-plant s~        if \(request\.acts\(\) && own_page\) \{\n            if \(request\.choose_file \|\| request\.choose_folder\) \{~        if (request.acts() \&\& (own_page || true)) {\n            if (request.choose_file || request.choose_folder) {~
+plant s~    if \(request\.acts\(\) && own_page\) \{\n        if \(request\.choose_file \|\| request\.choose_folder\) \{~    if (request.acts() \&\& (own_page || true)) {\n        if (request.choose_file || request.choose_folder) {~
 
 # A package whose signature does not hold over its contents is installed like any other.
 control signature
@@ -16,12 +16,12 @@ plant s~    if \(package\.signature\(\) == Signature::Broken\) \{\n        say\(
 
 # An extension let into private tabs stays in them whatever is asked.
 control private
-file src/ui/Browser.cpp
+file src/ui/BrowserDownloads.cpp
 fails 81 82
 plant s~extensions->set_private_allowed\(id, request\.private_on\.has_value\(\)\)~extensions->set_private_allowed(id, true)~
 
 # A folder installed a second time under another spelling of its path is called a new install.
 control reloaded
-file src/ui/Browser.cpp
+file src/ui/BrowserDownloads.cpp
 fails 210
 plant s~ \|\| std::filesystem::equivalent\(one\.path, \*request\.install, error\)\)~ || false)~

@@ -3,19 +3,19 @@
 script tests/shell/settings.script
 
 control asked
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 241 242 246 249
-plant s~            content\.problem = problem;\n        \};\n        if \(asked && own_page\) \{~            content.problem = problem;\n        };\n        if (asked \&\& (own_page || url.scheme == "about")) {~
+plant s~        content\.problem = problem;\n    \};\n    if \(asked && own_page\) \{~        content.problem = problem;\n    };\n    if (asked \&\& (own_page || url.scheme == "about")) {~
 
 control zoom
-file src/ui/Browser.cpp
+file src/ui/BrowserSettings.cpp
 fails 38 40
-plant s~        if \(now\.default_zoom != default_zoom\) \{~        if (now.default_zoom != default_zoom \&\& now.default_zoom == 0) {~
+plant s~    if \(now\.default_zoom != default_zoom\) \{~    if (now.default_zoom != default_zoom \&\& now.default_zoom == 0) {~
 
 control newtab
-file src/ui/Browser.cpp
+file src/ui/BrowserNewTab.cpp
 fails 77
-plant s~        if \(set\.new_tab == Settings::NewTab::Blank\) \{~        if (set.new_tab == Settings::NewTab::Blank \&\& container == "none") {~
+plant s~    if \(set\.new_tab == Settings::NewTab::Blank\) \{~    if (set.new_tab == Settings::NewTab::Blank \&\& container == "none") {~
 
 control history
 file src/ui/History.cpp
@@ -23,9 +23,9 @@ fails 167
 plant s~    if \(m_kept_days <= 0\)\n        return;\n    std::uint32_t const index = page_of\(url\);~    std::uint32_t const index = page_of(url);~
 
 control offers
-file src/ui/Browser.cpp
+file src/ui/BrowserAddress.cpp
 fails 183
-plant s~            = set\.suggest_history \? history_store->suggest\(typed, unix_now\(\), 8\) : std::vector<HistorySuggestion>\(\);~            = history_store->suggest(typed, unix_now(), 8);~
+plant s~        = set\.suggest_history \? history_store->suggest\(typed, unix_now\(\), 8\) : std::vector<HistorySuggestion>\(\);~        = history_store->suggest(typed, unix_now(), 8);~
 
 control redraw
 file src/ui/Browser.cpp
@@ -38,6 +38,6 @@ fails 261 266
 plant s~            if \(others\)\n                others->emplace_back\(name, written\(value\)\);~            (void)others;~
 
 control closing
-file src/ui/Browser.cpp
+file src/ui/BrowserDownloads.cpp
 fails 329
-plant s~        all\.history = set\.clear_history_on_close;~        all.history = false;~
+plant s~    all\.history = set\.clear_history_on_close;~    all.history = false;~
