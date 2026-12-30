@@ -38,9 +38,16 @@ assert-pixel 205 98 #efefef
 assert-relayouts 0
 
 # Scrolled out of sight nothing is painted for them, and nothing in a window
-# nobody can see.
+# nobody can see. (After a scroll the page around the view is painted ahead,
+# four bands a frame at the least: six frames see the end of that on the
+# slowest machine, and only then are paints counted.)
 scroll-pixels 600
 advance 100
+assert-pixel 14 98 #ffffff
+assert-pixel 14 98 #ffffff
+assert-pixel 14 98 #ffffff
+assert-pixel 14 98 #ffffff
+assert-pixel 14 98 #ffffff
 assert-pixel 14 98 #ffffff
 mark
 advance 700
@@ -51,6 +58,11 @@ advance 100
 assert-pixel 205 98 #efefef
 window-visible off
 advance 300
+assert-pixel 14 98 #efefef
+assert-pixel 14 98 #efefef
+assert-pixel 14 98 #efefef
+assert-pixel 14 98 #efefef
+assert-pixel 14 98 #efefef
 assert-pixel 14 98 #efefef
 mark
 advance 300
