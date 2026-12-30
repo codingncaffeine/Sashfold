@@ -6924,6 +6924,58 @@ void test_media_source_rules()
     CHECK(page->number("updates") > updates);
 }
 
+// Muted from the start, a stream with sound opens no speakers: its time is
+// the clock's. Unmuted while it plays, it opens them, and the sound is heard
+// from where playback has come.
+void test_muted_playback_opens_no_speakers()
+{
+    std::filesystem::path const fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "tiny-opus-celt.webm";
+    std::ifstream in(fixture, std::ios::binary);
+    std::vector<std::uint8_t> const opus_stream { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    std::vector<float> heard;
+    int devices = 0;
+    double* clock = nullptr;
+    bindings::HostHooks hooks;
+    hooks.open_audio = [&heard, &devices, &clock](platform::AudioFormat const& format, std::string&) {
+        devices++;
+        return platform::open_virtual_audio(format, [&clock] { return *clock; },
+            [&heard](std::span<float const> samples) { heard.insert(heard.end(), samples.begin(), samples.end()); });
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html><body><audio id=a muted></audio></body>", "https://example.test/dir/page.html", std::move(hooks));
+    clock = &page->clock;
+    page->load();
+    auto const pump = [&page] {
+        for (int i = 0; i < 100 && page->realm->run_pending(); ++i) { }
+    };
+    page->eval("var OI = '" + base64_encode(opus_stream) + "';");
+    page->eval(R"JS(
+        var a = document.getElementById('a'), ms = new MediaSource();
+        ms.addEventListener('sourceopen', function () {
+            var sb = ms.addSourceBuffer('audio/webm; codecs="opus"');
+            sb.addEventListener('updateend', function () { ms.endOfStream(); }, { once: true });
+            sb.appendBuffer(Uint8Array.from(atob(OI), function (c) { return c.charCodeAt(0); }));
+        }, { once: true });
+        a.src = URL.createObjectURL(ms);
+    )JS");
+    pump();
+    page->eval("a.play();");
+    pump();
+    page->clock += 400;
+    pump();
+    CHECK_EQ(devices, 0);
+    CHECK_EQ(page->number("Math.round(a.currentTime * 1000)"), 400);
+    page->eval("a.muted = false;");
+    page->clock += 100;
+    pump();
+    CHECK_EQ(devices, 1);
+    // What is left of the second, and not what was passed over in silence.
+    CHECK(heard.size() >= 48000u * 2u * 4u / 10u && heard.size() <= 48000u * 2u * 65u / 100u);
+    page->clock += 1500;
+    pump();
+    CHECK_EQ(page->string("String(a.ended)"), "true");
+    CHECK_EQ(page->realm->stats().uncaught_errors, 0);
+}
+
 // A MediaSource's sound, decoded as it plays: a real Opus stream (a second
 // of a 440 Hz sine, made by ffmpeg in CELT alone) appended by the page,
 // played into a device that lets the test listen to every sample it was
@@ -8292,6 +8344,7 @@ int main()
     test_media_element_extras();
     test_indexed_host_objects_by_computed_key();
     test_media_source_rules();
+    test_muted_playback_opens_no_speakers();
     test_media_source_plays_its_sound();
     test_media_loads_from_markup();
     test_media_source_shows_its_video();

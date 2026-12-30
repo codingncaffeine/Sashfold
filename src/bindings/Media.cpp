@@ -1100,7 +1100,9 @@ void arm_timer(Realm::Internals& in, MediaStateObject& state)
             return js::Value::undefined();
         });
     in.interpreter.root(js::Value::object(tick));
-    schedule_native(in, state.video && (state.advancing || picture_owed) ? video_tick_ms : tick_ms, js::Value::object(tick));
+    // (Playback that waits for its first pictures is owed them too: they
+    // are made within a few milliseconds, and it begins when this looks.)
+    schedule_native(in, state.video && (state.advancing || picture_owed || state.preroll_asked) ? video_tick_ms : tick_ms, js::Value::object(tick));
 }
 
 void seek(Realm::Internals& in, MediaStateObject& state, double time)
@@ -1433,6 +1435,14 @@ bool may_autoplay(Realm::Internals& in, MediaStateObject const& state)
 constexpr unsigned stream_rate = 48000;
 constexpr std::size_t stream_channels = 2;
 
+// Muted since it began: no speakers are opened for a sound nobody hears, and
+// none of it is decoded. The time is the clock's, as a silent file's is,
+// until it is unmuted.
+bool plays_unheard(MediaStateObject const& state)
+{
+    return state.muted && !state.device && !state.sound;
+}
+
 // Begins the device's stream at the playback position. Opus settles over
 // what came before (the track's SeekPreRoll, 80 ms where it names none), so
 // decoding starts that far back and the pre-roll is thrown away.
@@ -1524,7 +1534,7 @@ void feed_stream(MediaStateObject& state, StreamBuffer::Track const& track)
 void stream_media(Realm::Internals& in, MediaStateObject& state)
 {
     StreamBuffer::Track const* const track = audio_track(state);
-    if (track == nullptr)
+    if (track == nullptr || plays_unheard(state))
         return;
     bool const through_speakers = state.advancing && state.playback_rate == 1;
     if (through_speakers && !state.device && !state.device_tried) {
@@ -1820,7 +1830,7 @@ void present_video(Realm::Internals& in, MediaStateObject& state)
         media::VideoPipeline::Counts const counts = state.video->counts();
         trace("pictures: at " + std::to_string(state.position) + " s, " + std::to_string(state.picture_frames) + " shown, "
             + std::to_string(counts.decoded) + " decoded, " + std::to_string(counts.made) + " made, " + std::to_string(counts.skipped)
-            + " late, " + std::to_string(counts.failed) + " failed, " + std::to_string(state.video->queued()) + " queued, longest wait "
+            + " late, " + std::to_string(counts.failed) + " failed, on " + state.video->device() + ", " + std::to_string(state.video->queued()) + " queued, longest wait "
             + std::to_string(static_cast<int>(state.video->take_longest_wait_ms() + 0.5)) + " ms");
     }
 }
@@ -1835,7 +1845,7 @@ void publish_clock(Realm::Internals& in, MediaStateObject& state)
     said.advancing = state.advancing;
     said.position = picture_position(state);
     said.preroll = state.preroll_asked;
-    said.preroll_alone = audio_track(state) == nullptr; // with sound, the element starts both
+    said.preroll_alone = audio_track(state) == nullptr || plays_unheard(state); // with sound, the element starts both
     said.preroll_generation = state.preroll_generation;
     said.preroll_pictures = preroll_pictures;
     said.at = std::chrono::steady_clock::now();

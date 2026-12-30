@@ -60,8 +60,9 @@ public:
     VideoPipeline(VideoPipeline const&) = delete;
     VideoPipeline& operator=(VideoPipeline const&) = delete;
 
-    // What decodes, for the media trace.
-    std::string const& device() const { return m_device; }
+    // What decodes now, for the media trace: the processor's decoder takes
+    // over from the hardware's where that declines a stream.
+    std::string device() const;
 
     // A coded frame — a block of the container, which may be a superframe
     // ending in the frame it shows — in decoding order. After a flush the

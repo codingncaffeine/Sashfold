@@ -49,6 +49,12 @@ VideoPipeline::~VideoPipeline()
     m_thread.join();
 }
 
+std::string VideoPipeline::device() const
+{
+    std::lock_guard const lock(m_mutex);
+    return m_device;
+}
+
 std::int64_t VideoPipeline::now_locked() const
 {
     return m_clock ? m_clock->now_ns() : m_now_ns;
@@ -446,6 +452,8 @@ void VideoPipeline::run()
 
         lock.lock();
         m_busy = false;
+        if (std::string const& decodes = m_decoder->device(); decodes != m_device)
+            m_device = decodes;
         m_counts.decoded += counts.decoded;
         m_counts.failed += counts.failed;
         m_counts.made += counts.made;
