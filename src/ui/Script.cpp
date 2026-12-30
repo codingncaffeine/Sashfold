@@ -1,6 +1,8 @@
 #include "ui/Script.h"
 #include "a11y/Tree.h"
 #include "ui/ChromeAccessibility.h"
+#include "ui/DialogSheet.h"
+#include "ui/PageDialogs.h"
 #include "ui/SpellService.h"
 
 #include "core/Ascii.h"
@@ -2249,6 +2251,64 @@ struct Runner {
             }
             out << "find-pixel " << args[0] << ": " << found << " in all" << (found ? ";" : "") << places
                 << (found > 8 ? " ..." : "") << "\n";
+        } else if (command == "dialog-answer") {
+            // `dialog-answer ok [<text>]`, `cancel` or `silence` (cancel, and
+            // ask no more): what the reader will say to the next question a
+            // page puts to them, which is then not shown.
+            PageDialogAnswer answer;
+            if (args.empty() || (args[0] != "ok" && args[0] != "cancel" && args[0] != "silence"))
+                return fail("dialog-answer: needs ok, cancel or silence");
+            answer.accepted = args[0] == "ok";
+            answer.silence = args[0] == "silence";
+            if (answer.accepted && argument.size() > 3)
+                answer.text = argument.substr(3);
+            browser.dialogs().plan(std::move(answer));
+        } else if (command == "assert-asked") {
+            // `assert-asked <kind> <site> | <message>` (PageDialogs::
+            // described; nothing: no page asked) since this was last looked at.
+            expect_equal("assert-asked", browser.dialogs().take_asked(), argument);
+        } else if (command == "assert-dialog") {
+            // `assert-dialog <title> | <message> | <its controls, the one
+            // with the focus in brackets> [| <the field>]` (nothing: no
+            // sheet): the page's thread puts it up, so it is waited for.
+            auto const shown = [&] {
+                DialogSheet const* const sheet = browser.dialog_sheet();
+                if (!sheet)
+                    return std::string();
+                std::string said = to_utf8(sheet->title()) + " | " + to_utf8(sheet->message()) + " |";
+                bool field = false;
+                for (auto const& [name, box] : sheet->controls()) {
+                    said += name == sheet->focus_name() ? " [" + name + "]" : " " + name;
+                    field = field || name == "field";
+                }
+                for (std::size_t at = 0; (at = said.find('\n', at)) != std::string::npos; at += 2)
+                    said.replace(at, 1, "\\n");
+                return field ? said + " | " + sheet->field_text() : said;
+            };
+            for (int waited = 0; waited < 2500 && shown() != argument; ++waited) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                browser.tick();
+                browser.run_scripts();
+            }
+            expect_equal("assert-dialog", shown(), argument);
+        } else if (command == "click-dialog") {
+            // `click-dialog ok|cancel|silence|field`: a click where it is drawn.
+            DialogSheet const* const sheet = browser.dialog_sheet();
+            std::optional<Rect> box;
+            if (sheet) {
+                for (auto const& [name, where] : sheet->controls()) {
+                    if (name == argument)
+                        box = where;
+                }
+            }
+            if (!box)
+                return fail("click-dialog: no " + argument + " on a page's sheet");
+            click(box->x + box->width / 2, box->y + box->height / 2, 1);
+        } else if (command == "assert-window-closes") {
+            // The window was asked to close, and every page let it.
+            settle();
+            if (browser.take_window_request() != Browser::WindowRequest::Close)
+                fail("assert-window-closes: the window stays open");
         } else if (command == "assert-key-sheet") {
             // `assert-key-sheet <what it shows>` (KeySheet::shows; nothing:
             // no sheet). Its ceremony runs on threads of its own, so the

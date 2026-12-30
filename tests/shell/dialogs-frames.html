@@ -1,0 +1,19 @@
+<!doctype html>
+<title>Frames that ask</title>
+<body>
+<p><button onclick="ask('same')">Same</button>
+<button onclick="ask('other')">Other</button>
+<button onclick="ask('boxed')">Boxed</button></p>
+<p id=same>same: waiting</p>
+<p id=other>other: waiting</p>
+<p id=boxed>boxed: waiting</p>
+<iframe name=same src="http://localhost/dialogs-frame.html" width=200 height=40></iframe>
+<iframe name=other src="http://plain.test/dialogs-frame.html" width=200 height=40></iframe>
+<iframe name=boxed sandbox="allow-scripts allow-same-origin" src="http://localhost/dialogs-frame.html" width=200 height=40></iframe>
+<script>
+function ask(name) { frames[name].postMessage(name, '*'); }
+addEventListener('message', event => {
+  const [name, answer] = event.data;
+  document.getElementById(name).textContent = name + ': ' + answer;
+});
+</script>

@@ -396,6 +396,10 @@ target_link_libraries(shell_sites PRIVATE sashfold_core sashfold_warnings sashfo
 add_test(NAME shell_sites
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/sites.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# The sheet a page's question is shown on, over pages on threads of their own.
+add_test(NAME shell_dialogs_sheet
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/dialogs-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --threads)
 # A proxy that wants signing in to, which the program itself is, answered
 # by a real extension's listener: also with each page's engine on a thread.
 add_executable(shell_proxy_signin shell_proxy_signin.cpp)
@@ -737,6 +741,10 @@ add_test(NAME shell_newtab_weather_threads
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 set_tests_properties(shell_newtab_weather_threads PROPERTIES
   ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
+# What pages ask the reader, answered as the script plans.
+add_test(NAME shell_dialogs
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/dialogs.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # A page's pictures that move — animated GIF, PNG and WebP, as an <img> and
 # as a background — each frame in its time, painted where it lies with no
 # layout; none for a picture out of view, a tab not shown or a window not

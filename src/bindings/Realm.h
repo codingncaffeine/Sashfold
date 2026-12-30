@@ -475,6 +475,18 @@ struct HostHooks {
         net::ContentSecurityPolicy* policy, std::vector<FrameAncestor> const& ancestors,
         std::optional<net::Url> const& target)> frame_document;
 
+    // alert(), confirm() and prompt() (HTML §8.6.1), and the question put to
+    // the reader when a page they have used says that leaving it would lose
+    // something (beforeunload): the host asks, and comes back with the answer
+    // once there is one. `text` is what prompt's field begins with, and what
+    // it held in the answer. Unset, every question is as if dismissed.
+    enum class DialogKind : std::uint8_t { Alert, Confirm, Prompt, Leave, Reload };
+    struct DialogAnswer {
+        bool accepted = false;
+        std::string text;
+    };
+    std::function<DialogAnswer(DialogKind kind, std::string const& message, std::string const& text)> dialog;
+
     // window.open's new window: the host shows `url` in a window of its own,
     // with no referrer when `noreferrer`, and ties it to this document's
     // tab by `link` unless noopener left it null: the new window's
@@ -1120,6 +1132,19 @@ public:
     // tells its document and then its frames' (HTML §6.2,
     // visibilitychange). True when any was told.
     bool look_at_visibility();
+
+    // --- Leaving the page ---------------------------------------------------
+    // Whether leaving would have the reader asked: a window of the page's
+    // has a beforeunload listener and has been used (HTML §7.4.2.3).
+    bool guards_leaving() const;
+    // Fires beforeunload at the page's windows, the page's own first; where
+    // one says something would be lost, asks the reader. False when they
+    // stay.
+    bool may_leave(bool reload);
+    // The page's documents are told they go: pagehide, visibilitychange,
+    // unload (HTML §7.5.9). For the host, before it ends the realm. Told
+    // once; nothing a listener does then opens or navigates anything.
+    void unload();
 
     // --- The event loop -----------------------------------------------------
     // Runs every timer due by now on the hooks' clock, oldest first, and the

@@ -216,6 +216,19 @@ void call_handler(Realm::Internals& in, js::Object* target, EventObject& event)
             event.default_prevented = true;
         return;
     }
+    // onbeforeunload is OnBeforeUnloadEventHandler: anything it returns but
+    // null and undefined cancels, and is what returnValue says if nothing
+    // has said it (HTML §8.1.8.1).
+    if (event.type == "beforeunload" && event.interface_name == "BeforeUnloadEvent") {
+        if (outcome.value.is_undefined() || outcome.value.is_null())
+            return;
+        event.default_prevented = true;
+        interpreter.root(outcome.value);
+        std::optional<std::string> const text = in.to_utf8(outcome.value);
+        if (text && event.members.empty())
+            event.members.push_back(in.string(*text));
+        return;
+    }
     if (event.type != "error" && outcome.value.is_boolean() && !outcome.value.as_boolean() && event.cancelable)
         event.default_prevented = true;
 }
@@ -1118,7 +1131,8 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
     interpreter.root(js::Value::object(target));
     ++stats.events_dispatched;
     event.dispatching = true;
-    event.target = js::Value::object(target);
+    js::Value const said_target = event.target_is_document ? interpreter.root(js::Value::object(wrap(*document))) : js::Value::object(target);
+    event.target = said_target;
     event.stop_propagation = false;
     event.stop_immediate = false;
 
@@ -1249,7 +1263,7 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
     auto const arrive = [&](std::size_t at) {
         for (std::size_t i = at + 1; i-- > 0;) {
             if (path[i].shadow_adjusted_target != nullptr) {
-                event.target = js::Value::object(path[i].shadow_adjusted_target);
+                event.target = event.target_is_document ? said_target : js::Value::object(path[i].shadow_adjusted_target);
                 break;
             }
         }

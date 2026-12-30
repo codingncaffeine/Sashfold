@@ -2914,7 +2914,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         for (platform::WindowEvent const& event : batch) {
             using Kind = platform::WindowEvent::Kind;
             switch (event.kind) {
-            case Kind::Close: running = false; break;
+            case Kind::Close: browser.request_close_window(); break;
             case Kind::Resize:
                 resized = std::pair<int, int> { event.width, event.height };
                 ++turn_resizes;

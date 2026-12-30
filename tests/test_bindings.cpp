@@ -960,7 +960,7 @@ void test_document_ready_states_and_load_events()
         var log = [document.readyState];
         document.addEventListener('readystatechange', function () { log.push('rs:' + document.readyState); });
         document.addEventListener('DOMContentLoaded', function (e) { log.push('dcl:' + e.bubbles + ':' + (e.target === document)); });
-        window.addEventListener('load', function (e) { log.push('load:' + (e.target === window) + ':' + document.readyState); });
+        window.addEventListener('load', function (e) { log.push('load:' + (e.target === document && e.currentTarget === window) + ':' + document.readyState); });
         window.onload = function () { log.push('onload'); };
         document.addEventListener('load', function () { log.push('doc-load-should-not-fire'); });
     </script></head><body onunload="" onload="log.push('body-onload:' + (this === window))"><p>hi</p><script>log.push('inline:' + document.readyState);</script></body></html>)HTML");

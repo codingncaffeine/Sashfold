@@ -4582,6 +4582,14 @@ void Realm::Internals::navigate_frame(dom::Element& iframe, std::uint64_t number
         mutations_from = existing->realm->tree_mutation_count() + 1;
     }
     trace("frame navigates: " + (key.empty() ? std::string("about:blank") : key));
+    // The document the frame shows is told it goes, unless it is the blank
+    // one the frame began with.
+    if (existing != child_frames.end() && existing->realm && !existing->initial_blank) {
+        HostEntry const host(agent);
+        existing->realm->internals().unload_document();
+        if (!iframe.is_connected())
+            return; // a listener took the frame away
+    }
     open_frame(iframe, mutations_from, navigation.target);
     if (iframe.is_connected())
         fire_frame_load(iframe);
@@ -4717,6 +4725,10 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
         }
         return true;
     }
+    // A document being left goes where it is being taken (HTML §7.4.2.2: the
+    // unload counter is above zero).
+    if (page_unloading())
+        return true;
     // A page with a host is navigated by its host.
     if (parent_realm == nullptr && hooks.navigate) {
         trace("navigate: " + target_url.serialize());
@@ -4795,10 +4807,123 @@ dom::Element const* Realm::focused_in_tree()
 
 bool Realm::Internals::page_visible() const
 {
+    if (unloading)
+        return false;
     Internals const* top = this;
     while (top->parent_realm != nullptr)
         top = top->parent_realm;
     return !top->hooks.document_visible || top->hooks.document_visible();
+}
+
+void Realm::Internals::fire_at_window(std::string_view interface, std::string_view type, bool bubbles, bool cancelable)
+{
+    HostEntry const host(agent);
+    js::Interpreter::RealmScope const inside(interpreter, realm_record);
+    js::Interpreter::Roots const roots(interpreter);
+    EventObject* const event = new_event(interface, type, bubbles, cancelable);
+    interpreter.root(js::Value::object(event));
+    event->is_trusted = true;
+    event->target_is_document = true;
+    dispatch(*event, window_proxy());
+}
+
+bool Realm::Internals::page_unloading() const
+{
+    for (Internals const* at = this; at != nullptr; at = at->parent_realm) {
+        if (at->unloading)
+            return true;
+    }
+    return false;
+}
+
+bool Realm::Internals::asks_before_leaving() const
+{
+    auto const handler = window_handlers.find("beforeunload");
+    return has_been_active && !(sandbox_flags & sandboxing::modals)
+        && ((handler != window_handlers.end() && (handler->second.from_attribute || handler->second.function.is_object()))
+            || std::ranges::any_of(window_listeners, [](ListenerEntry const& entry) { return entry.type == "beforeunload"; }));
+}
+
+bool Realm::guards_leaving() const
+{
+    Internals const& in = *m_internals;
+    if (in.asks_before_leaving())
+        return true;
+    return std::ranges::any_of(in.child_frames, [](ChildFrame const& frame) { return frame.realm && frame.realm->guards_leaving(); });
+}
+
+bool Realm::may_leave(bool reload)
+{
+    Internals& in = *m_internals;
+    if (in.unloading)
+        return true;
+    // (Held to the end: a listener may take away the frame it is in.)
+    Internals::HostEntry const host(in.agent);
+    {
+        js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+        js::Interpreter::Roots const roots(in.interpreter);
+        EventObject* const event = in.new_event("BeforeUnloadEvent", "beforeunload", false, true);
+        in.interpreter.root(js::Value::object(event));
+        event->is_trusted = true;
+        event->target_is_document = true;
+        in.dispatch(*event, in.window_proxy());
+        bool const wrote = !event->members.empty() && event->members[0].is_string() && event->members[0].as_string()->length() != 0;
+        if ((event->default_prevented || wrote) && in.asks_before_leaving() && !in.interpreter.terminated()
+            && !in.ask_reader(reload ? HostHooks::DialogKind::Reload : HostHooks::DialogKind::Leave, {}, {}).accepted)
+            return false;
+    }
+    // (By place in the list, asked again each time: a listener may take a
+    // frame away.)
+    for (std::size_t i = 0; i < in.child_frames.size(); ++i) {
+        if (in.child_frames[i].realm && !in.child_frames[i].realm->may_leave(reload))
+            return false;
+    }
+    return true;
+}
+
+void Realm::Internals::unload_document()
+{
+    // (Held to the end: a listener may take away the frame it is in.)
+    HostEntry const host(agent);
+    if (std::exchange(unloading, true))
+        return;
+    fire_at_window("PageTransitionEvent", "pagehide", true, true);
+    if (std::exchange(told_visible, false).value_or(true))
+        realm.dispatch_event(document, "visibilitychange", EventInit { .bubbles = true });
+    fire_at_window("Event", "unload", false, false);
+    for (std::size_t i = 0; i < child_frames.size(); ++i) {
+        if (child_frames[i].realm)
+            child_frames[i].realm->internals().unload_document();
+    }
+}
+
+void Realm::unload() { m_internals->unload_document(); }
+
+bool Realm::Internals::may_show_dialogs() const
+{
+    if (page_unloading() || (sandbox_flags & sandboxing::modals))
+        return false;
+    Internals const* top = this;
+    while (top->parent_realm != nullptr)
+        top = top->parent_realm;
+    return top == this || same_origin_domain(snapshot_of(*this), snapshot_of(*top));
+}
+
+HostHooks::DialogAnswer Realm::Internals::ask_reader(HostHooks::DialogKind kind, std::string const& message, std::string const& text)
+{
+    Internals const* top = this;
+    while (top->parent_realm != nullptr)
+        top = top->parent_realm;
+    if (top->hooks.dialog)
+        return top->hooks.dialog(kind, message, text);
+    // Nobody to ask: said on the console, and dismissed.
+    if (kind == HostHooks::DialogKind::Alert)
+        console("info", "alert: " + message);
+    else if (kind == HostHooks::DialogKind::Confirm)
+        console("info", "confirm: " + message + " (answered no)");
+    else if (kind == HostHooks::DialogKind::Prompt)
+        console("info", "prompt: " + message + " (canceled)");
+    return {};
 }
 
 bool Realm::look_at_visibility()
@@ -4832,6 +4957,8 @@ bool Realm::dispatch_event(dom::Node* target, std::string_view type, EventInit i
     in.interpreter.root(js::Value::object(event));
     event->composed = init.composed;
     event->is_trusted = true;
+    // The window's load and pageshow say the document is their target.
+    event->target_is_document = target == nullptr && (type == "load" || type == "pageshow");
     js::Object* target_object = target ? in.wrap(*target) : in.window_proxy();
     return in.dispatch(*event, target_object);
 }

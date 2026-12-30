@@ -1,0 +1,5 @@
+<!doctype html>
+<title>A frame that asks</title>
+<script>
+addEventListener('message', event => parent.postMessage([event.data, confirm('From a frame?')], '*'));
+</script>

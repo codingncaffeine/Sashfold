@@ -4,7 +4,7 @@
 // by a --script file as the browser's own --script mode drives it, against
 // sites this program serves itself: nothing here reaches a network.
 //
-//   shell_sites --script <file> --theme <themes/default.json> --certificates <tests/fixtures/x509> [--update-goldens]
+//   shell_sites --script <file> --theme <themes/default.json> --certificates <tests/fixtures/x509> [--threads] [--update-goldens]
 //
 // The sites, each serving the files of the script's folder by name:
 //   https://sashfold.test/      over a connection whose facts are those of a
@@ -21,6 +21,8 @@
 //
 // As the browser's --script does, the script is run by a whole shell and
 // then by one whose pages are in engines, and passes when both runs do.
+// With --threads it is run once, each page's engine on a thread of its own:
+// for what a page waits for, which it cannot do on the window's thread.
 #include "crypto/Sha2.h"
 #include "net/Cookies.h"
 #include "net/DataUrl.h"
@@ -206,6 +208,7 @@ int main(int argc, char** argv)
     std::string theme_path;
     std::string certificates;
     bool update = false;
+    bool threads = false;
     for (int i = 1; i < argc; ++i) {
         std::string const arg = argv[i];
         if (arg == "--script" && i + 1 < argc)
@@ -216,9 +219,11 @@ int main(int argc, char** argv)
             certificates = argv[++i];
         else if (arg == "--update-goldens")
             update = true;
+        else if (arg == "--threads")
+            threads = true;
     }
     if (script.empty() || certificates.empty()) {
-        std::cerr << "usage: shell_sites --script <file> --certificates <folder> [--theme <file>] [--update-goldens]\n";
+        std::cerr << "usage: shell_sites --script <file> --certificates <folder> [--theme <file>] [--threads] [--update-goldens]\n";
         return 2;
     }
     // As the browser's --script: the built-in face alone, so the pictures
@@ -241,11 +246,15 @@ int main(int argc, char** argv)
         platform::remove_certificate_exceptions("selfsigned.test");
         SiteLoader loader(std::filesystem::absolute(std::filesystem::path(script)).parent_path(), certificates);
         ui::Browser browser(loader, theme, 1100, 1400);
+        if (threads)
+            browser.set_page_threads([] {});
         browser.set_pages_in_engines(in_engines);
         platform::write_clipboard_text({});
         ui::ScriptResult const result = ui::run_script(browser, script, bless, std::cout);
         return result.ok();
     };
+    if (threads)
+        return run(true, update) ? 0 : 1;
     if (!run(false, update))
         return 1;
     std::cout << "again, each tab's page in an engine of its own:\n";

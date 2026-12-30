@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/dialogs.script: a page that would lose something has the reader asked, only once they have touched it; what a page hears as it goes comes in order, and it can no longer ask; and one told to stop asking does.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/dialogs.script
+
+# A page the reader never touched has them asked as well.
+control untouched
+file src/bindings/Realm.cpp
+fails 65 67
+plant s~    return has_been_active && !\(sandbox_flags~    return !(sandbox_flags~
+
+# A page that is going is not told so.
+control unheard
+file src/bindings/Realm.cpp
+fails 75
+plant s~    fire_at_window\("Event", "unload", false, false\);~~
+
+# It is told of its unload with the window as the target.
+control target
+file src/bindings/Events.cpp
+fails 75
+plant s~event\.target_is_document \? said_target~false ? said_target~
+
+# What a page asks as it goes is still put to the reader.
+control late
+file src/bindings/Realm.cpp
+fails 74
+plant s~    if \(page_unloading\(\) \|\| \(sandbox_flags & sandboxing::modals\)\)~    if (sandbox_flags \& sandboxing::modals)~
+
+# A page told to ask no more goes on asking.
+control silence
+file src/ui/Browser.cpp
+fails 87
+plant s~            tab\.dialogs_silenced = true;~            tab.dialogs_silenced = false;~

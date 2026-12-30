@@ -1,0 +1,15 @@
+<!doctype html>
+<title>Questions</title>
+<body>
+<p><button id=a onclick="alert('Saved.\nAll of it.'); say('alerted')">Alert</button>
+<button id=c onclick="say(confirm('Delete the photo?') ? 'deleted' : 'kept')">Confirm</button>
+<button id=p onclick="say('name ' + prompt('Your name?', 'Ada'))">Prompt</button>
+<button id=n onclick="say('empty ' + prompt())">Bare</button>
+<button id=g onclick="addEventListener('beforeunload', guard); say('guarded')">Guard</button>
+<button id=u onclick="removeEventListener('beforeunload', guard); say('unguarded')">Unguard</button></p>
+<p id=said>nothing yet</p>
+<p id=frames></p>
+<script>
+function say(words) { document.getElementById('said').textContent = words; }
+function guard(event) { event.preventDefault(); }
+</script>

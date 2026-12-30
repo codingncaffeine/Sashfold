@@ -601,6 +601,9 @@ struct Profile {
     double last_paint_ms = 0; // the most recent frame alone
 };
 
+class DialogSheet; // ui/DialogSheet.h
+class PageDialogs; // ui/PageDialogs.h
+
 class Browser {
 public:
     Browser(Loader& loader, Theme theme, int width, int height);
@@ -943,6 +946,17 @@ public:
     bool tab_loading(std::size_t index) const;
     void new_tab();
     void close_tab(std::size_t index);
+    // As the reader closes one: a page with something unsaved has them asked
+    // first (beforeunload), and the same for the window with all its tabs.
+    // The window is then asked to close by take_window_request.
+    void request_close(std::size_t index);
+    void request_close_window();
+    // What pages ask with alert(), confirm() and prompt(); the sheet of the
+    // tab in front, null when it asks nothing; a press on one of its
+    // controls, by its name (ui/DialogSheet.h).
+    PageDialogs& dialogs();
+    DialogSheet const* dialog_sheet();
+    void press_dialog(std::string_view control);
     void select_tab(std::size_t index);
     // The tab closed last comes back where it stood, with its history; a
     // copy of a tab opens beside it. Neither fetches anything.

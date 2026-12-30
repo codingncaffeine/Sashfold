@@ -1,0 +1,136 @@
+# The sheet a page's question is shown on, over a page on a thread of its
+# own, which waits for the answer (dialogs.script has the questions
+# themselves). Run by shell_sites with --threads, for the sites it serves.
+resize 900 600
+open https://sashfold.test/dialogs.html
+assert-dialog
+
+click-text Alert
+assert-dialog sashfold.test says | Saved.\nAll of it. | [ok]
+key Enter
+assert-dialog
+assert-text alerted
+
+# The second question on, the reader may have the page ask no more.
+click-text Confirm
+assert-dialog sashfold.test says | Delete the photo? | silence cancel [ok]
+assert-golden goldens/dialogs-confirm.png
+click-dialog cancel
+assert-dialog
+assert-text kept
+click-text Confirm
+key Enter
+assert-text deleted
+click-text Confirm
+key Escape
+assert-text kept
+# Tab goes round what can be pressed, Space presses it.
+click-text Confirm
+key Tab
+key Tab
+assert-dialog sashfold.test says | Delete the photo? | silence [cancel] ok
+key Space
+assert-text kept
+
+# The field starts with the page's words, all of them selected.
+click-text Prompt
+assert-dialog sashfold.test says | Your name? | [field] silence cancel ok | Ada
+type Grace H
+assert-dialog sashfold.test says | Your name? | [field] silence cancel ok | Grace H
+key ctrl+Backspace
+type Hopper
+key Home
+type Dr.
+key Enter
+assert-text name Dr.Grace Hopper
+click-text Prompt
+click-dialog cancel
+assert-text name null
+
+# The page under the sheet takes no click, and another tab is not held up.
+click-text Confirm
+click 60 500
+assert-dialog sashfold.test says | Delete the photo? | silence cancel [ok]
+new-tab
+assert-dialog
+open https://sashfold.test/dialogs-untouched.html
+assert-text untouched
+close-tab
+assert-dialog sashfold.test says | Delete the photo? | silence cancel [ok]
+click-dialog ok
+assert-text deleted
+
+# A page that would lose something, left, loaded again and closed.
+click-text Guard
+assert-text guarded
+open https://sashfold.test/dialogs-untouched.html
+assert-dialog Leave this page? | Changes you made may not be saved. | cancel [ok]
+assert-golden goldens/dialogs-leave.png
+click-dialog cancel
+assert-text guarded
+reload
+assert-dialog Reload this page? | Changes you made may not be saved. | cancel [ok]
+key Escape
+assert-text guarded
+new-tab
+select-tab 0
+key ctrl+w
+assert-dialog Leave this page? | Changes you made may not be saved. | cancel [ok]
+click-dialog cancel
+assert-tabs 2
+key ctrl+w
+assert-dialog Leave this page? | Changes you made may not be saved. | cancel [ok]
+key Enter
+assert-dialog
+assert-tabs 1
+
+# The window closes once every page lets it.
+open https://sashfold.test/dialogs.html
+click-text Guard
+assert-text guarded
+key ctrl+shift+q
+assert-dialog Leave this page? | Changes you made may not be saved. | cancel [ok]
+click-dialog cancel
+assert-dialog
+assert-text guarded
+key ctrl+shift+q
+assert-dialog Leave this page? | Changes you made may not be saved. | cancel [ok]
+click-dialog ok
+assert-window-closes
+
+# No more questions from this page, until it is loaded again.
+click-text Unguard
+click-text Confirm
+click-dialog ok
+click-text Confirm
+click-dialog silence
+click-dialog cancel
+assert-dialog
+assert-text kept
+click-text Confirm
+assert-dialog
+assert-text kept
+
+# Taken elsewhere while it waits, a page has its answer: none.
+reload
+click-text Confirm
+assert-dialog sashfold.test says | Delete the photo? | cancel [ok]
+open https://sashfold.test/dialogs-untouched.html
+assert-dialog
+assert-text untouched
+
+# A frame of the same site asks as the page does. One of another site, or one
+# whose sandbox does not allow it, is answered at once with nothing shown.
+open http://localhost/dialogs-frames.html
+assert-text same: waiting
+click-text Same
+assert-dialog localhost says | From a frame? | cancel [ok]
+click-dialog ok
+assert-dialog
+assert-text same: true
+click-text Other
+assert-text other: false
+assert-dialog
+click-text Boxed
+assert-text boxed: false
+assert-dialog

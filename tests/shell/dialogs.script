@@ -1,0 +1,91 @@
+# What a page asks the reader: alert(), confirm() and prompt(), and
+# beforeunload, answered here by what the script plans, since a page that
+# shares the window's thread cannot wait. (dialogs-sheet.script is the sheet
+# itself, over a page on a thread of its own.)
+resize 900 600
+open dialogs.html
+assert-text nothing yet
+
+# With nobody to answer, a question is as if it had been dismissed.
+click-text Confirm
+assert-asked confirm page | Delete the photo?
+assert-text kept
+
+dialog-answer ok
+click-text Alert
+assert-asked alert page | Saved.\nAll of it.
+assert-text alerted
+dialog-answer ok
+click-text Confirm
+assert-text deleted
+dialog-answer cancel
+click-text Confirm
+assert-text kept
+
+# A prompt answers with the words, or with null; one left empty answers "".
+dialog-answer ok Grace
+click-text Prompt
+assert-asked prompt page | Your name? | Ada
+assert-text name Grace
+dialog-answer cancel
+click-text Prompt
+assert-text name null
+
+# A page that says something would be lost has the reader asked as it is
+# left, loaded again, or gone back from, and stays when they say so.
+click-text Guard
+assert-text guarded
+dialog-answer cancel
+open about:blank
+assert-asked leave page
+assert-text guarded
+dialog-answer cancel
+reload
+assert-asked reload page
+assert-text guarded
+dialog-answer cancel
+back
+assert-asked leave page
+assert-text guarded
+dialog-answer cancel
+key ctrl+w
+assert-asked leave page
+assert-text guarded
+
+# It no longer minds: nothing is asked.
+click-text Unguard
+open about:blank
+assert-asked
+assert-no-text unguarded
+
+# One the reader never touched is not asked about, whatever it says.
+open dialogs-untouched.html
+assert-text untouched
+open about:blank
+assert-asked
+back
+assert-text untouched
+
+# What a page hears as it goes: pagehide, visibilitychange, unload, in that
+# order, and what it asks or opens then comes to nothing.
+open dialogs-leaving.html
+assert-text here
+open dialogs-heard.html
+assert-asked
+assert-text beforeunload pagehide:false:document visibilitychange:hidden unload:document
+assert-tabs 1
+
+# Enough of a page's questions: it asks no more, until another page comes.
+open dialogs.html
+dialog-answer ok
+click-text Confirm
+assert-text deleted
+dialog-answer silence
+click-text Confirm
+assert-text kept
+dialog-answer ok
+click-text Confirm
+assert-text kept
+reload
+click-text Confirm
+assert-text deleted

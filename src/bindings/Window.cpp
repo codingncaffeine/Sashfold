@@ -1249,7 +1249,10 @@ void install_window(Realm::Internals& in)
         std::optional<std::string> const message = args.empty() ? std::optional<std::string>("") : internals.to_utf8(args[0]);
         if (!message)
             return std::nullopt;
-        internals.console("info", "alert: " + *message);
+        if (internals.may_show_dialogs())
+            internals.ask_reader(HostHooks::DialogKind::Alert, *message, {});
+        else
+            internals.console("warn", "alert() ignored: this document may not show dialogs");
         return js::Value::undefined();
     });
     define_operation(interpreter, *global, "confirm", 0, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
@@ -1257,7 +1260,9 @@ void install_window(Realm::Internals& in)
         std::optional<std::string> const message = args.empty() ? std::optional<std::string>("") : internals.to_utf8(args[0]);
         if (!message)
             return std::nullopt;
-        internals.console("info", "confirm: " + *message + " (answered no)");
+        if (internals.may_show_dialogs())
+            return js::Value::boolean(internals.ask_reader(HostHooks::DialogKind::Confirm, *message, {}).accepted);
+        internals.console("warn", "confirm() ignored: this document may not show dialogs");
         return js::Value::boolean(false);
     });
     define_operation(interpreter, *global, "prompt", 0, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
@@ -1265,7 +1270,14 @@ void install_window(Realm::Internals& in)
         std::optional<std::string> const message = args.empty() ? std::optional<std::string>("") : internals.to_utf8(args[0]);
         if (!message)
             return std::nullopt;
-        internals.console("info", "prompt: " + *message + " (cancelled)");
+        std::optional<std::string> const text = js::argument(args, 1).is_undefined() ? std::optional<std::string>("") : internals.to_utf8(args[1]);
+        if (!text)
+            return std::nullopt;
+        if (internals.may_show_dialogs()) {
+            HostHooks::DialogAnswer const answer = internals.ask_reader(HostHooks::DialogKind::Prompt, *message, *text);
+            return answer.accepted ? internals.string(answer.text) : js::Value::null();
+        }
+        internals.console("warn", "prompt() ignored: this document may not show dialogs");
         return js::Value::null();
     });
     // close() (HTML §7.2.2.1): a top-level window a script opened is
@@ -1329,6 +1341,8 @@ void install_window(Realm::Internals& in)
             = url_text->empty() ? net::parse_url("about:blank") : net::parse_url(*url_text, &internals.base_url());
         if (!url)
             return internals.throw_dom_exception("SyntaxError", "The URL given to window.open does not parse.");
+        if (internals.page_unloading())
+            return js::Value::null(); // a document being left opens nothing
         Realm::Internals* chosen = nullptr;
         if (ascii_ci_equals(*target, "_self")) {
             chosen = &internals;

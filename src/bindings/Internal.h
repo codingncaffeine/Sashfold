@@ -245,6 +245,9 @@ public:
     bool stop_propagation = false;
     bool stop_immediate = false;
     bool is_trusted = false;
+    // Fired at a window with its document for a target (DOM §2.9's legacy
+    // target override flag): load, pageshow, pagehide, unload, beforeunload.
+    bool target_is_document = false;
     bool dispatching = false;
     bool initialized = false;
     bool in_passive_listener = false;
@@ -1227,6 +1230,20 @@ struct Realm::Internals {
     // Whether the page could be seen when its document was last told, and
     // whether it can now: the page's own realm knows for its frames.
     std::optional<bool> told_visible;
+    // The document is being left (Realm::unload): it cannot be seen, and
+    // nothing its listeners do then navigates, opens a window or asks.
+    bool unloading = false;
+    // Fires `type` at the window as the browser's own (Realm::
+    // dispatch_event), its target the document (DOM's legacy target
+    // override).
+    void fire_at_window(std::string_view interface, std::string_view type, bool bubbles, bool cancelable);
+    void unload_document();
+    bool page_unloading() const; // this document, or one it is inside
+    bool asks_before_leaving() const;
+    // Whether alert() and its like may ask the reader anything (HTML
+    // §8.6.1, "cannot show simple dialogs").
+    bool may_show_dialogs() const;
+    HostHooks::DialogAnswer ask_reader(HostHooks::DialogKind kind, std::string const& message, std::string const& text);
     bool page_visible() const;
     // A script world (Realm::world): a second realm over the same document,
     // for an extension's scripts in the page. `world_of` is the document's

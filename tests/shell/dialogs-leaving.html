@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Leaving</title>
+<p>here</p>
+<script>
+localStorage.removeItem('heard');
+const heard = [];
+function hear(words) { heard.push(words); localStorage.setItem('heard', heard.join(' ')); }
+const on = event => event.target === document ? 'document' : 'another';
+addEventListener('unload', event => { hear('unload:' + on(event)); alert('never'); open('about:blank'); location.href = 'about:blank'; });
+addEventListener('pagehide', event => hear('pagehide:' + event.persisted + ':' + on(event)));
+document.addEventListener('visibilitychange', () => hear('visibilitychange:' + document.visibilityState));
+addEventListener('beforeunload', () => hear('beforeunload'));
+</script>

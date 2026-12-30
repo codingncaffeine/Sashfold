@@ -80,6 +80,7 @@
 #include "ui/NewTabStore.h"
 #include "ui/Weather.h"
 #include "ui/KeySettings.h"
+#include "ui/DialogSheet.h"
 #include "ui/KeySheet.h"
 #include "ui/PageAccessibility.h"
 #include "ui/ProxyScript.h"
@@ -744,6 +745,18 @@ struct Browser::Impl {
         // The site whose page here has asked to show notifications, while
         // the reader has not answered: the question's bar is this tab's.
         std::string permission_ask;
+        // What the document here has asked of the reader with alert() and
+        // its like: how many times, and whether they had enough of it.
+        int dialogs_asked = 0;
+        bool dialogs_silenced = false;
+        // The page would have the reader asked before it is left, as it last
+        // said (Said); the reader has asked for its tab to close and the
+        // page has not answered; it may close with the window.
+        bool guards_leaving = false;
+        bool close_asked = false;
+        bool close_agreed = false;
+        // The reader said this page may be left, for the load that follows.
+        bool leave_agreed = false;
         // The misspelled words of the rich editor with the focus: each a
         // part of one text node, UTF-16 offsets as the DOM counts them; and
         // what they were found for (the host, its document's changes and
@@ -1119,6 +1132,7 @@ struct Browser::Impl {
         Profile profile;
         Browser::EngineAccount account;
         bool loading = false;
+        bool guards_leaving = false; // Realm::guards_leaving
     };
 
     // A closed tab's history with its pages' bytes, left by an engine that
@@ -1970,6 +1984,92 @@ struct Browser::Impl {
         key_sheet.layout(layout_chrome().content, layout_chrome().address.x, key_sheet_look());
         return true;
     }
+    // What pages ask with alert() and its like (ui/PageDialogs.h), kept by
+    // the shell that keeps the chrome, and the sheet drawn for the tab in
+    // front.
+    std::shared_ptr<PageDialogs> dialogs = std::make_shared<PageDialogs>();
+    DialogSheet dialog_sheet;
+    std::uint64_t dialogs_seen = 0;
+    bool front_dialog()
+    {
+        Tab const* const front = engine_self ? nullptr : active_tab();
+        std::optional<PageDialogs::Open> const open = front ? dialogs->open_for(key_owner(*front)) : std::nullopt;
+        if (!open)
+            return false;
+        dialog_sheet.update(*open);
+        dialog_sheet.layout(layout_chrome().content, layout_chrome().address.x, key_sheet_look());
+        return true;
+    }
+    void act_on_dialog(DialogSheetAction const& action)
+    {
+        switch (action.kind) {
+        case DialogSheetAction::Kind::None: break;
+        case DialogSheetAction::Kind::Answer: dialogs->answer(dialog_sheet.id(), action.answer); break;
+        case DialogSheetAction::Kind::Copy: write_clipboard(action.text); break;
+        case DialogSheetAction::Kind::Paste:
+            if (std::optional<std::string> const text = read_clipboard())
+                dialog_sheet.insert(decode_utf8(*text));
+            break;
+        }
+        dirty.mark();
+    }
+    void hear_dialogs()
+    {
+        if (std::uint64_t const now = dialogs->generation(); now != dialogs_seen) {
+            dialogs_seen = now;
+            dirty.mark();
+        }
+    }
+    // On the page's own thread: its question put to the reader. A page that
+    // is shown in no tab has no place for one, and one that shares its
+    // thread with the window cannot wait for an answer: it has the one a
+    // script planned, or none.
+    bindings::HostHooks::DialogAnswer ask_reader(Tab& tab, net::Url const& url, bindings::HostHooks::DialogKind kind,
+        std::string const& message, std::string const& text)
+    {
+        using Kind = bindings::HostHooks::DialogKind;
+        bool const on_the_way_out = kind == Kind::Leave || kind == Kind::Reload;
+        if (tab.side || (!on_the_way_out && tab.dialogs_silenced))
+            return {};
+        PageDialog asked;
+        asked.kind = kind == Kind::Alert ? PageDialog::Kind::Alert
+            : kind == Kind::Confirm      ? PageDialog::Kind::Confirm
+            : kind == Kind::Prompt       ? PageDialog::Kind::Prompt
+            : kind == Kind::Leave        ? PageDialog::Kind::Leave
+                                         : PageDialog::Kind::Reload;
+        if (is_web_scheme(url.scheme) && !url.host.empty())
+            asked.site = url.serialize_origin().substr(url.scheme.size() + 3);
+        asked.message = message;
+        asked.text = text;
+        asked.may_silence = !on_the_way_out && tab.dialogs_asked > 0;
+        if (!on_the_way_out)
+            ++tab.dialogs_asked;
+        std::shared_ptr<PageDialogs> const store = engine_self ? engine_self->shell->dialogs : dialogs;
+        std::optional<PageDialogAnswer> given = store->planned(asked);
+        if (!given && engine_self && engine_self->threaded) {
+            // Its turn is given up while it waits, for the shell reads the
+            // page in place between turns (FrontPage), and this one may
+            // last as long as the reader likes: nothing here moves until
+            // the answer has come and the turn is its own again.
+            engine_self->turn.unlock();
+            given = store->ask(engine_self, std::move(asked), [engine = engine_self] {
+                return engine->stopping.load(std::memory_order_relaxed) || engine->interrupt.load(std::memory_order_relaxed);
+            });
+            engine_self->turn.lock();
+        } else if (!given) {
+            store->note(asked);
+            tab.console.push_back("info: " + PageDialogs::described(asked) + " (dismissed)");
+        }
+        if (!given)
+            return {};
+        if (given->silence)
+            tab.dialogs_silenced = true;
+        return { given->accepted, std::move(given->text) };
+    }
+    // The page in the tab is about to go for another: whether it may, asked
+    // of the page and, where it says so, of the reader (beforeunload).
+    static bool may_leave_page(Tab& tab, bool reload) { return !tab.realm || tab.realm->may_leave(reload); }
+
     KeySheetLook key_sheet_look() const
     {
         ChooserLook const popup = chooser_look();
@@ -6242,10 +6342,18 @@ struct Browser::Impl {
         struct Done {
             std::mutex mutex;
             std::condition_variable told;
+            bool begun = false;
+            bool given_up = false;
             bool done = false;
         };
         std::shared_ptr<Done> const done = std::make_shared<Done>();
         ask(*tab, [job, done](Browser& page) {
+            {
+                std::lock_guard<std::mutex> const lock(done->mutex);
+                if (done->given_up)
+                    return;
+                done->begun = true;
+            }
             job(page);
             {
                 std::lock_guard<std::mutex> const lock(done->mutex);
@@ -6254,7 +6362,14 @@ struct Browser::Impl {
             done->told.notify_one();
         });
         std::unique_lock<std::mutex> lock(done->mutex);
-        done->told.wait(lock, [&done] { return done->done; });
+        // (A page that waits for the reader's answer comes to nothing else
+        // before it has one: the job is let go of, not waited for.)
+        while (!done->told.wait_for(lock, std::chrono::milliseconds(20), [&done] { return done->done; })) {
+            if (!done->begun && dialogs->has_question(engine)) {
+                done->given_up = true;
+                break;
+            }
+        }
         lock.unlock();
         hear_pages();
     }
@@ -6375,6 +6490,7 @@ struct Browser::Impl {
         said.fullscreen = page_fullscreen();
         said.menu_open = !menus.empty();
         said.modal = said.menu_open || hints_active;
+        said.guards_leaving = tab.realm && tab.realm->guards_leaving();
         said.find_status = find_status(tab);
         said.window_request = window_request;
         window_request = Browser::WindowRequest::None;
@@ -6498,6 +6614,7 @@ struct Browser::Impl {
             tab.panel_wants_height = said.wanted_height;
             changed = true;
         }
+        tab.guards_leaving = said.guards_leaving;
         if (engine.threaded) {
             if (tab.page_cursor != said.cursor || tab.page_text_input != said.text_input_area)
                 changed = true;
@@ -6908,6 +7025,7 @@ struct Browser::Impl {
         // history, with its pages, for whoever asks it back.
         {
             std::lock_guard<std::mutex> const turn(self->turn);
+            self->page().unload_page();
             std::shared_ptr<KeptHistory> leave;
             {
                 std::lock_guard<std::mutex> const lock(self->mutex);
@@ -6939,7 +7057,8 @@ struct Browser::Impl {
             words += entry.url.serialize() + '\n' + entry.final_url.serialize() + '\n' + entry.title + '\n' + entry.error + '\n';
         }
         words += std::to_string(said.navigating) + std::to_string(said.fullscreen) + std::to_string(said.modal)
-            + std::to_string(said.menu_open) + std::to_string(said.loading) + std::to_string(static_cast<int>(said.cursor));
+            + std::to_string(said.menu_open) + std::to_string(said.loading) + std::to_string(said.guards_leaving)
+            + std::to_string(static_cast<int>(said.cursor));
         words += ' ' + std::to_string(said.wanted_width) + 'x' + std::to_string(said.wanted_height);
         if (said.text_input_area) {
             words += ' ' + std::to_string(said.text_input_area->x) + ',' + std::to_string(said.text_input_area->y) + ','
@@ -7226,6 +7345,20 @@ struct Browser::Impl {
     }
 
     // An engine that is going leaves what it counted with the shell.
+    // The page of an engine that ends hears that it goes, with half a
+    // second at most to do what it does then.
+    void unload_page()
+    {
+        Tab& tab = tabs.front();
+        if (!tab.realm)
+            return;
+        script_started = std::chrono::steady_clock::now();
+        leaving_until = script_started + std::chrono::milliseconds(500);
+        tab.realm->unload();
+        leaving_until = {};
+    }
+    std::chrono::steady_clock::time_point leaving_until {};
+
     void retire(Tab& tab)
     {
         if (!tab.engine)
@@ -7235,6 +7368,7 @@ struct Browser::Impl {
             stop_engine(tab.engine);
         } else {
             add_page_profile(retired_profile, tab.engine->page().profile);
+            tab.engine->page().unload_page();
         }
         if (tab.engine.get() == picture_of || &tab == active_tab()) {
             picture_of = nullptr;
@@ -11673,8 +11807,9 @@ struct Browser::Impl {
         hooks.should_stop = [this] {
             if (engine_self) {
                 // (At once in an engine that has been told to end.)
+                // (But for the moment its page has to hear that it goes.)
                 if (engine_self->stopping.load(std::memory_order_relaxed))
-                    return true;
+                    return std::chrono::steady_clock::now() >= leaving_until;
                 // A page on a thread of its own holds nobody up, so its
                 // script is not cut short for running long, as it is in no
                 // browser: it runs until it ends or the reader takes the
@@ -11887,6 +12022,10 @@ struct Browser::Impl {
                     owner->opened_links.push_back(link);
                 pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link) });
             }
+        };
+        hooks.dialog = [this, document, url](bindings::HostHooks::DialogKind kind, std::string const& message, std::string const& text) {
+            Tab* const owner = tab_of(document);
+            return owner ? ask_reader(*owner, url, kind, message, text) : bindings::HostHooks::DialogAnswer {};
         };
         hooks.opener = tab.opener_link;
         hooks.opened = tab.opened_links;
@@ -12707,7 +12846,13 @@ struct Browser::Impl {
         // The accessibility tree and the realm go before the document they
         // point into.
         tab.accessibility.reset();
+        if (tab.realm) {
+            script_started = std::chrono::steady_clock::now();
+            tab.realm->unload();
+        }
         tab.realm.reset();
+        tab.dialogs_asked = 0;
+        tab.dialogs_silenced = false;
         tab.console.clear();
         if (!entry) {
             tab.document.reset();
@@ -13420,6 +13565,15 @@ struct Browser::Impl {
                 net::Url const site = shown->url;
                 queue(load.tab, site, Mode::Replace);
             }
+            dirty.mark();
+            return true;
+        }
+        // The page there may have the reader asked first; a load that is a
+        // step of one already agreed to is not asked about again.
+        bool const agreed = std::exchange(tab.leave_agreed, false);
+        if (!agreed && !may_leave_page(tab, load.mode == Mode::Reload)) {
+            tab.status = "Done";
+            sync_address();
             dirty.mark();
             return true;
         }
@@ -15425,6 +15579,8 @@ struct Browser::Impl {
         auto const target = static_cast<std::ptrdiff_t>(tab->index) + delta;
         if (target < 0 || target >= static_cast<std::ptrdiff_t>(tab->history.size()))
             return;
+        if (!may_leave_page(*tab, false))
+            return;
         if (HistoryEntry* const entry = tab->current())
             entry->scroll_y = tab->scroll_y;
         tab->navigating.reset(); // a load on its way was for where the tab stood
@@ -15432,6 +15588,7 @@ struct Browser::Impl {
         if (HistoryEntry const* const entry = tab->current(); entry && (entry->unloaded || entry->pushed)) {
             // A restored entry, or one a script pushed: its page is fetched
             // now, in place.
+            tab->leave_agreed = true;
             queue(index_of(*tab), entry->url, Mode::Replace);
             sync_address();
             return;
@@ -16253,6 +16410,60 @@ struct Browser::Impl {
         dirty.mark();
     }
 
+    // The reader asks for a tab to close: a page that would have them asked
+    // about what they would lose is asked first, in front of them, and the
+    // tab closes when it answers. Asked again before that — the page's
+    // script may be too busy to answer — the tab just closes.
+    void request_close(std::size_t index)
+    {
+        if (index < tabs.size() && !page_agrees_to_close(index, false))
+            return;
+        close_tab(index);
+    }
+    bool page_agrees_to_close(std::size_t index, bool with_window)
+    {
+        Tab& tab = tabs[index];
+        if (!pages_in_engines)
+            return may_leave_page(tab, false);
+        Engine* const engine = tab.engine.get();
+        if (!engine || tab.close_agreed)
+            return true;
+        if (!engine->threaded)
+            return may_leave_page(engine->page().tabs.front(), false);
+        if (!tab.guards_leaving || std::exchange(tab.close_asked, true))
+            return true;
+        select_tab(index);
+        ask(tab, [with_window](Browser& page) {
+            bool const agreed = may_leave_page(page.m_impl->tabs.front(), false);
+            page.m_impl->ask_shell([agreed, with_window](Impl& shell, std::size_t at) {
+                shell.tabs[at].close_asked = false;
+                shell.tabs[at].close_agreed = agreed && with_window;
+                if (!agreed && with_window) {
+                    for (Tab& other : shell.tabs)
+                        other.close_agreed = false; // the window stays, and so do they
+                }
+                if (agreed && with_window)
+                    shell.request_close_window();
+                else if (agreed)
+                    shell.close_tab(at);
+            });
+        });
+        return false;
+    }
+    // The same for the whole window: each page that wants the reader asked,
+    // in turn, and the window closes once all of them may go.
+    void request_close_window()
+    {
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            if (!page_agrees_to_close(i, true)) {
+                window_request = Browser::WindowRequest::None;
+                return;
+            }
+        }
+        window_request = Browser::WindowRequest::Close;
+        dirty.mark();
+    }
+
     void close_tab(std::size_t index)
     {
         if (panel && index == tabs.size() + 1) {
@@ -16290,6 +16501,9 @@ struct Browser::Impl {
             if (tabs[index].page_fullscreen)
                 window_request = Browser::WindowRequest::ExitFullscreen;
             retire(tabs[index]);
+        } else if (tabs[index].realm) {
+            script_started = std::chrono::steady_clock::now();
+            tabs[index].realm->unload();
         }
         tabs.erase(tabs.begin() + static_cast<std::ptrdiff_t>(index));
         for (Pending& load : pending) {
@@ -18863,7 +19077,7 @@ struct Browser::Impl {
         commands.push_back({ "New private tab", [this] { new_private_tab(); } });
         for (Browser::Container const& container : containers)
             commands.push_back({ "New tab in " + container.shown(), [this, name = container.name] { new_tab_in(name); } });
-        commands.push_back({ "Close tab", [this] { close_tab(active); } });
+        commands.push_back({ "Close tab", [this] { request_close(active); } });
         if (!closed_tabs.empty())
             commands.push_back({ "Reopen closed tab", [this] { reopen_closed_tab(); } });
         commands.push_back({ "Duplicate tab", [this] { duplicate_tab(active); } });
@@ -20656,7 +20870,7 @@ struct Browser::Impl {
         // asked to itself, and not in passing.
         for (std::size_t i = tabs.size(); i-- > 0;) {
             if (i != keep && !tabs[i].pinned)
-                close_tab(i);
+                request_close(i);
         }
     }
 
@@ -20664,7 +20878,7 @@ struct Browser::Impl {
     {
         for (std::size_t i = tabs.size(); i-- > index + 1;) {
             if (!tabs[i].pinned)
-                close_tab(i);
+                request_close(i);
         }
     }
 
@@ -20691,7 +20905,7 @@ struct Browser::Impl {
         bool const pinned = tabs[index].pinned;
         items.push_back(menu_item(pinned ? "Unpin tab" : "Pin tab", {}, [this, index, pinned] { set_pinned(index, !pinned); }));
         items.push_back({});
-        items.push_back(menu_item("Close tab", "Ctrl+W", [this, index] { close_tab(index); }));
+        items.push_back(menu_item("Close tab", "Ctrl+W", [this, index] { request_close(index); }));
         items.push_back(menu_item("Close other tabs", {}, [this, index] { close_other_tabs(index); },
             closable_besides(index, false)));
         items.push_back(menu_item("Close tabs to the right", {}, [this, index] { close_tabs_after(index); },
@@ -20922,7 +21136,7 @@ struct Browser::Impl {
             if (std::optional<net::Url> const about = net::parse_url("about:sashfold"))
                 open_tab_in({}, *about);
         }));
-        items.push_back(menu_item("Quit", "Ctrl+Shift+Q", [this] { window_request = Browser::WindowRequest::Close; }));
+        items.push_back(menu_item("Quit", "Ctrl+Shift+Q", [this] { request_close_window(); }));
         open_menu(std::move(items), c.menu_button.right(), c.menu_button.bottom() + theme.border_width, true);
         main_menu_open = !menus.empty();
     }
@@ -21366,6 +21580,11 @@ struct Browser::Impl {
                 }
             }
         }
+        if (front_dialog() && (dialog_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
+            dialog_sheet.mouse_move(x, y);
+            dirty.mark();
+            return;
+        }
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             key_sheet.mouse_move(x, y);
             dirty.mark();
@@ -21490,6 +21709,7 @@ struct Browser::Impl {
 
     void mouse_up(int button)
     {
+        dialog_sheet.mouse_up(); // (a selection dragged in a page's prompt)
         // A drag of the side panel's edge ends; its cross closes it when the
         // button comes up still on it; a button that went down on its page
         // comes up on it.
@@ -26451,6 +26671,15 @@ struct Browser::Impl {
             }
             dock->keys = false;
         }
+        // So is a page's question.
+        if (front_dialog() && (dialog_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
+            if (button == 1 && dialog_sheet.bounds().contains(x, y)) {
+                blur_address();
+                act_on_dialog(dialog_sheet.mouse_down(x, y, modifiers.shift));
+            }
+            dirty.mark();
+            return;
+        }
         // A security key's sheet is modal to its tab: a press on it is its,
         // and one on the page under it is nobody's.
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
@@ -26556,7 +26785,7 @@ struct Browser::Impl {
             switch (hover) {
             case Hover::Palette: break;
             case Hover::PaletteRow: run_palette_match(palette_first_shown() + hover_index); break;
-            case Hover::TabClose: close_tab(hover_index); break;
+            case Hover::TabClose: request_close(hover_index); break;
             case Hover::Tab:
                 select_tab(hover_index);
                 // Taken down to the bookmarks bar, the tab's page is bookmarked there.
@@ -26573,7 +26802,7 @@ struct Browser::Impl {
             case Hover::NewTab: new_tab(); break;
             case Hover::Minimize: window_request = Browser::WindowRequest::Minimize; break;
             case Hover::Maximize: window_request = Browser::WindowRequest::ToggleMaximize; break;
-            case Hover::WindowClose: window_request = Browser::WindowRequest::Close; break;
+            case Hover::WindowClose: request_close_window(); break;
             case Hover::DragHandle: window_request = Browser::WindowRequest::Move; break;
             case Hover::Back: go(-1); break;
             case Hover::Forward: go(+1); break;
@@ -26794,7 +27023,7 @@ struct Browser::Impl {
                 else
                     open_in_new_tab(url);
             } else if (hover == Hover::Tab || hover == Hover::TabClose) {
-                close_tab(hover_index);
+                request_close(hover_index);
             } else if (hover == Hover::Bookmark) {
                 press_bookmark_under(hover, hover_index, 2); // a tab of its own, as a link's is
             }
@@ -27081,6 +27310,13 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (!address_focus && !find_focus && !palette_open && menus.empty() && front_dialog()) {
+            DialogSheetAction action;
+            if (dialog_sheet.key(key, action)) {
+                act_on_dialog(action);
+                return;
+            }
+        }
         // The keys are a security key sheet's while it is up and the reader
         // is not in the address bar, the find bar or the palette.
         if (!address_focus && !find_focus && !palette_open && menus.empty() && front_key_sheet()) {
@@ -27214,7 +27450,7 @@ struct Browser::Impl {
             return;
         }
         if (key.ctrl && key.shift && key.key == Key::Letter && key.letter == U'Q') {
-            window_request = Browser::WindowRequest::Close;
+            request_close_window();
             return;
         }
         if (key.ctrl && key.key == Key::Letter) {
@@ -27271,7 +27507,7 @@ struct Browser::Impl {
                     step_zoom(key.letter == U'-' ? -1 : key.letter == U'0' ? 0 : +1);
                 return;
             case U',': open_settings(); return;
-            case U'W': close_tab(active); return;
+            case U'W': request_close(active); return;
             case U'R': reload(); return;
             case U'A':
                 if (address_focus) {
@@ -27703,6 +27939,11 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (!address_focus && !find_focus && !palette_open && menus.empty() && front_dialog()) {
+            dialog_sheet.text(code_point);
+            dirty.mark();
+            return;
+        }
         if (!address_focus && !find_focus && !palette_open && menus.empty() && front_key_sheet()) {
             key_sheet.text(code_point);
             dirty.mark();
@@ -27855,7 +28096,7 @@ struct Browser::Impl {
         // changed: the page's picture is put into the frame again, which the
         // engine has counted, and no paint of the window's is.
         // A security key's sheet over the page is painted with the window.
-        bool const sheet_over_page = front_key_sheet() || key_settings_up();
+        bool const sheet_over_page = front_key_sheet() || front_dialog() || key_settings_up();
         bool const video_only = pages_in_engines && content_dirty && !content_whole && !dirty && !header_dirty && !sheet_over_page;
         // The page's picture is new, the chrome is as it was painted, and
         // nothing of the shell's lies over the page: the picture goes into
@@ -28004,7 +28245,14 @@ struct Browser::Impl {
             }
             Rect const close = c.tab_close_buttons[i];
             float text_x = static_cast<float>(rect.x + t.padding + 2);
-            if (!is_active && security_keys->has_request(key_owner(tabs[i]))) {
+            if (!is_active && dialogs->has_question(key_owner(tabs[i]))) {
+                // A tab behind whose page waits for an answer: a dot in the
+                // accent before its title.
+                int const size = t.tab_icon_size;
+                int const dot = std::max(4, size / 2);
+                frame.fill_round_rect(Rect { rect.x + t.padding + 2 + (size - dot) / 2, rect.y + (rect.height - dot) / 2, dot, dot }, dot / 2, t.accent);
+                text_x += static_cast<float>(size + 6);
+            } else if (!is_active && security_keys->has_request(key_owner(tabs[i]))) {
                 // A tab behind with a security key's request wears a key in
                 // the accent before its title: its sheet shows when it is
                 // the tab in front.
@@ -30168,6 +30416,8 @@ struct Browser::Impl {
         // A security key's sheet, under the toolbar over its tab's page.
         if (front_key_sheet())
             key_sheet.paint(frame);
+        if (front_dialog())
+            dialog_sheet.paint(frame);
         if (key_settings_up())
             key_settings.paint(frame);
         paint_dock(c);
@@ -30521,6 +30771,7 @@ bool Browser::pages_in_engines() const { return m_impl->pages_in_engines; }
 void Browser::set_page_threads(std::function<void()> wake)
 {
     m_impl->page_threads = true;
+    m_impl->dialogs->set_wake(wake);
     m_impl->wake_window = std::move(wake);
 }
 
@@ -30537,8 +30788,11 @@ bool Browser::pages_at_work() const
 {
     if (!m_impl->page_threads)
         return false;
-    return std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [](Impl::Tab const& tab) {
+    return std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [dialogs = m_impl->dialogs](Impl::Tab const& tab) {
         if (!tab.engine || !tab.engine->threaded)
+            return false;
+        // (One that waits for the reader's answer is not at work.)
+        if (dialogs->has_question(tab.engine.get()))
             return false;
         {
             std::lock_guard<std::mutex> const lock(tab.engine->mutex);
@@ -31444,6 +31698,22 @@ std::string Browser::history_suggestions(std::string const& typed, std::size_t l
 bool Browser::tab_loading(std::size_t index) const { return index < m_impl->tabs.size() && m_impl->tab_loading(m_impl->tabs[index]); }
 void Browser::new_tab() { m_impl->new_tab(); }
 void Browser::close_tab(std::size_t index) { m_impl->close_tab(index); }
+void Browser::request_close(std::size_t index) { m_impl->request_close(index); }
+void Browser::request_close_window() { m_impl->request_close_window(); }
+PageDialogs& Browser::dialogs() { return *m_impl->dialogs; }
+DialogSheet const* Browser::dialog_sheet() { return m_impl->front_dialog() ? &m_impl->dialog_sheet : nullptr; }
+void Browser::press_dialog(std::string_view control)
+{
+    if (!m_impl->front_dialog())
+        return;
+    for (auto const& [name, box] : m_impl->dialog_sheet.controls()) {
+        if (name == control) {
+            m_impl->act_on_dialog(m_impl->dialog_sheet.mouse_down(box.x + box.width / 2, box.y + box.height / 2, false));
+            m_impl->dialog_sheet.mouse_up();
+            return;
+        }
+    }
+}
 void Browser::select_tab(std::size_t index) { m_impl->select_tab(index); }
 void Browser::reopen_closed_tab() { m_impl->reopen_closed_tab(); }
 void Browser::duplicate_tab(std::size_t index) { m_impl->duplicate_tab(index); }
@@ -31527,6 +31797,7 @@ bool Browser::tick()
     m_impl->refresh_settings_pages();
     bool const clipboard_heard = m_impl->hear_clipboard();
     bool const keys_heard = m_impl->hear_security_keys();
+    m_impl->hear_dialogs();
     bool const chooser_heard = m_impl->hear_chooser() || clipboard_heard || keys_heard;
     bool const desktop_heard = m_impl->hear_desktop();
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
@@ -31774,6 +32045,7 @@ bool Browser::run_scripts()
     impl.hear_chooser();
     impl.hear_clipboard();
     impl.hear_security_keys();
+    impl.hear_dialogs();
     impl.note_storage_times();
     if (impl.page_threads) {
         // The pages' timers are their threads' to run: the shell hears what

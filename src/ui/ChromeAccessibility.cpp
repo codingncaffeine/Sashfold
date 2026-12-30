@@ -1,6 +1,8 @@
 #include "ui/ChromeAccessibility.h"
 
+#include "core/Unicode.h"
 #include "ui/Browser.h"
+#include "ui/DialogSheet.h"
 
 #include <algorithm>
 
@@ -111,7 +113,7 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
         tab.set_size = static_cast<int>(tabs);
         if (i < c.tab_close_buttons.size() && !browser.tab_pinned(i) && c.tab_close_buttons[i].width > 0)
             add("tab-close:" + std::to_string(i), tab.id, Role::Button, "Close tab", c.tab_close_buttons[i],
-                [i](Browser& b, platform::WindowAction const&) { b.close_tab(i); });
+                [i](Browser& b, platform::WindowAction const&) { b.request_close(i); });
     }
     add("new-tab", strip, Role::Button, "New tab", c.new_tab_button, [](Browser& b, platform::WindowAction const&) { b.new_tab(); })
         .key_shortcuts = "Control+T";
@@ -205,6 +207,17 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
             [](Browser& b, platform::WindowAction const&) { b.open_main_menu(); },
             bit(State::HasPopup) | bit(State::Expandable) | (browser.menu_open() ? bit(State::Expanded) : 0));
         menu.has_popup = "menu";
+    }
+
+    // A page's question over it.
+    if (DialogSheet const* const sheet = browser.dialog_sheet()) {
+        NodeId const box = add("page-dialog", frame, Role::Dialog, to_utf8(sheet->title() + U": " + sheet->message()), sheet->bounds()).id;
+        for (auto const& [name, rect] : sheet->controls()) {
+            Role const role = name == "field" ? Role::TextBox : name == "silence" ? Role::Checkbox : Role::Button;
+            add("page-dialog-" + name, box, role, to_utf8(sheet->control_label(name)), rect,
+                [name](Browser& b, platform::WindowAction const&) { b.press_dialog(name); },
+                name == "silence" && sheet->silences() ? bit(State::Checked) : 0);
+        }
     }
 
     // The bars that are open.
