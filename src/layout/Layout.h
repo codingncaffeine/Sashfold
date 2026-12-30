@@ -810,6 +810,9 @@ bool restyle_in_place(LayoutResult& page, std::span<dom::Element const* const> r
 // renders, which is where it earns its keep — the picture cannot tell.
 std::vector<std::string> check_fragments(LayoutResult const& result);
 
+// The text of one node as `text-transform` has it measured and drawn.
+std::u32string transformed_text(std::u32string_view text, css::TextTransform transform);
+
 // Moves a fragment and everything it holds by (dx, dy).
 void shift_fragment(Fragment& fragment, float dx, float dy);
 // Where the button at a field's end is (ControlBox::side): inside its frame,

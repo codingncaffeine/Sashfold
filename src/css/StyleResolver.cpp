@@ -277,11 +277,11 @@ std::string unparsed_selector_part(std::vector<ComponentValue> const& prelude)
 // reader web, kept to the first property set.
 constexpr std::string_view ua_stylesheet = R"CSS(
 html { display: block }
-head, style, script, title, meta, link, base, template, noscript { display: none }
+head, style, script, title, meta, link, base, template, noscript, rp { display: none }
 slot { display: contents }
 body { display: block; margin: 8px }
 address, article, aside, blockquote, center, dd, details, dialog, div, dl, dt,
-fieldset, figcaption, figure, footer, form, header, hgroup, hr, legend, listing,
+fieldset, figcaption, figure, footer, form, header, hgroup, hr, legend, listing, optgroup, option,
 main, menu, nav, ol, p, plaintext, pre, search, section, summary, ul, xmp,
 h1, h2, h3, h4, h5, h6, dir { display: block }
 [hidden] { display: none }

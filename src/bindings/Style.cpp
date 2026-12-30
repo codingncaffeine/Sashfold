@@ -4362,7 +4362,7 @@ std::optional<bool> StyleDeclarationObject::write(std::string const& name, js::V
         in.throw_dom_exception("NoModificationAllowedError", "These styles are computed, and therefore the '" + name + "' property is read-only.");
         return std::nullopt;
     }
-    std::optional<std::string> const text = value.is_nullish() ? std::optional<std::string>("") : in.to_utf8(value);
+    std::optional<std::string> const text = value.is_null() ? std::optional<std::string>("") : in.to_utf8(value);
     if (!text)
         return std::nullopt;
     set_declaration(in, *this, name, *text, false);
@@ -4839,7 +4839,7 @@ void install_style(Realm::Internals& in)
             return internals.throw_dom_exception("NoModificationAllowedError", "These styles are computed, and therefore read-only.");
         std::optional<std::string> const name = internals.to_utf8(js::argument(args, 0));
         js::Value const value_argument = js::argument(args, 1);
-        std::optional<std::string> const value = value_argument.is_nullish() ? std::optional<std::string>("") : internals.to_utf8(value_argument);
+        std::optional<std::string> const value = value_argument.is_null() ? std::optional<std::string>("") : internals.to_utf8(value_argument);
         std::optional<std::string> const priority = js::argument(args, 2).is_undefined() ? std::optional<std::string>("") : internals.to_utf8(js::argument(args, 2));
         if (!name || !value || !priority)
             return std::nullopt;

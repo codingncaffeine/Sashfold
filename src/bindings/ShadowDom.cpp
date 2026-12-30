@@ -274,7 +274,7 @@ void install_shadow_dom(Realm::Internals& in)
             dom::ShadowRoot* const shadow = shadow_root_of(n);
             if (shadow == nullptr)
                 return internals.interpreter.throw_type_error("Illegal invocation");
-            std::optional<std::string> const markup = value.is_nullish() ? std::optional<std::string>("") : internals.to_utf8(value);
+            std::optional<std::string> const markup = value.is_null() ? std::optional<std::string>("") : internals.to_utf8(value);
             if (!markup)
                 return std::nullopt;
             replace_children_with_markup(internals, *shadow, shadow->host(), *markup);

@@ -505,6 +505,17 @@ void replace_children_with_markup(Realm::Internals& in, dom::Node& parent, dom::
 
 void replace_children_with_text(Realm::Internals& in, dom::Node& parent, std::string_view text)
 {
+    std::vector<dom::Node*> added;
+    if (!text.empty()) {
+        dom::Text* node = parent.document().create<dom::Text>();
+        node->data = std::string(text);
+        added.push_back(node);
+    }
+    replace_children_with(in, parent, added);
+}
+
+void replace_children_with(Realm::Internals& in, dom::Node& parent, std::vector<dom::Node*> const& added)
+{
     std::vector<dom::Node*> const old = parent.children();
     bool const was_connected = parent.is_connected();
     for (dom::Node* child : old) {
@@ -513,13 +524,8 @@ void replace_children_with_text(Realm::Internals& in, dom::Node& parent, std::st
         if (was_connected)
             custom_elements_removed(in, *child);
     }
-    std::vector<dom::Node*> added;
-    if (!text.empty()) {
-        dom::Text* node = parent.document().create<dom::Text>();
-        node->data = std::string(text);
+    for (dom::Node* const node : added)
         parent.append_child(*node);
-        added.push_back(node);
-    }
     // DOM "replace all": one record, when anything went or came.
     if (!old.empty() || !added.empty())
         mutation_children_changed(in, parent, added, old, nullptr, nullptr);
@@ -1815,7 +1821,7 @@ void install_element(Realm::Internals& in, js::Object& element)
         in, element, "innerHTML",
         [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(html::serialize_children(content_container(e))); },
         [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-            std::optional<std::string> const markup = value.is_nullish() ? std::optional<std::string>("") : internals.to_utf8(value);
+            std::optional<std::string> const markup = value.is_null() ? std::optional<std::string>("") : internals.to_utf8(value);
             if (!markup)
                 return std::nullopt;
             replace_children_with_markup(internals, content_container(e), e, *markup);
@@ -1825,7 +1831,7 @@ void install_element(Realm::Internals& in, js::Object& element)
         in, element, "outerHTML",
         [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(html::serialize_node(e)); },
         [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-            std::optional<std::string> const markup = value.is_nullish() ? std::optional<std::string>("") : internals.to_utf8(value);
+            std::optional<std::string> const markup = value.is_null() ? std::optional<std::string>("") : internals.to_utf8(value);
             if (!markup)
                 return std::nullopt;
             dom::Node* parent = e.parent();
@@ -2197,7 +2203,7 @@ void install_character_data(Realm::Internals& in, js::Object& character_data, js
         in, character_data, "data",
         [](Realm::Internals& internals, dom::Node& n) -> Native { return internals.string(js::utf8_from_utf16(data_units(n))); },
         [](Realm::Internals& internals, dom::Node& n, js::Value const& value) -> Native {
-            std::optional<std::string> const data = value.is_nullish() ? std::optional<std::string>("") : internals.to_utf8(value);
+            std::optional<std::string> const data = value.is_null() ? std::optional<std::string>("") : internals.to_utf8(value);
             if (!data)
                 return std::nullopt;
             set_data(internals, n, js::utf16_from_utf8(*data));

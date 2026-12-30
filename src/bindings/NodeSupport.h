@@ -92,6 +92,13 @@ std::string text_in_range(dom::Range const&);
 // The text a reader selected with it: what of it is shown and may be
 // selected, which is what a selection says it is and what is copied.
 std::string selected_text(Realm::Internals&, dom::Range const&);
+// The element's text as it is rendered, or its text content when it is not:
+// innerText and outerText (InnerText.cpp).
+std::string rendered_text(Realm::Internals&, dom::Element const&);
+// And their setters: the text in the element or in its place, a <br> for
+// each line break; undefined, or the thrown exception.
+Native set_inner_text(Realm::Internals&, dom::Element&, std::string_view text);
+Native set_outer_text(Realm::Internals&, dom::Element&, std::string_view text);
 Native delete_range_contents(Realm::Internals&, dom::Range&);
 Native insert_at_range(Realm::Internals&, dom::Range&, dom::Node&);
 // extractContents(): a fragment of what was in the range, the nodes it cut
@@ -128,6 +135,9 @@ void replace_children_with_markup(Realm::Internals&, dom::Node& parent, dom::Ele
 std::vector<dom::Node*> parse_markup(Realm::Internals&, dom::Element& context, std::string_view markup, bool scripts_started = true,
     bool declarative_shadow_roots = false);
 void replace_children_with_text(Realm::Internals&, dom::Node& parent, std::string_view text);
+// The same with nodes of the parent's document that are in no tree yet:
+// text and elements that nothing happens to when they go in.
+void replace_children_with(Realm::Internals&, dom::Node& parent, std::vector<dom::Node*> const& nodes);
 dom::Node* clone_node(Realm::Internals&, dom::Node const& node, bool deep);
 // The cloning steps of a script element (HTML §4.12.1): a copy of one that
 // had started has started too, and so never runs. For a clone made of

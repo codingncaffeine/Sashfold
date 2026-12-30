@@ -2852,32 +2852,17 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
     });
     element_accessor(
         in, html_element, "innerText",
-        [](Realm::Internals& internals, dom::Element& e) -> Native {
-            // Rendered text needs layout; the text content stands in.
-            return internals.string(html::text_content(e));
-        },
+        [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(rendered_text(internals, e)); },
         [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-            std::optional<std::string> const text = value.is_nullish() ? std::optional<std::string>("") : string_of(internals, value);
-            if (!text)
-                return std::nullopt;
-            replace_children_with_text(internals, e, *text);
-            return js::Value::undefined();
+            std::optional<std::string> const text = value.is_null() ? std::optional<std::string>("") : string_of(internals, value);
+            return text ? set_inner_text(internals, e, *text) : std::nullopt;
         });
     element_accessor(
         in, html_element, "outerText",
-        [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(html::text_content(e)); },
+        [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(rendered_text(internals, e)); },
         [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-            std::optional<std::string> const text = value.is_nullish() ? std::optional<std::string>("") : string_of(internals, value);
-            if (!text)
-                return std::nullopt;
-            dom::Node* parent = e.parent();
-            if (!parent)
-                return js::Value::undefined();
-            dom::Text* node = e.document().create<dom::Text>();
-            node->data = *text;
-            parent->insert_before(*node, &e);
-            remove_node(internals, e);
-            return js::Value::undefined();
+            std::optional<std::string> const text = value.is_null() ? std::optional<std::string>("") : string_of(internals, value);
+            return text ? set_outer_text(internals, e, *text) : std::nullopt;
         });
     element_forwarding_getter(in, html_element, "style", [](Realm::Internals& internals, dom::Element& e) -> Native { return make_style_declaration(internals, &e, false); }, "cssText");
     element_getter(in, html_element, "offsetParent", [](Realm::Internals& internals, dom::Element& e) -> Native {

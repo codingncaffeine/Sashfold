@@ -22015,6 +22015,11 @@ void shift_fragment(Box& box, float dx, float dy) { Layouter::shift_fragment(box
 Fragment to_fragment(Box&& box) { return materialize(std::move(box), 0, 0); }
 Fragment to_fragment(Box const& box) { return materialize(box, 0, 0); }
 
+std::u32string transformed_text(std::u32string_view text, css::TextTransform transform)
+{
+    return Layouter::transformed(text, transform);
+}
+
 std::vector<std::string> check_fragments(LayoutResult const& result)
 {
     std::vector<std::string> faults;
