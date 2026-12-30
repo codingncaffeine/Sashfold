@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/user-script-worlds.script: an extension of the third manifest version compiles no strings in a page, a user script world has the policy it was given, one that may send no messages has a chrome object all the same, a document has room for ten of those worlds, and the scripts of one call run in the order of their names.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/user-script-worlds.script
+
+# The third manifest version's own policy is over no script.
+control policy
+file src/ui/Browser.cpp
+fails 19 29
+plant s~if \(!policy && loaded->manifest\.manifest_version >= 3\)~if (!policy \&\& loaded->manifest.manifest_version >= 30)~
+
+# The policy a world was given is not looked at.
+control given
+file src/ui/Browser.cpp
+fails 31
+plant s~= user_world \? extensions->scripts\(\)\.user_policy\(installed\.id, \*user_world\) : std::nullopt;~= user_world \&\& false ? extensions->scripts().user_policy(installed.id, *user_world) : std::nullopt;~
+
+# A world that may send no messages has no chrome object.
+control silent
+file src/ui/Browser.cpp
+fails 29 31
+plant s~        if \(!speaks\)\n            world\.run\(~        if (!speaks \&\& false)\n            world.run(~
+
+# A document has room for any number of worlds.
+control room
+file src/ui/Browser.cpp
+fails 45
+plant s~tab\.content_worlds\.end\(\), of_users\) >= 10\)~tab.content_worlds.end(), of_users) >= 1000)~
+
+# Scripts run in the order they were given.
+control order
+file src/ext/Scripts.cpp
+fails 43
+plant s~        if \(!update\)\n            std::stable_sort\(read~        if (!update \&\& false)\n            std::stable_sort(read~

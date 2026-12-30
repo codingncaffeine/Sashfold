@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/extension-additions.script: what an extension's script adds to a page is let through by address, by text and as a style attribute, the page's own additions are not, and the scripts of an extension of the third manifest version are judged by its own policy.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-additions.script
+
+# The addresses an extension names are judged by the page's policy, those of the frames it adds among them.
+control address
+file src/net/Csp.cpp
+fails 25 32 38
+plant s~    return !m_exempt\.empty\(\) && m_exempt\.contains\(exempt_address\(url\)\);~    return !m_exempt.empty() \&\& m_exempt.contains(exempt_address(url)) \&\& false;~
+
+# So are the texts it writes.
+control text
+file src/net/Csp.cpp
+fails 25 32
+plant s~    if \(block && !m_exempt\.empty\(\)~    if (block \&\& false \&\& !m_exempt.empty()~
+
+# And its style attributes.
+control attribute
+file src/bindings/Mutations.cpp
+fails 25 32
+plant s~                    attribute\.from_cssom = true;~                    attribute.from_cssom = false;~
+
+# The page's own additions are let through as well.
+control page
+file src/bindings/Mutations.cpp
+fails 19 38
+plant s~    return &in\.main_world\(\) != &in && ~    return ~
+
+# The policy of the extension is over none of its scripts.
+control own
+file src/bindings/Realm.cpp
+fails 25
+plant s~    if \(world != nullptr && world->hooks\.world_policy && \(type~    if (world != nullptr \&\& world->hooks.world_policy \&\& false \&\& (type~
