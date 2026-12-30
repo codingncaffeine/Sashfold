@@ -282,6 +282,7 @@ add_library(sashfold_core STATIC
   src/net/Filters.cpp
   src/net/Hpack.cpp
   src/net/Http.cpp
+  src/net/HttpAuth.cpp
   src/net/Http2.cpp
   src/net/Http2Session.cpp
   src/net/Idna.cpp

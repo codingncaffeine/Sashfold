@@ -127,6 +127,88 @@ int main()
         CHECK(order == (std::vector<int> { 0, 1, 2, 3, 4 }));
     }
 
+    // A piece that waits for somebody does not use the pool up, and a thread
+    // with a turn that waits for it lets others have the turn meanwhile. For
+    // one that only takes its time it keeps it.
+    {
+        FetchPool pool(1);
+        std::mutex turn;
+        std::atomic<bool> release { false };
+        std::atomic<bool> aside { false };
+        std::shared_ptr<FetchTicket> const held = pool.submit([&] {
+            FetchPool::Aside const waits;
+            aside = true;
+            while (!release.load())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return answer("signed in");
+        });
+        std::shared_ptr<FetchTicket> const other = pool.submit([] { return answer("went on"); });
+        CHECK(other->wait_for(5000));
+        std::atomic<int> state { 0 };
+        std::string got;
+        std::thread page([&] {
+            set_thread_turn([&] { turn.unlock(); }, [&] { turn.lock(); });
+            std::lock_guard<std::mutex> const mine(turn);
+            state = 1;
+            got = body_of(held->take());
+            state = 2;
+            // Its own wait, and one inside it: given up once, taken back once.
+            {
+                FetchPool::Aside const outer;
+                FetchPool::Aside const inner;
+                state = 3;
+                while (state.load() != 4)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        });
+        while (state.load() < 1)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        CHECK(aside.load());
+        bool had = false;
+        for (int i = 0; i < 1000 && !(had = turn.try_lock()); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(had);
+        release = true;
+        // It has its answer, and waits for its turn.
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK_EQ(state.load(), 1);
+        if (had)
+            turn.unlock();
+        while (state.load() < 3)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        CHECK_EQ(got, std::string("signed in"));
+        {
+            std::lock_guard<std::mutex> const between(turn);
+            state = 4;
+        }
+        page.join();
+        CHECK(turn.try_lock());
+        turn.unlock();
+
+        std::atomic<bool> let_go { false };
+        std::shared_ptr<FetchTicket> const slow = pool.submit([&] {
+            while (!let_go.load())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return answer("slow");
+        });
+        state = 0;
+        std::thread reader([&] {
+            set_thread_turn([&] { turn.unlock(); }, [&] { turn.lock(); });
+            std::lock_guard<std::mutex> const mine(turn);
+            state = 1;
+            slow->take();
+        });
+        while (state.load() < 1)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        bool const taken = turn.try_lock();
+        CHECK(!taken);
+        if (taken)
+            turn.unlock();
+        let_go = true;
+        reader.join();
+    }
+
     // A ticket not yet answered says so, and take() waits for it.
     {
         FetchPool pool(2);

@@ -1615,6 +1615,8 @@ struct Browser::Impl {
         // Held by the page's thread through each turn of its loop, and by
         // whoever reads the page in place between turns (FrontPage).
         std::mutex turn;
+        // Its thread waits for the reader to sign in, its turn given up.
+        std::atomic<bool> waits_for_sign_in = false;
     };
 
     // What the desktop did not take of what it was asked to open: told by
@@ -2150,10 +2152,36 @@ struct Browser::Impl {
     std::shared_ptr<PageDialogs> dialogs = std::make_shared<PageDialogs>();
     DialogSheet dialog_sheet;
     std::uint64_t dialogs_seen = 0;
+    // A tab as a fetch made for it names it (net::RequestOwner::tab).
+    static std::int64_t question_tab(Tab const& tab) { return tab.side || tab.id == 0 ? std::int64_t { -1 } : static_cast<std::int64_t>(tab.id); }
+    // Asks the reader to sign in, for the loader: on the thread of a fetch.
+    // `waits`: the pages have threads, and the window's own (this one) is the
+    // only one that may not wait for what it would have to show itself.
+    void ask_for_sign_ins(bool waits)
+    {
+        loader.set_sign_in_ask([store = dialogs, waits, window = std::this_thread::get_id()](Loader::SignInAsked const& asked) -> std::optional<net::Credentials> {
+            PageDialog dialog;
+            dialog.kind = PageDialog::Kind::SignIn;
+            dialog.site = asked.site;
+            dialog.message = asked.realm;
+            dialog.text = asked.username;
+            dialog.refused = asked.refused;
+            dialog.in_the_clear = asked.in_the_clear;
+            dialog.proxy = asked.proxy;
+            std::optional<PageDialogAnswer> given = store->planned(dialog);
+            if (!given && waits && std::this_thread::get_id() != window)
+                given = store->ask(nullptr, dialog, asked.ended, asked.tab);
+            else if (!given)
+                store->note(dialog);
+            if (!given || !given->accepted)
+                return std::nullopt;
+            return net::Credentials { std::move(given->text), std::move(given->password) };
+        });
+    }
     bool front_dialog()
     {
         Tab const* const front = engine_self ? nullptr : active_tab();
-        std::optional<PageDialogs::Open> const open = front ? dialogs->open_for(key_owner(*front)) : std::nullopt;
+        std::optional<PageDialogs::Open> const open = front ? dialogs->open_for(key_owner(*front), question_tab(*front)) : std::nullopt;
         if (!open)
             return false;
         dialog_sheet.update(*open);
@@ -6819,7 +6847,7 @@ struct Browser::Impl {
         }
         if (JsonValue const* const frames = member("frames"); frames && frames->is_array()) {
             for (JsonValue const& one : frames->as_array()) {
-                if (one.is_number() && std::find(injection.frames.begin(), injection.frames.end(), static_cast<std::int64_t>(one.as_number())) == injection.frames.end())
+                if (one.is_number())
                     injection.frames.push_back(static_cast<std::int64_t>(one.as_number()));
             }
             // (Told to send it to no frame at all, Firefox does that.)
@@ -6830,7 +6858,7 @@ struct Browser::Impl {
         }
         if (JsonValue const* const documents = member("documents"); documents && documents->is_array()) {
             for (JsonValue const& one : documents->as_array()) {
-                if (one.is_string() && std::find(injection.documents.begin(), injection.documents.end(), one.as_string()) == injection.documents.end())
+                if (one.is_string())
                     injection.documents.push_back(one.as_string());
             }
         }
@@ -6971,6 +6999,7 @@ struct Browser::Impl {
         }
         std::vector<PagePart> const parts = page_parts(tab);
         std::vector<PagePart> chosen;
+        // (However often a document is named, it is run in once.)
         auto const choose = [&](PagePart const& part) {
             if (std::none_of(chosen.begin(), chosen.end(), [&](PagePart const& one) { return one.frame == part.frame; }))
                 chosen.push_back(part);
@@ -6978,6 +7007,7 @@ struct Browser::Impl {
         std::vector<std::int64_t> frames = injection.frames;
         if (frames.empty() && injection.documents.empty() && (chrome || !injection.all_frames))
             frames.push_back(0);
+        std::vector<std::int64_t> not_there;
         std::string missing;
         for (std::int64_t const wanted : frames) {
             auto const found = std::find_if(parts.begin(), parts.end(),
@@ -6987,7 +7017,8 @@ struct Browser::Impl {
             } else if (chrome) {
                 injection.answer->fail("No frame with id " + std::to_string(wanted) + (injection.tabs_api ? " in tab " + tab_name + "." : " in tab with id " + tab_name));
                 return;
-            } else {
+            } else if (std::find(not_there.begin(), not_there.end(), wanted) == not_there.end()) {
+                not_there.push_back(wanted);
                 missing += (missing.empty() ? "" : ", ") + std::to_string(wanted);
             }
         }
@@ -7909,7 +7940,7 @@ struct Browser::Impl {
         // (A page that waits for the reader's answer comes to nothing else
         // before it has one: the job is let go of, not waited for.)
         while (!done->told.wait_for(lock, std::chrono::milliseconds(20), [&done] { return done->done; })) {
-            if (!done->begun && dialogs->has_question(engine)) {
+            if (!done->begun && (dialogs->has_question(engine) || engine->waits_for_sign_in)) {
                 done->given_up = true;
                 break;
             }
@@ -8145,8 +8176,13 @@ struct Browser::Impl {
     // job asked next says script_left() first.
     void leave_script(Tab& tab)
     {
-        if (Engine* const engine = engine_of(tab); engine && engine->threaded)
-            engine->interrupt.store(true, std::memory_order_relaxed);
+        if (Engine* const engine = engine_of(tab); engine && engine->threaded) {
+            engine->interrupt = true;
+            // Held up by a question of signing in, it is held up by a
+            // request: that ends, and the question with it.
+            if (engine->waits_for_sign_in)
+                engine->stop_requests(false);
+        }
     }
     void script_left()
     {
@@ -8237,6 +8273,21 @@ struct Browser::Impl {
     {
         using steady = std::chrono::steady_clock;
         platform::MemoryWatch::add_page_thread(); // should memory run away, this thread says where it stood
+        // A fetch that waits for the reader to sign in lets the window read
+        // the page meanwhile, as a page's own question does (ask_reader).
+        net::set_thread_turn(
+            [engine = self.get()] {
+                engine->waits_for_sign_in = true;
+                // (The reader went elsewhere just before: leave_script did
+                // not see it wait.)
+                if (engine->interrupt)
+                    engine->stop_requests(false);
+                engine->turn.unlock();
+            },
+            [engine = self.get()] {
+                engine->turn.lock();
+                engine->waits_for_sign_in = false;
+            });
         {
             std::lock_guard<std::mutex> const turn(self->turn);
             self->browser = make_page(*setup, *self);
@@ -15496,6 +15547,12 @@ struct Browser::Impl {
             return true;
         }
         net::FetchResponse& response = *result.response;
+        // A user name and a password an address brings are for the server
+        // alone: neither the page nor the history has them.
+        for (net::Url* const url : { &response.final_url, &entry.url }) {
+            url->username.clear();
+            url->password.clear();
+        }
         entry.final_url = response.final_url;
         entry.status = response.status;
         entry.from_cache = response.from_cache;
@@ -31888,7 +31945,7 @@ struct Browser::Impl {
             }
             Rect const close = c.tab_close_buttons[i];
             float text_x = static_cast<float>(rect.x + t.padding + 2);
-            if (!is_active && dialogs->has_question(key_owner(tabs[i]))) {
+            if (!is_active && dialogs->has_question(key_owner(tabs[i]), question_tab(tabs[i]))) {
                 // A tab behind whose page waits for an answer: a dot in the
                 // accent before its title.
                 int const size = t.tab_icon_size;
@@ -34222,6 +34279,7 @@ Browser::Browser(Loader& loader, Theme theme, int width, int height)
     text::FontManager::instance().set_generic_families({}, {}, {});
     // Downloads are fetched through the session's own loader.
     m_impl->download_manager->set_fetch(download_fetch());
+    m_impl->ask_for_sign_ins(false);
 }
 
 // What an engine's shell is made with: the loader and the theme of the shell
@@ -34452,6 +34510,7 @@ void Browser::set_page_threads(std::function<void()> wake)
 {
     m_impl->page_threads = true;
     m_impl->dialogs->set_wake(wake);
+    m_impl->ask_for_sign_ins(true);
     m_impl->wake_window = std::move(wake);
 }
 
@@ -34472,7 +34531,7 @@ bool Browser::pages_at_work() const
         if (!tab.engine || !tab.engine->threaded)
             return false;
         // (One that waits for the reader's answer is not at work.)
-        if (dialogs->has_question(tab.engine.get()))
+        if (dialogs->has_question(tab.engine.get()) || tab.engine->waits_for_sign_in)
             return false;
         {
             std::lock_guard<std::mutex> const lock(tab.engine->mutex);
@@ -35472,7 +35531,10 @@ bool Browser::page_loading() const
     if (m_impl->page_threads) {
         // As the pages last said.
         return m_impl->page_requests_waiting()
-            || std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [](Impl::Tab const& tab) { return tab.page_loading; });
+            || std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [dialogs = m_impl->dialogs](Impl::Tab const& tab) {
+                   // (One that waits for the reader to sign in comes no further.)
+                   return tab.page_loading && !dialogs->has_question(nullptr, Impl::question_tab(tab));
+               });
     }
     if (m_impl->pages_in_engines) {
         // A page of any tab's with a load under way, or something a page

@@ -3,6 +3,7 @@
 #include "core/Base64.h"
 #include "crypto/Sha1.h"
 #include "net/Connections.h"
+#include "net/HttpAuth.h"
 #include "net/Http.h"
 #include "platform/Random.h"
 
@@ -130,36 +131,39 @@ void WebSocket::run()
             return;
         }
     }
-    bool const secure = m_request.url.scheme == "wss";
-    std::uint16_t const port = m_request.url.port.value_or(secure ? 443 : 80);
-    std::string error;
-    // Through a proxy it is always a tunnel: a proxy that forwards requests
-    // would not pass the frames that follow the handshake.
-    std::optional<Connection> opened = Connection::open_by_route(proxies_for(secure, m_request.url.host, port), m_request.url.host, port,
-        secure, error, nullptr, false, true);
-    if (!opened) {
-        if (m_events.shaken)
-            m_events.shaken(error);
-        if (!m_aborted && m_events.failed)
-            m_events.failed(error);
-        finish(1006, std::string(), false);
-        return;
-    }
-    {
-        std::lock_guard<std::mutex> const lock(m_connection_mutex);
-        if (m_aborted) {
-            opened->shutdown();
-            return;
-        }
-        m_connection = std::make_unique<Connection>(std::move(*opened));
-    }
-    // The handshake is waited for half a minute, as a page's connection
-    // attempt is; after it, the socket waits as long as the server is quiet.
-    m_connection->set_receive_timeout(30000);
     std::vector<std::uint8_t> leftover;
     std::string protocol;
     std::string why;
-    bool const agreed = handshake(leftover, protocol, why);
+    std::optional<SignInTry> sign_in;
+    if (m_events.sign_in)
+        sign_in.emplace(*m_events.sign_in);
+    bool agreed = false;
+    for (bool again = true; again;) {
+        again = false;
+        std::string error;
+        std::unique_ptr<Connection> opened = connect(error);
+        if (!opened) {
+            if (m_events.shaken)
+                m_events.shaken(error);
+            if (!m_aborted && m_events.failed)
+                m_events.failed(error);
+            finish(1006, std::string(), false);
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> const lock(m_connection_mutex);
+            if (m_aborted) {
+                opened->shutdown();
+                return;
+            }
+            m_connection = std::move(opened);
+        }
+        // The handshake is waited for half a minute, as a page's connection
+        // attempt is; after it, the socket waits as long as the server is quiet.
+        m_connection->set_receive_timeout(30000);
+        leftover.clear();
+        agreed = handshake(leftover, protocol, why, sign_in ? &*sign_in : nullptr, again);
+    }
     if (m_events.shaken)
         m_events.shaken(agreed ? std::string() : why);
     if (!agreed) {
@@ -182,7 +186,18 @@ void WebSocket::run()
     read_frames(std::move(leftover));
 }
 
-bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& protocol, std::string& why)
+std::unique_ptr<Connection> WebSocket::connect(std::string& error)
+{
+    bool const secure = m_request.url.scheme == "wss";
+    std::uint16_t const port = m_request.url.port.value_or(secure ? 443 : 80);
+    // Through a proxy it is always a tunnel: a proxy that forwards requests
+    // would not pass the frames that follow the handshake.
+    std::optional<Connection> opened = Connection::open_by_route(proxies_for(secure, m_request.url.host, port), m_request.url.host, port,
+        secure, error, nullptr, false, true);
+    return opened ? std::make_unique<Connection>(std::move(*opened)) : nullptr;
+}
+
+bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& protocol, std::string& why, SignInTry* sign_in, bool& again)
 {
     Url const& url = m_request.url;
     std::uint8_t nonce[16];
@@ -217,6 +232,13 @@ bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& prot
             why = std::move(*refused);
             return false;
         }
+    }
+    if (std::optional<SignInTry::Sent> signing = sign_in ? sign_in->authorization(url, "GET", target, nullptr) : std::nullopt) {
+        bool const there = find_header(fields, "authorization") != nullptr;
+        if (signing->asked_for && there)
+            std::erase_if(fields, [](Header const& field) { return lower(field.name) == "authorization"; });
+        if (signing->asked_for || !there)
+            fields.push_back({ "Authorization", std::move(signing->value) });
     }
     std::string request = "GET " + target + " HTTP/1.1\r\n";
     request += "Host: " + host + "\r\n";
@@ -269,25 +291,36 @@ bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& prot
             break;
         line_start = line_end + 2;
     }
-    if (m_events.edit_response) {
-        ResponseHead shown;
-        shown.headers = headers;
+    ResponseHead shown;
+    {
         std::string_view line(status_line);
+        shown.version = line.starts_with("HTTP/1.0") ? "HTTP/1.0" : "HTTP/1.1";
         line.remove_prefix(std::min(line.size(), line.find(' ')));
         line = trim(line);
         for (char const c : line.substr(0, 3))
             shown.status = c >= '0' && c <= '9' ? shown.status * 10 + (c - '0') : 0;
         shown.status_text = std::string(trim(line.substr(std::min<std::size_t>(line.size(), 3))));
         shown.address = m_connection->peer();
+        shown.headers = headers;
+    }
+    int const status = shown.status; // the server's own
+    if (m_events.edit_response) {
         if (std::optional<std::string> refused = m_events.edit_response(shown)) {
             why = std::move(*refused);
             return false;
         }
-        headers = std::move(shown.headers);
+        headers = shown.headers;
     }
     for (Header const& header : headers) {
         if (lower(header.name) == "set-cookie" && m_events.set_cookie)
             m_events.set_cookie(header.value);
+    }
+    if (status == 401 && shown.status == 401 && sign_in && !m_aborted && !m_close_sent) {
+        switch (sign_in->challenged(url, shown, why)) {
+        case SignInTry::Next::Refused: return false;
+        case SignInTry::Next::Again: again = true; return false;
+        case SignInTry::Next::Stays: break;
+        }
     }
     // RFC 6455 §4.1, the client's checks of the server's answer.
     std::size_t const first_space = status_line.find(' ');

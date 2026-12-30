@@ -214,7 +214,7 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
     if (DialogSheet const* const sheet = browser.dialog_sheet()) {
         NodeId const box = add("page-dialog", frame, Role::Dialog, to_utf8(sheet->title() + U": " + sheet->message()), sheet->bounds()).id;
         for (auto const& [name, rect] : sheet->controls()) {
-            Role const role = name == "field" ? Role::TextBox : name == "silence" ? Role::Checkbox : Role::Button;
+            Role const role = name == "field" || name == "password" ? Role::TextBox : name == "silence" ? Role::Checkbox : Role::Button;
             add("page-dialog-" + name, box, role, to_utf8(sheet->control_label(name)), rect,
                 [name](Browser& b, platform::WindowAction const&) { b.press_dialog(name); },
                 name == "silence" && sheet->silences() ? bit(State::Checked) : 0);

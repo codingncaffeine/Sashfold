@@ -58,6 +58,7 @@ struct ResponseHead {
     std::vector<Header> headers;
     std::string address;
     bool from_cache = false;
+    std::string version = "HTTP/1.1"; // as its first line names it
 };
 
 // A request a page's script makes (fetch, XMLHttpRequest), as the loader
@@ -93,6 +94,7 @@ struct ResourceRequest {
 };
 
 class ConnectionPool;
+struct SignInWays;
 class Stopper;
 class CookieJar;
 class HttpCache;
@@ -257,6 +259,12 @@ struct FetchOptions {
     // a cached copy's head as well; the copy that is kept stays as the
     // server sent it.
     std::function<std::optional<std::string>(Url const& url, ResponseHead& head)> edit_response;
+    // How the request signs in where the server asks for that (a 401;
+    // net/HttpAuth.h): with what is remembered, what the address brings, or
+    // what whoever is asked answers — and it is then made again. Not for a
+    // request with an Authorization of the caller's own. Null: a 401 is a
+    // response like any other.
+    std::shared_ptr<SignInWays const> sign_in;
     // Told the body of the response as it arrives (BodyTap).
     std::shared_ptr<BodyTap> tap;
     // Offered the body of the response, to take in place of the response's
@@ -386,6 +394,7 @@ struct RawResponse {
     std::vector<Header> headers;
     std::vector<std::uint8_t> body;
     bool body_taken = false; // it went to the sink instead
+    bool http10 = false; // the server speaks HTTP/1.0
     // The connection can carry another request: the body was delimited
     // (not read to close), nothing followed it, and neither the version nor
     // a Connection header asked for a close.

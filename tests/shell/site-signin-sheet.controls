@@ -1,0 +1,35 @@
+# Planted-fault controls for tests/shell/site-signin-sheet.script: a password is not given out, a question is its own tab's, and one that was declined is not put again.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/site-signin-sheet.script
+args --theme {root}/themes/default.json --threads
+binary shell_site_signin
+
+# The password can be copied from its field.
+control copied
+file src/ui/DialogSheet.cpp
+fails 19 22 23
+plant s~if \(from == to \|\| hidden\)~if (from == to)~
+
+# A tab's question is shown over every tab.
+control tabs
+file src/ui/PageDialogs.cpp
+fails 40
+plant s~\(tab >= 0 && question\.tab == tab\)~(tab >= 0 \&\& question.tab >= 0)~
+
+# What the reader declined is asked for again.
+control declined
+file src/ui/ShellLoader.cpp
+fails 64
+plant s~            m_declined\.insert\(place\);~            static_cast<void>(place);~
+
+# Everybody who wants the same asks for it.
+control together
+file src/ui/ShellLoader.cpp
+fails 60 61 62 64 68
+plant s~under_way != m_signing_in\.end\(\)\)~under_way != m_signing_in.end() \&\& m_signing_in.empty())~
+
+# The reader goes elsewhere, and the page still waits for the answer.
+control stays
+file src/ui/Browser.cpp
+fails 107 110 111
+plant s~            if \(engine->waits_for_sign_in\)\n                engine->stop_requests\(false\);~~

@@ -10,6 +10,7 @@
 #include "net/DataUrl.h"
 #include "net/Hsts.h"
 #include "net/Http2Session.h"
+#include "net/HttpAuth.h"
 #include "platform/Tls.h"
 
 #include <algorithm>
@@ -332,6 +333,7 @@ std::optional<RawResponse> read_response(
             || !is_ascii_digit(static_cast<unsigned char>((*status_line)[11])))
             return std::nullopt;
         http11 = status_line->starts_with("HTTP/1.1 ");
+        response.http10 = !http11;
         response.status = ((*status_line)[9] - '0') * 100 + ((*status_line)[10] - '0') * 10
             + ((*status_line)[11] - '0');
         response.status_text.clear();
@@ -626,18 +628,22 @@ namespace {
 // The caller's sink as a fetch offers it the responses of its hops: a
 // redirect that is about to be followed keeps its body from it, and once it
 // has taken a body the request is not sent a second time — what it wrote
-// would be written twice.
+// would be written twice. So does a response that asks for signing in, where
+// the request does.
 class HopSink final : public BodySink {
 public:
-    HopSink(std::shared_ptr<BodySink> inner, bool follows_redirects)
+    HopSink(std::shared_ptr<BodySink> inner, bool follows_redirects, bool signs_in)
         : m_inner(std::move(inner))
         , m_follows(follows_redirects)
+        , m_signs_in(signs_in)
     {
     }
     void request(Url const& url) override { m_inner->request(url); }
     bool accepts(int status, std::vector<Header> const& headers) override
     {
         if (m_follows && status >= 300 && status < 400 && find_header(headers, "location"))
+            return false;
+        if (m_signs_in && status == 401 && challenge_to_answer(headers))
             return false;
         if (!m_inner->accepts(status, headers))
             return false;
@@ -651,6 +657,7 @@ public:
 private:
     std::shared_ptr<BodySink> m_inner;
     bool m_follows;
+    bool m_signs_in;
     std::atomic<bool> m_took { false };
 };
 
@@ -661,7 +668,7 @@ private:
 static FetchResult fetch_hops(Url const& url, FetchOptions const& options, FetchTiming& timing)
 {
     install_revocation_fetch();
-    std::shared_ptr<HopSink> const hop_sink = options.sink ? std::make_shared<HopSink>(options.sink, options.follow_redirects) : nullptr;
+    std::shared_ptr<HopSink> const hop_sink = options.sink ? std::make_shared<HopSink>(options.sink, options.follow_redirects, options.sign_in != nullptr) : nullptr;
     // Synthesized schemes resolve without touching the network.
     if (url.scheme == "data") {
         std::optional<DataUrlPayload> payload = parse_data_url(url);
@@ -697,6 +704,9 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
     std::string method = options.method.empty() ? std::string("GET") : options.method;
     std::vector<Header> headers = options.headers;
     std::vector<std::uint8_t> body = options.body;
+    std::optional<SignInTry> sign_in;
+    if (options.sign_in && !find_header(headers, "authorization"))
+        sign_in.emplace(*options.sign_in);
     bool redirected = false;
     bool origin_withheld = false;
     bool revalidation_off = false; // after a 304 for a copy that went meanwhile: ask plainly
@@ -729,6 +739,10 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             }
         }
         origin_withheld = withhold_origin(headers, current, *next) || origin_withheld;
+        // What the caller signs in with is for the origin it was sent to
+        // (Fetch, "HTTP-redirect fetch").
+        if (current.serialize_origin() != next->serialize_origin())
+            std::erase_if(headers, [&](Header const& header) { return lowered(header.name) == "authorization"; });
         current = *next;
         current.fragment.reset(); // fragments do not travel
         redirected = true;
@@ -891,6 +905,15 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         if (options.edit_request) {
             if (std::optional<std::string> refused = options.edit_request(current, method, fields))
                 return { std::nullopt, std::move(*refused) };
+        }
+        // (What answers the server's own challenge goes before one that
+        // somebody who may change the fields put there.)
+        if (std::optional<SignInTry::Sent> signing = sign_in ? sign_in->authorization(current, method, target, &body) : std::nullopt) {
+            bool const there = find_header(fields, "authorization") != nullptr;
+            if (signing->asked_for && there)
+                std::erase_if(fields, [&](Header const& field) { return lowered(field.name) == "authorization"; });
+            if (signing->asked_for || !there)
+                fields.push_back({ "Authorization", std::move(signing->value) });
         }
         if (!body.empty() || method == "POST" || method == "PUT" || method == "PATCH")
             fields.push_back({ "Content-Length", std::to_string(body.size()) });
@@ -1121,10 +1144,11 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         // copy's head that is shown, below.)
         bool const not_modified = revalidating && raw->status == 304;
         int const status_sent = raw->status;
+        std::string const version = raw->http10 ? "HTTP/1.0" : "HTTP/1.1";
         std::vector<Header> headers_sent; // as the server sent them, where someone may change them
         if (options.edit_response && !not_modified) {
             headers_sent = raw->headers;
-            ResponseHead head { raw->status, std::move(raw->status_text), std::move(raw->headers), address, false };
+            ResponseHead head { raw->status, std::move(raw->status_text), std::move(raw->headers), address, false, version };
             if (std::optional<std::string> refused = options.edit_response(current, head))
                 return { std::nullopt, std::move(*refused) };
             raw->status = head.status;
@@ -1152,6 +1176,19 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             revalidation_off = true;
             --hop;
             continue;
+        }
+
+        if (raw->status == 401 && sign_in && !(hop_sink && hop_sink->took())) {
+            ResponseHead const head { raw->status, raw->status_text, raw->headers, address, false, version };
+            switch (sign_in->challenged(current, head, refusal)) {
+            case SignInTry::Next::Refused:
+                return { std::nullopt, std::move(refusal) };
+            case SignInTry::Next::Again:
+                --hop; // it is no redirect
+                continue;
+            case SignInTry::Next::Stays:
+                break;
+            }
         }
 
         switch (follow(raw->status, raw->headers)) {

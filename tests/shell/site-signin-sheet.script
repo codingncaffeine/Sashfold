@@ -1,0 +1,112 @@
+# The sheet a site is signed in to on, over pages on threads of their own.
+# Run by tests/shell_site_signin.cpp with --threads, which is the sites.
+resize 900 600
+open http://members.test/members/one
+assert-dialog Sign in to members.test | The site calls this "the members".\nYour password will be sent without encryption. | [field] password cancel ok
+type me
+key Tab
+type wrong
+# The password is never shown, and is not copied.
+assert-dialog Sign in to members.test | The site calls this "the members".\nYour password will be sent without encryption. | field [password] cancel ok | me | *****
+assert-golden goldens/site-signin.png
+key ctrl+A
+key ctrl+C
+key Enter
+
+# Refused: the user name stays, and the password is typed again.
+assert-dialog Sign in to members.test | That user name or password wasn't accepted.\nThe site calls this "the members".\nYour password will be sent without encryption. | field [password] cancel ok | me
+key ctrl+V
+assert-dialog Sign in to members.test | That user name or password wasn't accepted.\nThe site calls this "the members".\nYour password will be sent without encryption. | field [password] cancel ok | me
+type secret
+click-dialog ok
+assert-dialog
+assert-text welcome, me
+
+# Two scripts of one page want the same: the reader is asked once.
+open http://members.test/two-scripts
+assert-dialog Sign in to members.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+type key
+key Tab
+type open
+key Enter
+assert-dialog
+assert-text none a b
+
+# Declined: the page that came with the question. Another tab is not held up
+# by it, and a tab that closes takes its question along.
+open http://other.test/members/one
+assert-dialog Sign in to other.test | The site calls this "the members".\nYour password will be sent without encryption. | [field] password cancel ok
+new-tab
+assert-dialog
+open http://other.test/open
+assert-text open to all
+close-tab
+assert-dialog Sign in to other.test | The site calls this "the members".\nYour password will be sent without encryption. | [field] password cancel ok
+key Escape
+assert-dialog
+assert-text for members only
+new-tab
+open http://third.test/members/one
+assert-dialog Sign in to third.test | The site calls this "the members".\nYour password will be sent without encryption. | [field] password cancel ok
+close-tab
+assert-dialog
+assert-text for members only
+
+# Declined, it is not asked for again by what else the page has; the page
+# loaded again asks anew.
+open http://fourth.test/two-scripts
+assert-dialog Sign in to fourth.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+click-dialog cancel
+assert-dialog
+assert-text none
+page-script fetch("/vault/a.js")
+wait 200
+assert-dialog
+open http://fourth.test/two-scripts
+assert-dialog Sign in to fourth.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+key Escape
+assert-dialog
+
+# The window goes on while a page itself waits for the answer: one whose
+# script asks and waits, and one held up by a script it has asked for, over
+# which the page before it still shows.
+open http://fifth.test/open
+page-script setTimeout(() => { const r = new XMLHttpRequest(); r.open("GET", "/vault/a.js", false); r.send(); document.body.append(" it said " + r.status); })
+wait 200
+assert-dialog Sign in to fifth.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+assert-text open to all
+assert-no-text it said
+type key
+key Tab
+type open
+key Enter
+wait 200
+assert-dialog
+assert-text it said 200
+open http://sixth.test/two-scripts
+wait 200
+assert-dialog Sign in to sixth.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+assert-text it said 200
+assert-no-text none
+type key
+key Tab
+type open
+key Enter
+wait 200
+assert-dialog
+assert-text none a b
+
+# The reader goes elsewhere instead of answering: the question goes, and what
+# was asked for comes, whichever of the two held the page up.
+open http://seventh.test/open
+page-script setTimeout(() => { const r = new XMLHttpRequest(); r.open("GET", "/vault/a.js", false); r.send(); document.body.append(" it said " + r.status); })
+wait 200
+assert-dialog Sign in to seventh.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+open http://eighth.test/two-scripts
+wait 200
+assert-dialog Sign in to eighth.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
+open http://ninth.test/open
+wait 200
+assert-dialog
+assert-url http://ninth.test/open
+assert-text open to all

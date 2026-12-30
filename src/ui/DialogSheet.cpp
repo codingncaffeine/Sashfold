@@ -26,13 +26,14 @@ void DialogSheet::update(PageDialogs::Open const& open)
     if (open.id == m_open.id)
         return;
     m_open = open;
-    m_field = decode_utf8(open.dialog.text);
-    m_selection = { 0, m_field.size(), Direction::Forward };
-    m_field_scroll = 0;
+    m_fields[0].text = decode_utf8(open.dialog.text);
+    m_fields[0].selection = { 0, m_fields[0].text.size(), Direction::Forward };
+    m_fields[0].scroll = 0;
+    m_fields[1] = {};
     m_silence = false;
     m_dragging = false;
     m_hover.reset();
-    m_focus = open.dialog.kind == Kind::Prompt ? Stop::Field : Stop::Accept;
+    m_focus = !has_fields() ? Stop::Accept : signs_in() && !m_fields[0].text.empty() ? Stop::Password : Stop::Field;
 }
 
 std::u32string DialogSheet::title() const
@@ -40,6 +41,7 @@ std::u32string DialogSheet::title() const
     switch (m_open.dialog.kind) {
     case Kind::Leave: return U"Leave this page?";
     case Kind::Reload: return U"Reload this page?";
+    case Kind::SignIn: return (m_open.dialog.proxy ? std::u32string(U"Sign in to the proxy ") : std::u32string(U"Sign in to ")) + decode_utf8(m_open.dialog.site);
     default: break;
     }
     return m_open.dialog.site.empty() ? std::u32string(U"This page says") : decode_utf8(m_open.dialog.site) + U" says";
@@ -51,8 +53,24 @@ std::u32string DialogSheet::message() const
     // its own words there.
     if (m_open.dialog.kind == Kind::Leave || m_open.dialog.kind == Kind::Reload)
         return U"Changes you made may not be saved.";
-    std::u32string text = decode_utf8(std::string_view(m_open.dialog.message).substr(0, most_message));
     std::u32string kept;
+    if (signs_in()) {
+        // What the server calls the place is its own word, and is shown as
+        // that: one line of it, in quotation marks, after the browser's.
+        if (m_open.dialog.refused)
+            kept = U"That user name or password wasn't accepted.";
+        std::u32string realm;
+        for (char32_t const c : decode_utf8(std::string_view(m_open.dialog.message).substr(0, 400))) {
+            if (c >= 0x20 && c != 0x7F && c != U'"' && realm.size() < 100)
+                realm.push_back(c);
+        }
+        if (!realm.empty())
+            kept += (kept.empty() ? U"" : U"\n") + std::u32string(m_open.dialog.proxy ? U"The proxy calls this \"" : U"The site calls this \"") + realm + U"\".";
+        if (m_open.dialog.in_the_clear)
+            kept += (kept.empty() ? U"" : U"\n") + std::u32string(U"Your password will be sent without encryption.");
+        return kept;
+    }
+    std::u32string text = decode_utf8(std::string_view(m_open.dialog.message).substr(0, most_message));
     for (std::size_t i = 0; i < text.size(); ++i) {
         if (text[i] == U'\r') {
             if (i + 1 >= text.size() || text[i + 1] != U'\n')
@@ -69,8 +87,10 @@ std::u32string DialogSheet::message() const
 std::vector<DialogSheet::Stop> DialogSheet::stops() const
 {
     std::vector<Stop> order;
-    if (m_open.dialog.kind == Kind::Prompt)
+    if (has_fields())
         order.push_back(Stop::Field);
+    if (signs_in())
+        order.push_back(Stop::Password);
     if (m_open.dialog.may_silence)
         order.push_back(Stop::Silence);
     if (asks_yes_or_no())
@@ -82,11 +102,14 @@ std::vector<DialogSheet::Stop> DialogSheet::stops() const
 std::u32string DialogSheet::label(Stop stop) const
 {
     switch (stop) {
-    case Stop::Field: return message();
+    case Stop::Field: return signs_in() ? U"User name" : message();
+    case Stop::Password: return U"Password";
     case Stop::Silence: return U"Don't let this page ask again";
     case Stop::Cancel: return m_open.dialog.kind == Kind::Leave ? U"Stay" : U"Cancel";
     case Stop::Accept:
-        return m_open.dialog.kind == Kind::Leave ? U"Leave" : m_open.dialog.kind == Kind::Reload ? U"Reload" : U"OK";
+        return m_open.dialog.kind == Kind::Leave ? U"Leave" : m_open.dialog.kind == Kind::Reload ? U"Reload"
+            : signs_in()                                                                                               ? U"Sign in"
+                                                                                                                       : U"OK";
     }
     return {};
 }
@@ -108,8 +131,10 @@ void DialogSheet::layout(Rect const& area, int anchor_x, KeySheetLook const& loo
     m_title_box = Rect { x + pad, y + pad - px(2), inner, px(20) };
     m_message_y = m_title_box.bottom() + px(8);
 
-    bool const prompts = m_open.dialog.kind == Kind::Prompt;
-    int const below = (prompts ? px(10) + field_height : 0) + (m_open.dialog.may_silence ? px(12) + px(20) : 0) + px(18) + button_height + pad;
+    // (A sign-in's two fields have their names over them.)
+    int const name_height = signs_in() ? px(20) : 0;
+    int const fields_height = !has_fields() ? 0 : (signs_in() ? 2 : 1) * (px(10) + name_height + field_height);
+    int const below = fields_height + (m_open.dialog.may_silence ? px(12) + px(20) : 0) + px(18) + button_height + pad;
     int const room = area.bottom() - margin - m_message_y - below;
     std::size_t const most = static_cast<std::size_t>(std::clamp(room / std::max(m_line_height, 1), 1, 20));
     std::u32string const words = message();
@@ -117,9 +142,11 @@ void DialogSheet::layout(Rect const& area, int anchor_x, KeySheetLook const& loo
 
     int cursor = m_message_y + static_cast<int>(m_lines.size()) * m_line_height;
     m_boxes.clear();
-    if (prompts) {
-        cursor += px(10);
-        m_boxes.emplace_back(Stop::Field, Rect { x + pad, cursor, inner, field_height });
+    for (Stop const stop : { Stop::Field, Stop::Password }) {
+        if (!has_fields() || (stop == Stop::Password && !signs_in()))
+            continue;
+        cursor += px(10) + name_height;
+        m_boxes.emplace_back(stop, Rect { x + pad, cursor, inner, field_height });
         cursor += field_height;
     }
     if (m_open.dialog.may_silence) {
@@ -141,20 +168,36 @@ void DialogSheet::layout(Rect const& area, int anchor_x, KeySheetLook const& loo
     keep_caret_in_view();
 }
 
+std::u32string DialogSheet::shown(Stop stop) const
+{
+    return stop == Stop::Password ? std::u32string(m_fields[1].text.size(), U'\u2022') : m_fields[0].text;
+}
+
+Rect DialogSheet::box_of(Stop stop) const
+{
+    for (auto const& [one, box] : m_boxes) {
+        if (one == stop)
+            return box;
+    }
+    return {};
+}
+
 // The field's text moves only as far as its caret needs to be seen.
 void DialogSheet::keep_caret_in_view()
 {
-    if (m_open.dialog.kind != Kind::Prompt || m_boxes.empty())
+    if (!is_field(m_focus) || m_boxes.empty())
         return;
     float const size = m_look.font_size * m_look.scale;
-    float const room = static_cast<float>(m_boxes.front().second.width) - 20 * m_look.scale;
-    float const caret = chrome_text_width(std::u32string_view(m_field).substr(0, m_selection.focus()), size);
-    float const whole = chrome_text_width(m_field, size);
-    m_field_scroll = std::min(m_field_scroll, std::max(0.0f, whole - room + 2));
-    if (caret - m_field_scroll > room - 2)
-        m_field_scroll = caret - room + 2;
-    if (caret < m_field_scroll)
-        m_field_scroll = caret;
+    float const room = static_cast<float>(box_of(m_focus).width) - 20 * m_look.scale;
+    std::u32string const words = shown(m_focus);
+    float const caret = chrome_text_width(std::u32string_view(words).substr(0, field().selection.focus()), size);
+    float const whole = chrome_text_width(words, size);
+    float& scroll = field().scroll;
+    scroll = std::min(scroll, std::max(0.0f, whole - room + 2));
+    if (caret - scroll > room - 2)
+        scroll = caret - room + 2;
+    if (caret < scroll)
+        scroll = caret;
 }
 
 void DialogSheet::paint(Bitmap& target) const
@@ -186,22 +229,29 @@ void DialogSheet::paint(Bitmap& target) const
     for (auto const& [stop, box] : m_boxes) {
         bool const here = stop == m_focus;
         bool const hovered = m_hover == stop;
-        if (stop == Stop::Field) {
+        if (is_field(stop)) {
+            Field const& its = m_fields[stop == Stop::Password ? 1 : 0];
+            std::u32string const words = shown(stop);
+            if (signs_in()) {
+                Rect const name { box.x, box.y - px(20), box.width, px(18) };
+                chrome_draw_text(target, label(stop), static_cast<float>(name.x), chrome_centered_baseline(name, size), size, look.muted);
+            }
             target.fill_round_box(box, px(6), here ? px(2) : hair, here ? look.accent : look.border, look.field_background);
             Rect const inside { box.x + px(10), box.y + px(4), box.width - px(20), box.height - px(8) };
             std::optional<Rect> const clip = target.clip();
             target.set_clip(inside);
-            float const left = static_cast<float>(inside.x) - m_field_scroll;
-            auto const x_of = [&](std::size_t at) { return left + chrome_text_width(std::u32string_view(m_field).substr(0, at), size); };
-            auto const [from, to] = selected();
+            float const left = static_cast<float>(inside.x) - its.scroll;
+            auto const x_of = [&](std::size_t at) { return left + chrome_text_width(std::u32string_view(words).substr(0, at), size); };
+            std::size_t const from = its.selection.start;
+            std::size_t const to = its.selection.end;
             if (here && from != to) {
                 int const start = static_cast<int>(std::floor(x_of(from)));
                 target.fill_rect(Rect { start, inside.y + px(3), static_cast<int>(std::ceil(x_of(to))) - start, inside.height - px(6) },
                     Color::rgba(look.accent.r, look.accent.g, look.accent.b, 0x60));
             }
-            chrome_draw_text(target, m_field, left, chrome_centered_baseline(box, size), size, look.text);
+            chrome_draw_text(target, words, left, chrome_centered_baseline(box, size), size, look.text);
             if (here)
-                target.fill_rect(Rect { static_cast<int>(std::lround(x_of(m_selection.focus()))), inside.y + px(3), hair, inside.height - px(6) }, look.accent);
+                target.fill_rect(Rect { static_cast<int>(std::lround(x_of(its.selection.focus()))), inside.y + px(3), hair, inside.height - px(6) }, look.accent);
             target.set_clip(clip);
             continue;
         }
@@ -229,18 +279,19 @@ void DialogSheet::paint(Bitmap& target) const
     }
 }
 
-std::pair<std::size_t, std::size_t> DialogSheet::selected() const { return { m_selection.start, m_selection.end }; }
+std::pair<std::size_t, std::size_t> DialogSheet::selected() const { return { field().selection.start, field().selection.end }; }
 
 // The place between two characters nearest to a point across the field.
 std::size_t DialogSheet::offset_at(int x) const
 {
     float const size = m_look.font_size * m_look.scale;
-    float const at = static_cast<float>(x) - static_cast<float>(m_boxes.front().second.x) - std::round(10 * m_look.scale) + m_field_scroll;
+    float const at = static_cast<float>(x) - static_cast<float>(box_of(m_focus).x) - std::round(10 * m_look.scale) + field().scroll;
+    std::u32string const words = shown(m_focus);
     std::size_t place = 0;
     float before = 0;
-    while (place < m_field.size()) {
-        std::size_t const next = field_edit::next_character(m_field, place);
-        float const after = chrome_text_width(std::u32string_view(m_field).substr(0, next), size);
+    while (place < words.size()) {
+        std::size_t const next = field_edit::next_character(words, place);
+        float const after = chrome_text_width(std::u32string_view(words).substr(0, next), size);
         if (at < (before + after) / 2)
             break;
         place = next;
@@ -252,7 +303,7 @@ std::size_t DialogSheet::offset_at(int x) const
 void DialogSheet::mouse_move(int x, int y)
 {
     if (m_dragging) {
-        m_selection = field_edit::moved(m_selection, offset_at(x), true);
+        field().selection = field_edit::moved(field().selection, offset_at(x), true);
         return;
     }
     m_hover.reset();
@@ -267,10 +318,10 @@ DialogSheetAction DialogSheet::mouse_down(int x, int y, bool extend)
     for (auto const& [stop, box] : m_boxes) {
         if (!box.contains(x, y))
             continue;
-        if (stop == Stop::Field) {
-            m_focus = Stop::Field;
+        if (is_field(stop)) {
+            m_focus = stop;
             m_dragging = true;
-            m_selection = field_edit::moved(m_selection, offset_at(x), extend);
+            field().selection = field_edit::moved(field().selection, offset_at(x), extend);
             return {};
         }
         return press(stop);
@@ -284,15 +335,18 @@ DialogSheetAction DialogSheet::answered(bool accepted) const
     action.kind = DialogSheetAction::Kind::Answer;
     action.answer.accepted = accepted;
     action.answer.silence = m_silence;
-    if (accepted && m_open.dialog.kind == Kind::Prompt)
-        action.answer.text = to_utf8(m_field);
+    if (accepted && has_fields())
+        action.answer.text = to_utf8(m_fields[0].text);
+    if (accepted && signs_in())
+        action.answer.password = to_utf8(m_fields[1].text);
     return action;
 }
 
 DialogSheetAction DialogSheet::press(Stop stop)
 {
     switch (stop) {
-    case Stop::Field: break;
+    case Stop::Field:
+    case Stop::Password: break;
     case Stop::Silence:
         m_focus = Stop::Silence;
         m_silence = !m_silence;
@@ -306,16 +360,16 @@ DialogSheetAction DialogSheet::press(Stop stop)
 void DialogSheet::put(std::u32string_view text)
 {
     auto const [from, to] = selected();
-    if (m_field.size() - (to - from) + text.size() > most_field)
+    if (field().text.size() - (to - from) + text.size() > most_field)
         return;
-    field_edit::Edit edit = field_edit::replace(m_field, from, to, text);
-    m_field = std::move(edit.text);
-    m_selection = { edit.caret, edit.caret, Direction::None };
+    field_edit::Edit edit = field_edit::replace(field().text, from, to, text);
+    field().text = std::move(edit.text);
+    field().selection = { edit.caret, edit.caret, Direction::None };
 }
 
 void DialogSheet::insert(std::u32string_view text)
 {
-    if (m_focus != Stop::Field)
+    if (!is_field(m_focus))
         return;
     // The field is one line: what is pasted loses its line breaks.
     std::u32string kept;
@@ -328,14 +382,15 @@ void DialogSheet::insert(std::u32string_view text)
 
 void DialogSheet::text(char32_t code_point)
 {
-    if (m_focus == Stop::Field && code_point >= 0x20 && code_point != 0x7F)
+    if (is_field(m_focus) && code_point >= 0x20 && code_point != 0x7F)
         put(std::u32string_view(&code_point, 1));
 }
 
 bool DialogSheet::key(platform::KeyEvent const& key, DialogSheetAction& action)
 {
     using platform::Key;
-    bool const in_field = m_focus == Stop::Field;
+    bool const in_field = is_field(m_focus);
+    bool const hidden = m_focus == Stop::Password;
     if (key.alt)
         return false;
     if (key.ctrl) {
@@ -348,7 +403,7 @@ bool DialogSheet::key(platform::KeyEvent const& key, DialogSheetAction& action)
             if (key.shift)
                 return false;
             if (key.letter == U'A') {
-                m_selection = { 0, m_field.size(), Direction::Forward };
+                field().selection = { 0, field().text.size(), Direction::Forward };
                 return true;
             }
             if (key.letter == U'V') {
@@ -356,21 +411,22 @@ bool DialogSheet::key(platform::KeyEvent const& key, DialogSheetAction& action)
                 return true;
             }
             if (key.letter == U'C' || key.letter == U'X') {
-                if (from == to)
+                if (from == to || hidden) // a password is not given out
                     return true;
                 action.kind = DialogSheetAction::Kind::Copy;
-                action.text = to_utf8(std::u32string_view(m_field).substr(from, to - from));
+                action.text = to_utf8(std::u32string_view(field().text).substr(from, to - from));
                 if (key.letter == U'X')
                     put({});
                 return true;
             }
             return false;
-        case Key::Left: m_selection = field_edit::moved(m_selection, field_edit::previous_word_start(m_field, m_selection.focus()), key.shift); return true;
-        case Key::Right: m_selection = field_edit::moved(m_selection, field_edit::next_word_end(m_field, m_selection.focus()), key.shift); return true;
+        case Key::Left: field().selection = field_edit::moved(field().selection, hidden ? 0 : field_edit::previous_word_start(field().text, field().selection.focus()), key.shift); return true;
+        case Key::Right: field().selection = field_edit::moved(field().selection, hidden ? field().text.size() : field_edit::next_word_end(field().text, field().selection.focus()), key.shift); return true;
         case Key::Backspace:
         case Key::Delete:
             if (from == to)
-                m_selection = field_edit::moved(m_selection, key.key == Key::Backspace ? field_edit::previous_word_start(m_field, from) : field_edit::next_word_end(m_field, to), true);
+                field().selection = field_edit::moved(field().selection, key.key == Key::Backspace ? (hidden ? 0 : field_edit::previous_word_start(field().text, from))
+                                                                                                    : (hidden ? field().text.size() : field_edit::next_word_end(field().text, to)), true);
             put({});
             return true;
         default: return false;
@@ -393,19 +449,19 @@ bool DialogSheet::key(platform::KeyEvent const& key, DialogSheetAction& action)
     auto const [from, to] = selected();
     switch (key.key) {
     case Key::Left:
-        m_selection = field_edit::moved(m_selection, from != to && !key.shift ? from : field_edit::previous_character(m_field, m_selection.focus()), key.shift);
+        field().selection = field_edit::moved(field().selection, from != to && !key.shift ? from : field_edit::previous_character(field().text, field().selection.focus()), key.shift);
         break;
     case Key::Right:
-        m_selection = field_edit::moved(m_selection, from != to && !key.shift ? to : field_edit::next_character(m_field, m_selection.focus()), key.shift);
+        field().selection = field_edit::moved(field().selection, from != to && !key.shift ? to : field_edit::next_character(field().text, field().selection.focus()), key.shift);
         break;
     case Key::Home:
-    case Key::Up: m_selection = field_edit::moved(m_selection, 0, key.shift); break;
+    case Key::Up: field().selection = field_edit::moved(field().selection, 0, key.shift); break;
     case Key::End:
-    case Key::Down: m_selection = field_edit::moved(m_selection, m_field.size(), key.shift); break;
+    case Key::Down: field().selection = field_edit::moved(field().selection, field().text.size(), key.shift); break;
     case Key::Backspace:
     case Key::Delete:
         if (from == to)
-            m_selection = field_edit::moved(m_selection, key.key == Key::Backspace ? field_edit::previous_character(m_field, from) : field_edit::next_character(m_field, to), true);
+            field().selection = field_edit::moved(field().selection, key.key == Key::Backspace ? field_edit::previous_character(field().text, from) : field_edit::next_character(field().text, to), true);
         put({});
         break;
     default: break; // the characters arrive as text
@@ -417,7 +473,7 @@ namespace {
 
 std::string_view name_of(int stop)
 {
-    static constexpr std::string_view names[] = { "field", "silence", "cancel", "ok" };
+    static constexpr std::string_view names[] = { "field", "password", "silence", "cancel", "ok" };
     return names[stop];
 }
 
@@ -441,6 +497,6 @@ std::u32string DialogSheet::control_label(std::string_view name) const
 }
 
 std::string DialogSheet::focus_name() const { return std::string(name_of(static_cast<int>(m_focus))); }
-std::string DialogSheet::field_text() const { return to_utf8(m_field); }
+std::string DialogSheet::field_text() const { return to_utf8(m_fields[0].text); }
 
 }

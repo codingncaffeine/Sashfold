@@ -18,6 +18,7 @@
 #include "ext/MatchPattern.h"
 #include "ext/NetRules.h"
 #include "net/Http.h"
+#include "net/HttpAuth.h"
 #include "net/Url.h"
 
 #include <atomic>
@@ -115,6 +116,14 @@ struct RequestPass {
     std::vector<net::Header> headers;
     bool sent_on = false; // an extension answered the response's headers with another address
     bool refused = false; // an extension ended it
+    // The server asked for signing in (401). The request may be made again,
+    // which Firefox tells of from the start and Chrome not at all; and that
+    // the response started is not said before it is known to be the answer.
+    bool again = false;
+    bool start_held = false;
+    // Its headers as they were first shown and as they then went out.
+    std::vector<net::Header> first_shown;
+    std::vector<net::Header> first_sent;
 };
 
 struct RequestVerdict {
@@ -163,8 +172,17 @@ public:
         std::string username;
         std::string password;
     };
-    std::optional<SignIn> auth_required(net::Url const& url, std::string_view scheme, std::string_view realm, std::string_view host,
+    // Any listener may call it off, which leaves the response as it is.
+    struct SignInSay {
+        std::optional<SignIn> given;
+        bool called_off = false;
+        std::optional<std::string> refusal; // ends the request
+    };
+    SignInSay auth_required(net::Url const& url, std::string_view scheme, std::string_view realm, std::string_view host,
         std::uint16_t port);
+    // The same for the server itself, of a request that was told of before:
+    // called off by one of Firefox's extensions, it ends.
+    SignInSay auth_required(RequestPass& pass, net::Url const& url, net::HttpChallenge const& challenge, net::ResponseHead const& head);
 
     // A tab goes to a new page: what was counted for the page it had is
     // let go.
@@ -329,6 +347,7 @@ private:
         net::Url url;
         std::string by;
     };
+    static std::optional<SignIn> credentials_in(std::vector<Answered> const& answers, Answered const** by = nullptr);
     std::optional<SentTo> sent_to(std::vector<Answered> const& answers, RequestPass const& pass, net::Url const& url);
     // An extension is told that an answer of its was passed over.
     void passed_over(Answered const& answer, RequestPass const& pass, std::string_view action);
@@ -352,6 +371,8 @@ private:
     std::function<bool()> m_pump;
     std::thread::id m_pump_thread;
     std::chrono::milliseconds m_patience { 5000 };
+    // One that signs in may have to ask the reader for what with.
+    std::chrono::milliseconds m_sign_in_patience { 120000 };
     std::set<std::uint64_t> m_unanswering; // the contexts that let a wait run out; under the lock
 
     Store& m_store;

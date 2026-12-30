@@ -11,6 +11,7 @@
 #include "core/TraceClock.h"
 #include "net/Connections.h"
 #include "net/Http.h"
+#include "net/HttpAuth.h"
 #include "net/RequestOwner.h"
 #include "platform/Net.h"
 
@@ -493,18 +494,104 @@ void ShellLoader::set_extensions(std::shared_ptr<ext::Store> extensions)
     // on the thread of the fetch, which waits for them as it waits for any
     // listener that may answer. (The network's settings are the whole
     // program's; so is who it asks.)
-    net::set_proxy_auth_ask([store = std::weak_ptr<ext::Store>(m_extensions)](net::ProxyChallenge const& challenge)
+    net::set_proxy_auth_ask([this, store = std::weak_ptr<ext::Store>(m_extensions)](net::ProxyChallenge const& challenge)
                                 -> std::optional<net::ProxyCredentials> {
         std::shared_ptr<ext::Store> const kept = store.lock();
         std::optional<net::Url> const url = net::parse_url(challenge.url);
         if (!kept || !url)
             return std::nullopt;
-        std::optional<ext::Requests::SignIn> given
+        ext::Requests::SignInSay say
             = kept->requests().auth_required(*url, challenge.scheme, challenge.realm, challenge.proxy.host, challenge.proxy.port);
+        if (say.given)
+            return net::ProxyCredentials { std::move(say.given->username), std::move(say.given->password) };
+        // (Basic is all a proxy is answered in.)
+        net::RequestOwner const owner = net::current_request_owner();
+        if (say.called_off || owner.tab < 0 || challenge.scheme != "basic")
+            return std::nullopt;
+        SignInAsked asked;
+        asked.tab = owner.tab;
+        asked.site = challenge.proxy.host + ":" + std::to_string(challenge.proxy.port);
+        asked.realm = net::readable_realm(challenge.realm);
+        asked.refused = challenge.failed_before;
+        asked.in_the_clear = challenge.proxy.kind != net::ProxyServer::Kind::Https;
+        asked.proxy = true;
+        std::optional<net::ProxyCredentials> const refused = challenge.failed_before ? net::proxy_credentials(challenge.proxy) : std::nullopt;
+        std::optional<net::Credentials> given = ask_reader_to_sign_in(std::move(asked), "proxy " + challenge.proxy.key(),
+            [&]() -> std::optional<net::Credentials> {
+                std::optional<net::ProxyCredentials> now = net::proxy_credentials(challenge.proxy);
+                if (!now || !challenge.proxy.username.empty() || (refused && refused->username == now->username && refused->password == now->password))
+                    return std::nullopt;
+                return net::Credentials { std::move(now->username), std::move(now->password) };
+            });
         if (!given)
             return std::nullopt;
         return net::ProxyCredentials { std::move(given->username), std::move(given->password) };
     });
+}
+
+net::SignIns& ShellLoader::sign_ins(std::string_view container)
+{
+    // (As a jar, it stays where it is once made.)
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_sign_ins[std::string(container)];
+}
+
+void ShellLoader::set_sign_in_ask(SignInAsk ask)
+{
+    std::lock_guard<std::mutex> const lock(m_sign_in_mutex);
+    m_sign_in_ask = std::move(ask);
+}
+
+void ShellLoader::forget_declined(std::int64_t tab)
+{
+    std::lock_guard<std::mutex> const lock(m_sign_in_mutex);
+    std::erase_if(m_declined, [tab](auto const& declined) { return declined.first == tab; });
+}
+
+std::optional<net::Credentials> ShellLoader::ask_reader_to_sign_in(SignInAsked asked, std::string const& key,
+    std::function<std::optional<net::Credentials>()> const& known)
+{
+    std::pair<std::int64_t, std::string> const place(asked.tab, key);
+    // (Stop ends the question as it ends the request, and so does the page's going.)
+    net::Stopper::Cut const cut(net::current_request_owner().stop, [] {});
+    std::shared_ptr<SignInWait> mine;
+    SignInAsk ask;
+    std::optional<net::FetchPool::Aside> aside; // (ends with no lock held)
+    {
+        std::unique_lock<std::mutex> lock(m_sign_in_mutex);
+        if (!m_sign_in_ask || m_declined.contains(place))
+            return std::nullopt;
+        if (auto const under_way = m_signing_in.find(place); under_way != m_signing_in.end()) {
+            std::shared_ptr<SignInWait> const theirs = under_way->second;
+            aside.emplace();
+            while (!theirs->done && !cut.done())
+                m_signed_in.wait_for(lock, std::chrono::milliseconds(20));
+            return theirs->answer;
+        }
+        mine = std::make_shared<SignInWait>();
+        m_signing_in.emplace(place, mine);
+        ask = m_sign_in_ask;
+    }
+    aside.emplace();
+    std::optional<net::Credentials> elsewhere;
+    asked.ended = [&] {
+        elsewhere = known();
+        return cut.done() || elsewhere.has_value();
+    };
+    std::optional<net::Credentials> answer = ask(asked);
+    bool const declined = !answer && !elsewhere && !cut.done();
+    if (!answer)
+        answer = std::move(elsewhere);
+    {
+        std::lock_guard<std::mutex> const lock(m_sign_in_mutex);
+        mine->done = true;
+        mine->answer = answer;
+        m_signing_in.erase(place);
+        if (declined)
+            m_declined.insert(place);
+    }
+    m_signed_in.notify_all();
+    return answer;
 }
 
 net::CookieJar& ShellLoader::cookies(std::string_view container)
@@ -654,6 +741,10 @@ std::vector<Loader::SiteCookie> ShellLoader::site_cookies(std::string_view host,
 std::size_t ShellLoader::remove_site_cookies(std::string_view host, std::string_view container, std::string_view name,
     std::string_view domain, std::string_view path)
 {
+    if (host.empty())
+        sign_ins(container).clear_since(0);
+    else if (name.empty())
+        sign_ins(container).clear_host(host);
     return cookies(container).remove([&](net::Cookie const& cookie) {
         if (!cookie_of_site(cookie, host))
             return false;
@@ -675,6 +766,7 @@ void ShellLoader::end_private_session()
 {
     // (The jar stays where it is — a fetch on its way may hold it — and is emptied.)
     cookies(private_container_name).clear_since(0);
+    sign_ins(private_container_name).clear_since(0);
     m_private_cache.clear_since(0);
 }
 
@@ -685,6 +777,11 @@ Loader::Cleared ShellLoader::clear_data(std::int64_t since, bool cookies, bool c
         gone.cookies += m_cookies.clear_since(since);
         for (std::string const& name : container_names())
             gone.cookies += this->cookies(name).clear_since(since);
+        // What was signed in with keeps the reader signed in as a cookie
+        // does, and goes with them.
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        for (auto& [name, kept] : m_sign_ins)
+            kept.clear_since(since);
     }
     if (cache)
         gone.cached = m_cache.clear_since(since);
@@ -986,9 +1083,55 @@ net::FetchResult ShellLoader::load_extension_told(net::Url const& url, net::Url 
     return result;
 }
 
+std::shared_ptr<net::SignInWays const> ShellLoader::sign_in_ways(net::Url const* first_party, net::RequestGuard const& guard,
+    net::ResourceKind kind, std::string_view container, std::shared_ptr<ExtensionWatch> watch, bool reader)
+{
+    auto ways = std::make_shared<net::SignInWays>();
+    ways->kept = &sign_ins(container);
+    if (first_party)
+        ways->page_site = net::registrable_domain(first_party->host);
+    net::Url const* const requester = requester_of(first_party, guard);
+    bool const anywhere = kind == net::ResourceKind::Document || kind == net::ResourceKind::Subdocument;
+    ways->ask = [this, watch = std::move(watch), kept = ways->kept, page_site = ways->page_site, anywhere,
+                    own = requester && !guard.client_opaque ? requester->serialize_origin() : std::string(), tab = net::current_request_owner().tab,
+                    reader = reader && kind != net::ResourceKind::Ping, held = std::string(container)](net::SignInQuestion const& question) {
+        net::SignInAnswer answer;
+        if (watch && watch->pass) {
+            // (The one that answers may have a request of its own to make first.)
+            net::FetchPool::Aside const aside;
+            ext::Requests::SignInSay say = m_extensions->requests().auth_required(*watch->pass, question.url, question.challenge, question.head);
+            answer.refusal = std::move(say.refusal);
+            if (say.given)
+                answer.credentials = net::Credentials { std::move(say.given->username), std::move(say.given->password) };
+            if (say.called_off || say.given)
+                return answer;
+        }
+        std::string const origin = question.url.serialize_origin();
+        if (!reader || tab < 0 || (!anywhere && origin != own))
+            return answer;
+        std::string const within = page_site == net::registrable_domain(question.url.host) ? std::string() : page_site;
+        SignInAsked asked;
+        asked.tab = tab;
+        asked.site = origin.substr(question.url.scheme.size() + 3);
+        asked.realm = net::readable_realm(question.challenge.realm());
+        asked.refused = question.refused.has_value();
+        asked.username = question.refused ? question.refused->username : std::string();
+        asked.in_the_clear = question.url.scheme != "https" && question.challenge.scheme == "basic";
+        answer.credentials = ask_reader_to_sign_in(std::move(asked), held + '\n' + within + '\n' + origin + '\n' + question.challenge.realm(),
+            [&]() -> std::optional<net::Credentials> {
+                std::optional<net::SignIns::Kept> now = kept->known(within, question.url, question.challenge);
+                return now && now->credentials != question.refused ? std::optional(std::move(now->credentials)) : std::nullopt;
+            });
+        return answer;
+    };
+    return ways;
+}
+
 net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOptions& options, net::Url const* first_party,
     net::RequestGuard const& guard, net::ResourceKind kind, std::string_view container, ScriptAsks const& script)
 {
+    if (kind == net::ResourceKind::Document)
+        forget_declined(net::current_request_owner().tab);
     options.stop = script.outlives_page ? nullptr : net::current_request_owner().stop;
     if (options.stop && options.stop->stopped())
         return { std::nullopt, net::aborted };
@@ -997,6 +1140,8 @@ net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOpti
             if (std::optional<std::string> refused = script.first(asked))
                 return { std::nullopt, std::move(*refused) };
         }
+        if (options.cookie_jar)
+            options.sign_in = sign_in_ways(first_party, guard, kind, container, nullptr);
         return net::fetch(asked, options);
     }
     // (With no extension that has a say, a server may still send the request
@@ -1089,6 +1234,10 @@ net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOpti
         }
         return std::nullopt;
     };
+    // (A request that goes without the reader's cookies goes without what
+    // they signed in with.)
+    if (options.cookie_jar)
+        options.sign_in = sign_in_ways(first_party, guard, kind, container, watch);
     net::FetchResult result = net::fetch(url, options);
     if (withheld && result.response)
         result.response->origin_withheld = true;
@@ -1470,6 +1619,7 @@ std::shared_ptr<net::WebSocket> ShellLoader::open_websocket(net::WebSocket::Requ
     // it never waits for them: the one that answers may be that very page.
     if (std::shared_ptr<ExtensionWatch> const watch = extension_watch(&first_party, guard, net::ResourceKind::Other, "GET", container)) {
         watch->type = ext::RequestType::WebSocket;
+        events.sign_in = sign_in_ways(&first_party, guard, net::ResourceKind::Other, container, watch, false);
         auto const at = std::make_shared<net::Url>(request.url);
         auto const twin = std::make_shared<net::Url>(request.url);
         ext::Requests& requests = m_extensions->requests();
@@ -1498,6 +1648,7 @@ std::shared_ptr<net::WebSocket> ShellLoader::open_websocket(net::WebSocket::Requ
         };
         events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(*twin, line, jar); };
     } else {
+        events.sign_in = sign_in_ways(&first_party, guard, net::ResourceKind::Other, container, nullptr, false);
         net::Url const twin = settle(request);
         events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(twin, line, jar); };
     }

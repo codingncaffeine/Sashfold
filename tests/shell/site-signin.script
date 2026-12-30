@@ -1,0 +1,41 @@
+# Sites that want signing in to, with what the reader answers planned: a
+# declined question leaves the page the server sent with it, a wrong answer
+# is asked about again, and what worked is sent from then on. Run by
+# tests/shell_site_signin.cpp, which is the sites and checks what they saw.
+resize 1000 700
+sign-in-answer cancel
+open http://members.test/members/one
+assert-text for members only
+assert-asked sign-in members.test | the members
+
+sign-in-answer me wrong
+sign-in-answer me secret
+open http://members.test/members/one
+assert-text welcome, me
+assert-asked sign-in members.test | the members | me
+
+# The same folder: nobody is asked.
+open http://members.test/members/two
+assert-text welcome, me
+assert-asked
+
+# An address with a user name and a password of its own signs in by them, and
+# the page is not told them.
+open http://me:secret@other.test/members/three
+assert-text welcome, me
+assert-text at http://other.test/members/three end
+assert-url http://other.test/members/three
+assert-asked
+
+# What a page has from another site is not asked about.
+open http://other.test/from-elsewhere
+assert-text nothing came
+assert-text the end
+assert-asked
+
+# A picture that a script makes and puts into the page is asked for once, and
+# is heard to load once.
+open http://other.test/made-picture
+advance 200
+assert-text loads one
+assert-no-text one one

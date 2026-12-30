@@ -12,7 +12,7 @@ void PageDialogs::set_wake(std::function<void()> wake)
     m_wake = std::move(wake);
 }
 
-PageDialogAnswer PageDialogs::ask(void const* owner, PageDialog dialog, std::function<bool()> const& ended)
+PageDialogAnswer PageDialogs::ask(void const* owner, PageDialog dialog, std::function<bool()> const& ended, std::int64_t tab)
 {
     std::function<void()> wake;
     std::uint64_t id = 0;
@@ -20,7 +20,7 @@ PageDialogAnswer PageDialogs::ask(void const* owner, PageDialog dialog, std::fun
         std::lock_guard<std::mutex> const lock(m_mutex);
         id = m_next++;
         m_asked = described(dialog);
-        m_open.push_back(Question { id, owner, std::move(dialog), std::nullopt });
+        m_open.push_back(Question { id, owner, tab, std::move(dialog), std::nullopt });
         ++m_generation;
         wake = m_wake;
     }
@@ -68,11 +68,11 @@ void PageDialogs::note(PageDialog const& dialog)
     m_asked = described(dialog);
 }
 
-std::optional<PageDialogs::Open> PageDialogs::open_for(void const* owner) const
+std::optional<PageDialogs::Open> PageDialogs::open_for(void const* owner, std::int64_t tab) const
 {
     std::lock_guard<std::mutex> const lock(m_mutex);
     for (Question const& question : m_open) {
-        if (question.owner == owner && !question.answer)
+        if (!question.answer && ((owner && question.owner == owner) || (tab >= 0 && question.tab == tab)))
             return Open { question.id, question.dialog };
     }
     return std::nullopt;
@@ -109,6 +109,7 @@ std::string PageDialogs::described(PageDialog const& dialog)
         : dialog.kind == PageDialog::Kind::Confirm                  ? "confirm"
         : dialog.kind == PageDialog::Kind::Prompt                   ? "prompt"
         : dialog.kind == PageDialog::Kind::Leave                    ? "leave"
+        : dialog.kind == PageDialog::Kind::SignIn                   ? "sign-in"
                                                                     : "reload";
     std::string said = std::string(kind) + " " + (dialog.site.empty() ? "page" : dialog.site);
     if (!dialog.message.empty())

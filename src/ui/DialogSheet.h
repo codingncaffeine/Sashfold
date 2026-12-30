@@ -4,7 +4,8 @@
 // under the toolbar, over the page of the tab that asked, and modal to that
 // tab alone. It says who asks — the site, or "This page" for one that is no
 // site's — so that nothing the page writes can pass for the browser's own
-// words; then the page's message, and for prompt() a field.
+// words; then the page's message, and for prompt() a field. Signing in to a
+// site has two, for the user name and the password, which is never shown.
 //
 // Keyboard: Enter is the default button and Escape the one that declines
 // (an alert has one button, which both press); Tab and Shift+Tab go round
@@ -61,28 +62,41 @@ public:
     // the buttons' words.
     std::u32string title() const;
     std::u32string message() const;
-    std::vector<std::pair<std::string, Rect>> controls() const; // "ok", "cancel", "field", "silence"
+    std::vector<std::pair<std::string, Rect>> controls() const; // "ok", "cancel", "field", "password", "silence"
     std::u32string control_label(std::string_view name) const;
     std::string focus_name() const;
     std::string field_text() const;
+    std::size_t password_length() const { return m_fields[1].text.size(); }
     bool silences() const { return m_silence; }
 
 private:
-    enum class Stop : std::uint8_t { Field, Silence, Cancel, Accept };
+    enum class Stop : std::uint8_t { Field, Password, Silence, Cancel, Accept };
     std::vector<Stop> stops() const;
     bool asks_yes_or_no() const { return m_open.dialog.kind != PageDialog::Kind::Alert; }
     std::u32string label(Stop stop) const;
     DialogSheetAction answered(bool accepted) const;
     DialogSheetAction press(Stop stop);
+    // What is typed into: the place of a prompt's text or the user name's,
+    // and the password's.
+    struct Field {
+        std::u32string text;
+        dom::forms::TextSelection selection;
+        float scroll = 0; // how far its text is moved to the left
+    };
+    static bool is_field(Stop stop) { return stop == Stop::Field || stop == Stop::Password; }
+    bool signs_in() const { return m_open.dialog.kind == PageDialog::Kind::SignIn; }
+    bool has_fields() const { return signs_in() || m_open.dialog.kind == PageDialog::Kind::Prompt; }
+    Field& field() { return m_fields[m_focus == Stop::Password ? 1 : 0]; }
+    Field const& field() const { return m_fields[m_focus == Stop::Password ? 1 : 0]; }
+    std::u32string shown(Stop stop) const; // a field's text, a password's as dots
+    Rect box_of(Stop stop) const;
     std::size_t offset_at(int x) const;
     std::pair<std::size_t, std::size_t> selected() const;
     void put(std::u32string_view text);
     void keep_caret_in_view();
 
     PageDialogs::Open m_open;
-    std::u32string m_field;
-    dom::forms::TextSelection m_selection;
-    float m_field_scroll = 0; // how far the field's text is moved to the left
+    Field m_fields[2];
     bool m_silence = false;
     bool m_dragging = false;
     Stop m_focus = Stop::Accept;

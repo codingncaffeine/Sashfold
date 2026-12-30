@@ -152,6 +152,7 @@ add_test(NAME test_update_package COMMAND test_update_package ${CMAKE_CURRENT_SO
 sashfold_test(test_cache)
 sashfold_test(test_connections)
 sashfold_test(test_proxy)
+sashfold_test(test_http_auth)
 sashfold_test(test_downloads)
 sashfold_test(test_font_manager)
 sashfold_test(test_shaped_text)
@@ -452,6 +453,17 @@ add_executable(shell_proxy_signin shell_proxy_signin.cpp)
 target_link_libraries(shell_proxy_signin PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME shell_proxy_signin
   COMMAND shell_proxy_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/proxy-signin.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
+# A site that wants signing in to, which the program itself is: what is asked
+# and sent, by answers a script planned; and the sheet the reader types into,
+# over pages on threads of their own.
+add_executable(shell_site_signin shell_site_signin.cpp)
+target_link_libraries(shell_site_signin PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME shell_site_signin
+  COMMAND shell_site_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-signin.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
+add_test(NAME shell_site_signin_sheet
+  COMMAND shell_site_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-signin-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json --threads)
+# (A window that waits for a page that waits for the reader never ends.)
+set_tests_properties(shell_site_signin_sheet PROPERTIES TIMEOUT 120)
 add_test(NAME shell_webauthn
   COMMAND shell_webauthn --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/webauthn.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
 # The main menu's key settings, by the same program: PIN set and changed,

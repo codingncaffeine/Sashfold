@@ -17,12 +17,15 @@
 #include "ui/Browser.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <ctime>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sashfold::ui {
@@ -83,6 +86,7 @@ public:
         std::string_view domain = {}, std::string_view path = {}) override;
     std::vector<std::string> cookie_containers() const override;
     void end_private_session() override;
+    void set_sign_in_ask(SignInAsk ask) override;
     Cleared clear_data(std::int64_t since, bool cookies, bool cache) override;
     net::Blocklists const* content_lists() const override { return m_filtering.load() ? &m_blocklists : nullptr; }
 
@@ -146,6 +150,8 @@ public:
     // The cookie jar of a container — the default's for an empty name —
     // made on first use; and the names of the containers that have one.
     net::CookieJar& cookies(std::string_view container = {});
+    // And what was signed in to sites with there (net/HttpAuth.h).
+    net::SignIns& sign_ins(std::string_view container = {});
     std::vector<std::string> container_names() const;
     // A question of the browser's own, asked on a thread of the pool's and
     // answered through the ticket: a GET with no cookies and no referrer
@@ -208,6 +214,19 @@ private:
     // ended. Every fetch a page's request ends in goes through here, once.
     net::FetchResult judged_fetch(net::Url const& url, net::FetchOptions& options, net::Url const* first_party, net::RequestGuard const& guard,
         net::ResourceKind kind, std::string_view container, ScriptAsks const& script = {});
+    // How a request signs in: with what the container remembers, then as the
+    // extensions that hear of it say, then as the reader does — who is asked
+    // for a page, a frame and what a page has of its own origin, and not for
+    // what it has from elsewhere.
+    std::shared_ptr<net::SignInWays const> sign_in_ways(net::Url const* first_party, net::RequestGuard const& guard, net::ResourceKind kind,
+        std::string_view container, std::shared_ptr<ExtensionWatch> watch, bool reader = true);
+    // The reader's answer. Those who want the same for the same tab at once
+    // ask once between them; what the reader declined is not asked for again
+    // until the tab goes somewhere. `known` is looked at while waiting: what
+    // was signed in with meanwhile, somewhere else.
+    std::optional<net::Credentials> ask_reader_to_sign_in(SignInAsked asked, std::string const& key,
+        std::function<std::optional<net::Credentials>()> const& known);
+    void forget_declined(std::int64_t tab);
     // Enters a fetch's outcome and cost into the census, and hands it on.
     net::FetchResult noted(net::ResourceKind kind, net::FetchResult result);
     // The exchange itself, for a request already judged: what
@@ -232,6 +251,16 @@ private:
     Census m_census;
     net::CookieJar m_cookies; // the default container's
     std::map<std::string, net::CookieJar> m_container_jars; // by name; the cache and the pool are shared
+    std::map<std::string, net::SignIns> m_sign_ins; // by container
+    struct SignInWait {
+        bool done = false;
+        std::optional<net::Credentials> answer;
+    };
+    mutable std::mutex m_sign_in_mutex; // of what follows
+    std::condition_variable m_signed_in;
+    SignInAsk m_sign_in_ask;
+    std::map<std::pair<std::int64_t, std::string>, std::shared_ptr<SignInWait>> m_signing_in;
+    std::set<std::pair<std::int64_t, std::string>> m_declined;
     net::HttpCache m_cache;
     net::HttpCache m_private_cache; // the private tabs': in memory, emptied when the last of them closes
     net::HttpCache& cache_for(std::string_view container) { return container == private_container_name ? m_private_cache : m_cache; }

@@ -29,6 +29,7 @@
 namespace sashfold::net {
 
 class Connection;
+class SignInTry;
 
 class WebSocket : public std::enable_shared_from_this<WebSocket> {
 public:
@@ -63,6 +64,10 @@ public:
         std::function<std::optional<std::string>(std::vector<Header>& fields)> edit_request = {};
         std::function<std::optional<std::string>(ResponseHead& head)> edit_response = {};
         std::function<void(std::string const& error)> shaken = {};
+        // How it signs in where the server answers the handshake with a 401
+        // (net/HttpAuth.h): the handshake is then made again, on a new
+        // connection.
+        std::shared_ptr<SignInWays const> sign_in = {};
     };
 
     static std::shared_ptr<WebSocket> start(Request request, Events events);
@@ -81,7 +86,9 @@ public:
 private:
     WebSocket(Request request, Events events);
     void run();
-    bool handshake(std::vector<std::uint8_t>& leftover, std::string& protocol, std::string& why);
+    std::unique_ptr<Connection> connect(std::string& error);
+    // `again`: it is to be made again, signed in.
+    bool handshake(std::vector<std::uint8_t>& leftover, std::string& protocol, std::string& why, SignInTry* sign_in, bool& again);
     void read_frames(std::vector<std::uint8_t> leftover);
     bool write_frame(std::uint8_t opcode, std::span<std::uint8_t const> payload);
     void finish(int code, std::string reason, bool clean);

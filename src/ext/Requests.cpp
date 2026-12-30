@@ -5,6 +5,7 @@
 #include "ext/Store.h"
 
 #include "core/Base64.h"
+#include "net/RequestOwner.h"
 
 #include <algorithm>
 #include <chrono>
@@ -906,6 +907,7 @@ void Requests::set_patience(std::chrono::milliseconds patience)
 {
     std::lock_guard lock(m_mutex);
     m_patience = patience;
+    m_sign_in_patience = patience;
 }
 
 void Requests::set_pump(std::function<bool()> pump)
@@ -1141,8 +1143,11 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
             return one.chrome() && one.extra_headers && may_hear(one, pass, url);
         });
         pass.preflight_told = pass.preflight && asked_ahead;
+        // (Made again to sign in, a request is one that Chrome has told of.)
+        bool const told_before = pass.again
+            && (event == "onBeforeRequest" || event == "onBeforeSendHeaders" || event == "onSendHeaders" || event == "onHeadersReceived");
         for (Listener const& listener : m_listeners) {
-            if (listener.event != event || (listener.chrome() && !asked_ahead) || !may_hear(listener, pass, url))
+            if (listener.event != event || (listener.chrome() && (!asked_ahead || told_before)) || !may_hear(listener, pass, url))
                 continue;
             Told one { listener, 0 };
             if (listener.blocking) {
@@ -1217,7 +1222,9 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
         return std::all_of(told.begin(), told.end(), [&](Told const& one) { return one.reply == 0 || one.unwaited || m_waits[one.reply].done; });
     };
     bool const pumps = m_pump && std::this_thread::get_id() == m_pump_thread;
-    auto const until = std::chrono::steady_clock::now() + m_patience;
+    auto const until = std::chrono::steady_clock::now() + (event == "onAuthRequired" ? m_sign_in_patience : m_patience);
+    std::shared_ptr<net::Stopper> const stop = net::current_request_owner().stop;
+    bool given_up = false;
     int turns = 0;
     while (!all_in()) {
         if (pumps) {
@@ -1234,7 +1241,8 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
             if (one.reply != 0 && !one.unwaited && !m_waits[one.reply].done && !bus.context(one.listener.context).has_value())
                 m_waits[one.reply].done = true;
         }
-        if (std::chrono::steady_clock::now() >= until)
+        given_up = stop && stop->stopped();
+        if (given_up || std::chrono::steady_clock::now() >= until)
             break;
     }
     for (Told const& one : told) {
@@ -1242,7 +1250,7 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
             continue;
         // One that let the wait run out is not waited for again until it
         // answers.
-        if (!m_waits[one.reply].done && !pumps)
+        if (!m_waits[one.reply].done && !pumps && !given_up)
             m_unanswering.insert(one.listener.context);
         Wait const wait = std::move(m_waits[one.reply]);
         m_waits.erase(one.reply);
@@ -1304,7 +1312,29 @@ std::optional<std::string> Requests::before_send(RequestPass& pass, net::Url con
         apply_header_changes(headers, pass.request_headers, false);
         return std::nullopt;
     }
+    if (pass.again) {
+        // The same request once more: as it went out before, but for the
+        // cookies the server set meanwhile.
+        for (Answered const& answer : tell("onBeforeRequest", pass, url, {})) {
+            if (truthy(answer.response, "cancel")) {
+                pass.refused = true;
+                return "blocked by an extension: " + answer.extension;
+            }
+        }
+        auto const same = [](std::string const* one, std::string const* other) { return one ? other && *one == *other : !other; };
+        std::optional<net::Header> cookies;
+        if (std::string const* const now = net::find_header(headers, "cookie"))
+            cookies = net::Header { "Cookie", *now };
+        if (same(net::find_header(pass.first_shown, "cookie"), net::find_header(pass.first_sent, "cookie"))) {
+            std::erase_if(pass.first_sent, [](net::Header const& header) { return lowercase(header.name) == "cookie"; });
+            if (cookies)
+                pass.first_sent.push_back(*cookies);
+        }
+        headers = pass.first_sent;
+    }
     std::vector<net::Header> const shown = headers;
+    if (!pass.again)
+        pass.first_shown = shown;
     More more;
     more.request_headers = &shown;
     std::vector<Answered> const answers = tell("onBeforeSendHeaders", pass, url, more);
@@ -1365,17 +1395,20 @@ std::optional<std::string> Requests::before_send(RequestPass& pass, net::Url con
             given[name] = header.value;
         }
     }
-    apply_header_changes(headers, pass.request_headers, false);
+    if (!pass.again)
+        apply_header_changes(headers, pass.request_headers, false);
+    pass.first_sent = headers;
     more.request_headers = &headers;
     tell("onSendHeaders", pass, url, more);
     return std::nullopt;
 }
 
-std::optional<Requests::SignIn> Requests::auth_required(net::Url const& url, std::string_view scheme, std::string_view realm,
+Requests::SignInSay Requests::auth_required(net::Url const& url, std::string_view scheme, std::string_view realm,
     std::string_view host, std::uint16_t port)
 {
+    SignInSay say;
     if (m_listener_count.load() == 0)
-        return std::nullopt;
+        return say;
     // (The request that met the proxy is not known down where the proxy is
     // spoken to: the listeners are told of one of its own number, for no tab.)
     RequestPass pass;
@@ -1386,16 +1419,67 @@ std::optional<Requests::SignIn> Requests::auth_required(net::Url const& url, std
     std::string const more = ",\"scheme\":" + json_quoted(scheme) + ",\"realm\":" + json_quoted(realm) + ",\"challenger\":{\"host\":"
         + json_quoted(host) + ",\"port\":" + std::to_string(port) + "},\"isProxy\":true,\"statusCode\":407"
         + ",\"statusLine\":\"HTTP/1.1 407 Proxy Authentication Required\"";
-    for (Answered const& answer : tell("onAuthRequired", pass, url, More { more, {}, {} })) {
-        if (truthy(answer.response, "cancel"))
-            return std::nullopt;
+    std::vector<Answered> const answers = tell("onAuthRequired", pass, url, More { more, {}, {} });
+    say.called_off = std::any_of(answers.begin(), answers.end(), [](Answered const& answer) { return truthy(answer.response, "cancel"); });
+    if (!say.called_off)
+        say.given = credentials_in(answers);
+    return say;
+}
+
+// What the listeners sign in with. Of several of Chrome's extensions the
+// one installed last decides, of Firefox's the one installed first.
+std::optional<Requests::SignIn> Requests::credentials_in(std::vector<Answered> const& answers, Answered const** by)
+{
+    std::optional<SignIn> taken;
+    bool chrome = false;
+    for (Answered const& answer : answers) {
         JsonValue const* const given = answer.response.get("authCredentials");
         JsonValue const* const username = given && given->is_object() ? given->get("username") : nullptr;
         JsonValue const* const password = given && given->is_object() ? given->get("password") : nullptr;
-        if (username && username->is_string() && password && password->is_string())
-            return SignIn { username->as_string(), password->as_string() };
+        if (!username || !username->is_string() || !password || !password->is_string())
+            continue;
+        if (taken && (chrome || answer.chrome))
+            continue;
+        taken = SignIn { username->as_string(), password->as_string() };
+        chrome = answer.chrome;
+        if (by)
+            *by = &answer;
     }
-    return std::nullopt;
+    return taken;
+}
+
+Requests::SignInSay Requests::auth_required(RequestPass& pass, net::Url const& url, net::HttpChallenge const& challenge,
+    net::ResponseHead const& head)
+{
+    SignInSay say;
+    if (!pass.heard || m_listener_count.load() == 0)
+        return say;
+    std::uint16_t const port = url.port.value_or(url.scheme == "https" || url.scheme == "wss" ? 443 : 80);
+    More more;
+    more.both = ",\"scheme\":" + json_quoted(challenge.scheme) + ",\"realm\":" + json_quoted(net::readable_realm(challenge.realm()))
+        + ",\"challenger\":{\"host\":" + json_quoted(url.host) + ",\"port\":" + std::to_string(port) + "},\"isProxy\":false,\"statusCode\":"
+        + std::to_string(head.status) + ",\"statusLine\":" + json_quoted(pass.status_line);
+    more.response_headers = &head.headers;
+    std::vector<Answered> const answers = tell("onAuthRequired", pass, url, more);
+    for (Answered const& answer : answers) {
+        if (!truthy(answer.response, "cancel"))
+            continue;
+        say.called_off = true;
+        if (!answer.chrome) {
+            pass.refused = true;
+            say.refusal = "blocked by an extension: " + answer.extension;
+        }
+    }
+    if (say.called_off)
+        return say;
+    Answered const* by = nullptr;
+    say.given = credentials_in(answers, &by);
+    for (Answered const& answer : answers) {
+        if (say.given && &answer != by && answer.response.get("authCredentials")
+            && json_text(*answer.response.get("authCredentials")) != json_text(*by->response.get("authCredentials")))
+            passed_over(answer, pass, "auth_credentials");
+    }
+    return say;
 }
 
 std::optional<std::string> Requests::headers_received(RequestPass& pass, net::Url const& url, net::ResponseHead& head)
@@ -1406,7 +1490,7 @@ std::optional<std::string> Requests::headers_received(RequestPass& pass, net::Ur
     }
     auto const describe_head = [&] {
         pass.status = head.status;
-        pass.status_line = "HTTP/1.1 " + std::to_string(head.status) + (head.status_text.empty() ? "" : " " + head.status_text);
+        pass.status_line = head.version + " " + std::to_string(head.status) + (head.status_text.empty() ? "" : " " + head.status_text);
         return ",\"statusCode\":" + std::to_string(head.status) + ",\"statusLine\":" + json_quoted(pass.status_line);
     };
     pass.address = head.address;
@@ -1479,6 +1563,12 @@ std::optional<std::string> Requests::headers_received(RequestPass& pass, net::Ur
     more.both = describe_head() + cached + address + (next ? ",\"redirectUrl\":" + json_quoted(next->serialize()) : std::string());
     more.firefox.clear();
     more.response_headers = &pass.headers;
+    // Signing in may bring another response in place of this one; and a
+    // socket that was not opened has none.
+    pass.start_held = !next && head.status == 401 && net::challenge_to_answer(head.headers).has_value();
+    pass.again = pass.again || pass.start_held;
+    if (pass.start_held || (pass.type == RequestType::WebSocket && head.status != 101))
+        return std::nullopt;
     tell(next ? "onBeforeRedirect" : "onResponseStarted", pass, url, more);
     return std::nullopt;
 }
@@ -1505,7 +1595,7 @@ void Requests::finished(RequestPass& pass, net::Url const& url, int status, bool
     std::string const cached = std::string(",\"fromCache\":") + (from_cache ? "true" : "false");
     More more;
     if (status == 0) {
-        more.both = cached;
+        more.both = cached + (pass.address.empty() ? std::string() : ",\"ip\":" + json_quoted(pass.address));
         more.chrome = ",\"error\":" + json_quoted(request_error(pass.refused ? "blocked" : error, true));
         more.firefox = ",\"error\":" + json_quoted(request_error(pass.refused ? "blocked" : error, false));
         tell("onErrorOccurred", pass, url, more);
@@ -1515,6 +1605,8 @@ void Requests::finished(RequestPass& pass, net::Url const& url, int status, bool
         + json_quoted(pass.status_line.empty() ? "HTTP/1.1 " + std::to_string(status) + (status == 200 ? " OK" : "") : pass.status_line) + cached
         + (pass.address.empty() ? std::string() : ",\"ip\":" + json_quoted(pass.address));
     more.response_headers = &pass.headers;
+    if (std::exchange(pass.start_held, false))
+        tell("onResponseStarted", pass, url, more);
     tell("onCompleted", pass, url, more);
 }
 

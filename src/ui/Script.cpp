@@ -2279,6 +2279,18 @@ struct Runner {
             if (answer.accepted && argument.size() > 3)
                 answer.text = argument.substr(3);
             browser.dialogs().plan(std::move(answer));
+        } else if (command == "sign-in-answer") {
+            // `sign-in-answer <user name> <password>`, or `cancel`: what the
+            // reader will say the next time a server wants signing in to.
+            PageDialogAnswer answer;
+            if (args.size() != 2 && !(args.size() == 1 && args[0] == "cancel"))
+                return fail("sign-in-answer: needs a user name and a password, or cancel");
+            answer.accepted = args.size() == 2;
+            if (answer.accepted) {
+                answer.text = args[0];
+                answer.password = args[1];
+            }
+            browser.dialogs().plan(std::move(answer));
         } else if (command == "assert-asked") {
             // `assert-asked <kind> <site> | <message>` (PageDialogs::
             // described; nothing: no page asked) since this was last looked at.
@@ -2346,7 +2358,11 @@ struct Runner {
                 }
                 for (std::size_t at = 0; (at = said.find('\n', at)) != std::string::npos; at += 2)
                     said.replace(at, 1, "\\n");
-                return field ? said + " | " + sheet->field_text() : said;
+                if (field && !sheet->field_text().empty())
+                    said += " | " + sheet->field_text();
+                if (sheet->password_length() > 0)
+                    said += " | " + std::string(sheet->password_length(), '*');
+                return said;
             };
             for (int waited = 0; waited < 2500 && shown() != argument; ++waited) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));

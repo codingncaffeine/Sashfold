@@ -1,8 +1,9 @@
 #pragma once
-// MD5 (RFC 1321) and RC4. Both are broken and neither is used for security
-// anywhere else: they are here because PDF's standard security handler is
-// built on them (ISO 32000-1 §7.6.3, revisions 2 to 4), and a reader that
-// opens the files every viewer opens must speak it.
+// MD5 (RFC 1321) and RC4. Both are broken and neither is used where there is
+// a choice: they are here because PDF's standard security handler is built
+// on them (ISO 32000-1 §7.6.3, revisions 2 to 4), and a reader that opens
+// the files every viewer opens must speak it; and MD5 because it is what a
+// server's Digest sign-in asks for unless it says otherwise (RFC 7616).
 #include <array>
 #include <cstddef>
 #include <cstdint>

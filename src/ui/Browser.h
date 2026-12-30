@@ -17,6 +17,7 @@
 #include "net/FetchPool.h"
 #include "net/Filters.h"
 #include "net/Http.h"
+#include "net/HttpAuth.h"
 #include "net/PostedForm.h"
 #include "net/Proxy.h"
 #include "net/Url.h"
@@ -390,6 +391,22 @@ public:
     // container (private_container_name) — its cookies, what it cached — is
     // let go of.
     virtual void end_private_session() { }
+    // Who asks the reader to sign in, where a server or a proxy wants that
+    // and nothing else answers. Called on the thread of the fetch, which
+    // waits; it answers with nothing when the reader declines, when there is
+    // nowhere to ask, or once `ended` says that nobody wants to know.
+    struct SignInAsked {
+        std::int64_t tab = -1; // whose page it is for
+        std::string site; // the host and the port, as an address has them
+        std::string realm; // what the server calls it, in its own words
+        std::string username; // refused just now; empty when nothing was
+        bool refused = false;
+        bool in_the_clear = false; // what is typed can be read on its way
+        bool proxy = false;
+        std::function<bool()> ended;
+    };
+    using SignInAsk = std::function<std::optional<net::Credentials>(SignInAsked const&)>;
+    virtual void set_sign_in_ask(SignInAsk ask) { (void)ask; }
     // The session's lists, for their element-hiding rules; null for a
     // loader without any.
     virtual net::Blocklists const* content_lists() const { return nullptr; }

@@ -40,6 +40,7 @@ private:
     mutable std::condition_variable m_ended;
     std::optional<FetchResult> m_result;
     bool m_done = false;
+    int m_aside = 0; // how many FetchPool::Asides its fetch is in
 };
 
 // Work for this thread to do while it waits in FetchTicket::take(): for a
@@ -47,6 +48,13 @@ private:
 // threads for its pages, whose extensions answer for a request on the
 // thread that waits for it). None by default.
 void set_ticket_wait_work(std::function<void()> work);
+
+// For a thread that others wait for while it works (a page's, which the
+// window reads in place between its turns): how it lets them go on, and how
+// it takes its turn back. Used where the wait may last as long as somebody
+// likes, in FetchPool::Aside and in FetchTicket::take() of a fetch that is in
+// one. None by default.
+void set_thread_turn(std::function<void()> give_up, std::function<void()> take_back);
 
 class FetchPool {
 public:
@@ -68,6 +76,24 @@ public:
     // submit().
     void set_on_done(std::function<void()> wake) { m_wake = std::move(wake); }
 
+    // While one of these lives, its thread waits for somebody (the reader,
+    // who is asked to sign in) and not for the network. On a pool's thread,
+    // the pool may start another in its place, so that what else was asked
+    // for goes on. On a thread with a turn (set_thread_turn), the turn is
+    // given up. Not to be made or ended with a lock held that whoever has
+    // the turn meanwhile may want.
+    class Aside {
+    public:
+        Aside();
+        ~Aside();
+        Aside(Aside const&) = delete;
+        Aside& operator=(Aside const&) = delete;
+
+    private:
+        FetchPool* m_pool;
+        bool m_gave_up = false; // this thread's turn
+    };
+
     // Fetches asked for and not yet ended.
     std::size_t outstanding() const;
 
@@ -77,6 +103,7 @@ private:
         std::shared_ptr<FetchTicket> ticket;
     };
     void run();
+    void add_thread_if_wanted(); // with m_mutex held
 
     std::size_t m_thread_limit;
     mutable std::mutex m_mutex;
@@ -84,6 +111,7 @@ private:
     std::deque<Job> m_queue;
     std::vector<std::thread> m_threads;
     std::size_t m_waiting = 0; // threads in run()'s wait, woken or not
+    std::size_t m_aside = 0;
     std::size_t m_outstanding = 0;
     bool m_stopping = false;
     std::function<void()> m_wake;
