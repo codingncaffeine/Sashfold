@@ -37,15 +37,35 @@ struct FetchResponse {
     Url final_url; // where the redirect chain landed
     bool from_cache = false; // served by the HttpCache, no network touched
     bool redirected = false; // at least one redirect was followed on the way
+    // A redirect led from one origin that is not the asker's to another: the
+    // asker's own is no longer said (Fetch, "serializing a request origin"),
+    // and the server has to allow "null".
+    bool origin_withheld = false;
     // The request's headers as they went out on the last hop — the caller's,
     // the referrer, the cookies — for the net trace to show what was sent.
     std::vector<Header> sent_headers;
+    // The address it came from, as numbers: the server's, or the proxy's.
+    // For a cached copy, where the copy was had from, when that is known.
+    std::string address;
+};
+
+// The head of a response as it arrives, a redirect's too, for whoever may
+// change it (FetchOptions::edit_response). The address and from_cache are
+// as in FetchResponse.
+struct ResponseHead {
+    int status = 0;
+    std::string status_text;
+    std::vector<Header> headers;
+    std::string address;
+    bool from_cache = false;
 };
 
 // A request a page's script makes (fetch, XMLHttpRequest), as the loader
 // and the host hook carry it: the method, the headers the script set, the
 // body, whether cookies may flow, and whether a redirect is followed or
 // handed back as the response.
+struct FetchResult;
+
 struct ResourceRequest {
     std::string method = "GET";
     std::vector<Header> headers;
@@ -59,6 +79,14 @@ struct ResourceRequest {
     // "no-cors"), and by navigator.sendBeacon().
     bool no_cors = false;
     bool beacon = false;
+    // The script waits for the answer and runs nothing meanwhile (a
+    // synchronous XMLHttpRequest).
+    bool synchronous = false;
+    // The question to ask the server first (Fetch's CORS-preflight fetch),
+    // and what its answer is judged by: why the request may not go, or
+    // nothing. Set only for a host that said it asks (HostHooks::preflights).
+    std::shared_ptr<ResourceRequest const> preflight;
+    std::function<std::optional<std::string>(FetchResult const&)> preflight_refusal;
 };
 
 class ConnectionPool;
@@ -159,6 +187,10 @@ public:
     virtual void end(bool whole) = 0;
 };
 
+// Makes "null" of the Origin a request carries where a redirect takes it from
+// one origin that is not that one to yet another; whether it did.
+bool withhold_origin(std::vector<Header>& headers, Url const& from, Url const& to);
+
 struct FetchOptions {
     int max_redirects = 20;
     std::size_t max_body = 64u * 1024u * 1024u;
@@ -209,13 +241,16 @@ struct FetchOptions {
     // Shown the fields of each request as it is about to be sent — every
     // one but Host, Content-Length and Connection, the cookies among them —
     // and may change them: add one, take one out, give one another value.
-    // A refusal it answers ends the fetch before anything is sent.
+    // A refusal it answers ends the fetch before anything is sent. A cached
+    // copy that answers is asked for in the same way, though nothing goes out.
     std::function<std::optional<std::string>(Url const& url, std::string const& method, std::vector<Header>& fields)> edit_request;
-    // Shown each response's status and headers as they arrive, a
-    // redirect's too, before anything is made of them (a cookie kept, a
-    // redirect followed), and may change the headers; a refusal it answers
-    // ends the fetch.
-    std::function<std::optional<std::string>(Url const& url, int status, std::vector<Header>& headers)> edit_response;
+    // Shown the head of each response as it arrives, a redirect's too,
+    // before anything is made of it (a cookie kept, a redirect followed),
+    // and may change its status and headers: one it turns into a redirect
+    // is followed as one. A refusal it answers ends the fetch. It is shown
+    // a cached copy's head as well; the copy that is kept stays as the
+    // server sent it.
+    std::function<std::optional<std::string>(Url const& url, ResponseHead& head)> edit_response;
     // Told the body of the response as it arrives (BodyTap).
     std::shared_ptr<BodyTap> tap;
     // Offered the body of the response, to take in place of the response's
@@ -280,6 +315,9 @@ struct FetchResult {
     std::optional<FetchResponse> response;
     std::string error; // set when response is empty
     FetchTiming timing; // what the call cost, on failure too
+    // Where it failed, when it was led to another address than the one
+    // asked for and that is the one to name.
+    std::optional<Url> failed_at;
 };
 
 // The choke point.

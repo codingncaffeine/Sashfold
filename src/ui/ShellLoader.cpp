@@ -534,6 +534,14 @@ net::FetchResult ShellLoader::post_form(net::Url const& url, net::Url const* fir
 {
     if (std::optional<std::string> refused = refusal(url, first_party, kind, guard, false))
         return { std::nullopt, std::move(*refused) };
+    // (A page of an extension's is shown as it is asked for: nothing reads
+    // what the form sends but an extension that listens to requests.)
+    if (ext::is_extension_scheme(url.scheme)) {
+        std::string const address = first_party ? first_party->serialize() : net::current_request_owner().sent_by;
+        std::optional<net::Url> const from = address.empty() ? std::nullopt : net::parse_url(address);
+        std::vector<net::Header> const said { net::Header { "Content-Type", form.content_type } };
+        return load_extension_told(url, from ? &*from : nullptr, first_party, guard, kind, "POST", container, &said, &form.body);
+    }
     if (url.scheme != "http" && url.scheme != "https")
         return { std::nullopt, "a form can be posted to a web address only" };
     net::FetchOptions options;
@@ -695,9 +703,11 @@ net::FetchResult ShellLoader::load_document(net::Url const& url, std::string con
     if (ext::is_extension_scheme(url.scheme)) {
         // The reader's own navigation reads any page of an extension; one a
         // page of the web sent the tab on reads only what is offered to it.
-        std::optional<net::Url> const from = referrer.empty() ? std::nullopt : net::parse_url(referrer);
+        std::string const sent_by = net::current_request_owner().sent_by;
+        std::string const& address = sent_by.empty() ? referrer : sent_by;
+        std::optional<net::Url> const from = address.empty() ? std::nullopt : net::parse_url(address);
         bool const sent = from && (from->scheme == "http" || from->scheme == "https" || ext::is_extension_scheme(from->scheme));
-        return load_extension(url, sent ? &*from : nullptr);
+        return load_extension_told(url, sent ? &*from : nullptr, nullptr, none, net::ResourceKind::Document, "GET", container);
     }
     net::FetchOptions options;
     options.cookie_jar = &cookies(container);
@@ -800,6 +810,17 @@ struct ShellLoader::ExtensionWatch {
     std::uint64_t flow = 0; // the sign-in the page that asks is for
     bool private_tab = false;
     std::uint64_t request = 0; // the number its events carry, the same through every redirect
+    bool opaque = false; // the initiator's origin is no one's
+    std::string document;
+    std::string parent_document;
+    bool preflight = false;
+    bool synchronous = false;
+    // What is sent, held by whoever asks for as long as the request lasts.
+    std::vector<std::uint8_t> const* body = nullptr;
+    std::string content_type;
+    int status = 0; // of the last response, for what a redirect makes of the request
+    bool sent_on = false; // an extension, and no server, named the address it goes to next
+    int turns = 0; // how often one did
     // An extension sent the request to an address that is not of the web
     // (a file of its own): the fetch ends, and this is what is read.
     std::optional<net::Url> elsewhere;
@@ -845,30 +866,47 @@ bool of_the_web(net::Url const& url)
 }
 
 std::shared_ptr<ShellLoader::ExtensionWatch> ShellLoader::extension_watch(net::Url const* first_party, net::RequestGuard const& guard,
-    net::ResourceKind kind, std::string_view method, std::string_view container)
+    net::ResourceKind kind, std::string_view method, std::string_view container, std::vector<net::Header> const* headers,
+    std::vector<std::uint8_t> const* body)
 {
     if (!m_extensions || !m_extensions->requests().active())
         return nullptr;
+    net::RequestOwner const owner = net::current_request_owner();
     auto watch = std::make_shared<ExtensionWatch>();
     if (first_party)
         watch->top = *first_party;
     if (net::Url const* const requester = requester_of(first_party, guard))
         watch->initiator = *requester;
+    watch->opaque = guard.client_opaque || owner.sent_by_opaque;
+    if (kind == net::ResourceKind::Document && !owner.sent_by.empty()) {
+        watch->initiator = net::parse_url(owner.sent_by);
+        watch->opaque = owner.sent_by_opaque;
+    }
     watch->type = request_type_of(kind);
     watch->method = method.empty() ? std::string("GET") : std::string(method);
-    watch->tab = net::current_request_owner().tab;
-    watch->frame = net::current_request_owner().frame;
-    watch->parent_frame = net::current_request_owner().parent_frame;
-    watch->flow = net::current_request_owner().flow;
+    watch->tab = owner.tab;
+    watch->frame = owner.frame;
+    watch->parent_frame = owner.parent_frame;
+    watch->flow = owner.flow;
+    watch->document = owner.document;
+    watch->parent_document = owner.parent_document;
+    if (headers) {
+        // (A script cannot send this header: only the question asked ahead
+        // of its request has it.)
+        watch->preflight = watch->method == "OPTIONS" && net::find_header(*headers, "access-control-request-method") != nullptr;
+        if (std::string const* const type = net::find_header(*headers, "content-type"))
+            watch->content_type = *type;
+    }
+    watch->body = body;
     watch->private_tab = container == private_container_name;
     return watch;
 }
 
 std::optional<std::string> ShellLoader::extension_say(ExtensionWatch& watch, net::Url& url)
 {
-    // An extension may send a request on, and another send it on again:
-    // a few times, and then it goes where it stands.
-    for (int turn = 0; turn < 5; ++turn) {
+    // An extension may send a request on, and another send it on again, or
+    // the same one back: as often as a server may.
+    while (true) {
         ext::RequestInfo info;
         info.url = &url;
         info.initiator = watch.initiator ? &*watch.initiator : nullptr;
@@ -881,6 +919,13 @@ std::optional<std::string> ShellLoader::extension_say(ExtensionWatch& watch, net
         info.frame = watch.frame;
         info.parent_frame = watch.parent_frame;
         info.flow = watch.flow;
+        info.opaque = watch.opaque;
+        info.document = watch.document;
+        info.parent_document = watch.parent_document;
+        info.preflight = watch.preflight;
+        info.synchronous = watch.synchronous;
+        info.body = watch.body;
+        info.content_type = watch.content_type;
         ext::RequestVerdict verdict = m_extensions->requests().before_request(info);
         watch.pass = std::move(verdict.pass);
         if (watch.pass)
@@ -893,49 +938,148 @@ std::optional<std::string> ShellLoader::extension_say(ExtensionWatch& watch, net
         }
         if (verdict.kind != ext::RequestVerdict::Kind::Redirect || !verdict.redirect)
             return std::nullopt;
+        // (The question asked ahead of a request is answered where it was
+        // asked, or the request does not go.)
+        if (watch.preflight) {
+            std::string const why = "the question asked ahead of a request may not be sent elsewhere";
+            if (std::shared_ptr<ext::RequestPass> const last = std::move(watch.pass))
+                m_extensions->requests().finished(*last, url, 0, false, why);
+            return why;
+        }
         if (net_tracing())
             std::cerr << "net: " << trace_stamp() << "sent on by an extension (" << verdict.by << "): " << url.serialize().substr(0, 200) << " -> "
                       << verdict.redirect->serialize().substr(0, 200) << "\n";
         url = std::move(*verdict.redirect);
+        watch.sent_on = true;
+        if (++watch.turns > 20) {
+            if (std::shared_ptr<ext::RequestPass> const last = std::move(watch.pass))
+                m_extensions->requests().finished(*last, url, 0, false, "too many redirects");
+            return "too many redirects";
+        }
+        // (Nobody has a say on what is neither of the web nor a file of an
+        // extension's.)
+        if (!of_the_web(url) && url.scheme != "ws" && url.scheme != "wss" && !ext::is_extension_scheme(url.scheme)) {
+            watch.pass.reset();
+            return std::nullopt;
+        }
     }
-    return std::nullopt;
+}
+
+net::FetchResult ShellLoader::load_extension_told(net::Url const& url, net::Url const* requester, net::Url const* first_party,
+    net::RequestGuard const& guard, net::ResourceKind kind, std::string_view method, std::string_view container,
+    std::vector<net::Header> const* headers, std::vector<std::uint8_t> const* body)
+{
+    std::shared_ptr<ExtensionWatch> const watch = extension_watch(first_party, guard, kind, method, container, headers, body);
+    if (!watch)
+        return load_extension(url, requester);
+    net::Url at = url;
+    if (std::optional<std::string> refused = extension_say(*watch, at))
+        return { std::nullopt, std::move(*refused) };
+    if (watch->sent_on && !ext::is_extension_scheme(at.scheme)) {
+        if (at.scheme == "data" || at.scheme == "about")
+            return net::fetch(at, net::FetchOptions {});
+        return { std::nullopt, "an extension sent the request for its file to " + at.serialize().substr(0, 200) };
+    }
+    net::FetchResult result = load_extension(at, requester);
+    if (watch->pass)
+        m_extensions->requests().served(*watch->pass, at, result.response ? &result.response->headers : nullptr);
+    return result;
 }
 
 net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOptions& options, net::Url const* first_party,
-    net::RequestGuard const& guard, net::ResourceKind kind, std::string_view container)
+    net::RequestGuard const& guard, net::ResourceKind kind, std::string_view container, ScriptAsks const& script)
 {
-    std::shared_ptr<ExtensionWatch> const watch = extension_watch(first_party, guard, kind, options.method, container);
-    if (!watch)
+    if (!m_extensions) {
+        if (script.first) {
+            if (std::optional<std::string> refused = script.first(asked))
+                return { std::nullopt, std::move(*refused) };
+        }
         return net::fetch(asked, options);
-    // What an extension sent to an address that is not of the web: a file
-    // of the extension's own, read as the page would read it, or a data:
-    // URL.
-    auto const read_elsewhere = [&](net::Url const& where) -> net::FetchResult {
-        if (ext::is_extension_scheme(where.scheme))
-            return load_extension(where, requester_of(first_party, guard));
-        if (where.scheme == "data")
-            return net::fetch(where, net::FetchOptions {});
-        return { std::nullopt, "an extension sent the request to " + where.serialize().substr(0, 200) + ", which cannot be read" };
+    }
+    // (With no extension that has a say, a server may still send the request
+    // to a file an extension lets pages have.)
+    std::shared_ptr<ExtensionWatch> watch = extension_watch(first_party, guard, kind, options.method, container, &options.headers, &options.body);
+    bool const judged = watch != nullptr;
+    if (!judged)
+        watch = std::make_shared<ExtensionWatch>();
+    watch->synchronous = script.synchronous;
+    ext::Requests& requests = m_extensions->requests();
+    // What was sent to an address that is not of the web: a file of an
+    // extension's, or a data: URL. An extension may lead a tab to any file
+    // of its own; a frame, a picture or a script, as a server may lead
+    // anything, only to one its page could ask for.
+    auto const read_elsewhere = [&](net::Url const& where, net::Url const& from) -> net::FetchResult {
+        net::FetchResult result;
+        if (ext::is_extension_scheme(where.scheme)) {
+            // (Led there by a server, an extension's own page is no nearer
+            // to its files than the server is.)
+            net::Url const* requester = first_party ? requester_of(first_party, guard) : nullptr;
+            if (!watch->sent_on && (!requester || ext::is_extension_scheme(requester->scheme)))
+                requester = &from;
+            result = load_extension(where, requester);
+            if (watch->pass)
+                requests.served(*watch->pass, where, result.response ? &result.response->headers : nullptr);
+        } else if (where.scheme == "data" || where.scheme == "about") {
+            result = net::fetch(where, net::FetchOptions {});
+        } else {
+            result.error = "an extension sent the request to " + where.serialize().substr(0, 200) + ", which cannot be read";
+        }
+        if (!result.response)
+            result.failed_at = where;
+        else
+            result.response->redirected = true;
+        return result;
     };
     net::Url url = asked;
-    if (std::optional<std::string> refused = extension_say(*watch, url))
-        return { std::nullopt, std::move(*refused) };
-    if (!of_the_web(url))
-        return read_elsewhere(url);
-    ext::Requests& requests = m_extensions->requests();
-    options.edit_request = [watch, &requests](net::Url const& to, std::string const&, std::vector<net::Header>& fields) -> std::optional<std::string> {
-        return watch->pass ? requests.before_send(*watch->pass, to, fields) : std::nullopt;
-    };
-    options.edit_response = [watch, &requests](net::Url const& from, int status, std::vector<net::Header>& headers) -> std::optional<std::string> {
-        return watch->pass ? requests.headers_received(*watch->pass, from, status, headers) : std::nullopt;
-    };
-    options.hop_refusal = [this, watch, inner = std::move(options.hop_refusal)](net::Url& next) -> std::optional<std::string> {
-        if (inner) {
+    bool withheld = false;
+    if (judged) {
+        if (std::optional<std::string> refused = extension_say(*watch, url)) {
+            net::FetchResult result { std::nullopt, std::move(*refused) };
+            if (watch->sent_on)
+                result.failed_at = url;
+            return result;
+        }
+        if (!of_the_web(url))
+            return read_elsewhere(url, asked);
+        withheld = net::withhold_origin(options.headers, asked, url);
+    }
+    if (script.first) {
+        if (std::optional<std::string> refused = script.first(url)) {
+            if (watch->pass)
+                requests.finished(*watch->pass, url, 0, false, *refused);
+            return { std::nullopt, std::move(*refused) };
+        }
+    }
+    if (judged) {
+        options.edit_request = [watch, &requests](net::Url const& to, std::string const&, std::vector<net::Header>& fields) -> std::optional<std::string> {
+            return watch->pass ? requests.before_send(*watch->pass, to, fields) : std::nullopt;
+        };
+        options.edit_response = [watch, &requests](net::Url const& from, net::ResponseHead& head) -> std::optional<std::string> {
+            std::optional<std::string> refused = watch->pass ? requests.headers_received(*watch->pass, from, head) : std::nullopt;
+            watch->status = head.status;
+            watch->sent_on = watch->pass && std::exchange(watch->pass->sent_on, false);
+            return refused;
+        };
+    }
+    options.hop_refusal = [this, watch, judged, inner = std::move(options.hop_refusal)](net::Url& next) -> std::optional<std::string> {
+        bool const of_a_file = ext::is_extension_scheme(next.scheme);
+        if (!of_the_web(next) && !of_a_file && !watch->sent_on)
+            return "unsupported scheme: " + next.scheme;
+        if (inner && of_the_web(next)) {
             if (std::optional<std::string> refused = inner(next))
                 return refused;
         }
-        if (std::optional<std::string> refused = extension_say(*watch, next))
-            return refused;
+        if (judged && (of_the_web(next) || of_a_file)) {
+            // What a redirect makes of a request that sends something
+            // (net::fetch does the same).
+            if (watch->status == 303 || ((watch->status == 301 || watch->status == 302) && watch->method == "POST")) {
+                if (watch->method != "HEAD")
+                    watch->method = "GET";
+                watch->body = nullptr;
+            }
+            if (std::optional<std::string> refused = extension_say(*watch, next))
+                return refused;
+        }
         if (!of_the_web(next)) {
             watch->elsewhere = next;
             return "sent elsewhere by an extension";
@@ -943,8 +1087,10 @@ net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOpti
         return std::nullopt;
     };
     net::FetchResult result = net::fetch(url, options);
+    if (withheld && result.response)
+        result.response->origin_withheld = true;
     if (watch->elsewhere)
-        return read_elsewhere(*watch->elsewhere);
+        return read_elsewhere(*watch->elsewhere, url);
     if (watch->pass)
         requests.finished(*watch->pass, result.response ? result.response->final_url : url, result.response ? result.response->status : 0,
             result.response && result.response->from_cache, result.error);
@@ -968,7 +1114,7 @@ net::FetchResult ShellLoader::load_subresource(net::Url const& requested, net::U
         return load_file(url);
     }
     if (ext::is_extension_scheme(url.scheme))
-        return load_extension(url, requester_of(&first_party, guard)); // by the frame that asks, not the page it is in
+        return load_extension_told(url, requester_of(&first_party, guard), &first_party, guard, kind, "GET", container); // by the frame that asks, not the page it is in
     // Asked for ahead: what came, or what is on its way, is the answer. Its
     // redirects were judged by the lists alone — the page's policy was not
     // to hand then — so where it ended up is judged by the guard now.
@@ -1215,7 +1361,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     if (ext::is_extension_scheme(url.scheme)) {
         if (request.method != "GET" && request.method != "HEAD")
             return { std::nullopt, "an extension's file takes no " + request.method };
-        return load_extension(url, requester_of(&first_party, guard)); // by the frame that asks, not the page it is in
+        return load_extension_told(url, requester_of(&first_party, guard), &first_party, guard, kind, request.method, container); // by the frame that asks, not the page it is in
     }
     // A script asked for ahead of the parse or of its module graph — a
     // plain GET with the page's cookies, which is what was asked; the Accept
@@ -1249,25 +1395,37 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
             return result;
         }
     }
-    net::FetchOptions options;
-    options.cookie_jar = request.credentials ? &cookies(container) : nullptr;
-    options.first_party = &first_party;
-    options.referrer = guard.client ? default_referrer(&client_of(guard, first_party), url) : referrer;
-    options.cache = &cache_for(container);
-    options.pool = &m_pool;
-    options.transport_security = &m_transport_security;
-    options.method = request.method;
-    options.headers = request.headers;
-    if (std::none_of(options.headers.begin(), options.headers.end(), [](net::Header const& header) { return ascii_ci_equals(header.name, "accept"); }))
-        options.headers.push_back({ "Accept", default_accept(kind) });
-    add_fetch_metadata(options.headers, request.destination == "script" ? "script" : "empty", request.no_cors ? "no-cors" : "cors", fetch_site(&client_of(guard, first_party), url), false);
-    options.body = request.body;
-    options.follow_redirects = request.follow_redirects;
-    options.hop_refusal = hop_refusal(&first_party, kind, guard);
-    net::FetchResult result = noted(kind, judged_fetch(url, options, &first_party, guard, kind, container));
-    if (net_tracing())
-        trace_request(options.method.empty() ? "GET" : options.method, url, options.body, result);
-    return result;
+    auto const send = [&](net::Url const& to, net::ResourceRequest const& going, ScriptAsks const& asks) {
+        net::FetchOptions options;
+        options.cookie_jar = going.credentials ? &cookies(container) : nullptr;
+        options.first_party = &first_party;
+        options.referrer = guard.client ? default_referrer(&client_of(guard, first_party), to) : referrer;
+        options.cache = &cache_for(container);
+        options.pool = &m_pool;
+        options.transport_security = &m_transport_security;
+        options.method = going.method;
+        options.headers = going.headers;
+        if (std::none_of(options.headers.begin(), options.headers.end(), [](net::Header const& header) { return ascii_ci_equals(header.name, "accept"); }))
+            options.headers.push_back({ "Accept", default_accept(kind) });
+        add_fetch_metadata(options.headers, going.destination == "script" ? "script" : "empty", going.no_cors ? "no-cors" : "cors", fetch_site(&client_of(guard, first_party), to), false);
+        options.body = going.body;
+        options.follow_redirects = going.follow_redirects;
+        options.hop_refusal = hop_refusal(&first_party, kind, guard);
+        net::FetchResult result = noted(kind, judged_fetch(to, options, &first_party, guard, kind, container, asks));
+        if (net_tracing())
+            trace_request(options.method.empty() ? "GET" : options.method, to, options.body, result);
+        return result;
+    };
+    ScriptAsks script;
+    script.synchronous = request.synchronous;
+    if (request.preflight && request.preflight_refusal) {
+        script.first = [&](net::Url const& to) {
+            ScriptAsks ahead;
+            ahead.synchronous = request.synchronous;
+            return request.preflight_refusal(send(to, *request.preflight, ahead));
+        };
+    }
+    return send(url, request, script);
 }
 
 std::shared_ptr<net::WebSocket> ShellLoader::open_websocket(net::WebSocket::Request request, net::WebSocket::Events events,
@@ -1279,32 +1437,57 @@ std::shared_ptr<net::WebSocket> ShellLoader::open_websocket(net::WebSocket::Requ
         refused = std::move(*why);
         return nullptr;
     }
-    // The reader's extensions next: one may refuse it, or send it elsewhere.
-    if (std::shared_ptr<ExtensionWatch> const watch = extension_watch(&first_party, guard, net::ResourceKind::Other, "GET", container)) {
-        watch->type = ext::RequestType::WebSocket;
-        if (std::optional<std::string> why = extension_say(*watch, request.url)) {
-            refused = std::move(*why);
-            return nullptr;
-        }
-        if (request.url.scheme != "ws" && request.url.scheme != "wss") {
-            refused = "an extension sent the socket to an address that is no socket's";
-            return nullptr;
-        }
-    }
-    // A socket to a host that asked for HTTPS only is opened over TLS (ws
-    // becomes wss as http becomes https).
-    {
-        using namespace std::chrono;
-        request.url = m_transport_security.upgraded(std::move(request.url),
-            duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
-    }
-    // Its cookies are those of the same URL over http(s) (RFC 6455 §4.1).
-    net::Url twin = request.url;
-    twin.scheme = request.url.scheme == "wss" ? "https" : "http";
-    request.cookie = cookies_for(twin, container);
     request.user_agent = std::string(net::user_agent());
     std::string const jar(container);
-    events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(twin, line, jar); };
+    // What is decided of its address, last of all: a socket to a host that
+    // asked for HTTPS only is opened over TLS (ws becomes wss as http
+    // becomes https), and its cookies are those of the same address over
+    // http(s) (RFC 6455 §4.1).
+    auto const settle = [this, jar](net::WebSocket::Request& going) {
+        using namespace std::chrono;
+        going.url = m_transport_security.upgraded(std::move(going.url),
+            duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
+        net::Url twin = going.url;
+        twin.scheme = going.url.scheme == "wss" ? "https" : "http";
+        going.cookie = cookies_for(twin, jar);
+        return twin;
+    };
+    // The reader's extensions next: one may refuse it, or send it elsewhere.
+    // They are asked on the socket's own thread, so that the page that opens
+    // it never waits for them: the one that answers may be that very page.
+    if (std::shared_ptr<ExtensionWatch> const watch = extension_watch(&first_party, guard, net::ResourceKind::Other, "GET", container)) {
+        watch->type = ext::RequestType::WebSocket;
+        auto const at = std::make_shared<net::Url>(request.url);
+        auto const twin = std::make_shared<net::Url>(request.url);
+        ext::Requests& requests = m_extensions->requests();
+        events.ahead = [this, watch, at, twin, settle](net::WebSocket::Request& going) -> std::optional<std::string> {
+            if (std::optional<std::string> why = extension_say(*watch, going.url))
+                return why;
+            if (going.url.scheme != "ws" && going.url.scheme != "wss")
+                return "an extension sent the socket to an address that is no socket's";
+            *twin = settle(going);
+            *at = going.url;
+            return std::nullopt;
+        };
+        // The handshake is told of as any request is, and that it is over
+        // once the socket is open.
+        events.edit_request = [watch, &requests, at](std::vector<net::Header>& fields) -> std::optional<std::string> {
+            return watch->pass ? requests.before_send(*watch->pass, *at, fields) : std::nullopt;
+        };
+        events.edit_response = [watch, &requests, at](net::ResponseHead& head) -> std::optional<std::string> {
+            if (!watch->pass)
+                return std::nullopt;
+            return requests.headers_received(*watch->pass, *at, head);
+        };
+        events.shaken = [watch, &requests, at](std::string const& error) {
+            if (watch->pass)
+                requests.finished(*watch->pass, *at, error.empty() ? 101 : 0, false, error);
+        };
+        events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(*twin, line, jar); };
+    } else {
+        net::Url const twin = settle(request);
+        events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(twin, line, jar); };
+    }
     if (net_tracing())
         std::cerr << "net: " << trace_stamp() << "websocket " << request.url.serialize().substr(0, 200) << "\n";
     return net::WebSocket::start(std::move(request), std::move(events));

@@ -7,9 +7,10 @@
 // the way, and the listeners extensions added (webRequest) are told — the
 // ones that may answer are waited for.
 //
-// Only requests of the web are judged (http, https, ws, wss), and never one
-// an extension's own page makes: an extension has no say over another's
-// requests, and one that waited on its own answer would wait forever.
+// Only requests of the web are judged (http, https, ws, wss), and an
+// extension has no say over what another's pages ask for. Of its own pages
+// and its own files it is told as of any other request. A listener is never
+// waited for by the thread it runs on.
 //
 // Every member may be called from any thread.
 
@@ -63,6 +64,20 @@ struct RequestInfo {
     std::int64_t parent_frame = -1;
     // The sign-in the page that asks was opened for (watch_flow); 0: none.
     std::uint64_t flow = 0;
+    // Whether the origin of the document that asks is no one's: a
+    // sandboxed frame's, or a data: address's.
+    bool opaque = false;
+    // The names of the document that asks and of the one its frame is in
+    // (net/RequestOwner.h).
+    std::string document = {};
+    std::string parent_document = {};
+    // The question a browser asks another site before a script's request.
+    bool preflight = false;
+    // Whether the script that asks runs nothing until it is answered.
+    bool synchronous = false;
+    // What is sent with it, and of what type that is.
+    std::vector<std::uint8_t> const* body = nullptr;
+    std::string content_type = {};
 };
 
 // What stays with a request that was let go, for the steps it has still to
@@ -84,8 +99,22 @@ struct RequestPass {
     bool third_party = false;
     bool private_tab = false;
     bool heard = false; // there are webRequest listeners to tell of it
-    int status = 0; // of the response, once its headers came
+    bool opaque = false;
+    bool preflight = false;
+    mutable bool preflight_told = false; // some listener asked to see all of it: it is told of to the end
+    bool synchronous = false;
+    std::string document_id;
+    std::string parent_document_id;
+    std::string store; // the tab's cookie store, as Firefox's extensions name it
+    std::string body; // what is sent, as the listeners are told of it (JSON); empty for nothing
+    // The response, once its headers came.
+    int status = 0;
     std::string status_line;
+    std::string address;
+    bool from_cache = false;
+    std::vector<net::Header> headers;
+    bool sent_on = false; // an extension answered the response's headers with another address
+    bool refused = false; // an extension ended it
 };
 
 struct RequestVerdict {
@@ -117,8 +146,13 @@ public:
     std::optional<std::string> before_send(RequestPass& pass, net::Url const& url, std::vector<net::Header>& headers);
     // A response's status and headers as they arrive, which may be changed
     // too. A refusal ends the request.
-    std::optional<std::string> headers_received(RequestPass& pass, net::Url const& url, int status, std::vector<net::Header>& headers);
-    // The request is over: it was answered, or failed with `error`.
+    std::optional<std::string> headers_received(RequestPass& pass, net::Url const& url, net::ResponseHead& head);
+    // A request for a file of an extension's own, answered with these
+    // headers, or not (none): there is no exchange to tell of, only that it
+    // was answered and is over.
+    void served(RequestPass& pass, net::Url const& url, std::vector<net::Header> const* headers);
+    // The request is over: it was answered, or failed with `error` (in the
+    // words of whoever carried it out).
     void finished(RequestPass& pass, net::Url const& url, int status, bool from_cache, std::string_view error);
     // A proxy on the way to `url` asked to be signed in to (the
     // webRequest.onAuthRequired event, with isProxy): the listeners are
@@ -248,13 +282,33 @@ private:
         std::vector<MatchPattern> urls; // empty: every address
         std::uint16_t types = 0; // RequestType bits; 0: every type
         std::optional<std::int64_t> tab;
+        std::optional<std::int64_t> window;
+        std::optional<bool> private_tabs; // only those, or none of them
         bool blocking = false; // its answer is waited for
         bool request_headers = false; // it is shown them
         bool response_headers = false;
+        bool body = false; // and what is sent
+        bool extra_headers = false; // the headers kept from Chrome's extensions, too
+        std::thread::id thread; // where it runs
+        std::size_t rank = 0; // of its extension: 0 for the one installed last
+
+        bool chrome() const;
     };
     struct Answered {
+        std::string id; // the extension's
         std::string extension; // its name
+        bool chrome = true;
+        bool extra_headers = false;
+        std::size_t rank = 0;
         JsonValue response;
+    };
+    // What an event says beyond what every one does.
+    struct More {
+        std::string both; // of its details, for either browser's extensions
+        std::string chrome;
+        std::string firefox;
+        std::vector<net::Header> const* request_headers = nullptr;
+        std::vector<net::Header> const* response_headers = nullptr;
     };
     struct Wait {
         std::uint64_t context = 0;
@@ -263,10 +317,21 @@ private:
         std::string response;
     };
     // Tells the event's listeners of the request, each shown the headers
-    // it asked for, and waits for the ones that may answer: their answers,
-    // in the listeners' order.
-    std::vector<Answered> tell(std::string_view event, RequestPass const& pass, net::Url const& url, std::string const& more,
-        std::vector<net::Header> const* request_headers, std::vector<net::Header> const* response_headers);
+    // it asked for, and waits for the ones that may answer — unless their
+    // answers are not wanted: the answers, in the order they are to be
+    // heeded, the most lately installed extension's first.
+    std::vector<Answered> tell(std::string_view event, RequestPass const& pass, net::Url const& url, More const& more, bool heeded = true);
+    bool may_hear(Listener const& listener, RequestPass const& pass, net::Url const& url);
+    std::size_t rank_of(std::string_view extension) const;
+    // Where of several answers the request is sent, if one sends it
+    // anywhere, and by whom.
+    struct SentTo {
+        net::Url url;
+        std::string by;
+    };
+    std::optional<SentTo> sent_to(std::vector<Answered> const& answers, RequestPass const& pass, net::Url const& url);
+    // An extension is told that an answer of its was passed over.
+    void passed_over(Answered const& answer, RequestPass const& pass, std::string_view action);
     void describe(RequestPass& pass, RequestInfo const& info, NetRequest const& request);
     struct Flow {
         std::vector<std::string> ends;

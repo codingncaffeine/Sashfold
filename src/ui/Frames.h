@@ -60,9 +60,10 @@ struct FrameResponse {
 // Subdocument for an iframe or frame, Object for an object or embed) for the
 // document the frame is in, whatever its status, or a stylesheet, a font or
 // a picture for a frame's document — under the guard of that document's
-// policy. nullopt when it cannot be had.
+// policy. nullopt when it cannot be had. `holder` is the element of the frame
+// whose document it is asked for or by.
 using FrameFetcher = std::function<std::optional<FrameResponse>(net::Url const& url, net::Url const& from,
-    net::ResourceKind kind, net::RequestGuard const& guard)>;
+    net::ResourceKind kind, net::RequestGuard const& guard, dom::Element const* holder)>;
 
 struct FrameView;
 

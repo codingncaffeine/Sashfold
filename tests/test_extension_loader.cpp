@@ -159,7 +159,10 @@ public:
 
     std::string call(std::string_view method, std::string_view args)
     {
-        ApiAnswer const answer = answer_call(m_store, m_id, method, args);
+        // (Off the thread that fetches, as a background is: a listener is
+        // never waited for on its own.)
+        ApiAnswer answer;
+        std::thread([&] { answer = answer_call(m_store, m_id, method, args); }).join();
         return answer.error.empty() ? answer.json : "error: " + answer.error;
     }
 
@@ -475,9 +478,9 @@ int main(int argc, char** argv)
             CHECK_EQ(text_in(first, "method"), std::string("GET"));
             CHECK_EQ(text_in(first, "frameId"), std::string("0"));
             CHECK_EQ(text_in(first, "initiator"), page.serialize_origin());
-            CHECK_EQ(text_in(first, "originUrl"), page.serialize());
-            CHECK_EQ(text_in(first, "documentUrl"), page.serialize());
-            CHECK_EQ(text_in(first, "thirdParty"), std::string("false"));
+            CHECK(first.get("originUrl") == nullptr); // Firefox's word for it, and this extension is Chrome's
+            CHECK(first.get("documentUrl") == nullptr);
+            CHECK(first.get("thirdParty") == nullptr);
             CHECK(first.get("requestHeaders") == nullptr); // not asked for, not shown
             std::string const request = text_in(first, "requestId");
             for (Listening::Heard const& one : heard)
@@ -501,7 +504,7 @@ int main(int argc, char** argv)
         CHECK(body_of(swapped).find("get /plain?swapped") != std::string::npos);
         CHECK_EQ(server.asked("/swap"), std::size_t { 0 });
         heard = listening.take();
-        CHECK(Listening::names(heard).starts_with("onBeforeRequest /swap, onBeforeRequest /plain?swapped, onBeforeSendHeaders /plain?swapped"));
+        CHECK(Listening::names(heard).starts_with("onBeforeRequest /swap, onBeforeRedirect /swap, onBeforeRequest /plain?swapped, onBeforeSendHeaders /plain?swapped"));
         if (heard.size() > 2)
             CHECK_EQ(text_in(heard[0].details, "requestId"), text_in(heard[1].details, "requestId"));
         // Headers changed by a listener, both ways: what it took out is
@@ -516,6 +519,41 @@ int main(int argc, char** argv)
         heard = listening.take();
         if (heard.size() == 6)
             CHECK(text_in(heard[2].details, "requestHeaders").find("{\"name\":\"X-Listener\",\"value\":\"was here\"}") != std::string::npos); // as it was sent
+        // A request that has to be asked for first (a CORS preflight): the
+        // listeners have their say on it before anything is asked, one they
+        // refuse is never asked about, and one the server's answer refuses
+        // is not sent.
+        net::ResourceRequest question;
+        question.method = "OPTIONS";
+        question.credentials = false;
+        question.headers = { { "Origin", "http://elsewhere.test" }, { "Access-Control-Request-Method", "PUT" } };
+        net::ResourceRequest asking_first;
+        asking_first.method = "PUT";
+        asking_first.preflight = std::make_shared<net::ResourceRequest const>(question);
+        std::string answered; // what the question's answer was, as it was judged
+        std::optional<std::string> judgement;
+        asking_first.preflight_refusal = [&](net::FetchResult const& result) {
+            answered += body_of(result).substr(0, 8);
+            return judgement;
+        };
+        auto const ask_first = [&](std::string const& path) {
+            answered.clear();
+            return body_of(loader.load_resource(server.url(path), page, page.serialize(), asking_first, net::RequestGuard {}, {}));
+        };
+        CHECK_EQ(ask_first("/plain?asked").substr(0, 16), std::string("put /plain?asked"));
+        CHECK_EQ(answered, std::string("options "));
+        CHECK_EQ(server.asked("/plain?asked"), std::size_t { 2 });
+        CHECK_EQ(Listening::names(listening.take()),
+            std::string("onBeforeRequest /plain?asked, onBeforeSendHeaders /plain?asked, onSendHeaders /plain?asked, onHeadersReceived /plain?asked, "
+                        "onResponseStarted /plain?asked, onCompleted /plain?asked"));
+        CHECK_EQ(ask_first("/cancel"), std::string("(blocked by an extension: Gatekeeper)"));
+        CHECK_EQ(answered, std::string());
+        CHECK_EQ(server.asked("/cancel"), std::size_t { 0 });
+        (void)listening.take();
+        judgement = "not allowed";
+        CHECK_EQ(ask_first("/plain?forbidden"), std::string("(not allowed)"));
+        CHECK_EQ(server.asked("/plain?forbidden"), std::size_t { 1 });
+        CHECK_EQ(Listening::names(listening.take()), std::string("onBeforeRequest /plain?forbidden, onErrorOccurred /plain?forbidden"));
         // A beacon is a request of its own kind, and says it does not mean to read the answer.
         net::ResourceRequest beacon;
         beacon.method = "POST";

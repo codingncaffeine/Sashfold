@@ -55,6 +55,7 @@ struct Walk {
     int frames_left = max_frames;
     long long pixels_left = max_pixels;
     std::vector<Ancestor> ancestors; // the page first
+    dom::Element const* holder = nullptr; // of the frame being drawn
 };
 
 // What drawing one frame came to: its picture, null when there is nothing
@@ -228,7 +229,7 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     auto const fetch_kind = [&](net::ResourceKind kind) {
         return [&, kind](net::Url const& url, std::string_view nonce) -> std::optional<css::FetchedSheet> {
             std::optional<FrameResponse> response
-                = walk.fetch ? walk.fetch(url, document_url, kind, policy.guard(kind, std::string(nonce))) : std::nullopt;
+                = walk.fetch ? walk.fetch(url, document_url, kind, policy.guard(kind, std::string(nonce)), walk.holder) : std::nullopt;
             if (!response)
                 return std::nullopt;
             return css::FetchedSheet { std::move(response->bytes), std::move(response->content_type) };
@@ -259,7 +260,7 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     css::StyleMap styles = css::resolve_styles(document, style_set);
     ImageFetcher const fetch_image = [&](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
         std::optional<FrameResponse> response = walk.fetch
-            ? walk.fetch(url, document_url, net::ResourceKind::Image, policy.guard(net::ResourceKind::Image))
+            ? walk.fetch(url, document_url, net::ResourceKind::Image, policy.guard(net::ResourceKind::Image), walk.holder)
             : std::nullopt;
         if (!response)
             return std::nullopt;
@@ -392,7 +393,7 @@ std::optional<Opened> open_document(dom::Element const& element, bool from_srcdo
                 return {};
             response = FrameResponse { std::move(payload->bytes), std::move(payload->mime_type), *url, {}, 200 };
         } else {
-            std::optional<FrameResponse> fetched = fetch ? fetch(*url, base, kind, guard) : std::nullopt;
+            std::optional<FrameResponse> fetched = fetch ? fetch(*url, base, kind, guard, &element) : std::nullopt;
             if (!fetched)
                 return {};
             response = std::move(*fetched);
@@ -491,10 +492,12 @@ void draw_in(net::Url const& base, layout::LayoutResult& page, net::ContentSecur
                 previous = it->second.view.get();
         }
         Drawn result;
+        dom::Element const* const holder_before = std::exchange(walk.holder, &element);
         if (live && width > 0 && height > 0)
             result = draw_live(*live, width, height, walk, depth, previous);
         else if (!source.empty() && width > 0 && height > 0)
             result = draw_one(element, url, base, policy, width, height, walk, depth);
+        walk.holder = holder_before;
         box.bitmap = result.bitmap;
         if (drawn && result.settled)
             kept.emplace(&element, DrawnFrame { source, width, height, result.bitmap, mutations, std::move(result.view), false });

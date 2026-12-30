@@ -515,7 +515,7 @@ void ask_pictures_ahead(LoadedPage const& page, dom::Document const& document, c
 ui::FrameFetcher frame_fetcher(LoadedPage const& page)
 {
     return [&page](net::Url const& url, net::Url const&, net::ResourceKind kind,
-               net::RequestGuard const& guard) -> std::optional<ui::FrameResponse> {
+               net::RequestGuard const& guard, dom::Element const*) -> std::optional<ui::FrameResponse> {
         net::FetchResult result = page.loader->load_subresource(url, page.url, ui::default_referrer(&page.url, url), kind, guard);
         bool const document = kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object;
         if (!result.response || (!document && result.response->status != 200)) {

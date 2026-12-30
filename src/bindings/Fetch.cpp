@@ -1332,6 +1332,7 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
     ready.request.destination = page_request.destination;
     ready.request.no_cors = page_request.mode == FetchMode::NoCors;
     ready.request.beacon = page_request.beacon;
+    ready.request.synchronous = page_request.synchronous;
     ready.origin = origin;
     ready.same_origin = same_origin;
     ready.opaque_origin = (in.sandbox_flags & sandboxing::origin) != 0;
@@ -1339,6 +1340,29 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
     ready.mode = page_request.mode;
     ready.redirect = page_request.redirect;
     return ready;
+}
+
+std::optional<FetchOutcome> preflight_refusal(PreparedFetch const& ready, net::FetchResult const& result);
+
+// Leaves the preflight to a host that sends it itself.
+void hand_over_preflight(Realm::Internals const& in, PreparedFetch& ready)
+{
+    if (!in.hooks.preflights || !ready.preflight)
+        return;
+    ready.request.preflight = std::make_shared<net::ResourceRequest const>(std::move(*ready.preflight));
+    ready.preflight.reset();
+    // (What the judging needs of it, on whatever thread the host does it.)
+    auto judged = std::make_shared<PreparedFetch>();
+    judged->url = ready.url;
+    judged->method = ready.method;
+    judged->credentials = ready.credentials;
+    judged->origin = ready.origin;
+    judged->preflight_names = ready.preflight_names;
+    ready.request.preflight_refusal = [judged](net::FetchResult const& result) -> std::optional<std::string> {
+        if (std::optional<FetchOutcome> refused = preflight_refusal(*judged, result))
+            return std::move(refused->error);
+        return std::nullopt;
+    };
 }
 
 // is_same_origin, from what was copied out of the realm.
@@ -1426,7 +1450,7 @@ FetchOutcome finish_fetch(PreparedFetch const& ready, net::FetchResult result)
         return outcome;
     }
     if (tainted) {
-        if (!cors_check(response.headers, ready.origin, ready.credentials)) {
+        if (!cors_check(response.headers, response.origin_withheld ? std::string_view("null") : std::string_view(ready.origin), ready.credentials)) {
             outcome.ok = false;
             outcome.error = "the CORS check on " + response.final_url.serialize() + " failed";
             return outcome;
@@ -1513,9 +1537,10 @@ void send_away(std::shared_ptr<FetchAway> const& away, net::ResourceRequest cons
 
 FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request)
 {
-    PreparedFetch const ready = prepare_fetch(in, page_request);
+    PreparedFetch ready = prepare_fetch(in, page_request);
     if (ready.answered)
         return *ready.answered;
+    hand_over_preflight(in, ready);
     if (ready.preflight) {
         net::FetchResult const result = in.hooks.fetch_resource(ready.url, *ready.preflight,
             in.request_guard(guard_kind(page_request), page_request.nonce, page_request.parser_inserted));
@@ -1545,6 +1570,7 @@ void perform_fetch_later(Realm::Internals& in, PageRequest const& page_request, 
         done(std::move(*away->ready.answered));
         return;
     }
+    hand_over_preflight(in, away->ready);
     // The page's policy judges the redirects on the loader's thread: a copy
     // of it, as it stands now, whose reports are gathered for the page.
     if (in.hooks.policy) {

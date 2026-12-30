@@ -52,6 +52,17 @@ public:
         std::function<void(std::string const& why)> failed;
         std::function<void(int code, std::string reason, bool clean)> closed;
         std::function<void(std::string const& line)> set_cookie;
+        // Asked first of all, on the socket's thread, whether it may go and
+        // where: it may give the request another address. A refusal fails
+        // the connection before there is one.
+        std::function<std::optional<std::string>(Request& request)> ahead = {};
+        // The handshake, shown to whoever may change it, on the socket's
+        // thread: the request's fields but for the ones that make it one,
+        // and the head of its answer. A refusal fails the connection. Then
+        // how it went: nothing for a socket that is open, or what failed.
+        std::function<std::optional<std::string>(std::vector<Header>& fields)> edit_request = {};
+        std::function<std::optional<std::string>(ResponseHead& head)> edit_response = {};
+        std::function<void(std::string const& error)> shaken = {};
     };
 
     static std::shared_ptr<WebSocket> start(Request request, Events events);

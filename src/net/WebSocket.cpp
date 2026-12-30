@@ -122,6 +122,14 @@ WebSocket::~WebSocket()
 
 void WebSocket::run()
 {
+    if (m_events.ahead) {
+        if (std::optional<std::string> const refused = m_events.ahead(m_request)) {
+            if (!m_aborted && m_events.failed)
+                m_events.failed(*refused);
+            finish(1006, std::string(), false);
+            return;
+        }
+    }
     bool const secure = m_request.url.scheme == "wss";
     std::uint16_t const port = m_request.url.port.value_or(secure ? 443 : 80);
     std::string error;
@@ -130,6 +138,8 @@ void WebSocket::run()
     std::optional<Connection> opened = Connection::open_by_route(proxies_for(secure, m_request.url.host, port), m_request.url.host, port,
         secure, error, nullptr, false, true);
     if (!opened) {
+        if (m_events.shaken)
+            m_events.shaken(error);
         if (!m_aborted && m_events.failed)
             m_events.failed(error);
         finish(1006, std::string(), false);
@@ -149,7 +159,10 @@ void WebSocket::run()
     std::vector<std::uint8_t> leftover;
     std::string protocol;
     std::string why;
-    if (!handshake(leftover, protocol, why)) {
+    bool const agreed = handshake(leftover, protocol, why);
+    if (m_events.shaken)
+        m_events.shaken(agreed ? std::string() : why);
+    if (!agreed) {
         if (!m_aborted && m_events.failed)
             m_events.failed(why);
         finish(1006, std::string(), false);
@@ -183,27 +196,36 @@ bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& prot
     std::string host = url.serialize_host();
     if (url.port)
         host += ":" + std::to_string(*url.port);
-    std::string request = "GET " + target + " HTTP/1.1\r\n";
-    request += "Host: " + host + "\r\n";
-    request += "Connection: Upgrade\r\n";
-    request += "Pragma: no-cache\r\n";
-    request += "Cache-Control: no-cache\r\n";
+    std::vector<Header> fields;
+    fields.push_back({ "Pragma", "no-cache" });
+    fields.push_back({ "Cache-Control", "no-cache" });
     if (!m_request.user_agent.empty())
-        request += "User-Agent: " + m_request.user_agent + "\r\n";
-    request += "Upgrade: websocket\r\n";
-    request += "Origin: " + m_request.origin + "\r\n";
-    request += "Sec-WebSocket-Version: 13\r\n";
-    request += "Accept-Encoding: gzip, deflate, br\r\n";
-    request += "Accept-Language: " + std::string(accept_language()) + "\r\n";
+        fields.push_back({ "User-Agent", m_request.user_agent });
+    fields.push_back({ "Origin", m_request.origin });
+    fields.push_back({ "Accept-Encoding", "gzip, deflate, br" });
+    fields.push_back({ "Accept-Language", std::string(accept_language()) });
     if (!m_request.cookie.empty())
-        request += "Cookie: " + m_request.cookie + "\r\n";
-    request += "Sec-WebSocket-Key: " + key + "\r\n";
+        fields.push_back({ "Cookie", m_request.cookie });
     if (!m_request.protocols.empty()) {
         std::string list;
         for (std::string const& name : m_request.protocols)
             list += (list.empty() ? "" : ", ") + name;
-        request += "Sec-WebSocket-Protocol: " + list + "\r\n";
+        fields.push_back({ "Sec-WebSocket-Protocol", list });
     }
+    if (m_events.edit_request) {
+        if (std::optional<std::string> refused = m_events.edit_request(fields)) {
+            why = std::move(*refused);
+            return false;
+        }
+    }
+    std::string request = "GET " + target + " HTTP/1.1\r\n";
+    request += "Host: " + host + "\r\n";
+    request += "Connection: Upgrade\r\n";
+    request += "Upgrade: websocket\r\n";
+    request += "Sec-WebSocket-Version: 13\r\n";
+    request += "Sec-WebSocket-Key: " + key + "\r\n";
+    for (Header const& field : fields)
+        request += field.name + ": " + field.value + "\r\n";
     request += "\r\n";
     if (!m_connection->send_all(reinterpret_cast<std::uint8_t const*>(request.data()), request.size())) {
         why = "the request could not be sent";
@@ -246,6 +268,22 @@ bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& prot
         if (line_end == std::string::npos)
             break;
         line_start = line_end + 2;
+    }
+    if (m_events.edit_response) {
+        ResponseHead shown;
+        shown.headers = headers;
+        std::string_view line(status_line);
+        line.remove_prefix(std::min(line.size(), line.find(' ')));
+        line = trim(line);
+        for (char const c : line.substr(0, 3))
+            shown.status = c >= '0' && c <= '9' ? shown.status * 10 + (c - '0') : 0;
+        shown.status_text = std::string(trim(line.substr(std::min<std::size_t>(line.size(), 3))));
+        shown.address = m_connection->peer();
+        if (std::optional<std::string> refused = m_events.edit_response(shown)) {
+            why = std::move(*refused);
+            return false;
+        }
+        headers = std::move(shown.headers);
     }
     for (Header const& header : headers) {
         if (lower(header.name) == "set-cookie" && m_events.set_cookie)

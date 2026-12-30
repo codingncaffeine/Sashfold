@@ -1,0 +1,27 @@
+# A link whose address is a javascript: one runs in the page it is on, and
+# the page stays: an empty one does nothing, one that comes to a string
+# shows that string in the page's place, and one for a tab of its own has no
+# page to run in.
+resize 800 600
+open javascript-links.html
+assert-title Links that run
+click-text Nothing
+advance 50
+assert-title Links that run
+assert-text Still here.
+click-text Counts
+advance 50
+assert-title Ran 1
+assert-text Still here.
+page-script document.links[1].click()
+advance 50
+assert-title Ran 2
+click-text new
+advance 50
+assert-tabs 1
+assert-title Ran 2
+click-text Makes
+advance 50
+assert-title Made
+assert-text Made by a link.
+assert-no-text Still here.

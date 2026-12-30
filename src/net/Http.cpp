@@ -697,6 +697,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
     std::vector<Header> headers = options.headers;
     std::vector<std::uint8_t> body = options.body;
     bool redirected = false;
+    bool origin_withheld = false;
     bool revalidation_off = false; // after a 304 for a copy that went meanwhile: ask plainly
     auto const lowered = [](std::string_view name) {
         std::string out(name);
@@ -705,6 +706,69 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                 c = static_cast<char>(c - 'A' + 'a');
         }
         return out;
+    };
+    // Where a response leads: on to the next hop, which is then `current`;
+    // nowhere, for one that is no redirect; or to a refusal.
+    enum class Onward : std::uint8_t { Stays, Followed, Refused };
+    std::string refusal;
+    auto const follow = [&](int status, std::vector<Header> const& came) {
+        std::string const* const location
+            = status >= 300 && status < 400 && options.follow_redirects ? find_header(came, "location") : nullptr;
+        if (!location)
+            return Onward::Stays;
+        std::optional<Url> next = parse_url(*location, &current);
+        if (!next) {
+            refusal = "unparseable redirect Location: " + *location;
+            return Onward::Refused;
+        }
+        if (options.hop_refusal) {
+            if (std::optional<std::string> refused = options.hop_refusal(*next)) {
+                refusal = std::move(*refused);
+                return Onward::Refused;
+            }
+        }
+        origin_withheld = withhold_origin(headers, current, *next) || origin_withheld;
+        current = *next;
+        current.fragment.reset(); // fragments do not travel
+        redirected = true;
+        // A 303 turns any method into a GET, and a 301 or 302 turns
+        // a POST into one (Fetch §4.4 step 13); the body and the
+        // headers that described it go with it. 307 and 308 keep
+        // the request as it was.
+        bool const to_get = status == 303 || ((status == 301 || status == 302) && method == "POST");
+        if (to_get && method != "GET" && method != "HEAD") {
+            method = "GET";
+            body.clear();
+            std::erase_if(headers, [&](Header const& header) {
+                std::string const name = lowered(header.name);
+                return name == "content-type" || name == "content-length" || name == "content-encoding"
+                    || name == "content-language" || name == "content-location";
+            });
+        }
+        return Onward::Followed;
+    };
+    // A cached copy as the answer: the result, or nothing when whoever may
+    // change its head made a redirect of it, which was followed.
+    auto const answer_with = [&](FetchResponse copy) -> std::optional<FetchResult> {
+        if (options.edit_response) {
+            ResponseHead head { copy.status, copy.status_text, copy.headers, copy.address, copy.from_cache };
+            if (std::optional<std::string> refused = options.edit_response(current, head))
+                return FetchResult { std::nullopt, std::move(*refused) };
+            copy.status = head.status;
+            copy.status_text = std::move(head.status_text);
+            copy.headers = std::move(head.headers);
+            switch (follow(copy.status, copy.headers)) {
+            case Onward::Refused:
+                return FetchResult { std::nullopt, std::move(refusal) };
+            case Onward::Followed:
+                return std::nullopt;
+            case Onward::Stays:
+                break;
+            }
+        }
+        copy.redirected = redirected;
+        copy.origin_withheld = origin_withheld;
+        return FetchResult { std::move(copy), "" };
     };
     for (int hop = 0; hop <= options.max_redirects; ++hop) {
         // A host that asked for HTTPS only gets nothing in the clear: the
@@ -742,12 +806,49 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             sent_headers.push_back({ "Referer", options.referrer });
         if (!cookies.empty())
             sent_headers.push_back({ "Cookie", cookies });
+        // The request's fields after Host, in the order HTTP/1.1 writes
+        // them; HTTP/2 sends the same ones, lowercased, after its
+        // pseudo-fields.
+        auto const make_fields = [&] {
+            std::vector<Header> fields;
+            fields.push_back({ "User-Agent", std::string(user_agent()) });
+            if (find_header(headers, "accept") == nullptr)
+                fields.push_back({ "Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" });
+            // Every request says which languages its reader reads, as every
+            // browser's does (Fetch, "HTTP-network-or-cache fetch"); a page's
+            // own Accept-Language, which fetch() lets it set, stands.
+            if (find_header(headers, "accept-language") == nullptr)
+                fields.push_back({ "Accept-Language", std::string(accept_language()) });
+            fields.push_back({ "Accept-Encoding", options.identity ? "identity" : "gzip, deflate, br" });
+            // The caller's headers; the ones the exchange owns are never theirs.
+            for (Header const& header : headers) {
+                std::string const name = lowered(header.name);
+                if (name == "host" || name == "content-length" || name == "connection" || name == "accept-encoding"
+                    || name == "cookie" || name == "transfer-encoding" || name == "user-agent")
+                    continue;
+                fields.push_back(header);
+            }
+            if (!revalidate_etag.empty() && find_header(headers, "if-none-match") == nullptr)
+                fields.push_back({ "If-None-Match", revalidate_etag });
+            if (!revalidate_modified.empty() && find_header(headers, "if-modified-since") == nullptr)
+                fields.push_back({ "If-Modified-Since", revalidate_modified });
+            if (!options.referrer.empty())
+                fields.push_back({ "Referer", options.referrer });
+            if (!cookies.empty())
+                fields.push_back({ "Cookie", cookies });
+            return fields;
+        };
         if (options.cache && method == "GET") {
             HttpCache::Lookup const hit = options.cache->lookup(current, unix_now(), &sent_headers);
             if (hit.response && hit.fresh) {
-                FetchResponse copy = *hit.response;
-                copy.redirected = redirected;
-                return { std::move(copy), "" };
+                if (options.edit_request) {
+                    std::vector<Header> fields = make_fields();
+                    if (std::optional<std::string> refused = options.edit_request(current, method, fields))
+                        return { std::nullopt, std::move(*refused) };
+                }
+                if (std::optional<FetchResult> answer = answer_with(*hit.response))
+                    return std::move(*answer);
+                continue;
             }
             if (hit.response && !revalidation_off) {
                 revalidate_etag = hit.etag;
@@ -783,35 +884,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             authority += ':';
             authority += std::to_string(*current.port);
         }
-        // The request's fields after Host, in the order HTTP/1.1 writes
-        // them; HTTP/2 sends the same ones, lowercased, after its
-        // pseudo-fields.
-        std::vector<Header> fields;
-        fields.push_back({ "User-Agent", std::string(user_agent()) });
-        if (find_header(headers, "accept") == nullptr)
-            fields.push_back({ "Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" });
-        // Every request says which languages its reader reads, as every
-        // browser's does (Fetch, "HTTP-network-or-cache fetch"); a page's
-        // own Accept-Language, which fetch() lets it set, stands.
-        if (find_header(headers, "accept-language") == nullptr)
-            fields.push_back({ "Accept-Language", std::string(accept_language()) });
-        fields.push_back({ "Accept-Encoding", options.identity ? "identity" : "gzip, deflate, br" });
-        // The caller's headers; the ones the exchange owns are never theirs.
-        for (Header const& header : headers) {
-            std::string const name = lowered(header.name);
-            if (name == "host" || name == "content-length" || name == "connection" || name == "accept-encoding"
-                || name == "cookie" || name == "transfer-encoding" || name == "user-agent")
-                continue;
-            fields.push_back(header);
-        }
-        if (!revalidate_etag.empty() && find_header(headers, "if-none-match") == nullptr)
-            fields.push_back({ "If-None-Match", revalidate_etag });
-        if (!revalidate_modified.empty() && find_header(headers, "if-modified-since") == nullptr)
-            fields.push_back({ "If-Modified-Since", revalidate_modified });
-        if (!options.referrer.empty())
-            fields.push_back({ "Referer", options.referrer });
-        if (!cookies.empty())
-            fields.push_back({ "Cookie", cookies });
+        std::vector<Header> fields = make_fields();
         if (options.edit_request) {
             if (std::optional<std::string> refused = options.edit_request(current, method, fields))
                 return { std::nullopt, std::move(*refused) };
@@ -881,6 +954,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         int proxy_sign_ins = 0;
         std::optional<RawResponse> raw;
         std::string failure;
+        std::string address; // of the other end
         while (true) {
             bool const want_h2 = h2_possible && !http1_forced && !(options.pool && options.pool->http1_only(key));
             std::shared_ptr<Http2Session> session;
@@ -944,6 +1018,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                 }
             }
 
+            address = session ? session->peer() : connection->peer();
             if (session) {
                 Http2Session::Request exchanged;
                 exchanged.method = method;
@@ -1033,9 +1108,19 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         if (!raw)
             return { std::nullopt, std::move(failure) };
 
-        if (options.edit_response) {
-            if (std::optional<std::string> refused = options.edit_response(current, raw->status, raw->headers))
+        // (A 304 only says that the copy kept here still stands: it is the
+        // copy's head that is shown, below.)
+        bool const not_modified = revalidating && raw->status == 304;
+        int const status_sent = raw->status;
+        std::vector<Header> headers_sent; // as the server sent them, where someone may change them
+        if (options.edit_response && !not_modified) {
+            headers_sent = raw->headers;
+            ResponseHead head { raw->status, std::move(raw->status_text), std::move(raw->headers), address, false };
+            if (std::optional<std::string> refused = options.edit_response(current, head))
                 return { std::nullopt, std::move(*refused) };
+            raw->status = head.status;
+            raw->status_text = std::move(head.status_text);
+            raw->headers = std::move(head.headers);
         }
         // Set-Cookie applies on every hop, redirects included.
         if (options.cookie_jar)
@@ -1046,11 +1131,13 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             options.transport_security->note(current, raw->headers, unix_now());
 
         // 304: the stored copy stands, renewed by what came back with it.
-        if (revalidating && raw->status == 304) {
+        if (not_modified) {
             if (std::shared_ptr<FetchResponse const> const renewed = options.cache->refresh(current, raw->headers, unix_now())) {
-                FetchResponse copy = *renewed;
-                copy.redirected = redirected;
-                return { std::move(copy), "" };
+                FetchResponse kept = *renewed;
+                kept.address = address;
+                if (std::optional<FetchResult> answer = answer_with(std::move(kept)))
+                    return std::move(*answer);
+                continue;
             }
             // The copy went while the exchange ran: once more, plainly.
             revalidation_off = true;
@@ -1058,34 +1145,13 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             continue;
         }
 
-        if (raw->status >= 300 && raw->status < 400 && options.follow_redirects) {
-            if (std::string const* const location = find_header(raw->headers, "location")) {
-                std::optional<Url> next = parse_url(*location, &current);
-                if (!next)
-                    return { std::nullopt, "unparseable redirect Location: " + *location };
-                if (options.hop_refusal) {
-                    if (std::optional<std::string> refused = options.hop_refusal(*next))
-                        return { std::nullopt, std::move(*refused) };
-                }
-                current = *next;
-                current.fragment.reset(); // fragments do not travel
-                redirected = true;
-                // A 303 turns any method into a GET, and a 301 or 302 turns
-                // a POST into one (Fetch §4.4 step 13); the body and the
-                // headers that described it go with it. 307 and 308 keep
-                // the request as it was.
-                bool const to_get = raw->status == 303 || ((raw->status == 301 || raw->status == 302) && method == "POST");
-                if (to_get && method != "GET" && method != "HEAD") {
-                    method = "GET";
-                    body.clear();
-                    std::erase_if(headers, [&](Header const& header) {
-                        std::string const name = lowered(header.name);
-                        return name == "content-type" || name == "content-length" || name == "content-encoding"
-                            || name == "content-language" || name == "content-location";
-                    });
-                }
-                continue;
-            }
+        switch (follow(raw->status, raw->headers)) {
+        case Onward::Refused:
+            return { std::nullopt, std::move(refusal) };
+        case Onward::Followed:
+            continue;
+        case Onward::Stays:
+            break;
         }
 
         FetchResponse response;
@@ -1094,7 +1160,9 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         response.headers = std::move(raw->headers);
         response.final_url = current;
         response.redirected = redirected;
+        response.origin_withheld = origin_withheld;
         response.sent_headers = sent_headers;
+        response.address = address;
         if (raw->body_taken) {
             // The sink has the body: nothing to decode, and nothing whole
             // to keep in the cache.
@@ -1108,11 +1176,32 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         if (!decoded)
             return { std::nullopt, "could not decode response body" };
         response.body = std::move(*decoded);
-        if (options.cache && method == "GET" && response.status == 200)
-            options.cache->store(current, response, unix_now(), &sent_headers);
+        if (options.cache && method == "GET" && status_sent == 200 && response.status == 200) {
+            if (options.edit_response) {
+                FetchResponse as_sent = response;
+                as_sent.headers = std::move(headers_sent);
+                options.cache->store(current, as_sent, unix_now(), &sent_headers);
+            } else {
+                options.cache->store(current, response, unix_now(), &sent_headers);
+            }
+        }
         return { std::move(response), "" };
     }
     return { std::nullopt, "too many redirects" };
+}
+
+bool withhold_origin(std::vector<Header>& headers, Url const& from, Url const& to)
+{
+    for (Header& header : headers) {
+        if (header.name != "Origin" && header.name != "origin")
+            continue;
+        std::string const left = from.serialize_origin();
+        if (header.value == "null" || header.value == left || left == to.serialize_origin())
+            return false;
+        header.value = "null";
+        return true;
+    }
+    return false;
 }
 
 FetchResult fetch(Url const& url, FetchOptions const& options)

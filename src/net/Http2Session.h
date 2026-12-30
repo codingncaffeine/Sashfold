@@ -125,6 +125,8 @@ public:
     // Whether a new request may start here: the session is up and the
     // server has not said GOAWAY.
     bool accepting() const;
+    // The address the session's connection goes to (Connection::peer).
+    std::string const& peer() const { return m_connection.peer(); }
     // How long, in seconds, no stream has been open; zero while one is.
     std::int64_t idle_seconds(std::int64_t now) const;
     // GOAWAY with NO_ERROR, and the connection shut; streams still open

@@ -1,9 +1,12 @@
 // Listens to every request and answers for some: one host's are refused,
 // one script is read from this package in place of the page's, and one
-// answer comes by a promise. What it heard is told to whoever asks.
+// answer comes by a promise. What it heard is told to whoever asks. (Its own
+// pages and files are let through: "<all_urls>" names those too.)
 const seen = [];
 
 chrome.webRequest.onBeforeRequest.addListener(details => {
+    if (!details.url.startsWith("http"))
+        return;
     seen.push("before:" + details.type + ":" + details.url + ":" + (details.tabId > 0) + ":" + details.method);
     if (details.url.startsWith("http://swap.test/"))
         return { redirectUrl: chrome.runtime.getURL("swapped.js") };

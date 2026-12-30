@@ -43,6 +43,9 @@ public:
     // How long one receive may wait for the peer before it fails; zero
     // (the default) waits for as long as the peer takes.
     bool set_receive_timeout(int milliseconds);
+    // The address of the other end, as numbers ("192.0.2.1", "2001:db8::1");
+    // empty when it cannot be told.
+    std::string peer_address() const;
     // Ends both directions without giving up the handle: a receive blocked
     // on another thread returns at once, which close() alone does not
     // promise. Safe to call from any thread while the socket is in use.

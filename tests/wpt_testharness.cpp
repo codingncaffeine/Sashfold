@@ -1119,7 +1119,7 @@ TestResult run_test(Server const& server, std::string const& id)
         return ui::FrameResponse { std::vector<std::uint8_t>(said.begin(), said.end()), "text/plain; charset=UTF-8", target, std::move(headers), 200 };
     };
     ui::FrameFetcher const frame_fetcher = [&](net::Url const& target, net::Url const&, net::ResourceKind,
-                                              net::RequestGuard const&) -> std::optional<ui::FrameResponse> {
+                                              net::RequestGuard const&, dom::Element const*) -> std::optional<ui::FrameResponse> {
         // A .py file is a program the suite's server runs, which this runner
         // cannot: a frame asking for one has no answer, as when a server
         // cannot be reached, rather than a document of the program's text.
@@ -1266,9 +1266,9 @@ TestResult run_test(Server const& server, std::string const& id)
     hooks.posted_frame_document = [&](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
                                       std::vector<bindings::FrameAncestor> const& ancestors, net::Url const& target, net::PostedForm const& form) {
         return ui::frame_document_for(iframe, base, policy, ancestors, target,
-            [&](net::Url const& asked, net::Url const& from, net::ResourceKind kind, net::RequestGuard const& guard) {
+            [&](net::Url const& asked, net::Url const& from, net::ResourceKind kind, net::RequestGuard const& guard, dom::Element const* holder) {
                 std::optional<ui::FrameResponse> answer = answer_form(asked, &form);
-                return answer ? answer : frame_fetcher(asked, from, kind, guard);
+                return answer ? answer : frame_fetcher(asked, from, kind, guard, holder);
             });
     };
     auto realm = std::make_unique<bindings::Realm>(*document, *url, std::move(hooks));

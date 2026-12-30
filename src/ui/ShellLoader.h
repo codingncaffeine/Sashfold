@@ -27,6 +27,14 @@
 
 namespace sashfold::ui {
 
+// What a script's own request brings with it: that the script waits for
+// it, and what has to be asked of the server once the extensions have let
+// the request go — why it may not, or nothing.
+struct ScriptAsks {
+    bool synchronous = false;
+    std::function<std::optional<std::string>(net::Url const&)> first;
+};
+
 class ShellLoader final : public Loader {
 public:
     net::FetchResult load(net::Url const& url, std::string const& referrer,
@@ -163,6 +171,11 @@ public:
 private:
     std::shared_ptr<ext::Store> m_extensions;
     net::FetchResult load_extension(net::Url const& url, net::Url const* requester) const;
+    // The same for a request made of the loader: the extension whose file
+    // it is may be listening for it.
+    net::FetchResult load_extension_told(net::Url const& url, net::Url const* requester, net::Url const* first_party,
+        net::RequestGuard const& guard, net::ResourceKind kind, std::string_view method, std::string_view container,
+        std::vector<net::Header> const* headers = nullptr, std::vector<std::uint8_t> const* body = nullptr);
     static net::FetchResult checked_response(net::FetchResult result, net::RequestGuard const& guard);
     // load(), with the body told to `tap` as it arrives when one is given,
     // and offered to `sink`, with a download's own headers, when one is.
@@ -183,7 +196,8 @@ private:
     // no extension has a say.
     struct ExtensionWatch;
     std::shared_ptr<ExtensionWatch> extension_watch(net::Url const* first_party, net::RequestGuard const& guard, net::ResourceKind kind,
-        std::string_view method, std::string_view container);
+        std::string_view method, std::string_view container, std::vector<net::Header> const* headers = nullptr,
+        std::vector<std::uint8_t> const* body = nullptr);
     // What the extensions say of the address the fetch goes to next: the
     // refusal, or nullopt with `url` the address they leave it — another,
     // when one of them sent it elsewhere.
@@ -192,7 +206,7 @@ private:
     // shown the headers that go and the ones that come, and told how it
     // ended. Every fetch a page's request ends in goes through here, once.
     net::FetchResult judged_fetch(net::Url const& url, net::FetchOptions& options, net::Url const* first_party, net::RequestGuard const& guard,
-        net::ResourceKind kind, std::string_view container);
+        net::ResourceKind kind, std::string_view container, ScriptAsks const& script = {});
     // Enters a fetch's outcome and cost into the census, and hands it on.
     net::FetchResult noted(net::ResourceKind kind, net::FetchResult result);
     // The exchange itself, for a request already judged: what

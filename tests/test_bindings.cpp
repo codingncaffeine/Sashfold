@@ -4557,6 +4557,27 @@ void test_objects_and_embeds_have_windows()
     page.reset();
 }
 
+// A page's own javascript: URLs: followed by a link or set on its Location,
+// one runs in the page, in a task after the script, and leaves the page where
+// it is; a string it comes to is the page's new text. The host is asked to go
+// nowhere.
+void test_javascript_urls_in_a_page()
+{
+    auto page = std::make_unique<Page>("<a id=empty href='javascript:'>x</a><a id=runs href='javascript:ran%20=%20(window.ran||0)+1;void(0)'>x</a><p id=kept>kept</p>",
+        "https://example.test/page.html");
+    page->load();
+    page->eval("document.getElementById('empty').click(); document.getElementById('runs').click(); var atOnce = window.ran;");
+    page->realm->run_pending();
+    CHECK_EQ(page->string("atOnce + ' ' + ran + ' ' + !!document.getElementById('kept')"), "undefined 1 true");
+    page->eval("location.href = 'javascript:ran = 5';");
+    page->realm->run_pending();
+    CHECK_EQ(page->string("ran + ' ' + !!document.getElementById('kept')"), "5 true");
+    page->eval("location = \"javascript:'<b id=made>made</b>'\";");
+    page->realm->run_pending();
+    CHECK_EQ(page->string("!!document.getElementById('kept') + ' ' + document.getElementById('made').textContent + ' ' + location.href"), "false made https://example.test/page.html");
+    CHECK_EQ(page->navigations.size(), std::size_t { 0 });
+}
+
 // javascript: URLs in frames (HTML §7.4.2.2, "navigate to a javascript: URL").
 // An iframe whose src is one gets the initial about:blank document at once;
 // the script runs in that document's realm, after the script that inserted
@@ -8829,6 +8850,7 @@ int main()
     test_every_iframe_has_a_window();
     test_a_frame_has_a_window();
     test_objects_and_embeds_have_windows();
+    test_javascript_urls_in_a_page();
     test_javascript_urls_in_frames();
     test_a_frame_reuses_the_initial_about_blank_window();
     test_a_reused_frame_windows_document_animates();

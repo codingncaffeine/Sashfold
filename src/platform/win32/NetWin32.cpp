@@ -137,6 +137,18 @@ TcpSocket::~TcpSocket()
     close();
 }
 
+std::string TcpSocket::peer_address() const
+{
+    sockaddr_storage address {};
+    int length = sizeof address;
+    char text[NI_MAXHOST] = {};
+    if (m_handle == invalid_handle || ::getpeername(static_cast<SOCKET>(m_handle), reinterpret_cast<sockaddr*>(&address), &length) != 0
+        || ::getnameinfo(reinterpret_cast<sockaddr const*>(&address), length, text, sizeof text, nullptr, 0, NI_NUMERICHOST) != 0)
+        return {};
+    std::string out(text);
+    return out.substr(0, out.find('%')); // a link-local address names its interface after it
+}
+
 void TcpSocket::shutdown()
 {
     if (m_handle != invalid_handle)

@@ -977,7 +977,9 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
         // error event says. A local page may name a local script.
         std::string const own = internals.origin_url.serialize_origin();
         bool const local = url->scheme == "file" && internals.origin_url.scheme == "file";
-        if (!local && (own == "null" || url->serialize_origin() != own))
+        // (An extension's page may name one of a site it was let into.)
+        bool const granted = internals.hooks.extension_host_access && internals.hooks.extension_host_access(*url);
+        if (!local && !granted && (own == "null" || url->serialize_origin() != own))
             init.failure = "The worker script at '" + address + "' was not loaded: it is not of the origin '" + own + "'.";
     }
 
@@ -1002,6 +1004,7 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
     WorkerThreads* const threads = internals.hooks.worker_fetch ? internals.hooks.worker_threads : nullptr;
     prepared.threads = threads;
     init.hooks.user_agent = internals.hooks.user_agent;
+    init.hooks.preflights = internals.hooks.preflights;
     init.hooks.cross_origin_isolated = internals.hooks.cross_origin_isolated;
     init.hooks.js_heap_limit = internals.hooks.js_heap_limit;
     init.hooks.storage_partition = internals.hooks.storage_partition;
@@ -1014,6 +1017,8 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
         // Its own workers get threads of their own too.
         init.hooks.worker_threads = threads;
         init.hooks.worker_fetch = internals.hooks.worker_fetch;
+        init.hooks.open_websocket = internals.hooks.worker_websocket;
+        init.hooks.worker_websocket = internals.hooks.worker_websocket;
         init.hooks.now = [] { return coarse_clock_ms(); };
         init.hooks.should_stop = [link] { return link->stop.load(std::memory_order_relaxed); };
         // A port of this document's entangled with one of a worker's is
@@ -1025,6 +1030,7 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
         link->wake_owner = internals.agent.wake_loop;
     } else {
         init.hooks.fetch_resource = internals.hooks.fetch_resource;
+        init.hooks.open_websocket = internals.hooks.open_websocket;
         init.hooks.now = internals.hooks.now;
         init.hooks.should_stop = [link, inner = internals.hooks.should_stop] {
             return link->stop.load(std::memory_order_relaxed) || (inner && inner());

@@ -1678,6 +1678,9 @@ struct Realm::Internals {
     bool embedder_blocked(dom::Element const& element) const;
     // Runs a javascript: URL in the document of an iframe's frame (HTML's
     // "navigate to a javascript: URL"): a string result replaces the document.
+    // Runs what a javascript: URL says in this realm's document, where script
+    // may run in it: the string it came to, or nothing.
+    std::optional<std::string> evaluate_javascript_url(net::Url const& url);
     void run_javascript_url(dom::Element& iframe, net::Url const& url, FrameNavigation const& navigation);
     // HTML's "Location-object navigate": the document of this realm goes to
     // `url` at the ask of script in `source` — a page's through its host, a
@@ -2152,6 +2155,9 @@ void install_event_interfaces(Realm::Internals&);
 void install_nodes(Realm::Internals&); // Node.cpp
 // ARIAMixin on Element, and ariaNotify on Document (Aria.cpp).
 void install_aria_mixin(Realm::Internals&, js::Object& element);
+// A page's document emptied and parsed anew from `text`, as document.open(),
+// write() and close() would: what a javascript: URL's string result does.
+void replace_document_text(Realm::Internals& in, std::string_view text);
 void install_document_aria_notify(Realm::Internals&, js::Object& document);
 // The mixins an interface includes get members of their own on each
 // prototype (WebIDL §2.11): a member answers for its own interface's

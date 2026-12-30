@@ -547,6 +547,20 @@ void run_scripted_parser(Realm::Internals& in)
 
 } // namespace
 
+void replace_document_text(Realm::Internals& in, std::string_view text)
+{
+    if (in.document->xml || in.active_parser || in.parser_aborted)
+        return;
+    Realm::Internals::Entry const entry(in);
+    top_layer_removed(*in.document);
+    open_scripted_parser(in);
+    if (std::shared_ptr<ScriptedParser> const parser = in.scripted_parser) {
+        parser->tokenizer.input().append(decode_utf8(text));
+        parser->tokenizer.input().set_open(false);
+        run_scripted_parser(in);
+    }
+}
+
 void install_document(Realm::Internals& in, js::Object& node_prototype)
 {
     js::Interpreter& interpreter = in.interpreter;

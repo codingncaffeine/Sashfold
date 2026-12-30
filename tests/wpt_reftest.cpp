@@ -789,7 +789,7 @@ private:
     ui::FrameFetcher frame_fetcher() const
     {
         return [this](net::Url const& target, net::Url const&, net::ResourceKind kind,
-                   net::RequestGuard const&) -> std::optional<ui::FrameResponse> {
+                   net::RequestGuard const&, dom::Element const*) -> std::optional<ui::FrameResponse> {
             std::optional<std::string> const bytes = read_url(target);
             if (!bytes)
                 return std::nullopt;

@@ -1225,6 +1225,7 @@ net::RequestGuard Realm::Internals::request_guard(net::ResourceKind kind, std::s
     net::Url const& own = realm.url();
     bool const has_own = own.scheme == "http" || own.scheme == "https" || own.scheme == "chrome-extension" || own.scheme == "moz-extension";
     guard.client = has_own ? own : origin_url;
+    guard.client_opaque = realm.origin_text() == "null";
     return guard;
 }
 
@@ -3466,7 +3467,7 @@ std::optional<std::vector<FrameAncestor>> frame_ancestors(Realm::Internals const
 {
     std::vector<FrameAncestor> ancestors;
     for (Realm::Internals const* up = &in; up != nullptr; up = up->parent_realm)
-        ancestors.push_back(FrameAncestor { up->url.serialize(true), up->origin_url });
+        ancestors.push_back(FrameAncestor { up->url.serialize(true), up->origin_url, up->realm.origin_text() == "null" });
     if (ancestors.size() > 10)
         return std::nullopt;
     std::reverse(ancestors.begin(), ancestors.end());
@@ -3881,6 +3882,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     frame_hooks.activated_before = activated_before;
     frame_hooks.storage_partition = hooks.storage_partition;
     frame_hooks.worker_fetch = hooks.worker_fetch;
+    frame_hooks.worker_websocket = hooks.worker_websocket;
     Internals const* top = this;
     while (top->parent_realm)
         top = top->parent_realm;
@@ -4762,20 +4764,8 @@ void Realm::Internals::navigate_frame(dom::Element& iframe, std::uint64_t number
         fire_frame_load(iframe);
 }
 
-void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& script_url, FrameNavigation const& navigation)
+std::optional<std::string> Realm::Internals::evaluate_javascript_url(net::Url const& script_url)
 {
-    auto const existing = std::find_if(child_frames.begin(), child_frames.end(),
-        [&iframe](ChildFrame const& listed) { return listed.container == &iframe; });
-    if (existing == child_frames.end())
-        return; // no document for it to run in
-    Realm& frame = *existing->realm;
-    Internals& target = frame.internals();
-    bool const initial_blank = existing->initial_blank;
-    // Only a document of the origin of the frame's document runs script in it.
-    if (!navigation.initiator_is_frame
-        && (navigation.initiator_origin.serialize_origin() != target.origin_url.serialize_origin()
-            || navigation.initiator_opaque_origin != document_origin(target).opaque_id))
-        return;
     // HTML's "evaluate a javascript: URL": what follows the scheme,
     // percent-decoded, run as a classic script in the frame's document — not
     // at all where its sandbox keeps scripts off — whose string completion is
@@ -4794,21 +4784,39 @@ void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& 
         }
     }
     std::optional<std::string> result;
-    if (!target.scripts_sandboxed()) {
-        Entry const entry(target);
-        ++target.stats.scripts_run;
+    if (!scripts_sandboxed()) {
+        Entry const entry(*this);
+        ++stats.scripts_run;
         js::Outcome const outcome = interpreter.run_script(std::string_view(source), "javascript: URL");
         if (!outcome.ok) {
-            ++target.stats.scripts_failed;
+            ++stats.scripts_failed;
             if (interpreter.terminated())
-                target.console("error", "script stopped: javascript: URL");
+                console("error", "script stopped: javascript: URL");
             else
-                target.report_uncaught(outcome.value, "javascript: URL");
+                report_uncaught(outcome.value, "javascript: URL");
         } else if (outcome.value.is_string()) {
             // Read before the entry's checkpoint can collect it.
             result = outcome.value.as_string()->to_utf8();
         }
     }
+    return result;
+}
+
+void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& script_url, FrameNavigation const& navigation)
+{
+    auto const existing = std::find_if(child_frames.begin(), child_frames.end(),
+        [&iframe](ChildFrame const& listed) { return listed.container == &iframe; });
+    if (existing == child_frames.end())
+        return; // no document for it to run in
+    Realm& frame = *existing->realm;
+    Internals& target = frame.internals();
+    bool const initial_blank = existing->initial_blank;
+    // Only a document of the origin of the frame's document runs script in it.
+    if (!navigation.initiator_is_frame
+        && (navigation.initiator_origin.serialize_origin() != target.origin_url.serialize_origin()
+            || navigation.initiator_opaque_origin != document_origin(target).opaque_id))
+        return;
+    std::optional<std::string> const result = target.evaluate_javascript_url(script_url);
     // The script may have closed or replaced the frame itself.
     if (realm.frame_realm(iframe) != &frame || !iframe.is_connected())
         return;
@@ -4835,7 +4843,7 @@ void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& 
     if (target.hooks.policy)
         answer.policy = *target.hooks.policy;
     std::uint64_t const mutations_from = frame.tree_mutation_count() + 1;
-    trace("frame navigates: " + text);
+    trace("frame navigates: " + script_url.serialize());
     open_frame_document(iframe, std::move(answer), navigation.target ? "url:" + script_url.serialize() : frame_source(iframe, base_url()), mutations_from, false);
     if (iframe.is_connected())
         fire_frame_load(iframe);
@@ -4904,6 +4912,20 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     // unload counter is above zero).
     if (page_unloading())
         return true;
+    // A javascript: URL is run here, in a task of its own, and leaves the page
+    // where it is unless it has a string to show in its place. Only a document
+    // of the page's own origin runs script in it.
+    if (parent_realm == nullptr && target_url.scheme == "javascript") {
+        if (source.origin_url.serialize_origin() != origin_url.serialize_origin()
+            || document_origin(source).opaque_id != document_origin(*this).opaque_id
+            || source.inline_refused(net::InlineKind::Script, {}, target_url.serialize()))
+            return true;
+        post_task([this, target_url] {
+            if (std::optional<std::string> const made = evaluate_javascript_url(target_url); made && !page_unloading())
+                replace_document_text(*this, *made);
+        });
+        return true;
+    }
     // A page with a host is navigated by its host.
     if (parent_realm == nullptr && hooks.navigate) {
         trace("navigate: " + target_url.serialize());

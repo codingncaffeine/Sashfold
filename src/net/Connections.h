@@ -96,6 +96,9 @@ public:
     bool send_all(std::uint8_t const* data, std::size_t size);
     // >0 bytes received, 0 orderly close, <0 error.
     std::ptrdiff_t receive(std::uint8_t* buffer, std::size_t size);
+    // The address the connection goes to, as numbers: the server's, or the
+    // proxy's where it goes through one.
+    std::string const& peer() const { return m_peer; }
     // How long one receive may wait for the peer; zero waits indefinitely.
     bool set_receive_timeout(int milliseconds);
     // Wakes a receive blocked on another thread; the connection is done.
@@ -107,6 +110,7 @@ private:
     std::optional<platform::TlsSocket> m_tls; // secure: owns its socket
     ProxyServer m_proxy;
     bool m_forwards = false;
+    std::string m_peer;
 };
 
 // The key a connection is pooled under: "https://host:443"; with the

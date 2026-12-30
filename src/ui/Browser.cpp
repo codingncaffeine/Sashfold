@@ -450,6 +450,14 @@ bool is_navigable_scheme(std::string const& scheme)
 // strict-origin-when-cross-origin, the default: the full URL to the same
 // origin, the origin alone across origins, nothing on an https-to-http
 // downgrade, and nothing from pages that are not web origins.
+// Who sends a tab somewhere: a page, by its address — and whether its
+// origin is no one's — or an extension, by its own. Nobody, for the
+// reader: an address typed, a bookmark, a page of the browser's.
+struct SentBy {
+    std::string address;
+    bool opaque = false;
+};
+
 std::string referrer_for(net::Url const* from, net::Url const& to)
 {
     return default_referrer(from, to);
@@ -604,6 +612,7 @@ struct Browser::Impl {
         // because the reader's settings ask for HTTPS everywhere: a failure
         // is then a warning with the way on, and never a quiet step down.
         bool https_only = false;
+        SentBy by = {};
     };
 
     // A load begun on another thread and not yet shown (perform,
@@ -806,6 +815,7 @@ struct Browser::Impl {
         // stands for a failed load, whether extensions were told of it and
         // whether it has loaded; the load on its way, and how it was come by.
         std::string document_id;
+        std::string coming_document; // of the document a load on its way will bring
         bool document_failed = false;
         bool document_told = false;
         bool document_loaded = false;
@@ -941,6 +951,7 @@ struct Browser::Impl {
         // The realm's mutation count the styles and layout below reflect;
         // when the realm has moved on, they are computed again before use.
         std::uint64_t page_mutations = 0;
+        std::uint64_t unseen_mutations = 0; // the count load_unseen_sheets() last looked at
         // And the realm's count of changes its animations made to styles
         // alone, read at the same time (Realm::style_mutation_count).
         std::uint64_t page_style_mutations = 0;
@@ -1181,6 +1192,7 @@ struct Browser::Impl {
         bool to_front = true; // a folder's bookmarks opened all at once stand behind
         std::shared_ptr<bindings::OpenerLink> link; // window.open's, unless noopener
         std::optional<PostedForm> post = std::nullopt; // a form's, submitted into the window
+        SentBy by = {};
     };
 
     struct KeptHistory;
@@ -3046,6 +3058,9 @@ struct Browser::Impl {
         net::RequestOwner owner;
         owner.tab = tab.side ? std::int64_t { -1 } : static_cast<std::int64_t>(tab_id(tab));
         owner.flow = tab.flow;
+        // What is asked for ahead of a document that is still arriving is
+        // that document's already.
+        owner.document = tab.navigating && !tab.coming_document.empty() ? tab.coming_document : tab.document_id;
         return owner;
     }
     // The number of the frame an element of the tab's page holds.
@@ -3061,11 +3076,13 @@ struct Browser::Impl {
     net::RequestOwner with_asking_frame(net::RequestOwner owner, dom::Document* document)
     {
         dom::Element const* const container = bindings::asking_frame();
-        Tab* const tab = container && owner.tab >= 0 ? tab_of(document) : nullptr;
+        Tab* const tab = container ? tab_of(document) : nullptr;
         if (tab) {
-            owner.frame = static_cast<std::int64_t>(frame_number(*tab, *container));
-            auto const holder = tab->frame_of_document.find(&container->document());
-            owner.parent_frame = holder == tab->frame_of_document.end() ? 0 : static_cast<std::int64_t>(holder->second);
+            NavigationSpot const spot = navigation_spot(*tab, container);
+            owner.frame = static_cast<std::int64_t>(spot.frame);
+            owner.parent_frame = spot.parent;
+            owner.document = spot.document;
+            owner.parent_document = spot.parent_document;
         }
         return owner;
     }
@@ -5541,6 +5558,10 @@ struct Browser::Impl {
         return url.serialize();
     }
 
+    // The address a tab's page has, as extensions are told it: where a load
+    // ended up, but for a page of the browser's own the one it was asked by.
+    static net::Url const& page_address(HistoryEntry const& entry) { return entry.internal ? entry.url : entry.final_url; }
+
     // A tab as the API describes one. Its address and title only for an
     // extension that may know them: one with the "tabs" permission or
     // access to the site, and always for its own pages. `loading` says the
@@ -5580,10 +5601,10 @@ struct Browser::Impl {
         if (!chrome && with_store)
             out += ",\"cookieStoreId\":" + ext::json_quoted(cookie_store_of(tab, true));
         std::optional<net::Url> const going = busy && !tab.load_address.empty() ? net::parse_url(tab.load_address) : std::nullopt;
-        if (HistoryEntry const* const entry = tab.current(); entry && known(entry->url)) {
+        if (HistoryEntry const* const entry = tab.current(); entry && known(page_address(*entry))) {
             // (Before its first document is there, a tab has no address in Chrome.)
             bool const none_yet = chrome && going && tab.history.size() == 1 && is_about_blank(entry->url);
-            std::string const told = told_address(chrome, entry->url);
+            std::string const told = told_address(chrome, page_address(*entry));
             out += ",\"url\":" + ext::json_quoted(none_yet ? std::string() : told);
             out += ",\"title\":" + ext::json_quoted(none_yet ? std::string(is_about_newtab(*going) ? "New Tab" : "") : entry->title.empty() ? told : entry->title);
             if (tab.favicon && !tab.favicon_key.empty())
@@ -5863,7 +5884,7 @@ struct Browser::Impl {
                 tell_shown();
                 refresh_hover();
             }
-            queue(at, where[i], Mode::Push);
+            queue(at, where[i], Mode::Push, false, std::nullopt, false, SentBy { caller.url.empty() ? extension.entry.base_address() : caller.url });
             if (first == 0)
                 first = id;
         }
@@ -5993,7 +6014,7 @@ struct Browser::Impl {
                 return no_tab(&*args, "tab");
             HistoryEntry const* const entry = tab->current();
             bool const own = entry && entry->url.scheme == installed->scheme() && entry->url.host == installed->host;
-            bool const granted = entry && (own || extension->manifest.has_host_access(entry->url) || button_grants(*installed, *tab));
+            bool const granted = entry && (own || extension->manifest.has_host_access(page_address(*entry)) || button_grants(*installed, *tab));
             if (!granted)
                 return failed("Either the '<all_urls>' or 'activeTab' permission is required.");
             std::shared_ptr<Bitmap const> const picture = tab_picture(*tab);
@@ -6259,10 +6280,10 @@ struct Browser::Impl {
                         continue;
                 }
                 HistoryEntry const* const entry = tab->current();
-                bool const known = entry && may_know(*extension, entry->url);
+                bool const known = entry && may_know(*extension, page_address(*entry));
                 if (by_address) {
                     // By address only among the tabs whose address it may know.
-                    if (!known || std::none_of(patterns.begin(), patterns.end(), [&](ext::MatchPattern const& pattern) { return pattern.matches(entry->url); }))
+                    if (!known || std::none_of(patterns.begin(), patterns.end(), [&](ext::MatchPattern const& pattern) { return pattern.matches(page_address(*entry)); }))
                         continue;
                 }
                 if (std::optional<std::string> const wanted = text(query, "title"); wanted && (!known || !ext::glob_matches(*wanted, entry->title)))
@@ -6317,7 +6338,8 @@ struct Browser::Impl {
                 std::optional<net::Url> const url = extension_destination(*extension, *to, caller->url, refused);
                 if (!url)
                     return failed(refused);
-                queue(index_of(*tab), *url, flag(props, "loadReplace").value_or(false) ? Mode::Replace : Mode::Push);
+                queue(index_of(*tab), *url, flag(props, "loadReplace").value_or(false) ? Mode::Replace : Mode::Push, false, std::nullopt, false,
+                    SentBy { caller->url.empty() ? extension->entry.base_address() : caller->url });
             }
             if (std::optional<bool> const may = flag(props, "autoDiscardable"))
                 tab->may_discard = *may;
@@ -7215,7 +7237,7 @@ struct Browser::Impl {
             one.id = tab_id(tab);
             one.window = tab.window;
             if (HistoryEntry const* const entry = tab.current()) {
-                one.url = entry->url.serialize();
+                one.url = page_address(*entry).serialize();
                 one.title = entry->title;
             }
             if (tab.favicon)
@@ -8991,6 +9013,7 @@ struct Browser::Impl {
 
     void open_link_privately(net::Url const& url)
     {
+        // (Who led there is not said: a private tab begins with nothing.)
         if (engine_self) {
             ask_shell([url](Impl& shell, std::size_t) { shell.open_link_privately(url); });
             return;
@@ -11294,20 +11317,29 @@ struct Browser::Impl {
     net::RequestOwner owner_for_frame(Tab& tab, dom::Element const& iframe)
     {
         net::RequestOwner for_frame = owner_of(tab);
-        if (for_frame.tab >= 0) {
-            for_frame.frame = static_cast<std::int64_t>(frame_number(tab, iframe));
-            auto const holder = tab.frame_of_document.find(&iframe.document());
-            for_frame.parent_frame = holder == tab.frame_of_document.end() ? 0 : static_cast<std::int64_t>(holder->second);
-        }
+        NavigationSpot const spot = navigation_spot(tab, &iframe);
+        for_frame.frame = static_cast<std::int64_t>(spot.frame);
+        for_frame.parent_frame = spot.parent;
+        for_frame.document = spot.document;
+        for_frame.parent_document = spot.parent_document;
         return for_frame;
     }
 
+    // And of what the document shown in it asks for.
+    net::RequestOwner owner_inside_frame(Tab& tab, dom::Element const& iframe)
+    {
+        net::RequestOwner inside = owner_for_frame(tab, iframe);
+        FrameView const* const view = view_of(tab, &iframe);
+        inside.sent_by_opaque = view && view->realm && view->realm->origin_text() == "null";
+        return inside;
+    }
+
     // What a form sends, where it can be sent: a body goes to a web address
-    // only. One posted to anything else — a data: address, a file — goes
-    // there as a link would, its data left behind.
+    // or to a page of an extension's. One posted to anything else — a data:
+    // address, a file — goes there as a link would, its data left behind.
     static std::optional<PostedForm> posted_to(net::Url const& target, std::shared_ptr<net::PostedForm const> const& post)
     {
-        return post && is_web_scheme(target.scheme) ? std::optional<PostedForm>(*post) : std::nullopt;
+        return post && (is_web_scheme(target.scheme) || ext::is_extension_scheme(target.scheme)) ? std::optional<PostedForm>(*post) : std::nullopt;
     }
 
     // (With `posted`, the document is asked for with a form's data: only for
@@ -11318,13 +11350,16 @@ struct Browser::Impl {
         net::Url const page_url = entry ? entry->final_url : net::Url {};
         std::string const container = tab.container;
         auto const frame_pdfs = entry ? entry->frame_pdfs : nullptr;
-        return [this, page_url, container, frame_pdfs, posted, owner = owner_of(tab)](net::Url const& url, net::Url const& from, net::ResourceKind kind,
-                   net::RequestGuard const& guard) -> std::optional<FrameResponse> {
+        return [this, page_url, container, frame_pdfs, posted, owner = owner_of(tab), page = tab.document.get()](net::Url const& url,
+                   net::Url const& from, net::ResourceKind kind, net::RequestGuard const& guard, dom::Element const* holder) -> std::optional<FrameResponse> {
             // (Asked for a frame's document, whoever asks has said which frame.)
             std::optional<net::RequestOwnerScope> asking;
-            if (net::current_request_owner().tab < 0)
-                asking.emplace(owner);
             bool const document = kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object;
+            Tab* const shown_in = !document && holder ? tab_of(page) : nullptr;
+            if (shown_in)
+                asking.emplace(owner_inside_frame(*shown_in, *holder));
+            else if (!net::current_request_owner().known())
+                asking.emplace(owner);
             net::FetchResult result = document && posted
                 ? loader.submit_in_frame(url, page_url, referrer_for(&from, url), *posted, kind, guard, container)
                 : loader.load_subresource(url, page_url, referrer_for(&from, url), kind, guard, container);
@@ -11764,7 +11799,7 @@ struct Browser::Impl {
             view->realm->navigate(url);
             return;
         }
-        queue(index_of(tab), url, Mode::Push);
+        queue(index_of(tab), url, Mode::Push, false, std::nullopt, false, sender_of(tab));
     }
 
     // The view of the frame a link's target names, at any depth; null when
@@ -11797,13 +11832,23 @@ struct Browser::Impl {
         if (link_frame && chain.empty())
             return; // a frame no longer drawn live
         bool const self = target.empty() || ascii_ci_equals(target, "_self");
+        SentBy const by = chain.empty() ? sender_of(*tab)
+                                        : SentBy { chain.back().view->realm->url().serialize(), chain.back().view->realm->origin_text() == "null" };
+        // A javascript: link runs in the document it is for; opened in a tab
+        // of its own it would have nothing to run in.
+        if (chain.empty() && url.scheme == "javascript") {
+            if (tab->realm && !ascii_ci_equals(target, "_blank"))
+                tab->realm->navigate(url);
+            dirty.mark();
+            return;
+        }
         if (ascii_ci_equals(target, "_blank")) {
-            open_in_front(url);
+            open_in_front(url, by);
         } else if (ascii_ci_equals(target, "_top") || (chain.empty() && (self || ascii_ci_equals(target, "_parent")))) {
-            open(url);
+            open(url, by);
         } else if (ascii_ci_equals(target, "_parent")) {
             if (chain.size() == 1)
-                open(url);
+                open(url, by);
             else
                 chain[chain.size() - 2].view->realm->navigate(url);
         } else if (self) {
@@ -11811,7 +11856,7 @@ struct Browser::Impl {
         } else if (FrameView* const named = view_named(tab->frames, target)) {
             named->realm->navigate(url);
         } else {
-            open_in_front(url); // a name no frame goes by: a tab of its own
+            open_in_front(url, by); // a name no frame goes by: a tab of its own
         }
         dirty.mark();
     }
@@ -12412,6 +12457,31 @@ struct Browser::Impl {
         return at;
     }
 
+    // An extension's background is never drawn, so nothing asks for its
+    // styles; the sheets its scripts add are loaded all the same, and their
+    // elements hear of it.
+    void load_unseen_sheets(Tab& tab)
+    {
+        if (!tab.document || !tab.realm || tab.unseen_mutations == tab.realm->tree_mutation_count())
+            return;
+        tab.unseen_mutations = tab.realm->tree_mutation_count();
+        std::vector<dom::Node const*> ahead { tab.document.get() };
+        while (!ahead.empty()) {
+            dom::Node const* const node = ahead.back();
+            ahead.pop_back();
+            if (node->is_element()) {
+                auto const& element = static_cast<dom::Element const&>(*node);
+                dom::Attr const* const rel = element.is_html("link") ? element.find_attribute("rel") : nullptr;
+                if (rel && element.find_attribute("href") && ascii_lowercase(rel->value).find("stylesheet") != std::string::npos) {
+                    ensure_fresh(tab);
+                    return;
+                }
+            }
+            for (dom::Node const* const child : node->children())
+                ahead.push_back(child);
+        }
+    }
+
     // Styles and layout are brought up to date with what scripts changed
     // since they were last computed. Called before anything reads them.
     void ensure_fresh(Tab& tab)
@@ -12678,6 +12748,8 @@ struct Browser::Impl {
     std::shared_ptr<net::FetchTicket> ask_ahead(Tab& tab, net::Url const& page_url, net::Url url, net::ResourceKind kind,
         net::ContentSecurityPolicy const* policy, std::string_view nonce = {})
     {
+        if (kind == net::ResourceKind::Image && own_picture(tab, url))
+            return nullptr;
         if (page_url.scheme != "http" && page_url.scheme != "https")
             return nullptr;
         std::string const asked_as = url.serialize(true); // the name a page's pass looks a picture up by
@@ -12820,6 +12892,25 @@ struct Browser::Impl {
     // the first pass, and takes the rest a pass per tick.
     static constexpr std::size_t images_per_pass = 64;
 
+    // The entry a tab shows, when it is a picture opened on its own and the
+    // address is that picture's: the page made to show it (an image
+    // document) has it already, and nothing is asked for again.
+    static HistoryEntry const* own_picture(Tab& tab, net::Url const& url)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (!entry || entry->bytes.empty() || entry->final_url.serialize(true) != url.serialize(true)
+            || document_kind(entry->content_type, bytes_view(entry->bytes)) != DocumentKind::Image)
+            return nullptr;
+        return entry;
+    }
+    static std::vector<std::uint8_t> own_picture_bytes(PictureOrigins& origins, net::Url const& url, HistoryEntry const& entry)
+    {
+        PictureOrigin origin;
+        origin.from = entry.final_url;
+        origins[url.serialize(true)] = std::move(origin);
+        return entry.bytes;
+    }
+
     // A page's pictures fetched through the loader with the page as first
     // party, under its policy's guard, each noted with where it came from.
     ImageFetcher image_fetcher(Tab& tab)
@@ -12829,7 +12920,9 @@ struct Browser::Impl {
         net::ContentSecurityPolicy* const policy = tab.policy.get();
         std::string const container = tab.container;
         std::shared_ptr<PictureOrigins> const origins = tab.picture_origins;
-        return [this, page_url, policy, container, origins, owner = owner_of(tab)](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
+        return [this, &tab, page_url, policy, container, origins, owner = owner_of(tab)](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
+            if (HistoryEntry const* const own = own_picture(tab, url))
+                return own_picture_bytes(*origins, url, *own);
             net::RequestOwnerScope const asking(owner);
             net::RequestGuard const guard = policy ? policy->guard(net::ResourceKind::Image) : net::RequestGuard {};
             net::FetchResult result = loader.load_subresource(url, page_url, referrer_for(&page_url, url),
@@ -13302,6 +13395,7 @@ struct Browser::Impl {
         hooks.policy = tab.policy.get();
         if (tab.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(tab.policy->opener_policy(), tab.policy->embedder_policy(), tab.policy->document_url());
+        tab.document_id = tab.coming_document.empty() ? new_document_id() : std::exchange(tab.coming_document, std::string());
         net::RequestOwner const asks = owner_of(tab);
         hooks.fetch_script = [this, page_url, container, asks, document](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
             net::RequestOwnerScope const asking(with_asking_frame(asks, document));
@@ -13311,6 +13405,7 @@ struct Browser::Impl {
                 return std::nullopt;
             return std::string(result.response->body.begin(), result.response->body.end());
         };
+        hooks.preflights = true;
         hooks.fetch_resource = [this, page_url, container, asks, document](net::Url const& target, net::ResourceRequest const& request,
                                    net::RequestGuard const& guard) {
             net::RequestOwnerScope const asking(with_asking_frame(asks, document));
@@ -13320,25 +13415,32 @@ struct Browser::Impl {
             net::RequestOwnerScope const asking(with_asking_frame(asks, document));
             loader.prefetch(target, page_url, referrer_for(&page_url, target), net::ResourceKind::Script, container);
         };
-        hooks.open_websocket = [this, page_url, container, asks](net::WebSocket::Request request, net::WebSocket::Events events,
+        hooks.open_websocket = [this, page_url, container, asks, document](net::WebSocket::Request request, net::WebSocket::Events events,
                                    net::RequestGuard const& guard, std::string& refused) {
-            net::RequestOwnerScope const asking(asks);
+            net::RequestOwnerScope const asking(with_asking_frame(asks, document));
             return loader.open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);
         };
         // A worker of the page's, on a thread of its own: the loader alone,
         // which is safe there and outlives the threads — nothing of the tab.
         hooks.worker_threads = worker_threads;
         hooks.storage_partition = container;
-        hooks.worker_fetch = [loader = &loader, page_url, container](net::Url const& target, net::ResourceRequest const& request,
+        hooks.worker_fetch = [loader = &loader, page_url, container, asks](net::Url const& target, net::ResourceRequest const& request,
                                  net::RequestGuard const& guard) {
+            net::RequestOwnerScope const asking(asks);
             return loader->load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);
+        };
+        hooks.worker_websocket = [loader = &loader, page_url, container, asks](net::WebSocket::Request request, net::WebSocket::Events events,
+                                     net::RequestGuard const& guard, std::string& refused) {
+            net::RequestOwnerScope const asking(asks);
+            return loader->open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);
         };
         // A media element's file, in parts on the loader's threads (the
         // loader outlives every page; the element's own token says whether
         // what comes back still has a taker).
-        hooks.fetch_in_background = [loader = &loader, page_url, container](net::Url const& target, net::ResourceRequest const& request,
+        hooks.fetch_in_background = [this, page_url, container, asks, document](net::Url const& target, net::ResourceRequest const& request,
                                         net::RequestGuard const& guard, std::function<void(net::FetchResult const&)> done) {
-            return loader->load_resource_in_background(target, page_url, referrer_for(&page_url, target), request, guard, container,
+            net::RequestOwnerScope const asking(with_asking_frame(asks, document));
+            return loader.load_resource_in_background(target, page_url, referrer_for(&page_url, target), request, guard, container,
                 std::move(done));
         };
         hooks.local_storage = [this, container](std::string const& origin) { return storage_area(container, origin); };
@@ -13531,7 +13633,7 @@ struct Browser::Impl {
                 return target_at(view->layout.root, px, static_cast<float>(y) * per + static_cast<float>(view->scroll_y), view->styles);
             return target_at(owner->layout.root, px, static_cast<float>(y) * per + static_cast<float>(owner->scroll_y), owner->styles);
         };
-        hooks.navigate = [this, document](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post) {
+        hooks.navigate = [this, document, page_url](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post) {
             if (Tab* const owner = tab_of(document)) {
                 // Sent on before it had loaded, with nothing of the reader's
                 // in it, a page leaves no entry behind it to go back to
@@ -13539,7 +13641,8 @@ struct Browser::Impl {
                 bool const sent_on = owner->document.get() == document && !owner->document_loaded;
                 bool const acted = std::chrono::steady_clock::now() < activation_until;
                 owner->sent_on_by_script = sent_on;
-                queue(index_of(*owner), target, sent_on && !acted && !post ? Mode::Replace : Mode::Push, false, posted_to(target, post));
+                queue(index_of(*owner), target, sent_on && !acted && !post ? Mode::Replace : Mode::Push, false, posted_to(target, post), false,
+                    SentBy { page_url.serialize(), owner->realm && owner->realm->origin_text() == "null" });
             }
         };
         // A move to a fragment of the page's own document, which the page has
@@ -13577,7 +13680,7 @@ struct Browser::Impl {
                 // This tab's later documents are the opener's side too.
                 if (link)
                     owner->opened_links.push_back(link);
-                pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link), posted_to(target, post) });
+                pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link), posted_to(target, post), sender_of(*owner) });
             }
         };
         hooks.dialog = [this, document, url](bindings::HostHooks::DialogKind kind, std::string const& message, std::string const& text) {
@@ -13648,7 +13751,6 @@ struct Browser::Impl {
         tab.frame_members.clear();
         tab.frames_on_their_way.clear();
         tab.frames_failed.clear();
-        tab.document_id = new_document_id();
         tab.document_failed = false;
         tab.document_told = false;
         tab.document_loaded = false;
@@ -14088,7 +14190,9 @@ struct Browser::Impl {
             Tab* const owner = tab_of(document);
             if (!owner)
                 return std::nullopt;
-            net::RequestOwnerScope const asking(owner_for_frame(*owner, iframe));
+            net::RequestOwner for_frame = owner_for_frame(*owner, iframe);
+            for_frame.sent_by_opaque = !ancestors.empty() && ancestors.back().opaque;
+            net::RequestOwnerScope const asking(std::move(for_frame));
             return frame_followed(*owner, iframe, base, target,
                 [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner)); });
         };
@@ -14098,8 +14202,10 @@ struct Browser::Impl {
             Tab* const owner = tab_of(document);
             if (!owner)
                 return std::nullopt;
-            net::RequestOwnerScope const asking(owner_for_frame(*owner, iframe));
-            bool const to_the_web = is_web_scheme(target.scheme);
+            net::RequestOwner for_frame = owner_for_frame(*owner, iframe);
+            for_frame.sent_by_opaque = !ancestors.empty() && ancestors.back().opaque;
+            net::RequestOwnerScope const asking(std::move(for_frame));
+            bool const to_the_web = is_web_scheme(target.scheme) || ext::is_extension_scheme(target.scheme);
             return frame_followed(*owner, iframe, base, target,
                 [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, to_the_web ? &form : nullptr)); });
         };
@@ -14281,6 +14387,8 @@ struct Browser::Impl {
         std::optional<css::RestyleOutcome> const restyled = restyle(tab);
         lap(restyled && !restyled->whole && !restyled->layout ? "restyle-nolayout" : "restyle");
         auto const fetch_image = [&](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
+            if (HistoryEntry const* const own = own_picture(tab, url))
+                return own_picture_bytes(*tab.picture_origins, url, *own);
             net::RequestGuard const guard = policy ? policy->guard(net::ResourceKind::Image) : net::RequestGuard {};
             net::RequestOwnerScope const asking(owner_of(tab));
             net::FetchResult result = loader.load_subresource(url, page_url, referrer_for(&page_url, url),
@@ -14711,7 +14819,7 @@ struct Browser::Impl {
     // --- Loading -----------------------------------------------------------------
 
     void queue(std::size_t tab_index, net::Url url, Mode mode, bool https_first = false,
-        std::optional<PostedForm> post = std::nullopt, bool typed = false)
+        std::optional<PostedForm> post = std::nullopt, bool typed = false, SentBy by = {})
     {
         if (tab_index >= tabs.size())
             return;
@@ -14721,10 +14829,10 @@ struct Browser::Impl {
             leave_script(tabs[tab_index]);
             std::uint64_t const sent = ++tabs[tab_index].loads_sent;
             tabs[tab_index].load_address = url.serialize();
-            ask(tabs[tab_index], [url, mode, https_first, post, typed, sent](Browser& shell) {
+            ask(tabs[tab_index], [url, mode, https_first, post, typed, by, sent](Browser& shell) {
                 shell.m_impl->script_left();
                 shell.m_impl->tabs.front().loads_heard = sent;
-                shell.m_impl->queue(0, url, mode, https_first, post, typed);
+                shell.m_impl->queue(0, url, mode, https_first, post, typed, by);
             });
             dirty.mark();
             return;
@@ -14740,8 +14848,17 @@ struct Browser::Impl {
         HistoryEntry const* const from = tabs[tab_index].current();
         bool const own_page = from && from->internal && from->url.scheme == "about" && url.scheme == "about"
             && from->url.serialize_path() == url.serialize_path();
-        pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post), typed });
+        pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post), typed, false, std::move(by) });
         dirty.mark();
+    }
+
+    // The page a tab shows, as who sends it on.
+    static SentBy sender_of(Tab const& tab)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (!entry || entry->internal)
+            return {};
+        return { entry->final_url.serialize(), tab.realm && tab.realm->origin_text() == "null" };
     }
 
     static void set_document(HistoryEntry& entry, std::string const& html)
@@ -15082,7 +15199,10 @@ struct Browser::Impl {
         Pending load = queued;
         upgrade_to_https(load);
         Tab& tab = tabs[load.tab];
-        net::RequestOwnerScope const asking(owner_of(tab));
+        net::RequestOwner asks = owner_of(tab);
+        asks.sent_by = load.by.address;
+        asks.sent_by_opaque = load.by.opaque;
+        net::RequestOwnerScope const asking(std::move(asks));
         // What extensions counted for the page the tab had ends with it.
         if (!tab.side && tab.id != 0)
             extensions->requests().page_begins(static_cast<std::int64_t>(tab.id));
@@ -15151,13 +15271,14 @@ struct Browser::Impl {
         tab.navigating.reset();
         ++tab.loads_begun;
         navigation_begins(tab, load);
-        HistoryEntry const* const from = tab.current();
         HistoryEntry entry;
         entry.url = load.url;
         entry.final_url = load.url;
         bool fell_back_to_http = false;
         std::string download_status;
         entry.navigation_started = script_now();
+        entry.sent_by = load.by.address;
+        entry.sent_by_opaque = load.by.opaque;
 
         if (is_about_blank(load.url)) {
             // The empty document (HTML §7.5.1): nothing is fetched for it.
@@ -15242,7 +15363,10 @@ struct Browser::Impl {
                 }
             }
         } else {
-            std::string const referrer = referrer_for(from ? &from->final_url : nullptr, load.url);
+            // The page that led here is named to the site; where the reader
+            // went by themselves there is none to name.
+            std::optional<net::Url> const led_by = load.by.opaque || load.by.address.empty() ? std::nullopt : net::parse_url(load.by.address);
+            std::string const referrer = referrer_for(led_by ? &*led_by : nullptr, load.url);
             // A page of the web is fetched on another thread, where the
             // loader can: the load is begun here and taken up again when its
             // document has come (advance_navigations), and the window is the
@@ -15304,6 +15428,14 @@ struct Browser::Impl {
     bool take_response(Tab& tab, Pending const& load, HistoryEntry& entry, net::FetchResult& result,
         std::string const& referrer, std::string& download_status)
     {
+        if (!result.response && result.failed_at) {
+            // Led elsewhere, by an extension or by the site, and failed
+            // there: that is the address the tab shows.
+            entry.url = *result.failed_at;
+            entry.final_url = entry.url;
+            fail_entry(entry, *result.failed_at, result.error);
+            return true;
+        }
         if (!result.response) {
             // Asked for over HTTPS because the reader's settings ask for it
             // everywhere — an address written as plain HTTP, or a bare host
@@ -17128,16 +17260,16 @@ struct Browser::Impl {
         return out;
     }
 
-    void open(net::Url const& url)
+    void open(net::Url const& url, SentBy by = {})
     {
         Tab* const tab = active_tab();
         if (!tab)
             return;
         if (pages_in_engines) {
             leave_script(*tab);
-            ask(*tab, [url](Browser& shell) {
+            ask(*tab, [url, by](Browser& shell) {
                 shell.m_impl->script_left();
-                shell.m_impl->open(url);
+                shell.m_impl->open(url, by);
             });
             return;
         }
@@ -17166,7 +17298,7 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
-        queue(active, url, Mode::Push);
+        queue(active, url, Mode::Push, false, std::nullopt, false, std::move(by));
     }
 
     void go(int delta)
@@ -17203,7 +17335,7 @@ struct Browser::Impl {
             // A restored entry, or one a script pushed: its page is fetched
             // now, in place.
             tab->leave_agreed = true;
-            queue(index_of(*tab), entry->url, Mode::Replace);
+            queue(index_of(*tab), entry->url, Mode::Replace, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
             sync_address();
             return;
         }
@@ -17220,7 +17352,7 @@ struct Browser::Impl {
         HistoryEntry const* const entry = tab ? tab->current() : nullptr;
         if (!entry)
             return;
-        queue(active, entry->url, Mode::Reload);
+        queue(active, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
     }
 
     // A new tab opens on the new-tab page, the address bar empty and
@@ -22735,6 +22867,7 @@ struct Browser::Impl {
         if (load.typed)
             tab.arrives_with.push_back("from_address_bar");
         tab.on_its_way = load.url;
+        tab.coming_document = new_document_id();
         tell_navigation_begins(tab, nullptr, load.url);
     }
     // One that comes to nothing: stopped, given up for another, or turned
@@ -22904,11 +23037,12 @@ struct Browser::Impl {
         if (hover_link) {
             net::Url const url = *hover_link;
             bool const opens = is_navigable_scheme(url.scheme);
-            items.push_back(menu_item("Open link in new tab", {}, [this, url] { open_in_new_tab(url); }, opens));
+            SentBy const by = sender_of(*tab);
+            items.push_back(menu_item("Open link in new tab", {}, [this, url, by] { open_in_new_tab(url, by); }, opens));
             if (!containers.empty()) {
                 MenuItem in_container = menu_item("Open link in new container tab", {}, {}, opens);
                 in_container.children = container_items(
-                    [this, url](std::string const& name) { open_tab_beside(name, url, active, false); });
+                    [this, url, by](std::string const& name) { open_tab_beside(name, url, active, false, nullptr, std::nullopt, by); });
                 items.push_back(std::move(in_container));
             }
             items.push_back(menu_item("Open link in new private tab", {}, [this, url] { open_link_privately(url); }, opens));
@@ -22921,7 +23055,7 @@ struct Browser::Impl {
         if (std::optional<net::Url> const picture = picture_under(x, y)) {
             net::Url const url = *picture;
             items.push_back({});
-            items.push_back(menu_item("Open image in new tab", {}, [this, url] { open_in_new_tab(url); }));
+            items.push_back(menu_item("Open image in new tab", {}, [this, url, by = sender_of(*tab)] { open_in_new_tab(url, by); }));
             items.push_back(menu_item("Copy image address", {}, [this, url] { write_clipboard(url.serialize()); }));
             items.push_back(menu_item("Save image", {}, [this, url] { save_picture(url); }, !downloads_directory.empty()));
             specific = true;
@@ -23104,7 +23238,7 @@ struct Browser::Impl {
         if (index >= tabs.size())
             return;
         if (HistoryEntry const* const entry = tabs[index].current())
-            queue(index, entry->url, Mode::Reload);
+            queue(index, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
     }
 
     // Every tab but one closes, from the far end so the indices hold.
@@ -24184,10 +24318,11 @@ struct Browser::Impl {
         ClickedLink const link = std::move(*clicked_link);
         clicked_link.reset();
         if ((link.ctrl || link.shift) && is_navigable_scheme(link.url.scheme)) {
+            SentBy const by = active_tab() ? sender_of(*active_tab()) : SentBy {};
             if (link.shift)
-                open_in_front(link.url);
+                open_in_front(link.url, by);
             else
-                open_in_new_tab(link.url);
+                open_in_new_tab(link.url, by);
             return;
         }
         follow_link_to(link.url, link.target, link.frame);
@@ -26329,7 +26464,7 @@ struct Browser::Impl {
             if (hint.label == hint_typed) {
                 net::Url const url = hint.url;
                 stop_hints();
-                open(url);
+                open(url, active_tab() ? sender_of(*active_tab()) : SentBy {});
                 return;
             }
             if (hint.label.compare(0, hint_typed.size(), hint_typed) == 0)
@@ -30393,10 +30528,11 @@ struct Browser::Impl {
             } else if (hover == Hover::Content && hover_link) {
                 // The middle button: a tab of its own, as Ctrl with a click.
                 net::Url const url = *hover_link; // the hover moves with the tabs
+                SentBy const by = active_tab() ? sender_of(*active_tab()) : SentBy {};
                 if (modifiers.shift)
-                    open_in_front(url);
+                    open_in_front(url, by);
                 else
-                    open_in_new_tab(url);
+                    open_in_new_tab(url, by);
             } else if (hover == Hover::Tab || hover == Hover::TabClose) {
                 request_close(hover_index);
             } else if (hover == Hover::Bookmark) {
@@ -30410,17 +30546,17 @@ struct Browser::Impl {
     // with the click, the link's menu — stays in the tab's container and
     // opens BEHIND the tab in front, which the reader goes on reading —
     // unless their settings have such a tab gone to at once.
-    void open_in_new_tab(net::Url const& url)
+    void open_in_new_tab(net::Url const& url, SentBy by = {})
     {
         Tab const* const from = active_tab();
-        open_tab_beside(from ? from->container : std::string(), url, active, settings().open_tabs_in_front);
+        open_tab_beside(from ? from->container : std::string(), url, active, settings().open_tabs_in_front, nullptr, std::nullopt, std::move(by));
     }
 
     // A link that asks for a tab of its own (target=_blank) opens in front.
-    void open_in_front(net::Url const& url)
+    void open_in_front(net::Url const& url, SentBy by = {})
     {
         Tab const* const from = active_tab();
-        open_tab_beside(from ? from->container : std::string(), url, active, true);
+        open_tab_beside(from ? from->container : std::string(), url, active, true, nullptr, std::nullopt, std::move(by));
     }
 
     // A tab opened from a tab stands beside it. One that comes to the front
@@ -30429,12 +30565,12 @@ struct Browser::Impl {
     // links opened from one page stand in the order they were opened. (Where
     // both browsers put them.)
     void open_tab_beside(std::string const& container, net::Url const& url, std::size_t opener, bool to_front,
-        std::shared_ptr<bindings::OpenerLink> link = nullptr, std::optional<PostedForm> post = std::nullopt)
+        std::shared_ptr<bindings::OpenerLink> link = nullptr, std::optional<PostedForm> post = std::nullopt, SentBy by = {})
     {
         if (engine_self) {
             // A tab is the shell's to open, beside the tab whose page asked.
-            ask_shell([container, url, to_front, link, post](Impl& shell, std::size_t tab) {
-                shell.open_tab_beside(container, url, tab, to_front, link, post);
+            ask_shell([container, url, to_front, link, post, by](Impl& shell, std::size_t tab) {
+                shell.open_tab_beside(container, url, tab, to_front, link, post, by);
             });
             return;
         }
@@ -30465,7 +30601,7 @@ struct Browser::Impl {
         render(tabs[at]);
         if (to_front)
             sync_address();
-        queue(at, url, Mode::Push, false, std::move(post));
+        queue(at, url, Mode::Push, false, std::move(post), false, std::move(by));
     }
 
     // A tab at the strip's end, in front: what the main menu opens.
@@ -35391,7 +35527,7 @@ bool Browser::tick()
         m_impl->pending_windows.erase(m_impl->pending_windows.begin());
         // (Asked of the shell it is a tab of, in an engine.)
         // Beside the tab whose page asked — in front, when a page asked.
-        m_impl->open_tab_beside(window.container, window.url, window.opener, window.to_front, window.link, window.post);
+        m_impl->open_tab_beside(window.container, window.url, window.opener, window.to_front, window.link, window.post, window.by);
     }
     // A window a script opened closes itself.
     if (!m_impl->pending_closes.empty()) {
@@ -35629,6 +35765,8 @@ bool Browser::run_scripts()
     for (Impl::Tab& tab : impl.tabs) {
         if (&tab != shown)
             impl.keep_title(tab);
+        if (&tab != shown && tab.side)
+            impl.load_unseen_sheets(tab);
     }
     impl.serve_accessibility();
     // The shell's own clockwork rides the same wake: a theme's pictures

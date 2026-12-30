@@ -25,6 +25,7 @@ std::optional<Connection> Connection::open(std::string const& host, std::uint16_
         return std::nullopt;
     }
     Connection connection;
+    connection.m_peer = tcp->peer_address();
     if (secure) {
         auto const handshake_started = std::chrono::steady_clock::now();
         std::string reason;
@@ -296,6 +297,7 @@ std::optional<Connection> Connection::open_through(ProxyServer const& proxy, std
         }
         Connection connection;
         connection.m_proxy = proxy;
+        connection.m_peer = tcp->peer_address();
         TunnelAnswer answer;
         auto const handshake_started = std::chrono::steady_clock::now();
         auto const note_tls = [&] {

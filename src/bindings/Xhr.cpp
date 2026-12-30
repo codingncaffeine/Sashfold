@@ -441,6 +441,7 @@ Native send(js::Interpreter& interp, js::Value const& this_value, Args args)
     if (!xhr.send_flag)
         return js::Value::undefined(); // aborted from loadstart
     if (!xhr.async) {
+        page_request.synchronous = true;
         FetchOutcome const outcome = perform_fetch(internals, page_request);
         deliver(internals, xhr, outcome, had_body);
         return js::Value::undefined();

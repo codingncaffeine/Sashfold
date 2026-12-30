@@ -179,6 +179,7 @@ std::mutex& storage_areas_mutex();
 struct FrameAncestor {
     std::string address;
     net::Url origin;
+    bool opaque = false; // that origin is no one's: a sandboxed document's
 };
 
 // An iframe's document as the host found it, once the framing rules let it
@@ -613,6 +614,10 @@ struct HostHooks {
     // site's leave. Unset for every other page, and for an extension's
     // scripts in a page of the web.
     std::function<bool(net::Url const&)> extension_host_access;
+    // The host's loader sends a request's CORS preflight itself, once
+    // whoever may refuse the request (the reader's extensions) has let it
+    // go. Unset, the realm sends it before it gives the loader the request.
+    bool preflights = false;
 
     // Web Authentication (bindings/WebAuthn.cpp). A ceremony the page's
     // navigator.credentials.create() or .get() asks for, its options already
@@ -658,6 +663,10 @@ struct HostHooks {
     // only inside one.
     std::string storage_partition;
     std::function<net::FetchResult(net::Url const&, net::ResourceRequest const&, net::RequestGuard const&)> worker_fetch;
+    // And a WebSocket a worker opens, as open_websocket opens a page's,
+    // called on the worker's thread under the same terms.
+    std::function<std::shared_ptr<net::WebSocket>(net::WebSocket::Request, net::WebSocket::Events, net::RequestGuard const&, std::string& refused)>
+        worker_websocket;
 
     // A fetch on a thread of the host's loader, for a media element reading
     // a file in parts while it plays: `done` is called ON that thread with

@@ -45,6 +45,8 @@ struct RequestGuard {
     // both from the request's client), where the page's would say a
     // frame's request to its own origin came from across sites.
     std::optional<Url> client;
+    // Whether that document's origin is no one's (a sandboxed frame's).
+    bool client_opaque = false;
     // The page's say on a response before anything uses it — Fetch's
     // cross-origin resource policy check, with the document's embedder
     // policy — given its final URL and headers; nullopt when it may be used.

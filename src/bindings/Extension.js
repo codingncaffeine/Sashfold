@@ -37,6 +37,8 @@ const queueMicrotask_ = global.queueMicrotask;
 const console_ = global.console;
 const URL_ = global.URL;
 const Event_ = global.Event;
+const atob_ = global.atob;
+const Uint8Array_ = Uint8Array;
 
 const id = bridge.id;
 const base = bridge.base;
@@ -119,6 +121,59 @@ function tell(method, args)
 // for and what it wants to be shown, which the host keeps (ext/Requests.h)
 // and tells only that listener of. One added as "blocking" is waited for:
 // what it returns — now, or by a promise — is its answer.
+const requestExtras = {
+    onBeforeRequest: ["blocking", "requestBody"],
+    onBeforeSendHeaders: ["requestHeaders", "blocking"],
+    onSendHeaders: ["requestHeaders"],
+    onHeadersReceived: ["blocking", "responseHeaders"],
+    onAuthRequired: ["responseHeaders", "blocking", "asyncBlocking"],
+    onResponseStarted: ["responseHeaders"],
+    onBeforeRedirect: ["responseHeaders"],
+    onCompleted: ["responseHeaders"],
+    onErrorOccurred: [],
+};
+// What a listener is added with, held to what the event takes: the words
+// for what is wrong with it, or nothing.
+function requestMisuse(name, filter, extra)
+{
+    const listOf = function (value, one, names) {
+        if (!ArrayIsArray(value))
+            return "Invalid type: expected array, found " + typeof value + ".";
+        for (let i = 0; i < value.length; ++i) {
+            if (typeof value[i] !== "string")
+                return "Error at index " + i + ": Invalid type: expected string, found " + typeof value[i] + ".";
+            if (names !== undefined && names.indexOf(value[i]) < 0)
+                return "Error at index " + i + ": Value must be one of " + names.join(", ") + ".";
+        }
+        return undefined;
+    };
+    if (filter === null || typeof filter !== "object" || ArrayIsArray(filter))
+        return "Error at parameter 'filter': Invalid type: expected webRequest.RequestFilter, found " + (filter === null ? "null" : typeof filter) + ".";
+    const known = gecko ? ["urls", "types", "tabId", "windowId", "incognito"] : ["urls", "types", "tabId", "windowId"];
+    for (const key of ObjectKeys(filter)) {
+        const value = filter[key];
+        if (known.indexOf(key) < 0)
+            return "Error at parameter 'filter': Unexpected property: '" + key + "'.";
+        if (value === undefined || value === null)
+            continue;
+        const wrong = key === "urls" ? listOf(value)
+            : key === "types" ? listOf(value, "types", gecko ? geckoRequestKinds : requestKinds)
+            : key === "incognito" ? (typeof value === "boolean" ? undefined : "Invalid type: expected boolean, found " + typeof value + ".")
+            : typeof value === "number" ? undefined : "Invalid type: expected integer, found " + typeof value + ".";
+        if (wrong !== undefined)
+            return "Error at parameter 'filter': Error at property '" + key + "': " + wrong;
+    }
+    if (filter.urls === undefined || filter.urls === null)
+        return "Error at parameter 'filter': Missing required property 'urls'.";
+    if (extra === undefined || extra === null)
+        return undefined;
+    const wrong = listOf(extra, "extraInfoSpec", gecko ? requestExtras[name] : requestExtras[name].concat("extraHeaders"));
+    if (wrong !== undefined)
+        return "Error at parameter 'extraInfoSpec': " + wrong;
+    if (extra.indexOf("blocking") >= 0 && extra.indexOf("asyncBlocking") >= 0)
+        return "Error at parameter 'extraInfoSpec': 'blocking' and 'asyncBlocking' cannot be used together.";
+    return undefined;
+}
 const requestListeners = new Map_();
 let requestListenersMade = 0;
 function requestEvent(name)
@@ -136,8 +191,12 @@ function requestEvent(name)
         addListener(callback, filter, extra) {
             if (typeof callback !== "function")
                 throw new TypeError_("webRequest." + name + ".addListener: the listener must be a function");
-            if (placeOf(callback) >= 0)
+            // (Chrome takes one function for several filters; Firefox once.)
+            if (gecko && placeOf(callback) >= 0)
                 return;
+            const wrong = requestMisuse(name, filter, extra);
+            if (wrong !== undefined)
+                throw new TypeError_((gecko ? "" : "Error in invocation of webRequest." + name + ".addListener: ") + wrong);
             const number = ++requestListenersMade;
             const answer = JSONParse(bridge.call("webRequest.listen", JSONStringify({
                 event: name,
@@ -145,18 +204,22 @@ function requestEvent(name)
                 filter: filter !== null && typeof filter === "object" ? filter : {},
                 extra: ArrayIsArray(extra) ? extra : [],
             })));
-            if (typeof answer.error === "string")
-                throw new Error_(answer.error);
+            // What the host will not have, Chrome finds out later and says
+            // on the console: the listener is there, and hears nothing.
+            if (typeof answer.error === "string") {
+                if (gecko)
+                    throw new Error_(answer.error);
+                console_.error("Unchecked runtime.lastError: " + answer.error);
+            }
             // (Added as "asyncBlocking", a listener answers by calling
             // what it is handed after the details, in its own time.)
             listeners.push({ callback, number, later: ArrayIsArray(extra) && extra.indexOf("asyncBlocking") >= 0 });
         },
         removeListener(callback) {
-            const at = placeOf(callback);
-            if (at < 0)
-                return;
-            tell("webRequest.unlisten", { event: name, listener: listeners[at].number });
-            listeners.splice(at, 1);
+            for (let at = placeOf(callback); at >= 0; at = placeOf(callback)) {
+                tell("webRequest.unlisten", { event: name, listener: listeners[at].number });
+                listeners.splice(at, 1);
+            }
         },
         hasListener(callback) { return placeOf(callback) >= 0; },
         hasListeners() { return listeners.length > 0; },
@@ -166,6 +229,17 @@ function requestEvent(name)
 function deliverRequest(event)
 {
     const listeners = requestListeners.get(event.event);
+    // (Bytes come in base64, and are handed over as bytes.)
+    const sent = event.details.requestBody;
+    if (sent !== undefined && ArrayIsArray(sent.raw)) {
+        for (const part of sent.raw) {
+            const text = atob_(part.bytes);
+            const bytes = new Uint8Array_(text.length);
+            for (let i = 0; i < text.length; ++i)
+                bytes[i] = text.charCodeAt(i);
+            part.bytes = bytes.buffer;
+        }
+    }
     let returned;
     let answered = false;
     // (Said once: a listener that answers twice is heard the first time.)
@@ -1398,8 +1472,9 @@ if (asksFor("webRequest")) {
     for (const name of ["onBeforeRequest", "onBeforeSendHeaders", "onSendHeaders", "onHeadersReceived", "onAuthRequired", "onResponseStarted",
         "onBeforeRedirect", "onCompleted", "onErrorOccurred"])
         requests[name] = requestEvent(name);
-    // Never raised: none of an extension's answers is passed over.
-    ObjectAssign(requests, silentEvents(["onActionIgnored"]));
+    // Raised when what a listener answered gives way to another's answer.
+    if (!gecko)
+        requests.onActionIgnored = namedEvent("webRequest.onActionIgnored");
     waiting_namespaces.webRequest = requests;
 }
 if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAccess")) {

@@ -353,9 +353,11 @@ int main(int argc, char** argv)
         CHECK_EQ(ask({ "http://barred.test/", RequestType::MainFrame }).kind, std::string("go"));
         CHECK_EQ(ask({ "http://walled.test/", RequestType::MainFrame }).kind, std::string("block:Gatekeeper"));
         CHECK_EQ(ask({ "http://walled.test/x.png", RequestType::Image, "http://page.test/" }).kind, std::string("go"));
-        // What is not of the web is no one's to judge, nor what an extension's own page asks for.
+        // What is not of the web is no one's to judge. What an extension's
+        // page asks for is its own rules' to judge, and no other extension's.
         CHECK_EQ(ask({ "file:///barred.test/banner.png", RequestType::Image }).kind, std::string("go"));
-        CHECK_EQ(ask({ "http://barred.test/banner.png", RequestType::Image, "chrome-extension://" + gatekeeper + "/panel.html" }).kind, std::string("go"));
+        CHECK_EQ(ask({ "http://barred.test/banner.png", RequestType::Image, "chrome-extension://" + gatekeeper + "/panel.html" }).kind, std::string("block:Gatekeeper"));
+        CHECK_EQ(ask({ "http://barred.test/banner.png", RequestType::Image, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/panel.html" }).kind, std::string("go"));
         // Sent to a file of the extension's, where it may act for both the address and the page.
         Answer redirected = ask({ "http://www.redirect.test/pic.png", RequestType::Image, "http://www.redirect.test/page" });
         CHECK_EQ(redirected.kind, std::string("redirect"));
@@ -393,10 +395,13 @@ int main(int argc, char** argv)
             requests.before_send(*headed.pass, *where, sent);
             CHECK_EQ(sent.size(), std::size_t { 2 });
             CHECK_EQ(sent[1].name + "=" + sent[1].value, std::string("x-gate=open"));
-            std::vector<net::Header> came { { "Set-Cookie", "a=1" }, { "Content-Type", "text/plain" } };
-            CHECK(!requests.headers_received(*headed.pass, *where, 200, came).has_value());
-            CHECK_EQ(came.size(), std::size_t { 2 });
-            CHECK_EQ(came[1].name + "=" + came[1].value, std::string("x-seen=gatekeeper"));
+            net::ResponseHead came;
+            came.status = 200;
+            came.status_text = "OK";
+            came.headers = { { "Set-Cookie", "a=1" }, { "Content-Type", "text/plain" } };
+            CHECK(!requests.headers_received(*headed.pass, *where, came).has_value());
+            CHECK_EQ(came.headers.size(), std::size_t { 2 });
+            CHECK_EQ(came.headers[1].name + "=" + came.headers[1].value, std::string("x-seen=gatekeeper"));
         }
         CHECK(ask({ "http://plain.test/data", RequestType::Xhr, "http://plain.test/" }).pass == nullptr);
         // A private tab, until the reader lets the extension into those.

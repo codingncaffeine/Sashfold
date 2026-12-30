@@ -322,6 +322,25 @@ int main(int argc, char** argv)
         }
     }
 
+    // --- The Origin of a request that redirects take from site to site -------
+    // The asker's own is said until a redirect leads from a site that is
+    // not the asker's to another; from then on it is "null".
+    {
+        auto const origin_after = [](char const* asker, char const* from, char const* to) {
+            std::vector<net::Header> headers { { "Accept", "*/*" }, { "Origin", asker } };
+            bool const withheld = net::withhold_origin(headers, *net::parse_url(from), *net::parse_url(to));
+            return headers[1].value + (withheld ? " (withheld)" : "");
+        };
+        CHECK_EQ(origin_after("http://a.test", "http://a.test/1", "http://b.test/2"), std::string("http://a.test"));
+        CHECK_EQ(origin_after("http://a.test", "http://b.test/1", "http://b.test/2"), std::string("http://a.test"));
+        CHECK_EQ(origin_after("http://a.test", "http://b.test/1", "http://c.test/2"), std::string("null (withheld)"));
+        CHECK_EQ(origin_after("http://a.test", "http://b.test/1", "http://a.test/2"), std::string("null (withheld)"));
+        CHECK_EQ(origin_after("null", "http://b.test/1", "http://c.test/2"), std::string("null"));
+        std::vector<net::Header> plain { { "Accept", "*/*" } };
+        CHECK(!net::withhold_origin(plain, *net::parse_url("http://b.test/1"), *net::parse_url("http://c.test/2")));
+        CHECK_EQ(plain.size(), std::size_t { 1 });
+    }
+
     // --- A redirect handed back rather than followed --------------------------
     {
         auto listener = platform::TcpListener::listen_loopback();

@@ -68,7 +68,7 @@ struct Server {
     ui::FrameFetcher fetcher()
     {
         return [this](net::Url const& url, net::Url const&, net::ResourceKind,
-                   net::RequestGuard const& guard) -> std::optional<ui::FrameResponse> {
+                   net::RequestGuard const& guard, dom::Element const*) -> std::optional<ui::FrameResponse> {
             std::string const key = url.serialize();
             if (guard.refusal && guard.refusal(url, false)) {
                 ++refusals[key];
@@ -491,7 +491,7 @@ int main()
         };
         ui::ImageFetcher const fetch_image = [&server](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
             std::optional<ui::FrameResponse> response
-                = server.fetcher()(url, *net::parse_url("https://example.test/page.html"), net::ResourceKind::Image, {});
+                = server.fetcher()(url, *net::parse_url("https://example.test/page.html"), net::ResourceKind::Image, {}, nullptr);
             if (!response)
                 return std::nullopt;
             return std::move(response->bytes);

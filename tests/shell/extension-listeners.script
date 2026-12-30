@@ -29,9 +29,9 @@ assert-title Listened page
 select-tab 1
 page-script chrome.runtime.sendMessage("seen").then(s => console.log("ended:" + s.filter(x => !x.startsWith("before:")).sort().join(" ") + " (end)"))
 assert-console ended:error:http://cancel.test/a.png:net::ERR_BLOCKED_BY_CLIENT error:http://pictures.test/c.png:net::ERR_BLOCKED_BY_CLIENT error:http://pictures.test/d.js:net::ERR_BLOCKED_BY_CLIENT error:http://slow.test/b.png:net::ERR_BLOCKED_BY_CLIENT picture:http://pictures.test/c.png (end)
-# A listener for what is no pattern is refused as it is added.
+# A listener for what is no pattern hears nothing, and the console says why.
 page-script chrome.runtime.sendMessage("refuse").then(why => console.log("refused:" + why))
-assert-console refused:'not a pattern' is not a valid URL pattern.
+assert-console refused:added
 
 # A tab's own document is a request like any other: refused, the tab shows
 # who refused it.

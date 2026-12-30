@@ -79,7 +79,7 @@ std::shared_ptr<FetchTicket> FetchPool::submit(Work work)
 {
     auto ticket = std::make_shared<FetchTicket>();
     // The work is done for whoever asked for it (net/RequestOwner.h).
-    if (RequestOwner const owner = current_request_owner(); owner.tab >= 0) {
+    if (RequestOwner const owner = current_request_owner(); owner.known()) {
         work = [owner, work = std::move(work)] {
             RequestOwnerScope const scope(owner);
             return work();
