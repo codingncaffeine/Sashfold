@@ -11,6 +11,7 @@
 #include "html/Serializer.h"
 #include "ui/FieldEdit.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -27,24 +28,6 @@ std::string default_value_of(dom::Element const& element)
 {
     if (element.is_html("textarea"))
         return html::text_content(element);
-    if (element.is_html("select")) {
-        // The first selected option, else the first option.
-        std::vector<dom::Node*> descendants;
-        collect_descendants(const_cast<dom::Element&>(element), descendants);
-        dom::Element const* first = nullptr;
-        for (dom::Node* node : descendants) {
-            if (!node->is_element() || !static_cast<dom::Element*>(node)->is_html("option"))
-                continue;
-            auto const* option = static_cast<dom::Element const*>(node);
-            if (option->has_attribute("selected"))
-                return option->has_attribute("value") ? attribute_or_empty(*option, "value") : html::text_content(*option);
-            if (!first)
-                first = option;
-        }
-        if (first)
-            return first->has_attribute("value") ? attribute_or_empty(*first, "value") : html::text_content(*first);
-        return "";
-    }
     if (element.is_html("input")) {
         std::string const type = ascii_lower(attribute_or_empty(element, "type"));
         if ((type == "checkbox" || type == "radio") && !element.has_attribute("value"))
@@ -52,8 +35,8 @@ std::string default_value_of(dom::Element const& element)
         if (type == "file")
             return "";
     }
-    if (element.is_html("option") && !element.has_attribute("value"))
-        return html::text_content(element);
+    if (element.is_html("option"))
+        return dom::forms::option_value(element);
     return attribute_or_empty(element, "value");
 }
 
@@ -72,21 +55,37 @@ Realm* content_realm(Realm::Internals& internals, dom::Element const& container)
 
 } // namespace
 
+// The value a control was given since its markup was read (its dirty value
+// flag is true); nothing while the markup's still stands.
+static std::optional<std::string> dirty_value_of(Realm::Internals& in, dom::Element const& element)
+{
+    if (in.hooks.control_value)
+        return in.hooks.control_value(element);
+    auto const it = in.fallback_values.find(&element);
+    return it == in.fallback_values.end() ? std::nullopt : std::optional<std::string>(it->second);
+}
+
+static void write_dirty_value(Realm::Internals& in, dom::Element const& element, std::optional<std::string> value)
+{
+    if (in.hooks.set_control_value)
+        in.hooks.set_control_value(element, std::move(value));
+    else if (value)
+        in.fallback_values[&element] = std::move(*value);
+    else
+        in.fallback_values.erase(&element);
+}
+
 std::string raw_control_value_of(Realm::Internals& in, dom::Element const& element)
 {
-    if (in.hooks.control_value) {
-        if (std::optional<std::string> value = in.hooks.control_value(element))
-            return *value;
-    } else {
-        auto const it = in.fallback_values.find(&element);
-        if (it != in.fallback_values.end())
-            return it->second;
-    }
+    if (std::optional<std::string> value = dirty_value_of(in, element))
+        return std::move(*value);
     return default_value_of(element);
 }
 
+static void forget_checked(Realm::Internals& in, dom::Element const& element);
 namespace {
 void record_selection(Realm::Internals&, dom::Element const&, dom::forms::TextSelection const&);
+void set_checkedness(Realm::Internals&, dom::Element&, bool checked);
 }
 
 // A file input's chosen files and the version of them (the host's, else the
@@ -131,28 +130,82 @@ BlobObject* file_object_for(Realm::Internals& in, dom::forms::ChosenFile const& 
     return object;
 }
 
+// What the reader or a script said of an option, or of a select left with
+// nothing selected (dom::forms::LiveChoice).
+std::optional<bool> dirty_checked_of(Realm::Internals& in, dom::Element const& element)
+{
+    if (in.hooks.control_checked)
+        return in.hooks.control_checked(element);
+    auto const it = in.fallback_checked.find(&element);
+    return it == in.fallback_checked.end() ? std::nullopt : std::optional<bool>(it->second);
+}
+
+std::vector<dom::Element const*> selected_options_of(Realm::Internals& in, dom::Element const& select)
+{
+    return dom::forms::selected_options(select, [&in](dom::Element const& e) { return dirty_checked_of(in, e); });
+}
+
+static void write_choice(Realm::Internals& in, dom::Element const& select, std::vector<dom::Element const*> const& chosen)
+{
+    for (auto const& [element, state] :
+        dom::forms::choose_options(select, chosen, [&in](dom::Element const& e) { return dirty_checked_of(in, e); }))
+        set_control_checked_of(in, *element, state);
+}
+
 // The API value: an input's sanitized as its type has it (§4.10.5.1), a
 // textarea's with its newlines made LF (§4.10.11).
 std::string control_value_of(Realm::Internals& in, dom::Element const& element)
 {
+    if (element.is_html("select")) {
+        std::vector<dom::Element const*> const selected = selected_options_of(in, element);
+        return selected.empty() ? std::string() : dom::forms::option_value(*selected.front());
+    }
+    if (element.is_html("input")) {
+        std::string const type = dom::forms::input_type(element);
+        switch (dom::forms::value_mode(type)) {
+        case dom::forms::ValueMode::Value:
+            return dom::forms::sanitize_value(element, type, raw_control_value_of(in, element));
+        case dom::forms::ValueMode::Filename:
+            return "";
+        default:
+            return default_value_of(element);
+        }
+    }
     std::string value = raw_control_value_of(in, element);
     if (element.is_html("textarea"))
         return dom::forms::normalize_newlines(std::move(value));
-    if (element.is_html("input"))
-        return dom::forms::sanitize_value(dom::forms::input_type(element), std::move(value));
     return value;
 }
 
 void set_control_value_of(Realm::Internals& in, dom::Element const& element, std::string value)
 {
+    if (element.is_html("select")) {
+        // The first option with that value, and no other; none when no
+        // option has it (§4.10.7).
+        std::vector<dom::Element const*> chosen;
+        for (dom::Element const* const option : dom::forms::select_options(element)) {
+            if (dom::forms::option_value(*option) == value) {
+                chosen.push_back(option);
+                break;
+            }
+        }
+        write_choice(in, element, chosen);
+        return;
+    }
+    if (element.is_html("input")) {
+        std::string const type = dom::forms::input_type(element);
+        dom::forms::ValueMode const mode = dom::forms::value_mode(type);
+        if (mode == dom::forms::ValueMode::Default || mode == dom::forms::ValueMode::DefaultOn) {
+            set_attribute(in, const_cast<dom::Element&>(element), "value", std::move(value));
+            return;
+        }
+        value = dom::forms::sanitize_value(element, type, std::move(value));
+    }
     // A value that differs from the one there was (as sanitized) puts the
     // caret at its end, the direction reset (§4.10.5.4, the value setter).
     bool const selectable = dom::forms::select_applies(element);
     std::string const before = selectable ? control_value_of(in, element) : std::string();
-    if (in.hooks.set_control_value)
-        in.hooks.set_control_value(element, value);
-    else
-        in.fallback_values[&element] = std::move(value);
+    write_dirty_value(in, element, std::move(value));
     if (selectable) {
         std::string const after = control_value_of(in, element);
         if (after != before) {
@@ -168,15 +221,18 @@ void set_control_value_of(Realm::Internals& in, dom::Element const& element, std
 
 bool control_checked_of(Realm::Internals& in, dom::Element const& element)
 {
-    if (in.hooks.control_checked) {
-        if (std::optional<bool> const checked = in.hooks.control_checked(element))
-            return *checked;
-    } else {
-        auto const it = in.fallback_checked.find(&element);
-        if (it != in.fallback_checked.end())
-            return it->second;
-    }
-    return element.has_attribute("checked");
+    return dirty_checked_of(in, element).value_or(element.has_attribute("checked"));
+}
+
+// Back to what the markup says.
+static void forget_checked(Realm::Internals& in, dom::Element const& element)
+{
+    if (in.hooks.set_control_checked)
+        in.hooks.set_control_checked(element, std::nullopt);
+    else
+        in.fallback_checked.erase(&element);
+    const_cast<dom::Element&>(element).mark_style_self();
+    in.realm.note_mutation();
 }
 
 void set_control_checked_of(Realm::Internals& in, dom::Element const& element, bool checked)
@@ -187,6 +243,75 @@ void set_control_checked_of(Realm::Internals& in, dom::Element const& element, b
         in.fallback_checked[&element] = checked;
     const_cast<dom::Element&>(element).mark_style_self(); // :checked reads it
     in.realm.note_mutation();
+}
+
+// What the attributes of a control change of its state (§4.10.5, §4.10.10):
+// an input whose type was changed keeps its value the new type's way, and an
+// option newly marked selected is the select's choice.
+void control_attribute_changed(Realm::Internals& in, dom::Element& element, std::string_view name, std::optional<std::string> const& old_value)
+{
+    using dom::forms::ValueMode;
+    if (name == "type" && element.is_html("input")) {
+        std::string const type = dom::forms::input_type(element);
+        std::string const before = dom::forms::input_type_of(old_value ? *old_value : std::string());
+        if (type == before)
+            return;
+        ValueMode const was = dom::forms::value_mode(before);
+        ValueMode const now = dom::forms::value_mode(type);
+        std::optional<std::string> const dirty = dirty_value_of(in, element);
+        if (was == ValueMode::Value && now != ValueMode::Value && now != ValueMode::Filename) {
+            std::string value = dom::forms::sanitize_value(element, before, dirty ? *dirty : default_value_of(element));
+            write_dirty_value(in, element, std::nullopt);
+            if (!value.empty())
+                set_attribute(in, element, "value", std::move(value));
+        } else if (was != ValueMode::Value || now == ValueMode::Filename) {
+            write_dirty_value(in, element, std::nullopt);
+        } else if (dirty) {
+            write_dirty_value(in, element, dom::forms::sanitize_value(element, type, dom::forms::sanitize_value(element, before, *dirty)));
+        }
+        if (!dom::forms::select_applies_to_type(before) && dom::forms::select_applies_to_type(type))
+            record_selection(in, element, {});
+        if (type == "radio" && control_checked_of(in, element))
+            set_checkedness(in, element, true);
+        element.mark_style_self();
+        in.realm.note_mutation();
+        return;
+    }
+    if (name == "selected" && element.is_html("option") && !old_value && element.has_attribute("selected")) {
+        dom::Element const* const select = dom::forms::select_of(element);
+        if (select && !select->has_attribute("multiple") && !dirty_checked_of(in, element)) {
+            for (dom::Element const* const other : dom::forms::select_options(*select)) {
+                if (other != &element && dirty_checked_of(in, *other).value_or(other->has_attribute("selected")))
+                    set_control_checked_of(in, *other, false);
+            }
+        }
+        return;
+    }
+    if (name == "checked" && element.is_html("input") && !old_value && !dirty_checked_of(in, element) && element.has_attribute("checked")
+        && dom::forms::input_type(element) == "radio") {
+        // The one just marked is the group's.
+        dom::forms::each_in_radio_group(element, [&](dom::Element const& other) {
+            if (&other != &element && control_checked_of(in, other))
+                set_control_checked_of(in, other, false);
+        });
+    }
+}
+
+// The cloning steps of the controls (§4.10.5, §4.10.11): a copy has the
+// value and the checkedness the original has now.
+void copy_control_state(Realm::Internals& in, dom::Element const& source, dom::Element& clone)
+{
+    bool const input = source.is_html("input");
+    if (!input && !source.is_html("textarea"))
+        return;
+    if (std::optional<std::string> value = dirty_value_of(in, source))
+        write_dirty_value(in, clone, std::move(value));
+    if (!input)
+        return;
+    if (std::optional<bool> const checked = dirty_checked_of(in, source))
+        set_control_checked_of(in, clone, *checked);
+    if (source.document().indeterminate.contains(&source))
+        clone.document().indeterminate.insert(&clone);
 }
 
 // --- Focus (HTML §6.6) ---------------------------------------------------------------
@@ -903,6 +1028,7 @@ void install_form_control_common(Realm::Internals& in, js::Object& proto, bool l
         std::optional<std::string> message = internals.to_utf8(js::argument(args, 0));
         if (!message)
             return std::nullopt;
+        *message = dom::forms::normalized_newlines(*message);
         if (message->empty())
             internals.document->custom_validity.erase(&e);
         else
@@ -1451,32 +1577,148 @@ void install_value_accessor(Realm::Internals& in, js::Object& proto)
         });
 }
 
-// The option elements under a select, in tree order.
+// The option elements of a select (§4.10.7), in tree order.
 std::vector<dom::Element*> options_of(dom::Element& select)
 {
-    std::vector<dom::Node*> descendants;
-    collect_descendants(select, descendants);
     std::vector<dom::Element*> options;
-    for (dom::Node* node : descendants) {
-        if (node->is_element() && static_cast<dom::Element*>(node)->is_html("option"))
-            options.push_back(static_cast<dom::Element*>(node));
-    }
+    for (dom::Element const* const option : dom::forms::select_options(select))
+        options.push_back(const_cast<dom::Element*>(option));
     return options;
 }
 
-dom::Element* select_of(dom::Element& option)
+void collect_options(Realm::Internals&, dom::Node& root, std::vector<dom::Node*>& out)
 {
-    for (dom::Node* node = option.parent(); node; node = node->parent()) {
-        if (node->is_element() && static_cast<dom::Element*>(node)->is_html("select"))
-            return static_cast<dom::Element*>(node);
-    }
-    return nullptr;
+    for (dom::Element* const option : options_of(static_cast<dom::Element&>(root)))
+        out.push_back(option);
 }
 
-std::string option_value(dom::Element const& option)
+int selected_index_of(Realm::Internals& in, dom::Element& select)
 {
-    return option.has_attribute("value") ? attribute_or_empty(option, "value") : html::text_content(option);
+    std::vector<dom::Element const*> const selected = selected_options_of(in, select);
+    if (selected.empty())
+        return -1;
+    std::vector<dom::Element const*> const options = dom::forms::select_options(select);
+    return static_cast<int>(std::find(options.begin(), options.end(), selected.front()) - options.begin());
 }
+
+Native set_selected_index(Realm::Internals& in, dom::Element& select, js::Value const& value)
+{
+    std::optional<double> const index = in.interpreter.to_number(value);
+    if (!index)
+        return std::nullopt;
+    std::vector<dom::Element const*> const options = dom::forms::select_options(select);
+    std::vector<dom::Element const*> chosen;
+    double const at = std::isfinite(*index) ? std::trunc(*index) : 0;
+    if (at >= 0 && at < static_cast<double>(options.size()))
+        chosen.push_back(options[static_cast<std::size_t>(at)]);
+    write_choice(in, select, chosen);
+    return js::Value::undefined();
+}
+
+// A shorter length removes the last options, a longer one appends empty
+// ones — up to 100,000 of them, as the specification caps it.
+Native set_options_length(Realm::Internals& in, dom::Element& select, js::Value const& value)
+{
+    std::optional<double> const number = in.interpreter.to_number(value);
+    if (!number)
+        return std::nullopt;
+    std::size_t const wanted = to_unsigned_long(*number);
+    std::vector<dom::Element*> const options = options_of(select);
+    if (wanted < options.size()) {
+        for (std::size_t i = options.size(); i-- > wanted;)
+            remove_node(in, *options[i]);
+    } else if (wanted <= 100000) {
+        for (std::size_t i = options.size(); i < wanted; ++i) {
+            dom::Element* const option = select.document().create<dom::Element>(std::string(dom::ns::html), "option");
+            if (!pre_insert(in, select, *option, nullptr))
+                return std::nullopt;
+        }
+    }
+    return js::Value::undefined();
+}
+
+// add(element, before) (§2.7.2.3): an option or a group of them, before
+// another or before the option of a number, else at the end.
+Native add_option(Realm::Internals& in, dom::Element& select, Args args)
+{
+    dom::Node* const added = in.realm.node_of(js::argument(args, 0));
+    if (!added || !added->is_element()
+        || !(static_cast<dom::Element*>(added)->is_html("option") || static_cast<dom::Element*>(added)->is_html("optgroup")))
+        return in.interpreter.throw_type_error("parameter 1 is not of type 'HTMLOptionElement' or 'HTMLOptGroupElement'");
+    js::Value const before = js::argument(args, 1);
+    dom::Node* reference = in.realm.node_of(before);
+    if (reference) {
+        for (dom::Node const* at = &select; at; at = at->parent()) {
+            if (at == added)
+                return in.throw_dom_exception("HierarchyRequestError", "The element holds the select.");
+        }
+        bool inside = false;
+        for (dom::Node const* at = reference->parent(); at && !inside; at = at->parent())
+            inside = at == &select;
+        if (!inside)
+            return in.throw_dom_exception("NotFoundError", "The element to insert before is not in the select.");
+        if (reference == added)
+            return js::Value::undefined();
+    } else if (!before.is_nullish()) {
+        std::optional<double> const number = in.interpreter.to_number(before);
+        if (!number)
+            return std::nullopt;
+        std::vector<dom::Element*> const options = options_of(select);
+        double const at = std::isfinite(*number) ? std::trunc(*number) : 0;
+        if (at >= 0 && at < static_cast<double>(options.size()))
+            reference = options[static_cast<std::size_t>(at)];
+    }
+    dom::Node& parent = reference ? *reference->parent() : static_cast<dom::Node&>(select);
+    if (!pre_insert(in, parent, *added, reference))
+        return std::nullopt;
+    return js::Value::undefined();
+}
+
+Native remove_option(Realm::Internals& in, dom::Element& select, js::Value const& which)
+{
+    std::optional<double> const index = in.interpreter.to_number(which);
+    if (!index)
+        return std::nullopt;
+    std::vector<dom::Element*> const options = options_of(select);
+    double const at = std::isfinite(*index) ? std::trunc(*index) : 0;
+    if (at >= 0 && at < static_cast<double>(options.size()))
+        remove_node(in, *options[static_cast<std::size_t>(at)]);
+    return js::Value::undefined();
+}
+
+} // namespace
+
+std::optional<bool> set_option_at(Realm::Internals& in, dom::Element& select, std::size_t index, js::Value const& value)
+{
+    std::vector<dom::Element*> const options = options_of(select);
+    if (value.is_nullish()) {
+        if (index < options.size())
+            remove_node(in, *options[index]);
+        return true;
+    }
+    dom::Node* const given = in.realm.node_of(value);
+    if (!given || !given->is_element() || !static_cast<dom::Element&>(*given).is_html("option")) {
+        in.interpreter.throw_type_error("The value is not of type 'HTMLOptionElement'");
+        return std::nullopt;
+    }
+    if (index < options.size()) {
+        dom::Element& there = *options[index];
+        if (&there == given)
+            return true;
+        dom::Node& parent = *there.parent();
+        if (!pre_insert(in, parent, *given, &there))
+            return std::nullopt;
+        remove_node(in, there);
+        return true;
+    }
+    if (index > options.size() && index <= 100000 && !set_options_length(in, select, js::Value::number(static_cast<double>(index))))
+        return std::nullopt;
+    if (!pre_insert(in, select, *given, nullptr))
+        return std::nullopt;
+    return true;
+}
+
+namespace {
 
 // A listed element (§4.10.2): what a form's and a fieldset's elements hold.
 bool is_listed(dom::Element const& element)
@@ -1740,9 +1982,28 @@ void reset_form(Realm::Internals& in, dom::Element& form)
             form_associated_reset(in, element);
             continue;
         }
-        set_control_value_of(in, element, default_value_of(element));
+        if (element.is_html("output")) {
+            auto kept = element.document().output_defaults.extract(&element);
+            if (!kept.empty())
+                replace_children_with_text(in, element, kept.mapped());
+            continue;
+        }
+        if (element.is_html("select")) {
+            // As the markup has it, whatever was chosen since.
+            for (dom::Element const* const option : dom::forms::select_options(element)) {
+                if (dirty_checked_of(in, *option))
+                    forget_checked(in, *option);
+            }
+            forget_checked(in, element);
+            continue;
+        }
+        if (element.is_html("input") && dom::forms::input_type(element) == "file")
+            set_chosen_files_of(in, element, {});
+        write_dirty_value(in, element, std::nullopt);
         if (element.is_html("input"))
-            set_control_checked_of(in, element, element.has_attribute("checked"));
+            forget_checked(in, element);
+        element.mark_style_self();
+        in.realm.note_mutation();
     }
 }
 
@@ -2080,7 +2341,9 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
     // its new state to the click's listeners.
     bool const was_checked = (kind == Activation::Checkbox || kind == Activation::Radio) && control_checked_of(in, *subject);
     dom::Element* previous_radio = nullptr;
+    bool was_indeterminate = false;
     if (kind == Activation::Checkbox) {
+        was_indeterminate = subject->document().indeterminate.erase(subject) != 0;
         set_checkedness(in, *subject, !was_checked);
     } else if (kind == Activation::Radio) {
         dom::forms::each_in_radio_group(*subject, [&](dom::Element const& other) {
@@ -2097,6 +2360,10 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         // as it was, whatever type a listener gave it since, and the radio
         // button that was checked before it.
         if (kind == Activation::Checkbox) {
+            if (was_indeterminate)
+                subject->document().indeterminate.insert(subject);
+            else
+                subject->document().indeterminate.erase(subject);
             set_control_checked_of(in, *subject, was_checked);
         } else if (kind == Activation::Radio) {
             set_control_checked_of(in, *subject, was_checked);
@@ -2401,6 +2668,32 @@ void install_html_or_svg_element(Realm::Internals& in, js::Object& proto, bool w
 
 // --- The interfaces ---------------------------------------------------------------------
 
+void install_options_collection(Realm::Internals& in, js::Object& collection)
+{
+    // HTMLOptionsCollection (§2.7.2.3): the select's own length, choice
+    // and options, changed through its list of them.
+    auto const with_select = [](auto const& body) {
+        return [body](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            dom::Node* const select = collection_root(this_value);
+            if (!select || !select->is_element() || !static_cast<dom::Element&>(*select).is_html("select"))
+                return interp.throw_type_error("Illegal invocation");
+            return body(internals_of(interp), static_cast<dom::Element&>(*select), args);
+        };
+    };
+    define_getter(
+        in, collection, "length",
+        with_select([](Realm::Internals&, dom::Element& e, Args) -> Native { return js::Value::number(static_cast<double>(options_of(e).size())); }),
+        with_select([](Realm::Internals& internals, dom::Element& e, Args args) -> Native { return set_options_length(internals, e, js::argument(args, 0)); }));
+    define_getter(
+        in, collection, "selectedIndex",
+        with_select([](Realm::Internals& internals, dom::Element& e, Args) -> Native { return js::Value::number(selected_index_of(internals, e)); }),
+        with_select([](Realm::Internals& internals, dom::Element& e, Args args) -> Native { return set_selected_index(internals, e, js::argument(args, 0)); }));
+    define_operation(in.interpreter, collection, "add", 1,
+        with_select([](Realm::Internals& internals, dom::Element& e, Args args) -> Native { return add_option(internals, e, args); }));
+    define_operation(in.interpreter, collection, "remove", 1,
+        with_select([](Realm::Internals& internals, dom::Element& e, Args args) -> Native { return remove_option(internals, e, js::argument(args, 0)); }));
+}
+
 void install_html_elements(Realm::Internals& in, js::Object& html_element)
 {
     js::Interpreter& interpreter = in.interpreter;
@@ -2523,6 +2816,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             return js::Value::undefined();
         in_progress.push_back(&e);
         Realm::MouseInit init;
+        init.trusted = false;
         dispatch_with_activation(internals, e, true, [&] { return internals.realm.dispatch_mouse_event(e, "click", init); });
         in_progress.pop_back();
         return js::Value::undefined();
@@ -2800,11 +3094,25 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             });
         element_getter(in, proto, "list", [](Realm::Internals& internals, dom::Element& e) -> Native {
             dom::Attr const* list = e.find_attribute("list");
-            return internals.realm.wrap_or_null(list ? element_by_id(*internals.document, list->value) : nullptr);
+            // The first element of that id, when it is a datalist.
+            dom::Element* const named = list ? element_by_id(*internals.document, list->value) : nullptr;
+            return internals.realm.wrap_or_null(named && named->is_html("datalist") ? named : nullptr);
         });
         element_accessor(
-            in, proto, "indeterminate", [](Realm::Internals&, dom::Element&) -> Native { return js::Value::boolean(false); },
-            [](Realm::Internals&, dom::Element&, js::Value const&) -> Native { return js::Value::undefined(); });
+            in, proto, "indeterminate",
+            [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::boolean(e.document().indeterminate.contains(&e)); },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                bool const wanted = js::Interpreter::to_boolean(value);
+                if (wanted == e.document().indeterminate.contains(&e))
+                    return js::Value::undefined();
+                if (wanted)
+                    e.document().indeterminate.insert(&e);
+                else
+                    e.document().indeterminate.erase(&e);
+                e.mark_style_self();
+                internals.realm.note_mutation();
+                return js::Value::undefined();
+            });
         element_accessor(
             in, proto, "valueAsNumber",
             [](Realm::Internals& internals, dom::Element& e) -> Native {
@@ -2814,7 +3122,49 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 std::optional<double> const number = internals.interpreter.to_number(value);
                 if (!number)
                     return std::nullopt;
-                set_control_value_of(internals, e, std::isnan(*number) ? "" : js::number_to_utf8(*number));
+                if (std::isinf(*number))
+                    return internals.interpreter.throw_type_error("The value is infinite.");
+                std::string const type = dom::forms::input_type(e);
+                bool const dated = dom::forms::date_like(type);
+                if (!dated && type != "number" && type != "range")
+                    return internals.throw_dom_exception("InvalidStateError", "The control has no value as a number.");
+                std::string text;
+                if (!std::isnan(*number))
+                    text = dated ? dom::forms::date_like_text(type, *number).value_or(std::string()) : dom::forms::number_text(*number);
+                set_control_value_of(internals, e, std::move(text));
+                return js::Value::undefined();
+            });
+        // valueAsDate (§4.10.5.4): a date's, a month's first, a week's Monday,
+        // or a time on 1 January 1970; null for any other type.
+        element_accessor(
+            in, proto, "valueAsDate",
+            [](Realm::Internals& internals, dom::Element& e) -> Native {
+                std::string const type = dom::forms::input_type(e);
+                if (type != "date" && type != "month" && type != "week" && type != "time")
+                    return js::Value::null();
+                std::string const value = control_value_of(internals, e);
+                double const number = type == "month" ? dom::forms::value_as_number("date", value + "-01") : dom::forms::value_as_number(type, value);
+                if (std::isnan(number))
+                    return js::Value::null();
+                js::Interpreter& interp = internals.interpreter;
+                return js::Value::object(interp.heap().allocate<js::DateObject>(interp.intrinsics().date_prototype, number));
+            },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                std::string const type = dom::forms::input_type(e);
+                if (type != "date" && type != "month" && type != "week" && type != "time")
+                    return internals.throw_dom_exception("InvalidStateError", "The control has no value as a date.");
+                std::string text;
+                if (!value.is_nullish()) {
+                    if (!value.is_object() || value.as_object()->class_id() != js::Object::Class::Date)
+                        return internals.interpreter.throw_type_error("The value is not a Date.");
+                    double const time = static_cast<js::DateObject const*>(value.as_object())->time_value();
+                    if (!std::isnan(time)) {
+                        text = dom::forms::date_like_text(type == "month" ? "date" : type, time).value_or(std::string());
+                        if (type == "month" && text.size() > 3)
+                            text.resize(text.size() - 3);
+                    }
+                }
+                set_control_value_of(internals, e, std::move(text));
                 return js::Value::undefined();
             });
         install_text_selection(in, proto);
@@ -2856,7 +3206,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         install_form_control_common(in, proto);
         install_value_accessor(in, proto);
         element_accessor(
-            in, proto, "defaultValue", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(html::text_content(e)); },
+            in, proto, "defaultValue", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(dom::forms::child_text(e)); },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
                 std::optional<std::string> const text = string_of(internals, value);
                 if (!text)
@@ -2879,70 +3229,28 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         element_getter(in, proto, "type", [](Realm::Internals& internals, dom::Element& e) -> Native {
             return internals.string(e.has_attribute("multiple") ? "select-multiple" : "select-one");
         });
-        element_getter(in, proto, "options", [](Realm::Internals& internals, dom::Element& e) -> Native {
-            std::vector<dom::Node*> nodes;
-            for (dom::Element* option : options_of(e))
-                nodes.push_back(option);
-            js::Interpreter::Roots const roots(internals.interpreter);
-            js::Value const list = internals.interpreter.root(node_list(internals, nodes));
-            list.as_object()->set_prototype(internals.prototype("HTMLCollection"));
-            return list;
-        });
+        element_accessor(
+            in, proto, "options",
+            [](Realm::Internals& internals, dom::Element& e) -> Native {
+                return same_live_collection(internals, e, "options", "HTMLOptionsCollection", collect_options, true, Naming::Options);
+            },
+            [](Realm::Internals&, dom::Element&, js::Value const&) -> Native { return js::Value::undefined(); });
         element_accessor(
             in, proto, "length", [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::number(static_cast<double>(options_of(e).size())); },
-            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-                // HTML §4.10.7: a shorter length removes the last options, a
-                // longer one appends empty ones — up to 100,000 more, as the
-                // specification caps it.
-                std::optional<double> const number = internals.interpreter.to_number(value);
-                if (!number)
-                    return std::nullopt;
-                std::size_t const wanted = to_unsigned_long(*number);
-                std::vector<dom::Element*> const options = options_of(e);
-                if (wanted < options.size()) {
-                    for (std::size_t i = options.size(); i-- > wanted;)
-                        remove_node(internals, *options[i]);
-                } else if (wanted - options.size() <= 100000) {
-                    for (std::size_t i = options.size(); i < wanted; ++i) {
-                        dom::Element* option = e.document().create<dom::Element>(std::string(dom::ns::html), "option");
-                        Native const inserted = pre_insert(internals, e, *option, nullptr);
-                        if (!inserted)
-                            return std::nullopt;
-                    }
-                }
-                return js::Value::undefined();
-            });
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native { return set_options_length(internals, e, value); });
         element_getter(in, proto, "selectedOptions", [](Realm::Internals& internals, dom::Element& e) -> Native {
-            std::string const value = control_value_of(internals, e);
-            std::vector<dom::Node*> nodes;
-            for (dom::Element* option : options_of(e)) {
-                if (option_value(*option) == value) {
-                    nodes.push_back(option);
-                    break;
-                }
-            }
-            return node_list(internals, nodes);
+            return same_live_collection(
+                internals, e, "selectedOptions", "HTMLCollection",
+                [](Realm::Internals& its, dom::Node& root, std::vector<dom::Node*>& out) {
+                    for (dom::Element const* const option : selected_options_of(its, static_cast<dom::Element&>(root)))
+                        out.push_back(const_cast<dom::Element*>(option));
+                },
+                true, Naming::Chosen);
         });
         element_accessor(
             in, proto, "selectedIndex",
-            [](Realm::Internals& internals, dom::Element& e) -> Native {
-                std::string const value = control_value_of(internals, e);
-                std::vector<dom::Element*> const options = options_of(e);
-                for (std::size_t i = 0; i < options.size(); ++i) {
-                    if (option_value(*options[i]) == value)
-                        return js::Value::number(static_cast<double>(i));
-                }
-                return js::Value::number(-1);
-            },
-            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-                std::optional<double> const index = internals.interpreter.to_number(value);
-                if (!index)
-                    return std::nullopt;
-                std::vector<dom::Element*> const options = options_of(e);
-                if (*index >= 0 && *index < static_cast<double>(options.size()))
-                    set_control_value_of(internals, e, option_value(*options[static_cast<std::size_t>(*index)]));
-                return js::Value::undefined();
-            });
+            [](Realm::Internals& internals, dom::Element& e) -> Native { return js::Value::number(selected_index_of(internals, e)); },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native { return set_selected_index(internals, e, value); });
         element_method(in, proto, "item", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
             std::optional<double> const index = internals.interpreter.to_number(js::argument(args, 0));
             if (!index)
@@ -2964,39 +3272,16 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             }
             return js::Value::null();
         });
-        element_method(in, proto, "add", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
-            dom::Node* option = internals.realm.node_of(js::argument(args, 0));
-            if (!option)
-                return internals.interpreter.throw_type_error("parameter 1 is not of type 'HTMLOptionElement'");
-            js::Value const before = js::argument(args, 1);
-            dom::Node* reference = internals.realm.node_of(before);
-            if (!reference && before.is_number()) {
-                std::vector<dom::Element*> const options = options_of(e);
-                std::size_t const index = before.as_number() < 0 ? options.size() : to_unsigned_long(before.as_number());
-                if (index < options.size())
-                    reference = options[index];
-            }
-            if (!pre_insert(internals, e, *option, reference))
-                return std::nullopt;
-            return js::Value::undefined();
-        });
+        element_method(in, proto, "add", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native { return add_option(internals, e, args); });
         element_method(in, proto, "remove", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
-            if (args.empty()) {
-                remove_node(internals, e);
-                return js::Value::undefined();
-            }
-            std::optional<double> const index = internals.interpreter.to_number(args[0]);
-            if (!index)
-                return std::nullopt;
-            std::vector<dom::Element*> const options = options_of(e);
-            if (*index >= 0 && *index < static_cast<double>(options.size()))
-                remove_node(internals, *options[static_cast<std::size_t>(*index)]);
+            if (!args.empty())
+                return remove_option(internals, e, args[0]);
+            remove_node(internals, e);
             return js::Value::undefined();
         });
-
         js::Object& option = proto_of("HTMLOptionElement");
         element_accessor(
-            in, option, "value", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(option_value(e)); },
+            in, option, "value", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(dom::forms::option_value(e)); },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
                 std::optional<std::string> text = string_of(internals, value);
                 if (!text)
@@ -3007,20 +3292,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         element_accessor(
             in, option, "text",
             [](Realm::Internals& internals, dom::Element& e) -> Native {
-                std::string text = html::text_content(e);
-                std::string out;
-                bool pending = false;
-                for (char const c : text) {
-                    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f') {
-                        pending = !out.empty();
-                        continue;
-                    }
-                    if (pending)
-                        out += ' ';
-                    pending = false;
-                    out += c;
-                }
-                return internals.string(out);
+                return internals.string(dom::forms::option_text(e));
             },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
                 std::optional<std::string> const text = string_of(internals, value);
@@ -3030,30 +3302,50 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 return js::Value::undefined();
             });
         element_accessor(
-            in, option, "selected",
+            in, option, "label",
             [](Realm::Internals& internals, dom::Element& e) -> Native {
-                dom::Element* select = select_of(e);
-                if (!select)
-                    return js::Value::boolean(e.has_attribute("selected"));
-                return js::Value::boolean(control_value_of(internals, *select) == option_value(e));
+                // (An empty label is answered as it is, though the text is shown.)
+                for (dom::Attr const& attribute : e.attributes()) {
+                    if (attribute.namespace_uri.empty() && attribute.local_name == "label")
+                        return internals.string(attribute.value);
+                }
+                return internals.string(dom::forms::option_text(e));
             },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-                dom::Element* select = select_of(e);
-                if (js::Interpreter::to_boolean(value)) {
-                    if (select)
-                        set_control_value_of(internals, *select, option_value(e));
-                    else
-                        set_attribute(internals, e, "selected", "");
-                } else if (!select) {
-                    remove_attribute(internals, e, "selected");
+                std::optional<std::string> text = string_of(internals, value);
+                if (!text)
+                    return std::nullopt;
+                set_attribute(internals, e, "label", std::move(*text));
+                return js::Value::undefined();
+            });
+        element_accessor(
+            in, option, "selected",
+            [](Realm::Internals& internals, dom::Element& e) -> Native {
+                dom::Element const* const select = dom::forms::select_of(e);
+                if (!select)
+                    return js::Value::boolean(dirty_checked_of(internals, e).value_or(e.has_attribute("selected")));
+                std::vector<dom::Element const*> const selected = selected_options_of(internals, *select);
+                return js::Value::boolean(std::find(selected.begin(), selected.end(), &e) != selected.end());
+            },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                dom::Element const* const select = dom::forms::select_of(e);
+                bool const wanted = js::Interpreter::to_boolean(value);
+                if (select && wanted && !select->has_attribute("multiple")) {
+                    write_choice(internals, *select, { &e });
+                    return js::Value::undefined();
                 }
+                set_control_checked_of(internals, e, wanted);
+                // A drop-down whose choice was taken back shows its first
+                // option again.
+                if (select && !select->has_attribute("multiple"))
+                    set_control_checked_of(internals, *select, true);
                 return js::Value::undefined();
             });
         element_getter(in, option, "index", [](Realm::Internals&, dom::Element& e) -> Native {
-            dom::Element* select = select_of(e);
+            dom::Element const* const select = dom::forms::select_of(e);
             if (!select)
                 return js::Value::number(0);
-            std::vector<dom::Element*> const options = options_of(*select);
+            std::vector<dom::Element const*> const options = dom::forms::select_options(*select);
             for (std::size_t i = 0; i < options.size(); ++i) {
                 if (options[i] == &e)
                     return js::Value::number(static_cast<double>(i));
@@ -3066,6 +3358,39 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                     return js::Value::object(internals.wrap(*node));
             }
             return js::Value::null();
+        });
+    }
+
+    // Meters and progress bars (§4.10.13, §4.10.14): their numbers as they
+    // are shown, each held within its ends.
+    {
+        js::Object& meter = proto_of("HTMLMeterElement");
+        install_labels(in, meter);
+        auto const gauge_number = [&in](js::Object& proto, std::string const& name, dom::forms::Gauge (*read)(dom::Element const&), double dom::forms::Gauge::* part) {
+            element_accessor(
+                in, proto, name, [read, part](Realm::Internals&, dom::Element& e) -> Native { return js::Value::number(read(e).*part); },
+                [name](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                    std::optional<double> const number = internals.interpreter.to_number(value);
+                    if (!number)
+                        return std::nullopt;
+                    if (!std::isfinite(*number))
+                        return internals.interpreter.throw_type_error("The value is not a finite number.");
+                    set_attribute(internals, e, name, dom::forms::number_text(*number));
+                    return js::Value::undefined();
+                });
+        };
+        gauge_number(meter, "value", dom::forms::meter_gauge, &dom::forms::Gauge::value);
+        gauge_number(meter, "min", dom::forms::meter_gauge, &dom::forms::Gauge::min);
+        gauge_number(meter, "max", dom::forms::meter_gauge, &dom::forms::Gauge::max);
+        gauge_number(meter, "low", dom::forms::meter_gauge, &dom::forms::Gauge::low);
+        gauge_number(meter, "high", dom::forms::meter_gauge, &dom::forms::Gauge::high);
+        gauge_number(meter, "optimum", dom::forms::meter_gauge, &dom::forms::Gauge::optimum);
+        js::Object& progress = proto_of("HTMLProgressElement");
+        install_labels(in, progress);
+        gauge_number(progress, "value", dom::forms::progress_gauge, &dom::forms::Gauge::value);
+        element_getter(in, progress, "position", [](Realm::Internals&, dom::Element& e) -> Native {
+            dom::forms::Gauge const gauge = dom::forms::progress_gauge(e);
+            return js::Value::number(gauge.determinate ? gauge.position() : -1);
         });
     }
 
@@ -3196,7 +3521,56 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 false, Naming::Elements);
         });
         install_form_control_common(in, proto_of("HTMLOutputElement"));
-        install_value_accessor(in, proto_of("HTMLOutputElement"));
+        // An output (§4.10.12): its value is its text, and what it had been
+        // given before a script set the value is its default.
+        js::Object& output = proto_of("HTMLOutputElement");
+        element_getter(in, output, "type", [](Realm::Internals& internals, dom::Element&) -> Native { return internals.string("output"); });
+        element_accessor(
+            in, output, "value", [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(html::text_content(e)); },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                std::optional<std::string> const text = string_of(internals, value);
+                if (!text)
+                    return std::nullopt;
+                e.document().output_defaults.try_emplace(&e, html::text_content(e));
+                replace_children_with_text(internals, e, *text);
+                return js::Value::undefined();
+            });
+        element_accessor(
+            in, output, "defaultValue",
+            [](Realm::Internals& internals, dom::Element& e) -> Native {
+                auto const it = e.document().output_defaults.find(&e);
+                return internals.string(it == e.document().output_defaults.end() ? html::text_content(e) : it->second);
+            },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                std::optional<std::string> text = string_of(internals, value);
+                if (!text)
+                    return std::nullopt;
+                if (auto const it = e.document().output_defaults.find(&e); it != e.document().output_defaults.end())
+                    it->second = std::move(*text);
+                else
+                    replace_children_with_text(internals, e, *text);
+                return js::Value::undefined();
+            });
+        // A legend's form is its fieldset's (§4.10.16).
+        element_getter(in, proto_of("HTMLLegendElement"), "form", [](Realm::Internals& internals, dom::Element& e) -> Native {
+            dom::Node* const parent = e.parent();
+            if (!parent || !parent->is_element() || !static_cast<dom::Element*>(parent)->is_html("fieldset"))
+                return js::Value::null();
+            return internals.realm.wrap_or_null(form_owner_of(internals, static_cast<dom::Element&>(*parent)));
+        });
+        element_getter(in, proto_of("HTMLDataListElement"), "options", [](Realm::Internals& internals, dom::Element& e) -> Native {
+            return same_live_collection(
+                internals, e, "options", "HTMLCollection",
+                [](Realm::Internals&, dom::Node& root, std::vector<dom::Node*>& out) {
+                    std::vector<dom::Node*> descendants;
+                    collect_descendants(root, descendants);
+                    for (dom::Node* const node : descendants) {
+                        if (node->is_element() && static_cast<dom::Element*>(node)->is_html("option"))
+                            out.push_back(node);
+                    }
+                },
+                false, Naming::Elements);
+        });
     }
 
     // Scripts, styles, links, metas.
@@ -3427,36 +3801,6 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             return js::Value::undefined();
         });
     }
-    // A meter's six numbers, and a progress bar's value, read their content
-    // attribute as a number. The progress bar has only value and max, and its
-    // max is an ordinary reflection limited to numbers greater than zero
-    // (idl/html-elements.idl), so nothing here may overwrite it.
-    for (std::string_view const name : { "HTMLProgressElement", "HTMLMeterElement" }) {
-        js::Object& proto = proto_of(name);
-        bool const meter = name == "HTMLMeterElement";
-        for (std::string_view const attribute : { "value", "max", "min", "low", "high", "optimum" }) {
-            if (!meter && attribute != "value")
-                continue;
-            std::string const attribute_name(attribute);
-            element_accessor(
-                in, proto, attribute,
-                [attribute_name](Realm::Internals&, dom::Element& e) -> Native {
-                    dom::Attr const* found = e.find_attribute(attribute_name);
-                    if (!found)
-                        return js::Value::number(attribute_name == "max" ? 1 : 0);
-                    return js::Value::number(js::string_to_number(js::utf16_from_utf8(found->value)));
-                },
-                [attribute_name](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-                    std::optional<double> const number = internals.interpreter.to_number(value);
-                    if (!number)
-                        return std::nullopt;
-                    set_attribute(internals, e, attribute_name, js::number_to_utf8(*number));
-                    return js::Value::undefined();
-                });
-        }
-        if (!meter) // a progress bar's position; a meter has none
-            element_getter(in, proto, "position", [](Realm::Internals&, dom::Element&) -> Native { return js::Value::number(-1); });
-    }
     element_getter(in, proto_of("HTMLTemplateElement"), "content", [](Realm::Internals& internals, dom::Element& e) -> Native {
         return js::Value::object(internals.wrap(content_container(e)));
     });
@@ -3510,8 +3854,13 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                     return std::nullopt;
                 option->attributes().push_back(dom::Attr { "value", std::move(*value), "", "" });
             }
-            if (args.size() > 2 && js::Interpreter::to_boolean(args[2]))
+            bool const marked = args.size() > 2 && js::Interpreter::to_boolean(args[2]);
+            bool const selected = args.size() > 3 && js::Interpreter::to_boolean(args[3]);
+            if (marked)
                 option->attributes().push_back(dom::Attr { "selected", "", "", "" });
+            // Its selectedness is the fourth argument's, whatever the markup.
+            if (marked != selected)
+                set_control_checked_of(internals, *option, selected);
             return js::Value::object(internals.wrap(*option));
         });
     option_constructor->take_prototype_from_new_target();

@@ -1,0 +1,104 @@
+# Drop-downs and list boxes: opened with the mouse and the keyboard, moved in,
+# searched by typing, scrolled; what the page hears, and what a form sends.
+resize 560 420
+open selects.html
+
+# A press opens the list, with the choice lit; nothing is chosen by that.
+click 60 105
+assert-menus 1
+key escape
+assert-menus 0
+assert-no-text last:
+
+# The keys move in the open list and Enter takes the row.
+click 60 105
+key down
+key down
+key enter
+assert-menus 0
+assert-text last: input change long=r32
+click 60 105
+key end
+key enter
+assert-text last: input change long=r60
+click 60 105
+key home
+key enter
+assert-text last: input change long=r1
+
+# Taking the row that was chosen already says nothing.
+click 200 105
+menu-click 0 0
+assert-text last: input change groups=Plain
+click 60 105
+key enter
+assert-text last: input change groups=Plain
+
+# Typing finds a row by what it says; Alt+Down opens the list, F4 too.
+key alt+down
+assert-menus 1
+type row number 7
+key enter
+assert-text last: input change long=r7
+key f4
+assert-menus 1
+key f4
+assert-menus 0
+
+# Closed, the arrows choose at once, and typing does.
+key down
+assert-text last: input change long=r8
+key up
+key up
+assert-text last: input change long=r6
+
+# The wheel scrolls a long list, and the row under the pointer is taken.
+click 60 105
+wheel-at 60 200 -20
+menu-click 0 59
+assert-text last: input change long=r60
+
+# A label, a disabled option and a divider cannot be taken.
+click 200 105
+key end
+key up
+key enter
+assert-text last: input change groups=Cherry
+click 200 105
+menu-click 0 1
+assert-menus 1
+menu-click 0 3
+assert-menus 1
+key up
+key enter
+assert-text last: input change groups=Apple
+
+# A disabled one does not open.
+click 320 105
+assert-menus 0
+
+# A list box: a press takes a row, a drag the rows it passes and says so once.
+click 40 194
+assert-text last: input change many=Dog data:
+drag 40 146 40 194
+assert-text last: input change many=Ant,Bee,Cat,Dog data:
+assert-text many=Ant&many=Bee&many=Cat&many=Dog
+click 40 162
+assert-text last: input change many=Bee data:
+
+# Its keys: Shift takes the rows on the way, Ctrl+A all that can be taken.
+key shift+down
+assert-text last: input change many=Bee,Cat data:
+key ctrl+a
+assert-text last: input change many=Ant,Bee,Cat,Dog,Eel,Gnu data:
+key home
+assert-text last: input change many=Ant data:
+key end
+assert-text last: input change many=Gnu data:
+
+# One that takes a single choice has none to begin with.
+click 140 162
+assert-text last: input change one=Green data:
+key down
+assert-text last: input change one=Blue data:
+assert-text one=Blue end

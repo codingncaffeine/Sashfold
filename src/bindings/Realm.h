@@ -406,7 +406,7 @@ struct HostHooks {
     // A form control's live value and checkedness (what the reader typed or
     // toggled), and setting them; without these the attributes answer.
     std::function<std::optional<std::string>(dom::Element const&)> control_value;
-    std::function<void(dom::Element const&, std::string_view)> set_control_value;
+    std::function<void(dom::Element const&, std::optional<std::string>)> set_control_value; // nothing: the markup's again
     // A text control's selection as the host keeps it (the user's caret and
     // what they selected, dom::forms::TextSelection), and setting it; without
     // these the realm keeps its own.
@@ -422,7 +422,7 @@ struct HostHooks {
     std::function<std::optional<dom::forms::TextSelection>(dom::Element const&)> control_selection;
     std::function<void(dom::Element const&, dom::forms::TextSelection const&)> set_control_selection;
     std::function<std::optional<bool>(dom::Element const&)> control_checked;
-    std::function<void(dom::Element const&, bool)> set_control_checked;
+    std::function<void(dom::Element const&, std::optional<bool>)> set_control_checked;
     // Focus: element.focus(), element.blur() (null), document.activeElement.
     std::function<void(dom::Element const*)> focus;
     std::function<dom::Element const*()> focused;
@@ -691,6 +691,7 @@ struct MouseInit {
     bool alt = false;
     bool meta = false;
     bool pointer = false; // a PointerEvent (pointerId 1, "mouse") rather than a MouseEvent
+    bool trusted = true; // false for a script's own click()
     dom::Element* related_target = nullptr; // mouseover/out, enter/leave: the other element
 };
 // What a release gave: the click, where it fired (the nearest common

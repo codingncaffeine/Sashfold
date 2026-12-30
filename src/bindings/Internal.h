@@ -2047,7 +2047,9 @@ js::Value node_list(Realm::Internals&, std::vector<dom::Node*> const& nodes);
 // the several that share one, or document.all's collection of them (by name
 // only the elements HTML §2.7.2.1 lists). The same_ form is a [SameObject] attribute's,
 // kept on the root's wrapper under `key`.
-enum class Naming : std::uint8_t { None, Elements, Controls, All };
+// (A select's options, which a script may also write by number, and the
+// chosen ones, which change with the state of the controls.)
+enum class Naming : std::uint8_t { None, Elements, Controls, All, Options, Chosen };
 using CollectMembers = std::function<void(Realm::Internals&, dom::Node& root, std::vector<dom::Node*>& out)>;
 js::Value live_collection(Realm::Internals&, dom::Node& root, std::string_view interface, CollectMembers, bool attributes, Naming);
 js::Value same_live_collection(Realm::Internals&, dom::Node& root, std::string_view key, std::string_view interface, CollectMembers,
@@ -2055,6 +2057,11 @@ js::Value same_live_collection(Realm::Internals&, dom::Node& root, std::string_v
 // A NodeList's or HTMLCollection's length and item(i) (null past the end),
 // live or not; nothing for any other value. namedItem() of a live one.
 std::optional<std::size_t> collection_length(js::Value const&);
+// What a live collection is found under; null for any other value.
+dom::Node* collection_root(js::Value const&);
+// options[index] = value: an option put there, the ones before it made, or
+// with null the one there removed.
+std::optional<bool> set_option_at(Realm::Internals&, dom::Element& select, std::size_t index, js::Value const&);
 js::Value collection_item(js::Value const&, std::size_t index);
 std::optional<js::Value> collection_named_item(js::Value const&, std::string_view name);
 
@@ -2583,6 +2590,12 @@ BlobObject* file_object_for(Realm::Internals&, dom::forms::ChosenFile const&);
 void clamp_text_selection_to(Realm::Internals&, dom::Element const&, std::size_t length);
 bool control_checked_of(Realm::Internals&, dom::Element const&);
 void set_control_checked_of(Realm::Internals&, dom::Element const&, bool checked);
+// What the reader or a script said of a control's checkedness, an option's
+// selectedness, or a select left empty; nothing while the markup's stands.
+std::optional<bool> dirty_checked_of(Realm::Internals&, dom::Element const&);
+std::vector<dom::Element const*> selected_options_of(Realm::Internals&, dom::Element const& select);
+void control_attribute_changed(Realm::Internals&, dom::Element&, std::string_view name, std::optional<std::string> const& old_value);
+void copy_control_state(Realm::Internals&, dom::Element const& source, dom::Element& clone);
 // Focus moves: the hook, the events, the fallback (HtmlElements.cpp).
 // move_focus without options is the focusing steps alone (autofocus, blur,
 // the fixup): nothing scrolled. With them it is element.focus()'s.

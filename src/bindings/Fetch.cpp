@@ -554,7 +554,7 @@ void collect_form_entries(Realm::Internals& in, dom::Element const& form, FormDa
                 internals_form_entries(in, *element, data.entries);
             std::string const tag = lowercase(element->local_name());
             std::string const name = attribute_or_empty(*element, "name");
-            bool const disabled = element->has_attribute("disabled");
+            bool const disabled = dom::forms::actually_disabled(*element);
             if (!custom && !name.empty() && !disabled) {
                 if (tag == "input") {
                     std::string const type = lowercase(attribute_or_empty(*element, "type"));
@@ -580,7 +580,12 @@ void collect_form_entries(Realm::Internals& in, dom::Element const& form, FormDa
                     } else if (type != "submit" && type != "button" && type != "reset" && type != "image") {
                         data.entries.push_back({ name, control_value_of(in, *element), nullptr, "" });
                     }
-                } else if (tag == "textarea" || tag == "select") {
+                } else if (tag == "select") {
+                    for (dom::Element const* const option : selected_options_of(in, *element)) {
+                        if (!dom::forms::actually_disabled(*option))
+                            data.entries.push_back({ name, dom::forms::option_value(*option), nullptr, "" });
+                    }
+                } else if (tag == "textarea") {
                     data.entries.push_back({ name, control_value_of(in, *element), nullptr, "" });
                 }
             }

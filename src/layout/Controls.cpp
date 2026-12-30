@@ -1,5 +1,7 @@
 #include "layout/Controls.h"
 
+#include <algorithm>
+
 #include "core/Ascii.h"
 #include "dom/Dom.h"
 
@@ -36,20 +38,36 @@ void gather_text(dom::Node const& node, std::string& out)
 }
 
 // The <option> children of a select or an optgroup, in order.
-void collect_options(dom::Node const& node, SelectOptions& options, std::optional<std::size_t>& marked)
+void collect_rows(dom::Node const& node, bool grouped, bool disabled, std::vector<SelectRow>& rows)
 {
     for (dom::Node const* child : node.children()) {
         if (!child->is_element())
             continue;
         auto const& element = static_cast<dom::Element const&>(*child);
+        if (element.has_attribute("hidden"))
+            continue;
         if (element.is_html("option")) {
-            std::string const text = element_text(element);
-            options.labels.push_back(attribute_or(element, "label", text));
-            options.values.push_back(attribute_or(element, "value", text));
-            if (!marked && element.has_attribute("selected"))
-                marked = options.labels.size() - 1;
+            SelectRow row;
+            row.label = dom::forms::option_label(element);
+            row.option = &element;
+            row.disabled = disabled || element.has_attribute("disabled");
+            row.grouped = grouped;
+            rows.push_back(std::move(row));
         } else if (element.is_html("optgroup")) {
-            collect_options(element, options, marked);
+            if (grouped)
+                continue;
+            SelectRow row;
+            row.label = attribute_or(element, "label", "");
+            row.disabled = element.has_attribute("disabled");
+            bool const off = row.disabled;
+            rows.push_back(std::move(row));
+            collect_rows(element, true, off, rows);
+        } else if (element.is_html("hr")) {
+            SelectRow row;
+            row.line = true;
+            rows.push_back(std::move(row));
+        } else if (!element.is_html("select") && !element.is_html("datalist")) {
+            collect_rows(element, grouped, disabled, rows);
         }
     }
 }
@@ -79,6 +97,10 @@ ControlKind control_kind(dom::Element const& element)
         return ControlKind::Hidden;
     if (type == "file")
         return ControlKind::File;
+    if (type == "range")
+        return ControlKind::Range;
+    if (type == "color")
+        return ControlKind::Color;
     return ControlKind::Text;
 }
 
@@ -125,46 +147,51 @@ std::string element_text(dom::Element const& element)
     return out;
 }
 
-SelectOptions select_options(dom::Element const& select, ControlStates const* states)
+dom::forms::LiveChoice live_choice(ControlStates const* states)
 {
-    SelectOptions options;
-    std::optional<std::size_t> marked;
-    collect_options(select, options, marked);
-    options.selected = marked.value_or(0);
-    // The live value names the selected option.
-    if (ControlState const* state = states ? states->find(select) : nullptr;
-        state && state->value) {
-        for (std::size_t i = 0; i < options.values.size(); ++i) {
-            if (options.values[i] == *state->value) {
-                options.selected = i;
-                break;
-            }
-        }
-    }
-    return options;
+    return [states](dom::Element const& element) -> std::optional<bool> {
+        ControlState const* const state = states ? states->find(element) : nullptr;
+        return state ? state->checked : std::nullopt;
+    };
+}
+
+std::vector<dom::Element const*> selected_options(dom::Element const& select, ControlStates const* states)
+{
+    return dom::forms::selected_options(select, live_choice(states));
+}
+
+std::vector<SelectRow> select_rows(dom::Element const& select, ControlStates const* states)
+{
+    std::vector<SelectRow> rows;
+    collect_rows(select, false, false, rows);
+    std::vector<dom::Element const*> const selected = selected_options(select, states);
+    for (SelectRow& row : rows)
+        row.selected = row.option && std::find(selected.begin(), selected.end(), row.option) != selected.end();
+    return rows;
 }
 
 std::string control_value(dom::Element const& element, ControlStates const* states)
 {
-    if (ControlState const* state = states ? states->find(element) : nullptr;
-        state && state->value)
-        return *state->value;
-    switch (control_kind(element)) {
-    case ControlKind::TextArea: {
+    ControlKind const kind = control_kind(element);
+    if (kind == ControlKind::Select) {
+        std::vector<dom::Element const*> const selected = selected_options(element, states);
+        return selected.empty() ? std::string() : dom::forms::option_value(*selected.front());
+    }
+    ControlState const* const state = states ? states->find(element) : nullptr;
+    if (kind == ControlKind::Checkbox || kind == ControlKind::Radio)
+        return attribute_or(element, "value", "on");
+    if (kind == ControlKind::TextArea) {
+        if (state && state->value)
+            return *state->value;
         std::string text;
         gather_text(element, text);
         return text;
     }
-    case ControlKind::Select: {
-        SelectOptions const options = select_options(element, states);
-        return options.values.empty() ? std::string() : options.values[options.selected];
-    }
-    case ControlKind::Checkbox:
-    case ControlKind::Radio:
-        return attribute_or(element, "value", "on");
-    default:
-        return attribute_or(element, "value", "");
-    }
+    std::string value = state && state->value ? *state->value : attribute_or(element, "value", "");
+    // What a range or a color well shows is always a value of its kind.
+    if (kind == ControlKind::Range || kind == ControlKind::Color)
+        return dom::forms::sanitize_value(element, dom::forms::input_type(element), std::move(value));
+    return value;
 }
 
 bool control_checked(dom::Element const& element, ControlStates const* states)
@@ -191,14 +218,18 @@ std::string control_caption(dom::Element const& element, ControlStates const* st
         return kind == ControlKind::Submit ? "Submit" : "";
     }
     case ControlKind::Select: {
-        SelectOptions const options = select_options(element, states);
-        return options.labels.empty() ? std::string() : options.labels[options.selected];
+        if (dom::forms::is_list_box(element))
+            return {};
+        std::vector<dom::Element const*> const selected = selected_options(element, states);
+        return selected.empty() ? std::string() : dom::forms::option_label(*selected.front());
     }
     case ControlKind::File:
         return "Choose File";
     case ControlKind::Checkbox:
     case ControlKind::Radio:
     case ControlKind::Hidden:
+    case ControlKind::Range:
+    case ControlKind::Color:
         return "";
     default:
         return control_value(element, states);

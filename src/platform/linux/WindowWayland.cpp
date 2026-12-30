@@ -416,6 +416,7 @@ Key named_key(std::uint32_t keysym)
     case 0xff57: case 0xff9c: return Key::End;
     case 0xff55: case 0xff9a: return Key::PageUp;
     case 0xff56: case 0xff9b: return Key::PageDown;
+    case 0xffc1: return Key::F4;
     case 0xffc2: return Key::F5;
     case 0xffc7: return Key::F10;
     case 0xffc9: return Key::F12;

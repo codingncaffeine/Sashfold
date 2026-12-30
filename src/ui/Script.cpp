@@ -123,7 +123,7 @@ std::optional<KeyEvent> parse_chord(std::string const& chord)
         { "tab", Key::Tab }, { "space", Key::Space }, { "left", Key::Left },
         { "right", Key::Right }, { "up", Key::Up }, { "down", Key::Down }, { "home", Key::Home },
         { "end", Key::End }, { "pageup", Key::PageUp }, { "pagedown", Key::PageDown },
-        { "f5", Key::F5 }, { "f10", Key::F10 }, { "f12", Key::F12 }, { "menu", Key::Menu },
+        { "f4", Key::F4 }, { "f5", Key::F5 }, { "f10", Key::F10 }, { "f12", Key::F12 }, { "menu", Key::Menu },
     };
     for (auto const& [text, key] : named) {
         if (name == text) {

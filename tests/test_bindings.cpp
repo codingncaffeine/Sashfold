@@ -1998,6 +1998,36 @@ void test_form_controls_without_a_host()
     CHECK_EQ(page->string("sel.value + '|' + sel.options[2].selected + '|' + sel.options[1].selected + '|' + sel.selectedOptions.length"), "C|true|false|1");
     page->eval("sel.value = 'a';");
     CHECK_EQ(page->number("sel.selectedIndex"), 0);
+    // Options with one value between them are each their own choice, and the
+    // collection of them is one an index can be written to.
+    page->eval("var two = document.createElement('select'); two.innerHTML = '<option value=x>1<option value=x>2<optgroup label=g><option>3</optgroup>';");
+    page->eval("two.selectedIndex = 1;");
+    CHECK_EQ(page->string("two.value + two.selectedIndex + two.selectedOptions[0].text"), "x12");
+    CHECK_EQ(page->string("Object.prototype.toString.call(two.options) + two.options.length + two.options.selectedIndex"), "[object HTMLOptionsCollection]31");
+    page->eval("two.options[3] = new Option('4', 'four', false, true);");
+    CHECK_EQ(page->string("two.value + two.length + two.options[3].index"), "four43");
+    page->eval("two.options[0] = null; two.options.length = 2;");
+    CHECK_EQ(page->string("[...two.options].map(o => o.text).join() + two.selectedIndex"), "2,30");
+    // Several at once, let go of one by one.
+    page->eval("two.multiple = true; two.options[0].selected = true; two.options[1].selected = true;");
+    CHECK_EQ(page->number("two.selectedOptions.length"), 2);
+    page->eval("two.options[0].selected = false;");
+    CHECK_EQ(page->string("[...two.selectedOptions].map(o => o.text).join()"), "3");
+    page->eval("two.options[1].selected = false;");
+    CHECK_EQ(page->string("two.selectedIndex + two.value"), "-1");
+    // An output's value is its text, and a reset puts back what it had.
+    page->eval("var o = document.createElement('output'); f.append(o); o.textContent = 'was'; o.value = 'is';");
+    CHECK_EQ(page->string("o.textContent + o.defaultValue + o.type"), "iswasoutput");
+    page->eval("f.reset(); o.remove();");
+    CHECK_EQ(page->string("o.value"), "was");
+    page->eval("sel.value = 'a';");
+    // Meters and progress bars answer with numbers held within their ends.
+    page->eval("var m = document.createElement('meter'); m.min = 10; m.max = 20; m.setAttribute('value', '30'); m.low = 5;");
+    CHECK_EQ(page->string("[m.value, m.low, m.high, m.optimum].join()"), "20,10,20,15");
+    page->eval("var g = document.createElement('progress');");
+    CHECK_EQ(page->number("g.position"), -1);
+    page->eval("g.max = 4; g.value = 1;");
+    CHECK_EQ(page->number("g.position"), 0.25);
     CHECK_EQ(page->string("ta.value + '|' + ta.defaultValue + '|' + ta.textLength"), "default text|default text|12");
     page->eval("ta.value = 'new';");
     CHECK_EQ(page->string("ta.value + '|' + ta.textContent"), "new|default text");

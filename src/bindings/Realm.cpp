@@ -408,6 +408,8 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
     window_handler_attribute_written(in, element, local_name);
     if (local_name == "open" && element.is_html("details"))
         details_open_written(in, element, old_value.has_value());
+    if (local_name == "type" || local_name == "selected" || local_name == "checked")
+        control_attribute_changed(in, element, local_name, old_value);
     if (local_name == "popover")
         popover_attribute_written(in, element, old_value);
     switch (container_kind(element)) {
@@ -1047,6 +1049,10 @@ void Realm::Internals::give_document_states()
     document->live_checked = [here, self](dom::Element const& element) -> std::optional<bool> {
         if (here.expired())
             return std::nullopt;
+        // An option's, and a select's, only as far as one was chosen
+        // (dom::forms::LiveChoice).
+        if (element.is_html("option") || element.is_html("select"))
+            return dirty_checked_of(*self, element);
         return control_checked_of(*self, element);
     };
     document->live_value = [here, self](dom::Element const& element) -> std::optional<std::string> {
@@ -4989,7 +4995,7 @@ bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, Mouse
     bool const boundary_pair = type == "mouseenter" || type == "mouseleave" || type == "pointerenter" || type == "pointerleave";
     EventObject* event = in.new_event(init.pointer ? "PointerEvent" : "MouseEvent", type, !boundary_pair, !boundary_pair);
     in.interpreter.root(js::Value::object(event));
-    event->is_trusted = true;
+    event->is_trusted = init.trusted;
     event->composed = true;
     event->client_x = init.client_x;
     event->client_y = init.client_y;

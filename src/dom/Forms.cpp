@@ -1,5 +1,7 @@
 #include "dom/Forms.h"
 
+#include "css/ColorInput.h"
+
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -32,10 +34,15 @@ std::string attribute_lower(dom::Element const& element, std::string_view name)
 // An <input>'s type keyword: "text" when it is missing or unknown.
 std::string input_type(dom::Element const& element)
 {
+    return input_type_of(attribute_lower(element, "type"));
+}
+
+std::string input_type_of(std::string_view attribute)
+{
     static constexpr std::string_view known[] = { "hidden", "text", "search", "tel", "url", "email", "password",
         "date", "month", "week", "time", "datetime-local", "number", "range", "color", "checkbox", "radio", "file",
         "submit", "image", "reset", "button" };
-    std::string const type = attribute_lower(element, "type");
+    std::string type = lowercased(attribute);
     for (std::string_view const keyword : known) {
         if (type == keyword)
             return type;
@@ -174,54 +181,241 @@ bool actually_disabled(dom::Element const& element)
     return element.has_attribute("disabled") || disabled_by_fieldset(element);
 }
 
-// The select an option belongs to, through an optgroup.
 dom::Element const* select_of(dom::Element const& option)
 {
-    dom::Element const* parent = element_parent(option);
-    if (parent && parent->is_html("optgroup"))
-        parent = element_parent(*parent);
-    return parent && parent->is_html("select") ? parent : nullptr;
+    bool grouped = false;
+    for (dom::Element const* at = element_parent(option); at; at = element_parent(*at)) {
+        if (at->is_html("select"))
+            return at;
+        if (at->is_html("option") || at->is_html("hr") || at->is_html("datalist"))
+            return nullptr;
+        if (at->is_html("optgroup") && std::exchange(grouped, true))
+            return nullptr;
+    }
+    return nullptr;
 }
 
-template<typename Each> void each_option(dom::Element const& select, Each const& each)
+namespace {
+
+void gather_options(dom::Node const& node, bool grouped, std::vector<dom::Element const*>& out)
 {
-    for (dom::Node const* node : select.children()) {
-        if (!node->is_element())
+    for (dom::Node const* child : node.children()) {
+        if (!child->is_element())
             continue;
-        auto const& child = static_cast<dom::Element const&>(*node);
-        if (child.is_html("option")) {
-            if (!each(child))
-                return;
-        } else if (child.is_html("optgroup")) {
-            for (dom::Node const* inner : child.children()) {
-                if (inner->is_element() && static_cast<dom::Element const*>(inner)->is_html("option")
-                    && !each(static_cast<dom::Element const&>(*inner)))
-                    return;
-            }
+        auto const& element = static_cast<dom::Element const&>(*child);
+        if (element.is_html("option")) {
+            out.push_back(&element);
+            continue;
+        }
+        if (element.is_html("select") || element.is_html("hr") || element.is_html("datalist"))
+            continue;
+        bool const group = element.is_html("optgroup");
+        if (group && grouped)
+            continue;
+        gather_options(element, grouped || group, out);
+    }
+}
+
+// An attribute in no namespace, which is what these elements read.
+dom::Attr const* plain_attribute(dom::Element const& element, std::string_view name)
+{
+    for (dom::Attr const& attribute : element.attributes()) {
+        if (attribute.namespace_uri.empty() && attribute.local_name == name)
+            return &attribute;
+    }
+    return nullptr;
+}
+
+void gather_option_text(dom::Node const& node, std::string& out)
+{
+    for (dom::Node const* child : node.children()) {
+        if (child->is_text()) {
+            out += static_cast<dom::Text const*>(child)->data;
+        } else if (child->is_element()) {
+            auto const& element = static_cast<dom::Element const&>(*child);
+            if (!element.is_html("script") && !element.is_svg("script"))
+                gather_option_text(element, out);
         }
     }
 }
 
-// An option's selectedness: its selected attribute, or — in a select that
-// shows one option and has none selected — being the first that is not
-// disabled (§4.10.7's selectedness setting algorithm).
+}
+
+std::vector<dom::Element const*> select_options(dom::Element const& select)
+{
+    std::vector<dom::Element const*> out;
+    gather_options(select, false, out);
+    return out;
+}
+
+std::string child_text(dom::Element const& element)
+{
+    std::string out;
+    for (dom::Node const* const child : element.children()) {
+        if (child->is_text())
+            out += static_cast<dom::Text const*>(child)->data;
+    }
+    return out;
+}
+
+std::string normalized_newlines(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\r') {
+            out += text[i];
+            continue;
+        }
+        out += '\n';
+        if (i + 1 < text.size() && text[i + 1] == '\n')
+            ++i;
+    }
+    return out;
+}
+
+dom::Element const* form_owner(dom::Element const& element)
+{
+    if (dom::Attr const* const named = element.find_attribute("form"); named && element.is_connected()) {
+        if (named->value.empty())
+            return nullptr;
+        auto const find = [&](auto const& self, dom::Node const& node) -> dom::Element const* {
+            for (dom::Node const* const child : node.children()) {
+                if (child->is_element()) {
+                    auto const& candidate = static_cast<dom::Element const&>(*child);
+                    if (dom::Attr const* const id = candidate.find_attribute("id"); id && id->value == named->value)
+                        return &candidate;
+                }
+                if (dom::Element const* const found = self(self, *child))
+                    return found;
+            }
+            return nullptr;
+        };
+        dom::Element const* const found = find(find, element.root());
+        return found && found->is_html("form") ? found : nullptr;
+    }
+    for (dom::Element const* ancestor = element_parent(element); ancestor; ancestor = element_parent(*ancestor)) {
+        if (ancestor->is_html("form"))
+            return ancestor;
+    }
+    return nullptr;
+}
+
+std::string option_text(dom::Element const& option)
+{
+    std::string raw;
+    gather_option_text(option, raw);
+    std::string out;
+    bool space = false;
+    for (char const c : raw) {
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r') {
+            space = !out.empty();
+            continue;
+        }
+        if (std::exchange(space, false))
+            out += ' ';
+        out += c;
+    }
+    return out;
+}
+
+std::string option_value(dom::Element const& option)
+{
+    dom::Attr const* const value = plain_attribute(option, "value");
+    return value ? value->value : option_text(option);
+}
+
+std::string option_label(dom::Element const& option)
+{
+    dom::Attr const* const label = plain_attribute(option, "label");
+    return label && !label->value.empty() ? label->value : option_text(option);
+}
+
+int select_display_size(dom::Element const& select)
+{
+    if (dom::Attr const* const size = select.find_attribute("size")) {
+        if (std::optional<double> const rows = leading_number(size->value); rows && *rows >= 1)
+            return static_cast<int>(std::min(*rows, 10000.0));
+    }
+    return select.has_attribute("multiple") ? 4 : 1;
+}
+
+bool is_list_box(dom::Element const& select)
+{
+    return select.has_attribute("multiple") || select_display_size(select) > 1;
+}
+
+std::vector<dom::Element const*> selected_options(dom::Element const& select, LiveChoice const& live)
+{
+    std::vector<dom::Element const*> const options = select_options(select);
+    std::vector<dom::Element const*> out;
+    bool const multiple = select.has_attribute("multiple");
+    dom::Element const* chosen = nullptr;
+    dom::Element const* marked = nullptr;
+    bool all_deselected = true;
+    for (dom::Element const* const option : options) {
+        std::optional<bool> const said = live ? live(*option) : std::nullopt;
+        all_deselected = all_deselected && said == false;
+        if (multiple) {
+            if (said.value_or(option->has_attribute("selected")))
+                out.push_back(option);
+        } else if (said == true) {
+            chosen = option;
+        } else if (!said && option->has_attribute("selected")) {
+            marked = option;
+        }
+    }
+    if (multiple)
+        return out;
+    // The last of several is the one: each took it from the one before.
+    if (!chosen)
+        chosen = marked;
+    // A drop-down with nothing selected shows its first option, unless it
+    // was left empty on purpose and no option has come since.
+    if (!chosen && select_display_size(select) == 1 && !(all_deselected && live && live(select) == false)) {
+        for (dom::Element const* const option : options) {
+            if (!actually_disabled(*option)) {
+                chosen = option;
+                break;
+            }
+        }
+    }
+    if (chosen)
+        out.push_back(chosen);
+    return out;
+}
+
+std::vector<dom::Element const*> selected_options(dom::Element const& select)
+{
+    return selected_options(select, select.document().live_checked);
+}
+
+std::vector<std::pair<dom::Element const*, bool>> choose_options(dom::Element const& select, std::vector<dom::Element const*> const& chosen,
+    LiveChoice const& live)
+{
+    std::vector<std::pair<dom::Element const*, bool>> states;
+    for (dom::Element const* const option : select_options(select)) {
+        bool const wanted = std::find(chosen.begin(), chosen.end(), option) != chosen.end();
+        std::optional<bool> const said = live ? live(*option) : std::nullopt;
+        // An option that is not selected anyway is left as it was, but for a
+        // select that is to have none, which each of its options must say.
+        if (wanted ? said != true : chosen.empty() ? said != false : said.value_or(option->has_attribute("selected")))
+            states.emplace_back(option, wanted);
+    }
+    states.emplace_back(&select, !chosen.empty());
+    return states;
+}
+
+// An option's selectedness; in no select, its own (§4.10.10).
 bool option_selected(dom::Element const& option)
 {
-    if (option.has_attribute("selected"))
-        return true;
-    dom::Element const* select = select_of(option);
-    if (!select || select->has_attribute("multiple"))
-        return false;
-    bool any_selected = false;
-    dom::Element const* first = nullptr;
-    each_option(*select, [&](dom::Element const& candidate) {
-        if (candidate.has_attribute("selected"))
-            any_selected = true;
-        if (!first && !actually_disabled(candidate))
-            first = &candidate;
-        return true;
-    });
-    return !any_selected && first == &option;
+    dom::Element const* const select = select_of(option);
+    if (!select) {
+        std::optional<bool> const said = option.document().live_checked ? option.document().live_checked(option) : std::nullopt;
+        return said.value_or(option.has_attribute("selected"));
+    }
+    std::vector<dom::Element const*> const selected = selected_options(*select);
+    return std::find(selected.begin(), selected.end(), &option) != selected.end();
 }
 
 bool checkedness(dom::Element const& element)
@@ -255,22 +449,8 @@ std::string control_value(dom::Element const& element)
         return text;
     }
     if (element.is_html("select")) {
-        std::string value;
-        each_option(element, [&](dom::Element const& option) {
-            if (!option_selected(option))
-                return true;
-            dom::Attr const* attribute = option.find_attribute("value");
-            if (attribute) {
-                value = attribute->value;
-            } else {
-                for (dom::Node const* child : option.children()) {
-                    if (child->is_text())
-                        value += static_cast<dom::Text const*>(child)->data;
-                }
-            }
-            return false;
-        });
-        return value;
+        std::vector<dom::Element const*> const selected = selected_options(element);
+        return selected.empty() ? std::string() : option_value(*selected.front());
     }
     dom::Attr const* attribute = element.find_attribute("value");
     return attribute ? attribute->value : std::string();
@@ -344,6 +524,84 @@ bool parse_number(std::string_view text, double& out)
     std::string const copy(text);
     out = std::strtod(copy.c_str(), nullptr);
     return std::isfinite(out);
+}
+
+std::optional<double> leading_number(std::string_view text)
+{
+    std::size_t i = 0;
+    while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\f' || text[i] == '\r'))
+        ++i;
+    auto const digit = [&](std::size_t at) { return at < text.size() && text[at] >= '0' && text[at] <= '9'; };
+    std::string number;
+    if (i < text.size() && (text[i] == '-' || text[i] == '+')) {
+        if (text[i] == '-')
+            number += '-';
+        ++i;
+    }
+    if (!digit(i) && !(i < text.size() && text[i] == '.' && digit(i + 1)))
+        return std::nullopt;
+    while (digit(i))
+        number += text[i++];
+    if (i < text.size() && text[i] == '.' && digit(i + 1)) {
+        number += text[i++];
+        while (digit(i))
+            number += text[i++];
+    }
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        std::size_t const sign = i + 1 < text.size() && (text[i + 1] == '+' || text[i + 1] == '-') ? 1 : 0;
+        if (digit(i + 1 + sign)) {
+            number += text.substr(i, 1 + sign);
+            i += 1 + sign;
+            while (digit(i))
+                number += text[i++];
+        }
+    }
+    double const value = std::strtod(number.c_str(), nullptr);
+    return std::isfinite(value) ? std::optional<double>(value == 0 ? 0 : value) : std::nullopt;
+}
+
+std::optional<double> number_attribute(dom::Element const& element, std::string_view name)
+{
+    dom::Attr const* const attribute = element.find_attribute(name);
+    return attribute ? leading_number(attribute->value) : std::nullopt;
+}
+
+std::string number_text(double value)
+{
+    if (value == 0 || !std::isfinite(value))
+        return "0";
+    // The fewest digits that read back as the number, d.ddde±x.
+    char text[40];
+    for (int digits = 0; digits <= 16; ++digits) {
+        std::snprintf(text, sizeof text, "%.*e", digits, std::fabs(value));
+        if (std::strtod(text, nullptr) == std::fabs(value))
+            break;
+    }
+    std::string_view const written = text;
+    std::size_t const at = written.find('e');
+    int const point = std::atoi(text + at + 1) + 1; // digits before the point
+    std::string digits;
+    for (char const c : written.substr(0, at)) {
+        if (c >= '0' && c <= '9')
+            digits += c;
+    }
+    while (digits.size() > 1 && digits.back() == '0')
+        digits.pop_back();
+    int const count = static_cast<int>(digits.size());
+    std::string out = value < 0 ? "-" : "";
+    if (point > 21 || point < -5) {
+        out += digits.substr(0, 1);
+        if (count > 1)
+            out += "." + digits.substr(1);
+        out += (point > 0 ? "e+" : "e-") + std::to_string(std::abs(point - 1));
+    } else if (point <= 0) {
+        out += "0." + std::string(static_cast<std::size_t>(-point), '0') + digits;
+    } else if (count <= point) {
+        out += digits + std::string(static_cast<std::size_t>(point - count), '0');
+    } else {
+        out += digits.substr(0, static_cast<std::size_t>(point)) + "." + digits.substr(static_cast<std::size_t>(point));
+    }
+    return out;
 }
 
 // Whether a control falls outside its min and max (§4.10.5.3.7): number
@@ -611,10 +869,14 @@ std::optional<double> date_like_number(std::string const& type, std::string_view
     return result;
 }
 
+}
+
 bool date_like(std::string const& type)
 {
     return type == "date" || type == "month" || type == "week" || type == "time" || type == "datetime-local";
 }
+
+namespace {
 
 // The step scale factor and default step and base of each type (§4.10.5.4).
 struct StepRules {
@@ -695,6 +957,7 @@ namespace {
 bool has_constraints(dom::Element const& element)
 {
     return element.is_html("input") || element.is_html("select") || element.is_html("textarea") || element.is_html("button")
+        || element.is_html("fieldset") || element.is_html("output") || element.is_html("object")
         || element.document().form_associated_custom.contains(&element);
 }
 
@@ -849,11 +1112,180 @@ Validity validity_state(dom::Element const& element)
         }
         return v;
     }
-    if (element.is_html("textarea") || element.is_html("select")) {
-        bool const mutable_control = !element.is_html("textarea") || (!actually_disabled(element) && !element.has_attribute("readonly"));
-        v.value_missing = required && mutable_control && control_value(element).empty();
+    if (element.is_html("textarea"))
+        v.value_missing = required && !actually_disabled(element) && !element.has_attribute("readonly") && control_value(element).empty();
+    if (element.is_html("select") && required) {
+        // Something chosen besides the placeholder: the first option of a
+        // drop-down, when it says nothing and is in no group.
+        std::vector<dom::Element const*> const selected = selected_options(element);
+        dom::Element const* placeholder = nullptr;
+        if (!is_list_box(element)) {
+            std::vector<dom::Element const*> const options = select_options(element);
+            if (!options.empty() && option_value(*options.front()).empty() && options.front()->parent() == &element)
+                placeholder = options.front();
+        }
+        v.value_missing = std::none_of(selected.begin(), selected.end(), [&](dom::Element const* option) { return option != placeholder; });
     }
     return v;
+}
+
+namespace {
+
+// A date's year, month and day from its days since 1970 (the inverse of
+// days_from_civil), by the same proleptic calendar.
+struct Civil {
+    std::int64_t year = 1970;
+    int month = 1;
+    int day = 1;
+};
+
+Civil civil_from_days(double days)
+{
+    auto z = static_cast<std::int64_t>(days) + 719468;
+    std::int64_t const era = (z >= 0 ? z : z - 146096) / 146097;
+    std::int64_t const doe = z - era * 146097;
+    std::int64_t const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    std::int64_t const doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    std::int64_t const mp = (5 * doy + 2) / 153;
+    Civil out;
+    out.day = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
+    out.month = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
+    out.year = yoe + era * 400 + (out.month <= 2 ? 1 : 0);
+    return out;
+}
+
+std::string padded(std::int64_t number, int width)
+{
+    std::string out = std::to_string(number);
+    if (out.size() < static_cast<std::size_t>(width))
+        out.insert(0, static_cast<std::size_t>(width) - out.size(), '0');
+    return out;
+}
+
+// A time of day, its seconds and thousandths left out when they are nought.
+std::string time_text(double ms)
+{
+    auto const whole = static_cast<std::int64_t>(ms);
+    std::string out = padded(whole / 3600000, 2) + ":" + padded(whole / 60000 % 60, 2);
+    if (std::int64_t const rest = whole % 60000; rest != 0) {
+        out += ":" + padded(rest / 1000, 2);
+        if (rest % 1000 != 0) {
+            out += "." + padded(rest % 1000, 3);
+            while (out.back() == '0')
+                out.pop_back();
+        }
+    }
+    return out;
+}
+
+}
+
+std::optional<std::string> date_like_text(std::string const& type, double number)
+{
+    if (!std::isfinite(number))
+        return std::nullopt;
+    if (type == "time") {
+        double const day = std::fmod(std::fmod(std::floor(number), 86400000.0) + 86400000.0, 86400000.0);
+        return time_text(day);
+    }
+    if (type == "month") {
+        double const months = std::floor(number);
+        double const year = 1970 + std::floor(months / 12);
+        if (year < 1 || year > 275760 || (year == 275760 && months - std::floor(months / 12) * 12 > 8))
+            return std::nullopt;
+        return padded(static_cast<std::int64_t>(year), 4) + "-" + padded(static_cast<std::int64_t>(months - std::floor(months / 12) * 12) + 1, 2);
+    }
+    // The first moment of year 1, and the last a script's Date can hold.
+    if (number < -62135596800000.0 || number > 8640000000000000.0)
+        return std::nullopt;
+    double const days = std::floor(number / 86400000.0);
+    if (type == "week") {
+        // The week is its Thursday's year's (ISO 8601).
+        double const monday = days - std::fmod(std::fmod(days + 3, 7) + 7, 7);
+        std::int64_t const year = civil_from_days(monday + 3).year;
+        double const first = days_from_civil(static_cast<int>(year), 1, 1);
+        std::int64_t const week = static_cast<std::int64_t>((monday + 3 - first) / 7) + 1;
+        if (year < 1)
+            return std::nullopt;
+        return padded(year, 4) + "-W" + padded(week, 2);
+    }
+    Civil const date = civil_from_days(days);
+    std::string const text = padded(date.year, 4) + "-" + padded(date.month, 2) + "-" + padded(date.day, 2);
+    if (type == "date")
+        return text;
+    if (type == "datetime-local")
+        return text + "T" + time_text(number - days * 86400000.0);
+    return std::nullopt;
+}
+
+NumberRange range_of(dom::Element const& input)
+{
+    NumberRange range;
+    std::optional<double> const min = number_attribute(input, "min");
+    range.min = min.value_or(0);
+    range.max = number_attribute(input, "max").value_or(100);
+    if (attribute_lower(input, "step") != "any") {
+        std::optional<double> const step = number_attribute(input, "step");
+        range.step = step && *step > 0 ? *step : 1;
+    }
+    range.base = min ? *min : number_attribute(input, "value").value_or(0);
+    return range;
+}
+
+double value_in_range(NumberRange const& range, double value)
+{
+    // The ends the wrong way round: the lower one is the only value.
+    if (range.max < range.min)
+        return range.min;
+    value = std::clamp(value, range.min, range.max);
+    if (!range.step)
+        return value;
+    double const step = *range.step;
+    // The nearest step, the higher of two as near, that is within the ends.
+    double steps = std::floor((value - range.base) / step + 0.5 + 1e-9);
+    if (range.base + steps * step > range.max + step * 1e-9)
+        steps = std::floor((range.max - range.base) / step + 1e-9);
+    if (range.base + steps * step < range.min - step * 1e-9)
+        steps = std::ceil((range.min - range.base) / step - 1e-9);
+    double const aligned = range.base + steps * step;
+    if (aligned > range.max + step * 1e-9)
+        return value; // no step falls within them
+    // The sums' dust (0.1 three times) goes, a billion times finer than the
+    // step or than one, whichever is finer.
+    double const scale = std::pow(10, std::clamp(9 - std::floor(std::log10(step)), 9.0, 15.0));
+    return std::fabs(aligned) * scale < 9007199254740992.0 ? std::round(aligned * scale) / scale : aligned;
+}
+
+Gauge meter_gauge(dom::Element const& meter)
+{
+    Gauge gauge;
+    gauge.min = number_attribute(meter, "min").value_or(0);
+    gauge.max = std::max(gauge.min, number_attribute(meter, "max").value_or(1));
+    gauge.value = std::clamp(number_attribute(meter, "value").value_or(0), gauge.min, gauge.max);
+    gauge.low = std::clamp(number_attribute(meter, "low").value_or(gauge.min), gauge.min, gauge.max);
+    gauge.high = std::clamp(number_attribute(meter, "high").value_or(gauge.max), gauge.low, gauge.max);
+    gauge.optimum = std::clamp(number_attribute(meter, "optimum").value_or(gauge.min + (gauge.max - gauge.min) / 2), gauge.min, gauge.max);
+    return gauge;
+}
+
+Gauge progress_gauge(dom::Element const& progress)
+{
+    Gauge gauge;
+    if (std::optional<double> const max = number_attribute(progress, "max"); max && *max > 0)
+        gauge.max = *max;
+    gauge.high = gauge.max;
+    gauge.determinate = progress.has_attribute("value");
+    gauge.value = std::clamp(number_attribute(progress, "value").value_or(0), 0.0, gauge.max);
+    return gauge;
+}
+
+Gauge::Region Gauge::region() const
+{
+    if (optimum < low)
+        return value <= low ? Region::Optimum : value <= high ? Region::Suboptimum : Region::EvenLess;
+    if (optimum > high)
+        return value >= high ? Region::Optimum : value >= low ? Region::Suboptimum : Region::EvenLess;
+    return value >= low && value <= high ? Region::Optimum : Region::Suboptimum;
 }
 
 Stepped stepped_value(Element const& element, std::string_view value, double count)
@@ -862,13 +1294,8 @@ Stepped stepped_value(Element const& element, std::string_view value, double cou
     if (!element.is_html("input"))
         return result;
     std::string const type = input_type(element);
-    // (A date or a time steps too; until their values are written back
-    // from a number here, they stay as they are.)
-    if (type == "date" || type == "month" || type == "week" || type == "time" || type == "datetime-local") {
-        result.outcome = attribute_lower(element, "step") == "any" ? Stepped::Outcome::NoStep : Stepped::Outcome::Unchanged;
-        return result;
-    }
-    if (type != "number" && type != "range")
+    bool const dated = date_like(type);
+    if (type != "number" && type != "range" && !dated)
         return result;
     std::string const step_text = attribute_lower(element, "step");
     if (step_text == "any") {
@@ -876,16 +1303,29 @@ Stepped stepped_value(Element const& element, std::string_view value, double cou
         return result;
     }
     result.outcome = Stepped::Outcome::Unchanged;
-    double step = 1;
-    if (double written = 0; !step_text.empty() && parse_number(step_text, written) && written > 0)
-        step = written;
+    // Every number here is in the type's own terms: the milliseconds, days
+    // or months value_as_number answers.
+    StepRules const rules = step_rules(type);
+    double step = rules.default_step * rules.scale;
+    if (std::optional<double> const written = leading_number(step_text); written && *written > 0)
+        step = *written * rules.scale;
+    if (dated)
+        step = std::max(1.0, std::round(step));
+    auto const read = [&](std::string_view text) -> std::optional<double> {
+        if (dated)
+            return date_like_number(type, text);
+        double parsed = 0;
+        return parse_number(text, parsed) ? std::optional<double>(parsed) : std::nullopt;
+    };
     auto const bound = [&](std::string_view name) -> std::optional<double> {
         dom::Attr const* const attribute = element.find_attribute(name);
-        double parsed = 0;
-        return attribute && parse_number(attribute->value, parsed) ? std::optional<double>(parsed) : std::nullopt;
+        if (!attribute)
+            return std::nullopt;
+        return dated ? read(attribute->value) : leading_number(attribute->value);
     };
     std::optional<double> min = bound("min");
     std::optional<double> max = bound("max");
+    double const base = min ? *min : bound("value").value_or(rules.default_base);
     // A range has both ends whatever its attributes say (§4.10.5.1.13).
     if (type == "range") {
         if (!min)
@@ -893,7 +1333,11 @@ Stepped stepped_value(Element const& element, std::string_view value, double cou
         if (!max)
             max = std::max(100.0, *min);
     }
-    double const base = min ? *min : bound("value").value_or(0);
+    // A time is one of a day's.
+    if (type == "time") {
+        min = min.value_or(0);
+        max = max.value_or(86399999.0);
+    }
     if (min && max && *min > *max)
         return result;
     // The step-aligned value nearest a number from below, or from above.
@@ -901,9 +1345,7 @@ Stepped stepped_value(Element const& element, std::string_view value, double cou
     auto const aligned_above = [&](double number) { return base + std::ceil((number - base) / step - 1e-9) * step; };
     if (min && max && aligned_above(*min) > *max)
         return result;
-    double number = 0;
-    if (!parse_number(value, number))
-        number = 0;
+    double number = read(value).value_or(0);
     double const before = number;
     double const steps_from_base = (number - base) / step;
     if (std::fabs(steps_from_base - std::round(steps_from_base)) * step > std::fabs(step) * 1e-9 * std::max(1.0, std::fabs(steps_from_base)))
@@ -916,23 +1358,34 @@ Stepped stepped_value(Element const& element, std::string_view value, double cou
         number = aligned_below(*max);
     if ((count < 0 && number > before) || (count > 0 && number < before))
         return result;
-    // Written as the shortest decimal that reads back as it, the sums' dust
-    // (0.1 three times) rounded away at the step's own precision.
-    double const rounded = std::round(number / step) * step;
-    if (std::fabs(rounded - number) <= std::fabs(step) * 1e-9)
-        number = rounded;
-    char text[64];
-    for (int digits = 1; digits <= 17; ++digits) {
-        std::snprintf(text, sizeof text, "%.*g", digits, number);
-        if (std::strtod(text, nullptr) == number)
-            break;
+    std::string written;
+    if (dated) {
+        std::optional<std::string> text = date_like_text(type, number);
+        if (!text)
+            return result;
+        written = std::move(*text);
+    } else {
+        // Written as the shortest decimal that reads back as it, the sums'
+        // dust (0.1 three times) rounded away at the step's own precision.
+        double const rounded = std::round(number / step) * step;
+        if (std::fabs(rounded - number) <= std::fabs(step) * 1e-9)
+            number = rounded;
+        written = number_text(number);
     }
-    std::string written = text;
     if (written == value)
         return result;
     result.outcome = Stepped::Outcome::Moved;
     result.value = std::move(written);
     return result;
+}
+
+ValueMode value_mode(std::string const& type)
+{
+    if (type == "hidden" || type == "submit" || type == "image" || type == "reset" || type == "button")
+        return ValueMode::Default;
+    if (type == "checkbox" || type == "radio")
+        return ValueMode::DefaultOn;
+    return type == "file" ? ValueMode::Filename : ValueMode::Value;
 }
 
 std::string validation_message(dom::Element const& element)
@@ -1002,7 +1455,7 @@ std::optional<bool> validity(dom::Element const& element)
 
 // The value sanitization algorithm of each input type (§4.10.5.1): what a
 // value set by script, by the attribute or by a type change becomes.
-std::string sanitize_value(std::string const& type, std::string value)
+std::string sanitize_value(dom::Element const& element, std::string const& type, std::string value)
 {
     auto const strip_newlines = [](std::string& text) {
         std::erase_if(text, [](char c) { return c == '\n' || c == '\r'; });
@@ -1024,21 +1477,42 @@ std::string sanitize_value(std::string const& type, std::string value)
         trim(value);
     } else if (type == "email") {
         strip_newlines(value);
-        trim(value);
+        if (element.has_attribute("multiple")) {
+            std::string joined;
+            for (std::size_t from = 0;;) {
+                std::size_t const comma = value.find(',', from);
+                std::string one = value.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+                trim(one);
+                joined += one;
+                if (comma == std::string::npos)
+                    break;
+                joined += ',';
+                from = comma + 1;
+            }
+            value = std::move(joined);
+        } else {
+            trim(value);
+        }
     } else if (type == "number") {
         double parsed = 0;
         if (!parse_number(value, parsed))
             value.clear();
+    } else if (type == "range") {
+        // Not a number: the middle. Out of its ends or off its steps: the
+        // nearest value that is neither.
+        NumberRange const range = range_of(element);
+        double parsed = 0;
+        bool const valid = parse_number(value, parsed);
+        double const wanted = valid ? parsed : range.max < range.min ? range.min : range.min + (range.max - range.min) / 2;
+        double const held = value_in_range(range, wanted);
+        if (!valid || held != parsed)
+            value = number_text(held);
     } else if (type == "color") {
-        bool valid = value.size() == 7 && value[0] == '#';
-        for (std::size_t i = 1; valid && i < value.size(); ++i)
-            valid = std::isxdigit(static_cast<unsigned char>(value[i])) != 0;
-        if (valid) {
-            for (char& c : value)
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        } else {
-            value = "#000000";
-        }
+        value = css::color_well_value(value, element.has_attribute("alpha"), attribute_lower(element, "colorspace") == "display-p3");
+    } else if (type == "datetime-local") {
+        // The date and the time, as the shortest such string.
+        std::optional<double> const number = date_like_number(type, value);
+        value = number ? date_like_text(type, *number).value_or(std::string()) : std::string();
     } else if (date_like(type)) {
         if (!date_like_number(type, value))
             value.clear();

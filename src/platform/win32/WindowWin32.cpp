@@ -146,6 +146,11 @@ KeyEvent key_event_from(WPARAM virtual_key)
     case VK_END: event.key = Key::End; break;
     case VK_PRIOR: event.key = Key::PageUp; break;
     case VK_NEXT: event.key = Key::PageDown; break;
+    case VK_F4:
+        // (With Alt it is the system's: the window closes.)
+        if (GetKeyState(VK_MENU) >= 0)
+            event.key = Key::F4;
+        break;
     case VK_F5: event.key = Key::F5; break;
     case VK_F10: event.key = Key::F10; break;
     case VK_F12: event.key = Key::F12; break;

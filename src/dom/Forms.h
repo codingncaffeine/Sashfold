@@ -12,10 +12,12 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <functional>
 #include <optional>
 #include <string>
 #include <cstddef>
 #include <string_view>
+#include <utility>
 
 namespace sashfold::dom::forms {
 
@@ -24,6 +26,8 @@ std::string attribute_lower(Element const& element, std::string_view name);
 // An input's type: its type attribute's keyword, "text" for none or one
 // not known.
 std::string input_type(Element const& element);
+// The same for the text of a type attribute.
+std::string input_type_of(std::string_view attribute);
 bool takes_readonly(std::string const& type);
 bool takes_placeholder(std::string const& type);
 bool takes_required(std::string const& type);
@@ -32,7 +36,39 @@ Element const* element_parent(Element const& element);
 bool disabled_by_fieldset(Element const& element);
 bool can_be_disabled(Element const& element);
 bool actually_disabled(Element const& element);
+// An option's select: its nearest one, with no other option, hr, datalist
+// or second optgroup between them (§4.10.10); null for an option of none.
 Element const* select_of(Element const& option);
+// A select's list of options (§4.10.7), in tree order.
+std::vector<Element const*> select_options(Element const& select);
+// An option's text, white space collapsed and scripts left out; its value,
+// which is its value attribute or that text; and its label likewise.
+std::string option_text(Element const& option);
+// The text directly in an element, not what elements in it hold.
+std::string child_text(Element const& element);
+// CR and CRLF made LF.
+std::string normalized_newlines(std::string_view text);
+std::string option_value(Element const& option);
+std::string option_label(Element const& option);
+// How many rows a select shows: its size, else 4 with `multiple` and 1
+// without. One that shows a single row and takes a single choice is a
+// drop-down; the rest are list boxes.
+int select_display_size(Element const& select);
+bool is_list_box(Element const& select);
+// What has been chosen in a select since the markup was read: for an option
+// whether it was selected or deselected, and for the select false when it
+// was left with nothing selected on purpose; nothing where neither the
+// reader nor a script has said.
+using LiveChoice = std::function<std::optional<bool>(Element const&)>;
+// The selected options in tree order: what was chosen, else what the markup
+// has selected, else — in a drop-down — the first option not disabled.
+std::vector<Element const*> selected_options(Element const& select, LiveChoice const& live);
+// The same as the document's host keeps it.
+std::vector<Element const*> selected_options(Element const& select);
+// The states to write so that a select has exactly these options selected
+// (the select's own state among them), for whoever keeps them.
+std::vector<std::pair<Element const*, bool>> choose_options(Element const& select, std::vector<Element const*> const& chosen,
+    LiveChoice const& live);
 bool option_selected(Element const& option);
 bool checkedness(Element const& element);
 // A text control's value as the host keeps it, else as the tree says.
@@ -40,46 +76,47 @@ std::string control_value(Element const& element);
 bool editing_host_editable(Element const& element);
 bool read_write(Element const& element);
 bool parse_number(std::string_view text, double& out);
+// The rules for parsing floating-point number values (§2.3.4.3): the number
+// a string starts with, past white space, whatever follows it. What the
+// min, max and step attributes, a meter's and a progress bar's are read by.
+std::optional<double> leading_number(std::string_view text);
+std::optional<double> number_attribute(Element const& element, std::string_view name);
+// The best representation of a number as a floating-point number: the one
+// ECMAScript writes.
+std::string number_text(double value);
 // Whether a number or range input's value is outside min/max; nothing for
 // a control that has no range.
 std::optional<bool> out_of_range(Element const& element);
 bool plausible_email(std::string const& value);
 
+// The form an element belongs to (§4.10.18.3): the one its form attribute
+// names in its tree, else the one it is in.
+Element const* form_owner(Element const& element);
+
 // Every radio button in the group of `radio` (§4.10.5.1.15): those of its
-// name in its form, or in its tree when it has none; just itself unnamed.
+// name and its form in its tree; just itself unnamed.
 template<typename Each>
 void each_in_radio_group(Element const& radio, Each const& each)
 {
-    Attr const* name = radio.find_attribute("name");
+    Attr const* const name = radio.find_attribute("name");
     if (!name || name->value.empty()) {
         each(radio);
         return;
     }
-    Node const* root = &radio;
-    for (Element const* ancestor = element_parent(radio); ancestor; ancestor = element_parent(*ancestor)) {
-        root = ancestor;
-        if (ancestor->is_html("form"))
-            break;
-    }
-    // A radio in no tree is its own group's root, and counts.
-    if (root == &radio) {
-        each(radio);
-        return;
-    }
+    Element const* const owner = form_owner(radio);
     auto const walk = [&](auto const& self, Node const& node) -> void {
-        for (Node const* child : node.children()) {
-            if (!child->is_element())
-                continue;
-            auto const& candidate = static_cast<Element const&>(*child);
+        if (node.is_element()) {
+            auto const& candidate = static_cast<Element const&>(node);
             if (candidate.is_html("input") && input_type(candidate) == "radio") {
-                Attr const* other = candidate.find_attribute("name");
-                if (other && other->value == name->value)
+                Attr const* const other = candidate.find_attribute("name");
+                if (other && other->value == name->value && form_owner(candidate) == owner)
                     each(candidate);
             }
-            self(self, candidate);
         }
+        for (Node const* const child : node.children())
+            self(self, *child);
     };
-    walk(walk, *root);
+    walk(walk, radio.root());
 }
 
 // §4.10.20: a submittable element that is not disabled, read-only or
@@ -137,15 +174,57 @@ bool select_applies(Element const& element);
 // The same for an input of a type attribute's lowercased keyword.
 bool select_applies_to_type(std::string const& keyword);
 bool selection_applies_to_type(std::string const& keyword);
+// How an input's value is kept (§4.10.5.4): as a value of its own, in its
+// value attribute, there too but "on" without one, or as a file's name.
+enum class ValueMode { Value, Default, DefaultOn, Filename };
+ValueMode value_mode(std::string const& type);
 // The value sanitization algorithm of an input type (§4.10.5.1): newlines
 // out of a text field's, a url or email trimmed, a number, date or time that
-// is not a valid one emptied, a color lowercased or black.
-std::string sanitize_value(std::string const& type, std::string value);
+// is not a valid one emptied, a range held within its ends and on its steps,
+// a color written as its well writes one. The element gives the attributes
+// the rules read (min, max and step, multiple, alpha and colorspace).
+std::string sanitize_value(Element const& element, std::string const& type, std::string value);
+// The ends, step and base of a range's or number's values (§4.10.5.1.13);
+// no step when any value will do.
+struct NumberRange {
+    double min = 0;
+    double max = 100;
+    std::optional<double> step;
+    double base = 0;
+};
+NumberRange range_of(Element const& input);
+// A range's value for a number: within its ends, on the nearest step.
+double value_in_range(NumberRange const& range, double value);
+// A meter's or progress bar's numbers as they are shown (§4.10.13, §4.10.14):
+// each held within its ends. A progress bar without a value is under way
+// but says not how far.
+struct Gauge {
+    double value = 0;
+    double min = 0;
+    double max = 1;
+    double low = 0;
+    double high = 1;
+    double optimum = 0.5;
+    bool determinate = true;
+    double position() const { return max > min ? (value - min) / (max - min) : 0; }
+    // How good the value is: in the optimum's region, next to it, or in the
+    // region farthest from it.
+    enum class Region { Optimum, Suboptimum, EvenLess };
+    Region region() const;
+};
+Gauge meter_gauge(Element const& meter);
+Gauge progress_gauge(Element const& progress);
+// Whether a type's value is a date or a time, or both.
+bool date_like(std::string const& type);
+// The value a date-like input has for a number (what value_as_number
+// reads); nothing for one outside the years an input takes.
+std::optional<std::string> date_like_text(std::string const& type, double number);
 // valueAsNumber of an input's value: a number, range, date, month, week,
 // time or datetime-local as the number it means, else NaN.
 double value_as_number(std::string const& type, std::string_view value);
-// stepUp(n) and stepDown(n) of a number or range input (§4.10.5.4), `steps`
-// negative for down: the value it has after, as the type writes a number.
+// stepUp(n) and stepDown(n) of a number, range, date or time input
+// (§4.10.5.4), `steps` negative for down: the value it has after, as the
+// type writes one.
 // NotApplicable for another type, NoStep for step="any" (both are the
 // method's InvalidStateError); Unchanged when the algorithm ends without a
 // new value. `value` is the control's value now.

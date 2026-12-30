@@ -1108,7 +1108,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             return internals.throw_dom_exception("NotSupportedError", "The node provided is a shadow root, which may not be imported.");
         bool const deep = js::Interpreter::to_boolean(js::argument(args, 1));
         dom::Node* clone = deep ? dom::clone_subtree(*node, d) : clone_node(internals, *node, false);
-        copy_started_scripts(internals, *node, *clone);
+        copy_element_state(internals, *node, *clone);
         internals.adopt_into(d, *clone);
         custom_elements_cloned(internals, *clone);
         return js::Value::object(internals.wrap(*clone));

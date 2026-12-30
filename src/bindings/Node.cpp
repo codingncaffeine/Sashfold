@@ -527,7 +527,7 @@ void replace_children_with_text(Realm::Internals& in, dom::Node& parent, std::st
     form_associated_tree_changed(in, old);
 }
 
-void copy_started_scripts(Realm::Internals& in, dom::Node const& source, dom::Node const& clone)
+void copy_element_state(Realm::Internals& in, dom::Node const& source, dom::Node const& clone)
 {
     if (source.is_element() && clone.is_element()) {
         auto const& element = static_cast<dom::Element const&>(source);
@@ -537,11 +537,12 @@ void copy_started_scripts(Realm::Internals& in, dom::Node const& source, dom::No
             if (in.started_scripts.contains(&element) || (home != nullptr && home->started_scripts.contains(&element)))
                 in.started_scripts.insert(static_cast<dom::Element const*>(&clone));
         }
+        copy_control_state(in, element, const_cast<dom::Element&>(static_cast<dom::Element const&>(clone)));
     }
     std::vector<dom::Node*> const& from = source.children();
     std::vector<dom::Node*> const& to = clone.children();
     for (std::size_t i = 0; i < from.size() && i < to.size(); ++i)
-        copy_started_scripts(in, *from[i], *to[i]);
+        copy_element_state(in, *from[i], *to[i]);
 }
 
 namespace {
@@ -554,7 +555,7 @@ dom::Node* clone_node(Realm::Internals& in, dom::Node const& node, bool deep)
 {
     dom::Node* const clone = clone_node_alone(in, node, deep);
     if (clone != nullptr)
-        copy_started_scripts(in, node, *clone);
+        copy_element_state(in, node, *clone);
     return clone;
 }
 
@@ -2453,6 +2454,7 @@ void install_nodes(Realm::Internals& in)
             }
             return js::Value::undefined();
         });
+    install_options_collection(in, *define_interface(in, "HTMLOptionsCollection", collection_proto));
     // An Attr is a Node (DOM §4.9.2), though no node of a tree: what a Node
     // has that makes sense of one is the Attr's own to answer.
     js::Object* attr_proto = define_interface(in, "Attr", node);

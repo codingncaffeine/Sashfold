@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset=utf-8><title>Selects</title>
+<style>body{font:16px sans-serif;margin:20px}select{position:absolute}#long{left:20px;top:20px}#groups{left:180px;top:20px}#many{left:20px;top:60px}#off{left:300px;top:20px}#one{left:120px;top:60px}#out{position:absolute;top:180px;left:20px}</style>
+<form id=f><select id=long name=long></select>
+<select id=groups name=groups><option>Plain<optgroup label=Fruit><option>Apple<option disabled>Banana<option>Cherry</optgroup><hr><option selected>Last</select>
+<select id=off disabled><option>Off<option>On</select>
+<select id=many name=many multiple size=5><option>Ant<option>Bee<option selected>Cat<option>Dog<optgroup label=More><option>Eel<option disabled>Fox<option>Gnu</optgroup></select>
+<select id=one name=one size=4><option>Red<option>Green<option>Blue</select></form>
+<p id=out></p>
+<script>
+const long = document.getElementById('long');
+for (let i = 1; i <= 60; i++) long.add(new Option('Row number ' + i, 'r' + i));
+long.selectedIndex = 29;
+let last = '';
+for (const name of ['input', 'change'])
+    document.addEventListener(name, e => {
+        const t = e.target;
+        last = name === 'input' ? 'input' : last;
+        if (name === 'change') last += ' change ' + t.id + '=' + [...t.selectedOptions].map(o => o.value).join(',') + (e.isTrusted ? '' : ' untrusted');
+        document.getElementById('out').textContent = 'last: ' + last + ' data: ' + new URLSearchParams(new FormData(document.getElementById('f'))) + ' end';
+    });
+</script>

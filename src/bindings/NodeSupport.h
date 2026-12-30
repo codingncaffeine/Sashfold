@@ -129,7 +129,7 @@ dom::Node* clone_node(Realm::Internals&, dom::Node const& node, bool deep);
 // The cloning steps of a script element (HTML §4.12.1): a copy of one that
 // had started has started too, and so never runs. For a clone made of
 // `source`, subtree for subtree.
-void copy_started_scripts(Realm::Internals&, dom::Node const& source, dom::Node const& clone);
+void copy_element_state(Realm::Internals&, dom::Node const& source, dom::Node const& clone);
 
 // --- Selectors ----------------------------------------------------------------------
 
@@ -442,6 +442,7 @@ js::Value make_rect(Realm::Internals&, LayoutBox const& box);
 std::optional<LayoutBox> client_box(Realm::Internals&, dom::Element const&);
 
 // The second half of install_nodes: the HTML element interfaces (HtmlElements.cpp).
+void install_options_collection(Realm::Internals&, js::Object& prototype);
 void install_html_elements(Realm::Internals&, js::Object& html_element_prototype);
 // The Document interface (Document.cpp).
 void install_document(Realm::Internals&, js::Object& node_prototype);

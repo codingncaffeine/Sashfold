@@ -22,6 +22,7 @@ enum class Key {
     End,
     PageUp,
     PageDown,
+    F4,
     F5,
     F10,
     F12,

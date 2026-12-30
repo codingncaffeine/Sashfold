@@ -717,15 +717,7 @@ ElementInternalsObject* attached_internals(dom::Element const& element)
 
 dom::Element* form_owner_of(Realm::Internals&, dom::Element& element)
 {
-    if (dom::Attr const* const named = element.find_attribute("form"); named != nullptr && element.is_connected()) {
-        dom::Element* const found = named->value.empty() ? nullptr : element_by_id(element.root(), named->value);
-        return found != nullptr && found->is_html("form") ? found : nullptr;
-    }
-    for (dom::Node* node = element.parent(); node != nullptr; node = node->parent()) {
-        if (node->is_element() && static_cast<dom::Element*>(node)->is_html("form"))
-            return static_cast<dom::Element*>(node);
-    }
-    return nullptr;
+    return const_cast<dom::Element*>(dom::forms::form_owner(element));
 }
 
 void install_attach_internals(Realm::Internals& in, js::Object& html_element_prototype)

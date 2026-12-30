@@ -84,28 +84,9 @@ std::optional<double> number(std::optional<std::string_view> text)
     return value;
 }
 
-// Whether an option is the one its select has chosen. Where the host keeps
-// the select's value as the reader chose it (Document::live_value, what
-// forms::control_value reads), the option with that value (its value
-// attribute, else its text, as the select's value is formed); otherwise the
-// markup's selectedness (HTML §4.10.10).
+// Whether an option is one its select has chosen, as the host keeps it.
 bool option_chosen(Element const& option)
 {
-    Element const* const select = dom::forms::select_of(option);
-    if (select && !select->has_attribute("multiple") && option.document().live_value) {
-        if (std::optional<std::string> const live = option.document().live_value(*select)) {
-            std::string value;
-            if (dom::Attr const* const given = option.find_attribute("value")) {
-                value = given->value;
-            } else {
-                for (Node const* child : option.children()) {
-                    if (child->is_text())
-                        value += static_cast<dom::Text const&>(*child).data;
-                }
-            }
-            return value == *live;
-        }
-    }
     return dom::forms::option_selected(option);
 }
 

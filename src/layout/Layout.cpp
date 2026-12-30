@@ -6683,6 +6683,7 @@ struct Layouter {
         std::size_t full_anchor = 0; // the selection's other end
         std::size_t shown_from = 0; // where in `full` a field's `shown` starts
         std::size_t first_hint = 0; // where it was scrolled to before (ControlState::first_shown)
+        std::vector<SelectRow> rows; // a select's list
         ControlState const* state = nullptr;
         std::u32string composing; // an input method's text, not yet part of the value
         std::size_t caret = 0; // an index into `shown`
@@ -6772,12 +6773,27 @@ struct Layouter {
             intrinsic = ReplacedSize { 13 * scale, 13 * scale };
             break;
         case ControlKind::Select: {
+            // As wide as its widest row: an option under a group's label
+            // stands in a little, in its list and so in its room.
+            spec.rows = select_rows(element, controls);
+            spec.box.list = dom::forms::is_list_box(element);
             float widest = 0;
-            for (std::string const& label : select_options(element, controls).labels)
-                widest = std::max(widest, measure(style, decode_utf8(label)));
-            intrinsic.width = widest + 20 * scale + edges; // room for the arrow
+            for (SelectRow const& row : spec.rows) {
+                if (spec.box.list || row.option)
+                    widest = std::max(widest, measure(style, decode_utf8(row.label)) + (spec.box.list && row.grouped ? list_indent(style) : 0.0f));
+            }
+            // Room for the arrow, or for the bar that scrolls the rows.
+            intrinsic.width = widest + (spec.box.list ? 14 : 20) * scale + edges;
+            if (spec.box.list)
+                intrinsic.height = static_cast<float>(dom::forms::select_display_size(element)) * line + edges;
             break;
         }
+        case ControlKind::Range:
+            intrinsic = ReplacedSize { 129 * scale, 16 * scale };
+            break;
+        case ControlKind::Color:
+            intrinsic = ReplacedSize { 50 * scale, 27 * scale };
+            break;
         case ControlKind::Hidden:
             break;
         }
@@ -6785,7 +6801,7 @@ struct Layouter {
         // it does any box: the built-in edges stand for the padding and the
         // border a browser's own sheet gives one, and an author's padding is
         // more than those. A checkbox and a radio button have none.
-        bool const padded = kind != ControlKind::Checkbox && kind != ControlKind::Radio && kind != ControlKind::Hidden;
+        bool const padded = kind != ControlKind::Checkbox && kind != ControlKind::Radio && kind != ControlKind::Hidden && kind != ControlKind::Range;
         if (padded) {
             spec.pad_left = std::max(0.0f, resolve(style.padding_left, containing_width));
             spec.pad_right = std::max(0.0f, resolve(style.padding_right, containing_width));
@@ -7053,6 +7069,58 @@ struct Layouter {
         }
     }
 
+    // How far an option under a group's label stands in.
+    float list_indent(ComputedStyle const& style) const { return 2 * measure(style, U"0"); }
+
+    // The rows of a list box: as many as fit from the first one shown, each
+    // cut to the box's width, the chosen ones marked as a selection is.
+    void fill_list_box(Box& box, Fragment::ControlBox& control, ControlSpec const& spec, ComputedStyle const& style) const
+    {
+        float const scale = device_scale > 0 ? device_scale : 1.0f;
+        float const line = std::max(1.0f, line_height_of(style));
+        float const ascent = ascent_in_line(style);
+        float const top = box.y + 3 * scale + spec.pad_top;
+        float const room = box.height - 6 * scale - spec.pad_top - spec.pad_bottom;
+        std::size_t const shown = std::max<std::size_t>(1, static_cast<std::size_t>(std::max(0.0f, std::floor(room / line + 0.02f))));
+        std::size_t const count = spec.rows.size();
+        std::size_t first = spec.state ? spec.state->first_shown : 0;
+        if (!spec.state || !spec.state->scrolled) {
+            auto const chosen = std::find_if(spec.rows.begin(), spec.rows.end(), [](SelectRow const& row) { return row.selected; });
+            auto const at = static_cast<std::size_t>(chosen - spec.rows.begin());
+            first = chosen != spec.rows.end() && at >= shown ? at + 1 - shown : 0;
+        }
+        first = std::min(first, count > shown ? count - shown : 0);
+        control.first_row = first;
+        control.line_count = count;
+        control.rows_shown = shown;
+        bool const scrolls = count > shown;
+        float const left = box.x + 3 * scale + spec.pad_left;
+        float const right = box.x + box.width - 3 * scale - spec.pad_right - (scrolls ? 9 * scale : 0.0f);
+        text::FontStack const* const stack = &fonts_for(style);
+        for (std::size_t i = first; i < count && i < first + shown; ++i) {
+            SelectRow const& row = spec.rows[i];
+            float const row_top = top + static_cast<float>(i - first) * line;
+            control.lines.push_back({ i, i, row_top, row_top + line, {} });
+            if (row.selected)
+                control.selected.push_back({ box.x + scale, right + 2 * scale, row_top, row_top + line });
+            if (row.line) {
+                control.rules.push_back({ left, right, row_top + line / 2, row_top + line / 2 + scale });
+                continue;
+            }
+            std::u32string text = decode_utf8(row.label);
+            float const x = left + scale + (row.grouped ? list_indent(style) : 0.0f);
+            // (A box narrower than its rows shows as much of each as fits.)
+            while (!text.empty() && x + measure(style, text) > right + 1)
+                text.pop_back();
+            if (text.empty())
+                continue;
+            float const width = measure(style, text);
+            box.runs.push_back(TextRun { x, row_top + ascent, std::move(text), &style, box.element, stack, width });
+            // A row that cannot be chosen is dimmed, as a placeholder is.
+            box.runs.back().placeholder = row.disabled || !row.option;
+        }
+    }
+
     // Gives a placed fragment a control's box and the runs of its text.
     void fill_control(Box& box, ControlSpec const& spec, ComputedStyle const& style) const
     {
@@ -7098,6 +7166,11 @@ struct Layouter {
             std::vector<float> const stops = caret_stops(*fonts_for(style).shape(text, shaping_for(style, false, true)));
             return stops[std::min(at, stops.size() - 1)];
         };
+        if (spec.box.list) {
+            fill_list_box(box, control, spec, style);
+            box.control = std::move(control);
+            return;
+        }
         std::size_t const sel_start = std::min(spec.full_caret, spec.full_anchor);
         std::size_t const sel_end = std::max(spec.full_caret, spec.full_anchor);
         bool const selecting = spec.show_selection && sel_start < sel_end;
@@ -9985,7 +10058,8 @@ struct Layouter {
                 placed.content_height = spec.size.height;
                 placed.image_height = edges.margin_top + spec.size.height + edges.margin_bottom;
                 placed.is_image = true;
-                if (spec.box.kind != ControlKind::Checkbox && spec.box.kind != ControlKind::Radio
+                if (spec.box.kind != ControlKind::Checkbox && spec.box.kind != ControlKind::Radio && !spec.box.list
+                    && spec.box.kind != ControlKind::Range && spec.box.kind != ControlKind::Color
                     && spec.box.kind != ControlKind::TextArea && spec.box.kind != ControlKind::Hidden) {
                     // Where fill_control draws the text: its line centered
                     // in the room the padding leaves.

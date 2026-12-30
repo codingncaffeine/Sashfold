@@ -704,6 +704,11 @@ public:
     // (CustomStateSet, :state()). Keyed by element: the document is an arena,
     // its elements outlive the entries. Whoever writes them marks the state.
     std::unordered_map<Element const*, std::string> custom_validity;
+    // The text an output had before a script set its value, which a form's
+    // reset puts back (§4.10.12's default value override).
+    std::unordered_map<Element const*, std::string> output_defaults;
+    // The checkboxes a script showed as neither on nor off (indeterminate).
+    std::unordered_set<Element const*> indeterminate;
     struct InternalsValidity {
         std::uint16_t flags = 0;
         std::string message;

@@ -2760,7 +2760,7 @@ void paint_control(Context& context, Fragment const& fragment)
         }
         if (field ? !style.author_border : !author_look)
             frame(face, border);
-        if (control.kind == ControlKind::Select) {
+        if (control.kind == ControlKind::Select && !control.list) {
             // A small triangle pointing down, near the right edge: four
             // rows of 7, 5, 3 and 1 CSS px, each row `line` device px tall.
             // On a face of the page's own it is the color of the words, as
@@ -2781,6 +2781,18 @@ void paint_control(Context& context, Fragment const& fragment)
     for (Fragment::ControlBox::Span const& span : control.selected)
         context.target.fill_rect(snap(span.x0 + context.dx, span.top + context.dy, span.x1 - span.x0, span.bottom - span.top),
             Color::rgba(0x5b, 0x9c, 0xf6, 0x66));
+    for (Fragment::ControlBox::Span const& span : control.rules)
+        context.target.fill_rect(snap(span.x0 + context.dx, span.top + context.dy, span.x1 - span.x0, span.bottom - span.top), border);
+    // A list box with more rows than it shows: where it is in them.
+    if (control.list && control.line_count > control.rows_shown) {
+        int const width = px(6);
+        int const track = rect.height - 2 * px(3);
+        int const thumb = std::max(2 * width, static_cast<int>(static_cast<std::size_t>(std::max(0, track)) * control.rows_shown / control.line_count));
+        std::size_t const travel = control.line_count - control.rows_shown;
+        int const top = static_cast<int>(static_cast<std::size_t>(std::max(0, track - thumb)) * control.first_row / travel);
+        context.target.fill_round_rect(Rect { rect.x + rect.width - width - px(3), rect.y + px(3) + top, width, std::min(thumb, track) }, width / 2,
+            Color::rgba(border.r, border.g, border.b, 0x99));
+    }
     // Misspelled words: a red wave under each, as every engine marks them
     // (a period of four device px, two tall).
     for (Fragment::ControlBox::Span const& span : control.misspelled) {
@@ -6740,7 +6752,7 @@ struct Signer {
             h = mix(h, control.focus_x ? bits(*control.focus_x) | 1ull << 40 : 0);
             if (control.preedit_span)
                 h = mix(h, bits(control.preedit_span->first) << 32 | bits(control.preedit_span->second));
-            for (auto const* spans : { &control.selected, &control.misspelled }) {
+            for (auto const* spans : { &control.selected, &control.misspelled, &control.rules }) {
                 h = mix(h, spans->size());
                 for (Fragment::ControlBox::Span const& span : *spans)
                     h = mix(h, bits(span.x0) ^ bits(span.x1) << 16 ^ bits(span.top) << 32 ^ bits(span.bottom) << 48);
@@ -6748,6 +6760,7 @@ struct Signer {
             h = mix(h, bits(control.caret_top) << 32 | bits(control.caret_bottom));
             h = mix(h, bits(control.pad_top) << 32 | bits(control.pad_bottom));
             h = mix(h, bits(control.button_width) << 32 | control.line_count << 16 | control.rows_shown);
+            h = mix(h, control.first_row << 1 | (control.list ? 1u : 0u));
             for (Fragment::ControlBox::TextLine const& line : control.lines) {
                 h = mix(h, line.from << 32 | line.to);
                 h = mix(h, bits(line.top) << 32 | bits(line.bottom));

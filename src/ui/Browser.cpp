@@ -2572,8 +2572,14 @@ struct Browser::Impl {
         // something carried can be put down beside it.
         std::uint64_t bookmark = 0;
 
-        bool separator() const { return label.empty(); }
-        bool choosable() const { return !separator() && enabled; }
+        // The label over a group of rows; a row under one stands in a little;
+        // and a row that is no separator though it has nothing to say.
+        bool heading = false;
+        bool indented = false;
+        bool blank = false;
+
+        bool separator() const { return label.empty() && !blank; }
+        bool choosable() const { return !separator() && !heading && enabled; }
     };
     struct MenuLevel {
         std::vector<MenuItem> items;
@@ -2587,8 +2593,21 @@ struct Browser::Impl {
         // The bookmarks folder whose children the rows are, when the menu
         // is one's (the bar itself for the chevrons' menu).
         std::uint64_t bookmark_folder = 0;
+        // The first row shown, in a menu too long for the window.
+        std::size_t first_row = 0;
+        // A select's list: at least as wide as the select, hung from its
+        // bottom edge or, with more room there, standing on its top edge,
+        // and no more than so many rows tall.
+        int least_width = 0;
+        int above = -1;
+        std::size_t most_rows = 0;
     };
     std::vector<MenuLevel> menus;
+    // The select whose list the open menu is; and what was typed at a list
+    // a moment ago, which the next letter goes on from.
+    dom::Element const* select_list = nullptr;
+    std::u32string typed_ahead;
+    double typed_ahead_at = 0;
     bool main_menu_open = false; // the open menu is the toolbar button's, which stays lit
     bool site_menu_open = false; // or the one under the address bar's dot
     // The button whose press opened the menu, until it comes up: held down
@@ -3399,7 +3418,7 @@ struct Browser::Impl {
         static constexpr std::pair<std::string_view, Key> named[] = {
             { "Space", Key::Space }, { "Left", Key::Left }, { "Right", Key::Right }, { "Up", Key::Up }, { "Down", Key::Down },
             { "Home", Key::Home }, { "End", Key::End }, { "PageUp", Key::PageUp }, { "PageDown", Key::PageDown }, { "Delete", Key::Delete },
-            { "F5", Key::F5 }, { "F10", Key::F10 }, { "F12", Key::F12 },
+            { "F4", Key::F4 }, { "F5", Key::F5 }, { "F10", Key::F10 }, { "F12", Key::F12 },
         };
         if (!chord.ctrl && !chord.alt)
             return std::nullopt;
@@ -8207,6 +8226,7 @@ struct Browser::Impl {
         hints_active = false;
         hints.clear();
         menus.clear();
+        select_list = nullptr;
         main_menu_open = false;
         site_menu_open = false;
         for (Tab& tab : tabs)
@@ -11087,6 +11107,13 @@ struct Browser::Impl {
                 std::size_t const length = field_text(tab, element).size();
                 field_edit(tab, element, "insertReplacementText", 0, length, decode_utf8(action.value));
                 commit_text_change(tab);
+            } else if (layout::is_control(element) && layout::control_kind(element) == layout::ControlKind::Select) {
+                for (dom::Element const* const option : dom::forms::select_options(element)) {
+                    if (dom::forms::option_value(*option) == action.value) {
+                        choose_in_select(tab, element, { option });
+                        break;
+                    }
+                }
             } else if (layout::is_control(element)) {
                 layout::ControlState& state = state_of(tab, element);
                 state.value = action.value;
@@ -12345,13 +12372,13 @@ struct Browser::Impl {
                 return std::nullopt;
             return it->second.value;
         };
-        hooks.set_control_value = [this, document](dom::Element const& element, std::string_view value) {
+        hooks.set_control_value = [this, document](dom::Element const& element, std::optional<std::string> value) {
             if (Tab* const owner = tab_of(document)) {
                 // A value set by script: the reader's history of edits is
                 // let go, as every engine lets it go (the selection is the
                 // realm's to move).
                 layout::ControlState& state = state_of(*owner, element);
-                state.value = std::string(value);
+                state.value = std::move(value);
                 state.undo.clear();
                 state.redo.clear();
                 state.coalescing.clear();
@@ -12407,7 +12434,7 @@ struct Browser::Impl {
                 return std::nullopt;
             return it->second.checked;
         };
-        hooks.set_control_checked = [this, document](dom::Element const& element, bool checked) {
+        hooks.set_control_checked = [this, document](dom::Element const& element, std::optional<bool> checked) {
             if (Tab* const owner = tab_of(document))
                 state_of(*owner, element).checked = checked;
         };
@@ -13034,6 +13061,7 @@ struct Browser::Impl {
         case Key::End: named("End", 35); break;
         case Key::PageUp: named("PageUp", 33); break;
         case Key::PageDown: named("PageDown", 34); break;
+        case Key::F4: named("F4", 115); break;
         case Key::F5: named("F5", 116); break;
         case Key::F10: named("F10", 121); break;
         case Key::F12: named("F12", 123); break;
@@ -20075,7 +20103,7 @@ struct Browser::Impl {
         bool any_children = false;
         int rows_height = 0;
         for (MenuItem const& item : level.items) {
-            label_width = std::max(label_width, text_width(decode_utf8(item.label), t.font_size));
+            label_width = std::max(label_width, text_width(decode_utf8(item.label), t.font_size) + (item.indented ? 2 * figure : 0.0f));
             shortcut_width = std::max(shortcut_width, text_width(decode_utf8(item.shortcut), t.font_size));
             any_checked = any_checked || item.checked;
             any_children = any_children || !item.children.empty();
@@ -20089,10 +20117,24 @@ struct Browser::Impl {
         int const inset = menu_inset();
         int const wanted = static_cast<int>(std::ceil(columns)) + 4 * t.padding + 2 * inset;
         int const least = static_cast<int>(std::ceil(12 * figure)) + 4 * t.padding + 2 * inset;
-        int const box_width = std::min(std::max(wanted, least), std::max(1, width));
-        int const box_height = std::min(rows_height + 2 * inset, std::max(1, height));
+        int const box_width = std::min(std::max(wanted, level.least_width > 0 ? level.least_width : least), std::max(1, width));
+        int room = std::max(1, height);
         int x = level.x;
         int y = level.y;
+        // A select's list goes under it, or over it where that has more
+        // room and the list needs it, and never covers it.
+        bool over = false;
+        if (level.above >= 0) {
+            if (level.most_rows > 0)
+                rows_height = std::min(rows_height, static_cast<int>(level.most_rows) * menu_row_height());
+            int const under = height - level.y;
+            over = rows_height + 2 * inset > under && level.above > under;
+            room = std::max(menu_row_height() + 2 * inset, over ? level.above : under);
+        }
+        int box_height = std::min(rows_height + 2 * inset, room);
+        // (Cut short, a list ends with a whole row.)
+        if (level.above >= 0 && rows_height + 2 * inset > room)
+            box_height = std::max(1, (room - 2 * inset) / menu_row_height()) * menu_row_height() + 2 * inset;
         if (parent && level.parent_row && *level.parent_row < parent->rows.size()) {
             // To the parent's right; to its left when only that side has
             // room; and with room on neither, against the window's edge on
@@ -20112,6 +20154,9 @@ struct Browser::Impl {
             else
                 x = width - parent->box.right() >= parent->box.x ? width - box_width : 0;
             y = parent->rows[*level.parent_row].y - inset;
+        } else if (level.above >= 0) {
+            if (over)
+                y = level.above - box_height;
         } else {
             if (level.right_aligned)
                 x -= box_width;
@@ -20125,7 +20170,13 @@ struct Browser::Impl {
         MenuBox box;
         box.box = Rect { x, y, box_width, box_height };
         int row_y = y + inset;
-        for (MenuItem const& item : level.items) {
+        for (std::size_t i = 0; i < level.items.size(); ++i) {
+            // The rows scrolled past have no box: nothing is on them.
+            if (i < level.first_row) {
+                box.rows.push_back(Rect {});
+                continue;
+            }
+            MenuItem const& item = level.items[i];
             int const row_height = item.separator() ? menu_separator_height() : menu_row_height();
             if (row_y + row_height > box.box.bottom() - inset)
                 break;
@@ -20172,10 +20223,70 @@ struct Browser::Impl {
         if (menus.empty())
             return;
         menus.clear();
+        select_list = nullptr;
         main_menu_open = false;
         site_menu_open = false;
         refresh_hover();
         dirty.mark();
+    }
+
+    // The last row a menu scrolls to as its first: the one from which on the
+    // rest of them fit.
+    std::size_t last_first_row(MenuLevel const& level, MenuBox const& box) const
+    {
+        int room = box.box.height - 2 * menu_inset();
+        std::size_t first = level.items.size();
+        while (first > 0) {
+            room -= level.items[first - 1].separator() ? menu_separator_height() : menu_row_height();
+            if (room < 0)
+                break;
+            --first;
+        }
+        return std::min(first, level.items.empty() ? 0 : level.items.size() - 1);
+    }
+
+    // Scrolls a long menu by rows; true when it moved.
+    bool scroll_menu(std::size_t at, int rows)
+    {
+        ChromeLayout const c = layout_chrome();
+        if (at >= menus.size() || at >= c.menus.size())
+            return false;
+        MenuLevel& level = menus[at];
+        auto const last = static_cast<std::ptrdiff_t>(last_first_row(level, c.menus[at]));
+        auto const next = static_cast<std::size_t>(std::clamp(static_cast<std::ptrdiff_t>(level.first_row) + rows, std::ptrdiff_t { 0 }, last));
+        if (next == level.first_row)
+            return false;
+        level.first_row = next;
+        menus.resize(at + 1); // a submenu hung beside a row that has moved
+        refresh_hover();
+        dirty.mark();
+        return true;
+    }
+
+    // The highlighted row of the deepest menu brought into view.
+    void show_highlighted_row()
+    {
+        ChromeLayout const c = layout_chrome();
+        if (menus.empty() || c.menus.size() != menus.size() || !menus.back().highlighted)
+            return;
+        MenuLevel& level = menus.back();
+        std::size_t const row = *level.highlighted;
+        if (row < level.first_row) {
+            level.first_row = row;
+            // (With the label of its group, when that is just above.)
+            if (row > 0 && level.items[row - 1].heading)
+                --level.first_row;
+            return;
+        }
+        int room = c.menus.back().box.height - 2 * menu_inset();
+        std::size_t first = row + 1;
+        while (first > 0) {
+            room -= level.items[first - 1].separator() ? menu_separator_height() : menu_row_height();
+            if (room < 0)
+                break;
+            --first;
+        }
+        level.first_row = std::clamp(level.first_row, std::min(first, row), row);
     }
 
     // The next item that can be chosen after `from` — before it, going
@@ -20301,6 +20412,10 @@ struct Browser::Impl {
     {
         std::size_t const last = menus.size() - 1;
         std::optional<std::size_t> const highlighted = menus[last].highlighted;
+        if (select_list) {
+            select_list_key(key);
+            return;
+        }
         switch (key.key) {
         case Key::Escape:
             if (last > 0)
@@ -20332,12 +20447,26 @@ struct Browser::Impl {
         default:
             break;
         }
+        show_highlighted_row();
         dirty.mark();
     }
 
     // A letter typed at a menu goes to the next item that begins with it.
     void menu_letter(char32_t code_point)
     {
+        if (select_list) {
+            std::vector<std::string> labels;
+            for (MenuItem const& item : menus.back().items)
+                labels.push_back(item.choosable() ? item.label : std::string());
+            if (std::optional<std::size_t> const found = find_as_typed(code_point, labels, menus.back().highlighted)) {
+                menus.back().highlighted = found;
+                show_highlighted_row();
+                dirty.mark();
+            } else if (code_point == U' ' && typed_ahead.empty() && menus.back().highlighted) {
+                choose_menu_item_at(menus.size() - 1, *menus.back().highlighted, true);
+            }
+            return;
+        }
         MenuLevel& level = menus.back();
         std::size_t const count = level.items.size();
         if (count == 0 || code_point >= 0x80)
@@ -20353,6 +20482,7 @@ struct Browser::Impl {
                 continue;
             if (lower(static_cast<unsigned char>(item.label[0])) == lower(code_point)) {
                 level.highlighted = index;
+                show_highlighted_row();
                 dirty.mark();
                 return;
             }
@@ -21663,6 +21793,11 @@ struct Browser::Impl {
                 drag_in_text_control(*tab, x, y);
             return;
         }
+        if (list_drag) {
+            if (Tab* const tab = active_tab(); tab && tab->document)
+                drag_in_list_box(*tab, y);
+            return;
+        }
         if (drag_candidate) {
             int const threshold = static_cast<int>(std::lround(4 * scale));
             if (std::abs(x - drag_candidate->x) >= threshold || std::abs(y - drag_candidate->y) >= threshold) {
@@ -21813,6 +21948,11 @@ struct Browser::Impl {
             if (Tab* const tab = active_tab(); tab && tab->document)
                 end_text_control_drag(*tab);
             field_drag.reset();
+        }
+        if (button == 1 && list_drag) {
+            if (Tab* const tab = active_tab(); tab && tab->document)
+                end_list_drag(*tab);
+            list_drag.reset();
         }
         if (button == 1) {
             selecting = false;
@@ -24876,6 +25016,12 @@ struct Browser::Impl {
     // Ctrl+A in a field: the whole of its value selected.
     void select_all_in_control(Tab& tab)
     {
+        if (dom::Element const* const select = tab.controls.focused; select && select->is_html("select")) {
+            // Every row of a list box that takes several.
+            if (select->has_attribute("multiple"))
+                choose_in_select(tab, *select, open_options(tab, *select));
+            return;
+        }
         dom::Element const& control = *tab.controls.focused;
         if (!layout::is_text_kind(layout::control_kind(control)))
             return;
@@ -25691,19 +25837,10 @@ struct Browser::Impl {
     // name within the same form.
     void check_radio(Tab& tab, dom::Element const& radio)
     {
-        dom::Attr const* const name = radio.find_attribute("name");
-        dom::Element const* const form = form_owner(radio, *tab.document);
-        for (dom::Element const* const other : focusable_controls(*tab.document)) {
-            if (layout::control_kind(*other) != layout::ControlKind::Radio)
-                continue;
-            dom::Attr const* const other_name = other->find_attribute("name");
-            bool const same_group = name && other_name && other_name->value == name->value
-                && form_owner(*other, *tab.document) == form;
-            if (other == &radio || same_group) {
-                state_of(tab, *other).checked = other == &radio;
-                restyle_control(*other);
-            }
-        }
+        dom::forms::each_in_radio_group(radio, [&](dom::Element const& other) {
+            state_of(tab, other).checked = &other == &radio;
+            restyle_control(other);
+        });
     }
 
     // Submits the form a control belongs to — the control itself as the
@@ -25867,18 +26004,12 @@ struct Browser::Impl {
 
     dom::Element const* checked_in_radio_group(Tab& tab, dom::Element const& radio)
     {
-        dom::Attr const* const name = radio.find_attribute("name");
-        dom::Element const* const form = form_owner(radio, *tab.document);
-        for (dom::Element const* const other : focusable_controls(*tab.document)) {
-            if (layout::control_kind(*other) != layout::ControlKind::Radio)
-                continue;
-            dom::Attr const* const other_name = other->find_attribute("name");
-            bool const same_group = other == &radio
-                || (name && other_name && other_name->value == name->value && form_owner(*other, *tab.document) == form);
-            if (same_group && layout::control_checked(*other, &tab.controls))
-                return other;
-        }
-        return nullptr;
+        dom::Element const* checked = nullptr;
+        dom::forms::each_in_radio_group(radio, [&](dom::Element const& other) {
+            if (!checked && layout::control_checked(other, &tab.controls))
+                checked = &other;
+        });
+        return checked;
     }
 
     void activate_control(dom::Element const& control)
@@ -26503,7 +26634,6 @@ struct Browser::Impl {
         if (!layout::is_control(control))
             return false;
         ControlKind const kind = layout::control_kind(control);
-        layout::ControlState& state = state_of(*tab, control);
         bool changed = true;
         if (key.key == Key::Escape) {
             focus_control(*tab, nullptr, false);
@@ -26577,22 +26707,7 @@ struct Browser::Impl {
                 changed = false;
                 break;
             case ControlKind::Select:
-                if (key.key == Key::Up || key.key == Key::Down) {
-                    layout::SelectOptions const options
-                        = layout::select_options(control, &tab->controls);
-                    if (!options.values.empty()) {
-                        std::size_t index = options.selected;
-                        if (key.key == Key::Up && index > 0)
-                            --index;
-                        if (key.key == Key::Down && index + 1 < options.values.size())
-                            ++index;
-                        state.value = options.values[index];
-                        restyle_value(*tab, control);
-                    }
-                } else {
-                    changed = false;
-                }
-                break;
+                return select_key(*tab, control, key);
             default:
                 changed = false;
                 break;
@@ -26605,6 +26720,505 @@ struct Browser::Impl {
         return true;
     }
 
+    // --- Selects (HTML §4.10.7) ----------------------------------------------------
+
+    // Has a select these options selected, and tells the page when that is a
+    // change: input, then change. True when it was one.
+    bool choose_in_select(Tab& tab, dom::Element const& select, std::vector<dom::Element const*> const& chosen)
+    {
+        if (layout::selected_options(select, &tab.controls) == chosen)
+            return false;
+        for (auto const& [element, selected] : dom::forms::choose_options(select, chosen, layout::live_choice(&tab.controls))) {
+            state_of(tab, *element).checked = selected;
+            restyle_control(*element);
+        }
+        restyle_control(select);
+        relayout(tab);
+        dirty.mark();
+        fire_input_and_change(tab, select);
+        return true;
+    }
+
+    static std::u32string lowered(std::u32string text)
+    {
+        for (char32_t& c : text)
+            c = to_lowercase(c);
+        return text;
+    }
+
+    // What has been typed at a list within the last second, with this
+    // letter: the first of the rows after `from` that begins with it — with
+    // one letter over and over, each row that does in turn.
+    std::optional<std::size_t> find_as_typed(char32_t code_point, std::vector<std::string> const& labels, std::optional<std::size_t> from)
+    {
+        double const now = script_now();
+        if (now - typed_ahead_at > 1000)
+            typed_ahead.clear();
+        if (labels.empty() || code_point < 0x20 || (code_point == U' ' && typed_ahead.empty()))
+            return std::nullopt;
+        typed_ahead_at = now;
+        typed_ahead += code_point;
+        bool const repeated = std::all_of(typed_ahead.begin(), typed_ahead.end(), [&](char32_t c) { return c == typed_ahead.front(); });
+        std::u32string const wanted = lowered(repeated ? typed_ahead.substr(0, 1) : typed_ahead);
+        std::size_t const start = from.value_or(labels.size() - 1) + (repeated ? 1 : 0);
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+            std::size_t const at = (start + i) % labels.size();
+            if (lowered(decode_utf8(labels[at])).starts_with(wanted))
+                return at;
+        }
+        return std::nullopt;
+    }
+
+    // A control's box as laid out, and how far the document it is in sits
+    // from the page's corner; null for one that is not drawn.
+    std::pair<layout::Fragment const*, std::pair<float, float>> control_fragment(Tab& tab, dom::Element const& control) const
+    {
+        std::vector<FrameStep> const chain = frames_to(tab, frame_holding_in(tab.frames, control.document()));
+        layout::Fragment const& root = chain.empty() ? tab.layout.root : chain.back().view->layout.root;
+        layout::Fragment const* const box = fragment_for(root, &control);
+        return { box && box->control ? box : nullptr, origin_of(chain) };
+    }
+
+    // The same box in the window.
+    std::optional<Rect> control_rect(Tab& tab, dom::Element const& control) const
+    {
+        auto const [box, origin] = control_fragment(tab, control);
+        if (!box)
+            return std::nullopt;
+        ChromeLayout const c = layout_chrome();
+        return Rect { c.content.x + static_cast<int>(std::lround(box->control->x + origin.first)),
+            c.content.y + static_cast<int>(std::lround(box->control->y + origin.second)) - tab.scroll_y,
+            static_cast<int>(std::lround(box->control->width)), static_cast<int>(std::lround(box->control->height)) };
+    }
+
+    // --- List boxes: a select that shows several rows, or takes several choices
+
+    // The option at a height of the window in a list box: the nearest row's
+    // that has one.
+    dom::Element const* option_at(Tab& tab, dom::Element const& select, int y) const
+    {
+        auto const [box, origin] = control_fragment(tab, select);
+        if (!box)
+            return nullptr;
+        float const at = static_cast<float>(y - layout_chrome().content.y + tab.scroll_y) - origin.second;
+        std::vector<layout::SelectRow> const rows = layout::select_rows(select, &tab.controls);
+        dom::Element const* nearest = nullptr;
+        float distance = 0;
+        for (layout::Fragment::ControlBox::TextLine const& line : box->control->lines) {
+            if (line.from >= rows.size() || !rows[line.from].option || rows[line.from].disabled)
+                continue;
+            float const away = at < line.top ? line.top - at : at >= line.bottom ? at - line.bottom + 1 : 0;
+            if (!nearest || away < distance) {
+                nearest = rows[line.from].option;
+                distance = away;
+            }
+        }
+        return nearest;
+    }
+
+    // Scrolls a list box by rows; true when it moved.
+    bool scroll_list_box(Tab& tab, dom::Element const& select, int rows)
+    {
+        auto const [box, origin] = control_fragment(tab, select);
+        if (!box || box->control->line_count <= box->control->rows_shown)
+            return false;
+        layout::ControlState& state = state_of(tab, select);
+        auto const most = static_cast<std::ptrdiff_t>(box->control->line_count - box->control->rows_shown);
+        auto const first = static_cast<std::ptrdiff_t>(box->control->first_row);
+        auto const next = std::clamp(first + rows, std::ptrdiff_t { 0 }, most);
+        state.first_shown = static_cast<std::size_t>(next);
+        state.scrolled = true;
+        if (next == first)
+            return false;
+        relayout(tab);
+        dirty.mark();
+        return true;
+    }
+
+    // Scrolls a list box as little as shows an option.
+    void show_in_list_box(Tab& tab, dom::Element const& select, dom::Element const& option)
+    {
+        if (!dom::forms::is_list_box(select))
+            return;
+        ensure_fresh(tab);
+        auto const [box, origin] = control_fragment(tab, select);
+        if (!box)
+            return;
+        std::vector<layout::SelectRow> const rows = layout::select_rows(select, &tab.controls);
+        std::size_t row = 0;
+        while (row < rows.size() && rows[row].option != &option)
+            ++row;
+        std::size_t const first = box->control->first_row;
+        std::size_t const shown = std::max<std::size_t>(1, box->control->rows_shown);
+        if (row >= rows.size() || (row >= first && row < first + shown))
+            return;
+        layout::ControlState& state = state_of(tab, select);
+        state.first_shown = row < first ? row : row + 1 - shown;
+        state.scrolled = true;
+        relayout(tab);
+        dirty.mark();
+    }
+
+    // A list box being pressed: the option the press began at, which the
+    // rows up to the pointer are chosen with, and what was chosen before —
+    // which Ctrl keeps, and turns over at the rows pressed.
+    struct ListDrag {
+        dom::Element const* select = nullptr;
+        dom::Element const* anchor = nullptr;
+        std::vector<dom::Element const*> before; // chosen when the button went down
+        std::vector<dom::Element const*> kept; // chosen besides the rows dragged over
+        bool choose = true; // or let go, with Ctrl on a chosen row
+    };
+    std::optional<ListDrag> list_drag;
+    // Where the keyboard is in a list box, and where a run of rows chosen
+    // with Shift starts.
+    dom::Element const* list_cursor = nullptr;
+    dom::Element const* list_anchor = nullptr;
+
+    // The options from one to another, either way, in order.
+    static std::vector<dom::Element const*> options_between(std::vector<dom::Element const*> const& options, dom::Element const* from, dom::Element const* to)
+    {
+        auto a = std::find(options.begin(), options.end(), from);
+        auto b = std::find(options.begin(), options.end(), to);
+        if (b == options.end())
+            return {};
+        if (a == options.end())
+            a = b;
+        if (b < a)
+            std::swap(a, b);
+        return { a, b + 1 };
+    }
+
+    // The choice written without telling the page: a drag tells it once, when
+    // the button comes up.
+    void show_choice(Tab& tab, dom::Element const& select, std::vector<dom::Element const*> const& chosen)
+    {
+        if (layout::selected_options(select, &tab.controls) == chosen)
+            return;
+        for (auto const& [element, selected] : dom::forms::choose_options(select, chosen, layout::live_choice(&tab.controls))) {
+            state_of(tab, *element).checked = selected;
+            restyle_control(*element);
+        }
+        restyle_control(select);
+        relayout(tab);
+        dirty.mark();
+    }
+
+    void press_in_list_box(Tab& tab, dom::Element const& select, int y, platform::Modifiers const& modifiers)
+    {
+        dom::Element const* const option = option_at(tab, select, y);
+        if (!option)
+            return;
+        bool const multiple = select.has_attribute("multiple");
+        ListDrag drag;
+        drag.select = &select;
+        drag.before = layout::selected_options(select, &tab.controls);
+        bool const was = std::find(drag.before.begin(), drag.before.end(), option) != drag.before.end();
+        bool const known = list_anchor && dom::forms::select_of(*list_anchor) == &select;
+        drag.anchor = multiple && modifiers.shift && known ? list_anchor : option;
+        if (multiple && modifiers.ctrl) {
+            drag.kept = drag.before;
+            drag.choose = !was;
+        }
+        list_anchor = drag.anchor;
+        list_drag = std::move(drag);
+        drag_in_list_box(tab, y);
+    }
+
+    void drag_in_list_box(Tab& tab, int y)
+    {
+        if (!list_drag || !list_drag->select->is_connected())
+            return;
+        dom::Element const& select = *list_drag->select;
+        // Past its ends the list scrolls after the pointer.
+        if (std::optional<Rect> const at = control_rect(tab, select)) {
+            if (y < at->y)
+                scroll_list_box(tab, select, -1);
+            else if (y >= at->bottom())
+                scroll_list_box(tab, select, 1);
+        }
+        dom::Element const* const option = option_at(tab, select, y);
+        if (!option)
+            return;
+        list_cursor = option;
+        if (!select.has_attribute("multiple")) {
+            show_choice(tab, select, { option });
+            return;
+        }
+        std::vector<dom::Element const*> const options = open_options(tab, select);
+        std::vector<dom::Element const*> const over = options_between(options, list_drag->anchor, option);
+        std::vector<dom::Element const*> chosen;
+        for (dom::Element const* const one : dom::forms::select_options(select)) {
+            bool const dragged = std::find(over.begin(), over.end(), one) != over.end();
+            bool const kept = std::find(list_drag->kept.begin(), list_drag->kept.end(), one) != list_drag->kept.end();
+            if (dragged ? list_drag->choose : kept)
+                chosen.push_back(one);
+        }
+        show_choice(tab, select, chosen);
+    }
+
+    void end_list_drag(Tab& tab)
+    {
+        std::optional<ListDrag> const drag = std::exchange(list_drag, std::nullopt);
+        if (drag && drag->select->is_connected() && layout::selected_options(*drag->select, &tab.controls) != drag->before)
+            fire_input_and_change(tab, *drag->select);
+    }
+
+    // The keys of a list box: the arrows, a page and the ends move, Shift
+    // with them chooses all the way there, Space (with Ctrl) turns the row
+    // over. (Ctrl+A is select_all_in_control.)
+    bool list_box_key(Tab& tab, dom::Element const& select, KeyEvent const& key)
+    {
+        std::vector<dom::Element const*> const options = open_options(tab, select);
+        if (options.empty())
+            return false;
+        bool const multiple = select.has_attribute("multiple");
+        std::vector<dom::Element const*> const selected = layout::selected_options(select, &tab.controls);
+        auto at = std::find(options.begin(), options.end(), list_cursor);
+        if (at == options.end() || (!multiple && !selected.empty()))
+            at = selected.empty() ? options.end() : std::find(options.begin(), options.end(), selected.front());
+        std::ptrdiff_t const count = std::ssize(options);
+        std::ptrdiff_t const now = at == options.end() ? -1 : at - options.begin();
+        auto const [box, origin] = control_fragment(tab, select);
+        std::ptrdiff_t const page = box ? std::max<std::ptrdiff_t>(1, static_cast<std::ptrdiff_t>(box->control->rows_shown) - 1) : 1;
+        std::ptrdiff_t next = now;
+        switch (key.key) {
+        case Key::Down: next = now + 1; break;
+        case Key::Up: next = now < 0 ? count - 1 : now - 1; break;
+        case Key::PageDown: next = now + page; break;
+        case Key::PageUp: next = now - page; break;
+        case Key::Home: next = 0; break;
+        case Key::End: next = count - 1; break;
+        case Key::Space: {
+            if (now < 0)
+                return true;
+            std::vector<dom::Element const*> chosen { options[static_cast<std::size_t>(now)] };
+            if (multiple) {
+                bool const was = std::find(selected.begin(), selected.end(), chosen.front()) != selected.end();
+                std::vector<dom::Element const*> turned;
+                for (dom::Element const* const one : dom::forms::select_options(select)) {
+                    bool const held = std::find(selected.begin(), selected.end(), one) != selected.end();
+                    if (one == chosen.front() ? !was : held)
+                        turned.push_back(one);
+                }
+                chosen = std::move(turned);
+            }
+            choose_in_select(tab, select, chosen);
+            return true;
+        }
+        default: return false;
+        }
+        dom::Element const* const to = options[static_cast<std::size_t>(std::clamp(next, std::ptrdiff_t { 0 }, count - 1))];
+        bool const known = list_anchor && dom::forms::select_of(*list_anchor) == &select;
+        list_cursor = to;
+        if (multiple && key.shift) {
+            if (!known)
+                list_anchor = now < 0 ? to : options[static_cast<std::size_t>(now)];
+            choose_in_select(tab, select, options_between(options, list_anchor, to));
+        } else {
+            list_anchor = to;
+            choose_in_select(tab, select, { to });
+        }
+        show_in_list_box(tab, select, *to);
+        return true;
+    }
+
+    // A press on a control that answers when the button goes down: a
+    // drop-down opens, a list box begins choosing. True when it did.
+    bool press_in_control(Tab& tab, int x, int y, platform::Modifiers const& modifiers)
+    {
+        dom::Element const* const control = control_at(x, y);
+        if (!control || dom::forms::actually_disabled(*control))
+            return false;
+        // (A label's press is not its control's.)
+        std::optional<Rect> const at = control_rect(tab, *control);
+        if (!at || !at->contains(x, y))
+            return false;
+        switch (layout::control_kind(*control)) {
+        case layout::ControlKind::Select:
+            focus_control(tab, control, false);
+            if (dom::forms::is_list_box(*control))
+                press_in_list_box(tab, *control, y, modifiers);
+            else
+                open_select_list(tab, *control);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // The list of a drop-down select, open under it.
+    void open_select_list(Tab& tab, dom::Element const& select)
+    {
+        std::optional<Rect> const at = control_rect(tab, select);
+        if (!at)
+            return;
+        std::vector<layout::SelectRow> const rows = layout::select_rows(select, &tab.controls);
+        std::vector<MenuItem> items;
+        std::optional<std::size_t> selected;
+        for (layout::SelectRow const& row : rows) {
+            MenuItem item;
+            item.label = row.label;
+            item.enabled = !row.disabled;
+            item.heading = !row.option && !row.line;
+            item.indented = row.grouped;
+            item.blank = !row.line && row.label.empty();
+            if (row.option) {
+                // (The focus is on the select while its list is open: one
+                // the page took away meanwhile no longer has it.)
+                item.run = [this, control = &select, option = row.option] {
+                    Tab* const now = active_tab();
+                    if (now && now->document && now->controls.focused == control && option->is_connected())
+                        choose_in_select(*now, *control, { option });
+                };
+            }
+            if (row.selected)
+                selected = items.size();
+            items.push_back(std::move(item));
+        }
+        if (items.empty())
+            return;
+        close_menus();
+        MenuLevel level;
+        level.items = std::move(items);
+        level.x = at->x;
+        level.y = at->bottom();
+        level.above = std::max(0, at->y);
+        level.least_width = at->width;
+        level.most_rows = 20;
+        level.highlighted = selected;
+        menus.push_back(std::move(level));
+        select_list = &select;
+        typed_ahead.clear();
+        if (selected) {
+            // The selected row in the middle of a long list.
+            ChromeLayout const c = layout_chrome();
+            std::size_t const half = c.menus.empty() ? 0 : c.menus.back().rows.size() / 2;
+            menus.back().first_row = *selected > half ? *selected - half : 0;
+            menus.back().first_row = std::min(menus.back().first_row, last_first_row(menus.back(), c.menus.back()));
+        }
+        refresh_hover();
+        dirty.mark();
+    }
+
+    // A key while a select's list is open: the arrows go through it without
+    // choosing, Enter, Tab and a click choose, Escape leaves it as it was.
+    void select_list_key(KeyEvent const& key)
+    {
+        MenuLevel& level = menus.back();
+        std::optional<std::size_t> const at = level.highlighted;
+        auto const step = [&](bool forwards, std::size_t count) {
+            std::optional<std::size_t> to = at;
+            for (std::size_t i = 0; i < count; ++i) {
+                std::optional<std::size_t> const next = next_choosable(level.items, to, forwards);
+                // The list has ends: it does not go round.
+                if (!next || (to && (forwards ? *next <= *to : *next >= *to)))
+                    break;
+                to = next;
+            }
+            level.highlighted = to;
+        };
+        switch (key.key) {
+        case Key::Escape:
+        case Key::F4:
+            close_menus();
+            return;
+        case Key::Down:
+        case Key::Up:
+            if (key.alt) {
+                close_menus();
+                return;
+            }
+            step(key.key == Key::Down, 1);
+            break;
+        case Key::Right: step(true, 1); break;
+        case Key::Left: step(false, 1); break;
+        case Key::PageDown: step(true, 10); break;
+        case Key::PageUp: step(false, 10); break;
+        case Key::Home: level.highlighted = next_choosable(level.items, std::nullopt, true); break;
+        case Key::End: level.highlighted = next_choosable(level.items, std::nullopt, false); break;
+        case Key::Enter:
+        case Key::Tab:
+            if (at)
+                choose_menu_item_at(menus.size() - 1, *at, true);
+            else
+                close_menus();
+            return;
+        default:
+            break;
+        }
+        show_highlighted_row();
+        dirty.mark();
+    }
+
+    // The options of a select the keyboard can come to, in order.
+    static std::vector<dom::Element const*> open_options(Tab const& tab, dom::Element const& select)
+    {
+        std::vector<dom::Element const*> out;
+        for (layout::SelectRow const& row : layout::select_rows(select, &tab.controls)) {
+            if (row.option && !row.disabled)
+                out.push_back(row.option);
+        }
+        return out;
+    }
+
+    // A key at a select whose list is not open; true when it was the
+    // select's. The arrows change the choice at once, Space, Enter, F4 and
+    // the arrows with Alt open the list.
+    bool select_key(Tab& tab, dom::Element const& select, KeyEvent const& key)
+    {
+        if (dom::forms::actually_disabled(select) || key.ctrl)
+            return false;
+        if (dom::forms::is_list_box(select))
+            return list_box_key(tab, select, key);
+        bool const arrow = key.key == Key::Up || key.key == Key::Down;
+        if (key.key == Key::Space || key.key == Key::Enter || key.key == Key::F4 || (arrow && key.alt)) {
+            open_select_list(tab, select);
+            return true;
+        }
+        std::vector<dom::Element const*> const options = open_options(tab, select);
+        std::vector<dom::Element const*> const selected = layout::selected_options(select, &tab.controls);
+        auto const at = selected.empty() ? options.end() : std::find(options.begin(), options.end(), selected.front());
+        std::ptrdiff_t const count = std::ssize(options);
+        std::ptrdiff_t const now = at == options.end() ? -1 : at - options.begin();
+        std::ptrdiff_t next = now;
+        switch (key.key) {
+        case Key::Down:
+        case Key::Right: next = now + 1; break;
+        case Key::Up:
+        case Key::Left: next = now - 1; break;
+        case Key::PageDown: next = now + 10; break;
+        case Key::PageUp: next = now - 10; break;
+        case Key::Home: next = 0; break;
+        case Key::End: next = count - 1; break;
+        default: return false;
+        }
+        if (count > 0)
+            choose_in_select(tab, select, { options[static_cast<std::size_t>(std::clamp(next, std::ptrdiff_t { 0 }, count - 1))] });
+        return true;
+    }
+
+    // A letter typed at a select with its list closed: the next option that
+    // begins with what was typed.
+    void type_at_select(Tab& tab, dom::Element const& select, char32_t code_point)
+    {
+        if (dom::forms::actually_disabled(select))
+            return;
+        std::vector<dom::Element const*> const options = open_options(tab, select);
+        std::vector<dom::Element const*> const selected = layout::selected_options(select, &tab.controls);
+        std::vector<std::string> labels;
+        std::optional<std::size_t> now;
+        for (dom::Element const* const option : options) {
+            if (!selected.empty() && option == selected.front())
+                now = labels.size();
+            labels.push_back(dom::forms::option_label(*option));
+        }
+        if (std::optional<std::size_t> const found = find_as_typed(code_point, labels, now)) {
+            choose_in_select(tab, select, { options[*found] });
+            show_in_list_box(tab, select, *options[*found]);
+        }
+    }
+
     // A typed character into the focused text control, in place of its
     // selection (insertText, with beforeinput and input).
     void type_into_control(char32_t code_point)
@@ -26613,6 +27227,10 @@ struct Browser::Impl {
         if (!tab)
             return;
         dom::Element const& control = *tab->controls.focused;
+        if (layout::is_control(control) && layout::control_kind(control) == layout::ControlKind::Select) {
+            type_at_select(*tab, control, code_point);
+            return;
+        }
         if (!layout::is_control(control) || !layout::is_text_kind(layout::control_kind(control)) || control.has_attribute("disabled")
             || control.has_attribute("readonly"))
             return;
@@ -26998,6 +27616,9 @@ struct Browser::Impl {
                 // line with a second or third, a selection with a drag.
                 if (Tab* const tab = active_tab(); tab && tab->document && press_in_text_control(*tab, x, y, modifiers.shift))
                     break;
+                // A drop-down opens, a list box begins choosing.
+                if (Tab* const tab = active_tab(); tab && tab->document && press_in_control(*tab, x, y, modifiers))
+                    break;
                 // What a press does on its own: the focus leaves a control
                 // pressed outside of, and a drag on plain text starts a
                 // selection. A control's activation and a link's following
@@ -27227,7 +27848,8 @@ struct Browser::Impl {
             bool const scrolls = box.element && box.element != root && box.element->parent() != root && !windows_own
                 && layout::is_scroll_container(box) && reader_can_scroll(box)
                 && (box.scroll_extent_y() > 0 || box.scroll_extent_x() > 0 || holds_push(box));
-            if (listened || scrolls) {
+            bool const lists = box.control && box.control->line_count > box.control->rows_shown;
+            if (listened || scrolls || lists) {
                 out.push_back(Rect { static_cast<int>(std::floor(box.x)), static_cast<int>(std::floor(box.y)),
                     static_cast<int>(std::ceil(box.width)) + 1, static_cast<int>(std::ceil(box.height)) + 1 });
             }
@@ -27246,12 +27868,31 @@ struct Browser::Impl {
     // The content under the point moves by `delta` device px, positive
     // bringing what is below into view: the scrolling box under the point
     // takes what it can, else the page.
+    float list_travel = 0; // of the wheel over a list box, less than a row yet
     void scroll_pixels_at(int x, int y, int delta)
     {
         if (delta == 0)
             return;
         Tab* const tab = active_tab();
         std::optional<std::pair<float, float>> const point = page_point(x, y);
+        // A list box with rows out of sight scrolls by them.
+        if (dom::Element const* const control = tab && tab->document && point ? control_at(x, y) : nullptr;
+            control && layout::control_kind(*control) == layout::ControlKind::Select) {
+            auto const [box, origin] = control_fragment(*tab, *control);
+            if (box && box->control->line_count > box->control->rows_shown && !box->control->lines.empty()) {
+                float const row = std::max(1.0f, box->control->lines.front().bottom - box->control->lines.front().top);
+                list_travel = (delta > 0) == (list_travel > 0) ? list_travel + static_cast<float>(delta) : static_cast<float>(delta);
+                int const rows = static_cast<int>(list_travel / row);
+                bool const at_end = delta > 0 ? box->control->first_row + box->control->rows_shown >= box->control->line_count : box->control->first_row == 0;
+                if (!at_end) {
+                    list_travel -= static_cast<float>(rows) * row;
+                    if (rows != 0)
+                        scroll_list_box(*tab, *control, rows);
+                    return;
+                }
+                list_travel = 0;
+            }
+        }
         if (tab && point) {
             // A frame under the point takes the push first — a box inside
             // it, else its document — and passes it to the frame around it,
@@ -30454,6 +31095,8 @@ struct Browser::Impl {
             for (std::size_t i = 0; i < box.rows.size() && i < level.items.size(); ++i) {
                 MenuItem const& item = level.items[i];
                 Rect const row = box.rows[i];
+                if (i < level.first_row)
+                    continue;
                 if (item.separator()) {
                     frame.fill_rect(Rect { row.x + t.padding, row.y + row.height / 2,
                                         std::max(0, row.width - 2 * t.padding), t.border_width },
@@ -30468,7 +31111,7 @@ struct Browser::Impl {
                 bool const carried = item.bookmark != 0 && carrying() && carry->id == item.bookmark && !carry->copies;
                 Color const color = !item.enabled || carried ? t.popup_disabled_text : lit ? t.popup_highlight_text : t.popup_text;
                 float const baseline = centered_baseline(row, t.font_size);
-                float x = static_cast<float>(row.x + 2 * t.padding);
+                float x = static_cast<float>(row.x + 2 * t.padding) + (item.indented ? 2 * advance : 0.0f);
                 float right = static_cast<float>(row.right() - 2 * t.padding);
                 if (any_checked) {
                     if (item.checked)
@@ -30486,7 +31129,19 @@ struct Browser::Impl {
                     right = shortcut_x - advance;
                 }
                 draw_text(frame, ellipsize(decode_utf8(item.label), right - x, t.font_size), x, baseline,
-                    t.font_size, color);
+                    t.font_size, item.heading && item.enabled ? t.popup_text_muted : color);
+            }
+            // A menu with more rows than it shows says where it is in them.
+            if (level.first_row > 0 || box.rows.size() < level.items.size()) {
+                int const inset = menu_inset();
+                int const track = box.box.height - 2 * inset;
+                int const bar = std::max(2, static_cast<int>(std::lround(4 * scale)));
+                auto const count = static_cast<float>(level.items.size());
+                auto const shown = static_cast<float>(box.rows.size() - level.first_row);
+                int const thumb = std::max(4 * bar, static_cast<int>(static_cast<float>(track) * shown / count));
+                float const travel = std::max(1.0f, count - shown);
+                int const top = static_cast<int>(static_cast<float>(track - thumb) * std::min(1.0f, static_cast<float>(level.first_row) / travel));
+                frame.fill_round_rect(Rect { box.box.right() - inset - bar, box.box.y + inset + top, bar, thumb }, bar / 2, t.popup_text_muted);
             }
         }
     }
@@ -31261,8 +31916,13 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         return;
     }
     m_impl->update_hover(x, y);
-    if (!m_impl->menus.empty())
-        return; // an open menu holds the pointer: nothing under it moves
+    if (!m_impl->menus.empty()) {
+        // An open menu holds the pointer: nothing under it moves, and a
+        // menu longer than its box scrolls.
+        if (m_impl->hover == Impl::Hover::MenuRow || m_impl->hover == Impl::Hover::Menu)
+            m_impl->scroll_menu(m_impl->hover_level, -3 * notches);
+        return;
+    }
     if (modifiers.ctrl) {
         // With Ctrl held the wheel zooms the page, unless the page takes it.
         if (m_impl->pages_in_engines) {

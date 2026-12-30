@@ -176,6 +176,7 @@ struct FragmentData {
             float bottom = 0;
         };
         std::vector<Span> selected;
+        std::vector<Span> rules; // the lines between a list box's rows
         // Where the selection's focus is, page x, while the control has the
         // focus — what an input method is told even when text is selected
         // and no caret is drawn.
@@ -208,8 +209,12 @@ struct FragmentData {
         // wide, its caption in it, and what was chosen beside it.
         float button_width = 0;
         // How many lines a textarea has in all, and how many fit.
+        // (A list box's rows likewise, and the first of them shown; its
+        // `lines` are those rows, numbered in `from`.)
         std::size_t line_count = 0;
         std::size_t rows_shown = 0;
+        std::size_t first_row = 0;
+        bool list = false;
     };
     std::optional<ControlBox> control;
 

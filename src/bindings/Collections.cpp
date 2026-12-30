@@ -72,7 +72,8 @@ public:
         dom::Document const& document = node.type() == dom::NodeType::Document ? static_cast<dom::Document const&>(node) : node.document();
         std::uint64_t const tree = document.tree_version();
         std::uint64_t const attribute = attributes ? document.attribute_version() : 0;
-        if (!m_found || tree != m_tree || attribute != m_attribute) {
+        // (What is chosen in a select changes with no change of the tree.)
+        if (!m_found || tree != m_tree || attribute != m_attribute || naming == Naming::Chosen) {
             m_members.clear();
             collect(root->realm().internals(), node, m_members);
             m_found = true;
@@ -100,7 +101,7 @@ public:
             dom::Attr const* const name_attribute = by_name ? element.find_attribute("name") : nullptr;
             if ((id != nullptr && id->value == name) || (name_attribute != nullptr && name_attribute->value == name)) {
                 found.push_back(node);
-                if (naming == Naming::Elements)
+                if (naming != Naming::Controls && naming != Naming::All)
                     break;
             }
         }
@@ -188,7 +189,10 @@ public:
 
     std::optional<bool> set(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& value, js::Value const& receiver) override
     {
-        // No indexed or named setter: what they answer is read-only.
+        // A select's options may be written by number; every other indexed
+        // and named property is read-only.
+        if (naming == Naming::Options && key.is_index() && !root->detached())
+            return set_option_at(internals(), static_cast<dom::Element&>(root->node()), key.as_index(), value);
         if (key.is_index() && key.as_index() < members().size())
             return false;
         if (visible_name(key))
@@ -273,6 +277,12 @@ std::optional<std::size_t> collection_length(js::Value const& value)
     if (js::Interpreter::is_array(value))
         return static_cast<js::ArrayObject const*>(value.as_object())->length();
     return std::nullopt;
+}
+
+dom::Node* collection_root(js::Value const& value)
+{
+    LiveCollectionObject const* const live = live_of(value);
+    return live && !live->root->detached() ? &live->root->node() : nullptr;
 }
 
 js::Value collection_item(js::Value const& value, std::size_t index)

@@ -34,7 +34,9 @@ enum class ControlKind : std::uint8_t {
     Select,
     TextArea,
     Hidden, // submitted, never drawn
-    File, // drawn as a disabled button, never submitted
+    File,
+    Range, // a slider
+    Color, // a well showing its color
 };
 
 ControlKind control_kind(dom::Element const& element);
@@ -62,6 +64,9 @@ struct ControlState {
     // shown, a textarea's first line. Layout moves it to keep the caret in
     // view, and keeps it from one layout to the next.
     mutable std::size_t first_shown = 0;
+    // A list box the reader has scrolled stays where it is; until then its
+    // first chosen row is in view.
+    bool scrolled = false;
     // The reader's edits, to undo and redo (Ctrl+Z, Ctrl+Y): the value and
     // selection before each; a run of typing is one step, which `coalescing`
     // names while it goes on. A value set by script lets the history go.
@@ -121,13 +126,23 @@ bool control_checked(dom::Element const& element, ControlStates const* states);
 // select. A <button> has none: its children are what it shows.
 std::string control_caption(dom::Element const& element, ControlStates const* states);
 
-// A select's options in order, and which one is selected.
-struct SelectOptions {
-    std::vector<std::string> labels;
-    std::vector<std::string> values;
-    std::size_t selected = 0;
+// What was chosen in a select since its markup was read, as the states have
+// it (dom::forms::selected_options).
+dom::forms::LiveChoice live_choice(ControlStates const* states);
+std::vector<dom::Element const*> selected_options(dom::Element const& select, ControlStates const* states);
+
+// A select's list as its drop-down or its box shows it: the options, the
+// labels of the groups above theirs, and the lines between (an <hr>). A
+// hidden option or group is not in it.
+struct SelectRow {
+    std::string label;
+    dom::Element const* option = nullptr; // null for a group's label and for a line
+    bool line = false;
+    bool disabled = false;
+    bool grouped = false; // an option under a group's label
+    bool selected = false;
 };
-SelectOptions select_options(dom::Element const& select, ControlStates const* states);
+std::vector<SelectRow> select_rows(dom::Element const& select, ControlStates const* states);
 
 // The descendant text of an element, whitespace collapsed and trimmed.
 std::string element_text(dom::Element const& element);

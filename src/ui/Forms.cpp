@@ -92,17 +92,9 @@ dom::Element const* element_by_id(dom::Document const& document, std::string_vie
     });
 }
 
-dom::Element const* form_owner(dom::Element const& control, dom::Document const& document)
+dom::Element const* form_owner(dom::Element const& control, dom::Document const&)
 {
-    if (dom::Attr const* form = control.find_attribute("form")) {
-        dom::Element const* named = element_by_id(document, form->value);
-        return named && named->is_html("form") ? named : nullptr;
-    }
-    for (dom::Node const* node = control.parent(); node; node = node->parent()) {
-        if (node->is_element() && static_cast<dom::Element const&>(*node).is_html("form"))
-            return static_cast<dom::Element const*>(node);
-    }
-    return nullptr;
+    return dom::forms::form_owner(control);
 }
 
 std::vector<FormField> form_data_set(dom::Element const& form, dom::Element const* submitter,
@@ -125,7 +117,7 @@ std::vector<FormField> form_data_set(dom::Element const& form, dom::Element cons
             }
             return;
         }
-        if (!is_form_associated(element) || element.has_attribute("disabled"))
+        if (!is_form_associated(element) || dom::forms::actually_disabled(element))
             return;
         dom::Attr const* name = element.find_attribute("name");
         if (!name || name->value.empty())
@@ -146,6 +138,13 @@ std::vector<FormField> form_data_set(dom::Element const& form, dom::Element cons
                 return;
             value = layout::control_value(element, states);
             break;
+        case ControlKind::Select:
+            // Every selected option that is not disabled is an entry.
+            for (dom::Element const* const option : layout::selected_options(element, states)) {
+                if (!dom::forms::actually_disabled(*option))
+                    fields.push_back(FormField { name->value, with_crlf(dom::forms::option_value(*option)) });
+            }
+            return;
         case ControlKind::File: {
             layout::ControlState const* const state = states ? states->find(element) : nullptr;
             if (!state || state->files.empty()) {

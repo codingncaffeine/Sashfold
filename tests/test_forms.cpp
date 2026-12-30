@@ -71,7 +71,7 @@ int main()
     {
         auto const document = parse(R"(<input id=t><input id=p type=PASSWORD><input id=c type=checkbox>
 <input id=r type=radio><input id=s type=submit><input id=i type=image><input id=b type=button>
-<input id=x type=reset><input id=h type=hidden><input id=f type=file><input id=u type=range>
+<input id=x type=reset><input id=h type=hidden><input id=f type=file><input id=u type=nonesuch><input id=ra type=range><input id=co type=color>
 <button id=bt>Go</button><button id=bb type=button>Plain</button><select id=sel></select>
 <textarea id=ta></textarea><div id=d></div>)");
         auto const kind = [&](std::string_view id) { return layout::control_kind(*by_id(*document, id)); };
@@ -86,6 +86,8 @@ int main()
         CHECK(kind("h") == ControlKind::Hidden);
         CHECK(kind("f") == ControlKind::File);
         CHECK(kind("u") == ControlKind::Text); // an unknown type behaves as text
+        CHECK(kind("ra") == ControlKind::Range);
+        CHECK(kind("co") == ControlKind::Color);
         CHECK(kind("bt") == ControlKind::Submit);
         CHECK(kind("bb") == ControlKind::Button);
         CHECK(kind("sel") == ControlKind::Select);
@@ -117,20 +119,26 @@ there</textarea>
         // A <button> has no caption: its children are laid out instead.
         CHECK_EQ(layout::control_caption(*by_id(*document, "bt"), nullptr), "");
         CHECK(!layout::control_checked(*by_id(*document, "c"), nullptr));
-        layout::SelectOptions const options = layout::select_options(*by_id(*document, "s"), nullptr);
-        CHECK_EQ(options.labels.size(), std::size_t { 3 });
-        CHECK(options.labels.size() == 3 && options.labels[2] == "Three" && options.values[2] == "three");
-        CHECK_EQ(options.selected, std::size_t { 1 });
+        dom::Element const& select = *by_id(*document, "s");
+        std::vector<dom::Element const*> const options = dom::forms::select_options(select);
+        CHECK_EQ(options.size(), std::size_t { 3 });
+        CHECK(options.size() == 3 && dom::forms::option_label(*options[2]) == "Three" && dom::forms::option_value(*options[2]) == "three");
+        CHECK((layout::selected_options(select, nullptr) == std::vector<dom::Element const*> { options[1] }));
+        // Its list has a row for the group's label (here it has none to say).
+        std::vector<layout::SelectRow> const rows = layout::select_rows(select, nullptr);
+        CHECK_EQ(rows.size(), std::size_t { 4 });
+        CHECK(rows.size() == 4 && !rows[2].option && rows[3].grouped && rows[1].selected);
 
         // The live state wins over the markup.
         layout::ControlStates states;
         states.states[by_id(*document, "a")].value = "typed";
         states.states[by_id(*document, "c")].checked = true;
-        states.states[by_id(*document, "s")].value = "three";
+        for (auto const& [element, selected] : dom::forms::choose_options(select, { options[2] }, layout::live_choice(&states)))
+            states.states[element].checked = selected;
         CHECK_EQ(layout::control_value(*by_id(*document, "a"), &states), "typed");
         CHECK(layout::control_checked(*by_id(*document, "c"), &states));
         CHECK_EQ(layout::control_caption(*by_id(*document, "s"), &states), "Three");
-        CHECK_EQ(layout::select_options(*by_id(*document, "s"), &states).selected, std::size_t { 2 });
+        CHECK((layout::selected_options(select, &states) == std::vector<dom::Element const*> { options[2] }));
     }
 
     // --- Form ownership, the data set, urlencoding -----------------------------
