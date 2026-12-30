@@ -98,6 +98,8 @@ assert-pixel 5 100 #20232a
 # A folder of the reader's own: this tab and every new one takes one of its
 # pictures at random — the one that moves among them, the file that is no
 # picture never.
+# The tabs behind take another too, and that changes nothing about
+# which one the next new tab takes: never the one of the tab before it.
 open about:newtab?customize=1&choose=folder
 assert-chooser open 4
 assert-chooser-filters single;directory
@@ -108,9 +110,9 @@ assert-pixel 5 100 #782d0f
 key ctrl+t
 assert-pixel 5 100 #000060
 key ctrl+t
-assert-pixel 5 100 #5a1e5a
-key ctrl+t
 assert-pixel 5 100 #782d0f
+key ctrl+t
+assert-pixel 5 100 #000060
 
 # A folder that is gone: the page says so, over the theme's colors.
 open about:newtab?customize=1

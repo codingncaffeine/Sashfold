@@ -15842,17 +15842,23 @@ struct Browser::Impl {
         return url ? url->serialize() : std::string();
     }
 
+    // Whether a tab is the one the reader is looking at, as its own page's
+    // shell knows it too.
+    bool is_in_front(Tab const& tab) const { return engine_self ? page_shown : &tab == active_tab(); }
+
     // The pictures the theme's folder holds, as file: URLs in name order,
     // begun at the one whose turn it is: each new tab opens on the next
     // picture, and the page cycles from there.
-    std::vector<std::string> new_tab_pictures()
+    std::vector<std::string> new_tab_pictures(Tab const* tab)
     {
         std::vector<std::string> urls;
         std::vector<std::filesystem::path> const files = wallpaper_files(theme.new_tab_backgrounds);
         if (files.empty())
             return urls;
         // (Counted by the shell that keeps the tabs, whichever tab's page asks.)
-        std::size_t const first = (engine_self ? engine_self->shell->new_tabs_opened : new_tabs_opened)++ % files.size();
+        // A page made again behind the one in front takes no turn.
+        std::atomic<std::size_t>& turns = engine_self ? engine_self->shell->new_tabs_opened : new_tabs_opened;
+        std::size_t const first = (!tab || is_in_front(*tab) ? turns++ : turns.load()) % files.size();
         for (std::size_t i = 0; i < files.size(); ++i) {
             if (std::string named = file_address(files[(first + i) % files.size()]); !named.empty())
                 urls.push_back(std::move(named));
@@ -15878,7 +15884,7 @@ struct Browser::Impl {
         if (kind == Kind::None || kind == Kind::Color)
             return backdrop;
         if (kind == Kind::Default) {
-            backdrop.pictures = new_tab_pictures();
+            backdrop.pictures = new_tab_pictures(tab);
             if (!backdrop.pictures.empty())
                 return backdrop;
             kind = Kind::Sashfold; // a theme with no pictures of its own
@@ -15945,10 +15951,18 @@ struct Browser::Impl {
         }
         // Another at random: by the clock and the count of new tabs, and
         // not the one the last new tab took where there is another.
+        // ⛔ The count and the last one taken are those of the tabs in
+        // front, one after the other. A change of the wallpaper has every
+        // tab behind take another too, each on its own thread and in no
+        // order: they go by their own numbers and leave no mark, or the
+        // next new tab could show the picture the reader is looking at.
         Impl& keeper = engine_self ? *engine_self->shell : *this;
-        std::uint64_t seed = period != 0 ? period * 0x9E3779B97F4A7C15ull
-                                         : static_cast<std::uint64_t>(std::llround(script_now())) * 0x9E3779B97F4A7C15ull
-                ^ (static_cast<std::uint64_t>(keeper.new_tabs_opened++) + 1) * 0xBF58476D1CE4E5B9ull;
+        bool const in_front = !tab || is_in_front(*tab);
+        std::uint64_t seed = period * 0x9E3779B97F4A7C15ull;
+        if (period == 0) {
+            std::uint64_t const turn = in_front ? static_cast<std::uint64_t>(keeper.new_tabs_opened++) + 1 : ~tab_id(*tab);
+            seed = static_cast<std::uint64_t>(std::llround(script_now())) * 0x9E3779B97F4A7C15ull ^ turn * 0xBF58476D1CE4E5B9ull;
+        }
         seed ^= seed >> 31;
         seed *= 0x94D049BB133111EBull;
         seed ^= seed >> 29;
@@ -15956,7 +15970,8 @@ struct Browser::Impl {
         auto const folded = [](std::string const& text) { return static_cast<std::uint64_t>(std::hash<std::string> {}(text)) | 1u; };
         if (period == 0 && addresses.size() > 1 && folded(addresses[pick]) == keeper.wallpaper_last.load())
             pick = (pick + 1) % addresses.size();
-        keeper.wallpaper_last.store(folded(addresses[pick]));
+        if (in_front)
+            keeper.wallpaper_last.store(folded(addresses[pick]));
         if (tab) {
             tab->wallpaper = addresses[pick];
             tab->wallpaper_for = chosen_from;
