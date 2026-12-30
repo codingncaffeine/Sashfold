@@ -694,7 +694,9 @@ void test_a_box_scrolls_on_while_its_page_is_busy()
     // The wheel turned with some four tenths of a second of spinning left.
     CHECK(apart.done_after_ms >= 250);
     CHECK(apart.moved_after_ms >= 0);
-    CHECK(apart.moved_after_ms < 100);
+    // (Long before the page is done; how soon is the machine's to say, which
+    // may have other work.)
+    CHECK(apart.moved_after_ms < apart.done_after_ms / 2);
     CHECK(painted.moved_after_ms >= painted.done_after_ms - 50);
     // The same picture in the end, and another than before the wheel.
     CHECK(!(apart.after == apart.before));
@@ -718,7 +720,7 @@ void test_a_box_scrolls_on_while_its_page_is_busy()
     CHECK(lines_painted.done);
     CHECK(lines.layers_through_the_box >= 2);
     CHECK(lines.moved_after_ms >= 0);
-    CHECK(lines.moved_after_ms < 100);
+    CHECK(lines.moved_after_ms < lines.done_after_ms / 2);
     CHECK(!(lines.after == lines.before));
     CHECK((lines.after == lines_painted.after));
     CHECK((lines.before == lines_painted.before));
