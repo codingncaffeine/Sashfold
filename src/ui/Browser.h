@@ -723,6 +723,10 @@ public:
     // before set_pages_in_engines.
     void set_page_threads(std::function<void()> wake);
     bool page_threads() const;
+    // Whether a page with a thread of its own is in the middle of a turn, or
+    // has been handed something it has not come to yet: what a script that
+    // waits for its pages asks, since a slow turn says nothing until it ends.
+    bool pages_at_work() const;
     // Whether a page that has a thread of its own has its videos shown by a
     // compositor apart from the page's painting (ui/PageCompositor.h), so
     // that their pictures do not wait for the page's scripts: on, unless

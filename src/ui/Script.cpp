@@ -503,10 +503,11 @@ struct Runner {
         // With the pages on threads of their own (the browser's --script
         // with SASHFOLD_SCRIPT_THREADS=1, or a test program that gave them
         // theirs) what a step set going comes back in real time: waited
-        // for until nothing has been owed for a moment.
+        // for until nothing has been owed for a moment and no page is in the
+        // middle of a turn (a few seconds at most: a page may never rest).
         if (browser.page_threads()) {
             for (int quiet = 0, turns = 0; quiet < 60 && turns < 5000; ++turns) {
-                bool const busy = browser.has_pending_load();
+                bool const busy = browser.has_pending_load() || (turns < 2500 && browser.pages_at_work());
                 browser.tick();
                 browser.run_scripts();
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));

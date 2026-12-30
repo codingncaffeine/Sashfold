@@ -30303,6 +30303,23 @@ void Browser::set_video_opener(std::function<std::shared_ptr<media::VideoPipelin
 
 bool Browser::page_threads() const { return m_impl->page_threads; }
 
+bool Browser::pages_at_work() const
+{
+    if (!m_impl->page_threads)
+        return false;
+    return std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [](Impl::Tab const& tab) {
+        if (!tab.engine || !tab.engine->threaded)
+            return false;
+        {
+            std::lock_guard<std::mutex> const lock(tab.engine->mutex);
+            if (!tab.engine->jobs.empty())
+                return true;
+        }
+        std::unique_lock<std::mutex> const turn(tab.engine->turn, std::try_to_lock);
+        return !turn.owns_lock();
+    });
+}
+
 std::function<void()> Browser::page_waker() const
 {
     return [wakes = m_impl->page_wakes] {
