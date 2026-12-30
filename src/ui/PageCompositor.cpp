@@ -232,8 +232,12 @@ void compose_placed_patch(Bitmap& patch, PatchOver const& over, paint::Placement
         constexpr std::int64_t one = 65536;
         int from = 0;
         int to = width;
-        within(row_x, across_x, -one + 1, frame_width * one - 1, from, to);
-        within(row_y, across_y, -one + 1, frame_height * one - 1, from, to);
+        // The pixels on the frame's edges run on two of its pixels past them:
+        // its shape is cut by the page over it (Bitmap::draw_transformed's
+        // `solid_edges`).
+        constexpr std::int64_t past = one * 5 / 2;
+        within(row_x, across_x, -past, (frame_width - 1) * one + past, from, to);
+        within(row_y, across_y, -past, (frame_height - 1) * one + past, from, to);
         // Where all four of the pixels read are the frame's.
         int inner_from = from;
         int inner_to = to;
@@ -242,8 +246,12 @@ void compose_placed_patch(Bitmap& patch, PatchOver const& over, paint::Placement
         if (inner_to <= inner_from)
             inner_from = inner_to = to;
         auto const put = [&](int x, bool edge) {
-            std::int64_t const u = row_x + across_x * x;
-            std::int64_t const v = row_y + across_y * x;
+            std::int64_t u = row_x + across_x * x;
+            std::int64_t v = row_y + across_y * x;
+            if (edge) {
+                u = std::clamp<std::int64_t>(u, 0, (frame_width - 1) * one);
+                v = std::clamp<std::int64_t>(v, 0, (frame_height - 1) * one);
+            }
             std::int64_t const column = u >> 16;
             std::int64_t const row = v >> 16;
             auto const fx = static_cast<std::uint64_t>((u >> 8) & 255);
@@ -331,7 +339,7 @@ void draw_placed(Bitmap& target, paint::Placement const& placed, Bitmap const& f
         std::array<double, 9> moved = *placed.transform;
         moved[2] += x;
         moved[5] += y;
-        target.draw_transformed(frame, moved, 1);
+        target.draw_transformed(frame, moved, 1, true);
         return;
     }
     for (paint::Placement::Span const& down : placed.down) {

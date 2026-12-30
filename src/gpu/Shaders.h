@@ -34,10 +34,11 @@ static_assert(sizeof(YuvConstants) == 112);
 
 // A picture drawn as a plane (Layer::transform): the three rows that take a
 // point of the picture, in its pixels, to the frame's pixels and the
-// divisor; the corners of what is drawn of it, half a pixel past its edges;
+// divisor; the corners of what is drawn of it, a little past its edges;
 // the frame's scale to clip space (2 / width, 2 / height) with one pixel of
-// the picture as a part of it (1 / width, 1 / height); and how much of it
-// shows, first of `show`.
+// the picture as a part of it (1 / width, 1 / height); and `show`: how much
+// of it shows, then how near its left and top edges it is read, and the
+// furthest right and down.
 struct PlaneConstants {
     float rows[3][4];
     float source[4];

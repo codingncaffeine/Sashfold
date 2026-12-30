@@ -29302,6 +29302,7 @@ struct Browser::Impl {
             one.transform = *placed.transform;
             (*one.transform)[2] += x;
             (*one.transform)[5] += y;
+            one.solid_edges = true;
             plan.layers.push_back(std::move(one));
             return;
         }
@@ -29322,6 +29323,10 @@ struct Browser::Impl {
                 } else {
                     laid.transform = std::array<double, 9> { static_cast<double>(tile.width) / own_width, 0, static_cast<double>(tile.x), 0,
                         static_cast<double>(tile.height) / own_height, static_cast<double>(tile.y), 0, 0, 1 };
+                    laid.solid_edges = true;
+                    int const left = std::max(place.x, tile.x);
+                    int const top = std::max(place.y, tile.y);
+                    laid.clip = Rect { left, top, std::min(place.right(), tile.right()) - left, std::min(place.bottom(), tile.bottom()) - top };
                 }
                 plan.layers.push_back(std::move(laid));
             }

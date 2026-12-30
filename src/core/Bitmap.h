@@ -257,8 +257,11 @@ public:
     // point it comes from, premultiplied, with nothing but transparency
     // past the source's edges — so the plane's edges are smooth — and laid
     // over what is here at `opacity`. What would land behind the viewer is
-    // not drawn.
-    void draw_transformed(Bitmap const& source, std::array<double, 9> const& to_target, float opacity);
+    // not drawn. With `solid_edges` the pixels on the source's edges run on
+    // a little way past them in place of the transparency, for a source whose
+    // shape is cut by what is laid over it: however much it is enlarged, it
+    // does not fade towards its edges.
+    void draw_transformed(Bitmap const& source, std::array<double, 9> const& to_target, float opacity, bool solid_edges = false);
 
     // A clip rectangle every write honors (pixels outside it stay as they
     // are); none by default. The painter narrows it for a box that clips

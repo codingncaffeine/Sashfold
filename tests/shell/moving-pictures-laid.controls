@@ -12,7 +12,7 @@ plant s~bool const has_under = placed\.under && ~bool const has_under = false \&
 # A transform's shift from the corner of its place is lost.
 control turned
 file src/paint/Painter.cpp
-fails 21 34 49
+fails 34 49 52
 plant s~    \(\*placed->transform\)\[5\] -= seen\.y;\n~    (*placed->transform)[5] -= seen.y + 64;\n~
 
 # A picture that lies on another of the compositor's stays with the compositor, which knows only the page under it.
@@ -26,3 +26,9 @@ control filtered
 file src/layout/Layout.cpp
 fails 39 50
 plant s~        if \(!read\)\n            continue;\n~        if (read || !read)\n            continue;\n~
+
+# An enlarged picture under a transform fades out towards its edges.
+control edges
+file src/ui/PageCompositor.cpp
+fails 52
+plant s~            if \(edge\) \{\n                u = std::clamp~            if (false) {\n                u = std::clamp~

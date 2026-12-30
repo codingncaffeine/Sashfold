@@ -679,6 +679,7 @@ void test_placed_pictures_look_the_same()
 <div class="t" style="left:20px;top:180px;background:url(turned) 0 0 / 96px 72px no-repeat;transform:rotate(30deg)"></div>
 <div class="t" style="left:140px;top:180px;background:url(turned2) 10px 5px / 48px 36px no-repeat;transform:matrix(1.5,0.2,-0.3,1.2,0,0)"></div>
 <div class="t" style="left:140px;top:190px;height:9px;background:rgba(0,0,0,0.5)"></div>
+<div class="t" style="left:4px;top:330px;width:96px;height:64px;background:url(enlarged) 0 0 / 96px 64px no-repeat;transform:rotate(180deg)"></div>
 <div class="t" style="left:4px;top:300px;background:url(held);transform:rotate(10deg)">more than the picture</div>
 <div class="t" style="left:120px;top:300px;background:url(shrunk) 0 0 / 10px 8px no-repeat"></div>
 </body>)HTML";
@@ -719,6 +720,7 @@ void test_placed_pictures_look_the_same()
     backgrounds["solid"] = patterned(30, 20, 60);
     backgrounds["turned"] = smooth(3);
     backgrounds["turned2"] = smooth(4);
+    backgrounds["enlarged"] = std::make_shared<Bitmap>(6, 4, Color::rgb(210, 90, 30));
     backgrounds["held"] = patterned(48, 28, 5);
     backgrounds["shrunk"] = see_through(5);
     css::StyleMap const styles = css::resolve_styles(*document);
@@ -750,7 +752,7 @@ void test_placed_pictures_look_the_same()
         left.push_back({ place.rect, nullptr, std::shared_ptr<Bitmap const>(std::shared_ptr<void>(), place.bitmap), place.drawn, nullptr, place.placed });
     }
     CHECK_EQ(refused, 2u);
-    CHECK_EQ(made.size(), 6u);
+    CHECK_EQ(made.size(), 7u);
     CHECK(open.pixel(170, 220).a < 20); // open where the turned picture is
     Bitmap composed = open;
     ui::put_patches(composed, made, 0, 0);
@@ -773,6 +775,9 @@ void test_placed_pictures_look_the_same()
             }
         }
         CHECK_EQ(clear, 0u);
+        // Sixteen times its size, it is its own color right up to its edges.
+        CHECK(result->pixel(5, 392) == Color::rgb(210, 90, 30));
+        CHECK(result->pixel(98, 388) == Color::rgb(210, 90, 30));
         CHECK(worst[0] <= 2);
         CHECK(worst[1] <= 40);
         CHECK(sum < 260 * 250 / 2);

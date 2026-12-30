@@ -58,6 +58,10 @@ struct Layer {
     // This is how a box whose transform an animation moves is shown without
     // its page painting it again.
     std::optional<std::array<double, 9>> transform;
+    // With `transform`: the picture does not fade out at its edges but runs
+    // on a little way past them, its shape being cut by the clip or by a
+    // layer above it (Bitmap::draw_transformed's `solid_edges`).
+    bool solid_edges = false;
     // A part of a page drawn on the GPU, in place of `picture`: opaque, laid
     // at `x`, `y` as it is, and never painted on again.
     std::shared_ptr<raster::DrawnPicture const> drawn;

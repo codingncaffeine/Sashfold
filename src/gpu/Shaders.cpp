@@ -234,7 +234,7 @@ std::vector<std::uint32_t> plane_vertex_shader()
     return m.words();
 }
 
-// t = coordinate - 0.5; the four pixels around it are at floor(t) + 0.5 and one further each way, weighted by
+// t = clamp(coordinate, show.yy, show.zw) - 0.5; the four pixels around it are at floor(t) + 0.5 and one further each way, weighted by
 // fract(t); each is read (the nearest, transparent past the edge), its color multiplied by its alpha, and the
 // four mixed; out = that, times show.x.
 std::vector<std::uint32_t> plane_fragment_shader()
@@ -255,7 +255,10 @@ std::vector<std::uint32_t> plane_fragment_shader()
 
     Id const main = m.begin_function(m.type_void());
     Id const half = m.constant_composite(vec2, { m.constant_float(0.5f), m.constant_float(0.5f) });
-    Id const t = m.emit(Op::FSub, vec2, { m.load(vec2, coordinate), half });
+    Id const shown = plane_member(m, block, 5);
+    Id const held = m.glsl(Glsl::FClamp, vec2,
+        { m.load(vec2, coordinate), m.emit(Op::VectorShuffle, vec2, { shown, shown, 1, 1 }), m.emit(Op::VectorShuffle, vec2, { shown, shown, 2, 3 }) });
+    Id const t = m.emit(Op::FSub, vec2, { held, half });
     Id const weight = m.glsl(Glsl::Fract, vec2, { t });
     Id const first = m.emit(Op::FAdd, vec2, { m.glsl(Glsl::Floor, vec2, { t }), half });
     Id const scale = plane_member(m, block, 4);
@@ -279,7 +282,7 @@ std::vector<std::uint32_t> plane_fragment_shader()
     Id const upper = mixed(tap(0, 0), tap(1, 0), wx);
     Id const lower = mixed(tap(0, 1), tap(1, 1), wx);
     Id const whole = mixed(upper, lower, wy);
-    Id const show = m.emit(Op::CompositeExtract, float_type, { plane_member(m, block, 5), 0 });
+    Id const show = m.emit(Op::CompositeExtract, float_type, { shown, 0 });
     m.store(out, m.emit(Op::VectorTimesScalar, vec4, { whole, show }));
     m.end_function();
     m.entry_point(ExecutionModel::Fragment, main, "main", { coordinate, out });

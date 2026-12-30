@@ -813,7 +813,7 @@ void SmoothRows::row(int y, std::uint8_t* out)
     }
 }
 
-void Bitmap::draw_transformed(Bitmap const& source, std::array<double, 9> const& h, float opacity)
+void Bitmap::draw_transformed(Bitmap const& source, std::array<double, 9> const& h, float opacity, bool solid_edges)
 {
     int const source_width = source.width();
     int const source_height = source.height();
@@ -829,7 +829,11 @@ void Bitmap::draw_transformed(Bitmap const& source, std::array<double, 9> const&
         (h[5] * h[6] - h[3] * h[8]) / det, (h[0] * h[8] - h[2] * h[6]) / det, (h[2] * h[3] - h[0] * h[5]) / det,
         (h[3] * h[7] - h[4] * h[6]) / det, (h[1] * h[6] - h[0] * h[7]) / det, (h[0] * h[4] - h[1] * h[3]) / det,
     };
-    // Where the source lands, half a pixel of its smooth edge included: the
+    // How far past its edges it is drawn: half a pixel for the smooth edge,
+    // or enough that a solid one covers every pixel its shape touches at
+    // half its size.
+    double const reach = solid_edges ? 2.0 : 0.5;
+    // Where the source lands, that much of its edge included: the
     // box around its corners, or everything when one is behind the viewer.
     int x0 = 0;
     int y0 = 0;
@@ -839,8 +843,8 @@ void Bitmap::draw_transformed(Bitmap const& source, std::array<double, 9> const&
         double left = 1e18, top = 1e18, right = -1e18, bottom = -1e18;
         bool all_in_front = true;
         for (int corner = 0; corner < 4; ++corner) {
-            double const sx = (corner & 1) ? source_width + 0.5 : -0.5;
-            double const sy = (corner & 2) ? source_height + 0.5 : -0.5;
+            double const sx = (corner & 1) ? source_width + reach : -reach;
+            double const sy = (corner & 2) ? source_height + reach : -reach;
             double const w = h[6] * sx + h[7] * sy + h[8];
             if (!(w > 1e-9)) {
                 all_in_front = false;
@@ -887,13 +891,18 @@ void Bitmap::draw_transformed(Bitmap const& source, std::array<double, 9> const&
             double const bw = back[6] * px + back[7] * py + back[8];
             if (std::abs(bw) < 1e-12)
                 continue;
-            double const sx = (back[0] * px + back[1] * py + back[2]) / bw;
-            double const sy = (back[3] * px + back[4] * py + back[5]) / bw;
-            if (!(sx > -1.0 && sy > -1.0 && sx < source_width + 1.0 && sy < source_height + 1.0))
+            double sx = (back[0] * px + back[1] * py + back[2]) / bw;
+            double sy = (back[3] * px + back[4] * py + back[5]) / bw;
+            double const furthest = solid_edges ? reach : 1.0;
+            if (!(sx > -furthest && sy > -furthest && sx < source_width + furthest && sy < source_height + furthest))
                 continue;
             // In front of the viewer, as the way there sees it.
             if (!(h[6] * sx + h[7] * sy + h[8] > 0))
                 continue;
+            if (solid_edges) {
+                sx = std::clamp(sx, 0.5, source_width - 0.5);
+                sy = std::clamp(sy, 0.5, source_height - 0.5);
+            }
             double const u = sx - 0.5;
             double const v = sy - 0.5;
             int const left = static_cast<int>(std::floor(u));

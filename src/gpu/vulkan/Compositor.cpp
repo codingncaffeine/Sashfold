@@ -1080,21 +1080,28 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
         if (plane) {
             // The picture half a pixel past its edges each way, where the
             // shader reads transparency in: the plane's edges come out
-            // smooth however it is turned.
+            // smooth however it is turned. With solid edges, further past
+            // them, and read no nearer to them than the middle of the
+            // pixels that lie on them (Bitmap::draw_transformed).
+            float const reach = layer.solid_edges ? 2.0f : 0.5f;
+            float const nearest = layer.solid_edges ? 0.5f : -1.0f;
             std::array<double, 9> const& h = *layer.transform;
             PlaneConstants constants {};
             for (std::size_t row = 0; row < 3; ++row)
                 for (std::size_t column = 0; column < 3; ++column)
                     constants.rows[row][column] = static_cast<float>(h[row * 3 + column]);
-            constants.source[0] = -0.5f;
-            constants.source[1] = -0.5f;
-            constants.source[2] = static_cast<float>(one.texture->width) + 0.5f;
-            constants.source[3] = static_cast<float>(one.texture->height) + 0.5f;
+            constants.source[0] = -reach;
+            constants.source[1] = -reach;
+            constants.source[2] = static_cast<float>(one.texture->width) + reach;
+            constants.source[3] = static_cast<float>(one.texture->height) + reach;
             constants.scale[0] = to_clip_x;
             constants.scale[1] = to_clip_y;
             constants.scale[2] = 1.0f / static_cast<float>(one.texture->width);
             constants.scale[3] = 1.0f / static_cast<float>(one.texture->height);
             constants.show[0] = std::clamp(layer.opacity, 0.0f, 1.0f);
+            constants.show[1] = nearest;
+            constants.show[2] = static_cast<float>(one.texture->width) - nearest;
+            constants.show[3] = static_cast<float>(one.texture->height) - nearest;
             m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_plane_layout, 0, 1, &one.texture->edged_set, 0, nullptr);
             m_vk.cmd_push_constants(m_commands, m_plane_layout, shader_stage_vertex | shader_stage_fragment, 0, sizeof constants, &constants);
             m_vk.cmd_draw(m_commands, 4, 1, 0, 0);

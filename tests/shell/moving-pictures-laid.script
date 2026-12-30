@@ -49,4 +49,5 @@ assert-pixel 680 164 #66ff66
 assert-pixel 120 404 #00ff00
 assert-pixel 680 404 #ff00ff
 assert-pixel 136 540 #00ff00
+assert-pixel 2 480 #000080
 assert-relayouts 0

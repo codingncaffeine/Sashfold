@@ -24,7 +24,7 @@ void compose(FramePlan const& plan, Bitmap& frame)
         else if (!layer.picture)
             frame.fill_rect(layer.clip, layer.color);
         else if (layer.transform)
-            frame.draw_transformed(*layer.picture, *layer.transform, layer.opacity);
+            frame.draw_transformed(*layer.picture, *layer.transform, layer.opacity, layer.solid_edges);
         else if (!layer.dest.is_empty())
             frame.draw_scaled_opaque(*layer.picture, layer.dest);
         else if (layer.blend)

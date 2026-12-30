@@ -173,6 +173,18 @@ void test_software_planes()
     gpu::compose(plan_with({ 1, 0, 5.5, 0, 1, 3, 0, 0, 1 }, 1), frame);
     CHECK(frame.pixel(9, 4) == Color::rgb(100, 50, 25));
     CHECK(frame.pixel(7, 4) == Color::rgb(200, 100, 50));
+    // Enlarged four times it fades towards its edges, unless they are to be
+    // solid: then its last column is its own color, and the clip cuts it.
+    gpu::FramePlan enlarged = plan_with({ 4, 0, 0, 0, 4, 0, 0, 0, 1 }, 1);
+    gpu::compose(enlarged, frame);
+    CHECK(frame.pixel(15, 5).r < 160);
+    enlarged.layers[0].solid_edges = true;
+    enlarged.layers[0].clip = Rect { 0, 0, 16, 8 };
+    gpu::compose(enlarged, frame);
+    CHECK(frame.pixel(15, 5) == Color::rgb(200, 100, 50));
+    CHECK(frame.pixel(0, 0) == Color::rgb(10, 250, 10));
+    CHECK(frame.pixel(15, 7) == Color::rgb(200, 100, 50));
+    CHECK(frame.pixel(15, 8) == Color::rgb(0, 0, 0));
 }
 
 #ifdef SASHFOLD_VULKAN
@@ -401,6 +413,15 @@ void test_gpu()
         // Twice its size and half off the frame.
         plane(holed, { 2, 0, -60, 0, 2, 120, 0, 0, 1 }, 1, all);
         held(planes, 4, "planes");
+        // With solid edges: one much enlarged and turned, through a clip that
+        // reaches past its edges but not past what is drawn beyond them, and
+        // one enlarged along the frame's axes and cut at its own edges.
+        planes.layers.resize(1);
+        plane(pattern(12, 9, 93, true), { 10 * c, -10 * s, 150, 10 * s, 10 * c, 40, 0, 0, 1 }, 1, Rect { 136, 58, 110, 90 });
+        plane(holed, { 2, 0, -60, 0, 2, 120, 0, 0, 1 }, 1, Rect { 0, 120, 120, 80 });
+        planes.layers[1].solid_edges = true;
+        planes.layers[2].solid_edges = true;
+        held(planes, 4, "planes with solid edges");
     }
 
     // A scroll: the same pictures at other places. Once every band has
