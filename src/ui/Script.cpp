@@ -2272,6 +2272,10 @@ struct Runner {
             // `assert-asked <kind> <site> | <message>` (PageDialogs::
             // described; nothing: no page asked) since this was last looked at.
             expect_equal("assert-asked", browser.dialogs().take_asked(), argument);
+        } else if (command == "assert-field-message") {
+            // `assert-field-message <text>`: what is told beside the field a
+            // form refused (nothing: no message is shown).
+            expect_equal("assert-field-message", browser.field_message(), argument);
         } else if (command == "assert-dialog") {
             // `assert-dialog <title> | <message> | <its controls, the one
             // with the focus in brackets> [| <the field>]` (nothing: no

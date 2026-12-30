@@ -1023,6 +1023,43 @@ bool has_constraints(dom::Element const& element)
 
 }
 
+namespace {
+
+// A length attribute held against a value the reader typed.
+std::optional<std::size_t> length_limit(dom::Element const& element, std::string_view name)
+{
+    dom::Attr const* const attribute = element.find_attribute(name);
+    if (!attribute)
+        return std::nullopt;
+    double const limit = leading_number(attribute->value).value_or(-1);
+    return limit >= 0 && limit < 1e9 ? std::optional(static_cast<std::size_t>(limit)) : std::nullopt;
+}
+
+std::size_t utf16_length(std::string_view text)
+{
+    std::size_t length = 0;
+    for (char const c : text) {
+        auto const byte = static_cast<unsigned char>(c);
+        length += (byte & 0xC0) == 0x80 ? 0u : byte >= 0xF0 ? 2u : 1u;
+    }
+    return length;
+}
+
+void check_length(Validity& v, dom::Element const& element, std::string_view value)
+{
+    if (element.reader_input() != dom::Element::ReaderInput::Typed || value.empty())
+        return;
+    std::size_t const length = utf16_length(value);
+    std::optional<std::size_t> const least = length_limit(element, "minlength");
+    std::optional<std::size_t> const most = length_limit(element, "maxlength");
+    v.too_short = least && length < *least;
+    v.too_long = most && length > *most;
+}
+
+std::string characters(std::size_t count) { return std::to_string(count) + (count == 1 ? " character" : " characters"); }
+
+}
+
 Validity validity_state(dom::Element const& element)
 {
     Validity v;
@@ -1077,8 +1114,12 @@ Validity validity_state(dom::Element const& element)
         }
         if (required && mutable_control && takes_required(type) && value.empty())
             v.value_missing = true;
-        if (value.empty())
+        if (value.empty()) {
+            v.bad_input = element.reader_input() == dom::Element::ReaderInput::Unreadable;
             return v;
+        }
+        if (takes_pattern(type)) // the types minlength and maxlength are for as well
+            check_length(v, element, value);
         bool const multiple = element.has_attribute("multiple");
         std::vector<std::string> values;
         if (type == "email" && multiple) {
@@ -1176,8 +1217,11 @@ Validity validity_state(dom::Element const& element)
         }
         return v;
     }
-    if (element.is_html("textarea"))
-        v.value_missing = required && !actually_disabled(element) && !element.has_attribute("readonly") && control_value(element).empty();
+    if (element.is_html("textarea")) {
+        std::string const value = control_value(element);
+        v.value_missing = required && !actually_disabled(element) && !element.has_attribute("readonly") && value.empty();
+        check_length(v, element, value);
+    }
     if (element.is_html("select") && required) {
         // Something chosen besides the placeholder: the first option of a
         // drop-down, when it says nothing and is in no group.
@@ -1463,6 +1507,8 @@ std::string validation_message(dom::Element const& element)
     if (v.custom_error)
         return document.custom_validity.at(&element);
     std::string const type = element.is_html("input") ? input_type(element) : std::string();
+    if (v.bad_input)
+        return date_like(type) ? "Please enter a valid value. The field is incomplete or has an invalid date." : "Please enter a number.";
     if (v.value_missing) {
         if (type == "checkbox")
             return "Please check this box if you want to proceed.";
@@ -1480,8 +1526,12 @@ std::string validation_message(dom::Element const& element)
         dom::Attr const* const title = element.find_attribute("title");
         return title && !title->value.empty() ? "Please match the requested format: " + title->value + "." : "Please match the requested format.";
     }
-    if (v.bad_input)
-        return "Please enter a number.";
+    if (v.too_short || v.too_long) {
+        std::size_t const length = utf16_length(control_value(element));
+        return (v.too_short ? "Please lengthen this text to " + characters(*length_limit(element, "minlength")) + " or more"
+                            : "Please shorten this text to " + characters(*length_limit(element, "maxlength")) + " or less")
+            + " (you are currently using " + characters(length) + ").";
+    }
     if (v.range_underflow)
         return "Please select a value that is no less than " + element.find_attribute("min")->value + ".";
     if (v.range_overflow)

@@ -8,6 +8,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sashfold::ui {
 
@@ -17,5 +18,10 @@ void chrome_draw_text(Bitmap& target, std::u32string_view text, float x, float b
 float chrome_centered_baseline(Rect const& rect, float size);
 // The text cut with an ellipsis to fit `max_width`.
 std::u32string chrome_ellipsize(std::u32string text, float max_width, float size);
+// The text cut into lines no wider than `width`: at its line feeds, at
+// spaces, and inside a word that is wider than a line of its own. No more
+// lines than `most` are made; the last says, by its ellipsis, that there is
+// more.
+std::vector<std::u32string> chrome_wrap(std::u32string_view text, float width, float size, std::size_t most);
 
 }

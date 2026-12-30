@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<title>Field messages</title>
+<style>
+  body { font: 16px sans-serif; margin: 20px; }
+  form { display: grid; grid-template-columns: 90px 240px 90px; gap: 14px; align-items: center; }
+  input { font: inherit; }
+  #far { margin-top: 900px; }
+</style>
+<form id="f" action="data:text/html,Away">
+  <label for="name">Name</label><input id="name" name="name" required><button>Go</button>
+  <label for="mail">Email</label><input id="mail" name="mail" type="email"><button type="button" id="own">Own</button>
+  <label for="pass">Password</label><input id="pass" name="pass" minlength="8"><button type="button" id="taken">Theirs</button>
+  <label for="day">Day</label><input id="day" name="day" type="date"><button type="button" id="down">Below</button>
+</form>
+<p id="log">focus: none</p>
+<div id="far"><input id="low" required></div>
+<script>
+  const at = id => document.getElementById(id);
+  const say = () => at("log").textContent = "focus: " + (document.activeElement.id || "none") + (scrollY > 200 ? " scrolled" : "");
+  document.addEventListener("focusin", say);
+  at("own").onclick = () => { at("name").setCustomValidity("This name was used before."); at("f").reportValidity(); };
+  at("taken").onclick = () => {
+    at("name").setCustomValidity("");
+    at("name").value = "";
+    at("name").addEventListener("invalid", event => event.preventDefault(), { once: true });
+    at("log").textContent = "reported: " + at("f").reportValidity() + ", checked: " + at("f").checkValidity();
+  };
+  at("down").onclick = () => { at("low").reportValidity(); say(); };
+</script>

@@ -183,6 +183,8 @@ bool is_renderable_content_type(std::string const& content_type)
     return document_kind(content_type) != DocumentKind::Download;
 }
 
+std::string safe_file_name(std::string name) { return sanitize_file_name(std::move(name)); }
+
 std::string download_file_name(std::string const* content_disposition, net::Url const& url)
 {
     if (content_disposition) {

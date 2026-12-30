@@ -346,6 +346,13 @@ public:
     // :popover-open asks. The bindings open and close it, and mark the change.
     bool popover_open() const { return m_popover_open; }
     void set_popover_open(bool open);
+    // Whose the value of a control is (HTML §4.10.18.4 and §4.10.5.3.1): its
+    // length is held against minlength and maxlength only when the reader
+    // typed it, and what they have typed so far may be no value at all (the
+    // start of a number, half a date).
+    enum class ReaderInput : std::uint8_t { None, Typed, Unreadable };
+    ReaderInput reader_input() const { return m_reader_input; }
+    void set_reader_input(ReaderInput input) const { m_reader_input = input; }
     // A dialog showing as a modal one (HTML §4.11.4, "is modal"): what :modal
     // asks. The page outside the last of them opened is inert.
     bool modal() const { return m_modal; }
@@ -426,6 +433,7 @@ private:
     std::unique_ptr<Slotting> m_slotting;
     bool m_custom_defined = false;
     bool m_popover_open = false;
+    mutable ReaderInput m_reader_input = ReaderInput::None;
     bool m_modal = false;
 };
 

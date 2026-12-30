@@ -32,6 +32,8 @@ bool is_renderable_content_type(std::string const& content_type);
 // when present, else the last path segment of the URL, else "download";
 // always a single sanitized path component.
 std::string download_file_name(std::string const* content_disposition, net::Url const& url);
+// A name a page asks for, made one path component as above.
+std::string safe_file_name(std::string name);
 
 struct DownloadResult {
     std::string path; // where the bytes landed; empty on failure

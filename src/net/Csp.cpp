@@ -551,13 +551,16 @@ void ContentSecurityPolicy::add_policy(Policy policy)
             m_sandboxed = true;
             bool scripts = false;
             bool forms = false;
+            bool downloads = false;
             for (std::string const& value : sandbox->values) {
                 std::string const flag = lowercased(value);
                 scripts = scripts || flag == "allow-scripts";
                 forms = forms || flag == "allow-forms";
+                downloads = downloads || flag == "allow-downloads";
             }
             m_sandbox_scripts = m_sandbox_scripts && scripts;
             m_sandbox_forms = m_sandbox_forms && forms;
+            m_sandbox_downloads = m_sandbox_downloads && downloads;
         }
     }
     m_policies.push_back(std::move(policy));

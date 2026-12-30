@@ -65,6 +65,9 @@ bool is_editing_host(Element const& element);
 // is display: contents by the UA sheet, is a scope's owner and no area.
 bool is_rendered_for_focus(Element const& element, Environment const& env);
 
+// A link: an a or area element with an href, an SVG a with either of its.
+bool is_link(Element const& element);
+
 // A focusable area (HTML §6.6.2): what focus() and a press can focus —
 // links, form controls that are not disabled, the first summary of a
 // details, iframes, media with controls, editing hosts, any element with a

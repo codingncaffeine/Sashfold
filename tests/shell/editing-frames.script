@@ -54,3 +54,15 @@ commit 日
 preedit
 advance 20
 assert-title Hello world<div>2日</div> | <p>DesignXHello world</p><div>2</div>
+# The window made another size while the caret is in a frame: the page is laid
+# out again, and the arrows go on from where the caret was.
+click 200 205
+key ctrl+End
+resize 640 400
+key Left
+key Right
+key ctrl+Left
+key Home
+type A
+advance 20
+assert-title Hello world<div>2日</div> | <p>DesignXHello world</p><div>A2</div>

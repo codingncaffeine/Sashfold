@@ -5400,7 +5400,11 @@ PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& gi
     init.detail = in.click_count;
     init.pointer = true; // click and auxclick are PointerEvents (Pointer Events §5.2.1)
     result.click_target = click_at;
+    // (Its listeners may take it out of the page: it is kept to the end.)
+    js::Interpreter::Roots const roots(in.interpreter);
+    in.interpreter.root(js::Value::object(in.wrap(*click_at)));
     if (given.button == 0) {
+        in.reader_click = activate ? std::optional(Internals::ReaderClick { given.ctrl, given.shift }) : std::nullopt;
         if (activate)
             result.proceed = dispatch_with_activation(in, *click_at, true, [&] { return dispatch_mouse_event(*click_at, "click", init); });
         else

@@ -400,7 +400,9 @@ add_library(sashfold_core STATIC
   src/ui/KeySettings.cpp
   src/ui/KeySheet.cpp
   src/ui/PageDialogs.cpp
+  src/ui/ChromeText.cpp
   src/ui/DialogSheet.cpp
+  src/ui/FieldMessage.cpp
   src/ui/SecurityKeys.cpp
   src/ui/Frames.cpp
   src/ui/PageAccessibility.cpp

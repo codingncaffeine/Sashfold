@@ -612,8 +612,10 @@ html/semantics/forms/constraints/form-validation-validity-stepMismatch.html
 	[INPUT in WEEK status] The value must match the step
 	[INPUT in WEEK status] The value must mismatch the step
 html/semantics/forms/constraints/form-validation-validity-textarea-defaultValue.html
+	Calling textarea.replaceChildren() from the input event handler should trigger validation
 	Default validity based on emptiness
 	Setting textarea.defaultValue should not trigger validation
+	User keystrokes should trigger validation
 html/semantics/forms/constraints/form-validation-validity-tooLong.html
 	[INPUT in EMAIL status] Dirty value - length of value is greater than maxlength
 	[INPUT in EMAIL status] Dirty value - length of value(AAA) in unicode is less than maxlength
@@ -3070,6 +3072,7 @@ html/semantics/forms/the-input-element/datetime.html
 	datetime-local type support on input element
 html/semantics/forms/the-input-element/defaultValue-clobbering.html
 	Visible value and validity should not be affected when assigning to the defaultValue property for type=email.
+	Visible value and validity should not be affected when assigning to the defaultValue property for type=number.
 html/semantics/forms/the-input-element/email-value-idn.html
 	IDN domain in dynamically-set email value attribute is converted to ASCII
 	IDN domain in parser-created email value attribute is converted to ASCII
@@ -3577,6 +3580,7 @@ html/semantics/forms/the-input-element/number-constraint-validation.html
 	Setting .value to a parsable but invalid floating point number triggers sanitization but doesn't set badInput.
 	Setting .value to an unparsable number triggers sanitization but doesn't set badInput.
 	Unparsable number user input causes valueMissing to be set on required input.
+	Unparsable number user input triggers sanitization and causes badInput to be set.
 html/semantics/forms/the-input-element/number-disabled.html
 	disabled works on number input regardless of appearance
 html/semantics/forms/the-input-element/number-lang-change.html
@@ -4940,7 +4944,9 @@ html/semantics/forms/the-select-element/customizable-select/select-input-parsing
 	Input tags should close select when directly inside an <option>
 	Input tags should close select when placed after an <option>
 html/semantics/forms/the-select-element/customizable-select/select-mouse-behavior.html
+	custombutton: Clicking the label should focus the select button without opening the picker.
 	custombutton: Right clicking the button should not open the picker.
+	fallbackbutton: Clicking the label should focus the select button without opening the picker.
 	fallbackbutton: Right clicking the button should not open the picker.
 html/semantics/forms/the-select-element/customizable-select/select-multiple-removed.html
 	Removing the multiple attribute should not crash.

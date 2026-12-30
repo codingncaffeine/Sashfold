@@ -43,6 +43,8 @@ bool attribute_ci(Element const& element, std::string_view name, std::string_vie
 
 // The first summary element child of a details element (HTML §4.11.2).
 
+}
+
 // A link: an a or area element with an href (HTML §4.6.1), an SVG a with
 // href or xlink:href.
 bool is_link(Element const& element)
@@ -53,6 +55,8 @@ bool is_link(Element const& element)
         return element.has_attribute("href") || element.has_attribute("xlink:href");
     return false;
 }
+
+namespace {
 
 // The elements focusable by what they are, before rendering, inertness and
 // the tabindex attribute are looked at (HTML §6.6.2's table, and the

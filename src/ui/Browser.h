@@ -965,6 +965,9 @@ public:
     // controls, by its name (ui/DialogSheet.h).
     PageDialogs& dialogs();
     DialogSheet const* dialog_sheet();
+    // What is told beside a field that a form refused, in the page in
+    // front; empty when nothing is.
+    std::string field_message() const;
     void press_dialog(std::string_view control);
     void select_tab(std::size_t index);
     // The tab closed last comes back where it stood, with its history; a

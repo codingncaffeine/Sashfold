@@ -19,52 +19,6 @@ using Direction = dom::forms::TextSelection::Direction;
 constexpr std::size_t most_message = 10000;
 constexpr std::size_t most_field = 100000;
 
-// The message cut into lines no wider than `width`: at its line feeds, at
-// spaces, and inside a word that is wider than a line of its own. No more
-// lines than `most` are made; the last says, by its ellipsis, that there is
-// more.
-std::vector<std::u32string> wrap(std::u32string_view text, float width, float size, std::size_t most)
-{
-    std::vector<std::u32string> lines;
-    std::size_t at = 0;
-    bool more = false;
-    while (at <= text.size() && !more) {
-        std::size_t const feed = std::min(text.find(U'\n', at), text.size());
-        std::u32string_view rest = text.substr(at, feed - at);
-        do {
-            if (lines.size() == most) {
-                more = true;
-                break;
-            }
-            // The most of the rest that fits, found by halves.
-            std::size_t fits = rest.size();
-            if (chrome_text_width(rest, size) > width) {
-                std::size_t low = 1;
-                std::size_t high = rest.size();
-                while (low < high) {
-                    std::size_t const middle = (low + high + 1) / 2;
-                    if (chrome_text_width(rest.substr(0, middle), size) <= width)
-                        low = middle;
-                    else
-                        high = middle - 1;
-                }
-                fits = low;
-                // Back to the last space, where the line has one.
-                if (std::size_t const space = rest.substr(0, fits + 1).rfind(U' '); space != std::u32string_view::npos && space > 0)
-                    fits = space;
-            }
-            lines.emplace_back(rest.substr(0, fits));
-            rest.remove_prefix(fits);
-            while (!rest.empty() && rest.front() == U' ')
-                rest.remove_prefix(1);
-        } while (!rest.empty());
-        at = feed + 1;
-    }
-    if (more && !lines.empty())
-        lines.back() = chrome_ellipsize(lines.back() + U" …", width, size);
-    return lines;
-}
-
 }
 
 void DialogSheet::update(PageDialogs::Open const& open)
@@ -159,7 +113,7 @@ void DialogSheet::layout(Rect const& area, int anchor_x, KeySheetLook const& loo
     int const room = area.bottom() - margin - m_message_y - below;
     std::size_t const most = static_cast<std::size_t>(std::clamp(room / std::max(m_line_height, 1), 1, 20));
     std::u32string const words = message();
-    m_lines = words.empty() ? std::vector<std::u32string> {} : wrap(words, static_cast<float>(inner), size, most);
+    m_lines = words.empty() ? std::vector<std::u32string> {} : chrome_wrap(words, static_cast<float>(inner), size, most);
 
     int cursor = m_message_y + static_cast<int>(m_lines.size()) * m_line_height;
     m_boxes.clear();

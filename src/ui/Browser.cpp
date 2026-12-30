@@ -82,6 +82,7 @@
 #include "ui/Weather.h"
 #include "ui/KeySettings.h"
 #include "ui/DialogSheet.h"
+#include "ui/FieldMessage.h"
 #include "ui/KeySheet.h"
 #include "ui/PageAccessibility.h"
 #include "ui/ProxyScript.h"
@@ -778,6 +779,7 @@ struct Browser::Impl {
         std::string page_find_status;
         platform::Cursor page_cursor = platform::Cursor::Arrow;
         std::optional<Rect> page_text_input;
+        std::optional<FieldMessage> page_field_message; // what is told beside a field of the page's
         Profile page_profile;
         Browser::EngineAccount page_account;
         bool page_loading = false;
@@ -1131,6 +1133,7 @@ struct Browser::Impl {
         // loading.
         platform::Cursor cursor = platform::Cursor::Arrow;
         std::optional<Rect> text_input_area;
+        std::optional<FieldMessage> field_message;
         Profile profile;
         Browser::EngineAccount account;
         bool loading = false;
@@ -6535,6 +6538,7 @@ struct Browser::Impl {
         said.menu_open = menus_open();
         said.modal = said.menu_open || hints_active;
         said.guards_leaving = tab.realm && tab.realm->guards_leaving();
+        said.field_message = own_field_message();
         said.find_status = find_status(tab);
         said.window_request = window_request;
         window_request = Browser::WindowRequest::None;
@@ -6646,9 +6650,10 @@ struct Browser::Impl {
             tab.navigating.reset();
         }
         if (tab.page_fullscreen != said.fullscreen || tab.page_find_status != said.find_status
-            || tab.page_menu_open != said.menu_open) {
+            || tab.page_menu_open != said.menu_open || tab.page_field_message != said.field_message) {
             tab.page_fullscreen = said.fullscreen;
             tab.page_find_status = std::move(said.find_status);
+            tab.page_field_message = std::move(said.field_message);
             changed = true;
         }
         tab.page_modal = said.modal;
@@ -7107,6 +7112,11 @@ struct Browser::Impl {
         if (said.text_input_area) {
             words += ' ' + std::to_string(said.text_input_area->x) + ',' + std::to_string(said.text_input_area->y) + ','
                 + std::to_string(said.text_input_area->height);
+        }
+        if (said.field_message) {
+            Rect const& field = said.field_message->field;
+            words += '\n' + said.field_message->text + ' ' + std::to_string(field.x) + ',' + std::to_string(field.y) + ','
+                + std::to_string(field.width) + ',' + std::to_string(field.height);
         }
         return words;
     }
@@ -8252,6 +8262,7 @@ struct Browser::Impl {
         hints.clear();
         menus.clear();
         open_picker.reset();
+        field_problem.reset();
         slider_drag.reset();
         spin_hold.reset();
         select_list = nullptr;
@@ -10293,12 +10304,6 @@ struct Browser::Impl {
     // The link under the pointer, followed: in this tab, or, from inside a
     // frame, where its target says — the frame itself, the frame around it,
     // the page, a frame by name, or a new tab.
-    void follow_link()
-    {
-        if (hover_link)
-            follow_link_to(net::Url(*hover_link), std::string(hover_link_target), hover_link_frame);
-    }
-
     // A link followed — the one under the pointer, or one the keyboard
     // activated — from the document in `link_frame`'s frame (null: the page).
     void follow_link_to(net::Url const url, std::string const target, dom::Element const* link_frame)
@@ -11119,20 +11124,6 @@ struct Browser::Impl {
         case Kind::Click:
             if (layout::is_control(element)) {
                 layout::ControlKind const kind = layout::control_kind(element);
-                if (kind == layout::ControlKind::Checkbox || kind == layout::ControlKind::Radio) {
-                    // As Space on it: the state set ahead of the click, back
-                    // if the page cancels it, input and change after.
-                    std::optional<PreActivation> const pre = pre_activate(tab, element);
-                    bindings::Realm* const realm = realm_for(tab, element);
-                    bool const proceed = !realm || realm->dispatch_event(&element, "click", bindings::Realm::EventInit { true, true, true });
-                    if (pre && !proceed)
-                        undo_pre_activation(tab, *pre);
-                    else if (pre && pre->changed)
-                        fire_input_and_change(tab, element);
-                    relayout(tab);
-                    dirty.mark();
-                    break;
-                }
                 if (kind == layout::ControlKind::File || kind == layout::ControlKind::Color || kind == layout::ControlKind::Date) {
                     show_picker(tab, element);
                     break;
@@ -12456,6 +12447,18 @@ struct Browser::Impl {
         hooks.show_picker = [this, document](dom::Element& element) {
             if (Tab* const owner = tab_of(document))
                 show_picker(*owner, element);
+        };
+        hooks.follow_link = [this, document](dom::Element const& link, net::Url const& leads_to, std::string const& target, bool ctrl, bool shift) {
+            if (Tab* const owner = tab_of(document))
+                clicked_link = ClickedLink { leads_to, target, frame_holding_in(owner->frames, link.document()), ctrl, shift };
+        };
+        hooks.download_link = [this, document](net::Url const& leads_to, std::string const& name, std::optional<bindings::HostHooks::MadeHere> const& made) {
+            if (Tab* const owner = tab_of(document))
+                download_named(*owner, leads_to, name, made);
+        };
+        hooks.report_validity = [this, document](dom::Element const& element) {
+            if (Tab* const owner = tab_of(document))
+                tell_problem(*owner, element);
         };
         hooks.control_selection = [this, document](dom::Element const& element) -> std::optional<dom::forms::TextSelection> {
             Tab* const owner = tab_of(document);
@@ -13990,6 +13993,29 @@ struct Browser::Impl {
         std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
         tab->status = listed ? "Downloading " + listed->file_name : std::string("There is no downloads folder to download to.");
         dirty.mark();
+    }
+
+    // What a link with a download attribute leads to, under the name it
+    // asks for: a blob's bytes as the page made them, anything else fetched.
+    void download_named(Tab& tab, net::Url const& url, std::string const& asked, std::optional<bindings::HostHooks::MadeHere> const& made)
+    {
+        dirty.mark();
+        if (downloads_directory.empty()) {
+            tab.status = "There is no downloads folder to download to.";
+            return;
+        }
+        std::string const name = asked.empty() ? download_file_name(nullptr, url) : safe_file_name(asked);
+        HistoryEntry const* const entry = tab.current();
+        std::string const referrer = referrer_for(entry ? &entry->final_url : nullptr, url);
+        if (made) {
+            DownloadResult const saved = save_download(downloads_directory, name, made->bytes, url, referrer);
+            tab.status = note_download(saved, name, url.serialize(), made->type, made->bytes.size());
+            return;
+        }
+        std::uint64_t const id = download_manager->start(url, referrer, tab.container, name);
+        ask_where_to_save(id);
+        std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
+        tab.status = listed ? "Downloading " + listed->file_name : std::string("The download could not begin.");
     }
 
     // A navigation that turned out to be a download: the file is the
@@ -18414,21 +18440,6 @@ struct Browser::Impl {
         return hit ? hit->element : nullptr;
     }
 
-    // The first control inside a node, in tree order.
-    static dom::Element const* first_control_within(dom::Node const& node)
-    {
-        for (dom::Node const* child : node.children()) {
-            if (!child->is_element())
-                continue;
-            auto const& element = static_cast<dom::Element const&>(*child);
-            if (layout::is_control(element))
-                return &element;
-            if (dom::Element const* const found = first_control_within(element))
-                return found;
-        }
-        return nullptr;
-    }
-
     // The page coordinates of a window point inside the content area.
     std::optional<std::pair<float, float>> page_point(int x, int y) const
     {
@@ -18582,25 +18593,24 @@ struct Browser::Impl {
         // In a frame, the frame's document and its layout answer.
         std::vector<FrameStep> const chain = frames_at(*tab, point->first, point->second);
         layout::Fragment const& root = chain.empty() ? tab->layout.root : chain.back().view->layout.root;
-        dom::Document const& document = chain.empty() ? *tab->document : *chain.back().view->document;
         float const px = chain.empty() ? point->first : chain.back().x;
         float const py = chain.empty() ? point->second : chain.back().y;
         // Whatever is uppermost there, the control it belongs to answers: a
         // button hit on the words of a span inside it is still the button.
         dom::Element const* const hit = target_at(root, px, py, chain.empty() ? tab->styles : chain.back().view->styles);
-        for (dom::Node const* node = hit; node; node = node->parent()) {
+        for (dom::Node const* node = hit; node; node = dom::flat_parent(*node)) {
             if (!node->is_element())
                 continue;
             auto const& element = static_cast<dom::Element const&>(*node);
             if (layout::is_control(element))
                 return &element;
-            if (!element.is_html("label"))
-                continue;
-            if (dom::Attr const* const target = element.find_attribute("for")) {
-                dom::Element const* const named = element_by_id(document, target->value);
-                return named && layout::is_control(*named) ? named : nullptr;
+            // (A link in a label has the press to itself.)
+            if (dom::focus::is_link(element))
+                return nullptr;
+            if (element.is_html("label")) {
+                dom::Element const* const labeled = bindings::labeled_control(const_cast<dom::Element&>(element));
+                return labeled && layout::is_control(*labeled) ? labeled : nullptr;
             }
-            return first_control_within(element);
         }
         return nullptr;
     }
@@ -18704,15 +18714,15 @@ struct Browser::Impl {
             py = step.y;
         }
         dom::Element const* const hit = target_at(*root, px, py, *styles);
-        for (dom::Node const* node = hit; node; node = node->parent()) {
+        for (dom::Node const* node = hit; node; node = dom::flat_parent(*node)) {
             if (!node->is_element())
                 continue;
             auto const& element = static_cast<dom::Element const&>(*node);
-            if (!element.is_html("a"))
+            if (!dom::focus::is_link(element))
                 continue;
-            dom::Attr const* const href = element.find_attribute("href");
+            dom::Attr const* href = element.find_attribute("href");
             if (!href)
-                continue;
+                href = element.find_attribute("xlink:href");
             std::optional<net::Url> url = net::parse_url(href->value, &base);
             if (!url)
                 return std::nullopt;
@@ -20013,7 +20023,8 @@ struct Browser::Impl {
         bool const loading_ran = advance_loading();
         bool const carry_ran = advance_carry();
         bool const timer_ran = advance_focus_timer();
-        return timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
+        bool const problem_ran = advance_field_problem();
+        return problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -20036,6 +20047,8 @@ struct Browser::Impl {
         if (std::optional<double> const ends = next_flow_ms(); ends && (!due || *ends < *due))
             due = ends;
         if (std::optional<double> const ends = next_focus_timer_ms(); ends && (!due || *ends < *due))
+            due = ends;
+        if (std::optional<double> const ends = next_field_problem_ms(); ends && (!due || *ends < *due))
             due = ends;
         return due;
     }
@@ -20898,7 +20911,6 @@ struct Browser::Impl {
             if (tab->controls.focused != control)
                 press_in_text_control(*tab, x, y, false);
             field_drag.reset();
-            activate_control(*control);
             // A misspelled word under the pointer: the dictionary's spellings of
             // it first, then "Add to dictionary", as every engine offers them.
             if (spell && spell->ready() && !control->has_attribute("readonly")) {
@@ -21602,9 +21614,8 @@ struct Browser::Impl {
 
     // A position one code point along, crossing into the next or previous
     // run past a run's ends.
-    static TextPosition step(Tab const& tab, TextPosition position, int direction)
+    static TextPosition step(std::vector<layout::TextRun const*> const& runs, TextPosition position, int direction)
     {
-        std::vector<layout::TextRun const*> const& runs = runs_of(tab);
         std::size_t const size = runs[position.run]->text.size();
         if (direction > 0) {
             if (position.offset < size) {
@@ -21626,9 +21637,8 @@ struct Browser::Impl {
     }
 
     // The position on the line above or below, at the same x.
-    static std::optional<TextPosition> line_step(Tab const& tab, TextPosition position, int direction)
+    static std::optional<TextPosition> line_step(std::vector<layout::TextRun const*> const& runs, TextPosition position, int direction)
     {
-        std::vector<layout::TextRun const*> const& runs = runs_of(tab);
         layout::TextRun const& run = *runs[position.run];
         float const x = run.x + prefix_width(run, position.offset);
         std::optional<float> target;
@@ -21648,9 +21658,8 @@ struct Browser::Impl {
     }
 
     // The first or last position on the line a position sits on.
-    static TextPosition line_end(Tab const& tab, TextPosition position, bool end)
+    static TextPosition line_end(std::vector<layout::TextRun const*> const& runs, TextPosition position, bool end)
     {
-        std::vector<layout::TextRun const*> const& runs = runs_of(tab);
         float const baseline = runs[position.run]->baseline_y;
         std::size_t index = position.run;
         if (end) {
@@ -22084,8 +22093,7 @@ struct Browser::Impl {
 
     // The button comes up over the page (the engine's part): pointerup,
     // mouseup and the click, then what the click does — a control
-    // pressed, a link followed, with Ctrl a tab of its own — unless the
-    // page canceled the click. The realm that heard the press hears the
+    // pressed, a link followed — unless the page canceled the click. The realm that heard the press hears the
     // release, over nothing when the pointer has left it.
     void release_on_page(int button)
     {
@@ -22103,48 +22111,44 @@ struct Browser::Impl {
         init.ctrl = press_modifiers.ctrl;
         init.shift = press_modifiers.shift;
         init.alt = press_modifiers.alt;
-        // HTML's legacy-pre-activation behavior (§4.10.5.1.15, 16): a check
-        // box or radio button under the press is set BEFORE the click event,
-        // so a click listener reads the new state (as every framework's
-        // form handling does), and set back if the page canceled the click.
-        std::optional<PreActivation> pre;
-        if (button == 1 && same_document) {
-            if (dom::Element const* const control = control_at(mouse_x, mouse_y))
-                pre = pre_activate(*tab, *control);
-        }
         script_started = std::chrono::steady_clock::now();
-        bindings::PointerRelease const release = realm->pointer_released(same_document ? hit->element : realm->document_root(), init);
+        clicked_link.reset();
+        realm->pointer_released(same_document ? hit->element : realm->document_root(), init, true);
         ensure_fresh(*tab);
         dirty.mark();
-        if (pre && (!release.proceed || !tab->document)) {
-            undo_pre_activation(*tab, *pre);
+        if (tab->document)
+            update_hover(mouse_x, mouse_y); // the page may have changed under the pointer
+        follow_clicked_link();
+    }
+
+    // The link the reader's click or key was at, once the page's listeners
+    // have had their say: the page says which it is (hooks.follow_link), so
+    // it is the link that was clicked even when the page has taken it away
+    // or put something else under the pointer since. Followed when the event
+    // is over, since the tabs may move. With Ctrl it opens in a tab of its
+    // own behind the page, with Shift in one in front of it.
+    struct ClickedLink {
+        net::Url url;
+        std::string target;
+        dom::Element const* frame = nullptr;
+        bool ctrl = false;
+        bool shift = false;
+    };
+    std::optional<ClickedLink> clicked_link;
+    void follow_clicked_link()
+    {
+        if (!clicked_link)
             return;
-        }
-        if (button != 1 || !release.proceed || !tab->document || !same_document)
-            return;
-        // A details' summary opens or closes, and a button that names a popover
-        // or a command does that: nothing else is done.
-        if (!pre && release.click_target && realm_alive(*tab, realm) && realm->activate_at(*release.click_target)) {
-            ensure_fresh(*tab);
-            dirty.mark();
-            return;
-        }
-        update_hover(mouse_x, mouse_y); // the page may have changed under the pointer
-        if (pre) {
-            finish_pre_activation(*tab, *pre);
-        } else if (dom::Element const* const control = control_at(mouse_x, mouse_y)) {
-            activate_control(*control);
-        } else if (hover_link && press_modifiers.ctrl && is_navigable_scheme(hover_link->scheme)) {
-            net::Url const url = *hover_link; // the hover moves with the tabs
-            // Ctrl with the click: a tab of its own, behind the page; with
-            // Shift as well, in front of it.
-            if (press_modifiers.shift)
-                open_in_front(url);
+        ClickedLink const link = std::move(*clicked_link);
+        clicked_link.reset();
+        if ((link.ctrl || link.shift) && is_navigable_scheme(link.url.scheme)) {
+            if (link.shift)
+                open_in_front(link.url);
             else
-                open_in_new_tab(url);
-        } else if (hover_link) {
-            follow_link();
+                open_in_new_tab(link.url);
+            return;
         }
+        follow_link_to(link.url, link.target, link.frame);
     }
 
     void select_all_text(Tab& tab)
@@ -22165,12 +22169,12 @@ struct Browser::Impl {
         TextPosition const focus = tab.selection->focus;
         std::optional<TextPosition> next;
         switch (key.key) {
-        case Key::Left: next = step(tab, focus, -1); break;
-        case Key::Right: next = step(tab, focus, +1); break;
-        case Key::Up: next = line_step(tab, focus, -1); break;
-        case Key::Down: next = line_step(tab, focus, +1); break;
-        case Key::Home: next = line_end(tab, focus, false); break;
-        case Key::End: next = line_end(tab, focus, true); break;
+        case Key::Left: next = step(runs_of(tab), focus, -1); break;
+        case Key::Right: next = step(runs_of(tab), focus, +1); break;
+        case Key::Up: next = line_step(runs_of(tab), focus, -1); break;
+        case Key::Down: next = line_step(runs_of(tab), focus, +1); break;
+        case Key::Home: next = line_end(runs_of(tab), focus, false); break;
+        case Key::End: next = line_end(runs_of(tab), focus, true); break;
         default: return false;
         }
         if (next && !(*next == focus)) {
@@ -22786,7 +22790,7 @@ struct Browser::Impl {
                 std::optional<char32_t> const c = char_at(at);
                 if (c && letter(*c))
                     break;
-                TextPosition const moved = step(tab, at, direction);
+                TextPosition const moved = step(runs, at, direction);
                 if (moved == at)
                     return at;
                 at = moved;
@@ -22795,7 +22799,7 @@ struct Browser::Impl {
                 std::optional<char32_t> const c = char_at(at);
                 if (!c || !letter(*c))
                     break;
-                TextPosition const moved = step(tab, at, direction);
+                TextPosition const moved = step(runs, at, direction);
                 if (moved == at)
                     break;
                 at = moved;
@@ -22811,14 +22815,14 @@ struct Browser::Impl {
                 bool const focus_first = *focus < *anchor;
                 next = (direction < 0) == focus_first ? *focus : *anchor;
             } else {
-                next = key.ctrl ? word_step(*focus, direction) : step(tab, *focus, direction);
+                next = key.ctrl ? word_step(*focus, direction) : step(runs, *focus, direction);
             }
             break;
         }
-        case Key::Up: next = line_step(tab, *focus, -1); break;
-        case Key::Down: next = line_step(tab, *focus, +1); break;
-        case Key::Home: next = key.ctrl ? TextPosition { 0, 0 } : line_end(tab, *focus, false); break;
-        case Key::End: next = key.ctrl ? TextPosition { runs.size() - 1, runs.back()->text.size() } : line_end(tab, *focus, true); break;
+        case Key::Up: next = line_step(runs, *focus, -1); break;
+        case Key::Down: next = line_step(runs, *focus, +1); break;
+        case Key::Home: next = key.ctrl ? TextPosition { 0, 0 } : line_end(runs, *focus, false); break;
+        case Key::End: next = key.ctrl ? TextPosition { runs.size() - 1, runs.back()->text.size() } : line_end(runs, *focus, true); break;
         default: return false;
         }
         if (!next)
@@ -24988,25 +24992,6 @@ struct Browser::Impl {
 
     // Whether an element is still in one of a tab's documents (compared by
     // address alone: a control the chooser was opened for may be gone).
-    static bool holds_element(dom::Node const& root, dom::Element const* wanted)
-    {
-        if (&root == wanted)
-            return true;
-        for (dom::Node const* child : root.children()) {
-            if (holds_element(*child, wanted))
-                return true;
-        }
-        return false;
-    }
-    static bool frames_hold(DrawnFrames const& frames, dom::Element const* wanted)
-    {
-        for (auto const& [element, drawn] : frames) {
-            if (drawn.view && drawn.view->document && (holds_element(*drawn.view->document, wanted) || frames_hold(drawn.view->frames, wanted)))
-                return true;
-        }
-        return false;
-    }
-
     // The chooser's answer at the page (§4.10.5.1.18 "update the file
     // selection"): the files chosen — input, then change, when they differ
     // from what there was — or cancel, when the reader chose none.
@@ -25014,7 +24999,7 @@ struct Browser::Impl {
     {
         Tab* holder = nullptr;
         for (Tab& tab : tabs) {
-            if (tab.document && (holds_element(*tab.document, control) || frames_hold(tab.frames, control))) {
+            if (holds_control(tab, control)) {
                 holder = &tab;
                 break;
             }
@@ -25454,6 +25439,7 @@ struct Browser::Impl {
         state.redo.clear();
         field_edit::Edit const edit = field_edit::replace(text, start, end, with);
         state.value = utf8_of(edit.text);
+        note_reader_input(control, *state.value);
         dom::forms::TextSelection after;
         after.start = select_inserted ? start : edit.caret;
         after.end = edit.caret;
@@ -25471,6 +25457,14 @@ struct Browser::Impl {
             ensure_fresh(tab);
         }
         return true;
+    }
+
+    // What is in a text control is the reader's, and a value or none yet.
+    static void note_reader_input(dom::Element const& control, std::string const& text)
+    {
+        bool const unreadable = control.is_html("input") && !text.empty()
+            && dom::forms::sanitize_value(control, dom::forms::input_type(control), text).empty();
+        control.set_reader_input(unreadable ? dom::Element::ReaderInput::Unreadable : dom::Element::ReaderInput::Typed);
     }
 
     // Ctrl+Z and Ctrl+Y in a text control: the value and selection before
@@ -25505,6 +25499,7 @@ struct Browser::Impl {
         std::u32string const text = field_text(tab, control);
         (undo ? now.redo : now.undo).push_back({ utf8_of(text), now.selection_in(text.size()) });
         now.value = step.value;
+        note_reader_input(control, step.value);
         now.selection = step.selection;
         now.coalescing.clear();
         now.goal_x.reset();
@@ -25939,149 +25934,21 @@ struct Browser::Impl {
         dirty.mark();
     }
 
-    // Checks a radio button and clears the rest of its group: the same
-    // name within the same form.
-    void check_radio(Tab& tab, dom::Element const& radio)
+    // Enter in a field: the click on its form's default button, or the
+    // form's submission where it has none (HTML §4.10.21.2).
+    void submit_from(Tab& tab, dom::Element const& field)
     {
-        dom::forms::each_in_radio_group(radio, [&](dom::Element const& other) {
-            state_of(tab, other).checked = &other == &radio;
-            restyle_control(other);
-        });
-    }
-
-    // Submits the form a control belongs to — the control itself as the
-    // submitter when it is a submit button, else the form's first one.
-    void submit(Tab& tab, dom::Element const& control)
-    {
-        HistoryEntry const* const entry = tab.current();
-        // The control's own document: a frame's, when it is in one.
-        dom::Document const& document = control.document();
-        dom::Element const* const form = form_owner(control, document);
-        if (!form || !entry)
+        bindings::Realm* const realm = realm_for(tab, field);
+        if (!realm)
             return;
-        dom::Element const* const submitter
-            = layout::control_kind(control) == layout::ControlKind::Submit ? &control
-                                                                            : default_submitter(*form);
-        FrameView const* const view = view_of(tab, frame_holding_in(tab.frames, document));
-        // A page with scripts does it itself: the constraints and the submit
-        // event first, then the navigation, which comes back through its
-        // hooks (HTML §4.10.21.3).
-        if (bindings::Realm* const realm = view ? view->realm : tab.realm.get()) {
-            realm->submit_form(const_cast<dom::Element&>(*form), const_cast<dom::Element*>(submitter));
-            ensure_fresh(tab);
-            dirty.mark();
-            return;
-        }
-        submit_form(tab, *form, submitter, *entry);
-    }
-
-    // A form of a page without scripts goes where it says: a GET to its
-    // action with the data set as the query, a POST to its action with the
-    // data set as the body — a navigation of the tab with that body, the
-    // document's origin along with it. The page's policy is asked first.
-    void submit_form(Tab& tab, dom::Element const& form, dom::Element const* submitter, HistoryEntry const& entry)
-    {
-        std::optional<FormSubmission> submission = form_submission(form, submitter, &tab.controls, entry.final_url);
-        if (!submission) {
-            tab.status = "This form names a dialog, or an address that is none";
-            dirty.mark();
-            return;
-        }
-        if (!submission_allowed(tab, submission->url))
-            return;
-        std::shared_ptr<net::PostedForm> post;
-        if (submission->post) {
-            post = std::make_shared<net::PostedForm>(PostedForm { std::move(submission->content_type), std::move(submission->body),
-                is_web_scheme(entry.final_url.scheme) ? entry.final_url.serialize_origin() : std::string("null") });
-        }
-        queue(index_of(tab), submission->url, Mode::Push, false, posted_to(submission->url, post));
-    }
-
-    // The page's policy's say on a form submission: a sandbox without
-    // allow-forms submits nothing, and form-action judges the target.
-    bool submission_allowed(Tab& tab, net::Url const& target)
-    {
-        if (!tab.policy)
-            return true;
-        if (!tab.policy->sandbox_allows_forms()) {
-            tab.status = "This page's policy sandboxes it without forms";
-            dirty.mark();
-            return false;
-        }
-        if (tab.policy->form_action_refusal(target)) {
-            tab.status = "This form's target is refused by the page's Content Security Policy";
-            dirty.mark();
-            return false;
-        }
-        return true;
-    }
-
-    // A click on a control: focus for every kind, a toggle for a box, a
-    // submission for a submit button.
-    // A check box or radio button set ahead of its click event, with what
-    // it takes to set it back: the box's state, or the button of the group
-    // that was on (none when none was).
-    struct PreActivation {
-        dom::Element const* control = nullptr;
-        bool was_checked = false;
-        bool was_indeterminate = false;
-        dom::Element const* was_on = nullptr; // radio: the group's checked button before
-        bool changed = false;
-    };
-
-    std::optional<PreActivation> pre_activate(Tab& tab, dom::Element const& control)
-    {
-        using layout::ControlKind;
-        ControlKind const kind = layout::control_kind(control);
-        if ((kind != ControlKind::Checkbox && kind != ControlKind::Radio) || dom::forms::actually_disabled(control))
-            return std::nullopt;
-        PreActivation pre;
-        pre.control = &control;
-        pre.was_checked = layout::control_checked(control, &tab.controls);
-        if (kind == ControlKind::Checkbox) {
-            state_of(tab, control).checked = !pre.was_checked;
-            pre.was_indeterminate = control.document().indeterminate.contains(&control);
-            const_cast<dom::Document&>(control.document()).indeterminate.erase(&control);
-            restyle_control(control);
-            pre.changed = true;
-        } else {
-            pre.was_on = checked_in_radio_group(tab, control);
-            pre.changed = !pre.was_checked;
-            check_radio(tab, control);
-        }
-        return pre;
-    }
-
-    void undo_pre_activation(Tab& tab, PreActivation const& pre)
-    {
-        if (!pre.control || !tab.document || !holds_element(*tab.document, pre.control))
-            return;
-        if (layout::control_kind(*pre.control) == layout::ControlKind::Checkbox) {
-            state_of(tab, *pre.control).checked = pre.was_checked;
-            if (pre.was_indeterminate)
-                const_cast<dom::Document&>(pre.control->document()).indeterminate.insert(pre.control);
-            restyle_control(*pre.control);
-        } else if (pre.was_on) {
-            check_radio(tab, *pre.was_on);
-        } else {
-            state_of(tab, *pre.control).checked = false;
-            restyle_control(*pre.control);
-        }
-        relayout(tab);
+        commit_text_change(tab); // change comes before what Enter sets off
+        clicked_link.reset();
+        script_started = std::chrono::steady_clock::now();
+        if (tab.document && holds_control(tab, &field))
+            realm->implicit_submission(const_cast<dom::Element&>(field));
+        ensure_fresh(tab);
         dirty.mark();
-    }
-
-    // The click stood: the control takes focus and, where its state
-    // changed, the page hears input and change.
-    void finish_pre_activation(Tab& tab, PreActivation const& pre)
-    {
-        if (!pre.control || !tab.document || !holds_element(*tab.document, pre.control))
-            return;
-        focus_control(tab, pre.control, false);
-        relayout(tab);
-        dirty.mark();
-        if (pre.changed)
-            fire_input_and_change(tab, *pre.control);
+        follow_clicked_link();
     }
 
     void fire_input_and_change(Tab& tab, dom::Element const& control)
@@ -26093,46 +25960,6 @@ struct Browser::Impl {
         realm->dispatch_event(target, "input", bindings::Realm::EventInit { true, false, true });
         realm->dispatch_event(target, "change", bindings::Realm::EventInit { true, false, false });
         ensure_fresh(tab);
-    }
-
-    dom::Element const* checked_in_radio_group(Tab& tab, dom::Element const& radio)
-    {
-        dom::Element const* checked = nullptr;
-        dom::forms::each_in_radio_group(radio, [&](dom::Element const& other) {
-            if (!checked && layout::control_checked(other, &tab.controls))
-                checked = &other;
-        });
-        return checked;
-    }
-
-    void activate_control(dom::Element const& control)
-    {
-        Tab* const tab = active_tab();
-        if (!tab || !tab->document || control.has_attribute("disabled"))
-            return;
-        using layout::ControlKind;
-        // A text control's caret was put where it was pressed.
-        focus_control(*tab, &control, false);
-        switch (layout::control_kind(control)) {
-        case ControlKind::Checkbox:
-        case ControlKind::Radio:
-            // Set ahead of the click (pre_activate), as a press does; from
-            // elsewhere, set here, and the page told.
-            if (std::optional<PreActivation> const pre = pre_activate(*tab, control); pre && pre->changed)
-                fire_input_and_change(*tab, control);
-            break;
-        case ControlKind::Submit:
-            submit(*tab, control);
-            break;
-        case ControlKind::File:
-        case ControlKind::Color:
-            show_picker(*tab, control);
-            break;
-        default:
-            break;
-        }
-        relayout(*tab);
-        dirty.mark();
     }
 
     // --- Keyboard focus (HTML §6.6) ---------------------------------------------
@@ -26651,37 +26478,12 @@ struct Browser::Impl {
             return;
         script_started = std::chrono::steady_clock::now();
         auto& target = const_cast<dom::Element&>(element);
-        bool const link = (element.is_html("a") || element.is_html("area")) && element.has_attribute("href");
-        if (link) {
-            bindings::MouseInit init;
-            init.ctrl = key.ctrl;
-            init.shift = key.shift;
-            bool const proceed = realm->dispatch_mouse_event(target, "click", init);
-            ensure_fresh(tab);
-            dirty.mark();
-            if (!proceed || !element.is_connected())
-                return;
-            net::Url const base = realm->base_url();
-            std::optional<net::Url> const url = net::parse_url(element.find_attribute("href")->value, &base);
-            if (!url)
-                return;
-            // (The tabs move as one is opened: `tab` is not used after.)
-            if ((key.ctrl || key.shift) && is_navigable_scheme(url->scheme)) {
-                if (key.ctrl && !key.shift)
-                    open_in_new_tab(*url);
-                else
-                    open_in_front(*url);
-                return;
-            }
-            dom::Attr const* const link_target = element.find_attribute("target");
-            follow_link_to(*url, link_target ? link_target->value : std::string(), frame_holding_in(tab.frames, element.document()));
-            return;
-        } else {
-            realm->keyboard_click(target, key_init_for(key));
-            ensure_fresh(tab);
-        }
+        clicked_link.reset();
+        realm->keyboard_click(target, key_init_for(key));
+        ensure_fresh(tab);
         relayout(tab);
         dirty.mark();
+        follow_clicked_link();
     }
 
     // A key at a focused element that is no form control: Enter on a link,
@@ -26733,7 +26535,7 @@ struct Browser::Impl {
             focus_control(*tab, nullptr, false);
         } else if (layout::is_text_kind(kind)) {
             if (key.key == Key::Enter && kind != ControlKind::TextArea) {
-                submit(*tab, control);
+                submit_from(*tab, control);
                 return true;
             }
             if ((key.key == Key::Up || key.key == Key::Down) && !key.alt && !key.ctrl && dom::forms::input_type(control) == "number") {
@@ -26747,18 +26549,10 @@ struct Browser::Impl {
             case ControlKind::Checkbox:
             case ControlKind::Radio:
             {
-                // Space: as a click — the state set ahead of the click event,
-                // back if the page cancels it, input and change after.
+                // Space: as a click, with all that a click on the box does.
                 auto const click_box = [&](dom::Element const& box) {
-                    std::optional<PreActivation> const pre = pre_activate(*tab, box);
-                    bindings::Realm* const realm = realm_for(*tab, box);
-                    bool proceed = true;
-                    if (realm)
-                        proceed = realm->dispatch_event(const_cast<dom::Element*>(&box), "click", bindings::Realm::EventInit { true, true, true });
-                    if (pre && !proceed)
-                        undo_pre_activation(*tab, *pre);
-                    else if (pre && pre->changed)
-                        fire_input_and_change(*tab, box);
+                    if (bindings::Realm* const realm = realm_for(*tab, box))
+                        realm->keyboard_click(const_cast<dom::Element&>(box), {});
                 };
                 bool const arrow = key.key == Key::Left || key.key == Key::Right || key.key == Key::Up || key.key == Key::Down;
                 if (key.key == Key::Space) {
@@ -27179,6 +26973,7 @@ struct Browser::Impl {
         if (made == dom::forms::sanitize_value(control, type, layout::control_value(control, &tab.controls)))
             return false;
         state_of(tab, control).value = made;
+        control.set_reader_input(dom::Element::ReaderInput::None);
         restyle_value(tab, control);
         relayout(tab);
         dirty.mark();
@@ -27293,7 +27088,7 @@ struct Browser::Impl {
     // Whether an element is still in the page or in one of its frames.
     bool holds_control(Tab& tab, dom::Element const* control) const
     {
-        return control && tab.document && holds_element(*tab.document, control);
+        return control && tab.document && (holds_anywhere(*tab.document, control) || frames_hold_anywhere(tab.frames, control));
     }
 
     bool slider_key(Tab& tab, dom::Element const& slider, KeyEvent const& key)
@@ -27429,8 +27224,14 @@ struct Browser::Impl {
     {
         std::string const type = dom::forms::input_type(control);
         std::string const value = layout::date_value_of(type, layout::date_shows_seconds(control, &tab.controls), edit.parts);
+        bool const begun = value.empty() && edit.parts != layout::DateParts {};
         state_of(tab, control).date = std::move(edit);
-        if (!set_by_reader(tab, control, value, true)) {
+        control.set_reader_input(dom::Element::ReaderInput::None);
+        bool const told = set_by_reader(tab, control, value, true);
+        if (begun && control.reader_input() == dom::Element::ReaderInput::None)
+            control.set_reader_input(dom::Element::ReaderInput::Unreadable);
+        restyle_value(tab, control);
+        if (!told) {
             relayout(tab);
             dirty.mark();
         }
@@ -27474,7 +27275,7 @@ struct Browser::Impl {
                 return false;
             }
             return go(key.shift ? edit.at - 1 : edit.at + 1);
-        case Key::Enter: submit(tab, control); return true;
+        case Key::Enter: submit_from(tab, control); return true;
         case Key::Up:
         case Key::Down: {
             if (fixed)
@@ -27624,6 +27425,101 @@ struct Browser::Impl {
         state_of(tab, control).date = std::move(edit);
         relayout(tab);
         dirty.mark();
+    }
+
+    // --- What is wrong with a field
+
+    // The field whose problem is being told, of the tab in front. The words
+    // are its validation message as it is now, so they follow what is typed
+    // and go once it is right; they also go when the focus moves on, at a
+    // press, at Escape, and after a time to read them in.
+    struct FieldProblem {
+        dom::Element const* field = nullptr;
+        double until = 0;
+    };
+    std::optional<FieldProblem> field_problem;
+
+    void tell_problem(Tab& tab, dom::Element const& field)
+    {
+        if (&tab != active_tab())
+            return;
+        double const reading = 50.0 * static_cast<double>(dom::forms::validation_message(field).size());
+        field_problem = FieldProblem { &field, script_now() + std::max(5000.0, reading) };
+        dirty.mark();
+    }
+
+    void drop_field_problem()
+    {
+        if (!field_problem)
+            return;
+        field_problem.reset();
+        dirty.mark();
+    }
+
+    bool advance_field_problem()
+    {
+        if (!field_problem || script_now() < field_problem->until)
+            return false;
+        drop_field_problem();
+        return true;
+    }
+
+    std::optional<double> next_field_problem_ms()
+    {
+        return field_problem ? std::optional(std::max(0.0, field_problem->until - script_now())) : std::nullopt;
+    }
+
+    // This page's, in this window's own coordinates.
+    std::optional<FieldMessage> own_field_message()
+    {
+        if (!field_problem)
+            return std::nullopt;
+        Tab* const tab = active_tab();
+        FieldMessage message;
+        if (tab && tab->controls.focused == field_problem->field && holds_control(*tab, field_problem->field)
+            && !dom::forms::actually_disabled(*field_problem->field))
+            message.text = dom::forms::validation_message(*field_problem->field);
+        if (message.text.empty()) {
+            drop_field_problem();
+            return std::nullopt;
+        }
+        std::optional<Rect> const at = element_rect(*tab, *field_problem->field);
+        if (!at)
+            return std::nullopt;
+        message.field = *at;
+        return message;
+    }
+
+    // The one over the page in front, in the window.
+    std::optional<FieldMessage> front_field_message()
+    {
+        if (!pages_in_engines)
+            return engine_self ? std::nullopt : own_field_message();
+        Tab const* const front = active_tab();
+        std::optional<FieldMessage> message = front ? front->page_field_message : std::nullopt;
+        if (message) {
+            Rect const content = layout_chrome().content;
+            message->field.x += content.x;
+            message->field.y += content.y;
+        }
+        return message;
+    }
+
+    // An element's box in the window: a control's, or what any other
+    // element was laid out as.
+    std::optional<Rect> element_rect(Tab& tab, dom::Element const& element) const
+    {
+        if (std::optional<Rect> const control = control_rect(tab, element))
+            return control;
+        std::vector<FrameStep> const chain = frames_to(tab, frame_holding_in(tab.frames, element.document()));
+        std::optional<bindings::LayoutBox> const box = bindings::find_element_box(chain.empty() ? tab.layout.root : chain.back().view->layout.root,
+            element, chain.empty() ? tab.styles : chain.back().view->styles);
+        if (!box)
+            return std::nullopt;
+        auto const [across, down] = origin_of(chain);
+        ChromeLayout const c = layout_chrome();
+        return Rect { c.content.x + static_cast<int>(std::lround(box->x + across)), c.content.y + static_cast<int>(std::lround(box->y + down)) - tab.scroll_y,
+            static_cast<int>(std::lround(box->width)), static_cast<int>(std::lround(box->height)) };
     }
 
     // --- Pickers
@@ -27973,6 +27869,7 @@ struct Browser::Impl {
 
     void mouse_down(int x, int y, int button, platform::Modifiers const& modifiers)
     {
+        drop_field_problem();
         if (builtin_chooser) {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->mouse_down(x, y, button, modifiers);
@@ -28719,6 +28616,8 @@ struct Browser::Impl {
             picker_acted();
             return;
         }
+        if (key.key == Key::Escape)
+            drop_field_problem();
         if (!address_focus && !find_focus && !palette_open && menus.empty() && front_dialog()) {
             DialogSheetAction action;
             if (dialog_sheet.key(key, action)) {
@@ -29538,7 +29437,8 @@ struct Browser::Impl {
         // changed: the page's picture is put into the frame again, which the
         // engine has counted, and no paint of the window's is.
         // A security key's sheet over the page is painted with the window.
-        bool const sheet_over_page = front_key_sheet() || front_dialog() || key_settings_up();
+        std::optional<FieldMessage> const field_message = front_field_message();
+        bool const sheet_over_page = front_key_sheet() || front_dialog() || key_settings_up() || field_message;
         bool const video_only = pages_in_engines && content_dirty && !content_whole && !dirty && !header_dirty && !sheet_over_page;
         // The page's picture is new, the chrome is as it was painted, and
         // nothing of the shell's lies over the page: the picture goes into
@@ -29585,7 +29485,7 @@ struct Browser::Impl {
             note_frame_painted(Rect { 0, 0, width, std::max(c.content.y, c.bookmarks_bar.is_empty() ? c.toolbar.bottom() : c.bookmarks_bar.bottom()) });
             return;
         }
-        paint_below(c, tab);
+        paint_below(c, tab, field_message);
         note_frame_painted(std::nullopt);
     }
 
@@ -31269,7 +31169,7 @@ struct Browser::Impl {
         frame_changed = Rect {};
     }
 
-    void paint_below(ChromeLayout const& c, Tab const* const tab)
+    void paint_below(ChromeLayout const& c, Tab const* const tab, std::optional<FieldMessage> const& field_message)
     {
         Theme const& t = theme;
 
@@ -31855,6 +31755,8 @@ struct Browser::Impl {
             frame.set_clip(std::nullopt);
         }
 
+        if (field_message)
+            paint_field_message(frame, *field_message, c.content, chooser_look());
         // A security key's sheet, under the toolbar over its tab's page.
         if (front_key_sheet())
             key_sheet.paint(frame);
@@ -33169,6 +33071,12 @@ void Browser::close_tab(std::size_t index) { m_impl->close_tab(index); }
 void Browser::request_close(std::size_t index) { m_impl->request_close(index); }
 void Browser::request_close_window() { m_impl->request_close_window(); }
 PageDialogs& Browser::dialogs() { return *m_impl->dialogs; }
+std::string Browser::field_message() const
+{
+    std::optional<FieldMessage> const message = m_impl->front_field_message();
+    return message && !field_message_box(*message, m_impl->layout_chrome().content, m_impl->chooser_look()).is_empty() ? message->text : std::string();
+}
+
 DialogSheet const* Browser::dialog_sheet() { return m_impl->front_dialog() ? &m_impl->dialog_sheet : nullptr; }
 void Browser::press_dialog(std::string_view control)
 {

@@ -574,8 +574,11 @@ html/semantics/interactive-elements/the-summary-element/activation-behavior.html
 	Should stay closed if the summary element is nested inside a span element
 	toggle events should be coalesced even when using the activation behavior of a summary
 html/semantics/interactive-elements/the-summary-element/anchor-with-inline-element.html
+	Clicking on anchor with embedded inline element should navigate instead of opening details
 	Expected <a> containing <i> to navigate
 	Expected <a> containing <span> to navigate
+	Expected <a>, inside svg, containing <circle> to navigate
+	Expected <a>, inside svg, containing <text> to navigate
 html/semantics/interactive-elements/the-summary-element/anchor-without-link.html
 	clicking on anchor without link should open details and not navigate.
 	clicking on anchor without link, with embedded inline element should open details and not navigate.

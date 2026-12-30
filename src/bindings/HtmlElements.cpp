@@ -67,6 +67,7 @@ static std::optional<std::string> dirty_value_of(Realm::Internals& in, dom::Elem
 
 static void write_dirty_value(Realm::Internals& in, dom::Element const& element, std::optional<std::string> value)
 {
+    element.set_reader_input(dom::Element::ReaderInput::None);
     if (in.hooks.set_control_value)
         in.hooks.set_control_value(element, std::move(value));
     else if (value)
@@ -972,6 +973,8 @@ bool is_labelable(dom::Element const& element)
         || element.is_html("select") || element.is_html("textarea") || element.document().form_associated_custom.contains(&element);
 }
 
+}
+
 // A label's labeled control (§4.10.4): the element its for attribute names,
 // when that is labelable, else the first labelable element inside it.
 dom::Element* labeled_control(dom::Element& label)
@@ -990,6 +993,8 @@ dom::Element* labeled_control(dom::Element& label)
     }
     return nullptr;
 }
+
+namespace {
 
 // The label elements whose labeled control an element is, in its tree, in
 // tree order.
@@ -1114,7 +1119,9 @@ bool will_validate(dom::Element const& element)
 
 // checkValidity's steps for one element: a candidate that is not valid
 // gets an invalid event, cancelable and not bubbling, and answers false.
-bool check_one(Realm::Internals& in, dom::Element& element)
+// `unhandled`, when given, is told whether the page left the problem to the
+// browser: its invalid event was not canceled.
+bool check_one(Realm::Internals& in, dom::Element& element, bool* unhandled = nullptr)
 {
     if (!will_validate(element) || dom::forms::validity_state(element).valid())
         return true;
@@ -1122,8 +1129,26 @@ bool check_one(Realm::Internals& in, dom::Element& element)
     EventObject* event = in.new_event("Event", "invalid", false, true);
     in.interpreter.root(js::Value::object(event));
     event->is_trusted = true;
-    in.dispatch(*event, in.wrap(element));
+    bool const left = in.dispatch(*event, in.wrap(element));
+    if (unhandled)
+        *unhandled = left;
     return false;
+}
+
+// Reporting a problem (HTML §4.10.20.2 step 3): the field is given the
+// focus, scrolled into view, and the reader told what is wrong with it.
+// False when it can't have the focus.
+bool report_problem(Realm::Internals& in, dom::Element& element)
+{
+    if (!element.is_connected() || !dom::focus::is_focusable_area(element, focus_environment(in)))
+        return false;
+    if (focused_element(in) == &element)
+        scroll_into_view_nearest(in, element);
+    else
+        move_focus(in, &element, FocusOptions {});
+    if (in.hooks.report_validity && focused_element(in) == &element)
+        in.hooks.report_validity(element);
+    return true;
 }
 
 void install_form_control_common(Realm::Internals& in, js::Object& proto, bool labelable = true)
@@ -1146,11 +1171,12 @@ void install_form_control_common(Realm::Internals& in, js::Object& proto, bool l
         return internals.string(will_validate(e) ? dom::forms::validation_message(e) : std::string());
     });
     element_getter(in, proto, "willValidate", [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::boolean(will_validate(e)); });
-    for (std::string_view const name : { "checkValidity", "reportValidity" }) {
-        element_method(in, proto, name, 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
-            return js::Value::boolean(check_one(internals, e));
-        });
-    }
+    element_method(in, proto, "checkValidity", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        return js::Value::boolean(check_one(internals, e));
+    });
+    element_method(in, proto, "reportValidity", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        return js::Value::boolean(report_validity_of(internals, e));
+    });
     element_method(in, proto, "setCustomValidity", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
         std::optional<std::string> message = internals.to_utf8(js::argument(args, 0));
         if (!message)
@@ -1408,7 +1434,10 @@ bool Realm::edit_text_control(dom::Element& control, std::string_view input_type
     std::string value;
     for (char32_t const c : edit.text)
         append_utf8(value, c);
+    bool const unreadable = control.is_html("input")
+        && !value.empty() && dom::forms::sanitize_value(control, dom::forms::input_type(control), value).empty();
     set_control_value_of(in, control, std::move(value));
+    control.set_reader_input(unreadable ? dom::Element::ReaderInput::Unreadable : dom::Element::ReaderInput::Typed);
     dom::forms::TextSelection caret;
     caret.start = caret.end = edit.caret;
     record_selection(in, control, caret);
@@ -1889,12 +1918,31 @@ void form_elements(Realm::Internals& in, dom::Node& form, std::vector<dom::Node*
 
 // A form's: every control of it checked, an invalid event at each that is
 // not valid (§4.10.20.2 "statically validate the constraints").
-bool check_form(Realm::Internals& in, dom::Element& form)
+// `report`: the first problem the page left to the browser, at a field that
+// can have the focus, is reported (HTML §4.10.20.2, "interactively validate
+// the constraints").
+bool check_form(Realm::Internals& in, dom::Element& form, bool report)
 {
+    // The listeners may take the controls out of the page: their wrappers
+    // keep them until every one has been looked at.
+    js::Interpreter::Roots const roots(in.interpreter);
+    std::vector<dom::Node*> const controls = form_controls(in, form);
+    for (dom::Node* const node : controls)
+        in.interpreter.root(js::Value::object(in.wrap(*node)));
     bool valid = true;
-    for (dom::Node* node : form_controls(in, form)) {
-        if (!check_one(in, static_cast<dom::Element&>(*node)))
-            valid = false;
+    std::vector<dom::Element*> left;
+    for (dom::Node* const node : controls) {
+        auto& control = static_cast<dom::Element&>(*node);
+        bool unhandled = false;
+        if (check_one(in, control, &unhandled))
+            continue;
+        valid = false;
+        if (unhandled)
+            left.push_back(&control);
+    }
+    for (dom::Element* const control : left) {
+        if (report && will_validate(*control) && !dom::forms::validity_state(*control).valid() && report_problem(in, *control))
+            break;
     }
     return valid;
 }
@@ -1920,7 +1968,7 @@ bool request_submission(Realm::Internals& in, dom::Element& form, dom::Element* 
         ~Lowered() { std::erase(firing, form); }
     } const lowered { &form };
     bool const no_validate = form.has_attribute("novalidate") || (submitter && submitter->has_attribute("formnovalidate"));
-    if (!no_validate && !check_form(in, form)) {
+    if (!no_validate && !check_form(in, form, true)) {
         for (dom::Node* node : form_controls(in, form)) {
             auto& control = static_cast<dom::Element&>(*node);
             if (will_validate(control) && !dom::forms::validity_state(control).valid()) {
@@ -1981,6 +2029,16 @@ bool will_validate_element(dom::Element const& element)
 bool check_validity_of(Realm::Internals& in, dom::Element& element)
 {
     return check_one(in, element);
+}
+
+bool report_validity_of(Realm::Internals& in, dom::Element& element)
+{
+    bool unhandled = false;
+    if (check_one(in, element, &unhandled))
+        return true;
+    if (unhandled)
+        report_problem(in, element);
+    return false;
 }
 
 js::Value labels_of(Realm::Internals& in, dom::Element& element)
@@ -2191,7 +2249,7 @@ enum class Activation : std::uint8_t { None, Checkbox, Radio, Submit, Reset, Hyp
 // elements): a disabled control's nothing.
 Activation activation_of(dom::Element const& element)
 {
-    if ((element.is_html("a") || element.is_html("area")) && element.has_attribute("href"))
+    if (dom::focus::is_link(element))
         return Activation::Hyperlink;
     if (element.is_html("input")) {
         if (dom::forms::actually_disabled(element))
@@ -2259,10 +2317,18 @@ bool interactive_content(dom::Element const& element)
         || element.is_html("label") || element.is_html("select") || element.is_html("textarea");
 }
 
+// Where an event goes on from a node: the slot it is shown in, else its
+// parent, a shadow root's its host (DOM §2.9, "get the parent").
+dom::Node* next_in_event_path(dom::Node const& node)
+{
+    dom::Element* const slot = node.assigned_slot();
+    return slot != nullptr ? slot : node.parent_or_host();
+}
+
 // Whether a click's target is in interactive content inside `outer`.
 bool in_interactive_content(dom::Element const& target, dom::Element const& outer)
 {
-    for (dom::Node const* node = &target; node != nullptr && node != &outer; node = node->parent_or_host()) {
+    for (dom::Node const* node = &target; node != nullptr && node != &outer; node = next_in_event_path(*node)) {
         if (node->is_element() && (interactive_content(static_cast<dom::Element const&>(*node)) || static_cast<dom::Element const&>(*node).is_svg("a")))
             return true;
     }
@@ -2307,15 +2373,48 @@ bool on_shown_summary(Realm::Internals& in, dom::Element const& details)
 
 }
 
+namespace {
+
+// A link with a download attribute (HTML §4.6.6 "download the hyperlink"):
+// what it leads to is saved and not shown. False for another site's address,
+// which only that site may say is a download: the link is followed then.
+bool download_hyperlink(Realm::Internals& in, dom::Element const& link, net::Url const& url)
+{
+    if (!in.hooks.download_link)
+        return false;
+    bool const own = url.scheme == "blob" || url.scheme == "data" || same_origin(origin_of_url(url), document_origin(in));
+    if (!own)
+        return false;
+    if ((in.sandbox_flags & sandboxing::downloads) != 0 || (in.hooks.policy && !in.hooks.policy->sandbox_allows_downloads())) {
+        in.console("error", "Nothing was downloaded: this document is sandboxed without 'allow-downloads'");
+        return true;
+    }
+    std::string const& name = link.find_attribute("download")->value;
+    if (url.scheme != "blob") {
+        in.hooks.download_link(url, name, std::nullopt);
+        return true;
+    }
+    auto const entry = in.agent.blob_urls.find(url.serialize(true));
+    if (entry == in.agent.blob_urls.end()) {
+        in.console("error", "Nothing was downloaded: the blob: URL names nothing");
+        return true;
+    }
+    in.hooks.download_link(url, name, HostHooks::MadeHere { entry->second.bytes, entry->second.type });
+    return true;
+}
+
+}
+
 bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool bubbles, std::function<bool()> const& dispatch)
 {
     // DOM §2.9 steps 5 and 11: the activation target is the target when it
     // has a behaviour, else, for a click that bubbles, its nearest ancestor
     // that has one.
+    std::optional<Realm::Internals::ReaderClick> const by_reader = std::exchange(in.reader_click, std::nullopt);
     dom::Element* subject = nullptr;
     dom::Element* passive = nullptr;
     Activation kind = Activation::None;
-    for (dom::Node* node = &target; node != nullptr; node = bubbles ? node->parent_or_host() : nullptr) {
+    for (dom::Node* node = &target; node != nullptr; node = bubbles ? next_in_event_path(*node) : nullptr) {
         if (!node->is_element())
             continue;
         auto& element = static_cast<dom::Element&>(*node);
@@ -2424,10 +2523,20 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
             in.hooks.show_picker(*subject);
         break;
     case Activation::Hyperlink: {
-        dom::Attr const* const href = subject->find_attribute("href");
-        std::optional<net::Url> const url = href ? net::parse_url(href->value, &in.base_url()) : std::nullopt;
-        if (!url || !subject->is_connected())
+        // (§4.6.5 "cannot navigate": an a that its listener took out of the
+        // page, or that was never in it, is followed all the same.)
+        dom::Attr const* const written = subject->is_html() ? subject->find_attribute("href") : nullptr;
+        std::string const* const href = written ? &written->value : subject->is_html() ? nullptr : svg_href(*subject);
+        std::optional<net::Url> const url = href ? net::parse_url(*href, &in.base_url()) : std::nullopt;
+        if (!url || (!subject->is_connected() && !subject->is_html("a")))
             break;
+        if (subject->is_html() && subject->has_attribute("download") && download_hyperlink(in, *subject, *url))
+            break;
+        if (by_reader && in.hooks.follow_link) {
+            dom::Attr const* const named = subject->find_attribute("target");
+            in.hooks.follow_link(*subject, *url, named ? named->value : target_of(*subject), by_reader->ctrl, by_reader->shift);
+            break;
+        }
         std::string const rel = dom::forms::attribute_lower(*subject, "rel");
         follow_hyperlink(in, *url, target_of(*subject), rel.find("noreferrer") != std::string::npos);
         break;
@@ -2442,8 +2551,16 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
             break;
         if (in_interactive_content(target, *subject))
             break;
-        if (control->has_attribute("disabled"))
+        if (dom::forms::actually_disabled(*control))
             break;
+        // The reader's click gives the control the focus as well.
+        if (by_reader) {
+            js::Interpreter::Roots const kept(in.interpreter);
+            in.interpreter.root(js::Value::object(in.wrap(*control)));
+            if (dom::focus::is_focusable_area(*control, focus_environment(in)))
+                move_focus(in, control, FocusOptions {});
+            in.reader_click = by_reader;
+        }
         in_progress.push_back(control);
         Realm::MouseInit init;
         dispatch_with_activation(in, *control, true, [&] { return in.realm.dispatch_mouse_event(*control, "click", init); });
@@ -2458,34 +2575,6 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         break;
     }
     return true;
-}
-
-bool Realm::activate_at(dom::Element& target)
-{
-    Internals& in = *m_internals;
-    if (on_shown_summary(in, target)) {
-        toggle_details(in, target);
-        return true;
-    }
-    for (dom::Node* node = &target; node != nullptr; node = node->parent_or_host()) {
-        if (!node->is_element())
-            continue;
-        auto& element = static_cast<dom::Element&>(*node);
-        Activation const kind = activation_of(element);
-        if (kind == Activation::None)
-            continue;
-        if (kind == Activation::Invoker || ((kind == Activation::Submit || kind == Activation::Reset) && form_owner_of(in, element) == nullptr)) {
-            Internals::HostEntry const host(in.agent);
-            js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
-            run_invoker(in, element, target);
-            return true;
-        }
-        if (kind != Activation::Summary || in_interactive_content(target, element))
-            return false;
-        toggle_details(in, static_cast<dom::Element&>(*element.parent()));
-        return true;
-    }
-    return false;
 }
 
 bool Realm::keyboard_click(dom::Element& element, KeyInit const& keys)
@@ -2503,6 +2592,7 @@ bool Realm::keyboard_click(dom::Element& element, KeyInit const& keys)
     init.alt = keys.alt;
     init.meta = keys.meta;
     init.detail = 0;
+    in.reader_click = Internals::ReaderClick { keys.ctrl, keys.shift };
     return dispatch_with_activation(in, element, true, [&] { return dispatch_mouse_event(element, "click", init); });
 }
 
@@ -3466,11 +3556,12 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             reset_form(internals, e);
             return js::Value::undefined();
         });
-        for (std::string_view const name : { "checkValidity", "reportValidity" }) {
-            element_method(in, proto, name, 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
-                return js::Value::boolean(check_form(internals, e));
-            });
-        }
+        element_method(in, proto, "checkValidity", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+            return js::Value::boolean(check_form(internals, e, false));
+        });
+        element_method(in, proto, "reportValidity", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+            return js::Value::boolean(check_form(internals, e, true));
+        });
     }
 
     // Labels, fieldsets, legends, outputs.

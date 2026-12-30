@@ -1,0 +1,63 @@
+# What the reader is told when a form refuses a field: the first one that is
+# wrong gets the focus, and a message beside it says what is wrong for as long
+# as it is. Content starts 76 px down.
+resize 600 420
+open field-message.html
+assert-field-message
+click-text Go
+assert-field-message Please fill out this field.
+assert-text focus: name
+assert-golden goldens/field-message.png 0 76 600 344
+
+# It goes once the field is right.
+type A
+assert-field-message
+focus mail
+type nobody
+key enter
+assert-field-message Please enter an email address.
+type @example.com
+assert-field-message
+
+# A length counts for what the reader typed.
+focus pass
+type short
+key enter
+assert-field-message Please lengthen this text to 8 characters or more (you are currently using 5 characters).
+# A press anywhere puts the message away, and so does Escape.
+click 300 400
+assert-field-message
+click-text Go
+assert-field-message Please lengthen this text to 8 characters or more (you are currently using 5 characters).
+key escape
+assert-field-message
+focus pass
+type words
+
+# Half a date is no date.
+focus day
+type 12
+click-text Go
+assert-field-message Please enter a valid value. The field is incomplete or has an invalid date.
+assert-text focus: day
+type 312026
+assert-field-message
+
+# The words are the page's own when it has some.
+click-text Own
+assert-field-message This name was used before.
+
+# A page that cancels the event tells the reader itself, and checkValidity()
+# only asks.
+click-text Theirs
+assert-field-message
+assert-text reported: false, checked: false
+
+# A field further down is scrolled to, and the message goes with it.
+click-text Below
+assert-field-message Please fill out this field.
+assert-text focus: low scrolled
+assert-golden goldens/field-message-below.png 0 76 600 344
+# It has been read after a while.
+advance 6000
+assert-field-message

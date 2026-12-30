@@ -183,6 +183,7 @@ public:
     bool sandboxed() const { return m_sandboxed; }
     bool sandbox_allows_scripts() const { return !m_sandboxed || m_sandbox_scripts; }
     bool sandbox_allows_forms() const { return !m_sandboxed || m_sandbox_forms; }
+    bool sandbox_allows_downloads() const { return !m_sandboxed || m_sandbox_downloads; }
 
     // The base64 of a text's SHA-256, as a policy would name it.
     static std::string sha256_source(std::string_view text);
@@ -212,6 +213,7 @@ private:
     bool m_sandboxed = false;
     bool m_sandbox_scripts = true;
     bool m_sandbox_forms = true;
+    bool m_sandbox_downloads = true;
 };
 
 }

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<title>Clicks</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  div { height: 30px; position: relative; }
+  #over { display: none; position: absolute; left: 0; top: 0; width: 300px; height: 30px; background: #eee; }
+</style>
+<div><label><input type="checkbox" id="agree">agree to <a href="#terms">terms</a></label></div>
+<div><label><input type="checkbox" id="box">plainlabel</label></div>
+<div><label for="field">fieldlabel</label> <input id="field"></div>
+<div id="menu"><a href="#closed" id="item">menuitem</a></div>
+<div><button type="button" id="open">opener</button><a id="over" href="#over">overlink</a></div>
+<div id="card"><span>slotted</span></div>
+<div id="tree"></div>
+<div><button type="button" id="to">tofield</button><button type="button" id="keep">keeper</button></div>
+<div><form id="form"><input id="query" name="query"><button id="send">send</button></form></div>
+<div><a href="data:text/plain,named" download="a:named.txt">savelink</a> <button type="button" id="make">maker</button></div>
+<p id="log">log:</p>
+<script>
+  const at = id => document.getElementById(id);
+  const log = text => at("log").textContent += " " + text;
+  const active = () => document.activeElement.id || "none";
+  for (const id of ["agree", "box"]) {
+    at(id).onclick = () => log(id + "-click");
+    at(id).onchange = () => log(id + "-change");
+  }
+  at("item").onclick = () => { at("menu").textContent = "menu gone"; };
+  at("open").onclick = () => { at("over").style.display = "block"; log("opened"); };
+  at("card").attachShadow({ mode: "open" }).innerHTML = "<a href='#card'><slot></slot></a>";
+  const tree = at("tree").attachShadow({ mode: "open" });
+  tree.innerHTML = "<label><input type=checkbox>shadowbox</label>";
+  tree.querySelector("input").onclick = () => log("tree-click");
+  tree.querySelector("input").onchange = () => log("tree-change");
+  at("to").onclick = () => { at("field").focus(); setTimeout(() => log("focus-" + active()), 0); };
+  at("keep").onmousedown = event => event.preventDefault();
+  at("keep").onclick = () => setTimeout(() => log("kept-" + active()), 0);
+  at("send").onclick = event => log("send-click-" + event.detail);
+  at("query").onchange = () => log("query-change");
+  at("form").onsubmit = event => { event.preventDefault(); log("submit-" + event.submitter.id); };
+  at("make").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["one,two\n"], { type: "text/csv" }));
+    link.download = "made.csv";
+    link.click();
+  };
+  addEventListener("hashchange", () => log(location.hash));
+</script>

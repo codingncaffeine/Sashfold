@@ -422,6 +422,21 @@ struct HostHooks {
     std::function<std::optional<std::pair<std::vector<dom::forms::ChosenFile>, std::uint64_t>>(dom::Element const&)> control_files;
     std::function<void(dom::Element const&, std::vector<dom::forms::ChosenFile>)> set_control_files;
     std::function<void(dom::Element&)> show_picker;
+    // The reader is told what is wrong with a field that has just been given
+    // the focus for it: its validation message, for as long as it has one.
+    std::function<void(dom::Element const&)> report_validity;
+    // The reader clicked a link, or pressed Enter on it, and the page let
+    // them: its address and target, and the keys held. (A link that a script
+    // clicks goes by navigate and open.)
+    std::function<void(dom::Element const& link, net::Url const&, std::string const& target, bool ctrl, bool shift)> follow_link;
+    // A link with a download attribute was clicked, by the reader or a
+    // script: what it leads to is saved, under `name` where the attribute
+    // gives one. `made_here`: the bytes and the type of a blob the page made.
+    struct MadeHere {
+        std::vector<std::uint8_t> bytes;
+        std::string type;
+    };
+    std::function<void(net::Url const&, std::string const& name, std::optional<MadeHere> made_here)> download_link;
     std::function<std::optional<dom::forms::TextSelection>(dom::Element const&)> control_selection;
     std::function<void(dom::Element const&, dom::forms::TextSelection const&)> set_control_selection;
     std::function<std::optional<bool>(dom::Element const&)> control_checked;
@@ -902,13 +917,6 @@ public:
     // canceled it (then false). keyboard_activates says which key activates
     // what (key as KeyInit::key names it, "Enter" or " ").
     bool keyboard_click(dom::Element& element, KeyInit const& keys);
-    // A pointer's click that the page let through, at `target`: when the
-    // nearest element with an activation behavior is a details' summary
-    // (HTML §4.11.1), its details opens or closes, and when it is a button
-    // that names a popover or a command it does that, as keyboard and script
-    // clicks already do. False, doing nothing, for any other — a link or a
-    // control nearer the target takes the click, and the host acts on it.
-    bool activate_at(dom::Element& target);
     // The focused element of the page and its frames, as the realm knows it
     // (the host's, through HostHooks::focused, where it keeps one): an
     // element of this realm's document or of a frame's; null when the
@@ -1256,6 +1264,8 @@ private:
 // or a button, " " a button, a check box or a radio button, either a details'
 // summary; not a disabled control.
 bool keyboard_activates(dom::Element const& element, std::string_view key);
+// The control a label is for; null when there is none.
+dom::Element* labeled_control(dom::Element& label);
 
 // A new link for window.open's host, and the opened window's tab gone.
 std::shared_ptr<OpenerLink> make_opener_link();

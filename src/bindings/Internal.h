@@ -1565,6 +1565,13 @@ struct Realm::Internals {
     int buttons_down = 0;
     // The last click a reader made: where, or nowhere for one from the keyboard.
     std::optional<std::pair<int, int>> click_point;
+    // Set for the click about to be sent when it is the reader's own: the
+    // keys held with it. (What its listeners click is a script's.)
+    struct ReaderClick {
+        bool ctrl = false;
+        bool shift = false;
+    };
+    std::optional<ReaderClick> reader_click;
     // A pointerdown canceled suppresses the compatibility mouse events
     // (mousedown, mousemove, mouseup) until the button comes up (Pointer
     // Events §5.2.5); the click still fires.
@@ -2508,6 +2515,9 @@ void close_dialog(Realm::Internals&, dom::Element& dialog, std::optional<std::st
 // new ValidityState reading its flags.
 bool will_validate_element(dom::Element const&);
 bool check_validity_of(Realm::Internals&, dom::Element&);
+// The same, and an element that isn't valid is given the focus and the
+// reader told why.
+bool report_validity_of(Realm::Internals&, dom::Element&);
 js::Value labels_of(Realm::Internals&, dom::Element&);
 // What a form's named property `name` is (HTML §4.10.3): the one control of
 // that id or name, a RadioNodeList of several, else such an img; undefined

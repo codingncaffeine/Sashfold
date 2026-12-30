@@ -1,0 +1,53 @@
+# What a click does: what was clicked does it, once the page's own listeners
+# have run, whatever they have put under the pointer or taken away.
+resize 900 520
+downloads-folder
+open clicks.html
+
+# A link in a label is followed and leaves the box alone; the label's own
+# words click the box, and the box hears that click.
+click-text terms
+assert-text log: #terms
+click-text plainlabel
+assert-text log: #terms box-click box-change
+# A label gives a field the focus.
+click-text fieldlabel
+assert-focus field
+
+# A link that its listener takes out of the page is followed all the same.
+click-text menuitem
+assert-text menu gone
+assert-text box-change #closed
+# One that a listener puts under the pointer is not.
+click-text opener
+assert-text #closed opened
+assert-no-text #over
+
+# A link around what a slot shows, and a box in a shadow tree.
+click-text slotted
+assert-text opened #card
+click-text shadowbox
+assert-text #card tree-click tree-change
+
+# A listener that moves the focus has the last word, and a press that the
+# page cancels leaves the focus where it was.
+click-text tofield
+assert-text tree-change focus-field
+click-text keeper
+assert-text kept-field
+
+# Enter in a field clicks the form's button, after the field's change.
+focus query
+type words
+key enter
+assert-text query-change send-click-0 submit-send
+
+# A link that asks for a download is saved under the name it gives, and so
+# is what a page makes and hands over with a link of its own.
+click-text savelink
+assert-title Clicks
+assert-download a_named.txt 5 named
+click-text maker
+assert-title Clicks
+assert-download made.csv 8 two
+assert-downloads made.csv | a_named.txt

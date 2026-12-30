@@ -578,14 +578,18 @@ void install_internals_interface(Realm::Internals& in)
             return std::nullopt;
         return internals_of(interp).string(will_validate_element(**element) ? dom::forms::validation_message(**element) : std::string());
     });
-    for (std::string_view const name : { "checkValidity", "reportValidity" }) {
-        define_operation(interpreter, *proto, name, 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-            std::optional<dom::Element*> const element = form_target(interp, this_value, "checkValidity");
-            if (!element)
-                return std::nullopt;
-            return js::Value::boolean(check_validity_of(internals_of(interp), **element));
-        });
-    }
+    define_operation(interpreter, *proto, "checkValidity", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<dom::Element*> const element = form_target(interp, this_value, "checkValidity");
+        if (!element)
+            return std::nullopt;
+        return js::Value::boolean(check_validity_of(internals_of(interp), **element));
+    });
+    define_operation(interpreter, *proto, "reportValidity", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<dom::Element*> const element = form_target(interp, this_value, "reportValidity");
+        if (!element)
+            return std::nullopt;
+        return js::Value::boolean(report_validity_of(internals_of(interp), **element));
+    });
     define_getter(in, *proto, "labels", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<dom::Element*> const element = form_target(interp, this_value, "labels");
         if (!element)
