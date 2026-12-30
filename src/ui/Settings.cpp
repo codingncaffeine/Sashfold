@@ -23,7 +23,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 76> keys {
+constexpr std::array<std::string_view, 77> keys {
     "startup",
     "home-page",
     "home-button",
@@ -100,9 +100,10 @@ constexpr std::array<std::string_view, 76> keys {
     "new-tab-widgets-at",
     "new-tab-widget-look",
     "new-tab-week-start",
+    "new-tab-weather-unit",
 };
 
-constexpr std::array<std::string_view, 5> widget_names { "todo", "notes", "timer", "calendar", "countdown" };
+constexpr std::array<std::string_view, 6> widget_names { "todo", "notes", "timer", "calendar", "countdown", "weather" };
 
 std::string trimmed(std::string_view text)
 {
@@ -280,6 +281,7 @@ constexpr std::array words_of_settings {
     Words { "new-tab-widget-look", &Settings::new_tab_widget_look, { "dark", "light", "clear" },
         "The new-tab page's widgets are dark, light or clear." },
     Words { "new-tab-week-start", &Settings::new_tab_week_start, { "sunday", "monday" }, "A week begins on Sunday or on Monday." },
+    Words { "new-tab-weather-unit", &Settings::new_tab_weather_unit, { "auto", "celsius", "fahrenheit" }, "The weather is in Celsius, in Fahrenheit, or as your language has it." },
 };
 
 Words const* words_of(std::string_view key)

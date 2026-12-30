@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/newtab-weather.script: a forecast is kept for half an hour and asked for once; one that could not be had is not asked for again at once; and only the page itself has a place looked for or forgotten.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/newtab-weather.script
+
+# A forecast is asked for every time the page is made.
+control kept
+file src/ui/Weather.cpp
+fails 44 49
+plant s~now - m_report\.taken < weather_kept_for;~now - m_report.taken < 0;~
+
+# One that could not be had is asked for again at once.
+control patience
+file src/ui/Weather.cpp
+fails 61
+plant s~    m_not_before = now \+ std::min<std::int64_t>\(3600~    m_not_before = now - 3600 + std::min<std::int64_t>(0 * 3600~
+
+# An address opened from anywhere looks for a place.
+control own
+file src/ui/Browser.cpp
+fails 73
+plant s~own_page && name == "weather-search"~name == "weather-search"~

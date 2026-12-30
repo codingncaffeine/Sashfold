@@ -8,6 +8,7 @@
 
 #include "core/Bitmap.h"
 #include "ui/NewTabStore.h"
+#include "ui/Weather.h"
 #include "ui/Settings.h"
 
 #include <string>
@@ -82,6 +83,11 @@ struct NewTabPage {
 
     // The sites to go to, each with its icon (a data: URL, empty for none),
     // and what the field searches with (empty: no engine is chosen).
+    // The weather, in the reader's unit, and the address of the folder its
+    // pictures are in, with its slash (empty: there are none).
+    WeatherReport weather;
+    bool fahrenheit = false;
+    std::string weather_pictures;
     struct Site {
         std::string title;
         std::string url;

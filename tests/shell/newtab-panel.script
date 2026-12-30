@@ -11,14 +11,14 @@ assert-text Done
 click-text Widgets
 assert-box-scroll 616 400 0 0
 
-# Three notches of the wheel over the rows.
-wheel-at 900 400 -3
-assert-box-scroll 616 400 0 180
+# The wheel over the rows, to their foot.
+wheel-at 900 400 -5
+assert-box-scroll 616 400 0 274
 
 # A choice made there: the rows stay where they are.
 click-text-nth 2 Search
 assert-profile-file settings.json "new-tab-search": true
-assert-box-scroll 616 400 0 180
+assert-box-scroll 616 400 0 274
 
 # A clock added through the form at the rows' foot: the rows grow by its
 # line and stay where they were.
@@ -26,7 +26,7 @@ click-text City
 type lisbon
 key Enter
 assert-text Lisbon
-assert-box-scroll 616 400 0 180
+assert-box-scroll 616 400 0 274
 
 # Another section begins at its top. Done was in sight all the while; the
 # panel opened again begins at its top.

@@ -27,9 +27,12 @@ package() {
     install -Dm644 "${staged}/blocklists/README.md" -t "${pkgdir}/opt/sashfold/blocklists"
     install -Dm644 "${staged}/assets/icon.png" -t "${pkgdir}/opt/sashfold/assets"
     install -Dm644 "${staged}/dictionaries/"* -t "${pkgdir}/opt/sashfold/dictionaries"
-    # (The new-tab page's wallpapers: in the download from the release after 0.3.1 on.)
+    # (The new-tab page's wallpapers and weather pictures: in the download from the release after 0.3.1 on.)
     if [ -d "${staged}/wallpapers" ]; then
         install -Dm644 "${staged}/wallpapers/"* -t "${pkgdir}/opt/sashfold/wallpapers"
+    fi
+    if [ -d "${staged}/weather" ]; then
+        install -Dm644 "${staged}/weather/"* -t "${pkgdir}/opt/sashfold/weather"
     fi
     install -Dm755 /dev/stdin "${pkgdir}/usr/bin/sashfold" <<'EOF'
 #!/bin/sh

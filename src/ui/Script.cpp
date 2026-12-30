@@ -1103,6 +1103,29 @@ struct Runner {
             // Sashfold's own wallpapers, as the window gives it the one
             // that ships; with no folder, none again.
             browser.set_wallpapers_directory(argument.empty() ? std::string() : resolve(argument).lexically_normal().string());
+        } else if (command == "weather-folder") {
+            // `weather-folder <folder>`: the pictures for the new-tab page's
+            // weather, as the window gives them.
+            browser.set_weather_directory(argument.empty() ? std::string() : resolve(argument).lexically_normal().string());
+        } else if (command == "assert-weather-question") {
+            // `assert-weather-question <part of its address>` (or `none`):
+            // what the weather would have the host ask, which it is then
+            // taken to have asked.
+            std::string const asked = browser.take_weather_question().value_or("none");
+            if (argument == "none" ? asked != "none" : asked.find(argument) == std::string::npos)
+                fail("assert-weather-question: the question is " + asked);
+        } else if (command == "weather-answer") {
+            // `weather-answer [<file>]`: the answer comes; with no file, the
+            // question failed.
+            std::optional<std::string> body;
+            if (!argument.empty()) {
+                std::ifstream in(resolve(argument), std::ios::binary);
+                if (!in)
+                    return fail("weather-answer: cannot read " + argument);
+                body.emplace(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            browser.answer_weather(std::move(body));
+            settle();
         } else if (command == "extensions-folder") {
             // `extensions-folder`: the shell is given a folder to keep the
             // reader's extensions in, as the window gives it the profile's —

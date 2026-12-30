@@ -391,6 +391,7 @@ add_library(sashfold_core STATIC
   src/ui/InternalPages.cpp
   src/ui/NewTabPage.cpp
   src/ui/NewTabStore.cpp
+  src/ui/Weather.cpp
   src/ui/KeySettings.cpp
   src/ui/KeySheet.cpp
   src/ui/SecurityKeys.cpp
@@ -614,8 +615,8 @@ add_executable(sashfold src/main.cpp)
 target_link_libraries(sashfold PRIVATE sashfold_core sashfold_warnings)
 if(SASHFOLD_DEV_BIN)
   # Written beside the old copy and renamed over it, so a copy that is
-  # running keeps running. It finds themes/, assets/, dictionaries/ and
-  # wallpapers/ one folder up, at the top of the tree.
+  # running keeps running. It finds themes/, assets/, dictionaries/,
+  # wallpapers/ and weather/ one folder up, at the top of the tree.
   add_custom_command(TARGET sashfold POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/bin
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:sashfold> ${CMAKE_SOURCE_DIR}/bin/.sashfold.new

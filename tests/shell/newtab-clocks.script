@@ -5,7 +5,7 @@
 #   London     UTC in winter               16:41
 #   Honolulu   ten hours west              06:41
 #   Kolkata    five and a half east        22:11
-resize 1000 760
+resize 1000 900
 time-source 1767631280 -420
 key ctrl+t
 assert-text 09:41

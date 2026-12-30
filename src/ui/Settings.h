@@ -169,6 +169,9 @@ struct Settings {
     std::string new_tab_widgets_at = "left";
     std::string new_tab_widget_look = "dark";
     std::string new_tab_week_start = "sunday";
+    // The weather in Celsius or in Fahrenheit; auto: as the reader's first
+    // language has it (Fahrenheit for that of the United States).
+    std::string new_tab_weather_unit = "auto";
 
     bool operator==(Settings const&) const = default;
 };

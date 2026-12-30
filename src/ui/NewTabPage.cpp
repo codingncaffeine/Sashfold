@@ -177,6 +177,17 @@ constexpr std::string_view card_sheet = R"CSS(
 .days .name { color: var(--c-muted); font-size: 11px }
 .days .out { color: var(--c-muted); opacity: 0.6 }
 .days b { display: block; width: 28px; margin: 0 auto; border-radius: 14px; background-color: var(--accent); color: var(--c-on-accent) }
+.weather .now { display: flex; align-items: center }
+.weather img { flex: none; width: 64px; height: 64px; margin: 0 12px 0 0 }
+.weather .now b { display: block; font-size: 32px; line-height: 1.1 }
+.weather .ahead { display: flex; justify-content: space-between; margin-top: 10px; text-align: center; font-size: 12px }
+.weather .ahead img { display: block; width: 36px; height: 36px; margin: 2px auto }
+.weather .ahead i { font-style: normal; color: var(--c-muted) }
+.weather .low a { color: inherit }
+.weather .found { margin: 6px -6px 0 -6px }
+.weather .found button { display: block; width: 100%; padding: 6px; text-align: left; color: var(--c-text); font-size: 14px }
+.weather .found small { display: block; color: var(--c-muted) }
+.weather p { margin: 8px 0 0 0; color: var(--c-muted); font-size: 12px }
 .count { font-size: 44px; font-weight: bold; line-height: 1.15 }
 )CSS";
 
@@ -197,7 +208,7 @@ constexpr std::string_view panel_sheet = R"CSS(
 .panel .tabs svg { margin-bottom: 4px }
 .panel .tabs a:hover { color: var(--p-text) }
 .panel .tabs a.on { background-color: var(--p-ground); color: var(--p-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) }
-.panel .rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 20px 16px 20px }
+.panel .rows { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 4px 20px 16px 20px }
 .panel .foot { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--p-line) }
 .panel h3 { margin: 20px 0 6px 0; font-size: 13px; font-weight: bold }
 .panel .row { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin-top: 2px }
@@ -591,12 +602,56 @@ std::string countdown_card(NewTabPage const& page)
         + (name.empty() ? html_escape(kept.countdown_date) : name) + "</div></section>";
 }
 
+std::string weather_picture(NewTabPage const& page, WeatherCondition const& condition)
+{
+    if (page.weather_pictures.empty())
+        return {};
+    return "<img src=\"" + html_escape(page.weather_pictures + std::string(condition.picture)) + ".png\" alt=\"" + std::string(condition.words) + "\">";
+}
+
+std::string weather_card(NewTabPage const& page)
+{
+    WeatherReport const& weather = page.weather;
+    std::string html = "<section class=\"card weather\" id=weather aria-label=Weather><div class=top><h4>"
+        + (weather.place ? html_escape(weather.place->name) : std::string("Weather")) + "</h4></div>";
+    std::string const note = weather.note.empty() ? std::string() : "<p role=status>" + html_escape(weather.note) + "</p>";
+    if (!weather.place) {
+        html += "<form><input name=weather-search maxlength=100 autocomplete=off placeholder=\"City or postal code\" aria-label=\"City or postal code\"></form>";
+        if (weather.waiting)
+            html += "<p role=status>Looking for it\xE2\x80\xA6</p>";
+        if (!weather.found.empty()) {
+            html += "<div class=found>";
+            for (std::size_t i = 0; i < weather.found.size(); ++i)
+                html += "<button data-ask=\"weather-place=" + std::to_string(i + 1) + "\">" + html_escape(weather.found[i].name) + "<small>"
+                    + html_escape(weather.found[i].region) + "</small></button>";
+            html += "</div>";
+        }
+        return html + note + "</section>";
+    }
+    if (!weather.forecast)
+        return html + (note.empty() ? std::string("<p role=status>Getting the forecast\xE2\x80\xA6</p>") : note) + "</section>";
+    Forecast const& forecast = *weather.forecast;
+    WeatherCondition const now = weather_condition(forecast.code, forecast.is_day, forecast.wind);
+    html += "<div class=now>" + weather_picture(page, now) + "<div><b>" + degrees_text(forecast.temperature, page.fahrenheit) + "</b>" + std::string(now.words)
+        + "<br>Feels like " + degrees_text(forecast.feels_like, page.fahrenheit) + "</div></div><div class=ahead>";
+    static constexpr std::array<std::string_view, 7> names { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    for (Forecast::Day const& day : forecast.days) {
+        if (&day - forecast.days.data() >= 5)
+            break;
+        WeatherCondition const then = weather_condition(day.code, true);
+        html += "<div title=\"" + std::string(then.words) + "\">" + std::string(names[static_cast<std::size_t>(day.weekday) % 7]) + weather_picture(page, then)
+            + degrees_text(day.high, page.fahrenheit) + "<br><i>" + degrees_text(day.low, page.fahrenheit) + "</i></div>";
+    }
+    return html + "</div>" + note + "<div class=low><span>" + (page.fahrenheit ? "\xC2\xB0" "F" : "\xC2\xB0" "C") + "</span><a href=\""
+        + std::string(weather_source_address) + "\">Weather data by Open-Meteo.com</a></div></section>";
+}
+
 std::string widgets_of(NewTabPage const& page)
 {
     std::string html;
     for (std::string const& widget : new_tab_widgets_of(page.set.new_tab_widgets)) {
         html += widget == "todo" ? todo_card(page) : widget == "notes" ? notes_card(page) : widget == "timer" ? timer_card(page)
-            : widget == "calendar" ? calendar_card(page) : countdown_card(page);
+            : widget == "calendar" ? calendar_card(page) : widget == "weather" ? weather_card(page) : countdown_card(page);
     }
     return html;
 }
@@ -851,9 +906,9 @@ std::string widgets_section(NewTabPage const& page)
         std::string_view title;
         std::string_view hint;
     };
-    static constexpr std::array<Widget, 5> offered { { { "todo", "To-do list", "Up to ten lists" }, { "notes", "Notes", "Kept on this computer" },
+    static constexpr std::array<Widget, 6> offered { { { "todo", "To-do list", "Up to ten lists" }, { "notes", "Notes", "Kept on this computer" },
         { "timer", "Focus timer", "Work, then a break" }, { "calendar", "Calendar", "The month at a glance" },
-        { "countdown", "Countdown", "Days until a date" } } };
+        { "countdown", "Countdown", "Days until a date" }, { "weather", "Weather", "Now and the days ahead" } } };
     // Those the page shows, in their order, each with the way up; then the
     // others.
     std::string html = "<h3>Widgets</h3>";
@@ -905,8 +960,17 @@ std::string widgets_section(NewTabPage const& page)
             + row("Name", "<input class=text data-send=countdown-name maxlength=80 placeholder=Vacation aria-label=\"What the day is\" value=\""
                     + html_escape(kept.countdown_name) + "\">");
     }
-    html += "<h3>Search and shortcuts</h3>" + toggle("new-tab-search", "Search box", set.new_tab_search)
-        + row("Shortcuts", segments("new-tab-shortcuts", { { "none", "None" }, { "visited", "Most visited" }, { "bookmarks", "Bookmarks" } }, set.new_tab_shortcuts));
+    if (shown("weather")) {
+        html += "<h3>Weather</h3>";
+        if (page.weather.place)
+            html += "<div class=row><span>" + html_escape(page.weather.place->name) + "<small>" + html_escape(page.weather.place->region)
+                + "</small></span><a class=plain href=\"about:newtab?customize=1&amp;weather-forget=1\">Change</a></div>";
+        html += row("Degrees", segments("new-tab-weather-unit", { { "auto", "Auto" }, { "celsius", "Celsius" }, { "fahrenheit", "Fahrenheit" } }, set.new_tab_weather_unit))
+            + "<p class=hint>The forecasts come from Open-Meteo.com. Sashfold sends it what you search for and the rough location of the place you choose, "
+              "and nothing else about you.</p>";
+    }
+    html += "<h3>Search</h3>" + toggle("new-tab-search", "Search box", set.new_tab_search) + "<h3>Shortcuts</h3>"
+        + segments("new-tab-shortcuts", { { "none", "None" }, { "visited", "Most visited" }, { "bookmarks", "Bookmarks" } }, set.new_tab_shortcuts, true);
     if (set.new_tab_shortcuts == "bookmarks")
         html += "<p class=hint>The first eight of your bookmarks bar.</p>";
     else if (set.new_tab_shortcuts == "visited" && !kept.hidden_sites.empty())
@@ -976,13 +1040,13 @@ function pad(n) { return (n < 10 ? '0' : '') + n; }
 // The time: what it was as the page was made, and what the clock of the
 // computer has gone on by since — so that a computer that slept is not
 // behind when it wakes, and a change to summer time is followed.
-var began, opened, from, twelve, seconds, day, timer;
+var began, opened, from, twelve, seconds, day, timer, weather;
 // How long ago the shell said what time it is. The page's own clock stands
 // still while the computer sleeps, the world's does not: whichever has gone
 // further is right.
 function passed() { return Math.max(0, Date.now() - opened.getTime(), performance.now() - from); }
 function since() { var now = new Date(); return Math.floor(passed() / 1000) + (opened.getTimezoneOffset() - now.getTimezoneOffset()) * 60; }
-function setTime(now) { began = now.at; twelve = now.twelve; seconds = now.seconds; timer = now.timer; opened = new Date(); from = performance.now(); day = 0; }
+function setTime(now) { began = now.at; twelve = now.twelve; seconds = now.seconds; timer = now.timer; weather = now.weather; opened = new Date(); from = performance.now(); day = 0; }
 function figures(hour, minute, second) {
   return (twelve ? (hour % 12 === 0 ? 12 : hour % 12) : pad(hour)) + ':' + pad(minute) + (second === undefined ? '' : ':' + pad(second)) + (twelve ? (hour < 12 ? ' AM' : ' PM') : '');
 }
@@ -993,6 +1057,9 @@ function show() {
   var gone = since(), total = began + gone, today = Math.floor(total / 86400), at = total - today * 86400;
   var hour = Math.floor(at / 3600), minute = Math.floor(at / 60) % 60, second = at % 60;
   if (today !== day) { day = today; if (ask) { take(asked(view()), true); return; } }
+  // The weather is asked after again a second later while it is on its way,
+  // and every ten minutes the page is looked at.
+  if (ask && !document.hidden && (weather || (by('weather') && passed() >= 600000)) && passed() >= 900) { take(asked(view()), true); return; }
   if (timer.running) {
     var left = timer.left - Math.floor(passed() / 1000);
     if (left <= 0) { timer.running = false; if (ask) { take(asked(view()), false); return; } }
@@ -1017,7 +1084,7 @@ var ticking = 0;
 function tick() {
   clearTimeout(ticking);
   show();
-  var every = seconds || timer.running ? 1000 : 60000, into = (began * 1000 + passed()) % every;
+  var every = seconds || timer.running || weather ? 1000 : 60000, into = (began * 1000 + passed()) % every;
   ticking = setTimeout(tick, every - into);
 }
 
@@ -1067,13 +1134,15 @@ var fields = 'a, input, select, button, textarea';
 function called(field) { return field.name || field.getAttribute('data-set') || (field.getAttribute('data-send') || '') + (field.getAttribute('data-number') || '') || field.getAttribute('data-ask') || field.getAttribute('href'); }
 function place(id) {
   var on = document.activeElement, alike = by(id).querySelectorAll(fields);
-  for (var i = 0; i < alike.length; i += 1) if (alike[i] === on) return { at: i, called: called(on), from: on.selectionStart, to: on.selectionEnd };
+  for (var i = 0; i < alike.length; i += 1) if (alike[i] === on) return { at: i, called: called(on), from: on.selectionStart, to: on.selectionEnd, typed: id === 'widgets' && on.localName === 'input' && on.value !== on.defaultValue ? on.value : '' };
   return null;
 }
 function back(id, was) {
   if (!was) return;
   var alike = Array.from(by(id).querySelectorAll(fields)), same = alike.find(function (field) { return called(field) === was.called; }) || alike[was.at];
   if (!same) return;
+  // (What is half typed on a card is still there after the card was made anew.)
+  if (was.typed) same.value = was.typed;
   same.focus({ preventScroll: true });
   if (typeof was.from === 'number' && same.setSelectionRange) same.setSelectionRange(was.from, was.to);
 }
@@ -1169,7 +1238,9 @@ front.addEventListener('change', function (event) { if (event.target.getAttribut
 front.addEventListener('submit', function (event) {
   event.preventDefault();
   var field = event.target.querySelector('input');
-  if (field.value.trim()) go(change(field.name, field.value));
+  var entered = field.value;
+  field.value = '';
+  if (entered.trim()) go(change(field.name, entered));
 });
 front.addEventListener('click', function (event) {
   var key = event.target.closest('button');
@@ -1246,7 +1317,7 @@ std::string now_json(NewTabPage const& page)
 {
     return "{\"at\":" + std::to_string(page.hour * 3600 + page.minute * 60 + page.second) + ",\"twelve\":"
         + (page.set.new_tab_clock_12h ? "true" : "false") + ",\"seconds\":" + (page.set.new_tab_clock_seconds ? "true" : "false")
-        + ",\"timer\":{\"left\":" + std::to_string(page.content.timer_left(page.moment)) + ",\"whole\":" + std::to_string(page.content.timer_whole())
+        + ",\"weather\":" + (page.weather.waiting ? "true" : "false") + ",\"timer\":{\"left\":" + std::to_string(page.content.timer_left(page.moment)) + ",\"whole\":" + std::to_string(page.content.timer_whole())
         + ",\"running\":" + (page.content.running ? "true" : "false") + "}}";
 }
 

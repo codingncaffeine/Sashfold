@@ -78,6 +78,7 @@
 #include "ui/InternalPages.h"
 #include "ui/NewTabPage.h"
 #include "ui/NewTabStore.h"
+#include "ui/Weather.h"
 #include "ui/KeySettings.h"
 #include "ui/KeySheet.h"
 #include "ui/PageAccessibility.h"
@@ -1502,6 +1503,8 @@ struct Browser::Impl {
         int default_zoom = 100;
         std::shared_ptr<SettingsStore> settings_store;
         std::shared_ptr<NewTabStore> new_tab_store;
+        std::shared_ptr<WeatherDesk> weather_desk;
+        std::string weather_directory;
         std::string profile_folder;
         std::vector<std::pair<std::string, std::size_t>> filter_lists;
         std::string filter_folder;
@@ -2159,6 +2162,10 @@ struct Browser::Impl {
     // What the reader keeps on the new-tab page (ui/NewTabStore.h): one for
     // the window and every page's engine.
     std::shared_ptr<NewTabStore> new_tab_store = std::make_shared<NewTabStore>();
+    // Its weather (ui/Weather.h), shared likewise, and the folder of the
+    // pictures for it that ships with Sashfold.
+    std::shared_ptr<WeatherDesk> weather_desk = std::make_shared<WeatherDesk>();
+    std::string weather_directory;
     std::uint64_t settings_taken = 0;
     Settings settings() const { return settings_store->get(); }
     // Where downloads go when the reader has named no folder: the desktop's.
@@ -6667,6 +6674,8 @@ struct Browser::Impl {
             page.default_zoom = setup->default_zoom;
             page.settings_store = setup->settings_store;
             page.new_tab_store = setup->new_tab_store;
+            page.weather_desk = setup->weather_desk;
+            page.weather_directory = setup->weather_directory;
             page.downloads_default = setup->downloads_directory;
             page.profile_folder = setup->profile_folder;
             page.filter_lists = setup->filter_lists;
@@ -15831,6 +15840,12 @@ struct Browser::Impl {
                     tab->new_tab_month = std::clamp(std::atoi(text.c_str()), -1200, 1200);
                 else if (name == "search")
                     search = text;
+                else if (own_page && name == "weather-search")
+                    weather_desk->search(text);
+                else if (own_page && name == "weather-place")
+                    weather_desk->choose(static_cast<std::size_t>(std::max(1, std::atoi(text.c_str()))) - 1);
+                else if (own_page && name == "weather-forget")
+                    weather_desk->forget();
                 else if (own_page && NewTabStore::is_change(name))
                     new_tab_store->change(name, text, unix_now(), new_tab_notice);
             }
@@ -15984,6 +15999,20 @@ struct Browser::Impl {
         page.month_shown = tab ? tab->new_tab_month : 0;
         page.search_name = set.search_url.empty() ? std::string() : set.search_name;
         constexpr std::size_t most_sites = 8;
+        std::vector<std::string> const widgets_shown = new_tab_widgets_of(set.new_tab_widgets);
+        if (std::ranges::find(widgets_shown, "weather") != widgets_shown.end()) {
+            // The host is woken to put the question, where there is one; the
+            // page asks here again until it is answered.
+            if (weather_desk->wanted(page.moment))
+                ask_of_shell([](Impl&, std::size_t) {});
+            page.weather = weather_desk->report();
+            std::vector<std::string> const spoken = set.languages.empty() ? system_languages : net::parse_language_list(set.languages);
+            page.fahrenheit = set.new_tab_weather_unit == "auto" ? !spoken.empty() && spoken.front() == "en-US" : set.new_tab_weather_unit == "fahrenheit";
+            if (!weather_directory.empty()) {
+                if (std::string const folder = file_address(std::filesystem::path(weather_directory)); !folder.empty())
+                    page.weather_pictures = folder + (folder.ends_with('/') ? "" : "/");
+            }
+        }
         if (set.new_tab_shortcuts == "visited") {
             for (HistorySuggestion const& site : history_store->most_visited(page.moment, most_sites, page.content.hidden_sites))
                 page.sites.push_back({ site.title, site.url, site_host(site.url), bookmark_icon(site.url) });
@@ -30375,6 +30404,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->default_zoom = default_zoom;
         setup->settings_store = settings_store;
         setup->new_tab_store = new_tab_store;
+        setup->weather_desk = weather_desk;
+        setup->weather_directory = weather_directory;
         setup->profile_folder = profile_folder;
         setup->filter_lists = filter_lists;
         setup->filter_folder = filter_folder;
@@ -30443,6 +30474,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.default_zoom = default_zoom;
     page.settings_store = settings_store;
     page.new_tab_store = new_tab_store;
+    page.weather_desk = weather_desk;
+    page.weather_directory = weather_directory;
     page.downloads_default = downloads_directory;
     page.profile_folder = profile_folder;
     page.filter_lists = filter_lists;
@@ -30887,6 +30920,15 @@ void Browser::set_wallpapers_directory(std::string directory)
     m_impl->tell_pages([told = m_impl->wallpapers_directory](Browser& page) { page.set_wallpapers_directory(told); });
 }
 
+void Browser::set_weather_directory(std::string directory)
+{
+    m_impl->weather_directory = std::move(directory);
+    m_impl->tell_pages([told = m_impl->weather_directory](Browser& page) { page.set_weather_directory(told); });
+}
+
+std::optional<std::string> Browser::take_weather_question() { return m_impl->weather_desk->take_question(); }
+void Browser::answer_weather(std::optional<std::string> body) { m_impl->weather_desk->answer(std::move(body), m_impl->unix_now()); }
+
 void Browser::set_user_themes_directory(std::string directory)
 {
     m_impl->user_themes_directory = std::move(directory);
@@ -31270,7 +31312,7 @@ void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
 std::vector<std::string> Browser::profile_files()
 {
-    return { "zoom.json", "history.json", "settings.json", "newtab.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json",
+    return { "zoom.json", "history.json", "settings.json", "newtab.json", "weather.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json",
         "extensions.json" };
 }
 std::string Browser::profile_file(std::string_view name) const
@@ -31283,6 +31325,8 @@ std::string Browser::profile_file(std::string_view name) const
         return m_impl->settings_store->json();
     if (name == "newtab.json")
         return m_impl->new_tab_store->json();
+    if (name == "weather.json")
+        return m_impl->weather_desk->json();
     if (name == "downloads.json")
         return m_impl->download_list->json();
     if (name == "site-permissions.json")
@@ -31315,6 +31359,8 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
         m_impl->take_settings();
         return true;
     }
+    if (name == "weather.json")
+        return m_impl->weather_desk->restore(text);
     if (name == "newtab.json") {
         if (!m_impl->new_tab_store->restore(text))
             return false;
@@ -31354,6 +31400,8 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->settings_store->changes();
     if (name == "newtab.json")
         return m_impl->new_tab_store->changes();
+    if (name == "weather.json")
+        return m_impl->weather_desk->changes();
     if (name == "downloads.json")
         return m_impl->download_list->changes();
     if (name == "site-permissions.json")

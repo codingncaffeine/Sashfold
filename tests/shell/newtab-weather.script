@@ -1,0 +1,86 @@
+# The new-tab page's weather. The network is played here: the script takes
+# the question the page would have asked and gives the answer. Nothing is
+# asked until the widget is on the page and a place is looked for; the place
+# is kept in the profile and its forecast for half an hour; and an address
+# opened from anywhere asks nothing. It is 9:41 on Monday, January 5, 2026.
+resize 1280 900
+time-source 1767631280 -420
+weather-folder ../../weather
+key ctrl+t
+assert-weather-question none
+open about:newtab?customize=1&section=widgets&widget-on=weather
+click-text Celsius
+assert-profile-file settings.json "new-tab-weather-unit": "celsius"
+click-text Done
+assert-weather-question none
+
+# A place is looked for: two have the name, and the second is taken. The
+# page looks for the answer a second later.
+click-text City
+type Springfield
+key Enter
+assert-text Looking for it
+assert-weather-question geocoding-api.open-meteo.com/v1/search?name=Springfield&
+assert-weather-question none
+weather-answer weather-places.json
+advance 1000 2
+assert-text Missouri, United States
+click-text Missouri
+assert-profile-file weather.json "region": "Missouri, United States"
+assert-text Getting the forecast
+assert-weather-question api.open-meteo.com/v1/forecast?latitude=37.22&longitude=-93.30&
+weather-answer weather-forecast.json
+advance 1000 2
+assert-text Light snow
+assert-text Feels like -10°
+assert-text Weather data by Open-Meteo.com
+assert-text Mon
+assert-text 14°
+assert-golden goldens/newtab-weather.png
+
+# Another tab has the same forecast, and asks for nothing.
+key ctrl+t
+assert-text Light snow
+assert-weather-question none
+
+# Fahrenheit is the same weather in other figures.
+open about:newtab?customize=1&set=new-tab-weather-unit&to=fahrenheit
+assert-text 26°
+assert-weather-question none
+
+# Half an hour on, the page that is in front asks again. When there is no
+# answer the last forecast stays, and it is five minutes to the next try.
+open about:newtab
+time-source 1767633080 -420
+advance 600000
+assert-weather-question /v1/forecast?
+weather-answer
+advance 1000 2
+assert-text Light snow
+assert-text The forecast could not be had.
+open about:newtab
+assert-weather-question none
+time-source 1767633400 -420
+open about:newtab
+assert-weather-question /v1/forecast?
+weather-answer weather-forecast.json
+advance 1000 2
+assert-no-text could not be had
+
+# An address from elsewhere neither looks for a place nor forgets this one.
+open data:text/html,<title>Elsewhere</title>a page of the web
+open about:newtab?weather-forget=1&weather-search=Oslo
+assert-weather-question none
+assert-text Light snow
+
+# Another place: the one there was is forgotten.
+open about:newtab?customize=1&section=widgets&weather-forget=1
+assert-no-text Light snow
+click-text Done
+click-text City
+type Atlantis
+key Enter
+assert-weather-question name=Atlantis&
+weather-answer
+advance 1000 2
+assert-text Try again

@@ -2485,6 +2485,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // Sashfold's own wallpapers for the new-tab page: the folder that
     // ships beside the themes.
     browser.set_wallpapers_directory(shipped_file_path(program, "wallpapers"));
+    browser.set_weather_directory(shipped_file_path(program, "weather"));
     browser.set_extensions_directory((std::filesystem::path(profile) / "extensions").string());
     // The cache lives in the profile too: what was fetched last time is
     // there, and a page that has not changed costs a conditional request.
@@ -2529,6 +2530,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     std::string release_asked_for;
     std::string release_waiting;
     std::shared_ptr<net::FetchTicket> update_ticket;
+    std::shared_ptr<net::FetchTicket> weather_ticket;
     // A version that failed its first start here is not offered again.
     std::vector<std::string> const refused_releases = ui::refused_releases(profile);
     auto const newer_release = [&update_state, &refused_releases] {
@@ -3248,6 +3250,22 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 }
             }
         }
+        // The new-tab page's weather, one question at a time. (Nothing asks
+        // for it unless its widget is on a page and has a place.)
+        if (weather_ticket && weather_ticket->done()) {
+            net::FetchResult answer = weather_ticket->take();
+            weather_ticket.reset();
+            browser.answer_weather(answer.response && answer.response->status == 200 ? std::optional(std::string(answer.response->body.begin(), answer.response->body.end()))
+                                                                                     : std::nullopt);
+        }
+        if (!weather_ticket) {
+            if (std::optional<std::string> const asked = browser.take_weather_question()) {
+                if (std::optional<net::Url> const address = net::parse_url(*asked))
+                    weather_ticket = loader.ask_plainly(*address);
+                else
+                    browser.answer_weather(std::nullopt);
+            }
+        }
         // Once a day: which release is the latest? The answer is the
         // redirect to that release's page, taken when the pool has it.
         if (update_checks) {
@@ -3295,6 +3313,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             // and wakes this one when it has something to show.)
             if (browser.has_pending_load() && !browser.page_threads())
                 timeout = timeout < 0 ? 8 : std::min(timeout, 8);
+            if (weather_ticket)
+                timeout = timeout < 0 ? 100 : std::min(timeout, 100);
             if (std::optional<double> const due = browser.next_timer_ms()) {
                 int const ms = static_cast<int>(std::ceil(*due));
                 timeout = timeout < 0 ? ms : std::min(timeout, ms);

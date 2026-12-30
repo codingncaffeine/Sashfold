@@ -747,6 +747,12 @@ public:
     // The folder of Sashfold's own wallpapers for the new-tab page (the
     // pictures that ship with it). Not set: the page has none of them.
     void set_wallpapers_directory(std::string directory);
+    // The folder of the pictures for its weather, likewise; and what the
+    // weather needs asked: an address to fetch plainly, given once, and what
+    // came of it (nothing where it failed).
+    void set_weather_directory(std::string directory);
+    std::optional<std::string> take_weather_question();
+    void answer_weather(std::optional<std::string> body);
     void set_user_themes_directory(std::string directory);
     // Where the extensions the reader installs are kept (ext/Store.h): a
     // folder of the profile. Empty (as unsaid): none can be installed.
