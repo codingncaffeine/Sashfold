@@ -32,6 +32,7 @@ namespace sashfold::ui {
 // the request go — why it may not, or nothing.
 struct ScriptAsks {
     bool synchronous = false;
+    bool outlives_page = false;
     std::function<std::optional<std::string>(net::Url const&)> first;
 };
 
@@ -219,6 +220,7 @@ private:
     struct Ahead {
         std::shared_ptr<net::FetchTicket> ticket;
         std::int64_t asked_at = 0; // unix seconds
+        std::shared_ptr<net::Stopper> stop; // of the page it was asked for
     };
     static std::string ahead_key(net::Url const& url, net::ResourceKind kind, std::string_view container);
 

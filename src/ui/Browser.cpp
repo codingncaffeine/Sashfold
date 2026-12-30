@@ -786,8 +786,13 @@ struct Browser::Impl {
             bool failed = false; // what was to be shown did not come
             bindings::Realm* realm = nullptr;
             dom::Element const* holder = nullptr;
+            std::shared_ptr<net::StopWhenGone> requests = {}; // its document's
         };
         std::map<std::uint64_t, FrameSeen> frames_seen;
+        // The requests of the document the tab shows, and those of the load
+        // on its way and of the document it brings: they end with it.
+        std::shared_ptr<net::StopWhenGone> requests;
+        std::shared_ptr<net::StopWhenGone> coming_requests;
         // Scripts extensions sent into the page that have not all come to
         // something yet: each of the documents they are in, and what it said.
         struct RunningInjection {
@@ -1535,6 +1540,25 @@ struct Browser::Impl {
         std::shared_ptr<ScrollPicture const> scroll_picture; // said with `picture`
         std::uint64_t pictures = 0;
         std::uint64_t whole_pictures = 0;
+        // What ends the requests of the page's documents (net/Stopper.h).
+        // The page's thread may itself be waiting for one of them, so the
+        // shell ends them from its own.
+        void follow_requests(std::shared_ptr<net::Stopper> const& stopper)
+        {
+            std::lock_guard<std::mutex> const lock(stoppers_mutex);
+            std::erase_if(stoppers, [](std::weak_ptr<net::Stopper> const& one) { return one.expired(); });
+            stoppers.push_back(stopper);
+        }
+        void stop_requests(bool for_good)
+        {
+            std::lock_guard<std::mutex> const lock(stoppers_mutex);
+            for (std::weak_ptr<net::Stopper> const& one : stoppers) {
+                if (std::shared_ptr<net::Stopper> const stopper = one.lock())
+                    for_good ? stopper->stop() : stopper->stop_what_runs();
+            }
+        }
+        std::mutex stoppers_mutex;
+        std::vector<std::weak_ptr<net::Stopper>> stoppers;
         // What the shell that keeps the chrome has taken of those, and what
         // it last told the page: its size and scale, the bookmarks as they
         // stood, the theme by its count.
@@ -3060,7 +3084,10 @@ struct Browser::Impl {
         owner.flow = tab.flow;
         // What is asked for ahead of a document that is still arriving is
         // that document's already.
-        owner.document = tab.navigating && !tab.coming_document.empty() ? tab.coming_document : tab.document_id;
+        bool const ahead = tab.navigating && !tab.coming_document.empty();
+        owner.document = ahead ? tab.coming_document : tab.document_id;
+        if (std::shared_ptr<net::StopWhenGone> const& ends_with = ahead ? tab.coming_requests : tab.requests)
+            owner.stop = ends_with->stopper();
         return owner;
     }
     // The number of the frame an element of the tab's page holds.
@@ -3073,6 +3100,14 @@ struct Browser::Impl {
     }
     // The same owner with the frame that asks said, where a frame's realm
     // is the one asking (bindings::asking_frame).
+    // For a document's requests, which end with it.
+    std::shared_ptr<net::StopWhenGone> new_requests()
+    {
+        auto made = std::make_shared<net::StopWhenGone>();
+        if (engine_self)
+            engine_self->follow_requests(made->stopper());
+        return made;
+    }
     net::RequestOwner with_asking_frame(net::RequestOwner owner, dom::Document* document)
     {
         dom::Element const* const container = bindings::asking_frame();
@@ -3083,6 +3118,8 @@ struct Browser::Impl {
             owner.parent_frame = spot.parent;
             owner.document = spot.document;
             owner.parent_document = spot.parent_document;
+            if (auto const seen = tab->frames_seen.find(spot.frame); seen != tab->frames_seen.end() && seen->second.requests)
+                owner.stop = seen->second.requests->stopper();
         }
         return owner;
     }
@@ -8620,6 +8657,7 @@ struct Browser::Impl {
                 [&engine](std::weak_ptr<Engine> const& listed) { return listed.expired() || listed.lock() == engine; });
         }
         engine->stopping.store(true);
+        engine->stop_requests(true);
         {
             std::lock_guard<std::mutex> const lock(engine->mutex);
         }
@@ -13396,7 +13434,11 @@ struct Browser::Impl {
         if (tab.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(tab.policy->opener_policy(), tab.policy->embedder_policy(), tab.policy->document_url());
         tab.document_id = tab.coming_document.empty() ? new_document_id() : std::exchange(tab.coming_document, std::string());
+        tab.requests = tab.coming_requests ? std::exchange(tab.coming_requests, nullptr) : new_requests();
         net::RequestOwner const asks = owner_of(tab);
+        // What a worker asks for: a shared one goes on without its page.
+        net::RequestOwner worker_asks = asks;
+        worker_asks.stop.reset();
         hooks.fetch_script = [this, page_url, container, asks, document](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
             net::RequestOwnerScope const asking(with_asking_frame(asks, document));
             net::FetchResult result = loader.load_subresource(target, page_url, referrer_for(&page_url, target),
@@ -13424,12 +13466,12 @@ struct Browser::Impl {
         // which is safe there and outlives the threads — nothing of the tab.
         hooks.worker_threads = worker_threads;
         hooks.storage_partition = container;
-        hooks.worker_fetch = [loader = &loader, page_url, container, asks](net::Url const& target, net::ResourceRequest const& request,
+        hooks.worker_fetch = [loader = &loader, page_url, container, asks = worker_asks](net::Url const& target, net::ResourceRequest const& request,
                                  net::RequestGuard const& guard) {
             net::RequestOwnerScope const asking(asks);
             return loader->load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);
         };
-        hooks.worker_websocket = [loader = &loader, page_url, container, asks](net::WebSocket::Request request, net::WebSocket::Events events,
+        hooks.worker_websocket = [loader = &loader, page_url, container, asks = worker_asks](net::WebSocket::Request request, net::WebSocket::Events events,
                                      net::RequestGuard const& guard, std::string& refused) {
             net::RequestOwnerScope const asking(asks);
             return loader->open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);
@@ -13797,7 +13839,8 @@ struct Browser::Impl {
                     point == bindings::FramePoint::Start ? new_document_id() : owner->frames_seen[frame_number(*owner, holder)].document_id,
                     point == bindings::FramePoint::Start ? owner->frames_failed.erase(frame_number(*owner, holder)) != 0
                                                          : owner->frames_seen[frame_number(*owner, holder)].failed,
-                    &inner, &holder };
+                    &inner, &holder,
+                    point == bindings::FramePoint::Start ? new_requests() : owner->frames_seen[frame_number(*owner, holder)].requests };
             }
             Tab::FrameSeen const seen = owner->frames_seen[frame_number(*owner, holder)];
             // An extension that follows navigation hears of a frame's
@@ -15271,6 +15314,9 @@ struct Browser::Impl {
         tab.navigating.reset();
         ++tab.loads_begun;
         navigation_begins(tab, load);
+        net::RequestOwner sent = net::current_request_owner();
+        sent.stop = tab.coming_requests->stopper();
+        net::RequestOwnerScope const sending(std::move(sent));
         HistoryEntry entry;
         entry.url = load.url;
         entry.final_url = load.url;
@@ -15613,7 +15659,12 @@ struct Browser::Impl {
     {
         if (downloads_directory.empty() || !taken)
             return nullptr;
-        return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) { taken->store(id); });
+        return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) {
+            taken->store(id);
+            // (A file is the downloads' to end, wherever the tab goes.)
+            if (std::shared_ptr<net::Stopper> const stop = net::current_request_owner().stop)
+                stop->let_be();
+        });
     }
 
     // What a link leads to, downloaded at the reader's asking whatever it
@@ -17328,6 +17379,7 @@ struct Browser::Impl {
         if (HistoryEntry* const entry = tab->current())
             entry->scroll_y = tab->scroll_y;
         tab->navigating.reset(); // a load on its way was for where the tab stood
+        tab->coming_requests.reset();
         tab->index = static_cast<std::size_t>(target);
         navigation_dropped(*tab);
         tab->traversing = true;
@@ -21451,6 +21503,7 @@ struct Browser::Impl {
         if (pages_in_engines) {
             if (tab.engine) {
                 leave_script(tab);
+                tab.engine->stop_requests(false);
                 ask(tab, [](Browser& shell) {
                     shell.m_impl->script_left();
                     shell.m_impl->stop_loading(0);
@@ -21462,6 +21515,13 @@ struct Browser::Impl {
             return;
         std::erase_if(pending, [tab_index](Pending const& load) { return load.tab == tab_index; });
         tab.navigating.reset();
+        tab.coming_requests.reset();
+        if (tab.requests)
+            tab.requests->stopper()->stop_what_runs();
+        for (auto const& [number, seen] : tab.frames_seen) {
+            if (seen.requests)
+                seen.requests->stopper()->stop_what_runs();
+        }
         navigation_dropped(tab);
         tab.images_owed = false;
         tab.pictures_coming.clear();
@@ -22868,6 +22928,7 @@ struct Browser::Impl {
             tab.arrives_with.push_back("from_address_bar");
         tab.on_its_way = load.url;
         tab.coming_document = new_document_id();
+        tab.coming_requests = new_requests();
         tell_navigation_begins(tab, nullptr, load.url);
     }
     // One that comes to nothing: stopped, given up for another, or turned

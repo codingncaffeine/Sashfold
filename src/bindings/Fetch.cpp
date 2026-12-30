@@ -1242,7 +1242,9 @@ FetchOutcome network_error(std::string error)
 
 net::ResourceKind guard_kind(PageRequest const& page_request)
 {
-    return page_request.destination == "script" ? net::ResourceKind::Script : net::ResourceKind::Xhr;
+    return page_request.destination == "script" ? net::ResourceKind::Script
+        : page_request.destination == "image"  ? net::ResourceKind::Image
+                                               : net::ResourceKind::Xhr;
 }
 
 PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_request)
@@ -1333,6 +1335,7 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
     ready.request.no_cors = page_request.mode == FetchMode::NoCors;
     ready.request.beacon = page_request.beacon;
     ready.request.synchronous = page_request.synchronous;
+    ready.request.outlives_page = page_request.outlives_page;
     ready.origin = origin;
     ready.same_origin = same_origin;
     ready.opaque_origin = (in.sandbox_flags & sandboxing::origin) != 0;
@@ -1711,6 +1714,7 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
         page_request.mode = fetch_mode_of(pending.mode);
         page_request.credentials = fetch_credentials_of(pending.credentials);
         page_request.redirect = pending.redirect == "error" ? FetchRedirect::Error : pending.redirect == "manual" ? FetchRedirect::Manual : FetchRedirect::Follow;
+        page_request.outlives_page = pending.keepalive;
         std::size_t const keepalive_bytes = pending.keepalive && pending.body ? pending.body->size() : 0;
         if (!take_keepalive_room(internals, keepalive_bytes)) {
             internals.console("warn", "fetch " + pending.url.serialize() + ": over 64 KiB on its way with keepalive");

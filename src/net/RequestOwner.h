@@ -6,7 +6,10 @@
 // work — so that what judges a request (the reader's extensions) can say
 // which tab it was made in, without every call of the loader's naming it.
 
+#include "net/Stopper.h"
+
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -32,27 +35,21 @@ struct RequestOwner {
     std::string sent_by = {};
     bool sent_by_opaque = false; // and that page's origin is no one's
 
+    // Ends the request once what it is made for is gone; none for one that
+    // is seen through whatever becomes of its page.
+    std::shared_ptr<Stopper> stop = {};
+
     // Whether it says anything at all.
-    bool known() const { return tab >= 0 || flow != 0 || !document.empty() || !sent_by.empty(); }
+    bool known() const { return tab >= 0 || flow != 0 || !document.empty() || !sent_by.empty() || stop; }
 };
 
-namespace detail {
-inline thread_local RequestOwner t_request_owner;
-}
-
-inline RequestOwner current_request_owner()
-{
-    return detail::t_request_owner;
-}
+RequestOwner current_request_owner();
 
 // The owner of the requests made on this thread until it goes.
 class RequestOwnerScope {
 public:
-    explicit RequestOwnerScope(RequestOwner owner)
-        : m_previous(std::exchange(detail::t_request_owner, std::move(owner)))
-    {
-    }
-    ~RequestOwnerScope() { detail::t_request_owner = std::move(m_previous); }
+    explicit RequestOwnerScope(RequestOwner owner);
+    ~RequestOwnerScope();
     RequestOwnerScope(RequestOwnerScope const&) = delete;
     RequestOwnerScope& operator=(RequestOwnerScope const&) = delete;
 

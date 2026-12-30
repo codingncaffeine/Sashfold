@@ -82,6 +82,9 @@ struct ResourceRequest {
     // The script waits for the answer and runs nothing meanwhile (a
     // synchronous XMLHttpRequest).
     bool synchronous = false;
+    // Seen through though its page goes meanwhile (a beacon, and what a
+    // script asked for with keepalive).
+    bool outlives_page = false;
     // The question to ask the server first (Fetch's CORS-preflight fetch),
     // and what its answer is judged by: why the request may not go, or
     // nothing. Set only for a host that said it asks (HostHooks::preflights).
@@ -90,6 +93,7 @@ struct ResourceRequest {
 };
 
 class ConnectionPool;
+class Stopper;
 class CookieJar;
 class HttpCache;
 class TransportSecurity;
@@ -192,6 +196,8 @@ public:
 bool withhold_origin(std::vector<Header>& headers, Url const& from, Url const& to);
 
 struct FetchOptions {
+    // Cuts the request short (net/Stopper.h): it then ends as `aborted`.
+    std::shared_ptr<Stopper> stop;
     int max_redirects = 20;
     std::size_t max_body = 64u * 1024u * 1024u;
     // Cookies flow only when a jar is given. first_party is the top-level

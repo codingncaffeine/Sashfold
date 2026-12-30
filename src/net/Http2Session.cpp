@@ -840,6 +840,15 @@ Http2Session::Result Http2Session::exchange(Request const& request, std::size_t 
         m_connection.shutdown();
     flush_output();
 
+    // Cut short, the stream is given up and the connection goes on: it is
+    // ended here, on the thread that waits for it.
+    bool wanted = true; // under m_mutex
+    Stopper::Cut const cut(request.stop, [this, &wanted] {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        wanted = false;
+        m_changed.notify_all();
+    });
+
     // The body, as the peer's windows let it go. A peer that keeps a window
     // shut is held to the same allowance as a silent one: the time since
     // the body last moved or anything last arrived for the stream.
@@ -852,14 +861,14 @@ Http2Session::Result Http2Session::exchange(Request const& request, std::size_t 
         std::uint32_t id = 0;
         {
             std::unique_lock<std::mutex> lock(m_mutex);
-            auto const ready = [&] { return stream->ended || m_dead || (m_send_window > 0 && stream->send_window > 0); };
+            auto const ready = [&] { return stream->ended || m_dead || !wanted || (m_send_window > 0 && stream->send_window > 0); };
             while (!ready()) {
                 Clock::time_point const deadline = std::max(moved, stream->progress) + allowance;
                 if (Clock::now() >= deadline)
                     break;
                 m_changed.wait_until(lock, deadline);
             }
-            if (stream->ended || m_dead)
+            if (stream->ended || m_dead || !wanted)
                 break;
             if (!ready()) {
                 reset_stream(*stream, h2::ErrorCode::Cancel, Outcome::Failed, "no room from the server to send the request body in the time allowed");
@@ -904,8 +913,16 @@ Http2Session::Result Http2Session::exchange(Request const& request, std::size_t 
         lock.lock();
     }
     while (!stream->ended) {
+        if (!wanted) {
+            reset_stream(*stream, h2::ErrorCode::Cancel, Outcome::Failed, aborted);
+            m_changed.notify_all();
+            lock.unlock();
+            flush_output();
+            lock.lock();
+            break;
+        }
         m_changed.wait_until(lock, stream->progress + allowance);
-        if (!stream->ended && Clock::now() >= stream->progress + allowance) {
+        if (!stream->ended && wanted && Clock::now() >= stream->progress + allowance) {
             reset_stream(*stream, h2::ErrorCode::Cancel, Outcome::Failed, "no answer from the server in the time allowed");
             m_changed.notify_all();
             lock.unlock();

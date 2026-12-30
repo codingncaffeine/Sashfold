@@ -413,7 +413,10 @@ int main(int argc, char** argv)
         CHECK(store->set_private_allowed(gatekeeper, false));
 
         // --- The listeners --------------------------------------------------------------
+        std::unique_ptr<net::StopWhenGone> leaving; // a page that goes while its request is judged
         Listening listening(*store, gatekeeper, [&](Listening::Heard const& heard) -> std::string {
+            if (heard.path == "/plain?gone")
+                leaving.reset();
             // (As a background that hangs: nothing of these is answered.)
             if (heard.path.starts_with("/silent"))
                 return "(silent)";
@@ -554,6 +557,25 @@ int main(int argc, char** argv)
         CHECK_EQ(ask_first("/plain?forbidden"), std::string("(not allowed)"));
         CHECK_EQ(server.asked("/plain?forbidden"), std::size_t { 1 });
         CHECK_EQ(Listening::names(listening.take()), std::string("onBeforeRequest /plain?forbidden, onErrorOccurred /plain?forbidden"));
+        // A page that goes takes its requests along, and the listeners hear
+        // how each ended; what it asked for with keepalive is seen through.
+        leaving = std::make_unique<net::StopWhenGone>();
+        net::RequestOwner on_its_way_out { 42 };
+        on_its_way_out.stop = leaving->stopper();
+        net::ResourceRequest lasting;
+        lasting.outlives_page = true;
+        {
+            net::RequestOwnerScope const asked_by(on_its_way_out);
+            CHECK_EQ(body_of(fetch("/plain?gone")), std::string("(aborted)"));
+            CHECK_EQ(server.asked("/plain?gone"), std::size_t { 0 });
+            heard = listening.take();
+            CHECK_EQ(Listening::names(heard), std::string("onBeforeRequest /plain?gone, onErrorOccurred /plain?gone"));
+            if (!heard.empty())
+                CHECK_EQ(text_in(heard.back().details, "error"), std::string("net::ERR_ABORTED"));
+            CHECK_EQ(body_of(loader.load_resource(server.url("/plain?lasting"), page, page.serialize(), lasting, net::RequestGuard {}, {})).substr(0, 18),
+                std::string("get /plain?lasting"));
+            (void)listening.take();
+        }
         // A beacon is a request of its own kind, and says it does not mean to read the answer.
         net::ResourceRequest beacon;
         beacon.method = "POST";

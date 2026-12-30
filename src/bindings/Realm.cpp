@@ -3842,6 +3842,14 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
             return inner(target, guard);
         };
     }
+    frame_hooks.preflights = hooks.preflights;
+    if (hooks.fetch_in_background) {
+        frame_hooks.fetch_in_background = [inner = hooks.fetch_in_background, container](net::Url const& target, net::ResourceRequest const& request,
+                                              net::RequestGuard const& guard, std::function<void(net::FetchResult const&)> done) {
+            FrameAsking const asking(container);
+            return inner(target, request, guard, std::move(done));
+        };
+    }
     if (hooks.fetch_resource) {
         frame_hooks.fetch_resource = [inner = hooks.fetch_resource, container](net::Url const& target, net::ResourceRequest const& request,
                                          net::RequestGuard const& guard) {
@@ -4298,8 +4306,15 @@ void Realm::Internals::frames_removed(dom::Node& subtree)
         }
         if (!node->is_element() || !is_navigable_container(*static_cast<dom::Element*>(node)))
             continue;
-        if (Internals* const owner = realm_of(node->document()))
-            owner->close_frame(*static_cast<dom::Element*>(node));
+        if (Internals* const owner = realm_of(node->document())) {
+            // Whichever world of the document took it out, and whichever put
+            // it in: the frame goes where it is held.
+            Internals& window = owner->main_world();
+            auto const& gone = *static_cast<dom::Element*>(node);
+            window.close_frame(gone);
+            for (std::size_t i = 0; i < window.worlds.size(); ++i)
+                window.worlds[i]->internals().close_frame(gone);
+        }
     }
 }
 

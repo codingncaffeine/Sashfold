@@ -1,9 +1,13 @@
 #include "Test.h"
 
 #include "net/Http.h"
+#include "net/Stopper.h"
 #include "platform/Net.h"
 #include "platform/Tls.h"
 
+#include <memory>
+#include <chrono>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -339,6 +343,57 @@ int main(int argc, char** argv)
         std::vector<net::Header> plain { { "Accept", "*/*" } };
         CHECK(!net::withhold_origin(plain, *net::parse_url("http://b.test/1"), *net::parse_url("http://c.test/2")));
         CHECK_EQ(plain.size(), std::size_t { 1 });
+    }
+
+    // --- A request cut short ---------------------------------------------------
+    // Its page gone, a request that waits for a server that says nothing
+    // ends at once, and so does one begun after; one let be is seen through.
+    {
+        auto listener = platform::TcpListener::listen_loopback();
+        CHECK(listener.has_value());
+        if (listener) {
+            std::atomic<bool> asked = false;
+            std::thread silent([&] {
+                auto client = listener->accept();
+                std::uint8_t byte = 0;
+                while (client && client->receive(&byte, 1) > 0)
+                    asked = true;
+            });
+            auto const url = net::parse_url("http://127.0.0.1:" + std::to_string(listener->port()) + "/silent");
+            auto page = std::make_unique<net::StopWhenGone>();
+            net::FetchOptions options;
+            options.stop = page->stopper();
+            net::FetchResult result;
+            std::thread asking([&] { result = net::fetch(*url, options); });
+            while (!asked)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            auto const gone_at = std::chrono::steady_clock::now();
+            page.reset();
+            asking.join();
+            silent.join();
+            CHECK(!result.response);
+            CHECK_EQ(result.error, std::string("aborted"));
+            CHECK(std::chrono::steady_clock::now() - gone_at < std::chrono::seconds(5));
+            CHECK_EQ(net::fetch(*url, options).error, std::string("aborted"));
+        }
+        int cuts = 0;
+        auto const stopper = std::make_shared<net::Stopper>();
+        {
+            net::Stopper::Cut const first(stopper, [&] { ++cuts; });
+            stopper->stop_what_runs();
+            CHECK(first.done() && !stopper->stopped());
+            stopper->stop();
+        }
+        CHECK_EQ(cuts, 1);
+        net::Stopper::Cut const late(stopper, [&] { ++cuts; });
+        CHECK(late.done());
+        CHECK_EQ(cuts, 2);
+        auto const kept = std::make_shared<net::Stopper>();
+        kept->let_be();
+        net::Stopper::Cut const through(kept, [&] { ++cuts; });
+        kept->stop();
+        CHECK(!through.done() && !kept->stopped());
+        CHECK_EQ(cuts, 2);
     }
 
     // --- A redirect handed back rather than followed --------------------------

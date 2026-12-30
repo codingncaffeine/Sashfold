@@ -269,6 +269,8 @@ public:
     // The source the last load the realm queued is for: a queued task for
     // any other source, overtaken by a newer one, fires nothing.
     std::string pending;
+    // The source whose bytes are on their way, on a thread of the loader's.
+    std::string coming;
     std::size_t size_in_bytes() const override { return sizeof(*this) + (surface ? surface->pixels.size() : 0); }
 };
 
@@ -565,6 +567,23 @@ struct SourcePicture {
     bool usable = false; // false: draw nothing and return
 };
 
+PageRequest picture_request(net::Url const& url, bool cors)
+{
+    PageRequest request;
+    request.url = url;
+    request.mode = cors ? FetchMode::Cors : FetchMode::NoCors;
+    request.destination = "image";
+    return request;
+}
+
+std::optional<std::vector<std::uint8_t>> picture_bytes_of(FetchOutcome outcome, bool& clean)
+{
+    if (!outcome.ok || outcome.status < 200 || outcome.status > 299)
+        return std::nullopt;
+    clean = outcome.type != "opaque";
+    return std::move(outcome.body);
+}
+
 std::optional<std::vector<std::uint8_t>> fetch_picture_bytes(Realm::Internals& in, net::Url const& url, bool cors, bool& clean)
 {
     clean = true;
@@ -580,15 +599,7 @@ std::optional<std::vector<std::uint8_t>> fetch_picture_bytes(Realm::Internals& i
             return std::nullopt;
         return it->second.bytes;
     }
-    PageRequest request;
-    request.url = url;
-    request.mode = cors ? FetchMode::Cors : FetchMode::NoCors;
-    request.destination = "image";
-    FetchOutcome const outcome = perform_fetch(in, request);
-    if (!outcome.ok || outcome.status < 200 || outcome.status > 299)
-        return std::nullopt;
-    clean = outcome.type != "opaque";
-    return outcome.body;
+    return picture_bytes_of(perform_fetch(in, picture_request(url, cors)), clean);
 }
 
 std::optional<Bitmap> decode_picture(std::vector<std::uint8_t> const& bytes)
@@ -643,18 +654,21 @@ bool host_picture_clean(Realm::Internals& in, dom::Element const& image, HostPic
     return !credentials || picture.allow_credentials;
 }
 
-// The picture of an <img>'s source as fetched and decoded here, the first
-// time it is asked for and then kept for that source.
-PictureObject& fetched_picture(Realm::Internals& in, dom::Element& image, net::Url const& url)
+// How an image asks for its picture, as its crossorigin attribute says:
+// "none", "anonymous" or "use-credentials".
+std::string cors_of(dom::Element const& image)
+{
+    dom::Attr const* const crossorigin = image.find_attribute("crossorigin");
+    return !crossorigin ? "none" : ascii_lower(crossorigin->value) == "use-credentials" ? "use-credentials" : "anonymous";
+}
+
+// What came for an <img>'s source, decoded and kept for that source.
+PictureObject& keep_picture(Realm::Internals& in, dom::Element& image, net::Url const& url,
+    std::optional<std::vector<std::uint8_t>> const& bytes, bool cors, bool clean)
 {
     NodeWrapper& wrapper = wrapper_for(in, image);
     auto* kept = static_cast<PictureObject*>(wrapper.same_object("canvas picture"));
     std::string const key = url.serialize();
-    if (kept && kept->source == key)
-        return *kept;
-    bool const cors = image.find_attribute("crossorigin") != nullptr;
-    bool clean = true;
-    std::optional<std::vector<std::uint8_t>> const bytes = fetch_picture_bytes(in, url, cors, clean);
     if (!kept) {
         js::Heap::NoCollect const no_collect(in.interpreter.heap());
         kept = in.interpreter.heap().allocate<PictureObject>();
@@ -681,7 +695,45 @@ PictureObject& fetched_picture(Realm::Internals& in, dom::Element& image, net::U
             kept->broken = true;
     }
     kept->origin_clean = clean && (cors || same_origin_url(in, url));
+    if (kept->surface && (url.scheme == "http" || url.scheme == "https")) {
+        if (in.available_pictures.size() >= 256)
+            std::erase_if(in.available_pictures, [](auto const& one) { return one.second.surface.expired(); });
+        in.available_pictures[{ key, cors_of(image) }] = { kept->surface, kept->straight, kept->origin_clean };
+    }
     return *kept;
+}
+
+// An image given an address whose picture the document already has takes it
+// as it is, with nothing fetched (HTML §4.8.4.3.4, "update the image data").
+bool take_available_picture(Realm::Internals& in, dom::Element const& image, PictureObject& picture, std::string const& key)
+{
+    auto const found = in.available_pictures.find({ key, cors_of(image) });
+    if (found == in.available_pictures.end())
+        return false;
+    auto surface = std::static_pointer_cast<Surface const>(found->second.surface.lock());
+    auto straight = std::static_pointer_cast<Bitmap const>(found->second.straight.lock());
+    if (!surface || !straight)
+        return false;
+    picture.source = key;
+    picture.surface = std::move(surface);
+    picture.straight = std::move(straight);
+    picture.origin_clean = found->second.origin_clean;
+    picture.failed = false;
+    picture.broken = false;
+    picture.settled = false;
+    return true;
+}
+
+// The picture of an <img>'s source as fetched and decoded here, the first
+// time it is asked for and then kept for that source.
+PictureObject& fetched_picture(Realm::Internals& in, dom::Element& image, net::Url const& url)
+{
+    if (auto* const kept = static_cast<PictureObject*>(wrapper_for(in, image).same_object("canvas picture")); kept && kept->source == url.serialize())
+        return *kept;
+    bool const cors = image.find_attribute("crossorigin") != nullptr;
+    bool clean = true;
+    std::optional<std::vector<std::uint8_t>> const bytes = fetch_picture_bytes(in, url, cors, clean);
+    return keep_picture(in, image, url, bytes, cors, clean);
 }
 
 // An <img>'s picture: from the host when it holds it, else fetched and
@@ -713,6 +765,10 @@ Native image_picture(Realm::Internals& in, dom::Element& image, SourcePicture& o
         out.usable = true;
         return js::Value::undefined();
     }
+    // One whose bytes are on their way has nothing to draw yet.
+    if (auto const* const coming = static_cast<PictureObject const*>(wrapper_for(in, image).same_object("canvas picture"));
+        coming && !coming->coming.empty() && coming->coming == url->serialize() && coming->source != coming->coming)
+        return js::Value::undefined();
     // Fetched now even while the load the realm queued for it waits for its
     // task, as a picture in the list of available images is had at once
     // (HTML section4.8.4.3.4's update the image data, step 6).
@@ -3143,15 +3199,32 @@ void trace_canvases(Realm::Internals const& in, js::Tracer& tracer)
 bool image_fetch_pending(Realm::Internals& in, dom::Element& image)
 {
     auto const* const picture = static_cast<PictureObject const*>(wrapper_for(in, image).same_object("canvas picture"));
-    return picture != nullptr && !picture->pending.empty();
+    return picture != nullptr && !picture->pending.empty() && picture->source != picture->pending;
 }
 
 std::optional<std::pair<int, int>> realm_picture_size(Realm::Internals& in, dom::Element& image)
 {
     auto const* const picture = static_cast<PictureObject const*>(wrapper_for(in, image).same_object("canvas picture"));
-    if (picture == nullptr || !picture->settled || !picture->pending.empty() || !picture->surface)
+    if (picture == nullptr || !picture->surface || (!picture->pending.empty() && picture->source != picture->pending))
         return std::nullopt;
     return std::pair { picture->surface->width, picture->surface->height };
+}
+
+namespace {
+
+// An <img>'s load is over: its event, and what decode() calls waited for.
+void settle_picture(Realm::Internals& in, js::Value const& image, bool broken)
+{
+    auto* const picture = static_cast<PictureObject*>(in.wrapper_of(image)->same_object("canvas picture"));
+    picture->pending.clear();
+    picture->settled = true;
+    EventObject* event = in.new_event("Event", broken ? "error" : "load", false, false);
+    in.interpreter.root(js::Value::object(event));
+    event->is_trusted = true;
+    in.dispatch(*event, image.as_object());
+    settle_image_decodes(in, image, !broken);
+}
+
 }
 
 void image_source_changed(Realm::Internals& in, dom::Element& image)
@@ -3186,6 +3259,11 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
         }
     }
     picture->pending = key;
+    // (One that did not come is asked for again.)
+    if (picture->source == key && picture->broken)
+        picture->source.clear();
+    if (picture->source != key)
+        take_available_picture(in, image, *picture, key);
     // HTML section4.8.4.3.4: the picture is fetched and its event fired in a task,
     // never inside the script that set the source; the element's wrapper is
     // held until then. A source set again meanwhile queues its own task, and
@@ -3201,20 +3279,34 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
         auto* kept = static_cast<PictureObject*>(target->same_object("canvas picture"));
         if (!kept || kept->pending != key)
             return;
-        bool failed = true;
-        if (std::optional<net::Url> const source = net::parse_url(key)) {
-            kept->pending.clear();
-            PictureObject& had = fetched_picture(in, element, *source);
-            had.settled = true;
-            failed = had.broken;
+        std::optional<net::Url> const source = net::parse_url(key);
+        if (!source || kept->source == key || (source->scheme != "http" && source->scheme != "https")) {
+            settle_picture(in, held->value(), !source || fetched_picture(in, element, *source).broken);
+            return;
         }
-        kept->pending.clear();
-        kept->settled = true;
-        EventObject* event = in.new_event("Event", failed ? "error" : "load", false, false);
-        in.interpreter.root(js::Value::object(event));
-        event->is_trusted = true;
-        in.dispatch(*event, held->value().as_object());
-        settle_image_decodes(in, held->value(), !failed);
+        if (kept->coming == key)
+            return; // set to the same address again: the one on its way is it
+        // The page goes on while the picture comes.
+        kept->coming = key;
+        bool const cors = element.find_attribute("crossorigin") != nullptr;
+        perform_fetch_later(in, picture_request(*source, cors), [&in, held, key, aborts, cors, url = *source](FetchOutcome outcome) {
+            Realm::Internals::Entry const answer_entry(in);
+            js::Interpreter::Roots const answer_roots(in.interpreter);
+            NodeWrapper* const asked = in.wrapper_of(held->value());
+            if (!asked || !asked->node().is_element())
+                return;
+            auto* const had = static_cast<PictureObject*>(asked->same_object("canvas picture"));
+            if (!had)
+                return;
+            if (had->coming == key)
+                had->coming.clear();
+            if (had->pending != key || in.document_aborts != aborts)
+                return;
+            bool clean = true;
+            std::optional<std::vector<std::uint8_t>> const bytes = picture_bytes_of(std::move(outcome), clean);
+            bool const broken = keep_picture(in, static_cast<dom::Element&>(asked->node()), url, bytes, cors, clean).broken;
+            settle_picture(in, held->value(), broken);
+        });
     });
 }
 

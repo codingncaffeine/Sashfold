@@ -29,6 +29,7 @@
 #include "net/Hpack.h"
 #include "net/Http.h"
 #include "net/Http2.h"
+#include "net/Stopper.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -86,6 +87,7 @@ public:
         // Offered the response's body, to take in place of the response's
         // own keeping of it (BodySink).
         std::shared_ptr<BodySink> sink;
+        std::shared_ptr<Stopper> stop; // cuts it short (net/Stopper.h)
     };
 
     enum class Outcome {

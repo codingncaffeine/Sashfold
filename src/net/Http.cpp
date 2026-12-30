@@ -1,4 +1,5 @@
 #include "net/Http.h"
+#include "net/Stopper.h"
 
 #include "core/Ascii.h"
 #include "core/Brotli.h"
@@ -798,6 +799,8 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         // The request's headers as they will be sent, for the cache to
         // match a varying response against: the caller's, the referrer and
         // the cookies (the rest the exchange sends alike every time).
+        if (options.stop && options.stop->stopped())
+            return { std::nullopt, aborted };
         std::string cookies;
         if (options.cookie_jar)
             cookies = options.cookie_jar->cookie_header(current, options.first_party, unix_now());
@@ -918,8 +921,9 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             std::string const forwarded = over.forwards() ? request_text(current.scheme + "://" + authority + target, over.proxy_authorization())
                                                           : std::string();
             std::string const& sent_text = over.forwards() ? forwarded : request;
+            Stopper::Cut const cut(options.stop, [&over] { over.shutdown(); });
             if (!over.send_all(reinterpret_cast<std::uint8_t const*>(sent_text.data()), sent_text.size()))
-                return std::string("send failed");
+                return std::string(cut.done() ? aborted : "send failed");
             auto const sent = clock::now();
             ++timing.requests;
             if (pooled)
@@ -939,6 +943,10 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             timing.first_byte_ms += ms(first.value_or(done) - sent).count();
             if (first)
                 timing.body_ms += ms(done - *first).count();
+            if (cut.done()) {
+                raw.reset();
+                return std::string(aborted);
+            }
             if (!raw)
                 return "malformed HTTP response from " + current.serialize_host();
             return std::string();
@@ -1029,6 +1037,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                 exchanged.body = body;
                 exchanged.tap = options.tap;
                 exchanged.sink = hop_sink;
+                exchanged.stop = options.stop;
                 Http2Session::Result result = session->exchange(exchanged, options.max_body, method == "HEAD", options.receive_timeout_ms);
                 ++timing.requests;
                 ++timing.http2;
@@ -1066,7 +1075,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             if (options.receive_timeout_ms > 0)
                 connection->set_receive_timeout(options.receive_timeout_ms);
             failure = exchange(*connection, raw, reused);
-            if (!raw && reused && !(hop_sink && hop_sink->took())) {
+            if (!raw && reused && failure != aborted && !(hop_sink && hop_sink->took())) {
                 // The pooled connection was dead — the server's idle timeout won
                 // the race — so the request goes out once more, on a fresh one.
                 options.pool->note_retried();

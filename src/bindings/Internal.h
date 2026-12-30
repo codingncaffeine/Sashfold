@@ -1515,6 +1515,16 @@ struct Realm::Internals {
     // §8.4.1.2's abort steps): the picture loads queued before it are
     // cancelled with the document's other tasks.
     std::uint64_t document_aborts = 0;
+    // The document's list of available images (HTML §4.8.4.3): the pictures
+    // that came for images outside the tree, by address and by whether they
+    // were asked for with CORS, for as long as an image holds one. Another
+    // image given the same address has its picture at once.
+    struct AvailablePicture {
+        std::weak_ptr<void const> surface;
+        std::weak_ptr<void const> straight;
+        bool origin_clean = true;
+    };
+    std::map<std::pair<std::string, std::string>, AvailablePicture> available_pictures;
     // The wrapper of the element shown full screen, if one is (Fullscreen.cpp).
     js::Object* fullscreen_wrapper = nullptr;
     // Notifications.cpp: the requestPermission() calls waiting for the

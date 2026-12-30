@@ -121,6 +121,22 @@ void test_the_tree_is_one()
     CHECK_EQ(page.said(), std::string("ext:true|ext:false from the world|"));
 }
 
+void test_a_frame_goes_whichever_world_takes_it_out()
+{
+    // The page's frame taken out by a world's script is closed, as it is by
+    // the page's own; and a world's frame by the page's.
+    Page page("<!doctype html><body><iframe id=theirs></iframe></body>");
+    page.in_page("window.inside = document.getElementById('theirs').contentWindow; console.log(inside.closed)");
+    page.in_world("ext", "document.getElementById('theirs').remove()");
+    page.in_page("console.log(inside.closed)");
+    CHECK_EQ(page.said(), std::string("page:false|page:true|"));
+    page.in_world("ext", "const made = document.createElement('iframe'); made.id = 'ours'; document.body.appendChild(made); "
+                         "window.inside = made.contentWindow; console.log(inside.closed)");
+    page.in_page("document.getElementById('ours').remove()");
+    page.in_world("ext", "console.log(inside.closed)");
+    CHECK_EQ(page.said(), std::string("ext:false|ext:true|"));
+}
+
 void test_events_cross_worlds()
 {
     Page page("<!doctype html><body><button id=b>go</button></body>");
@@ -317,6 +333,7 @@ int main()
 {
     test_globals_and_wrappers_are_apart();
     test_the_tree_is_one();
+    test_a_frame_goes_whichever_world_takes_it_out();
     test_events_cross_worlds();
     test_the_window_hears_too();
     test_observers_and_timers_run();

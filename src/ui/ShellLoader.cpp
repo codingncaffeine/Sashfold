@@ -989,6 +989,9 @@ net::FetchResult ShellLoader::load_extension_told(net::Url const& url, net::Url 
 net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOptions& options, net::Url const* first_party,
     net::RequestGuard const& guard, net::ResourceKind kind, std::string_view container, ScriptAsks const& script)
 {
+    options.stop = script.outlives_page ? nullptr : net::current_request_owner().stop;
+    if (options.stop && options.stop->stopped())
+        return { std::nullopt, net::aborted };
     if (!m_extensions) {
         if (script.first) {
             if (std::optional<std::string> refused = script.first(asked))
@@ -1138,7 +1141,10 @@ net::FetchResult ShellLoader::load_subresource(net::Url const& requested, net::U
             if (std::optional<std::string> refused = guard.refusal(result.response->final_url, true))
                 return { std::nullopt, std::move(*refused) };
         }
-        return checked_response(std::move(result), guard);
+        // (Asked for by a page that is gone, and given up with it: this one
+        // asks for itself.)
+        if (result.response || result.error != net::aborted)
+            return checked_response(std::move(result), guard);
     }
     return checked_response(fetch_subresource(url, first_party, referrer, kind, guard, std::string(container)), guard);
 }
@@ -1213,9 +1219,13 @@ std::shared_ptr<net::FetchTicket> ShellLoader::prefetch(net::Url const& url, net
             }
             m_ahead.erase(oldest);
         }
-        // On its way already: the same ticket.
-        if (auto const it = m_ahead.find(key); it != m_ahead.end())
-            return it->second.ticket;
+        // On its way already: the same ticket, unless the page it was asked
+        // for is gone and took it along.
+        if (auto const it = m_ahead.find(key); it != m_ahead.end()) {
+            if (!it->second.stop || !it->second.stop->stopped())
+                return it->second.ticket;
+            m_ahead.erase(it);
+        }
     }
     // The work owns copies: the page that asked may be gone before it runs.
     std::shared_ptr<net::FetchTicket> ticket = m_fetches.submit(
@@ -1228,7 +1238,7 @@ std::shared_ptr<net::FetchTicket> ShellLoader::prefetch(net::Url const& url, net
     std::lock_guard<std::mutex> const lock(m_mutex);
     // Entered by another thread in the meantime: that ticket is the one
     // claimed, and this fetch only warms the cache.
-    auto const [entry, entered] = m_ahead.try_emplace(key, Ahead { ticket, now });
+    auto const [entry, entered] = m_ahead.try_emplace(key, Ahead { ticket, now, net::current_request_owner().stop });
     return entered ? ticket : entry->second.ticket;
 }
 
@@ -1392,7 +1402,8 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
                 if (std::optional<std::string> refused = guard.refusal(result.response->final_url, true))
                     return { std::nullopt, std::move(*refused) };
             }
-            return result;
+            if (result.response || result.error != net::aborted)
+                return result;
         }
     }
     auto const send = [&](net::Url const& to, net::ResourceRequest const& going, ScriptAsks const& asks) {
@@ -1418,10 +1429,12 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     };
     ScriptAsks script;
     script.synchronous = request.synchronous;
+    script.outlives_page = request.outlives_page || request.beacon;
     if (request.preflight && request.preflight_refusal) {
         script.first = [&](net::Url const& to) {
             ScriptAsks ahead;
             ahead.synchronous = request.synchronous;
+            ahead.outlives_page = script.outlives_page;
             return request.preflight_refusal(send(to, *request.preflight, ahead));
         };
     }

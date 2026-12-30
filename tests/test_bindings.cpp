@@ -1,3 +1,4 @@
+#include "core/Png.h"
 #include "JsTest.h"
 #include "TestDecoder.h"
 #include "WebmBuilder.h"
@@ -5555,6 +5556,60 @@ void test_fetch_and_xhr_off_the_page_thread()
             CHECK_EQ(loader->requests[0], "OPTIONS https://other.test/open");
             CHECK_EQ(loader->requests[1], "PUT https://other.test/open");
         }
+    }
+
+    // A picture a script makes comes the same way: the page goes on
+    // meanwhile, with nothing to draw yet, and hears of it once. It is the
+    // policy's img-src that judges it, and not its connect-src.
+    {
+        Bitmap green(1, 1);
+        green.set_pixel(0, 0, Color::rgb(0, 128, 0));
+        net::FetchResponse picture = json;
+        picture.headers = { { "Content-Type", "image/png" } };
+        picture.body = encode_png(green);
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        loader->requests.clear();
+        loader->responses["https://example.test/green.png"] = picture;
+        loader->responses["https://pictures.test/green.png"] = picture;
+    }
+    page->eval("out = []; var context = document.createElement('canvas').getContext('2d');"
+               "var green = function () { return context.getImageData(5, 5, 1, 1).data.join(); };"
+               "var made = new Image(); made.onload = function () { out.push('load ' + made.naturalWidth); };"
+               "made.onerror = function () { out.push('error'); }; made.src = '/green.png'; made.src = '/green.png';");
+    page->realm->run_pending();
+    CHECK_EQ(page->string("context.drawImage(made, 0, 0, 10, 10); [out.length, made.complete, green()].join('|')"), "0|false|0,0,0,0");
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join() + '|' + made.complete"), "load 1|true");
+    CHECK_EQ(page->string("context.drawImage(made, 0, 0, 10, 10); green()"), "0,128,0,255");
+    page->eval("out = []; made.src = '/missing.png'; made.src = 'https://pictures.test/green.png';");
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join()"), "load 1");
+    page->eval("out = []; made.src = '/missing.png';");
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join()"), "error");
+    {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        CHECK_EQ(std::count(loader->requests.begin(), loader->requests.end(), "GET https://example.test/green.png"), 1);
+    }
+    // One that did not come is asked for again when the source is set again,
+    // and one another image already has is there at once, its load event to come.
+    {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        loader->responses["https://example.test/missing.png"] = loader->responses["https://example.test/green.png"];
+        loader->requests.clear();
+    }
+    page->eval("out = []; made.src = '/missing.png';");
+    CHECK(!page->boolean("made.complete"));
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join()"), "load 1");
+    page->eval("out = []; var again = new Image(); again.onload = function () { out.push('again'); }; again.src = '/missing.png';");
+    CHECK_EQ(page->string("again.complete + '|' + again.naturalWidth + '|' + out.length"), "true|1|0");
+    CHECK(pump_until("out.length === 1"));
+    page->eval("out = []; var shared = new Image(); shared.crossOrigin = ''; shared.src = '/missing.png';");
+    CHECK(!page->boolean("shared.complete"));
+    {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        CHECK_EQ(std::count(loader->requests.begin(), loader->requests.end(), "GET https://example.test/missing.png"), 1);
     }
 
     // The CORS check fails on another origin's answer without the header.

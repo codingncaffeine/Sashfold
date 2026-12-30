@@ -33,6 +33,7 @@ struct PageRequest {
     FetchRedirect redirect = FetchRedirect::Follow;
     std::string destination; // "script" for a module script; empty for the page's own fetches
     bool beacon = false; // navigator.sendBeacon()'s
+    bool outlives_page = false; // fetch()'s keepalive
     bool synchronous = false; // an XMLHttpRequest the script waits for
     // For the page's Content Security Policy: the root <script>'s nonce
     // when the request is a module graph's, and whether the parser
