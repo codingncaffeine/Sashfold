@@ -5,7 +5,7 @@ script tests/shell/newtab-widgets.script
 # An address opened from anywhere changes what is kept.
 control own
 file src/ui/Browser.cpp
-fails 80 81
+fails 81
 plant s~else if \(own_page && NewTabStore::is_change\(name\)\)~else if (NewTabStore::is_change(name))~
 
 # The timer runs out only when a new-tab page is made again.

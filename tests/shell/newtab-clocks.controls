@@ -5,17 +5,17 @@ script tests/shell/newtab-clocks.script
 # Every place is taken to be on the reader's own day.
 control day
 file src/ui/WorldClocks.cpp
-fails 25
+fails 26
 plant s~days_from_civil\(local_year, local_month, local_day\), -2, 2\)\);~days_from_civil(local_year, local_month, local_day), 0, 0));~
 
 # The clocks for other places stand still while the page's own goes on.
 control tick
 file src/ui/NewTabPage.cpp
-fails 78 79 80
+fails 79 80 81
 plant s~i < zones\.length; i \+= 1~i < 0; i += 1~
 
-# They are written in twenty-four hours whatever the page's clock is set to (until their first tick, which the page's script writes).
+# They are written in twenty-four hours whatever the page's clock is set to.
 control twelve
 file src/ui/NewTabPage.cpp
-fails 70 71 73 75
-plant s~figures_of\(set\.new_tab_clock_12h, clock\.hour~figures_of(false, clock.hour~
+fails 70 71 72 74 76 78 79 80 81
+plant s~twelve = now\.twelve;~twelve = false;~

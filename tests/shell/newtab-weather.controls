@@ -5,13 +5,13 @@ script tests/shell/newtab-weather.script
 # A forecast is asked for every time the page is made.
 control kept
 file src/ui/Weather.cpp
-fails 44 49
+fails 44 56 73
 plant s~now - m_report\.taken < weather_kept_for;~now - m_report.taken < 0;~
 
 # One that could not be had is asked for again at once.
 control patience
 file src/ui/Weather.cpp
-fails 61
+fails 62 65
 plant s~    m_not_before = now \+ std::min<std::int64_t>\(3600~    m_not_before = now - 3600 + std::min<std::int64_t>(0 * 3600~
 
 # An address opened from anywhere looks for a place.

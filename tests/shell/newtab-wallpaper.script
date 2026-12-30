@@ -31,6 +31,8 @@ assert-pixel 5 100 #b47800
 open about:newtab?customize=1
 assert-text Wallpaper
 assert-pixel 5 100 #b47800
+open about:newtab?customize=1
+assert-pixel 5 100 #b47800
 
 # None: the theme's colors again.
 click-text None
