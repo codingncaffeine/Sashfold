@@ -1100,6 +1100,11 @@ struct Runner {
                     time.second = static_cast<int>(second % 60);
                     return time;
                 });
+            // A page on a thread of its own is told, and has heard, before
+            // the script goes on: its timers must not find the clock moved
+            // by the next step and this time still the old one.
+            if (browser.page_threads())
+                settle();
         } else if (command == "wallpapers-folder") {
             // `wallpapers-folder <folder>`: the shell is given a folder of
             // Sashfold's own wallpapers, as the window gives it the one
