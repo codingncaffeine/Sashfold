@@ -357,6 +357,12 @@ struct Layout {
     std::int32_t stub_entry = 0;
     std::int32_t stub_store = 0;
     void const* realm = nullptr; // RealmRecord* const*
+    // The realm's String.prototype and the slot it keeps a data property
+    // of that name (a JsString) in, with the prototype epoch that holds
+    // for; null when it has none. Asked while code is written.
+    void* (*string_member)(void* of, void const* name, std::uint32_t* slot, std::uint32_t* epoch) = nullptr;
+    void* string_member_of = nullptr;
+    void const* length_name = nullptr; // the atom "length"
     std::int32_t realm_global = 0; // Object*
     std::int32_t realm_global_lexical = 0; // Environment*
     std::int32_t realm_lexical_generation = 0; // uint32

@@ -519,6 +519,15 @@ Value Interpreter::Impl::data_hit(PropertyEntry const& entry, Object const& obje
 // written back to the frame, since it neither throws nor allocates.
 Value Interpreter::Impl::named_hit(PropertySite& site, Value const& base, JsString* name)
 {
+    if (base.is_string()) {
+        site.on_string = true;
+        if (name == self.atoms().length)
+            return Value::number(static_cast<double>(base.as_string()->length()));
+        PropertyKey const key = heap().key(name);
+        Object const& prototype = *self.intrinsics().string_prototype;
+        PropertyEntry const* const entry = key.is_index() ? nullptr : entry_for(keyed_site, prototype.shape(), stub_cache.get(), stub_key(key), false);
+        return entry == nullptr ? Value::empty() : data_hit(*entry, prototype, *prototype.shape(), key);
+    }
     Object* const target = base.is_object() ? named_access_target(*base.as_object()) : nullptr;
     if (target == nullptr)
         return Value::empty();
@@ -532,6 +541,15 @@ Value Interpreter::Impl::named_hit(PropertySite& site, Value const& base, JsStri
 std::optional<Value> Interpreter::Impl::get_named(PropertySite* site, Value const& base, JsString* name)
 {
     Heap& h = heap();
+    if (site != nullptr && base.is_string()) {
+        // A string's length, or a method of its prototype: found as an
+        // object's is, in the cache for sites of many shapes.
+        site->on_string = true;
+        if (name == self.atoms().length)
+            return Value::number(static_cast<double>(base.as_string()->length()));
+        PropertyKey const key = h.key(name);
+        return key.is_index() ? self.get(base, key) : get_cached(keyed_site, base, *self.intrinsics().string_prototype, key);
+    }
     Object* const target = site != nullptr && base.is_object() ? named_access_target(*base.as_object()) : nullptr;
     if (target == nullptr)
         return self.get(base, h.key(name));
@@ -560,6 +578,19 @@ std::optional<Value> Interpreter::Impl::get_keyed(Value const& base, PropertyKey
     return get_cached(keyed_site, base, *target, key);
 }
 
+// A getter or setter found through a site: a call like any other, by the
+// short way a built-in has to its callback. Both are rooted here, since the
+// accessor may replace itself and what it is read from as it runs.
+std::optional<Value> Interpreter::Impl::call_accessor(Object& accessor, Value const& receiver, std::span<Value const> arguments)
+{
+    Interpreter::Roots const roots(self);
+    self.root(Value::object(&accessor));
+    self.root(receiver);
+    for (Value const& argument : arguments)
+        self.root(argument);
+    return self.call_rooted(Value::object(&accessor), receiver, arguments);
+}
+
 std::optional<Value> Interpreter::Impl::get_cached(PropertySite& site_ref, Value const& base, Object& object, PropertyKey const& key)
 {
     Heap& h = heap();
@@ -577,7 +608,7 @@ std::optional<Value> Interpreter::Impl::get_cached(PropertySite& site_ref, Value
                     ++ic_hits;
                     if (pair->getter == nullptr)
                         return Value::undefined();
-                    return self.call(Value::object(pair->getter), base, {});
+                    return call_accessor(*pair->getter, base, {});
                 }
             }
             break;
@@ -587,7 +618,7 @@ std::optional<Value> Interpreter::Impl::get_cached(PropertySite& site_ref, Value
                     ++ic_hits;
                     if (pair->getter == nullptr)
                         return Value::undefined();
-                    return self.call(Value::object(pair->getter), base, {});
+                    return call_accessor(*pair->getter, base, {});
                 }
             }
             break;
@@ -667,7 +698,7 @@ bool Interpreter::Impl::put_cached(PropertySite& site_ref, Value const& base, Ob
                 break;
             ++ic_hits;
             Value const arguments[1] = { value };
-            return self.call(Value::object(pair->setter), base, arguments).has_value();
+            return call_accessor(*pair->setter, base, arguments).has_value();
         }
         default:
             break;
@@ -2680,6 +2711,14 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             // through the site's cache: an own data property of a shared
             // shape is a compare and a load here, the rest out of the loop.
             Value const base = frame.top();
+            if (ins->site != no_site && base.is_string()) {
+                std::optional<Value> const found = get_named(&feedback->property(ins->site), base, code.names[ins->a]);
+                if (!found) {
+                    VM_FAIL;
+                }
+                frame.top() = *found;
+                VM_NEXT;
+            }
             if (ins->site != no_site && base.is_object()) {
                 PropertySite& site = feedback->property(ins->site);
                 Object const& object = *base.as_object();
@@ -3975,6 +4014,27 @@ std::uint64_t machine_named(void* interpreter, PropertySite* site, Value const* 
     return static_cast<Interpreter::Impl*>(interpreter)->named_hit(*site, *base, name).bits();
 }
 
+// For code about to be written: the realm's String.prototype and where it
+// keeps the data property `name`, or null when it has none. From here on a
+// change to that property moves the prototype epoch, which is `epoch` now.
+void* machine_string_member(void* interpreter, void const* name, std::uint32_t* slot, std::uint32_t* epoch)
+{
+    auto& impl = *static_cast<Interpreter::Impl*>(interpreter);
+    Heap& heap = impl.heap();
+    PropertyKey const key = heap.key(const_cast<JsString*>(static_cast<JsString const*>(name)));
+    Object* const prototype = impl.self.intrinsics().string_prototype;
+    if (key.is_index() || prototype == nullptr)
+        return nullptr;
+    ShapeEntry const* const entry = prototype->shape()->find(key);
+    if (entry == nullptr || entry->accessor)
+        return nullptr;
+    prototype->become_prototype();
+    heap.note_cached_key(key);
+    *slot = prototype->shape()->find(key)->slot;
+    *epoch = heap.prototype_epoch();
+    return prototype;
+}
+
 // Its way to a read and a write by a computed key that nothing else sees.
 std::uint64_t machine_keyed(void* interpreter, ElementSite* site, Value const* operands)
 {
@@ -4435,6 +4495,9 @@ jit::Layout const& Interpreter::Impl::machine_layout()
         layout.activation_serial = &activation_serial;
         layout.native_calls = layout.switches;
         layout.realm = &self.m_realm;
+        layout.string_member = &machine_string_member;
+        layout.string_member_of = this;
+        layout.length_name = self.atoms().length;
         MachineLayout::stubs(layout, stubs());
         auto const from_this = [this](void const* field) {
             return static_cast<std::int32_t>(static_cast<std::byte const*>(field) - reinterpret_cast<std::byte const*>(this));

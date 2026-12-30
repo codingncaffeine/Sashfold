@@ -76,6 +76,7 @@ struct PropertySite {
     PropertyEntry* more = nullptr; // Polymorphic: `width` entries, `count` used (first among them)
     std::uint8_t state = Empty;
     std::uint8_t count = 0;
+    bool on_string = false; // a read here has had a string for its base, which no entry says
 };
 
 // Read by the compilers to come at these offsets.

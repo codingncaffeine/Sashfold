@@ -70,6 +70,53 @@ std::optional<std::size_t> string_index_of(std::u16string_view string, std::u16s
     return found;
 }
 
+// The common cases of the methods that only look at a string, given a
+// string and, but for charCodeAt, another (Function::quick).
+bool char_code_at_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!operands[0].is_string() || !operands[1].is_int32())
+        return false;
+    JsString const& string = *operands[0].as_string();
+    std::int32_t const at = operands[1].as_int32();
+    if (at < 0 || static_cast<std::size_t>(at) >= string.length())
+        return false;
+    *result = Value::int32(string.view()[static_cast<std::size_t>(at)]);
+    return true;
+}
+
+bool index_of_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!operands[0].is_string() || !operands[1].is_string())
+        return false;
+    std::optional<std::size_t> const found = string_index_of(operands[0].as_string()->view(), operands[1].as_string()->view(), 0);
+    *result = Value::number(found ? static_cast<double>(*found) : -1.0);
+    return true;
+}
+
+bool includes_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!operands[0].is_string() || !operands[1].is_string())
+        return false;
+    *result = Value::boolean(string_index_of(operands[0].as_string()->view(), operands[1].as_string()->view(), 0).has_value());
+    return true;
+}
+
+bool starts_with_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!operands[0].is_string() || !operands[1].is_string())
+        return false;
+    *result = Value::boolean(operands[0].as_string()->view().starts_with(operands[1].as_string()->view()));
+    return true;
+}
+
+bool ends_with_quick(Value const* operands, Value* result, std::uint32_t)
+{
+    if (!operands[0].is_string() || !operands[1].is_string())
+        return false;
+    *result = Value::boolean(operands[0].as_string()->view().ends_with(operands[1].as_string()->view()));
+    return true;
+}
+
 // AdvanceStringIndex (§22.2.7.3).
 std::size_t advance_string_index(std::u16string_view string, std::size_t index, bool unicode)
 {
@@ -1345,7 +1392,7 @@ void install_string_prototype(Interpreter& in, Object& prototype)
             return Value::string(interp.atoms().empty);
         return Value::string(interp.heap().string((*string)->view()[static_cast<std::size_t>(*position)]));
     });
-    define_method(in, prototype, "charCodeAt", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    define_quick_method(in, prototype, "charCodeAt", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "charCodeAt");
         if (!string)
@@ -1356,7 +1403,7 @@ void install_string_prototype(Interpreter& in, Object& prototype)
         if (*position < 0 || *position >= static_cast<double>((*string)->length()))
             return Value::number(std::numeric_limits<double>::quiet_NaN());
         return Value::number(static_cast<double>((*string)->view()[static_cast<std::size_t>(*position)]));
-    });
+    }, &char_code_at_quick, 1);
     define_method(in, prototype, "codePointAt", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "codePointAt");
@@ -1385,7 +1432,7 @@ void install_string_prototype(Interpreter& in, Object& prototype)
         }
         return make_string(interp, out);
     });
-    define_method(in, prototype, "endsWith", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    define_quick_method(in, prototype, "endsWith", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "endsWith");
         if (!string)
@@ -1403,8 +1450,8 @@ void install_string_prototype(Interpreter& in, Object& prototype)
         if (start < 0)
             return Value::boolean(false);
         return Value::boolean((*string)->view().substr(static_cast<std::size_t>(start), static_cast<std::size_t>(search_length)) == (*search)->view());
-    });
-    define_method(in, prototype, "includes", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    }, &ends_with_quick, 1);
+    define_quick_method(in, prototype, "includes", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "includes");
         if (!string)
@@ -1417,8 +1464,8 @@ void install_string_prototype(Interpreter& in, Object& prototype)
         if (!start)
             return std::nullopt;
         return Value::boolean(string_index_of((*string)->view(), (*search)->view(), static_cast<std::size_t>(*start)).has_value());
-    });
-    define_method(in, prototype, "indexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    }, &includes_quick, 1);
+    define_quick_method(in, prototype, "indexOf", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "indexOf");
         if (!string)
@@ -1432,7 +1479,7 @@ void install_string_prototype(Interpreter& in, Object& prototype)
             return std::nullopt;
         std::optional<std::size_t> const found = string_index_of((*string)->view(), (*search)->view(), static_cast<std::size_t>(*start));
         return Value::number(found ? static_cast<double>(*found) : -1.0);
-    });
+    }, &index_of_quick, 1);
     define_method(in, prototype, "isWellFormed", 0, [](Interpreter& interp, Value const& this_value, Args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "isWellFormed");
@@ -1768,7 +1815,7 @@ void install_string_prototype(Interpreter& in, Object& prototype)
         array->set_element(length_a, make_string(interp, text.substr(start)));
         return Value::object(array);
     });
-    define_method(in, prototype, "startsWith", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
+    define_quick_method(in, prototype, "startsWith", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "startsWith");
         if (!string)
@@ -1781,7 +1828,7 @@ void install_string_prototype(Interpreter& in, Object& prototype)
         if (!start)
             return std::nullopt;
         return Value::boolean((*string)->view().substr(static_cast<std::size_t>(*start), (*search)->length()) == (*search)->view());
-    });
+    }, &starts_with_quick, 1);
     define_method(in, prototype, "substring", 2, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {
         Interpreter::Roots const roots(interp);
         std::optional<JsString*> const string = this_string(interp, this_value, "substring");

@@ -234,6 +234,7 @@ constexpr std::string_view more_fixtures[] = {
     "collections", // Map and Set by every kind of key, literals, array patterns, template literals
     "keyed", // Map.get, Map.has and Set.has by int32s, found by the code itself, and by every other key; Math.hypot of two numbers
     "getters", // a typed array's length and a Map's and a Set's size read without a call, buffers that shrink, and the getters replaced under warm code
+    "readers", // getters that only read and methods of strings built into their callers, and every way what they rest on changes: the getter, the prototype, the receiver, the field
     "inlining", // small functions written into their callers, and every way such a call turns out otherwise
     "branches", // conditions of every kind of value, in loops and in functions written into their callers
     "shapes", // one property read from objects of many shapes, and lengths

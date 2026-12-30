@@ -410,6 +410,7 @@ struct Interpreter::Impl {
     bool put_keyed(Value const& base, PropertyKey const& key, Value const& value, bool strict);
     // What both share: the read or write of an object's property through a
     // site, the object the one the access is answered from.
+    std::optional<Value> call_accessor(Object& accessor, Value const& receiver, std::span<Value const> arguments);
     std::optional<Value> get_cached(PropertySite&, Value const& base, Object& object, PropertyKey const& key);
     bool put_cached(PropertySite&, Value const& base, Object& object, PropertyKey const& key, Value const& value, bool strict);
     Value global_hit(PropertySite&, JsString* name); // empty: no answer that holds

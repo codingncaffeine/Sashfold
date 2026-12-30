@@ -336,6 +336,8 @@ private:
     // above the caller's as it stood at the call.
     std::uint32_t state()
     {
+        if (m_inline != nullptr && m_inline->rereads)
+            return m_inline->state;
         if (m_state != no_state && m_state_pc == m_pc && m_state_version == m_version)
             return m_state;
         FrameState made;
@@ -523,7 +525,7 @@ private:
             return m_sites->operands(ins.site) == 0;
         case Opcode::GetMemberNamed:
         case Opcode::GetName:
-            return m_sites->property(ins.site).state == PropertySite::Empty;
+            return m_sites->property(ins.site).state == PropertySite::Empty && !m_sites->property(ins.site).on_string;
         case Opcode::Call: {
             CallSite const& site = m_sites->call(ins.site);
             return site.target == nullptr && !site.many;
@@ -653,7 +655,7 @@ private:
     // writes no property: the shape an object was found to have, and what
     // a read answered. Forgotten at anything that could change either.
     struct Read {
-        enum Kind : std::uint8_t { Shape, Slot, Held, Scoped, Global, Kernel, Named, Callee, Getter } kind = Shape;
+        enum Kind : std::uint8_t { Shape, Slot, Held, Scoped, Global, Kernel, Named, Callee, Getter, String } kind = Shape;
         NodeId object = no_node;
         void const* cell = nullptr;
         std::uint64_t key = 0;
@@ -804,17 +806,29 @@ private:
         bool has_this = false; // strict code that is no arrow: `this` is what the call gave
         std::vector<NodeId> arguments;
         std::uint32_t state = no_state;
+        // A getter's body, which only reads: a way out goes back to before
+        // the read of the property in the caller (`state` itself), which
+        // the baseline then makes anew, and no frame is made for it.
+        bool rereads = false;
         bool failed = false;
         // Its Returns: the block each ends, and the value.
         std::vector<std::pair<BlockId, NodeId>> returns;
     };
     Inline* m_inline = nullptr;
+    // How many calls deep a body may be built in.
+    static constexpr std::uint32_t deepest_built_in = 5;
     // How many instructions of callees the graph has had built in.
     std::uint32_t m_built_in = 0;
     bool m_clobbered = false;
     std::vector<BlockId> m_order;
     char const* m_call_why = "";
     bool inline_call(std::uint32_t pc, Instruction const& ins);
+    bool inline_getter(std::uint32_t pc, Instruction const& ins, PropertyEntry const& answer, ScriptFunction const& getter);
+    char const* unfit(ScriptFunction const& function) const;
+    template<typename Checks>
+    bool build_in(std::uint32_t pc, Instruction const& ins, Inline& in, ScriptFunction const& function, std::uint32_t operands, Checks const& checks);
+    bool only_reads(std::size_t first) const;
+    bool string_member(Instruction const& ins);
     Kernels const* m_kernels;
     std::uint32_t m_count;
     bool m_loop_entries = false;
@@ -1306,9 +1320,6 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     // has nodes for may be built in, a call built into the callee too.
     // What it has none for (the baseline's own code wants a frame) leaves
     // the call a call.
-    constexpr std::uint32_t deepest = 5;
-    constexpr std::uint32_t most_built_in = 1200;
-    constexpr std::uint32_t largest = 150;
     // (Why a call stays a call, for SASHFOLD_OPT_TRACE.)
     auto const no = [&](char const* why) {
         m_call_why = why;
@@ -1331,8 +1342,12 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         return no("left at before");
     std::uint32_t const depth = m_inline != nullptr ? m_inline->depth + 1 : 1;
     std::uint32_t const argc = ins.a;
-    if (depth > deepest)
+    if (depth > deepest_built_in)
         return no("too deep");
+    for (Inline const* in = m_inline; in != nullptr; in = in->outer) {
+        if (in->rereads)
+            return no("in a getter");
+    }
     if (argc > 8 || m_env.stack.size() < static_cast<std::size_t>(argc) + 2)
         return no("too many arguments");
     // The callee: the function a binding the code names holds (known
@@ -1369,28 +1384,11 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
         m_call_cold = callee == nullptr || !callee->jit_refused;
         return no("no code yet");
     }
-    if (callee == &m_code)
-        return no("itself");
     // (Sloppy code that reads `this` would want it made an object.)
     if (!(made_from.is_strict || made_from.is_arrow) && made_from.uses_this)
         return no("sloppy, and reads this");
-    // (What a plain call does not enter either: a class constructor called
-    // without new throws, a body with a `with` or a direct eval finds its
-    // names by name.)
-    if (made_from.is_class_constructor || made_from.is_default_constructor || made_from.dynamic || made_from.scope == nullptr)
-        return no("no plain body");
-    if (callee->is_generator || callee->is_async || !callee->handlers.empty())
-        return no("a generator, async or with handlers");
-    if (callee->code.size() < 2 || callee->code.size() > largest || callee->register_count > 24 || callee->max_stack > 24
-        || callee->code.back().op != Opcode::Return)
-        return no("too large");
-    for (Inline const* in = m_inline; in != nullptr; in = in->outer) {
-        if (in->callee == callee)
-            return no("itself"); // (a function that calls itself stays a call)
-    }
-    auto const size = static_cast<std::uint32_t>(callee->code.size());
-    if (m_built_in + size > most_built_in)
-        return no("the graph has enough built in");
+    if (char const* const why = unfit(function))
+        return no(why);
     NodeId const target = top_node(argc + 1);
     if (m_graph[target].rep != Rep::Tagged || is_constant(target))
         return no("the callee is no object");
@@ -1404,6 +1402,127 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     in.has_this = made_from.is_strict && !made_from.is_arrow;
     for (std::uint32_t i = 0; i < argc; ++i)
         in.arguments.push_back(top_node(argc - 1 - i));
+    return build_in(pc, ins, in, function, argc + 2, [&](InlinedCall const& record) {
+        // The callee still a function of that body, of this realm, with room
+        // above this frame for the frame a way out would make: up to `end`.
+        std::uint64_t const end = record.base + callee->register_count + callee->max_stack + 1;
+        if (known(Read::Callee, target, callee, end) != no_node)
+            return;
+        // (A function known as itself is checked to be that object, or
+        // not at all when a binding named it: then only the room is.)
+        if (itself)
+            checked(Op::CheckSame, Rep::None, target, no_node, Value::object(const_cast<ScriptFunction*>(&function)).bits(), 1);
+        NodeId const check = checked(Op::CheckCallee, Rep::None, target, no_node, end, named != nullptr || itself ? 1 : 0);
+        m_graph[check].source = callee;
+        note(Read::Callee, target, callee, end, check);
+    });
+}
+
+// Why a function whose body has code is not built into this graph: null
+// when it may be.
+char const* Builder::unfit(ScriptFunction const& function) const
+{
+    constexpr std::uint32_t most_built_in = 1200;
+    constexpr std::uint32_t largest = 150;
+    CodeBlock const* const callee = function.compiled();
+    FunctionNode const& made_from = function.node();
+    if (callee == &m_code)
+        return "itself";
+    // (What a plain call does not enter either: a class constructor called
+    // without new throws, a body with a `with` or a direct eval finds its
+    // names by name.)
+    if (made_from.is_class_constructor || made_from.is_default_constructor || made_from.dynamic || made_from.scope == nullptr)
+        return "no plain body";
+    if (callee->is_generator || callee->is_async || !callee->handlers.empty())
+        return "a generator, async or with handlers";
+    if (callee->code.size() < 2 || callee->code.size() > largest || callee->register_count > 24 || callee->max_stack > 24
+        || callee->code.back().op != Opcode::Return)
+        return "too large";
+    for (Inline const* in = m_inline; in != nullptr; in = in->outer) {
+        if (in->callee == callee)
+            return "itself"; // (a function that calls itself stays a call)
+    }
+    if (m_built_in + callee->code.size() > most_built_in)
+        return "the graph has enough built in";
+    return nullptr;
+}
+
+// Whether the nodes from `first` on may be made a second time from the
+// start: they only read, and what may do more than that (a built-in's
+// common case) has nothing after it that could leave.
+bool Builder::only_reads(std::size_t first) const
+{
+    bool done = false;
+    for (std::size_t id = first; id < m_graph.nodes.size(); ++id) {
+        Node const& node = m_graph.nodes[id];
+        if (done && node.state != no_state)
+            return false;
+        switch (node.op) {
+        case Op::StoreFrameSlot:
+        case Op::StoreElement:
+        case Op::StoreScoped:
+        case Op::Generic:
+        case Op::Step:
+        case Op::FindKey: // (its way out for a key that is no int32 is marked where the key was)
+        case Op::This:
+        case Op::FrameSlot:
+        case Op::Argument:
+        case Op::Return:
+            return false;
+        case Op::CallQuick:
+            done = true;
+            break;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+// A read of a property that a small getter up the chain answers: the
+// getter's body built in place of the read. (`answer` is the site's; the
+// holder's pair is asked for the getter each time, since an accessor
+// defined anew is changed in place.)
+bool Builder::inline_getter(std::uint32_t pc, Instruction const& ins, PropertyEntry const& answer, ScriptFunction const& getter)
+{
+    CodeBlock const* const callee = getter.compiled();
+    if (callee == nullptr || !callee->jit || !callee->feedback || !runs_here(getter) || unfit(getter) != nullptr)
+        return false;
+    Inline in;
+    in.outer = m_inline;
+    in.callee = callee;
+    in.depth = m_inline != nullptr ? m_inline->depth + 1 : 1;
+    if (in.depth > deepest_built_in)
+        return false;
+    NodeId const object = top_node();
+    std::uint64_t const itself = Value::object(const_cast<ScriptFunction*>(&getter)).bits();
+    in.function = constant(itself);
+    in.scope = getter.scope();
+    in.receiver = object;
+    in.has_this = !getter.node().is_arrow; // (an object, by its shape: sloppy code takes it as it is too)
+    in.rereads = true;
+    return build_in(pc, ins, in, getter, 1, [&](InlinedCall const&) {
+        if (known(Read::Shape, object, answer.shape, 0) == no_node) {
+            NodeId const check = checked(Op::CheckShape, Rep::None, object);
+            m_graph[check].source = answer.shape;
+            note(Read::Shape, object, answer.shape, 0, check);
+        }
+        if (known(Read::Getter, no_node, answer.other, answer.slot) == no_node) {
+            NodeId const check = checked(Op::CheckGetter, Rep::None, in.function, no_node, static_cast<std::uint64_t>(answer.stamp) << 32 | answer.slot, 1);
+            m_graph[check].source = answer.other;
+            note(Read::Getter, no_node, answer.other, answer.slot, check);
+        }
+    });
+}
+
+// The body of `function` in place of the instruction at `pc`, whose
+// `operands` its value replaces; `checks` adds what has to hold for it.
+template<typename Checks>
+bool Builder::build_in(std::uint32_t pc, Instruction const& ins, Inline& in, ScriptFunction const& function, std::uint32_t operands, Checks const& checks)
+{
+    CodeBlock const* const callee = in.callee;
+    std::uint32_t const depth = in.depth;
+    auto const size = static_cast<std::uint32_t>(callee->code.size());
     // From here things are added to the graph; given up, they are all
     // taken back.
     struct Mark {
@@ -1426,7 +1545,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     record.target = static_cast<Cell const*>(&function);
     record.call = &ins;
     record.call_pc = pc;
-    record.argc = argc;
+    record.argc = in.rereads ? 0 : operands - 2;
     record.outer = m_inline != nullptr ? m_inline->index : no_inline;
     {
         CodeBlock const& outer = *m_at;
@@ -1435,18 +1554,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
     }
     in.index = static_cast<std::uint32_t>(m_graph.inlines.size());
     m_graph.inlines.push_back(record);
-    // The callee still a function of that body, of this realm, with room
-    // above this frame for the frame a way out would make: up to `end`.
-    std::uint64_t const end = record.base + callee->register_count + callee->max_stack + 1;
-    if (known(Read::Callee, target, callee, end) == no_node) {
-        // (A function known as itself is checked to be that object, or
-        // not at all when a binding named it: then only the room is.)
-        if (itself)
-            checked(Op::CheckSame, Rep::None, target, no_node, Value::object(const_cast<ScriptFunction*>(&function)).bits(), 1);
-        NodeId const check = checked(Op::CheckCallee, Rep::None, target, no_node, end, named != nullptr || itself ? 1 : 0);
-        m_graph[check].source = callee;
-        note(Read::Callee, target, callee, end, check);
-    }
+    checks(record);
     std::vector<Read> const reads_at_call = m_reads;
     if (!callee->exit_flags)
         callee->exit_flags = std::make_unique<std::uint8_t[]>(callee->code.size());
@@ -1512,7 +1620,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
                 m_ended = false;
             }
         }
-        built = !in.failed && !in.returns.empty();
+        built = !in.failed && !in.returns.empty() && (!in.rereads || only_reads(mark.nodes));
     }
     // SASHFOLD_OPT_TRACE=1: each call built into its caller, and each
     // attempt given up with the instruction that had no nodes, on stderr.
@@ -1601,7 +1709,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
             phi.op = Op::Phi;
             phi.rep = Rep::Tagged;
             phi.pc = pc;
-            phi.bits = m_at->register_count + mark.env.stack.size() - argc - 2;
+            phi.bits = m_at->register_count + mark.env.stack.size() - operands;
             phi.block = join;
             phi.inlined = m_inline != nullptr ? m_inline->index : no_inline;
             phi.first = static_cast<std::uint32_t>(m_graph.phi_inputs.size());
@@ -1626,7 +1734,7 @@ bool Builder::inline_call(std::uint32_t pc, Instruction const& ins)
             m_reads = reads_at_call;
     }
     m_env = env_at_call;
-    pop(argc + 2);
+    pop(operands);
     push(result);
     return true;
 }
@@ -2147,6 +2255,42 @@ bool Builder::number_call(std::uint32_t pc, Instruction const& ins)
     return true;
 }
 
+// A named read whose base has been a string each time: its length, or a
+// method of the realm's String.prototype, read from where that keeps it.
+bool Builder::string_member(Instruction const& ins)
+{
+    if (m_kernels == nullptr || m_kernels->string_member == nullptr)
+        return false;
+    NodeId const string = top_node();
+    void const* const name = m_at->names[ins.a];
+    bool const length = name == m_kernels->length_name;
+    std::uint32_t slot = 0;
+    std::uint32_t epoch = 0;
+    void* const prototype = length ? nullptr : m_kernels->string_member(m_kernels->string_member_of, name, &slot, &epoch);
+    if (!length && prototype == nullptr)
+        return false;
+    void const* const realm = length ? nullptr : m_kernels->string_realm;
+    if (known(Read::String, string, realm, 0) == no_node) {
+        NodeId const check = checked(Op::CheckString, Rep::None, string);
+        m_graph[check].source = realm;
+        note(Read::String, string, realm, 0, check);
+    }
+    NodeId value = no_node;
+    if (length) {
+        value = checked(Op::StringLength, Rep::Int32, string);
+    } else {
+        value = known(Read::Held, no_node, prototype, slot);
+        if (value == no_node) {
+            value = checked(Op::LoadHeldSlot, Rep::Tagged, no_node, no_node, static_cast<std::uint64_t>(epoch) << 32 | slot);
+            m_graph[value].source = prototype;
+            note(Read::Held, no_node, prototype, slot, value);
+        }
+    }
+    pop();
+    push(value);
+    return true;
+}
+
 bool Builder::named(std::uint32_t pc, Instruction const& ins)
 {
     if (m_sites == nullptr || ins.site == no_site || ins.a >= m_at->names.size())
@@ -2173,6 +2317,8 @@ bool Builder::named(std::uint32_t pc, Instruction const& ins)
     };
     if (left_at(pc))
         return site.state != PropertySite::Empty && many();
+    if (site.state == PropertySite::Empty && site.on_string)
+        return string_member(ins);
     if (site.state == PropertySite::Polymorphic || site.state == PropertySite::Megamorphic)
         return many();
     if (site.state != PropertySite::Monomorphic)
@@ -2191,7 +2337,11 @@ bool Builder::named(std::uint32_t pc, Instruction const& ins)
         // knows of such getters.
         Value const held = static_cast<Object const*>(answer.other)->slot_value(answer.slot);
         Object const* const getter = held.is_lazy_mark() ? nullptr : static_cast<AccessorPair const*>(held.as_cell())->getter;
-        if (getter == nullptr || getter->class_id() != Object::Class::Function || !static_cast<Function const*>(getter)->quick_takes(0))
+        if (getter == nullptr || getter->class_id() != Object::Class::Function)
+            return false;
+        if (static_cast<Function const*>(getter)->is_script())
+            return inline_getter(pc, ins, answer, *static_cast<ScriptFunction const*>(getter));
+        if (!static_cast<Function const*>(getter)->quick_takes(0))
             return false;
         if (reinterpret_cast<void const*>(static_cast<Function const*>(getter)->quick()) != m_kernels->typed_length)
             return many();
@@ -3009,6 +3159,7 @@ bool removable(Op op)
     case Op::CheckNotHole:
     case Op::CheckShape:
     case Op::CheckSame:
+    case Op::CheckString:
     case Op::CheckBinding:
     case Op::CheckPlainWalk:
     case Op::CheckEmpty:

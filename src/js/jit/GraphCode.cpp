@@ -231,6 +231,10 @@ private:
         std::vector<Write> writes;
         std::vector<Frame> frames;
         std::uint8_t flag = ExitLeft; // what the instruction is marked with
+        // Out of a getter built in for a read, which is made anew: where
+        // the getter's own instruction is marked, the read being only one
+        // that was left inside.
+        std::uint8_t* inside = nullptr;
         char const* what = ""; // the node that leaves by it (for SASHFOLD_OPT_TRACE)
         bool resume = false;
         Label back;
@@ -603,6 +607,10 @@ private:
         }
         exit.pc = exit.frames.front().pc;
         exit.operands = exit.frames.front().operands;
+        if (Node const& node = at(m_emitting); node.inlined != exit.frames.back().inlined && node.inlined != no_inline) {
+            if (CodeBlock const& getter = code_of(node); getter.exit_flags && node.pc < getter.code.size())
+                exit.inside = &getter.exit_flags[node.pc];
+        }
         if (exit.frames.size() > 1 && (m_helpers.inline_frame == nullptr || !m_layout.scopes))
             fail();
         return exit;
@@ -633,7 +641,7 @@ private:
     {
         Exit slow = made_exit(node.state);
         slow.back = a.label();
-        if (slow.frames.size() > 1)
+        if (slow.frames.size() > 1 || node.inlined != no_inline)
             return slow;
         slow.resume = true;
         for (std::uint8_t r = 0; r < 16; ++r) {
@@ -829,6 +837,7 @@ private:
     std::uint32_t m_locked_gpr = 0;
     std::uint32_t m_locked_xmm = 0;
     std::uint32_t m_now = 0;
+    NodeId m_emitting = 0; // the node whose code is being written
     std::vector<std::optional<Regs>> m_entry;
     std::vector<Label> m_block_label;
     std::vector<Label> m_enter;
@@ -1049,6 +1058,7 @@ void GraphWriter::body()
         begin(b);
         for (std::size_t i = 0; i < block.nodes.size() && !m_failed; ++i) {
             m_now = m_pos[block.nodes[i]];
+            m_emitting = block.nodes[i];
             emit(b, block.nodes[i]);
             m_locked_gpr = 0;
             m_locked_xmm = 0;
@@ -2556,8 +2566,10 @@ void GraphWriter::emit(BlockId b, NodeId id)
     }
     case Op::CheckGetter: {
         // (The pair is changed in place when the accessor is defined anew,
-        // which the epoch says nothing of: its getter is asked.)
-        if (m_layout.prototype_epoch == nullptr || node.source == nullptr || m_layout.quick_typed_length == nullptr) {
+        // which the epoch says nothing of: its getter is asked.) With aux 1
+        // it is to be the function the first input names.
+        bool const script = node.aux == 1;
+        if (m_layout.prototype_epoch == nullptr || node.source == nullptr || (script ? !is_constant(node.inputs[0]) : m_layout.quick_typed_length == nullptr)) {
             fail();
             return;
         }
@@ -2571,6 +2583,13 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.mov(Reg::rax, Mem::at(Reg::rax, 8 * static_cast<std::int32_t>(node.bits & 0xFFFFFFFFu)));
         require_made_value(Reg::rax, exit);
         a.mov(Reg::rax, Mem::at(Reg::rax, m_layout.pair_getter));
+        if (script) {
+            a.mov_imm64(Reg::rdx, at(node.inputs[0]).bits);
+            a.cmp(Reg::rax, Reg::rdx);
+            a.j(Cond::NotEqual, exit);
+            m_embedded.push_back(static_cast<Cell*>(const_cast<void*>(node.source)));
+            return;
+        }
         a.test(Reg::rax, Reg::rax);
         a.j(Cond::Equal, exit);
         a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_function);
@@ -2701,6 +2720,43 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.mov32(Reg::rax, Mem::at(object, m_layout.array_length));
         a.test32(Reg::rax, Reg::rax);
         a.j(Cond::Sign, exit);
+        Reg const out = out_gpr(id, node.inputs[0]);
+        a.mov32(out, Reg::rax);
+        break;
+    }
+    case Op::CheckString: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || m_layout.cell_kind == 0 || (node.source != nullptr && m_layout.realm == nullptr)) {
+            fail();
+            return;
+        }
+        Reg const value = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.lea(Reg::rax, Mem::at(tag_reg, static_cast<std::int32_t>(Value::OtherTag)));
+        a.test(value, Reg::rax);
+        a.j(Cond::NotEqual, exit);
+        a.test(value, value);
+        a.j(Cond::Equal, exit);
+        a.cmp8(Mem::at(value, m_layout.cell_kind), m_layout.kind_string);
+        a.j(Cond::NotEqual, exit);
+        if (node.source != nullptr) {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(node.source));
+            a.mov_imm64(Reg::rdx, reinterpret_cast<std::uint64_t>(m_layout.realm));
+            a.cmp(Reg::rax, Mem::at(Reg::rdx));
+            a.j(Cond::NotEqual, exit);
+            m_embedded.push_back(static_cast<Cell*>(const_cast<void*>(node.source)));
+        }
+        return;
+    }
+    case Op::StringLength: {
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || m_layout.string_length == 0) {
+            fail();
+            return;
+        }
+        Reg const string = gpr_of(node.inputs[0]);
+        Label const exit = exit_for(node);
+        a.mov(Reg::rax, Mem::at(string, m_layout.string_length));
+        a.cmp(Reg::rax, 0x7FFFFFFF);
+        a.j(Cond::Above, exit);
         Reg const out = out_gpr(id, node.inputs[0]);
         a.mov32(out, Reg::rax);
         break;
@@ -3710,9 +3766,13 @@ void GraphWriter::leave_callee(Exit const& exit, bool trace)
     auto const code_at = [&](std::size_t level) -> CodeBlock const& {
         return level == 0 ? m_block : *m_graph.inlines[exit.frames[level].inlined].callee;
     };
+    if (exit.inside != nullptr) {
+        a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(exit.inside));
+        a.or8(Mem::at(Reg::rax), exit.flag);
+    }
     if (CodeBlock const& innermost = code_at(last); innermost.exit_flags) {
         a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&innermost.exit_flags[exit.frames[last].pc]));
-        a.or8(Mem::at(Reg::rax), exit.flag);
+        a.or8(Mem::at(Reg::rax), exit.inside != nullptr ? ExitInside : exit.flag);
     }
     for (std::size_t level = 0; level < last; ++level) {
         if (CodeBlock const& code = code_at(level); code.exit_flags) {
@@ -3861,9 +3921,13 @@ void GraphWriter::tail()
             continue;
         }
         // The instruction marked as one this code left at.
+        if (exit.inside != nullptr) {
+            a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(exit.inside));
+            a.or8(Mem::at(Reg::rax), exit.flag);
+        }
         if (m_block.exit_flags) {
             a.mov_imm64(Reg::rax, reinterpret_cast<std::uint64_t>(&m_block.exit_flags[exit.pc]));
-            a.or8(Mem::at(Reg::rax), exit.flag);
+            a.or8(Mem::at(Reg::rax), exit.inside != nullptr ? ExitInside : exit.flag);
         }
         if (trace) {
             auto const index = static_cast<std::size_t>(&exit - m_exits.data());
@@ -4092,6 +4156,12 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
         kernels.min = reinterpret_cast<void const*>(layout.kernel_min);
         kernels.rounds = layout.rounds;
         kernels.quick = layout.function_quick != 0;
+        if (layout.lookups && layout.cell_kind != 0 && layout.string_length != 0 && layout.realm != nullptr && layout.prototype_epoch != nullptr) {
+            kernels.string_member = layout.string_member;
+            kernels.string_member_of = layout.string_member_of;
+            kernels.string_realm = *static_cast<void const* const*>(layout.realm);
+            kernels.length_name = layout.length_name;
+        }
     }
     // A plain array's walk in place, while the realm's array iteration is
     // as it was born.
