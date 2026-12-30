@@ -9894,8 +9894,10 @@ struct Browser::Impl {
             dirty.mark();
         } else if (key.key == Key::Enter || key.key == Key::Space || key.key == Key::Escape) {
             question_focus.reset();
-            std::optional<bool> const answer = key.key == Key::Escape || at == 2 ? std::nullopt : std::optional<bool>(at == 0);
-            answer_question(answer);
+            if (key.key == Key::Escape || at == 2)
+                answer_question(std::nullopt);
+            else
+                answer_question(at == 0);
         }
     }
 
