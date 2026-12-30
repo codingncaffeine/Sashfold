@@ -1,6 +1,9 @@
 #include "bindings/ExtensionSource.h"
 #include "bindings/Internal.h"
+#include "core/Base64.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -193,6 +196,29 @@ void install_extension_api(Realm::Internals& in)
         dom::ShadowRoot* const shadow = static_cast<dom::Element&>(wrapper->node()).shadow_root();
         return shadow ? js::Value::object(internals.wrap(*shadow)) : js::Value::null();
     })));
+    // clone(value): the value as a structured clone, in base64; what cannot
+    // be cloned is thrown as structuredClone throws it. unclone(text): the
+    // value again, made in this realm.
+    put("clone", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        std::shared_ptr<SerializedMessage const> const held = structured_serialize(internals, js::argument(args, 0), {});
+        if (!held)
+            return std::nullopt;
+        return internals.string(base64_encode(serialized_to_bytes(*held)));
+    })));
+    put("unclone", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        js::Interpreter::Roots const kept(interp);
+        std::optional<std::string> const text = internals.to_utf8(js::argument(args, 0));
+        if (!text)
+            return std::nullopt;
+        std::optional<std::vector<std::uint8_t>> const bytes = base64_decode(*text);
+        std::shared_ptr<SerializedMessage const> const held = bytes ? serialized_from_bytes(*bytes) : nullptr;
+        if (!held)
+            return internals.throw_dom_exception("DataCloneError", "Could not deserialize message.");
+        std::optional<Deserialized> const made = structured_deserialize(internals, *held);
+        return made ? Native(made->value) : std::nullopt;
+    })));
     put("background", js::Value::boolean(context->background));
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
@@ -240,6 +266,187 @@ void Realm::extension_event(std::string_view json)
     js::Value const dispatch = interp.root(found->second);
     js::Value const arguments[] = { interp.root(in.string(json)) };
     in.call_reporting(dispatch, js::Value::undefined(), arguments, "extension event");
+}
+
+namespace {
+
+// What a script's value is to an extension of Chrome's: its plain data. A
+// function, a symbol and undefined are nothing (null in an array); an object
+// of the page's own making (a node, the window) is an empty object, as is a
+// Date or a Map; what holds itself is null where it does.
+class PlainData {
+public:
+    explicit PlainData(Realm::Internals& in)
+        : m_in(in)
+        , m_interp(in.interpreter)
+    {
+    }
+
+    // False when the value is nothing at all.
+    bool write(js::Value const& value, std::string& out)
+    {
+        using Class = js::Object::Class;
+        if (value.is_null()) {
+            out += "null";
+            return true;
+        }
+        if (value.is_boolean()) {
+            out += value.as_boolean() ? "true" : "false";
+            return true;
+        }
+        if (value.is_number()) {
+            out += std::isfinite(value.as_number()) ? m_in.to_utf8(value).value_or("null") : "null";
+            return true;
+        }
+        if (value.is_string()) {
+            out += json_text(m_in.to_utf8(value).value_or(""));
+            return true;
+        }
+        if (!value.is_object() || js::Interpreter::is_callable(value))
+            return false;
+        js::Object& object = *value.as_object();
+        if (m_inside.size() >= 100 || std::find(m_inside.begin(), m_inside.end(), &object) != m_inside.end()) {
+            out += "null";
+            return true;
+        }
+        Class const kind = object.class_id();
+        if (kind == Class::Host || kind == Class::Global || dynamic_cast<PlainPlatformObject const*>(&object) != nullptr) {
+            out += "{}";
+            return true;
+        }
+        m_inside.push_back(&object);
+        js::Interpreter::Roots const roots(m_interp);
+        if (kind == Class::Array) {
+            out += "[";
+            std::uint32_t const length = static_cast<js::ArrayObject const&>(object).length();
+            for (std::uint32_t i = 0; i < length; ++i) {
+                if (i > 0)
+                    out += ",";
+                if (!write(read(object, m_interp.key(std::to_string(i))), out))
+                    out += "null";
+            }
+            out += "]";
+        } else {
+            out += "{";
+            bool first = true;
+            std::optional<std::vector<js::PropertyKey>> const keys = m_interp.own_keys(object);
+            if (!keys)
+                m_interp.clear_exception();
+            for (js::PropertyKey const& key : keys.value_or(std::vector<js::PropertyKey> {})) {
+                if (key.is_symbol())
+                    continue;
+                std::optional<std::optional<js::PropertyDescriptor>> const property = m_interp.get_own_property(object, key);
+                if (!property)
+                    m_interp.clear_exception();
+                if (!property || !*property || !(*property)->enumerable.value_or(false))
+                    continue;
+                std::string held;
+                if (!write(read(object, key), held))
+                    continue;
+                out += (first ? "" : ",") + json_text(key.is_index() ? std::to_string(key.as_index()) : m_in.to_utf8(js::Value::string(key.as_atom())).value_or("")) + ":" + held;
+                first = false;
+            }
+            out += "}";
+        }
+        m_inside.pop_back();
+        return true;
+    }
+
+private:
+    js::Value read(js::Object& object, js::PropertyKey const& key)
+    {
+        std::optional<js::Value> const value = m_interp.get(object, key);
+        if (!value) {
+            m_interp.clear_exception();
+            return js::Value::null();
+        }
+        return m_interp.root(*value);
+    }
+
+    Realm::Internals& m_in;
+    js::Interpreter& m_interp;
+    std::vector<js::Object const*> m_inside;
+};
+
+// What an error says: its message, or for anything else thrown, itself.
+std::string words_of(Realm::Internals& in, js::Value const& thrown)
+{
+    if (thrown.is_object()) {
+        std::optional<js::Value> const message = in.interpreter.get(thrown, "message");
+        if (!message)
+            in.interpreter.clear_exception();
+        else if (message->is_string())
+            return in.to_utf8(*message).value_or("");
+    }
+    return in.interpreter.describe(thrown);
+}
+
+using InjectionDone = std::function<void(std::string const& result, std::string const& error)>;
+
+void hand_over(Realm::Internals& in, js::Value const& value, bool cloned, std::string const& name, InjectionDone const& done)
+{
+    if (!cloned) {
+        std::string text;
+        done(PlainData(in).write(value, text) ? text : "null", {});
+        return;
+    }
+    std::shared_ptr<SerializedMessage const> const held = structured_serialize(in, value, {});
+    if (!held) {
+        in.interpreter.clear_exception();
+        done({}, "Script '" + name + "' result is non-structured-clonable data");
+        return;
+    }
+    done(json_text(base64_encode(serialized_to_bytes(*held))), {});
+}
+
+}
+
+void Realm::run_injected(std::vector<InjectedScript> const& scripts, bool cloned, bool wait, InjectionDone done)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter& interp = in.interpreter;
+    js::Interpreter::Roots const roots(interp);
+    Internals::Entry const entry(in);
+    js::Value value = js::Value::undefined();
+    for (InjectedScript const& script : scripts) {
+        js::Outcome const outcome = interp.run_script(script.source, script.name);
+        value = interp.root(outcome.value);
+        if (outcome.ok)
+            continue;
+        if (interp.terminated() || interp.out_of_memory()) {
+            done(cloned ? std::string() : std::string("null"), cloned ? "The script was stopped." : "");
+            return;
+        }
+        if (cloned) {
+            done({}, words_of(in, value));
+            return;
+        }
+        in.report_uncaught(value, script.name);
+        value = js::Value::undefined();
+    }
+    std::string const name = scripts.empty() ? std::string() : scripts.back().name;
+    if (!wait || !value.is_object() || value.as_object()->class_id() != js::Object::Class::Promise) {
+        hand_over(in, value, cloned, name, done);
+        return;
+    }
+    js::ClosureFunction* const kept = interp.new_closure("", 1, {},
+        [&in, cloned, name, done](js::Interpreter&, js::ClosureFunction&, js::Value const&, std::span<js::Value const> arguments) -> std::optional<js::Value> {
+            hand_over(in, js::argument(arguments, 0), cloned, name, done);
+            return js::Value::undefined();
+        });
+    interp.root(js::Value::object(kept));
+    js::ClosureFunction* const broken = interp.new_closure("", 1, {},
+        [&in, cloned, done](js::Interpreter&, js::ClosureFunction&, js::Value const&, std::span<js::Value const> arguments) -> std::optional<js::Value> {
+            done(cloned ? std::string() : std::string("null"), cloned ? words_of(in, js::argument(arguments, 0)) : std::string());
+            return js::Value::undefined();
+        });
+    interp.root(js::Value::object(broken));
+    js::Value const arguments[2] = { js::Value::object(kept), js::Value::object(broken) };
+    if (!interp.invoke(value, interp.key("then"), arguments)) {
+        interp.clear_exception();
+        hand_over(in, js::Value::undefined(), cloned, name, done);
+    }
 }
 
 }

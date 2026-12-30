@@ -24,6 +24,7 @@
 #include "ext/Messages.h"
 #include "ext/NativeHosts.h"
 #include "ext/Package.h"
+#include "ext/Permissions.h"
 #include "ext/Requests.h"
 #include "ext/Scripts.h"
 #include "ext/Storage.h"
@@ -75,6 +76,9 @@ struct Installed {
     // on — of several extensions', the most lately installed one's — and
     // go with it when it is taken away.
     std::string proxy;
+    // What the reader has let it have since it was added, of what its
+    // manifest says it may ask for (the permissions API).
+    Access granted;
 
     // Whether it has any part in a tab: it is on, and the tab is no private
     // one or the reader let it into those.
@@ -101,7 +105,8 @@ struct Offer {
 struct Loaded {
     Installed entry;
     Package package;
-    Manifest manifest;
+    Manifest manifest; // with what the reader has granted since among its permissions
+    Access added; // that part of them: granted, and not the manifest's own
     Messages messages;
 };
 
@@ -155,6 +160,16 @@ public:
     // The proxy settings it made, kept (Installed::proxy); empty takes them
     // back. False for one that is not installed.
     bool set_proxy(std::string_view id, std::string value_json);
+    // What the reader lets it have, added to what it has; and some of that
+    // taken back. Each answers with what changed by it, or nullopt for an
+    // extension that is not installed, and tells the extension (onAdded,
+    // onRemoved). What the manifest itself asks for
+    // is not taken away.
+    std::optional<Access> grant(std::string_view id, Access const& access);
+    std::optional<Access> revoke(std::string_view id, Access const& access);
+    // Whether it may read that site now. Its pages keep asking: what they
+    // were opened with may have been added to or taken from since.
+    bool may_reach(std::string_view id, net::Url const& url) const;
     // Its news, taken: the next asker finds none.
     std::optional<std::pair<std::string, std::string>> take_news(std::string_view id);
 

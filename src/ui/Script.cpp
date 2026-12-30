@@ -2080,6 +2080,9 @@ struct Runner {
             expect_equal("assert-question", browser.notification_question(), argument);
             if (browser.chrome_layout().permission_bar.is_empty() != argument.empty())
                 fail("assert-question: the bar is " + std::string(argument.empty() ? "there" : "not there"));
+        } else if (command == "assert-asks") {
+            // `assert-asks [<question>]`: the whole question of that bar.
+            expect_equal("assert-asks", browser.question(), argument);
         } else if (command == "assert-misspelled") {
             // `assert-misspelled <word> <word>…`: what the rich editor with
             // the focus has marked, in order (nothing: none).

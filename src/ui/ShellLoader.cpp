@@ -912,7 +912,7 @@ net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOpti
     // URL.
     auto const read_elsewhere = [&](net::Url const& where) -> net::FetchResult {
         if (ext::is_extension_scheme(where.scheme))
-            return load_extension(where, first_party);
+            return load_extension(where, requester_of(first_party, guard));
         if (where.scheme == "data")
             return net::fetch(where, net::FetchOptions {});
         return { std::nullopt, "an extension sent the request to " + where.serialize().substr(0, 200) + ", which cannot be read" };
@@ -968,7 +968,7 @@ net::FetchResult ShellLoader::load_subresource(net::Url const& requested, net::U
         return load_file(url);
     }
     if (ext::is_extension_scheme(url.scheme))
-        return load_extension(url, &first_party);
+        return load_extension(url, requester_of(&first_party, guard)); // by the frame that asks, not the page it is in
     // Asked for ahead: what came, or what is on its way, is the answer. Its
     // redirects were judged by the lists alone — the page's policy was not
     // to hand then — so where it ended up is judged by the guard now.
@@ -1215,7 +1215,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     if (ext::is_extension_scheme(url.scheme)) {
         if (request.method != "GET" && request.method != "HEAD")
             return { std::nullopt, "an extension's file takes no " + request.method };
-        return load_extension(url, &first_party);
+        return load_extension(url, requester_of(&first_party, guard)); // by the frame that asks, not the page it is in
     }
     // A script asked for ahead of the parse or of its module graph — a
     // plain GET with the page's cookies, which is what was asked; the Accept

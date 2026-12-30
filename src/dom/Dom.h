@@ -606,6 +606,20 @@ public:
     // by the root, each root's in the order adopted.
     std::vector<std::pair<Element const*, std::shared_ptr<ScriptedSheet>>> scripted_sheets;
     std::unordered_map<Node const*, std::vector<std::shared_ptr<ScriptedSheet>>> adopted_sheets;
+    // The sheets the host put on the document from outside it — an
+    // extension's — which are no node's and which no script of the page's
+    // sees: the reader's own, of the cascade's user origin, or the
+    // author's, ahead of the document's sheets or after them. The key says
+    // what each is taken off again by; the version moves with each change.
+    struct HostSheet {
+        std::string key;
+        std::string text;
+        std::string base; // what its addresses are against; empty: the document's
+        bool user = false;
+        bool ahead = false;
+    };
+    std::vector<HostSheet> host_sheets;
+    std::uint64_t host_sheets_version = 0;
     // The faces a script added to document.fonts, as the @font-face rules
     // they amount to, collected after every other sheet; the version moves
     // with each change.

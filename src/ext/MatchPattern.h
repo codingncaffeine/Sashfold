@@ -25,7 +25,9 @@ class MatchPattern {
 public:
     // Nullopt for text that is no pattern: an unknown scheme, a `*` inside
     // a host, a host with a path where a file needs none, no path at all.
-    static std::optional<MatchPattern> parse(std::string_view text);
+    // `wrong`, when given, is then what is the matter with it.
+    static std::optional<MatchPattern> parse(std::string_view text, std::string* wrong = nullptr);
+    std::string const& path() const { return m_path; }
 
     bool matches(net::Url const& url) const;
     // The same with the path left out: whether the pattern covers anything
@@ -34,6 +36,10 @@ public:
     // Whether this is "<all_urls>" or covers every host of http and https.
     bool covers_all_hosts() const { return m_all_urls || (m_any_host && (m_any_scheme || m_scheme == "http" || m_scheme == "https")); }
     bool is_all_urls() const { return m_all_urls; }
+    // Whether every site the other pattern names is one of this one's: the
+    // schemes, hosts and ports. Paths are left out, since a permission is
+    // for a whole site.
+    bool covers(MatchPattern const& other) const;
     std::string const& text() const { return m_text; }
 
     bool operator==(MatchPattern const& other) const { return m_text == other.m_text; }

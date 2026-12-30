@@ -104,6 +104,15 @@ int main(int argc, char** argv)
              "https://www.*.org/*", "gopher://example.org/*", "https:/example.org/*", "http://example.org:port/*",
              "http://example.org:99999/*", "://example.org/*" })
         CHECK(!MatchPattern::parse(bad).has_value());
+    // What is wrong with one that is no pattern.
+    for (auto const& [text, words] : std::vector<std::pair<std::string, std::string>> { { "nothing", "Missing scheme separator." },
+             { "invalid**match////", "Missing scheme separator." }, { "gopher://a/*", "Invalid scheme." }, { "http://a.com", "Empty path." },
+             { "http:///x", "Empty host." }, { "http://a.*.com/", "Invalid host wildcard." }, { "http://a.com:x/", "Invalid port." } }) {
+        std::string wrong;
+        CHECK(!MatchPattern::parse(text, &wrong).has_value());
+        CHECK_EQ(wrong, words);
+    }
+    CHECK_EQ(percent_decoded("/a%20b%23%2f%zz%4"), std::string("/a b#/%zz%4"));
     {
         std::optional<MatchPattern> const all = MatchPattern::parse("<all_urls>");
         std::optional<MatchPattern> const web = MatchPattern::parse("*://*/*");
@@ -738,7 +747,7 @@ int main(int argc, char** argv)
             }
             // What a call gets wrong is said, and nothing of that call is kept.
             CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"fine","matches":["https://a.example/*"],"js":["late.js"]},{"id":"_x","matches":["https://a.example/*"],"js":["late.js"]}]})").error,
-                std::string("Script's ID '_x' must not start with '_'."));
+                std::string("Script's ID '_x' must not start with '_'"));
             CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"n","js":["late.js"]}]})").error, std::string("Script with ID 'n' must specify 'matches'."));
             CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"e","matches":["https://a.example/*"]}]})").error,
                 std::string("Script with ID 'e' must specify at least one js or css file."));
@@ -972,6 +981,20 @@ int main(int argc, char** argv)
             // --- Messages between its parts -----------------------------------
             {
                 Bus& bus = store.bus();
+                // Of several parts' events the first left is the first handed
+                // over, and none that came after the round began.
+                bus.take(caller);
+                bus.take(listener);
+                bus.post(listener, "1");
+                bus.post(caller, "2");
+                bus.post(listener, "3");
+                std::uint64_t const last = bus.last_event();
+                bus.post(caller, "4");
+                std::string order;
+                while (auto const next = bus.take_first({ caller, listener }, last))
+                    order += (next->first == caller ? "c" : "l") + next->second;
+                CHECK_EQ(order, std::string("l1c2l3"));
+                CHECK_EQ(bus.take(caller).size(), std::size_t { 1 });
                 // To the extension's other parts, with who sent it.
                 ApiAnswer sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"{\"hello\":1}"})");
                 CHECK(sent.error.empty());
@@ -992,12 +1015,13 @@ int main(int argc, char** argv)
                     CHECK_EQ(heard[0], "{\"type\":\"reply\",\"id\":" + std::to_string(sent.pending) + ",\"result\":[1,2]}");
                 answer_call(store, listener, "runtime.respond", "{\"request\":" + std::to_string(sent.pending) + R"(,"response":"3"})");
                 CHECK(bus.take(caller).empty());
-                // Listeners that ran and do not answer: no result, and no error.
+                // Listeners that ran and do not answer: said, for whoever asked
+                // to make an error of or not.
                 sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"1"})");
                 bus.take(listener);
                 answer_call(store, listener, "runtime.decline", "{\"request\":" + std::to_string(sent.pending) + ",\"how\":1}");
                 heard = bus.take(caller);
-                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"reply\",\"id\":" + std::to_string(sent.pending) + "}");
+                CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"reply\",\"id\":" + std::to_string(sent.pending) + ",\"unanswered\":true}");
                 // No listener anywhere: the error both browsers give.
                 sent = answer_call(store, caller, "runtime.sendMessage", R"({"message":"1"})");
                 bus.take(listener);
@@ -1013,7 +1037,7 @@ int main(int argc, char** argv)
                 CHECK(bus.take(caller).empty()); // still waiting on the one that promised
                 bus.leave(leaver);
                 heard = bus.take(caller);
-                CHECK(heard.size() == 1 && heard[0].find("The message port closed before a response was received.") != std::string::npos);
+                CHECK(heard.size() == 1 && heard[0].find("the message channel closed before a response was received") != std::string::npos);
                 bus.take(listener);
                 // A script in a page of the web is not "the extension": it is not asked.
                 Context in_page = page;

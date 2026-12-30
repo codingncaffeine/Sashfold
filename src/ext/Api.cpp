@@ -3,6 +3,7 @@
 #include "crypto/Sha1.h"
 
 #include "core/Json.h"
+#include "ext/Permissions.h"
 #include "ext/Storage.h"
 #include "net/Cookies.h"
 #include "net/Url.h"
@@ -139,31 +140,68 @@ std::string text_of(JsonValue const& args, std::string_view key)
 
 // The parts of the extension a message from `caller` to "the extension"
 // reaches: its background and its pages, never its scripts in pages of the
-// web, and never the caller itself.
-std::vector<std::uint64_t> extension_side(Bus const& bus, Context const& caller)
+// web, and never the caller itself. The same of another extension's.
+std::vector<std::uint64_t> extension_side(Bus const& bus, Context const& caller, std::string const& extension)
 {
     std::vector<std::uint64_t> out;
-    for (Context const& other : bus.contexts(caller.extension)) {
+    for (Context const& other : bus.contexts(extension)) {
         if (other.id != caller.id && other.kind != ContextKind::Content)
             out.push_back(other.id);
     }
     return out;
 }
 
-ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view method, JsonValue const& args)
+// Whether an extension hears another: any does, unless its manifest names
+// those it is open to (externally_connectable, which is Chrome's).
+bool hears_extension(Loaded const& to, std::string_view from)
+{
+    if (to.entry.flavor != Flavor::Chrome)
+        return true;
+    std::optional<JsonValue> const manifest = JsonValue::parse(manifest_json_text(to.package.read_text("manifest.json").value_or("{}")));
+    JsonValue const* const open = manifest && manifest->is_object() ? manifest->get("externally_connectable") : nullptr;
+    if (!open || !open->is_object())
+        return true;
+    JsonValue const* const ids = open->get("ids");
+    return ids && ids->is_array()
+        && std::any_of(ids->as_array().begin(), ids->as_array().end(), [&](JsonValue const& one) { return one.is_string() && (one.as_string() == "*" || one.as_string() == from); });
+}
+
+ApiAnswer messaging_call(Store& store, Bus& bus, Context const& caller, std::string_view method, JsonValue const& args)
 {
     ApiAnswer answer;
+    // Who a message or a port is for: the extension's own parts, or those
+    // of the one that is named, where it is on and hears this one.
+    bool external = false;
+    std::vector<std::uint64_t> theirs;
+    if (method == "runtime.sendMessage" || method == "runtime.connect") {
+        std::string const named = text_of(args, "extension");
+        external = !named.empty() && named != caller.extension;
+        if (!external) {
+            theirs = extension_side(bus, caller, caller.extension);
+        } else {
+            std::optional<Installed> const other = store.find(named);
+            std::shared_ptr<Loaded const> const loaded = other && other->enabled ? store.open(named) : nullptr;
+            if (loaded && hears_extension(*loaded, caller.extension))
+                theirs = extension_side(bus, caller, named);
+        }
+    }
+    bool chrome = true;
+    if (std::optional<Installed> const own = store.find(external ? text_of(args, "extension") : caller.extension))
+        chrome = own->flavor == Flavor::Chrome;
+    std::string const sender = sender_json(caller, bus.tab_told(caller.tab, chrome));
     if (method == "runtime.sendMessage") {
-        answer.pending = bus.send_message(caller.id, extension_side(bus, caller), text_of(args, "message"), sender_json(caller));
+        answer.pending = bus.send_message(caller.id, theirs, text_of(args, "message"), sender, external);
         if (answer.pending == 0)
             return failed("Could not establish connection. Receiving end does not exist.");
     } else if (method == "runtime.respond") {
-        bus.respond(number_of(args, "request"), caller.id, text_of(args, "response"));
+        JsonValue const* const error = args.get("error");
+        bus.respond(number_of(args, "request"), caller.id, text_of(args, "response"),
+            error && error->is_string() ? std::optional<std::string>(error->as_string()) : std::nullopt);
     } else if (method == "runtime.decline") {
         std::uint64_t const how = number_of(args, "how");
         bus.decline(number_of(args, "request"), caller.id, how == 2 ? Declined::Later : how == 1 ? Declined::NoAnswer : Declined::NoListener);
     } else if (method == "runtime.connect") {
-        std::uint64_t const port = bus.open_port(caller.id, extension_side(bus, caller), json_string(text_of(args, "name")), sender_json(caller));
+        std::uint64_t const port = bus.open_port(caller.id, theirs, json_string(text_of(args, "name")), sender, external);
         // With no one to connect to the port is still handed out, and
         // closes at once with the error, as in both browsers.
         std::uint64_t const number = port != 0 ? port : bus.new_id();
@@ -173,8 +211,9 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
         }
         answer.json = "{\"port\":" + std::to_string(number) + "}";
     } else if (method == "tabs.sendMessage" || method == "tabs.connect") {
-        // To the extension's scripts in that tab's page: every frame's, or
-        // the one frame's that is named.
+        // To the extension's scripts in that tab's page, and the page
+        // itself where it is the extension's: every frame's, or the one
+        // frame's that is named.
         std::uint64_t const tab = number_of(args, "tab");
         JsonValue const* const named = args.get("frame");
         std::optional<std::uint64_t> const frame = named && named->is_number() && named->as_number() >= 0
@@ -182,34 +221,21 @@ ApiAnswer messaging_call(Bus& bus, Context const& caller, std::string_view metho
             : std::nullopt;
         std::vector<std::uint64_t> to;
         for (Context const& other : bus.contexts(caller.extension)) {
-            if (other.kind == ContextKind::Content && other.tab == tab && tab != 0 && (!frame || other.frame == *frame))
+            if (other.kind != ContextKind::Background && other.id != caller.id && other.tab == tab && tab != 0 && (!frame || other.frame == *frame))
                 to.push_back(other.id);
         }
         if (method == "tabs.sendMessage") {
-            answer.pending = bus.send_message(caller.id, to, text_of(args, "message"), sender_json(caller));
+            answer.pending = bus.send_message(caller.id, to, text_of(args, "message"), sender);
             if (answer.pending == 0)
                 return failed("Could not establish connection. Receiving end does not exist.");
         } else {
-            std::uint64_t const port = bus.open_port(caller.id, to, json_string(text_of(args, "name")), sender_json(caller));
+            std::uint64_t const port = bus.open_port(caller.id, to, json_string(text_of(args, "name")), sender);
             std::uint64_t const number = port != 0 ? port : bus.new_id();
             if (port == 0) {
                 bus.post(caller.id, "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(number) + ",\"error\":"
                     + json_string("Could not establish connection. Receiving end does not exist.") + "}");
             }
             answer.json = "{\"port\":" + std::to_string(number) + "}";
-        }
-    } else if (method == "scripting.done") {
-        // What a script sent into a page came to, handed to the part of
-        // the same extension that asked for it.
-        std::uint64_t const to = number_of(args, "to");
-        std::optional<Context> const asker = bus.context(to);
-        if (caller.kind == ContextKind::Content && asker && asker->extension == caller.extension) {
-            std::string event = "{\"type\":\"reply\",\"id\":" + std::to_string(number_of(args, "reply"));
-            if (JsonValue const* const error = args.get("error"); error && error->is_string())
-                event += ",\"error\":" + json_string(error->as_string());
-            else if (std::string const result = text_of(args, "result"); !result.empty())
-                event += ",\"result\":" + result;
-            bus.post(to, event + "}");
         }
     } else if (method == "port.accept") {
         bus.accept_port(number_of(args, "port"), caller.id);
@@ -715,19 +741,17 @@ bool is_shell_method(std::string_view method)
         return true; // the stores there are tabs in, the reader's containers, what the browser has kept, the proxy in force: the shell's
     if (method == "tabs.sendMessage" || method == "tabs.connect")
         return false; // to the extension's scripts in a tab: the bus's
-    if (method == "scripting.done")
-        return false; // a script in a page handing back what it was sent to run: the bus's
     if (method == "webNavigation.getAllFrames" || method == "webNavigation.getFrame")
         return true; // the frames of a tab's page: the page's to tell
     if (Scripts::answers(method))
         return false; // the scripts an extension registers: the store's
     if (method.starts_with("downloads.") || method.starts_with("offscreen.") || method.starts_with("notifications.")
-        || method.starts_with("sidePanel.") || method.starts_with("identity."))
-        return true; // the downloads are the shell's, the pages shown nowhere and the desktop's notices
+        || method.starts_with("sidePanel.") || method.starts_with("identity.") || method == "permissions.request" || method == "permissions.remove")
+        return true; // the downloads are the shell's, the pages shown nowhere, the desktop's notices and what the reader is asked
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }
 
-std::string sender_json(Context const& context)
+std::string sender_json(Context const& context, std::string const& tab)
 {
     std::string out = "{\"id\":" + json_string(context.extension);
     if (!context.url.empty()) {
@@ -736,8 +760,10 @@ std::string sender_json(Context const& context)
             out += ",\"origin\":" + json_string(url->serialize_origin());
     }
     if (context.kind != ContextKind::Background && context.tab != 0) {
-        out += ",\"tab\":{\"id\":" + std::to_string(context.tab) + ",\"url\":" + json_string(context.url)
-            + ",\"incognito\":" + (context.private_tab ? "true" : "false") + "}";
+        // As the shell last described it; one it has not yet, by what the
+        // context says of it.
+        out += ",\"tab\":" + (!tab.empty() ? tab : "{\"id\":" + std::to_string(context.tab) + ",\"url\":" + json_string(context.url)
+            + ",\"incognito\":" + (context.private_tab ? "true" : "false") + "}");
         out += ",\"frameId\":" + std::to_string(context.frame);
     }
     // (A user script's message is told by the event that is for those.)
@@ -797,7 +823,7 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
     }
     if (method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond" || method == "runtime.decline"
         || method == "runtime.connect" || method == "tabs.sendMessage" || method == "tabs.connect" || method == "scripting.done")
-        return messaging_call(bus, *caller, method, *args);
+        return messaging_call(store, bus, *caller, method, *args);
     if (method.starts_with("declarativeNetRequest."))
         return store.requests().rules_call(*caller, method.substr(22), *args);
     if (method.starts_with("cookies.")) {
@@ -819,6 +845,22 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         if (!loaded)
             return failed("The extension is no longer installed.");
         return store.menus().call(*caller, *loaded, method.substr(13), *args);
+    }
+    if (method == "permissions.getAll" || method == "permissions.contains") {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        if (!loaded)
+            return failed("The extension is no longer installed.");
+        ApiAnswer answer;
+        if (method == "permissions.getAll") {
+            answer.json = access_json(access_of(loaded->manifest));
+            return answer;
+        }
+        std::string problem;
+        std::optional<Access> const wanted = read_access(*args, problem);
+        if (!wanted)
+            return failed(problem);
+        answer.json = holds(loaded->manifest, *wanted) ? "true" : "false";
+        return answer;
     }
     if (method.starts_with("management."))
         return management_call(store, *caller, method.substr(11), *args);

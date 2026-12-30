@@ -57,8 +57,13 @@ bool glob_matches(std::string_view glob, std::string_view text, bool question_ma
     return g == glob.size();
 }
 
-std::optional<MatchPattern> MatchPattern::parse(std::string_view text)
+std::optional<MatchPattern> MatchPattern::parse(std::string_view text, std::string* wrong)
 {
+    auto const no = [wrong](char const* words) {
+        if (wrong)
+            *wrong = words;
+        return std::optional<MatchPattern>();
+    };
     MatchPattern pattern;
     pattern.m_text = std::string(text);
     if (text == "<all_urls>") {
@@ -67,30 +72,30 @@ std::optional<MatchPattern> MatchPattern::parse(std::string_view text)
     }
     std::size_t const colon = text.find(':');
     if (colon == std::string_view::npos || colon == 0)
-        return std::nullopt;
+        return no("Missing scheme separator.");
     std::string const scheme = lowered(text.substr(0, colon));
     if (scheme == "*")
         pattern.m_any_scheme = true;
     else if (known_scheme(scheme))
         pattern.m_scheme = scheme;
     else
-        return std::nullopt;
+        return no(text.substr(colon).starts_with("://") ? "Invalid scheme." : "Missing scheme separator.");
     std::string_view rest = text.substr(colon + 1);
     // The schemes without an authority (data:text/html,*  urn:*  about:blank)
     // are a scheme and a path, and nothing more.
     if (scheme == "data" || scheme == "urn" || scheme == "about") {
         if (rest.empty())
-            return std::nullopt;
+            return no("Empty path.");
         pattern.m_any_host = true;
         pattern.m_path = std::string(rest);
         return pattern;
     }
     if (!rest.starts_with("//"))
-        return std::nullopt;
+        return no("Missing scheme separator.");
     rest.remove_prefix(2);
     std::size_t const slash = rest.find('/');
     if (slash == std::string_view::npos)
-        return std::nullopt;
+        return no("Empty path.");
     std::string_view host = rest.substr(0, slash);
     pattern.m_path = std::string(rest.substr(slash));
     if (scheme == "file") {
@@ -99,7 +104,7 @@ std::optional<MatchPattern> MatchPattern::parse(std::string_view text)
         return pattern;
     }
     if (host.empty())
-        return std::nullopt;
+        return no("Empty host.");
     // A port, Chrome's way: digits or a star behind the last colon of a
     // host that is no IPv6 literal's inside.
     if (std::size_t const port_at = host.rfind(':'); port_at != std::string_view::npos && host.find(']', port_at) == std::string_view::npos) {
@@ -107,15 +112,15 @@ std::optional<MatchPattern> MatchPattern::parse(std::string_view text)
         host = host.substr(0, port_at);
         if (port != "*") {
             if (port.empty() || port.size() > 5)
-                return std::nullopt;
+                return no("Invalid port.");
             std::uint32_t value = 0;
             for (char const c : port) {
                 if (c < '0' || c > '9')
-                    return std::nullopt;
+                    return no("Invalid port.");
                 value = value * 10 + static_cast<std::uint32_t>(c - '0');
             }
             if (value > 65535)
-                return std::nullopt;
+                return no("Invalid port.");
             pattern.m_port = static_cast<std::uint16_t>(value);
         }
     }
@@ -127,7 +132,7 @@ std::optional<MatchPattern> MatchPattern::parse(std::string_view text)
     }
     if (!pattern.m_any_host) {
         if (host.empty() || host.find('*') != std::string_view::npos)
-            return std::nullopt;
+            return no("Invalid host wildcard.");
         if (host.size() >= 2 && host.front() == '[' && host.back() == ']')
             host = host.substr(1, host.size() - 2);
         pattern.m_host = lowered(host);
@@ -186,6 +191,27 @@ bool MatchPattern::matches(net::Url const& url) const
     if (url.query && glob_matches(m_path, path + "?" + *url.query, false))
         return true;
     return glob_matches(m_path, path, false);
+}
+
+bool MatchPattern::covers(MatchPattern const& other) const
+{
+    if (m_all_urls || m_text == other.m_text)
+        return true;
+    if (other.m_all_urls)
+        return false;
+    bool const web = other.m_scheme == "http" || other.m_scheme == "https" || other.m_scheme == "ws" || other.m_scheme == "wss";
+    if (m_any_scheme ? !(other.m_any_scheme || web) : other.m_any_scheme || m_scheme != other.m_scheme)
+        return false;
+    if (m_port && m_port != other.m_port)
+        return false;
+    if (m_any_host)
+        return true;
+    if (other.m_any_host)
+        return false;
+    if (m_host == other.m_host)
+        return m_subdomains || !other.m_subdomains;
+    return m_subdomains && other.m_host.size() > m_host.size() && other.m_host.ends_with(m_host)
+        && other.m_host[other.m_host.size() - m_host.size() - 1] == '.';
 }
 
 }

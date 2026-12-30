@@ -102,10 +102,15 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
         std::vector<MatchPattern> read;
         for (std::size_t i = 0; i < list->as_array().size(); ++i) {
             JsonValue const& one = list->as_array()[i];
-            std::optional<MatchPattern> pattern = one.is_string() ? MatchPattern::parse(one.as_string()) : std::nullopt;
+            std::string wrong = "It is not a match pattern.";
+            std::optional<MatchPattern> pattern = one.is_string() ? MatchPattern::parse(one.as_string(), &wrong) : std::nullopt;
+            if (pattern && loaded.entry.flavor == Flavor::Chrome && one.as_string().starts_with("chrome-extension:")) {
+                pattern.reset(); // no page there is an extension's to run scripts in
+                wrong = "Invalid scheme.";
+            }
             if (!pattern)
                 return named + " has invalid value for " + std::string(key) + "[" + std::to_string(i) + "]: "
-                    + (one.is_string() ? "Invalid match pattern \"" + one.as_string() + "\"." : std::string("It is not a match pattern."));
+                    + wrong;
             read.push_back(std::move(*pattern));
         }
         into = std::move(read);
@@ -182,6 +187,8 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
     flag("allFrames", how.all_frames);
     flag("matchOriginAsFallback", how.match_origin_as_fallback);
     flag("matchAboutBlank", how.match_about_blank);
+    if (how.match_origin_as_fallback && std::any_of(how.matches.begin(), how.matches.end(), [](MatchPattern const& one) { return !one.is_all_urls() && one.path() != "/*"; }))
+        return "The path component for scripts with 'match_origin_as_fallback' must be '*'.";
     if (JsonValue const* const when = from.get("runAt"); when && when->is_string()) {
         std::string const& name = when->as_string();
         how.run_at = name == "document_start" ? RunAt::DocumentStart : name == "document_end" ? RunAt::DocumentEnd : RunAt::DocumentIdle;
@@ -423,9 +430,9 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
         for (JsonValue const& one : list->as_array()) {
             JsonValue const* const id = one.is_object() ? one.get("id") : nullptr;
             if (!id || !id->is_string() || id->as_string().empty())
-                return failed("Script's ID must not be empty.");
+                return failed("Script's ID must not be empty");
             if (id->as_string().starts_with("_"))
-                return failed("Script's ID '" + id->as_string() + "' must not start with '_'.");
+                return failed("Script's ID '" + id->as_string() + "' must not start with '_'");
             if (std::any_of(read.begin(), read.end(), [&](RegisteredScript const& other) { return other.id == id->as_string(); }))
                 return failed("Duplicate script ID '" + id->as_string() + "'");
             auto const existing = find(id->as_string());
@@ -470,6 +477,8 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
         std::optional<std::set<std::string>> const wanted = wanted_ids(args);
         if (wanted) {
             for (std::string const& id : *wanted) {
+                if (id.starts_with("_"))
+                    return failed("Script's ID '" + id + "' must not start with '_'");
                 if (find(id) == mine.scripts.end())
                     return failed("Nonexistent script ID '" + id + "'");
             }

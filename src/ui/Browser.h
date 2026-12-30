@@ -707,6 +707,12 @@ public:
     // shows it — or empty; and the reader's answer to it: allowed, blocked,
     // or neither (the bar is closed, and the page may ask again).
     std::string notification_question() const;
+    // The question the bar under the toolbar asks, in full: an extension's,
+    // for more permissions, or else the page's in front; empty with no bar.
+    // The label of its second answer, and the reader's answer to it.
+    std::string question() const;
+    std::string question_refusal() const;
+    void answer_question(std::optional<bool> answer);
     // Which answer of the question bar the keyboard is on: "allow",
     // "block", "close", or "none" (for scripts).
     std::string question_focus() const;

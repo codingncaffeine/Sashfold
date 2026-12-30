@@ -166,15 +166,21 @@ void Requests::sync()
     for (Installed const& entry : list) {
         if (!entry.enabled)
             continue;
-        if (Extension* const known = find(entry.id)) {
-            known->works_private = entry.private_allowed && !entry.private_refused;
-            continue;
-        }
         std::shared_ptr<Loaded const> const loaded = m_store.open(entry.id);
         if (!loaded)
             continue;
         bool const plain = loaded->manifest.has_permission("declarativeNetRequest");
         bool const with_access = loaded->manifest.has_permission("declarativeNetRequestWithHostAccess");
+        if (Extension* const known = find(entry.id)) {
+            // (What it may do can have changed: the reader grants and takes back.)
+            known->loaded = loaded;
+            known->works_private = entry.private_allowed && !entry.private_refused;
+            known->all_need_access = with_access && !plain;
+            known->feedback = loaded->manifest.has_permission("declarativeNetRequestFeedback") || loaded->manifest.has_permission("activeTab");
+            if (!plain && !with_access)
+                std::erase_if(m_extensions, [&](Extension const& one) { return one.id == entry.id; });
+            continue;
+        }
         if (!plain && !with_access)
             continue;
         Extension extension;
@@ -198,6 +204,22 @@ void Requests::sync()
         return when(a) > when(b);
     });
     m_any_rules.store(!m_extensions.empty());
+}
+
+// What each listener's extension may do, read again when anything about
+// the extensions has changed. Called with the lock held.
+void Requests::refresh_listeners()
+{
+    std::uint64_t const now = m_store.changes();
+    if (now == m_listeners_seen)
+        return;
+    m_listeners_seen = now;
+    for (Listener& listener : m_listeners) {
+        if (std::shared_ptr<Loaded const> loaded = m_store.open(listener.extension))
+            listener.loaded = std::move(loaded);
+    }
+    std::erase_if(m_listeners, [](Listener const& one) { return !one.loaded->manifest.has_permission("webRequest"); });
+    m_listener_count.store(m_listeners.size());
 }
 
 void Requests::load(Extension& extension)
@@ -819,6 +841,7 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
         m_listener_count.store(m_listeners.size());
         net::Url const address = as_page_address(url);
         std::optional<net::Url> const initiator = pass.initiator.empty() ? std::nullopt : net::parse_url(pass.initiator);
+        refresh_listeners();
         for (Listener const& listener : m_listeners) {
             if (listener.event != event)
                 continue;

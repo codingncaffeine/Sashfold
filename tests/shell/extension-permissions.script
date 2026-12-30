@@ -1,0 +1,91 @@
+# What an extension asks for while it runs. From a press of the reader's it
+# asks for permissions its manifest says it may want later; the question is
+# in the bar under the toolbar, in the words an extension is added with, and
+# the popup that asks stays open below it. The fixture is
+# tests/fixtures/extensions/asker.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/asker
+assert-text Installed Asker 1.0.
+
+# Without a press there is no asking.
+press-extension 0
+advance 100
+in-panel page-script chrome.permissions.request(more).catch(error => console.log("unasked:" + error.message + " (end)"))
+advance 50
+assert-asks
+
+# Asked, and refused: nothing changes, and it may ask again.
+in-panel click-text more
+advance 50
+assert-asks Asker asks for permission to: Read and change your data on www.example.org; Read and change your bookmarks
+assert-golden goldens/extension-permissions.png 500 40 500 220
+click-question block
+advance 50
+assert-asks
+in-panel assert-console more:false (end)
+in-panel page-script tell()
+advance 50
+in-panel assert-console has:{"permissions":["storage"],"origins":[]}:false heard: (end)
+
+# Allowed too soon after it came up, the press is not taken for an answer.
+in-panel click-text more
+click-question allow
+advance 50
+assert-asks Asker asks for permission to: Read and change your data on www.example.org; Read and change your bookmarks
+
+# Allowed: the popup hears it, and its background.
+wait 600
+click-question allow
+advance 50
+assert-asks
+in-panel assert-console more:true (end)
+in-panel page-script tell()
+advance 50
+in-panel assert-console has:{"permissions":["storage","bookmarks"],"origins":["https://www.example.org/*"]}:true heard:added {"permissions":["bookmarks"],"origins":["https://www.example.org/*"]} (end)
+
+# What it has already is granted without a question.
+in-panel click-text more
+advance 50
+assert-asks
+in-panel assert-console more:true (end)
+
+# So is what neither browser asks about.
+in-panel click-text quietly
+advance 50
+assert-asks
+in-panel assert-console quiet:true (end)
+
+# What the manifest does not name cannot be asked for.
+in-panel click-text offered
+advance 50
+assert-asks
+in-panel assert-console never failed:Only permissions specified in the manifest may be requested. (end)
+
+# It gives back what it was granted, and not what it was added with.
+in-panel click-text back
+advance 50
+in-panel assert-console back:true (end)
+in-panel click-text own
+advance 50
+in-panel assert-console own failed:You cannot remove required permissions. (end)
+in-panel page-script tell()
+advance 50
+in-panel assert-console has:{"permissions":["storage","alarms"],"origins":[]}:false heard:added {"permissions":["alarms"],"origins":[]} | removed {"permissions":["bookmarks"],"origins":["https://www.example.org/*"]} (end)
+
+# The keyboard answers it too, and the reader takes it back at about:addons.
+in-panel click-text more
+advance 50
+key alt+shift+a
+assert-question-focus allow
+key enter
+advance 50
+assert-asks
+in-panel assert-console more:true (end)
+open about:addons
+assert-text You also let it: Read and change
+assert-text Read and change your bookmarks.
+click-text Take
+advance 50
+assert-text Asker is back to the permissions you added it with.

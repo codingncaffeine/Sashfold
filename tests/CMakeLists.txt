@@ -867,6 +867,18 @@ add_test(NAME shell_extension_frames
 add_test(NAME shell_extension_surface
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-surface.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_permissions
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-permissions.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_nested
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-nested.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_send
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-send.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_send_gecko
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-send-gecko.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_extension_menus
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-menus.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

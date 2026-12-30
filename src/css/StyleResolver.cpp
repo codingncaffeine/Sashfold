@@ -389,16 +389,18 @@ audio:not([controls]) { display: none !important }
 
 enum class CascadeRank : int {
     UserAgentNormal = 1,
-    AuthorNormal = 2,
-    StyleAttributeNormal = 3,
-    AuthorImportant = 4,
-    StyleAttributeImportant = 5,
-    UserAgentImportant = 6,
+    UserNormal = 2,
+    AuthorNormal = 3,
+    StyleAttributeNormal = 4,
+    AuthorImportant = 5,
+    StyleAttributeImportant = 6,
+    UserImportant = 7,
+    UserAgentImportant = 8,
     // css-cascade-5 §6.1: what animations set, above every normal
     // declaration and below the important ones; and what transitions set,
     // above everything.
-    Animation = 7,
-    Transition = 8,
+    Animation = 9,
+    Transition = 10,
 };
 
 // A sheet read once: its rules as parsed, and each qualified rule's
@@ -515,6 +517,7 @@ struct CompiledRule {
     SelectorList const* selectors = nullptr;
     std::vector<Declaration> const* declarations = nullptr;
     bool user_agent = false;
+    bool user = false; // of the user origin
     int order = 0; // rule order across all sheets
     // css-cascade-5 §6.4: the cascade layer's place among the layers, the
     // later the stronger for normal declarations; the rules in no layer
@@ -566,6 +569,7 @@ bool important_rank(int rank)
 {
     return rank == static_cast<int>(CascadeRank::AuthorImportant)
         || rank == static_cast<int>(CascadeRank::StyleAttributeImportant)
+        || rank == static_cast<int>(CascadeRank::UserImportant)
         || rank == static_cast<int>(CascadeRank::UserAgentImportant);
 }
 
@@ -619,26 +623,31 @@ private:
 };
 
 // Origin and importance, the cascade's first criterion: the built-in
-// sheet's normal declarations, the author's, the animations', the author's
-// important ones, the built-in sheet's important ones, the transitions'. A
+// sheet's normal declarations, the user's, the author's, the animations',
+// the author's important ones, the user's, the built-in sheet's, the
+// transitions'. A
 // style attribute is the author's.
 int origin_class(int rank)
 {
     switch (static_cast<CascadeRank>(rank)) {
     case CascadeRank::UserAgentNormal:
         return 0;
+    case CascadeRank::UserNormal:
+        return 1;
     case CascadeRank::AuthorNormal:
     case CascadeRank::StyleAttributeNormal:
-        return 1;
-    case CascadeRank::Animation:
         return 2;
+    case CascadeRank::Animation:
+        return 3;
     case CascadeRank::AuthorImportant:
     case CascadeRank::StyleAttributeImportant:
-        return 3;
-    case CascadeRank::UserAgentImportant:
         return 4;
-    case CascadeRank::Transition:
+    case CascadeRank::UserImportant:
         return 5;
+    case CascadeRank::UserAgentImportant:
+        return 6;
+    case CascadeRank::Transition:
+        return 7;
     }
     return 0;
 }
@@ -6315,13 +6324,14 @@ struct RuleSet {
     void compile_sheet(std::string_view text, bool user_agent, int& order,
         std::shared_ptr<net::Url const> const& base, std::optional<std::string> const& layer = std::nullopt,
         std::vector<std::string> const& layers_first = {}, dom::Node const* owner = nullptr,
-        std::vector<std::vector<ComponentValue>> const& scopes = {})
+        std::vector<std::vector<ComponentValue>> const& scopes = {}, bool user = false)
     {
         std::shared_ptr<PreparedSheet const> prepared = prepared_sheet(text);
         for (std::string const& name : layers_first)
             layer_path(0, name);
         Context context;
         context.user_agent = user_agent;
+        context.user = user;
         context.base = base;
         context.sheet = static_cast<std::uint32_t>(sheet_owners.size());
         sheet_owners.push_back(owner);
@@ -6484,6 +6494,7 @@ struct RuleSet {
     // What the rules being compiled sit inside.
     struct Context {
         bool user_agent = false;
+        bool user = false;
         std::shared_ptr<net::Url const> base;
         int layer = 0; // the layer node
         std::shared_ptr<ContainerRules const> containers; // the @container blocks the rules are inside
@@ -6498,6 +6509,7 @@ struct RuleSet {
         compiled.selectors = selectors;
         compiled.declarations = declarations;
         compiled.user_agent = context.user_agent;
+        compiled.user = context.user;
         compiled.order = order++;
         compiled.layer = context.layer;
         compiled.base = context.base;
@@ -7738,11 +7750,11 @@ struct Resolver {
         };
         dom::Node const* const outer_scope = shadow_scope();
         auto const as_itself = [&](CompiledRule const&, ComplexSelector const& selector) { return matches(selector, element); };
-        // The built-in sheet styles every element; the document's own
+        // The built-in sheet and the user's style every element; the document's own
         // sheets only the elements of the document's tree.
         set_shadow_scope(nullptr);
         indexed(set, [&](CompiledRule const& rule, ComplexSelector const& selector) {
-            return (tree == nullptr || rule.user_agent) && matches(selector, element);
+            return (tree == nullptr || rule.user_agent || rule.user) && matches(selector, element);
         });
         if (tree != nullptr) {
             if (RuleSet const* const own = set.scope_rules(*tree)) {
@@ -10477,6 +10489,10 @@ struct Resolver {
                     entry.rank = static_cast<int>(declaration.important
                             ? CascadeRank::UserAgentImportant
                             : CascadeRank::UserAgentNormal);
+                } else if (rule.user) {
+                    entry.rank = static_cast<int>(declaration.important
+                            ? CascadeRank::UserImportant
+                            : CascadeRank::UserNormal);
                 } else {
                     entry.rank = static_cast<int>(declaration.important
                             ? CascadeRank::AuthorImportant
@@ -10585,6 +10601,8 @@ struct Resolver {
             for (MatchedDeclaration const& entry : matched) {
                 if (entry.rank == static_cast<int>(CascadeRank::UserAgentNormal)
                     || entry.rank == static_cast<int>(CascadeRank::UserAgentImportant)
+                    || entry.rank == static_cast<int>(CascadeRank::UserNormal)
+                    || entry.rank == static_cast<int>(CascadeRank::UserImportant)
                     || entry.rank == static_cast<int>(CascadeRank::Animation)
                     || entry.rank == static_cast<int>(CascadeRank::Transition))
                     continue;
@@ -10746,6 +10764,9 @@ struct Resolver {
         case CascadeRank::UserAgentNormal:
         case CascadeRank::UserAgentImportant:
             return { 0, 0, 0, 0 };
+        case CascadeRank::UserNormal:
+        case CascadeRank::UserImportant:
+            return { 0, 1, 0, entry.layer };
         case CascadeRank::AuthorNormal:
         case CascadeRank::AuthorImportant:
             return { 1, entry.context, 0, entry.layer };
@@ -10775,12 +10796,14 @@ struct Resolver {
         std::vector<MatchedDeclaration> left;
         if (kind == Rollback::Origin) {
             // To the origin before: from the built-in sheet there is none;
-            // from the author's (its animations with it), the built-in
-            // sheet's normal declarations, which sort first.
+            // from the user's, the built-in sheet's normal declarations;
+            // from the author's (its animations with it), those and the
+            // user's, which sort first.
             if (user_agent)
                 return std::nullopt;
+            bool const user = rank == CascadeRank::UserNormal || rank == CascadeRank::UserImportant;
             for (MatchedDeclaration const& other : all) {
-                if (origin_class(other.rank) != 0)
+                if (origin_class(other.rank) > (user ? 0 : 1))
                     break;
                 left.push_back(other);
             }
@@ -18777,7 +18800,7 @@ StyleSet::StyleSet(std::vector<SheetSource> const& sheets, MediaContext const& m
     for (SheetSource const& sheet : sheets) {
         std::shared_ptr<net::Url const> const base
             = sheet.url ? std::make_shared<net::Url const>(*sheet.url) : nullptr;
-        m_rules->compile_sheet(sheet.text, false, order, base, sheet.layer, sheet.layers_first, sheet.owner, sheet.scopes);
+        m_rules->compile_sheet(sheet.text, false, order, base, sheet.layer, sheet.layers_first, sheet.owner, sheet.scopes, sheet.user);
     }
     m_rules->finish_layers();
     m_rules->build_index();

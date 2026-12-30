@@ -194,3 +194,17 @@ move 646 84
 assert-cursor text
 move 820 120
 assert-cursor default
+
+# One whose width in pixels is at most all of its room is that wide too: the
+# room is made for it, and not the other way around.
+open about:addons
+install-extension ../fixtures/extensions/snug
+press-extension 3
+assert-panel Snug 374x50 at 517,74
+
+# A popup made for the one browser is as wide as its text asks to be in one
+# line, and made for the other as narrow as it can be without overflowing.
+open about:addons
+install-extension ../fixtures/extensions/flowing
+press-extension 4
+assert-panel Flowing 300x45 at 591,74

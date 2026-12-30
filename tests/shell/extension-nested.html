@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<title>Nested</title>
+<div id="said"></div>
+<script>
+addEventListener("message", event => {
+    document.getElementById("said").appendChild(document.createElement("p")).textContent = event.data;
+});
+</script>
+<iframe src="extension-nested-frame.html" width="500" height="60"></iframe>

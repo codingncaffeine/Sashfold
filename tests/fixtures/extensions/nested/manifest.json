@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Nested",
+  "version": "1.0",
+  "description": "A fixture whose pages are in frames: of a page of its own, and of the pages it runs on.",
+  "permissions": ["storage"],
+  "options_page": "outer.html",
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["file:///*extension-nested.html"], "js": ["content.js"] }],
+  "web_accessible_resources": [{ "resources": ["inner.html"], "matches": ["<all_urls>"] }]
+}

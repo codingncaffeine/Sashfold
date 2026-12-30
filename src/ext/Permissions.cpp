@@ -1,5 +1,8 @@
 #include "ext/Permissions.h"
 
+#include "core/Json.h"
+#include "ext/Bus.h"
+
 #include <algorithm>
 #include <array>
 
@@ -12,7 +15,7 @@ struct Warning {
     std::string_view words;
 };
 
-constexpr std::array<Warning, 22> warnings { {
+constexpr std::array<Warning, 25> warnings { {
     { "tabs", "Read your browsing history" },
     { "webNavigation", "Read your browsing history" },
     { "history", "Read and change your browsing history" },
@@ -35,6 +38,9 @@ constexpr std::array<Warning, 22> warnings { {
     { "browsingData", "Clear your browsing history, cookies and related data" },
     { "desktopCapture", "Capture content of your screen" },
     { "pageCapture", "Read and change all your data on all websites" },
+    { "tabCapture", "Read and change all your data on all websites" },
+    { "contentSettings", "Change what websites are allowed to do" },
+    { "userScripts", "Run scripts from other sources on the sites it can read" },
 } };
 
 // A pattern's host as a reader would say it: "example.org", or "all sites
@@ -103,6 +109,96 @@ std::vector<std::string> permission_warnings(Manifest const& manifest)
         }
     }
     return out;
+}
+
+std::optional<Access> read_access(JsonValue const& from, std::string& problem)
+{
+    Access access;
+    if (JsonValue const* const names = from.get("permissions"); names && names->is_array()) {
+        for (JsonValue const& name : names->as_array()) {
+            if (name.is_string() && std::find(access.permissions.begin(), access.permissions.end(), name.as_string()) == access.permissions.end())
+                access.permissions.push_back(name.as_string());
+        }
+    }
+    if (JsonValue const* const origins = from.get("origins"); origins && origins->is_array()) {
+        for (JsonValue const& origin : origins->as_array()) {
+            if (!origin.is_string())
+                continue;
+            std::optional<MatchPattern> pattern = MatchPattern::parse(origin.as_string());
+            if (!pattern) {
+                problem = "Invalid value for origin pattern " + origin.as_string() + ".";
+                return std::nullopt;
+            }
+            if (std::find(access.origins.begin(), access.origins.end(), *pattern) == access.origins.end())
+                access.origins.push_back(std::move(*pattern));
+        }
+    }
+    return access;
+}
+
+std::string access_json(Access const& access)
+{
+    std::string out = "{\"permissions\":[";
+    for (std::size_t i = 0; i < access.permissions.size(); ++i)
+        out += (i ? "," : "") + json_quoted(access.permissions[i]);
+    out += "],\"origins\":[";
+    for (std::size_t i = 0; i < access.origins.size(); ++i)
+        out += (i ? "," : "") + json_quoted(access.origins[i].text());
+    return out + "]}";
+}
+
+namespace {
+
+bool any_covers(std::vector<MatchPattern> const& patterns, MatchPattern const& wanted)
+{
+    return std::any_of(patterns.begin(), patterns.end(), [&](MatchPattern const& pattern) { return pattern.covers(wanted); });
+}
+
+}
+
+Access access_of(Manifest const& manifest)
+{
+    return Access { manifest.permissions, manifest.host_permissions };
+}
+
+Access missing_from(Manifest const& manifest, Access const& wanted)
+{
+    Access out;
+    for (std::string const& permission : wanted.permissions) {
+        if (!manifest.has_permission(permission))
+            out.permissions.push_back(permission);
+    }
+    for (MatchPattern const& origin : wanted.origins) {
+        if (!any_covers(manifest.host_permissions, origin))
+            out.origins.push_back(origin);
+    }
+    return out;
+}
+
+bool holds(Manifest const& manifest, Access const& wanted)
+{
+    return missing_from(manifest, wanted).empty();
+}
+
+std::optional<std::string> not_offered(Manifest const& manifest, Access const& wanted)
+{
+    for (std::string const& permission : wanted.permissions) {
+        if (!manifest.asks_for(permission))
+            return permission;
+    }
+    for (MatchPattern const& origin : wanted.origins) {
+        if (!any_covers(manifest.host_permissions, origin) && !any_covers(manifest.optional_host_permissions, origin))
+            return origin.text();
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string> access_warnings(Access const& access)
+{
+    Manifest asked;
+    asked.permissions = access.permissions;
+    asked.host_permissions = access.origins;
+    return permission_warnings(asked);
 }
 
 }

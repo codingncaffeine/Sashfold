@@ -8,7 +8,8 @@ namespace sashfold::ext {
 namespace {
 
 constexpr std::string_view no_receiver = "Could not establish connection. Receiving end does not exist.";
-constexpr std::string_view port_closed = "The message port closed before a response was received.";
+constexpr std::string_view port_closed
+    = "A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received";
 
 void call_all(std::vector<std::function<void()>> const& wakes)
 {
@@ -58,11 +59,13 @@ std::uint64_t Bus::join(Context context, std::function<void()> wake)
 {
     std::lock_guard lock(m_mutex);
     context.id = m_next++;
+    context.joined = std::chrono::steady_clock::now();
     std::uint64_t const id = context.id;
-    std::vector<std::string> inbox;
+    std::deque<std::pair<std::uint64_t, std::string>> inbox;
     if (context.kind == ContextKind::Background) {
         if (auto const greeting = m_greetings.find(context.extension); greeting != m_greetings.end()) {
-            inbox = std::move(greeting->second);
+            for (std::string& event : greeting->second)
+                inbox.emplace_back(++m_event, std::move(event));
             m_greetings.erase(greeting);
         }
     }
@@ -75,7 +78,7 @@ void Bus::leave_event(std::uint64_t to, std::string event, std::vector<std::func
     auto const member = m_members.find(to);
     if (member == m_members.end())
         return;
-    member->second.inbox.push_back(std::move(event));
+    member->second.inbox.emplace_back(++m_event, std::move(event));
     wakes.push_back(member->second.wake);
 }
 
@@ -88,6 +91,8 @@ void Bus::finish_request(std::uint64_t request, Request& state, bool closed, std
         event += ",\"error\":" + json_quoted(port_closed);
     else if (!state.heard)
         event += ",\"error\":" + json_quoted(no_receiver);
+    else
+        event += ",\"unanswered\":true";
     event += "}";
     leave_event(state.from, std::move(event), wakes);
     m_requests.erase(request);
@@ -160,7 +165,34 @@ std::vector<std::string> Bus::take(std::uint64_t id)
     auto const member = m_members.find(id);
     if (member == m_members.end())
         return {};
-    return std::exchange(member->second.inbox, {});
+    std::vector<std::string> events;
+    for (auto& [number, event] : std::exchange(member->second.inbox, {}))
+        events.push_back(std::move(event));
+    return events;
+}
+
+std::uint64_t Bus::last_event() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_event;
+}
+
+std::optional<std::pair<std::uint64_t, std::string>> Bus::take_first(std::vector<std::uint64_t> const& ids, std::uint64_t last)
+{
+    std::lock_guard lock(m_mutex);
+    auto first = m_members.end();
+    for (std::uint64_t const id : ids) {
+        auto const member = m_members.find(id);
+        if (member == m_members.end() || member->second.inbox.empty() || member->second.inbox.front().first > last)
+            continue;
+        if (first == m_members.end() || member->second.inbox.front().first < first->second.inbox.front().first)
+            first = member;
+    }
+    if (first == m_members.end())
+        return std::nullopt;
+    std::pair<std::uint64_t, std::string> taken { first->first, std::move(first->second.inbox.front().second) };
+    first->second.inbox.pop_front();
+    return taken;
 }
 
 bool Bus::waiting() const
@@ -242,15 +274,31 @@ void Bus::post_all(std::string_view extension, std::string const& event, std::fu
         for (auto& [id, member] : m_members) {
             if (member.context.extension != extension || (wanted && !wanted(member.context)))
                 continue;
-            member.inbox.push_back(event);
+            member.inbox.emplace_back(++m_event, event);
             wakes.push_back(member.wake);
         }
     }
     call_all(wakes);
 }
 
+void Bus::tab_is(std::uint64_t tab, std::string for_chrome, std::string for_firefox)
+{
+    std::lock_guard lock(m_mutex);
+    if (for_chrome.empty() && for_firefox.empty())
+        m_tabs.erase(tab);
+    else
+        m_tabs[tab] = { std::move(for_chrome), std::move(for_firefox) };
+}
+
+std::string Bus::tab_told(std::uint64_t tab, bool chrome) const
+{
+    std::lock_guard lock(m_mutex);
+    auto const found = m_tabs.find(tab);
+    return found == m_tabs.end() ? std::string() : chrome ? found->second.first : found->second.second;
+}
+
 std::uint64_t Bus::send_message(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view message_json,
-    std::string_view sender_json)
+    std::string_view sender_json, bool external)
 {
     std::vector<std::function<void()>> wakes;
     std::uint64_t request = 0;
@@ -267,7 +315,7 @@ std::uint64_t Bus::send_message(std::uint64_t from, std::vector<std::uint64_t> c
         request = m_next++;
         std::string const event = "{\"type\":\"message\",\"request\":" + std::to_string(request) + ",\"message\":"
             + std::string(message_json.empty() ? std::string_view("null") : message_json) + ",\"sender\":"
-            + std::string(sender_json.empty() ? std::string_view("{}") : sender_json) + "}";
+            + std::string(sender_json.empty() ? std::string_view("{}") : sender_json) + (external ? ",\"external\":true}" : "}");
         for (std::uint64_t const target : state.asked)
             leave_event(target, event, wakes);
         m_requests[request] = std::move(state);
@@ -276,7 +324,7 @@ std::uint64_t Bus::send_message(std::uint64_t from, std::vector<std::uint64_t> c
     return request;
 }
 
-void Bus::respond(std::uint64_t request, std::uint64_t from, std::string_view result_json)
+void Bus::respond(std::uint64_t request, std::uint64_t from, std::string_view result_json, std::optional<std::string> const& error)
 {
     std::vector<std::function<void()>> wakes;
     {
@@ -285,7 +333,9 @@ void Bus::respond(std::uint64_t request, std::uint64_t from, std::string_view re
         if (found == m_requests.end() || (!found->second.asked.contains(from) && !found->second.later.contains(from)))
             return;
         std::string event = "{\"type\":\"reply\",\"id\":" + std::to_string(request);
-        if (!result_json.empty())
+        if (error)
+            event += ",\"error\":" + json_quoted(*error);
+        else if (!result_json.empty())
             event += ",\"result\":" + std::string(result_json);
         event += "}";
         leave_event(found->second.from, std::move(event), wakes);
@@ -315,7 +365,7 @@ void Bus::decline(std::uint64_t request, std::uint64_t from, Declined how)
 }
 
 std::uint64_t Bus::open_port(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view name_json,
-    std::string_view sender_json)
+    std::string_view sender_json, bool external)
 {
     std::vector<std::function<void()>> wakes;
     std::uint64_t port = 0;
@@ -332,7 +382,7 @@ std::uint64_t Bus::open_port(std::uint64_t from, std::vector<std::uint64_t> cons
         port = m_next++;
         std::string const event = "{\"type\":\"connect\",\"port\":" + std::to_string(port) + ",\"name\":"
             + std::string(name_json.empty() ? std::string_view("\"\"") : name_json) + ",\"sender\":"
-            + std::string(sender_json.empty() ? std::string_view("{}") : sender_json) + "}";
+            + std::string(sender_json.empty() ? std::string_view("{}") : sender_json) + (external ? ",\"external\":true}" : "}");
         for (std::uint64_t const target : state.asked)
             leave_event(target, event, wakes);
         m_ports[port] = std::move(state);

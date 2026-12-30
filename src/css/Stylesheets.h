@@ -55,6 +55,9 @@ struct SheetSource {
     // for the keyword alone. The rules are scoped by them as by an @scope
     // block around the sheet, their selectors read as written.
     std::vector<std::vector<ComponentValue>> scopes;
+    // css-cascade-5 §6.1: whether the sheet is of the user origin, the
+    // reader's, and not the author's.
+    bool user = false;
     // The node the sheet came with: a style or link element, whose parent
     // an @scope block that names no start is scoped to (css-cascade-6
     // §3.5.4). A sheet an @import brought in has its importer's.

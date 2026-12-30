@@ -114,10 +114,10 @@ std::uint32_t little_endian_32(std::span<std::uint8_t const> bytes)
 
 }
 
-std::optional<std::string> normalize_package_path(std::string_view path)
+std::optional<std::string> normalize_package_path(std::string_view path, bool literal)
 {
     // A query or a fragment is the URL's, not the file's.
-    if (std::size_t const cut = path.find_first_of("?#"); cut != std::string_view::npos)
+    if (std::size_t const cut = literal ? std::string_view::npos : path.find_first_of("?#"); cut != std::string_view::npos)
         path = path.substr(0, cut);
     std::vector<std::string_view> parts;
     while (!path.empty()) {
@@ -326,9 +326,9 @@ std::optional<Package> Package::open_path(std::string const& path, std::vector<s
     return open_archive(std::move(*bytes), where.filename().string(), problems);
 }
 
-std::optional<std::vector<std::uint8_t>> Package::read(std::string_view path, std::size_t max_size) const
+std::optional<std::vector<std::uint8_t>> Package::read(std::string_view path, std::size_t max_size, bool literal) const
 {
-    std::optional<std::string> const plain = normalize_package_path(path);
+    std::optional<std::string> const plain = normalize_package_path(path, literal);
     if (!plain)
         return std::nullopt;
     if (m_archive) {
@@ -351,9 +351,9 @@ std::optional<std::vector<std::uint8_t>> Package::read(std::string_view path, st
     return file_bytes(real, max_size);
 }
 
-std::optional<std::string> Package::read_text(std::string_view path, std::size_t max_size) const
+std::optional<std::string> Package::read_text(std::string_view path, std::size_t max_size, bool literal) const
 {
-    std::optional<std::vector<std::uint8_t>> const bytes = read(path, max_size);
+    std::optional<std::vector<std::uint8_t>> const bytes = read(path, max_size, literal);
     if (!bytes)
         return std::nullopt;
     return std::string(bytes->begin(), bytes->end());

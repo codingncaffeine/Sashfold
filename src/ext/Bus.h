@@ -25,7 +25,9 @@
 //
 // Every member may be called from any thread.
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -53,6 +55,7 @@ struct Context {
     bool private_tab = false;
     bool user_script = false; // a world user scripts run in, not the extension's own scripts
     bool offscreen = false; // a document made through the offscreen API
+    std::chrono::steady_clock::time_point joined {}; // when; given by join
 };
 
 // How a listener answered a message it was handed.
@@ -72,6 +75,12 @@ public:
     void leave(std::uint64_t id);
     // The events left for it since it last took them, in order.
     std::vector<std::string> take(std::uint64_t id);
+    // Of the events left for any of these, the one that was left first, and
+    // whose it is: a tab's documents hear things in the order they were
+    // said. Only of those numbered up to `last` (last_event()): what comes
+    // of handing one over is for the next round.
+    std::optional<std::pair<std::uint64_t, std::string>> take_first(std::vector<std::uint64_t> const& ids, std::uint64_t last);
+    std::uint64_t last_event() const;
     // Whether any context has events it has not taken; whether this one has.
     bool waiting() const;
     bool waiting(std::uint64_t id) const;
@@ -86,6 +95,12 @@ public:
     // Changes what is known of a context that stays: its page went elsewhere.
     void moved(std::uint64_t id, std::string url);
 
+    // --- The tabs a sender is in ---------------------------------------------------
+    // What the shell says of a tab, as the API describes one, for Chrome's
+    // extensions and for Firefox's; both empty when the tab is gone.
+    void tab_is(std::uint64_t tab, std::string for_chrome, std::string for_firefox);
+    std::string tab_told(std::uint64_t tab, bool chrome) const;
+
     // A number no call, message or port has had.
     std::uint64_t new_id();
     void post(std::uint64_t to, std::string event);
@@ -96,18 +111,19 @@ public:
     // Hands the message to each of `to`. The request's number, by which the
     // sender is later sent one "reply"; 0 when there is no one to hand it to.
     std::uint64_t send_message(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view message_json,
-        std::string_view sender_json);
-    // A receiver's answer: the first one is the sender's reply.
-    void respond(std::uint64_t request, std::uint64_t from, std::string_view result_json);
+        std::string_view sender_json, bool external = false);
+    // A receiver's answer: the first one is the sender's reply. Or, with
+    // `error`, that it failed, and how.
+    void respond(std::uint64_t request, std::uint64_t from, std::string_view result_json, std::optional<std::string> const& error = std::nullopt);
     // A receiver that does not answer now. Once none is left that may, the
-    // sender is told: no answer, or that no one was listening.
+    // sender is told: no answer ("unanswered"), or that no one was listening.
     void decline(std::uint64_t request, std::uint64_t from, Declined how);
 
     // --- Ports -------------------------------------------------------------------
     // Opens a port from `from` to each of `to`, who hear "connect". Its
     // number; 0 when there is no one to connect to.
     std::uint64_t open_port(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view name_json,
-        std::string_view sender_json);
+        std::string_view sender_json, bool external = false);
     // A receiver takes the port (it has a listener for it), or does not.
     void accept_port(std::uint64_t port, std::uint64_t from);
     void decline_port(std::uint64_t port, std::uint64_t from);
@@ -119,7 +135,7 @@ private:
     struct Member {
         Context context;
         std::function<void()> wake;
-        std::vector<std::string> inbox;
+        std::deque<std::pair<std::uint64_t, std::string>> inbox; // each event by its number, which grows
     };
     struct Request {
         std::uint64_t from = 0;
@@ -144,7 +160,9 @@ private:
     std::map<std::uint64_t, Request> m_requests;
     std::map<std::uint64_t, Port> m_ports;
     std::map<std::string, std::vector<std::string>, std::less<>> m_greetings;
+    std::map<std::uint64_t, std::pair<std::string, std::string>> m_tabs;
     std::uint64_t m_next = 1;
+    std::uint64_t m_event = 0; // the last one left for anybody
 };
 
 // A text as a JSON string, for the events and answers put together by hand.

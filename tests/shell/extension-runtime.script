@@ -80,8 +80,8 @@ assert-tabs 1
 page-script chrome.runtime.sendMessage({kind: "events"}).then(e => console.log("after:" + e.filter(x => x.startsWith("removed") || x.startsWith("activated")).join(" ")))
 assert-console after:activated:number activated:number removed:false
 # What it may not open, and a tab that is not there.
-page-script chrome.tabs.create({url: "file:///etc/hostname"}).catch(e => chrome.tabs.get(987654).catch(f => console.log("refused:" + e.message.slice(0, 11) + ":" + f.message)))
-assert-console refused:Illegal URL:No tab with id: 987654.
+page-script chrome.tabs.create({url: "file:///etc/hostname"}).catch(e => chrome.tabs.get(987654).catch(f => console.log("refused:" + e.message + ":" + f.message)))
+assert-console refused:Cannot navigate to a file URL without local file access.:No tab with id: 987654.
 page-script chrome.windows.getCurrent({populate: true}).then(w => chrome.windows.getAll().then(all => console.log("window:" + w.id + ":" + w.type + ":" + w.tabs.length + ":" + all.length)))
 assert-console window:1:normal:1:1
 
@@ -147,14 +147,14 @@ assert-console back:Content page:undefined
 # way, a line of code. A page it was not let onto refuses.
 press-extension 0
 in-panel assert-title Runner popup
-in-panel page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: (a, b) => document.title + ":" + (a + b) + ":" + typeof chrome.runtime.id + ":" + typeof window.pageSecret, args: [2, 3]})).then(r => console.log("ran:" + JSON.stringify(r)))
-in-panel assert-console ran:[{"frameId":0,"result":"Content page:5:string:undefined"}]
-in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.insertCSS({target: {tabId: t[0].id}, css: "#b { color: rgb(9, 8, 7) }"}).then(() => chrome.tabs.executeScript(t[0].id, {code: "document.head.lastElementChild.textContent"}))).then(r => console.log("styled:" + JSON.stringify(r)))
-in-panel assert-console styled:["#b { color: rgb(9, 8, 7) }"]
-in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, world: "MAIN", func: () => { window.sentIn = typeof pageSecret; }})).then(r => chrome.scripting.executeScript({target: {tabId: 987654}, func: () => 1}).catch(e => console.log("main:" + JSON.stringify(r) + ":" + e.message)))
-in-panel assert-console main:[{"frameId":0}]:No tab with id: 987654.
-in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: () => { throw new Error("from inside"); }})).catch(e => console.log("threw:" + e.message))
-in-panel assert-console threw:from inside
+in-panel page-script chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: (a, b) => document.title + ":" + (a + b) + ":" + typeof chrome.runtime.id + ":" + typeof window.pageSecret, args: [2, 3]})).then(r => console.log("ran:" + JSON.stringify(r[0].result) + r.length + r[0].frameId + r[0].documentId.length))
+in-panel assert-console ran:"Content page:5:string:undefined"1032
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.insertCSS({target: {tabId: t[0].id}, css: "#b { color: rgb(9, 8, 7) }"}).then(() => chrome.tabs.executeScript(t[0].id, {code: "getComputedStyle(document.getElementById('b')).color"}))).then(r => console.log("styled:" + JSON.stringify(r)))
+in-panel assert-console styled:["rgb(9, 8, 7)"]
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, world: "MAIN", func: () => { window.sentIn = typeof pageSecret; }})).then(r => chrome.scripting.executeScript({target: {tabId: 987654}, func: () => 1}).catch(e => console.log("main:" + JSON.stringify(r[0].result) + ":" + e.message)))
+in-panel assert-console main:null:No tab with id: 987654
+in-panel page-script chrome.tabs.query({active: true}).then(t => chrome.scripting.executeScript({target: {tabId: t[0].id}, func: () => { throw new Error("from inside"); }})).then(r => console.log("threw:" + r.length + r[0].result))
+in-panel assert-console threw:1null
 # An alarm of the popup's own.
 in-panel page-script chrome.alarms.onAlarm.addListener(a => console.log("alarm:" + a.name)); chrome.alarms.create("soon", {when: Date.now() + 20}); chrome.alarms.getAll().then(all => console.log("set:" + all.length + ":" + all[0].name))
 in-panel assert-console set:1:soon

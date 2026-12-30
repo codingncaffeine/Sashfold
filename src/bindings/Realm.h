@@ -279,9 +279,9 @@ class Realm;
 
 // The points of a frame's document the page's host is told of
 // (HostHooks::frame_point): before the first of its scripts runs, once its
-// tree is whole, and when it is gone — its frame closed, or gone on to
+// tree is whole, once it has loaded, and when it is gone — its frame closed, or gone on to
 // another document.
-enum class FramePoint : std::uint8_t { Start, End, Gone };
+enum class FramePoint : std::uint8_t { Start, Read, End, Gone };
 
 // The frame a fetch is being asked for, while a frame's realm asks the
 // page's host for one: the element the frame is in. Null while the page's
@@ -577,10 +577,20 @@ struct HostHooks {
     // to run ahead of the page's scripts (an extension's, in a world of its
     // own) is run.
     std::function<void()> before_scripts;
+    // Called when the document has been read and its DOMContentLoaded has
+    // been heard, with its pictures and frames still to come.
+    std::function<void()> content_loaded;
     // The same of each of the page's frames, however deep, and more: see
     // FramePoint. `container` is the element the frame is in, which stays
     // the same through every document the frame shows.
     std::function<void(Realm& frame, dom::Element const& container, FramePoint point)> frame_point;
+    // Asked of the page's host for each document one of its frames, however
+    // deep, is about to show: a frame whose document is an extension's own
+    // is given that extension's hooks (`extension` and the rest, below), so
+    // that it has the extension API wherever it is embedded. `origin` is the
+    // origin the document will have, which is nobody's in a sandbox.
+    std::function<void(HostHooks& frame_hooks, net::Url const& address, net::Url const& origin, dom::Element const& container,
+        dom::Document const& document)> dress_frame;
 
     // A page of the browser's own that changes in place (the new-tab page):
     // what its script asks, in the words of its address's query, and the
@@ -816,6 +826,8 @@ public:
     dom::Document& document();
     // The document's URL as scripts see it: history.pushState moves it.
     net::Url const& url() const;
+    // The document's origin as it is written: "null" for an opaque one.
+    std::string origin_text() const;
     // What the document's relative URLs are resolved against (HTML §2.4.3):
     // its own URL, or the href of its base element.
     net::Url const& base_url() const;
@@ -933,6 +945,20 @@ public:
     // extension, an event of the API. Nothing where the page is no
     // extension's.
     void extension_event(std::string_view json);
+    // Scripts an extension sends in, run one after the other as scripts of
+    // this world, and the value of the last handed to `done`: as the JSON
+    // text of its plain data, or `cloned`, as the text of a structured
+    // clone in base64, quoted. A promise is waited for when `wait` says so.
+    // `cloned` too says that one that throws ends the row, its words given
+    // to `done` as the error; else it is the page's console that hears of
+    // it, and its value is null. `done` may be called later, or never: the
+    // document may go first.
+    struct InjectedScript {
+        std::string source;
+        std::string name;
+    };
+    void run_injected(std::vector<InjectedScript> const& scripts, bool cloned, bool wait,
+        std::function<void(std::string const& result, std::string const& error)> done);
     // This realm's own waiting asks settled (the page's answer, told to a
     // frame of its origin that asked through it).
     void answer_notification_asks(std::string_view state);

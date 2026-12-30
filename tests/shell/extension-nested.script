@@ -1,0 +1,25 @@
+# An extension's page in a frame has the extension API as it has in a tab:
+# in a page of the extension's own, and in a page of the web that the
+# extension's script put the frame into. A sandboxed frame has an origin of
+# its own and gets nothing, and neither does a frame of the web's. The
+# fixture is tests/fixtures/extensions/nested.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/nested
+assert-text Installed Nested 1.0.
+click-text Options
+advance 100
+assert-title Outer
+assert-text Nested answered a frame inside of inner.html. Origin its own
+assert-text A frame has no API. Origin none
+
+# It hears what its extension says to its pages.
+page-script chrome.runtime.sendMessage({ told: "something" })
+advance 100
+assert-text A frame heard something. Origin its own
+
+open extension-nested.html
+advance 200
+assert-text The page's own frame has no API.
+assert-text Nested answered a frame inside of inner.html.

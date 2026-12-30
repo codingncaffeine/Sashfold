@@ -273,14 +273,13 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
 
     // The bars that are open.
     if (c.permission_bar.width > 0) {
-        std::string const site = browser.notification_question();
-        NodeId const bar = add("permission", frame, Role::Alert, site + " wants to show notifications", c.permission_bar).id;
+        NodeId const bar = add("permission", frame, Role::Alert, browser.question(), c.permission_bar).id;
         add("permission-allow", bar, Role::Button, "Allow", c.permission_allow,
-            [](Browser& b, platform::WindowAction const&) { b.answer_notification_question(true); });
-        add("permission-block", bar, Role::Button, "Block", c.permission_block,
-            [](Browser& b, platform::WindowAction const&) { b.answer_notification_question(false); });
+            [](Browser& b, platform::WindowAction const&) { b.answer_question(true); });
+        add("permission-block", bar, Role::Button, browser.question_refusal(), c.permission_block,
+            [](Browser& b, platform::WindowAction const&) { b.answer_question(false); });
         add("permission-close", bar, Role::Button, "Not now", c.permission_close,
-            [](Browser& b, platform::WindowAction const&) { b.answer_notification_question(std::nullopt); });
+            [](Browser& b, platform::WindowAction const&) { b.answer_question(std::nullopt); });
     }
     if (c.find_bar.width > 0) {
         NodeId const bar = add("find", frame, Role::Toolbar, "Find in page", c.find_bar).id;

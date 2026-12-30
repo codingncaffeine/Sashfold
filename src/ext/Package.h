@@ -53,8 +53,10 @@ public:
     // The file of that path ("popup.html", "/icons/16.png", "a/./b.js"), or
     // nullopt when there is none, it lies outside the package, or it is
     // larger than `max_size`.
-    std::optional<std::vector<std::uint8_t>> read(std::string_view path, std::size_t max_size = 64u << 20) const;
-    std::optional<std::string> read_text(std::string_view path, std::size_t max_size = 16u << 20) const;
+    // `literal`: the path is a file's name as it is, and no part of a URL:
+    // a # or a ? in it is the name's.
+    std::optional<std::vector<std::uint8_t>> read(std::string_view path, std::size_t max_size = 64u << 20, bool literal = false) const;
+    std::optional<std::string> read_text(std::string_view path, std::size_t max_size = 16u << 20, bool literal = false) const;
     bool has(std::string_view path) const;
     // Every file's path, folders left out, in the package's own order.
     std::vector<std::string> files() const;
@@ -70,7 +72,7 @@ private:
 // A path inside a package made plain: forward slashes, no leading one, `.`
 // parts dropped and `..` resolved. Nullopt for one that would leave the
 // package, or names nothing.
-std::optional<std::string> normalize_package_path(std::string_view path);
+std::optional<std::string> normalize_package_path(std::string_view path, bool literal = false);
 
 // Chrome's identity for a public key: the first sixteen bytes of its
 // SHA-256, each half-byte written as a letter from `a` to `p`.

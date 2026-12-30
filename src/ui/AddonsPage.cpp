@@ -76,6 +76,8 @@ AddonsRequest addons_request_of(std::optional<std::string> const& url_query)
             request.private_on = value;
         else if (name == "private-off" && !value.empty())
             request.private_off = value;
+        else if (name == "take-back" && !value.empty())
+            request.take_back = value;
         else if (name == "remove" && !value.empty())
             request.remove = value;
         else if (name == "sure")
@@ -127,7 +129,7 @@ std::string addons_page(AddonsPageContent const& content)
     }
     if (!content.runs) {
         body += "<p class=\"notice\">Extensions run here: their background, their toolbar buttons, their own pages, and their scripts in "
-                "the pages you visit. Their control over network requests, which blockers rely on, is still being built.</p>\n";
+                "the pages you visit. They can also block and change what those pages load.</p>\n";
     }
 
     std::size_t on = 0;
@@ -176,6 +178,13 @@ std::string addons_page(AddonsPageContent const& content)
         else
             body += "Kept out of private tabs.";
         body += "</div>";
+        // What the reader let it have since, where that is anything they were asked about.
+        if (std::vector<std::string> const since = ext::access_warnings(entry.granted); !since.empty()) {
+            body += "<div class=\"sub path\">You also let it: ";
+            for (std::size_t i = 0; i < since.size(); ++i)
+                body += (i ? "; " : "") + escaped(since[i]);
+            body += ". <a href=\"" + escaped(asking("take-back", entry.id)) + "\">Take that back</a></div>";
+        }
         if (asked) {
             body += "<div class=\"acts\"><span class=\"sure\">Remove " + escaped(entry.name) + "? What it has stored goes with it.</span> "
                 "<a class=\"button danger\" href=\"" + escaped(asking("remove", entry.id) + "&sure=1") + "\">Remove</a>"

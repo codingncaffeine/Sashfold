@@ -71,6 +71,6 @@ bool is_shell_method(std::string_view method);
 
 // What a context says of itself to whoever it sends a message: the
 // `sender` a listener is handed.
-std::string sender_json(Context const& context);
+std::string sender_json(Context const& context, std::string const& tab = {});
 
 }

@@ -121,6 +121,8 @@
 #include <numbers>
 #include <ranges>
 #include <set>
+#include <iomanip>
+#include <sstream>
 #include <memory>
 #include <thread>
 #include <unordered_set>
@@ -678,6 +680,46 @@ struct Browser::Impl {
         }
     };
 
+    // What an extension waits for from a page: said once, and if the page
+    // goes before it could be, that is said when the last of it goes.
+    struct PageAnswer {
+        std::shared_ptr<ext::Store> store;
+        std::uint64_t to = 0; // the context that asked, and
+        std::uint64_t reply = 0; // the reply it waits for
+        std::string gone = "The tab was closed.";
+        bool said = false;
+        PageAnswer() = default;
+        PageAnswer(PageAnswer const&) = delete;
+        PageAnswer& operator=(PageAnswer const&) = delete;
+        ~PageAnswer() { fail(gone); }
+        void say(std::string const& rest)
+        {
+            if (!std::exchange(said, true) && store && reply != 0)
+                store->bus().post(to, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + rest + "}");
+        }
+        void result(std::string const& json) { say(",\"result\":" + json); }
+        void fail(std::string const& words) { say(",\"error\":" + ext::json_quoted(words)); }
+    };
+
+    // What an extension sends into a page: scripts to be run there, or
+    // style sheets to be put on or taken off.
+    struct Injection {
+        std::string extension;
+        std::vector<bindings::Realm::InjectedScript> scripts;
+        std::vector<dom::Document::HostSheet> sheets;
+        bool sheets_off = false;
+        bool main_world = false;
+        std::optional<std::string> user_world; // one of the worlds for user scripts
+        bool tabs_api = false; // tabs.executeScript and its like, with their answers
+        bool match_blank = false; // of those: documents with no address of their own too
+        bool all_frames = false;
+        bool at_start = false; // not held until the document is read
+        std::vector<std::int64_t> frames; // none: the page's own document
+        std::vector<std::string> documents;
+        std::uint64_t tab = 0; // as extensions number it
+        std::string pressed_for; // the site the reader's press lets the extension onto
+        std::shared_ptr<PageAnswer> answer;
+    };
     struct Tab {
         std::vector<HistoryEntry> history;
         std::size_t index = 0;
@@ -699,6 +741,7 @@ struct Browser::Impl {
         // page last said (both in the frame's pixels).
         bool panel = false;
         Rect panel_room { 0, 0, 25, 25 };
+        layout::ContentWidths content_widths; // a popup's document's, as last laid out
         int panel_wants_width = 0;
         int panel_wants_height = 0;
         // The page's place on the extensions' bus, while it is an
@@ -707,7 +750,9 @@ struct Browser::Impl {
         // The extensions whose scripts run in this page, each in a script
         // world of its own over the page's document (bindings::Realm::world)
         // with a place of its own on the bus. The worlds are the page's
-        // realm's, and go with it.
+        // realm's, and go with it. (So is a frame that shows a page of an
+        // extension's own: its realm is the world, under a name no
+        // extension's scripts have.)
         struct ContentWorld {
             std::string extension;
             std::shared_ptr<ExtensionMember> member;
@@ -728,8 +773,51 @@ struct Browser::Impl {
             std::string url;
             std::uint64_t parent = 0;
             dom::Document const* document = nullptr;
+            std::string document_id = {};
+            bool failed = false; // what was to be shown did not come
+            bindings::Realm* realm = nullptr;
+            dom::Element const* holder = nullptr;
         };
         std::map<std::uint64_t, FrameSeen> frames_seen;
+        // Scripts extensions sent into the page that have not all come to
+        // something yet: each of the documents they are in, and what it said.
+        struct RunningInjection {
+            struct Part {
+                std::uint64_t frame = 0;
+                std::string document;
+                bool said = false;
+                std::string result = {};
+                std::string error = {};
+            };
+            std::uint64_t number = 0;
+            bool tabs_api = false;
+            bool chrome = true;
+            std::vector<Part> parts;
+            std::function<void(std::string const& result, std::string const& error)> say;
+        };
+        std::vector<std::shared_ptr<RunningInjection>> injections;
+        // And those sent while the tab's first page was still on its way.
+        std::vector<Injection> injections_waiting;
+        // Frames whose next document has been asked for and told of, and
+        // of them the ones it did not come for (webNavigation).
+        std::set<std::uint64_t> frames_on_their_way;
+        std::set<std::uint64_t> frames_failed;
+        // And the tab's own: the document as extensions name it, whether it
+        // stands for a failed load, whether extensions were told of it and
+        // whether it has loaded; the load on its way, and how it was come by.
+        std::string document_id;
+        bool document_failed = false;
+        bool document_told = false;
+        bool document_loaded = false;
+        std::optional<net::Url> on_its_way;
+        std::string arrives_by = "link";
+        std::vector<std::string_view> arrives_with;
+        bool sent_on_by_script = false; // the page left before it had loaded
+        bool traversing = false; // back or forward
+        // The places on the extensions' bus of frames whose documents are an
+        // extension's own, by the document, from when one is opened until
+        // its realm is there to hear of events (it is in content_worlds then).
+        std::map<dom::Document const*, std::shared_ptr<ExtensionMember>> frame_members;
         std::uint64_t frames_numbered = 0;
         net::Url content_url; // the address the page's scripts were chosen by
         // The tab's sessionStorage, an area per origin, which its pages keep
@@ -787,6 +875,24 @@ struct Browser::Impl {
         Profile page_profile;
         Browser::EngineAccount page_account;
         bool page_loading = false;
+        // What extensions are told of the tab beside its page: the window
+        // it belongs to (extension_windows), the tab it was opened from, when it
+        // was last in front, and what an extension set on it.
+        std::uint32_t window = 1;
+        std::uint64_t opener_tab = 0;
+        double last_in_front = 0; // milliseconds of the wall clock
+        bool highlighted = false; // chosen beside the one in front
+        bool may_discard = true;
+        int zoom_mode = 0; // 0 automatic, 1 the extension's to do, 2 none
+        double zoom_said = 1; // the level an extension that zooms for itself gave
+        // The loads the shell sent the page's engine and those the engine
+        // has taken up (Said::loads_heard): with one still on its way there
+        // the tab is loading, whatever the engine said last. And every load
+        // the tab has begun, so that one over at once is not missed.
+        std::uint64_t loads_sent = 0;
+        std::uint64_t loads_heard = 0;
+        std::uint64_t loads_begun = 0;
+        std::string load_address; // where the one on its way goes
         // The page's accessibility tree, while an assistive tool is there
         // (serve_accessibility). It reads the document, so it goes first:
         // declared ahead of the realm and the document, so that the
@@ -1124,6 +1230,9 @@ struct Browser::Impl {
         std::shared_ptr<Bitmap const> favicon;
         std::string favicon_key;
         bool navigating = false; // a load on its way that has not reached the tab
+        std::string load_address; // where that load goes
+        std::uint64_t loads_heard = 0; // Tab::loads_heard
+        std::uint64_t loads_begun = 0;
         bool fullscreen = false; // an element of the page is shown full screen
         bool modal = false; // a menu of the page's is open, or its link hints: the keys are its
         bool menu_open = false;
@@ -3336,6 +3445,11 @@ struct Browser::Impl {
         // or put back: what is in force follows.
         proxy_control_changed();
         std::vector<ext::Installed> const list = extensions->list();
+        // An extension that is off or gone asks for nothing more.
+        if (std::erase_if(access_asks, [&](AccessAsk const& ask) {
+                return std::none_of(list.begin(), list.end(), [&](ext::Installed const& one) { return one.id == ask.extension && one.enabled; });
+            }) != 0)
+            dirty.mark();
         sync_extension_buttons(list);
         std::erase_if(side_pages, [&](SidePage& page) {
             auto const entry = std::find_if(list.begin(), list.end(), [&](ext::Installed const& one) { return one.id == page.extension; });
@@ -3544,7 +3658,7 @@ struct Browser::Impl {
                 continue;
             extensions->bus().post_all(installed->id,
                 "{\"type\":\"event\",\"name\":\"commands.onCommand\",\"args\":[" + ext::json_quoted(command.name) + ","
-                    + tab_json(tabs[active], *loaded, front_tab_for_extensions()) + "]}",
+                    + tab_json(tabs[active], *loaded) + "]}",
                 [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
             return true;
         }
@@ -3648,7 +3762,7 @@ struct Browser::Impl {
             for (Tab& tab : tabs) {
                 if (tab.id == over) {
                     extensions->bus().post_all(installed->id,
-                        "{\"type\":\"event\",\"name\":\"action.onClicked\",\"args\":[" + tab_json(tab, *loaded, over) + "]}",
+                        "{\"type\":\"event\",\"name\":\"action.onClicked\",\"args\":[" + tab_json(tab, *loaded) + "]}",
                         [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
                 }
             }
@@ -3678,6 +3792,7 @@ struct Browser::Impl {
         // then on it is drawn.
         bool settled = false;
         int turns = 0; // taken while it was not
+        int narrowed = 0; // how often it was made narrower
         int buttons = 0; // of the pointer, pressed on it and not yet let go
         bool pointer_on = false;
     };
@@ -3772,7 +3887,10 @@ struct Browser::Impl {
             ? c.extension_buttons[panel->button]
             : Rect { width - theme.padding - theme.button_size, c.content.y - theme.button_size, theme.button_size, theme.button_size };
         int const x = std::clamp(anchor.right() - wide, theme.padding, std::max(theme.padding, width - wide - theme.padding));
-        return Rect { x, anchor.bottom() + std::max(2, theme.padding / 2), wide, tall };
+        // (Below the question an extension asks, where one is up: that is
+        // not to be hidden by the popup that asks it.)
+        int const under = access_asks.empty() ? anchor.bottom() : std::max(anchor.bottom(), c.permission_bar.bottom());
+        return Rect { x, under + std::max(2, theme.padding / 2), wide, tall };
     }
     // Its page's part of that: all but the border.
     Rect panel_page_rect(ChromeLayout const& c) const
@@ -3852,7 +3970,13 @@ struct Browser::Impl {
             return took;
         }
         Rect room = tab.panel_room;
-        room.width = std::max(room.width, std::clamp(tab.panel_wants_width, panel_least(), panel_most_width()));
+        // (A document whose width goes with its room, by viewport units, could
+        // have it made narrower and wider for ever: a few times are enough.)
+        int const wide = std::clamp(tab.panel_wants_width, panel_least(), panel_most_width());
+        if (wide > room.width || (wide < room.width && panel->narrowed < 8)) {
+            panel->narrowed += wide < room.width ? 1 : 0;
+            room.width = wide;
+        }
         if (room.width == tab.panel_room.width)
             room.height = std::clamp(tab.panel_wants_height, panel_least(), panel_most_height());
         if (room != tab.panel_room) {
@@ -4024,6 +4148,110 @@ struct Browser::Impl {
             std::string("{\"type\":\"event\",\"name\":\"sidePanel.") + (opened ? "onOpened" : "onClosed") + "\",\"args\":[{\"windowId\":1,\"path\":"
                 + ext::json_quoted(path) + "}]}",
             [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+    }
+
+    // --- What an extension asks for while it runs (the permissions API) ------------
+    // Its manifest names what it may ask for later. It asks from a press of
+    // the reader's; what neither browser puts a question about is granted
+    // at once, and the rest is asked in the bar under the toolbar, one
+    // question at a time, in the words the reader was shown when they added
+    // the extension.
+    struct AccessAsk {
+        std::string extension;
+        std::string name;
+        std::uint64_t caller = 0;
+        std::uint64_t reply = 0;
+        ext::Access wanted;
+        std::vector<std::string> lines; // what it would be let do
+        std::chrono::steady_clock::time_point asked;
+    };
+    std::deque<AccessAsk> access_asks;
+    bool pending_access = false; // the last of them is new, and its reply's number comes next
+    // A press this soon after the question came up was meant for what was
+    // there before it.
+    static constexpr std::chrono::milliseconds access_too_soon { 500 };
+
+    ext::ApiAnswer access_call(ext::Installed const& installed, ext::Loaded const& loaded, std::uint64_t caller, std::string const& method, JsonValue const& args)
+    {
+        ext::ApiAnswer answer;
+        bool const firefox = installed.flavor == ext::Flavor::Firefox;
+        std::string problem;
+        std::optional<ext::Access> const wanted = ext::read_access(args, problem);
+        if (!wanted) {
+            answer.error = problem;
+            return answer;
+        }
+        if (method == "permissions.remove") {
+            // Only what was granted since can be given back. Chrome's
+            // refuses the rest; Firefox's leaves it as it was.
+            bool required = false;
+            for (std::string const& permission : wanted->permissions) {
+                auto const& added = loaded.added.permissions;
+                required = required || (loaded.manifest.has_permission(permission) && std::find(added.begin(), added.end(), permission) == added.end());
+            }
+            for (ext::MatchPattern const& held : loaded.manifest.host_permissions) {
+                auto const& added = loaded.added.origins;
+                required = required || (std::find(added.begin(), added.end(), held) == added.end()
+                    && std::any_of(wanted->origins.begin(), wanted->origins.end(), [&](ext::MatchPattern const& one) { return one.covers(held); }));
+            }
+            if (required && !firefox) {
+                answer.error = "You cannot remove required permissions.";
+                return answer;
+            }
+            extensions->revoke(installed.id, *wanted);
+            answer.json = "true";
+            return answer;
+        }
+        if (method != "permissions.request") {
+            answer.error = method + " is not supported yet.";
+            return answer;
+        }
+        // (The press that opened a popup is not one in it: a page asks from
+        // what the reader did since it was there.)
+        std::optional<ext::Context> const asking = extensions->bus().context(caller);
+        bool const acted = std::chrono::steady_clock::now() < activation_until
+            && (!asking || asking->kind != ext::ContextKind::Page || activation_until - activation_lasts >= asking->joined);
+        if (!acted) {
+            answer.error = firefox ? "permissions.request may only be called from a user input handler"
+                                   : "This function must be called during a user gesture";
+            return answer;
+        }
+        if (std::optional<std::string> const left_out = ext::not_offered(loaded.manifest, *wanted)) {
+            answer.error = firefox ? "Cannot request permission " + *left_out + " since it was not declared in the manifest"
+                                   : "Only permissions specified in the manifest may be requested.";
+            return answer;
+        }
+        ext::Access const missing = ext::missing_from(loaded.manifest, *wanted);
+        std::vector<std::string> lines = ext::access_warnings(missing);
+        if (lines.empty()) {
+            if (!missing.empty())
+                extensions->grant(installed.id, missing);
+            answer.json = "true";
+            return answer;
+        }
+        if (std::any_of(access_asks.begin(), access_asks.end(), [&](AccessAsk const& ask) { return ask.extension == installed.id; })) {
+            answer.error = "Another request for permissions is waiting for its answer.";
+            return answer;
+        }
+        access_asks.push_back(AccessAsk { installed.id, installed.name, caller, 0, missing, std::move(lines), std::chrono::steady_clock::now() });
+        pending_access = true;
+        dirty.mark();
+        return answer;
+    }
+
+    // The reader's answer to the first of them.
+    void answer_access_ask(bool allowed)
+    {
+        if (access_asks.empty())
+            return;
+        AccessAsk const ask = std::move(access_asks.front());
+        access_asks.pop_front();
+        if (!access_asks.empty())
+            access_asks.front().asked = std::chrono::steady_clock::now(); // it comes up now
+        bool const done = allowed && extensions->grant(ask.extension, ask.wanted).has_value();
+        extensions->bus().post(ask.caller,
+            "{\"type\":\"reply\",\"id\":" + std::to_string(ask.reply) + ",\"result\":" + (done ? "true" : "false") + "}");
+        dirty.mark();
     }
 
     // What a script says of its extension's side panel: Chrome's sidePanel
@@ -4395,6 +4623,9 @@ struct Browser::Impl {
         Tab* const tab = panel_tab();
         if (!tab)
             return;
+        // (What its extension asks the reader is answered with it open.)
+        if (question_takes(key))
+            return;
         if (key.key == Key::Escape) {
             close_panel();
             return;
@@ -4577,28 +4808,30 @@ struct Browser::Impl {
     {
         if (!tab.realm)
             return false;
+        // The page's own part, and the extensions' scripts in its documents,
+        // each in its world: what was said to them in the order it was said.
         bool handed = false;
-        if (std::shared_ptr<ExtensionMember> const member = tab.extension_member) { // (held: an event may send the page elsewhere)
-            std::vector<std::string> const events = member->store->bus().take(member->id);
-            for (std::string const& event : events) {
-                if (!tab.realm || tab.extension_member != member)
-                    break;
-                tab.realm->extension_event(event);
+        std::uint64_t const last = extensions->bus().last_event();
+        while (tab.realm) { // (an event may send the page elsewhere, and its parts with it)
+            std::vector<std::uint64_t> ids;
+            if (tab.extension_member)
+                ids.push_back(tab.extension_member->id);
+            for (Tab::ContentWorld const& one : tab.content_worlds)
+                ids.push_back(one.member->id);
+            std::optional<std::pair<std::uint64_t, std::string>> const event = extensions->bus().take_first(ids, last);
+            if (!event)
+                break;
+            handed = true;
+            if (std::shared_ptr<ExtensionMember> const member = tab.extension_member; member && member->id == event->first) {
+                tab.realm->extension_event(event->second);
+                continue;
             }
-            handed = !events.empty();
-        }
-        // And for the extensions' scripts in the page, each in its world.
-        for (std::size_t i = 0; tab.realm && i < tab.content_worlds.size(); ++i) {
-            std::shared_ptr<ExtensionMember> const member = tab.content_worlds[i].member;
-            bindings::Realm* const world = tab.content_worlds[i].world;
-            std::vector<std::string> const events = member->store->bus().take(member->id);
-            for (std::string const& event : events) {
-                // The page gone, or another in its place: its worlds went with it.
-                if (!tab.realm || i >= tab.content_worlds.size() || tab.content_worlds[i].member != member)
-                    break;
-                world->extension_event(event);
+            auto const world = std::find_if(tab.content_worlds.begin(), tab.content_worlds.end(),
+                [&](Tab::ContentWorld const& one) { return one.member->id == event->first; });
+            if (world != tab.content_worlds.end()) {
+                std::shared_ptr<ExtensionMember> const member = world->member;
+                world->world->extension_event(event->second);
             }
-            handed = handed || !events.empty();
         }
         return handed;
     }
@@ -5163,29 +5396,201 @@ struct Browser::Impl {
         return out + "]";
     }
 
-    // A tab as the API describes one. Its address and title only for an
-    // extension that may know them: one with the "tabs" permission or
-    // access to the site, and always for its own pages.
-    std::string tab_json(Tab& tab, ext::Loaded const& extension, std::uint64_t front)
+    // --- The windows extensions are told of --------------------------------------
+    //
+    // The browser has one window of its own. What an extension asks to open
+    // as a window is a window to every extension — with a number, its tabs,
+    // one of them in front, and its events — whose tabs the reader finds in
+    // the strip. A window is there for as long as a tab is in it; the first
+    // is where every tab the reader opens goes.
+
+    struct WindowMade {
+        std::string type = "normal";
+        std::string state = "normal";
+        std::optional<int> left, top, width, height; // as asked for
+    };
+    std::map<std::uint32_t, WindowMade> windows_made;
+    std::uint32_t next_window = 2;
+    std::map<std::uint32_t, std::uint64_t> window_fronts; // the tab last in front in each
+    std::set<std::uint32_t> windows_closing; // closed as a whole, for the events of their tabs
+    struct TabMoved {
+        std::uint64_t id = 0;
+        std::uint32_t from_window = 1;
+        std::uint32_t to_window = 1;
+        std::size_t from = 0;
+        std::size_t to = 0;
+    };
+    std::vector<TabMoved> tab_moves; // not yet told
+    bool quiet_moves = false; // a step of a move that is told as one
+
+    // The tab in front is its window's front one, seen now.
+    void note_front()
     {
-        std::size_t const index = index_of(tab);
-        std::uint64_t const id = tab_id(tab);
-        bool const in_front = id == front;
-        std::string out = "{\"id\":" + std::to_string(id) + ",\"index\":" + std::to_string(index) + ",\"windowId\":1";
-        out += std::string(",\"active\":") + (in_front ? "true" : "false") + ",\"highlighted\":" + (in_front ? "true" : "false");
-        out += std::string(",\"pinned\":") + (tab.pinned ? "true" : "false");
-        out += std::string(",\"incognito\":") + (is_private(tab.container) ? "true" : "false");
-        out += std::string(",\"status\":\"") + (tab_loading(tab) ? "loading" : "complete") + "\"";
-        out += ",\"discarded\":false,\"autoDiscardable\":true,\"groupId\":-1";
-        if (extension.entry.flavor == ext::Flavor::Firefox && extension.manifest.has_permission("cookies"))
-            out += ",\"cookieStoreId\":" + ext::json_quoted(cookie_store_of(tab, true));
-        if (HistoryEntry const* const entry = tab.current()) {
-            bool const own = ext::is_extension_scheme(entry->url.scheme) && entry->url.host == extension.entry.host;
-            if (own || extension.manifest.has_permission("tabs") || extension.manifest.has_host_access(entry->url)) {
-                out += ",\"url\":" + ext::json_quoted(entry->url.serialize());
-                out += ",\"title\":" + ext::json_quoted(entry->title.empty() ? entry->url.serialize() : entry->title);
+        if (engine_self || active >= tabs.size())
+            return;
+        Tab& tab = tabs[active];
+        window_fronts[tab.window] = tab_id(tab);
+        tab.last_in_front = static_cast<double>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+    }
+    std::vector<std::uint32_t> extension_windows() const
+    {
+        std::vector<std::uint32_t> out;
+        for (Tab const& tab : tabs) {
+            if (std::find(out.begin(), out.end(), tab.window) == out.end())
+                out.push_back(tab.window);
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    std::uint32_t focused_window() const { return active < tabs.size() ? tabs[active].window : 1; }
+    // The tab in front in a window: the one the reader sees, where it is
+    // that window's; else the one last in front there, or its first.
+    std::uint64_t front_of_window(std::uint32_t window)
+    {
+        if (active < tabs.size() && tabs[active].window == window)
+            return tab_id(tabs[active]);
+        auto const noted = window_fronts.find(window);
+        std::uint64_t first = 0;
+        for (Tab& tab : tabs) {
+            if (tab.window != window)
+                continue;
+            if (noted != window_fronts.end() && tab_id(tab) == noted->second)
+                return noted->second;
+            if (first == 0)
+                first = tab_id(tab);
+        }
+        return first;
+    }
+    std::size_t place_in_window(Tab const& tab) const
+    {
+        std::size_t place = 0;
+        for (Tab const& one : tabs) {
+            if (&one == &tab)
+                break;
+            if (one.window == tab.window)
+                ++place;
+        }
+        return place;
+    }
+    // Where in the strip a tab goes to stand at a place in a window (the
+    // end, for none or one past it), `without` not counted.
+    std::size_t strip_position(std::uint32_t window, std::optional<std::size_t> place, Tab const* without = nullptr) const
+    {
+        std::size_t counted = 0;
+        std::size_t position = 0;
+        std::optional<std::size_t> after;
+        for (Tab const& tab : tabs) {
+            if (&tab == without)
+                continue;
+            if (tab.window == window) {
+                if (place && counted == *place)
+                    return position;
+                ++counted;
+                after = position + 1;
+            }
+            ++position;
+        }
+        return after.value_or(position);
+    }
+    // A tab taken to a place in a window. Pinned tabs stay the strip's
+    // first, whoever asks.
+    void take_tab_to(std::uint64_t id, std::uint32_t window, std::optional<std::size_t> place)
+    {
+        std::size_t from = 0;
+        while (from < tabs.size() && tabs[from].id != id)
+            ++from;
+        if (from == tabs.size())
+            return;
+        TabMoved told { id, tabs[from].window, window, place_in_window(tabs[from]), 0 };
+        bool const was_front = from == active;
+        std::size_t to = strip_position(window, place, &tabs[from]);
+        std::size_t const pinned = pinned_count() - (tabs[from].pinned ? 1 : 0);
+        to = tabs[from].pinned ? std::min(to, pinned) : std::max(to, pinned);
+        quiet_moves = true;
+        if (told.from_window != window && window_fronts[told.from_window] == id)
+            window_fronts.erase(told.from_window);
+        move_tab(from, std::min(to, tabs.size() - 1));
+        quiet_moves = false;
+        for (Tab& tab : tabs) {
+            if (tab.id != id)
+                continue;
+            tab.window = window;
+            told.to = place_in_window(tab);
+        }
+        if (was_front)
+            note_front();
+        if (told.from_window != window || told.from != told.to)
+            tab_moves.push_back(told);
+    }
+
+    // An internal page's address as an extension knows it: one written for
+    // Chrome looks for Chrome's names of them.
+    static constexpr std::pair<std::string_view, std::string_view> internal_names[] = {
+        { "newtab", "newtab" }, { "addons", "extensions" }, { "settings", "settings" }, { "downloads", "downloads" },
+        { "bookmarks", "bookmarks" }, { "history", "history" }, { "sashfold", "version" },
+    };
+    static std::string told_address(bool chrome, net::Url const& url)
+    {
+        if (url.scheme == "about" && chrome) {
+            for (auto const& [ours, theirs] : internal_names) {
+                if (url.serialize_path() == ours)
+                    return "chrome://" + std::string(theirs) + "/";
             }
         }
+        return url.serialize();
+    }
+
+    // A tab as the API describes one. Its address and title only for an
+    // extension that may know them: one with the "tabs" permission or
+    // access to the site, and always for its own pages. `loading` says the
+    // status an event tells of, where the tab is past it already.
+    bool may_know(ext::Loaded const& extension, net::Url const& url) const
+    {
+        bool const own = ext::is_extension_scheme(url.scheme) && url.host == extension.entry.host;
+        return own || extension.manifest.has_permission("tabs") || extension.manifest.has_host_access(url);
+    }
+    std::string tab_json(Tab& tab, ext::Loaded const& extension, std::optional<bool> loading = std::nullopt)
+    {
+        return tab_json_as(tab, extension.entry.flavor == ext::Flavor::Chrome, extension.manifest.has_permission("cookies"), loading,
+            [&](net::Url const& url) { return may_know(extension, url); });
+    }
+    std::string tab_json_as(Tab& tab, bool chrome, bool with_store, std::optional<bool> loading, std::function<bool(net::Url const&)> const& known)
+    {
+        std::uint64_t const id = tab_id(tab);
+        bool const in_front = id == front_of_window(tab.window);
+        bool const busy = loading.value_or(tab_loading(tab));
+        auto const flag = [](bool value) { return value ? "true" : "false"; };
+        std::string out = "{\"id\":" + std::to_string(id) + ",\"index\":" + std::to_string(place_in_window(tab)) + ",\"windowId\":" + std::to_string(tab.window);
+        out += std::string(",\"active\":") + flag(in_front) + ",\"highlighted\":" + flag(in_front || tab.highlighted);
+        out += std::string(",\"pinned\":") + flag(tab.pinned) + ",\"incognito\":" + flag(is_private(tab.container));
+        out += std::string(",\"status\":\"") + (busy ? "loading" : "complete") + "\"";
+        out += std::string(",\"discarded\":false,\"audible\":false,\"mutedInfo\":{\"muted\":false},\"groupId\":-1,\"splitViewId\":-1,\"autoDiscardable\":") + flag(tab.may_discard);
+        std::ostringstream seen;
+        seen << std::fixed << std::setprecision(0) << tab.last_in_front;
+        out += ",\"lastAccessed\":" + seen.str();
+        if (chrome) {
+            out += std::string(",\"selected\":") + flag(in_front) + ",\"frozen\":false";
+        } else {
+            out += ",\"attention\":false,\"hidden\":false,\"isArticle\":false,\"isInReaderMode\":false";
+            out += ",\"sharingState\":{\"camera\":false,\"microphone\":false}";
+        }
+        if (tab.opener_tab != 0 && std::any_of(tabs.begin(), tabs.end(), [&](Tab const& one) { return one.id == tab.opener_tab && one.window == tab.window; }))
+            out += ",\"openerTabId\":" + std::to_string(tab.opener_tab);
+        if (!chrome && with_store)
+            out += ",\"cookieStoreId\":" + ext::json_quoted(cookie_store_of(tab, true));
+        std::optional<net::Url> const going = busy && !tab.load_address.empty() ? net::parse_url(tab.load_address) : std::nullopt;
+        if (HistoryEntry const* const entry = tab.current(); entry && known(entry->url)) {
+            // (Before its first document is there, a tab has no address in Chrome.)
+            bool const none_yet = chrome && going && tab.history.size() == 1 && is_about_blank(entry->url);
+            std::string const told = told_address(chrome, entry->url);
+            out += ",\"url\":" + ext::json_quoted(none_yet ? std::string() : told);
+            out += ",\"title\":" + ext::json_quoted(none_yet ? std::string(is_about_newtab(*going) ? "New Tab" : "") : entry->title.empty() ? told : entry->title);
+            if (tab.favicon && !tab.favicon_key.empty())
+                out += ",\"favIconUrl\":" + ext::json_quoted(tab.favicon_key);
+        }
+        if (chrome && going && known(*going))
+            out += ",\"pendingUrl\":" + ext::json_quoted(told_address(chrome, *going));
         Rect const room = page_rect();
         out += ",\"width\":" + std::to_string(room.width) + ",\"height\":" + std::to_string(room.height) + "}";
         return out;
@@ -5202,17 +5607,24 @@ struct Browser::Impl {
         return out;
     }
 
-    std::string window_json(ext::Loaded const& extension, bool with_tabs)
+    std::string window_json(ext::Loaded const& extension, std::uint32_t window, bool with_tabs)
     {
-        std::string out = "{\"id\":1,\"focused\":" + std::string(window_active ? "true" : "false")
-            + ",\"incognito\":false,\"type\":\"normal\",\"state\":\"normal\",\"alwaysOnTop\":false,\"top\":0,\"left\":0,\"width\":"
-            + std::to_string(width) + ",\"height\":" + std::to_string(height);
+        auto const made = windows_made.find(window);
+        WindowMade const as = made != windows_made.end() ? made->second : WindowMade {};
+        bool all_private = true;
+        for (Tab const& tab : tabs)
+            all_private = all_private && (tab.window != window || is_private(tab.container));
+        std::string out = "{\"id\":" + std::to_string(window) + ",\"focused\":" + std::string(window_active && focused_window() == window ? "true" : "false")
+            + ",\"incognito\":" + (all_private ? "true" : "false") + ",\"type\":\"" + as.type + "\",\"state\":\"" + as.state
+            + "\",\"alwaysOnTop\":false,\"top\":" + std::to_string(as.top.value_or(0)) + ",\"left\":" + std::to_string(as.left.value_or(0))
+            + ",\"width\":" + std::to_string(as.width.value_or(width)) + ",\"height\":" + std::to_string(as.height.value_or(height));
         if (with_tabs) {
-            std::uint64_t const front = front_tab_for_extensions();
             out += ",\"tabs\":[";
             bool first = true;
             for (Tab* const tab : tabs_for(extension.entry)) {
-                out += (first ? "" : ",") + tab_json(*tab, extension, front);
+                if (tab->window != window)
+                    continue;
+                out += (first ? "" : ",") + tab_json(*tab, extension);
                 first = false;
             }
             out += "]";
@@ -5221,19 +5633,258 @@ struct Browser::Impl {
     }
 
     // An address an extension asks a tab to go to: one of its own pages
-    // (written from its root), or an address of the web. Never a script,
-    // a local file or another extension's page.
-    static std::optional<net::Url> extension_destination(ext::Loaded const& extension, std::string const& text)
+    // (from its root, or for Firefox from the page that asks), an address
+    // of the web, or a page of the browser's that does nothing by being
+    // opened. Never a script, a local file or another extension's page.
+    static std::optional<net::Url> extension_destination(ext::Loaded const& extension, std::string const& text, std::string const& from, std::string& refused)
     {
-        std::optional<net::Url> const base = net::parse_url(extension.entry.base_address());
+        bool const chrome = extension.entry.flavor == ext::Flavor::Chrome;
+        std::optional<net::Url> base = chrome ? std::nullopt : net::parse_url(from);
+        if (!base || !ext::is_extension_scheme(base->scheme))
+            base = net::parse_url(extension.entry.base_address());
         std::optional<net::Url> url = net::parse_url(text, base ? &*base : nullptr);
+        refused = chrome ? "Invalid url: \"" + text + "\"." : "Illegal URL: " + (url ? url->serialize() : text);
         if (!url)
             return std::nullopt;
+        if (url->scheme == "chrome" && chrome) {
+            for (auto const& [ours, theirs] : internal_names) {
+                if (url->has_host() && url->serialize_host() == theirs)
+                    return net::parse_url("about:" + std::string(ours));
+            }
+        }
+        if (chrome && url->scheme == "javascript")
+            refused = "JavaScript URLs are not allowed in API based extension navigations. Use chrome.scripting.executeScript instead.";
+        else if (chrome && url->scheme == "file")
+            refused = "Cannot navigate to a file URL without local file access.";
         bool const own = ext::is_extension_scheme(url->scheme) && url->host == extension.entry.host;
-        bool const blank = url->scheme == "about" && (url->serialize_path() == "blank" || url->serialize_path() == "newtab");
-        if (!own && !blank && !is_web_scheme(url->scheme))
+        if (!own && !is_about_blank(*url) && !is_about_newtab(*url) && !is_web_scheme(url->scheme) && !(chrome && url->scheme == "data"))
             return std::nullopt;
         return url;
+    }
+    static std::optional<net::Url> extension_destination(ext::Loaded const& extension, std::string const& text)
+    {
+        std::string refused;
+        return extension_destination(extension, text, {}, refused);
+    }
+
+    std::string zoom_told(Tab const& tab) const
+    {
+        std::ostringstream out;
+        out << (tab.zoom_mode == 1 ? tab.zoom_said : tab.zoom_mode == 2 ? 1.0 : zoom_percent(tab) / 100.0);
+        return out.str();
+    }
+    std::string zoom_settings_json(Tab const& tab) const
+    {
+        static constexpr char const* modes[] = { "automatic", "manual", "disabled" };
+        std::ostringstream out;
+        out << "{\"mode\":\"" << modes[tab.zoom_mode] << "\",\"scope\":\"" << (tab.zoom_mode == 0 ? "per-origin" : "per-tab")
+            << "\",\"defaultZoomFactor\":" << default_zoom / 100.0 << "}";
+        return out.str();
+    }
+
+    // What a call says of a window's kind, place and size; the words of
+    // what is wrong with it.
+    static std::string shape_window(WindowMade& window, JsonValue const* said)
+    {
+        if (!said)
+            return {};
+        WindowMade made = window;
+        if (JsonValue const* const state = said->get("state"); state && state->is_string())
+            made.state = state->as_string();
+        bool sized = false;
+        auto const take = [&](std::string_view key, std::optional<int>& into) {
+            JsonValue const* const value = said->get(key);
+            if (!value || !value->is_number())
+                return true;
+            sized = true;
+            if (std::abs(value->as_number()) > 32767)
+                return false;
+            into = static_cast<int>(value->as_number());
+            return true;
+        };
+        bool const fits = take("left", made.left) && take("top", made.top) && take("width", made.width) && take("height", made.height);
+        if (!fits)
+            return "Invalid value for bounds. Bounds must be at least 50% within visible screen space.";
+        if (sized && said->get("state") && made.state != "normal")
+            return "Invalid value for state";
+        window = made;
+        return {};
+    }
+
+    // tabs.create and windows.create: the tabs, where they are asked for.
+    ext::ApiAnswer create_for_extension(ext::Installed const& installed, ext::Loaded const& extension, ext::Context const& caller, std::uint32_t here,
+        bool in_new_window, JsonValue const* props)
+    {
+        ext::ApiAnswer answer;
+        auto const failed = [&answer](std::string words) {
+            answer.error = std::move(words);
+            answer.json = "null";
+            return answer;
+        };
+        auto const member = [&](std::string_view key) { return props ? props->get(key) : nullptr; };
+        auto const flag = [&](std::string_view key) {
+            JsonValue const* const value = member(key);
+            return value && value->is_bool() ? std::optional<bool>(value->as_bool()) : std::nullopt;
+        };
+        auto const number = [&](std::string_view key) {
+            JsonValue const* const value = member(key);
+            return value && value->is_number() ? std::optional<double>(value->as_number()) : std::nullopt;
+        };
+        bool const chrome = installed.flavor == ext::Flavor::Chrome;
+        auto const tab_numbered = [&](double id) -> Tab* {
+            for (Tab& tab : tabs) {
+                if (static_cast<double>(tab_id(tab)) == id && extension_sees(installed, tab))
+                    return &tab;
+            }
+            return nullptr;
+        };
+        auto const no_tab = [&](double id) {
+            std::string const name = std::to_string(static_cast<long long>(id));
+            return failed(chrome ? "No tab with id: " + name + "." : "Invalid tab ID: " + name);
+        };
+
+        std::vector<net::Url> where;
+        JsonValue const* const url = member("url");
+        std::string refused;
+        auto const take = [&](JsonValue const& value) {
+            if (!value.is_string())
+                return true;
+            std::optional<net::Url> to = extension_destination(extension, value.as_string(), caller.url, refused);
+            if (to)
+                where.push_back(std::move(*to));
+            return to.has_value();
+        };
+        if (url && url->is_array()) {
+            for (JsonValue const& one : url->as_array()) {
+                if (!take(one))
+                    return failed(refused);
+            }
+        } else if (url && !take(*url)) {
+            return failed(refused);
+        }
+
+        // The window: one of its own, or the one named.
+        std::uint32_t window = here;
+        WindowMade made;
+        Tab* taken = nullptr;
+        if (in_new_window) {
+            if (JsonValue const* const type = member("type"); type && type->is_string())
+                made.type = type->as_string() == "panel" || type->as_string() == "detached_panel" ? std::string("popup") : type->as_string();
+            if (std::string const wrong = shape_window(made, props); !wrong.empty())
+                return failed(wrong);
+            if (std::optional<double> const id = number("tabId")) {
+                taken = tab_numbered(*id);
+                if (!taken)
+                    return no_tab(*id);
+            }
+            window = next_window++;
+        } else if (std::optional<double> const named = number("windowId"); named && *named != -2) {
+            std::vector<std::uint32_t> const there = extension_windows();
+            auto const found = std::find_if(there.begin(), there.end(), [&](std::uint32_t one) { return static_cast<double>(one) == *named; });
+            if (found == there.end()) {
+                std::string const name = std::to_string(static_cast<long long>(*named));
+                return failed(chrome ? "No window with id: " + name + "." : "Invalid window ID: " + name);
+            }
+            window = *found;
+        }
+        std::optional<std::uint64_t> opener;
+        if (std::optional<double> const named = number("openerTabId")) {
+            Tab* const from = tab_numbered(*named);
+            if (!from)
+                return no_tab(*named);
+            if (from->window != window)
+                return failed("Tab opener must be in the same window as the updated tab.");
+            opener = from->id;
+        }
+
+        // In the caller's container, or its window's front tab's; in the
+        // cookie store the call names; or among the private tabs.
+        std::string container;
+        for (Tab& tab : tabs) {
+            if (tab_id(tab) == (caller.tab != 0 ? caller.tab : front_of_window(here)))
+                container = tab.container;
+        }
+        if (in_new_window && flag("incognito").value_or(false)) {
+            if (!installed.works_in(true) && !chrome)
+                return failed("Extension does not have permission for incognito mode");
+            container = std::string(private_container_name);
+        }
+        if (JsonValue const* const named = member("cookieStoreId"); named && named->is_string()) {
+            std::string const& name = named->as_string();
+            if (!extension.manifest.has_permission("cookies"))
+                return failed("No permission for cookieStoreId: " + name);
+            std::optional<ext::CookieStoreRef> const store = ext::parse_cookie_store_id(name);
+            Browser::Container const* const in = store && store->container != 0 ? container_numbered(store->container) : nullptr;
+            if (!store)
+                return failed("Illegal cookieStoreId: " + name);
+            if (store->container != 0 && !in)
+                return failed("No cookie store exists with ID " + name);
+            if (store->private_tabs && !installed.works_in(true))
+                return failed("Illegal to set private cookieStoreId in a non-private window");
+            container = store->private_tabs ? std::string(private_container_name) : in ? in->name : std::string();
+        }
+
+        if (in_new_window)
+            windows_made[window] = made;
+        if (where.empty() && !taken)
+            where.push_back(*net::parse_url("about:newtab"));
+        bool const to_front = in_new_window ? flag("focused").value_or(true) : flag("active").value_or(flag("selected").value_or(true));
+        std::uint64_t first = 0;
+        std::uint64_t const taken_id = taken ? tab_id(*taken) : 0;
+        std::optional<std::size_t> place;
+        if (std::optional<double> const index = number("index"); index && *index >= 0)
+            place = static_cast<std::size_t>(*index);
+        for (std::size_t i = 0; i < where.size(); ++i) {
+            // Where it is asked for; else, for Firefox, beside the tab that
+            // opened it; else at its window's end.
+            Tab tab;
+            tab.container = container;
+            tab.window = window;
+            tab.opener_tab = opener.value_or(0);
+            tab.pinned = !in_new_window && flag("pinned").value_or(false);
+            tab.history.push_back(blank_entry());
+            std::size_t position = strip_position(window, place);
+            if (!place && opener && !chrome) {
+                for (std::size_t at = 0; at < tabs.size(); ++at) {
+                    if (tabs[at].id == *opener)
+                        position = at + 1;
+                }
+            }
+            std::size_t const pinned = pinned_count();
+            position = tab.pinned ? std::min(position, pinned) : std::max(position, pinned);
+            bool const front = to_front && i == 0;
+            if (front)
+                blur_address();
+            std::size_t const at = insert_tab(position, std::move(tab), front);
+            std::uint64_t const id = tab_id(tabs[at]);
+            render(tabs[at]);
+            if (front) {
+                sync_address();
+                tell_shown();
+                refresh_hover();
+            }
+            queue(at, where[i], Mode::Push);
+            if (first == 0)
+                first = id;
+        }
+        if (taken_id != 0) {
+            // Beside the pages the window was made with, the tab it takes over.
+            take_tab_to(taken_id, window, std::nullopt);
+            if (first == 0) {
+                first = taken_id;
+                if (Tab const* const tab = tab_numbered(static_cast<double>(first)); tab && to_front)
+                    select_tab(index_of(*tab));
+            }
+        }
+        if (!to_front && in_new_window)
+            window_fronts[window] = first;
+        if (in_new_window) {
+            // (A window of private tabs is not shown to one kept from them.)
+            answer.json = container == private_container_name && !installed.works_in(true) ? std::string("null") : window_json(extension, window, true);
+        } else if (Tab* const tab = tab_numbered(static_cast<double>(first))) {
+            answer.json = tab_json(*tab, extension);
+        }
+        return answer;
     }
 
     ext::ApiAnswer extension_shell_call(std::uint64_t caller_id, std::string const& method, std::string const& args_json)
@@ -5261,8 +5912,31 @@ struct Browser::Impl {
             JsonValue const* const value = in ? in->get(key) : nullptr;
             return value && value->is_string() ? std::optional<std::string>(value->as_string()) : std::nullopt;
         };
-        std::uint64_t const front = front_tab_for_extensions();
+        bool const chrome = installed->flavor == ext::Flavor::Chrome;
         std::vector<Tab*> const seen = tabs_for(*installed);
+        // The window a call is made in: that of the page that makes it, or
+        // for one in no tab the window that has the focus.
+        std::uint32_t here = focused_window();
+        for (Tab* const tab : seen) {
+            if (caller->tab != 0 && tab_id(*tab) == caller->tab)
+                here = tab->window;
+        }
+        std::uint64_t const front = front_of_window(here);
+        // The window a call names; none, or -2, is the one it is made in.
+        auto const named_window = [&](JsonValue const* in, std::string_view key) -> std::optional<std::uint32_t> {
+            std::optional<double> const given = number(in, key);
+            if (!given || *given == -2)
+                return here;
+            for (std::uint32_t const window : extension_windows()) {
+                if (static_cast<double>(window) == *given)
+                    return window;
+            }
+            return std::nullopt;
+        };
+        auto const no_window = [&](JsonValue const* in, std::string_view key) {
+            std::string const name = std::to_string(static_cast<long long>(number(in, key).value_or(-1)));
+            return failed(chrome ? "No window with id: " + name + "." : "Invalid window ID: " + name);
+        };
         // The tab a call names, or the one in front when it names none.
         auto const named_tab = [&](JsonValue const* in, std::string_view key) -> Tab* {
             std::optional<double> const given = number(in, key);
@@ -5275,7 +5949,10 @@ struct Browser::Impl {
         };
         auto const no_tab = [&](JsonValue const* in, std::string_view key) {
             std::optional<double> const given = number(in, key);
-            return failed(given ? "No tab with id: " + std::to_string(static_cast<long long>(*given)) + "." : std::string("There is no tab in front."));
+            if (!given)
+                return failed(chrome ? "No active tab" : "Cannot access activeTab");
+            std::string const name = std::to_string(static_cast<long long>(*given));
+            return failed(chrome ? "No tab with id: " + name + "." : "Invalid tab ID: " + name);
         };
         JsonValue const* const props = args->get("props");
 
@@ -5291,6 +5968,8 @@ struct Browser::Impl {
             return browsing_data_call(*extension, method, *args);
         if (method.starts_with("proxy."))
             return proxy_call(*extension, method, *args);
+        if (method.starts_with("permissions."))
+            return access_call(*installed, *extension, caller_id, method, *args);
         if (method == "cookies.getAllCookieStores") {
             if (!extension->manifest.has_permission("cookies"))
                 return failed("The extension's manifest does not ask for cookies.");
@@ -5301,7 +5980,15 @@ struct Browser::Impl {
             // A picture of the page in front (or of the tab that is named),
             // for an extension that has the page's site, was let onto the
             // tab by a press of its button, or whose own page it is.
-            Tab* const tab = named_tab(&*args, "tab");
+            std::optional<std::uint32_t> const window = named_window(&*args, "window");
+            if (!window)
+                return no_window(&*args, "window");
+            Tab* tab = named_tab(&*args, "tab");
+            if (number(&*args, "window")) {
+                std::uint64_t const its_front = front_of_window(*window);
+                auto const found = std::find_if(seen.begin(), seen.end(), [&](Tab* one) { return tab_id(*one) == its_front; });
+                tab = found != seen.end() ? *found : nullptr;
+            }
             if (!tab)
                 return no_tab(&*args, "tab");
             HistoryEntry const* const entry = tab->current();
@@ -5482,8 +6169,12 @@ struct Browser::Impl {
                 return answer;
             }
             FramesQuery query;
-            if (method == "webNavigation.getFrame")
-                query.frame = static_cast<std::int64_t>(number(&*args, "frame").value_or(0));
+            query.chrome = extension->entry.flavor == ext::Flavor::Chrome;
+            query.one = method == "webNavigation.getFrame";
+            if (std::optional<double> const asked = query.one ? number(&*args, "frame") : std::nullopt)
+                query.frame = static_cast<std::int64_t>(*asked);
+            if (query.one)
+                query.document = text(&*args, "document").value_or("");
             query.tab = tab_id(*tab);
             query.to = caller_id;
             answer.pending = ~std::uint64_t { 0 };
@@ -5492,47 +6183,11 @@ struct Browser::Impl {
             return answer;
         }
         if (method == "scripting.execute") {
-            // Scripts or style sheets sent into a tab's page: where the
-            // extension has access to the page's site, or was let onto the
-            // tab by a press of its button there. The answer is the page's
-            // to give, once it has run them (see send_into_page).
-            Tab* const tab = named_tab(&*args, "tab");
-            if (!tab)
-                return no_tab(&*args, "tab");
-            HistoryEntry const* const entry = tab->current();
-            bool const granted = entry && (extension->manifest.has_host_access(entry->url) || button_grants(*installed, *tab));
-            if (!entry || (!is_web_scheme(entry->url.scheme) && entry->url.scheme != "file") || !granted)
-                return failed("Cannot access contents of the page. The extension has no permission for its site.");
-            Injection injection;
-            injection.extension = installed->id;
-            injection.main_world = text(&*args, "world") == std::optional<std::string>("MAIN");
-            auto const add_files = [&](std::string_view key, std::vector<std::string>& into) {
-                JsonValue const* const files = args->get(key);
-                if (!files || !files->is_array())
-                    return true;
-                for (JsonValue const& file : files->as_array()) {
-                    std::optional<std::string> const source = file.is_string() ? extension->package.read_text(file.as_string()) : std::nullopt;
-                    if (!source)
-                        return false;
-                    into.push_back(key == "cssFiles" ? extension->messages.localize(*source) : *source);
-                }
-                return true;
-            };
-            if (!add_files("files", injection.sources) || !add_files("cssFiles", injection.sheets))
-                return failed("Could not load a file the extension named: it is not in its package.");
-            if (std::optional<std::string> const code = text(&*args, "code"))
-                injection.sources.push_back(*code);
-            if (JsonValue const* const sheets = args->get("css"); sheets && sheets->is_array()) {
-                for (JsonValue const& sheet : sheets->as_array()) {
-                    if (sheet.is_string())
-                        injection.sheets.push_back(sheet.as_string());
-                }
-            }
-            injection.to = caller_id;
-            answer.pending = ~std::uint64_t { 0 }; // the page answers: nothing is answered here
-            pending_injection = std::move(injection);
-            pending_injection_tab = tab->id;
-            return answer;
+            // Scripts or style sheets sent into a tab's page. What is sent is
+            // read here; whom it goes to and whether the extension may is
+            // the page's to say, which knows its frames and what they show
+            // (run_injection), and so is the answer.
+            return read_injection(*installed, *extension, *caller, caller_id, *args, named_tab(&*args, "tab"));
         }
         if (method == "tabs.query") {
             JsonValue const* const query = args->get("query");
@@ -5553,29 +6208,45 @@ struct Browser::Impl {
                     add(*urls);
                 }
             }
-            std::optional<double> const window = number(query, "windowId");
-            bool const other_window = (window && *window != 1 && *window != -2) || flag(query, "currentWindow") == std::optional<bool>(false)
-                || flag(query, "lastFocusedWindow") == std::optional<bool>(false);
+            // (A window that is not there has no tabs: that is no error.)
+            std::optional<std::uint32_t> const window = named_window(query, "windowId");
+            bool const by_window = number(query, "windowId").has_value();
             std::optional<std::string> const kind = text(query, "windowType");
             answer.json = "[";
             bool first = true;
             for (Tab* const tab : seen) {
-                bool const in_front = tab_id(*tab) == front;
-                if (other_window || (kind && *kind != "normal"))
-                    break;
+                bool const in_front = tab_id(*tab) == front_of_window(tab->window);
+                if (by_window && window != tab->window)
+                    continue;
+                if (std::optional<bool> const wanted = flag(query, "currentWindow"); wanted && *wanted != (tab->window == here))
+                    continue;
+                if (std::optional<bool> const wanted = flag(query, "lastFocusedWindow"); wanted && *wanted != (tab->window == focused_window()))
+                    continue;
+                if (kind) {
+                    auto const made = windows_made.find(tab->window);
+                    if (*kind != (made != windows_made.end() ? made->second.type : std::string("normal")))
+                        continue;
+                }
                 if (std::optional<bool> const wanted = flag(query, "active"); wanted && *wanted != in_front)
                     continue;
-                if (std::optional<bool> const wanted = flag(query, "highlighted"); wanted && *wanted != in_front)
+                if (std::optional<bool> const wanted = flag(query, "highlighted"); wanted && *wanted != (in_front || tab->highlighted))
                     continue;
                 if (std::optional<bool> const wanted = flag(query, "pinned"); wanted && *wanted != tab->pinned)
                     continue;
-                if (std::optional<bool> const wanted = flag(query, "audible"); wanted && *wanted)
+                if (std::optional<bool> const wanted = flag(query, "autoDiscardable"); wanted && *wanted != tab->may_discard)
+                    continue;
+                if (std::optional<double> const wanted = number(query, "openerTabId"); wanted && static_cast<double>(tab->opener_tab) != *wanted)
+                    continue;
+                if (std::optional<double> const wanted = number(query, "groupId"); wanted && *wanted != -1)
+                    continue;
+                if (flag(query, "audible") == std::optional<bool>(true) || flag(query, "muted") == std::optional<bool>(true)
+                    || flag(query, "frozen") == std::optional<bool>(true) || flag(query, "hidden") == std::optional<bool>(true))
                     continue;
                 if (std::optional<bool> const wanted = flag(query, "discarded"); wanted && *wanted)
                     continue;
                 if (std::optional<std::string> const wanted = text(query, "status"); wanted && *wanted != (tab_loading(*tab) ? "loading" : "complete"))
                     continue;
-                if (std::optional<double> const wanted = number(query, "index"); wanted && static_cast<std::size_t>(*wanted) != index_of(*tab))
+                if (std::optional<double> const wanted = number(query, "index"); wanted && static_cast<double>(place_in_window(*tab)) != *wanted)
                     continue;
                 if (JsonValue const* const stores = query ? query->get("cookieStoreId") : nullptr; stores && (stores->is_string() || stores->is_array())) {
                     // In the store named, or in one of several.
@@ -5588,8 +6259,7 @@ struct Browser::Impl {
                         continue;
                 }
                 HistoryEntry const* const entry = tab->current();
-                bool const own = entry && ext::is_extension_scheme(entry->url.scheme) && entry->url.host == installed->host;
-                bool const known = entry && (own || extension->manifest.has_permission("tabs") || extension->manifest.has_host_access(entry->url));
+                bool const known = entry && may_know(*extension, entry->url);
                 if (by_address) {
                     // By address only among the tabs whose address it may know.
                     if (!known || std::none_of(patterns.begin(), patterns.end(), [&](ext::MatchPattern const& pattern) { return pattern.matches(entry->url); }))
@@ -5597,7 +6267,7 @@ struct Browser::Impl {
                 }
                 if (std::optional<std::string> const wanted = text(query, "title"); wanted && (!known || !ext::glob_matches(*wanted, entry->title)))
                     continue;
-                answer.json += (first ? "" : ",") + tab_json(*tab, *extension, front);
+                answer.json += (first ? "" : ",") + tab_json(*tab, *extension);
                 first = false;
             }
             answer.json += "]";
@@ -5607,117 +6277,144 @@ struct Browser::Impl {
             Tab* const tab = named_tab(&*args, "tab");
             if (!tab || !number(&*args, "tab"))
                 return no_tab(&*args, "tab");
-            answer.json = tab_json(*tab, *extension, front);
+            answer.json = tab_json(*tab, *extension);
             return answer;
         }
         if (method == "tabs.getCurrent") {
             // The tab the calling page is in; a background is in none.
             for (Tab* const tab : seen) {
                 if (caller->tab != 0 && tab_id(*tab) == caller->tab)
-                    answer.json = tab_json(*tab, *extension, front);
+                    answer.json = tab_json(*tab, *extension);
             }
             return answer;
         }
-        if (method == "tabs.create" || method == "windows.create") {
-            std::vector<net::Url> where;
-            auto const take = [&](JsonValue const* value) {
-                if (!value || !value->is_string())
-                    return true;
-                std::optional<net::Url> url = extension_destination(*extension, value->as_string());
-                if (!url)
-                    return false;
-                where.push_back(std::move(*url));
-                return true;
-            };
-            JsonValue const* const url = props ? props->get("url") : nullptr;
-            bool allowed = true;
-            if (url && url->is_array()) {
-                for (JsonValue const& one : url->as_array())
-                    allowed = take(&one) && allowed;
-            } else {
-                allowed = take(url);
+        auto const tab_numbered = [this](std::uint64_t id) -> Tab* {
+            for (Tab& tab : tabs) {
+                if (tab.id == id)
+                    return &tab;
             }
-            if (!allowed)
-                return failed("Illegal URL: an extension can open its own pages and pages of the web.");
-            if (where.empty())
-                where.push_back(*net::parse_url("about:newtab"));
-            bool const to_front = flag(props, "active").value_or(true);
-            std::vector<std::uint64_t> before;
-            for (Tab& tab : tabs)
-                before.push_back(tab_id(tab));
-            // In the caller's container, beside the tab in front; or in the
-            // cookie store the call names.
-            std::string container;
-            for (Tab const& tab : tabs) {
-                if (tab.id == (caller->tab != 0 ? caller->tab : front))
-                    container = tab.container;
-            }
-            if (std::optional<std::string> const named = text(props, "cookieStoreId")) {
-                if (!extension->manifest.has_permission("cookies"))
-                    return failed("No permission for cookieStoreId: " + *named);
-                std::optional<ext::CookieStoreRef> const store = ext::parse_cookie_store_id(*named);
-                Browser::Container const* const in = store && store->container != 0 ? container_numbered(store->container) : nullptr;
-                if (!store)
-                    return failed("Illegal cookieStoreId: " + *named);
-                if (store->container != 0 && !in)
-                    return failed("No cookie store exists with ID " + *named);
-                if (store->private_tabs && !installed->works_in(true))
-                    return failed("Illegal to set private cookieStoreId in a non-private window");
-                container = store->private_tabs ? std::string(private_container_name) : in ? in->name : std::string();
-            }
-            Tab* made = nullptr;
-            for (std::size_t i = 0; i < where.size(); ++i) {
-                open_tab_beside(container, where[i], std::min(active, tabs.empty() ? 0 : tabs.size() - 1), to_front && i == 0);
-                for (Tab& tab : tabs) {
-                    if (std::find(before.begin(), before.end(), tab_id(tab)) == before.end()) {
-                        if (!made)
-                            made = &tab;
-                        before.push_back(tab.id);
-                    }
-                }
-            }
-            if (made && flag(props, "pinned").value_or(false)) {
-                std::uint64_t const id = made->id;
-                set_pinned(index_of(*made), true);
-                made = nullptr;
-                for (Tab& tab : tabs) {
-                    if (tab.id == id)
-                        made = &tab;
-                }
-            }
-            if (method == "windows.create")
-                answer.json = window_json(*extension, true);
-            else if (made)
-                answer.json = tab_json(*made, *extension, front_tab_for_extensions());
-            return answer;
-        }
+            return nullptr;
+        };
+        if (method == "tabs.create" || method == "windows.create")
+            return create_for_extension(*installed, *extension, *caller, here, method == "windows.create", props);
         if (method == "tabs.update") {
             Tab* tab = named_tab(&*args, "tab");
             if (!tab)
                 return no_tab(&*args, "tab");
-            std::uint64_t const id = tab->id;
-            if (std::optional<std::string> const to = text(props, "url")) {
-                std::optional<net::Url> const url = extension_destination(*extension, *to);
-                if (!url)
-                    return failed("Illegal URL: an extension can send a tab to its own pages and to pages of the web.");
-                queue(index_of(*tab), *url, Mode::Push);
+            std::uint64_t const id = tab_id(*tab);
+            if (std::optional<double> const opener = number(props, "openerTabId")) {
+                Tab* const from = *opener > 0 ? tab_numbered(static_cast<std::uint64_t>(*opener)) : nullptr;
+                if (from == tab)
+                    return failed("Cannot set a tab's opener to itself.");
+                if (!from && *opener != -1)
+                    return no_tab(props, "openerTabId");
+                if (from && from->window != tab->window)
+                    return failed("Tab opener must be in the same window as the updated tab.");
+                tab->opener_tab = from ? from->id : 0;
             }
+            if (std::optional<std::string> const to = text(props, "url")) {
+                std::string refused;
+                std::optional<net::Url> const url = extension_destination(*extension, *to, caller->url, refused);
+                if (!url)
+                    return failed(refused);
+                queue(index_of(*tab), *url, flag(props, "loadReplace").value_or(false) ? Mode::Replace : Mode::Push);
+            }
+            if (std::optional<bool> const may = flag(props, "autoDiscardable"))
+                tab->may_discard = *may;
             if (std::optional<bool> const pinned = flag(props, "pinned"))
                 set_pinned(index_of(*tab), *pinned);
-            for (Tab& now : tabs) {
-                if (now.id == id)
-                    tab = &now;
-            }
-            if (flag(props, "active").value_or(false) || flag(props, "highlighted").value_or(false))
+            tab = tab_numbered(id);
+            if (flag(props, "active").value_or(flag(props, "selected").value_or(false)) || flag(props, "highlighted").value_or(false))
                 select_tab(index_of(*tab));
-            answer.json = tab_json(*tab, *extension, front_tab_for_extensions());
+            answer.json = tab_json(*tab, *extension);
             return answer;
         }
-        if (method == "tabs.reload") {
+        // The tabs a call names, all there or none taken.
+        std::vector<std::uint64_t> ids;
+        if (JsonValue const* const list = args->get("tabs"); list && list->is_array()) {
+            for (JsonValue const& one : list->as_array()) {
+                if (!one.is_number())
+                    continue;
+                if (std::none_of(seen.begin(), seen.end(), [&](Tab* tab) { return static_cast<double>(tab_id(*tab)) == one.as_number(); })) {
+                    std::string const name = std::to_string(static_cast<long long>(one.as_number()));
+                    return failed(chrome ? "No tab with id: " + name + "." : "Invalid tab ID: " + name);
+                }
+                ids.push_back(static_cast<std::uint64_t>(one.as_number()));
+            }
+        }
+        if (method == "tabs.move") {
+            if (ids.empty())
+                return failed("No tabs given.");
+            std::optional<std::uint32_t> const window = number(props, "windowId") ? named_window(props, "windowId") : std::nullopt;
+            if (number(props, "windowId") && !window)
+                return no_window(props, "windowId");
+            double const index = number(props, "index").value_or(-1);
+            std::optional<std::size_t> place = index < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(index));
+            answer.json = "[";
+            for (std::uint64_t const id : ids) {
+                Tab const* const tab = tab_numbered(id);
+                take_tab_to(id, window.value_or(tab->window), place);
+                if (place)
+                    ++*place; // the next one stands after it
+            }
+            for (std::uint64_t const id : ids)
+                answer.json += (answer.json.size() > 1 ? "," : "") + tab_json(*tab_numbered(id), *extension);
+            answer.json += "]";
+            return answer;
+        }
+        if (method == "tabs.highlight") {
+            // By their places in a window: the first of them comes to the front.
+            std::optional<std::uint32_t> const window = named_window(props, "windowId");
+            if (!window)
+                return no_window(props, "windowId");
+            std::vector<std::uint64_t> chosen;
+            auto const take = [&](JsonValue const& one) {
+                if (!one.is_number())
+                    return true;
+                for (Tab* const tab : seen) {
+                    if (tab->window == *window && static_cast<double>(place_in_window(*tab)) == one.as_number()) {
+                        chosen.push_back(tab_id(*tab));
+                        return true;
+                    }
+                }
+                answer.error = "No tab at index: " + std::to_string(static_cast<long long>(one.as_number())) + ".";
+                return false;
+            };
+            if (JsonValue const* const places = props ? props->get("tabs") : nullptr; places && places->is_array()) {
+                for (JsonValue const& one : places->as_array()) {
+                    if (!take(one))
+                        return answer;
+                }
+            } else if (places && !take(*places)) {
+                return answer;
+            }
+            if (chosen.empty())
+                return failed("No highlighted tab");
+            select_tab(index_of(*tab_numbered(chosen.front())));
+            for (std::uint64_t const id : chosen)
+                tab_numbered(id)->highlighted = true;
+            answer.json = window_json(*extension, *window, !chrome || flag(props, "populate").value_or(true));
+            return answer;
+        }
+        if (method == "tabs.remove") {
+            for (std::uint64_t const id : ids) {
+                if (Tab const* const tab = tab_numbered(id))
+                    close_tab(index_of(*tab));
+            }
+            return answer;
+        }
+        if (method == "tabs.reload" || method == "tabs.goBack" || method == "tabs.goForward") {
             Tab* const tab = named_tab(&*args, "tab");
             if (!tab)
                 return no_tab(&*args, "tab");
-            reload_tab(index_of(*tab));
+            if (method == "tabs.reload") {
+                reload_tab(index_of(*tab));
+                return answer;
+            }
+            int const step = method == "tabs.goBack" ? -1 : 1;
+            if (step < 0 ? tab->index == 0 : tab->index + 1 >= tab->history.size())
+                return failed("Cannot find a next page in history.");
+            go_in(*tab, step);
             return answer;
         }
         if (method == "tabs.duplicate") {
@@ -5730,43 +6427,109 @@ struct Browser::Impl {
             duplicate_tab(index_of(*tab));
             for (Tab& one : tabs) {
                 if (std::find(before.begin(), before.end(), tab_id(one)) == before.end())
-                    answer.json = tab_json(one, *extension, front_tab_for_extensions());
+                    answer.json = tab_json(one, *extension);
             }
             return answer;
         }
-        if (method == "tabs.remove") {
-            std::vector<std::uint64_t> ids;
-            if (JsonValue const* const list = args->get("tabs"); list && list->is_array()) {
-                for (JsonValue const& one : list->as_array()) {
-                    if (one.is_number())
-                        ids.push_back(static_cast<std::uint64_t>(std::max(0.0, one.as_number())));
-                }
+        if (method == "tabs.getZoom" || method == "tabs.setZoom" || method == "tabs.getZoomSettings" || method == "tabs.setZoomSettings") {
+            // Automatic: the browser's own level of the site. Manual: the
+            // extension draws at the level it is told of. Disabled: none.
+            Tab* const tab = named_tab(&*args, "tab");
+            if (!tab)
+                return no_tab(&*args, "tab");
+            if (method == "tabs.getZoom") {
+                answer.json = zoom_told(*tab);
+                return answer;
             }
-            // Every one named has to be there before any is closed.
-            for (std::uint64_t const id : ids) {
-                if (std::none_of(seen.begin(), seen.end(), [&](Tab* tab) { return tab->id == id; }))
-                    return failed("No tab with id: " + std::to_string(id) + ".");
+            if (method == "tabs.getZoomSettings") {
+                answer.json = zoom_settings_json(*tab);
+                return answer;
             }
-            for (std::uint64_t const id : ids) {
-                for (std::size_t i = 0; i < tabs.size(); ++i) {
-                    if (tabs[i].id == id) {
-                        close_tab(i);
-                        break;
-                    }
-                }
+            if (method == "tabs.setZoom") {
+                double const factor = number(&*args, "factor").value_or(0);
+                double const least = zoom_steps[0] / 100.0;
+                double const most = zoom_steps[std::size(zoom_steps) - 1] / 100.0;
+                if (tab->zoom_mode == 2)
+                    return failed("Cannot zoom a tab in disabled mode.");
+                if (factor != 0 && (factor < least || factor > most))
+                    return failed("Zoom value " + std::to_string(factor) + " out of range (must be between " + std::to_string(least) + " and " + std::to_string(most) + ")");
+                double const wanted = factor == 0 ? default_zoom / 100.0 : factor;
+                if (tab->zoom_mode == 1)
+                    tab->zoom_said = wanted;
+                else
+                    set_zoom_of(*tab, static_cast<int>(std::lround(wanted * 100)));
+                return answer;
             }
+            std::string const mode = text(props, "mode").value_or("automatic");
+            if (mode != "automatic" && text(props, "scope") == std::optional<std::string>("per-origin"))
+                return failed("Can only set scope to \"per-origin\" in \"automatic\" mode.");
+            tab->zoom_mode = mode == "manual" ? 1 : mode == "disabled" ? 2 : 0;
+            tab->zoom_said = zoom_percent(*tab) / 100.0;
             return answer;
         }
-        if (method == "windows.get" || method == "windows.getAll") {
-            JsonValue const* const info = args->get("info");
-            bool const with_tabs = flag(info && info->is_object() ? info : nullptr, "populate").value_or(false);
+        if (method == "windows.getAll" || method == "windows.get" || method == "windows.getLastFocused") {
+            JsonValue const* const info = args->get("info") && args->get("info")->is_object() ? args->get("info") : nullptr;
+            bool const with_tabs = flag(info, "populate").value_or(false);
+            if (method == "windows.getLastFocused") {
+                answer.json = window_json(*extension, focused_window(), with_tabs);
+                return answer;
+            }
             if (method == "windows.get") {
-                std::optional<double> const window = number(&*args, "window");
-                if (window && *window != 1 && *window != -2)
-                    return failed("No window with id: " + std::to_string(static_cast<long long>(*window)) + ".");
-                answer.json = window_json(*extension, with_tabs);
-            } else {
-                answer.json = "[" + window_json(*extension, with_tabs) + "]";
+                std::optional<std::uint32_t> const window = named_window(&*args, "window");
+                if (!window)
+                    return no_window(&*args, "window");
+                answer.json = window_json(*extension, *window, with_tabs);
+                return answer;
+            }
+            JsonValue const* const types = info ? info->get("windowTypes") : nullptr;
+            answer.json = "[";
+            for (std::uint32_t const window : extension_windows()) {
+                if (std::none_of(seen.begin(), seen.end(), [&](Tab* tab) { return tab->window == window; }))
+                    continue; // only of tabs it may not see
+                auto const made = windows_made.find(window);
+                std::string const type = made != windows_made.end() ? made->second.type : std::string("normal");
+                if (types && types->is_array()
+                    && std::none_of(types->as_array().begin(), types->as_array().end(), [&](JsonValue const& one) { return one.is_string() && one.as_string() == type; }))
+                    continue;
+                answer.json += (answer.json.size() > 1 ? "," : "") + window_json(*extension, window, with_tabs);
+            }
+            answer.json += "]";
+            return answer;
+        }
+        if (method == "windows.update") {
+            std::optional<std::uint32_t> const window = named_window(&*args, "window");
+            if (!window)
+                return no_window(&*args, "window");
+            if (std::string const wrong = shape_window(windows_made[*window], props); !wrong.empty())
+                return failed(wrong);
+            std::optional<bool> const focus = flag(props, "focused");
+            std::uint32_t to = *window;
+            if (focus == std::optional<bool>(false) && focused_window() == *window) {
+                for (std::uint32_t const other : extension_windows()) {
+                    if (other != *window)
+                        to = other;
+                }
+            }
+            if (focus && to != focused_window() && (*focus || to != *window)) {
+                if (Tab const* const tab = tab_numbered(front_of_window(to)))
+                    select_tab(index_of(*tab));
+            }
+            answer.json = window_json(*extension, *window, false);
+            return answer;
+        }
+        if (method == "windows.remove") {
+            std::optional<std::uint32_t> const window = named_window(&*args, "window");
+            if (!window)
+                return no_window(&*args, "window");
+            windows_closing.insert(*window);
+            std::vector<std::uint64_t> its;
+            for (Tab& tab : tabs) {
+                if (tab.window == *window)
+                    its.push_back(tab_id(tab));
+            }
+            for (std::uint64_t const id : its) {
+                if (Tab const* const tab = tab_numbered(id))
+                    close_tab(index_of(*tab));
             }
             return answer;
         }
@@ -5796,10 +6559,37 @@ struct Browser::Impl {
         return cut;
     }
 
+    // A frame's document asked for, with extensions told that it is on its
+    // way; and what came of it, for when the frame is there to be told of.
+    std::optional<bindings::FrameDocument> frame_followed(Tab& tab, dom::Element const& iframe, net::Url const& base,
+        std::optional<net::Url> const& target, std::function<std::optional<bindings::FrameDocument>()> const& load)
+    {
+        dom::Document const* const page = tab.document.get();
+        std::uint64_t const number = frame_number(tab, iframe);
+        std::optional<net::Url> going = target;
+        if (!going && iframe.is_html("iframe") && iframe.find_attribute("srcdoc"))
+            going = net::parse_url("about:srcdoc");
+        if (!going) {
+            if (dom::Attr const* const src = iframe.find_attribute(iframe.is_html("object") ? "data" : "src"))
+                going = net::parse_url(src->value, &base);
+        }
+        if (going) {
+            tab.frames_on_their_way.insert(number);
+            tell_navigation_begins(tab, &iframe, *going);
+        }
+        std::optional<bindings::FrameDocument> answer = load();
+        if (!answer && tab.document.get() == page)
+            tab.frames_failed.insert(number);
+        return answer;
+    }
+
     // webNavigation.getAllFrames and getFrame: the frames of a tab's page
     // are known where the page runs, so the page answers.
     struct FramesQuery {
         std::optional<std::int64_t> frame; // one frame; none: all of them
+        std::string document; // the one frame, by its document
+        bool one = false;
+        bool chrome = true;
         std::uint64_t tab = 0; // as extensions number it
         std::uint64_t to = 0;
         std::uint64_t reply = 0;
@@ -5808,39 +6598,194 @@ struct Browser::Impl {
     std::uint64_t pending_frames_tab = 0;
     void answer_frames(Tab& tab, FramesQuery const& query)
     {
-        auto const one = [&](std::uint64_t number, std::string const& url, std::int64_t parent) {
-            return "{\"frameId\":" + std::to_string(number) + ",\"parentFrameId\":" + std::to_string(parent) + ",\"tabId\":" + std::to_string(query.tab)
-                + ",\"url\":" + ext::json_quoted(url) + ",\"processId\":0,\"errorOccurred\":false,\"frameType\":"
-                + (number == 0 ? "\"outermost_frame\"" : "\"sub_frame\"") + ",\"documentLifecycle\":\"active\"}";
+        struct One {
+            std::uint64_t number = 0;
+            std::int64_t parent = -1;
+            std::string url;
+            std::string document;
+            bool failed = false;
         };
         HistoryEntry const* const entry = tab.current();
-        std::string const top = entry ? entry->url.serialize() : std::string("about:blank");
+        std::vector<One> all { { 0, -1, entry ? entry->final_url.serialize() : std::string("about:blank"), tab.document_id, tab.document_failed } };
+        for (auto const& [number, seen] : tab.frames_seen)
+            all.push_back({ number, static_cast<std::int64_t>(seen.parent), seen.url, seen.document_id, seen.failed });
+        // (One frame asked for by its number is not told its own number or
+        // its tab's in Chrome.)
+        auto const told = [&](One const& one) {
+            std::string out = "{\"errorOccurred\":" + std::string(one.failed ? "true" : "false") + ",\"url\":" + ext::json_quoted(one.url)
+                + ",\"parentFrameId\":" + std::to_string(one.parent) + ",\"documentId\":\"" + one.document + "\"";
+            if (!query.one || !query.chrome)
+                out += ",\"frameId\":" + std::to_string(one.number);
+            if (!query.chrome)
+                out += ",\"tabId\":" + std::to_string(query.tab);
+            else if (!query.one)
+                out += ",\"processId\":1";
+            for (One const& above : all) {
+                if (one.parent >= 0 && above.number == static_cast<std::uint64_t>(one.parent))
+                    out += ",\"parentDocumentId\":\"" + above.document + "\"";
+            }
+            if (query.chrome)
+                out += std::string(",\"frameType\":\"") + (one.number == 0 ? "outermost_frame" : "sub_frame") + "\",\"documentLifecycle\":\"active\"";
+            return out + "}";
+        };
         std::string result;
-        if (query.frame) {
-            auto const found = *query.frame > 0 ? tab.frames_seen.find(static_cast<std::uint64_t>(*query.frame)) : tab.frames_seen.end();
-            result = *query.frame == 0 ? one(0, top, -1)
-                : found != tab.frames_seen.end() ? one(found->first, found->second.url, static_cast<std::int64_t>(found->second.parent))
-                : std::string("null");
+        std::string error;
+        if (query.one) {
+            auto const found = std::find_if(all.begin(), all.end(), [&](One const& one) {
+                return (!query.frame || (*query.frame >= 0 && one.number == static_cast<std::uint64_t>(*query.frame)))
+                    && (query.document.empty() || one.document == query.document);
+            });
+            result = found == all.end() ? std::string("null") : told(*found);
+            if (found == all.end() && !query.chrome && query.document.empty())
+                error = "No frame found with frameId: " + std::to_string(query.frame.value_or(0));
         } else {
-            result = "[" + one(0, top, -1);
-            for (auto const& [number, seen] : tab.frames_seen)
-                result += "," + one(number, seen.url, static_cast<std::int64_t>(seen.parent));
+            for (One const& one : all)
+                result += (result.empty() ? "[" : ",") + told(one);
             result += "]";
         }
-        extensions->bus().post(query.to, "{\"type\":\"reply\",\"id\":" + std::to_string(query.reply) + ",\"result\":" + result + "}");
+        extensions->bus().post(query.to, "{\"type\":\"reply\",\"id\":" + std::to_string(query.reply)
+                + (error.empty() ? ",\"result\":" + result : ",\"error\":" + ext::json_quoted(error)) + "}");
     }
 
-    // What an extension sends into a page to be run there.
-    struct Injection {
-        std::string extension;
-        std::vector<std::string> sources;
-        std::vector<std::string> sheets;
-        bool main_world = false;
-        std::uint64_t to = 0; // the context that asked, and
-        std::uint64_t reply = 0; // the reply it waits for
-    };
     std::optional<Injection> pending_injection;
     std::uint64_t pending_injection_tab = 0;
+
+    // The file kinds Chrome takes for a script and for a style sheet.
+    static bool file_kind_fits(std::string_view file, bool sheet)
+    {
+        std::size_t const dot = file.rfind('.');
+        std::string kind = dot == std::string_view::npos ? std::string() : std::string(file.substr(dot + 1));
+        for (char& c : kind)
+            c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+        return sheet ? kind == "css" || kind == "scss" : kind == "js" || kind == "mjs" || kind == "cjs";
+    }
+
+    // scripting.executeScript, insertCSS and removeCSS, the methods of tabs
+    // before them, and userScripts.execute, as Extension.js hands them on:
+    // the files read, and the rest held for the page.
+    ext::ApiAnswer read_injection(ext::Installed const& installed, ext::Loaded const& extension, ext::Context const& caller, std::uint64_t caller_id,
+        JsonValue const& args, Tab* tab)
+    {
+        ext::ApiAnswer answer;
+        auto const failed = [&answer](std::string words) {
+            answer.error = std::move(words);
+            answer.json = "null";
+            return answer;
+        };
+        auto const member = [&](std::string_view key) {
+            JsonValue const* const value = args.get(key);
+            return value && !value->is_null() ? value : nullptr;
+        };
+        auto const text = [&](std::string_view key) {
+            JsonValue const* const value = member(key);
+            return value && value->is_string() ? value->as_string() : std::string();
+        };
+        auto const flag = [&](std::string_view key) {
+            JsonValue const* const value = member(key);
+            return value && value->is_bool() && value->as_bool();
+        };
+        bool const chrome = installed.flavor == ext::Flavor::Chrome;
+        bool const sheet = text("kind") != "script";
+        Injection injection;
+        injection.extension = installed.id;
+        injection.sheets_off = text("kind") == "remove";
+        injection.tabs_api = text("api") == "tabs";
+        injection.main_world = text("world") == "MAIN";
+        if (text("world") == "USER_SCRIPT")
+            injection.user_world = text("worldId");
+        injection.match_blank = flag("matchAboutBlank");
+        injection.all_frames = flag("allFrames");
+        injection.at_start = flag("atStart");
+        bool const user = flag("user");
+
+        std::vector<std::string> named;
+        auto const add_code = [&](std::string const& code) {
+            if (sheet)
+                injection.sheets.push_back({ "code:" + installed.id + ":" + code, code, {}, user, chrome });
+            else
+                injection.scripts.push_back({ code, installed.base_address() + "injected.js" });
+        };
+        auto const add_file = [&](std::string const& file) -> std::string { // the words of what is wrong with it
+            std::string path = file;
+            if (!chrome) {
+                // Firefox takes it for an address, from the page that asks.
+                std::optional<net::Url> const base = net::parse_url(caller.url.empty() ? installed.base_address() : caller.url);
+                std::optional<net::Url> const at = net::parse_url(file, base ? &*base : nullptr);
+                std::string const named_at = at ? at->serialize(true) : std::string();
+                if (!named_at.starts_with(installed.base_address()))
+                    return "Files to be injected must be within the extension";
+                path = ext::percent_decoded(named_at.substr(installed.base_address().size()));
+            }
+            std::optional<std::string> const plain = ext::normalize_package_path(path, true);
+            if (chrome && plain && !file_kind_fits(*plain, sheet)) {
+                return "Could not load file '" + *plain + "' for content script, content scripts can only be loaded from supported "
+                    + (sheet ? "CSS files such as .css files." : "JavaScript files such as .js files.");
+            }
+            if (chrome && plain && std::find(named.begin(), named.end(), *plain) != named.end())
+                return "Duplicate file specified: '" + file + "'.";
+            if (chrome && plain && injection.sheets_off) { // known by its name: it is not read
+                injection.sheets.push_back({ "file:" + installed.base_address() + *plain, {}, {}, user, chrome });
+                return {};
+            }
+            std::optional<std::string> const source = plain ? extension.package.read_text(*plain, std::size_t { 64 } << 20, true) : std::nullopt;
+            if (!source)
+                return chrome ? "Could not load file: '" + file + "'." : "Unable to load script: " + installed.base_address() + path;
+            if (chrome && to_utf8(decode_utf8(*source)) != *source)
+                return "Could not load file '" + file + (injection.tabs_api ? "' for content script. It isn't UTF-8 encoded." : "'. It isn't UTF-8 encoded.");
+            named.push_back(*plain);
+            std::string const source_at = installed.base_address() + *plain;
+            if (sheet) {
+                injection.sheets.push_back({ "file:" + source_at, extension.messages.localize(*source), chrome ? std::string() : source_at, user, chrome });
+            } else {
+                injection.scripts.push_back({ *source, source_at });
+            }
+            return {};
+        };
+        if (JsonValue const* const sources = member("sources"); sources && sources->is_array()) {
+            for (JsonValue const& one : sources->as_array()) {
+                JsonValue const* const code = one.is_object() ? one.get("code") : nullptr;
+                JsonValue const* const file = one.is_object() ? one.get("file") : nullptr;
+                if (code && code->is_string()) {
+                    add_code(code->as_string());
+                } else if (file && file->is_string()) {
+                    if (std::string const wrong = add_file(file->as_string()); !wrong.empty())
+                        return failed(wrong);
+                }
+            }
+        }
+        if (!tab) {
+            JsonValue const* const given = member("tab");
+            std::string const name = given && given->is_number() ? std::to_string(static_cast<long long>(given->as_number())) : std::string("-1");
+            return failed(chrome ? "No tab with id: " + name + (injection.tabs_api ? "." : "") : "Invalid tab ID: " + name);
+        }
+        if (JsonValue const* const frames = member("frames"); frames && frames->is_array()) {
+            for (JsonValue const& one : frames->as_array()) {
+                if (one.is_number() && std::find(injection.frames.begin(), injection.frames.end(), static_cast<std::int64_t>(one.as_number())) == injection.frames.end())
+                    injection.frames.push_back(static_cast<std::int64_t>(one.as_number()));
+            }
+            // (Told to send it to no frame at all, Firefox does that.)
+            if (injection.frames.empty() && !chrome) {
+                answer.json = "[]";
+                return answer;
+            }
+        }
+        if (JsonValue const* const documents = member("documents"); documents && documents->is_array()) {
+            for (JsonValue const& one : documents->as_array()) {
+                if (one.is_string() && std::find(injection.documents.begin(), injection.documents.end(), one.as_string()) == injection.documents.end())
+                    injection.documents.push_back(one.as_string());
+            }
+        }
+        if (auto const press = button_presses.find({ installed.id, tab->id }); press != button_presses.end())
+            injection.pressed_for = press->second;
+        injection.tab = tab_id(*tab);
+        injection.answer = std::make_shared<PageAnswer>();
+        injection.answer->store = extensions;
+        injection.answer->to = caller_id;
+        answer.pending = ~std::uint64_t { 0 }; // the page answers: nothing is answered here
+        pending_injection = std::move(injection);
+        pending_injection_tab = tab->id;
+        return answer;
+    }
 
     // Whether the reader let the extension onto this tab by pressing its
     // button there ("activeTab"): for the page the tab showed then.
@@ -5859,45 +6804,310 @@ struct Browser::Impl {
         return entry && press != button_presses.end() && press->second == page_identity(entry->url);
     }
 
+    // The documents a tab's page is made of, for what is sent into them:
+    // the page's own first, and then its frames'.
+    struct PagePart {
+        std::uint64_t frame = 0;
+        std::uint64_t parent = 0;
+        bindings::Realm* realm = nullptr;
+        dom::Element const* holder = nullptr;
+        net::Url url;
+        std::string document;
+        bool failed = false; // it stands for one that did not come
+    };
+    static std::vector<PagePart> page_parts(Tab& tab)
+    {
+        std::vector<PagePart> parts;
+        parts.push_back({ 0, 0, tab.realm.get(), nullptr, tab.content_url, tab.document_id, tab.document_failed });
+        for (auto const& [number, seen] : tab.frames_seen) {
+            if (seen.realm)
+                parts.push_back({ number, seen.parent, seen.realm, seen.holder, seen.realm->url(), seen.document_id, seen.failed });
+        }
+        return parts;
+    }
+    // The address a document is judged by: a document with none of its own
+    // (about:blank, srcdoc, data:, blob:) is its container's.
+    static net::Url judged_by(std::vector<PagePart> const& parts, PagePart const& part)
+    {
+        PagePart const* at = &part;
+        while (at->frame != 0 && (at->url.scheme == "about" || at->url.scheme == "data" || at->url.scheme == "blob")) {
+            auto const above = std::find_if(parts.begin(), parts.end(), [&](PagePart const& one) { return one.frame == at->parent; });
+            if (above == parts.end())
+                break;
+            at = &*above;
+        }
+        return at->url;
+    }
+    // What is wrong with sending it there; nothing when it may be.
+    static std::string injection_refused(Injection const& injection, ext::Manifest const& manifest, std::vector<PagePart> const& parts, PagePart const& part)
+    {
+        net::Url const judged = judged_by(parts, part);
+        bool const blank = part.url.scheme == "about" || part.url.scheme == "data" || part.url.scheme == "blob";
+        bool const reached = (is_web_scheme(judged.scheme) || judged.scheme == "file")
+            && (manifest.has_host_access(judged) || (!injection.pressed_for.empty() && page_identity(judged) == injection.pressed_for));
+        if (reached && !(injection.tabs_api && blank && !injection.match_blank))
+            return {};
+        if (ext::is_extension_scheme(part.url.scheme) && part.url.host != injection.extension)
+            return "Cannot access a chrome-extension:// URL of different extension";
+        if (part.frame == 0 && !is_web_scheme(part.url.scheme) && part.url.scheme != "file" && !ext::is_extension_scheme(part.url.scheme))
+            return "Cannot access a chrome:// URL";
+        if (!manifest.has_permission("tabs"))
+            return "Cannot access contents of the page. Extension manifest must request permission to access the respective host.";
+        if (injection.tabs_api && blank && !injection.match_blank) {
+            return "Cannot access \"" + part.url.serialize() + "\" at origin \"" + part.realm->origin_text()
+                + "\". Extension must have permission to access the frame's origin, and matchAboutBlank must be true.";
+        }
+        return "Cannot access contents of url \"" + (injection.tabs_api ? part.url : judged).serialize()
+            + "\". Extension manifest must request permission to access this host.";
+    }
+
+    // The sheets an extension puts on a document: none of the page's
+    // scripts sees them, and what they say of the page changes no element.
+    static void put_host_sheet(bindings::Realm& over, dom::Document::HostSheet const& sheet, bool once)
+    {
+        dom::Document& document = over.document();
+        if (once && std::any_of(document.host_sheets.begin(), document.host_sheets.end(), [&](dom::Document::HostSheet const& one) { return one.key == sheet.key && one.user == sheet.user; }))
+            return;
+        document.host_sheets.push_back(sheet);
+        ++document.host_sheets_version;
+        over.note_mutation();
+    }
+    // The one put on last of those, as both browsers take them off.
+    static void take_host_sheet(bindings::Realm& over, dom::Document::HostSheet const& sheet)
+    {
+        dom::Document& document = over.document();
+        auto const found = std::find_if(document.host_sheets.rbegin(), document.host_sheets.rend(),
+            [&](dom::Document::HostSheet const& one) { return one.key == sheet.key && one.user == sheet.user; });
+        if (found == document.host_sheets.rend())
+            return;
+        document.host_sheets.erase(std::next(found).base());
+        ++document.host_sheets_version;
+        over.note_mutation();
+    }
+
     // The injection run in this tab's page, on the thread that is the
-    // page's: its style sheets put on, and its scripts handed to the
-    // extension's world there, which answers the asker over the bus — or,
-    // for the page's own world, run among the page's scripts, whose value
-    // is not the extension's to have.
+    // page's: the documents it is for found, each judged, its style sheets
+    // put on or its scripts run in each, and the answer made of what they
+    // came to once the last of them has said.
     void run_injection(Tab& tab, Injection const& injection)
     {
         std::optional<ext::Installed> const installed = extensions->find(injection.extension);
         std::shared_ptr<ext::Loaded const> const loaded = installed ? extensions->open(installed->id) : nullptr;
-        auto const answer = [&](std::string const& rest) {
-            extensions->bus().post(injection.to, "{\"type\":\"reply\",\"id\":" + std::to_string(injection.reply) + rest + "}");
+        if (!loaded) {
+            injection.answer->fail("The extension is no longer there.");
+            return;
+        }
+        bool const chrome = installed->flavor == ext::Flavor::Chrome;
+        // A tab that has shown nothing yet, with its first page on the way:
+        // it is that page it is meant for.
+        if (tab.on_its_way && (!tab.realm || tab.content_url.scheme == "about")) {
+            tab.injections_waiting.push_back(injection);
+            return;
+        }
+        std::string const tab_name = std::to_string(injection.tab);
+        if (!tab.realm) {
+            injection.answer->fail(chrome ? "Cannot access contents of the page. Extension manifest must request permission to access the respective host."
+                                          : "Missing host permission for the tab");
+            return;
+        }
+        std::vector<PagePart> const parts = page_parts(tab);
+        std::vector<PagePart> chosen;
+        auto const choose = [&](PagePart const& part) {
+            if (std::none_of(chosen.begin(), chosen.end(), [&](PagePart const& one) { return one.frame == part.frame; }))
+                chosen.push_back(part);
         };
-        if (!tab.realm || !loaded) {
-            answer(",\"error\":" + ext::json_quoted("The page is no longer there."));
-            return;
-        }
-        bindings::Realm& world = content_world(tab, *installed, loaded);
-        for (std::string const& sheet : injection.sheets) {
-            world.run("{ const sheet = document.createElement('style'); sheet.textContent = " + ext::json_quoted(sheet)
-                    + "; (document.head || document.documentElement).appendChild(sheet); }",
-                installed->base_address() + "injected.css");
-        }
-        if (injection.sources.empty()) {
-            answer("");
-            return;
-        }
-        if (injection.main_world) {
-            for (std::string const& source : injection.sources) {
-                if (tab.realm)
-                    tab.realm->run(source, installed->base_address() + "injected.js");
+        std::vector<std::int64_t> frames = injection.frames;
+        if (frames.empty() && injection.documents.empty() && (chrome || !injection.all_frames))
+            frames.push_back(0);
+        std::string missing;
+        for (std::int64_t const wanted : frames) {
+            auto const found = std::find_if(parts.begin(), parts.end(),
+                [&](PagePart const& part) { return wanted >= 0 && part.frame == static_cast<std::uint64_t>(wanted); });
+            if (found != parts.end()) {
+                choose(*found);
+            } else if (chrome) {
+                injection.answer->fail("No frame with id " + std::to_string(wanted) + (injection.tabs_api ? " in tab " + tab_name + "." : " in tab with id " + tab_name));
+                return;
+            } else {
+                missing += (missing.empty() ? "" : ", ") + std::to_string(wanted);
             }
-            answer("");
+        }
+        if (!missing.empty()) {
+            injection.answer->fail("Invalid frame IDs: [" + missing + "].");
             return;
         }
-        std::string event = "{\"type\":\"inject\",\"reply\":" + std::to_string(injection.reply) + ",\"to\":" + std::to_string(injection.to)
-            + ",\"sources\":[";
-        for (std::size_t i = 0; i < injection.sources.size(); ++i)
-            event += (i == 0 ? "" : ",") + ext::json_quoted(injection.sources[i]);
-        world.extension_event(event + "]}");
+        for (std::string const& wanted : injection.documents) {
+            auto const found = std::find_if(parts.begin(), parts.end(), [&](PagePart const& part) { return part.document == wanted; });
+            if (found == parts.end()) {
+                bool const formed = wanted.size() == 32 && wanted.find_first_not_of("0123456789ABCDEF") == std::string::npos;
+                injection.answer->fail(!chrome ? "Invalid documentId: " + wanted
+                        : formed               ? "No document with id " + wanted + " in tab with id " + tab_name
+                                               : "Invalid document id " + wanted);
+                return;
+            }
+            choose(*found);
+        }
+        // In Chrome one named that is refused refuses it all, and of those
+        // below it the refused are passed over; in Firefox any is passed
+        // over, and it is an error when none is left.
+        if (chrome) {
+            for (PagePart const& part : chosen) {
+                std::string refused = injection_refused(injection, loaded->manifest, parts, part);
+                if (refused.empty() && part.failed)
+                    refused = "Frame with ID " + std::to_string(part.frame) + " is showing error page";
+                if (!refused.empty()) {
+                    injection.answer->fail(refused);
+                    return;
+                }
+            }
+        }
+        if (injection.all_frames) {
+            for (PagePart const& part : parts) {
+                bool below = !chrome;
+                for (PagePart const* at = &part; !below && at->frame != 0;) {
+                    below = std::any_of(chosen.begin(), chosen.end(), [&](PagePart const& one) { return one.frame == at->parent; });
+                    auto const above = std::find_if(parts.begin(), parts.end(), [&](PagePart const& one) { return one.frame == at->parent; });
+                    if (above == parts.end())
+                        break;
+                    at = &*above;
+                }
+                if (below && !part.failed && injection_refused(injection, loaded->manifest, parts, part).empty())
+                    choose(part);
+            }
+        }
+        if (!chrome) {
+            std::erase_if(chosen, [&](PagePart const& part) { return part.failed || !injection_refused(injection, loaded->manifest, parts, part).empty(); });
+            if (chosen.empty()) {
+                bool const one = frames.size() == 1 && frames.front() == 0;
+                injection.answer->fail(std::string("Missing host permission for the tab") + (one ? "" : " or frames"));
+                return;
+            }
+        }
+        if (!injection.sheets.empty() || injection.scripts.empty()) {
+            for (PagePart const& part : chosen) {
+                for (dom::Document::HostSheet const& sheet : injection.sheets) {
+                    if (injection.sheets_off)
+                        take_host_sheet(*part.realm, sheet);
+                    else
+                        put_host_sheet(*part.realm, sheet, !chrome);
+                }
+            }
+            injection.answer->result("null");
+            return;
+        }
+        auto const run = std::make_shared<Tab::RunningInjection>();
+        run->number = ++injections_made;
+        run->tabs_api = injection.tabs_api;
+        run->chrome = chrome;
+        run->say = [answer = injection.answer](std::string const& result, std::string const& error) {
+            if (error.empty())
+                answer->result(result);
+            else
+                answer->fail(error);
+        };
+        // (Should the page go before all have answered.)
+        injection.answer->gone = !chrome ? "The page was left before the script had answered."
+            : injection.tabs_api         ? "The tab was closed."
+                                         : "Frame with ID 0 was removed.";
+        for (PagePart const& part : chosen)
+            run->parts.push_back({ part.frame, part.document });
+        tab.injections.push_back(run);
+        dom::Document const* const document = tab.document.get();
+        for (PagePart const& part : chosen) {
+            // An earlier one's scripts may have taken this one's document
+            // away, or the page.
+            Tab* const owner = tab_of(document);
+            if (!owner || !owner->realm)
+                return;
+            std::vector<PagePart> const now = page_parts(*owner);
+            if (std::none_of(now.begin(), now.end(), [&](PagePart const& one) { return one.document == part.document && one.realm == part.realm; }))
+                continue; // (which was said as it went)
+            bindings::Realm& where = injection.main_world
+                ? *part.realm
+                : content_world(*owner, *installed, loaded, part.frame == 0 ? nullptr : part.realm, part.holder, injection.user_world);
+            where.run_injected(injection.scripts, !chrome, !(chrome && injection.tabs_api),
+                [this, document, number = run->number, in_frame = part.frame](std::string const& result, std::string const& error) {
+                    if (Tab* const shown = tab_of(document))
+                        injection_answered(*shown, number, in_frame, result, error);
+                });
+        }
+    }
+    std::uint64_t injections_made = 0;
+    // One document's part of an injection has come to something; with the
+    // last of them the asker is told.
+    void injection_answered(Tab& tab, std::uint64_t number, std::uint64_t in_frame, std::string const& result, std::string const& error)
+    {
+        auto const place = std::find_if(tab.injections.begin(), tab.injections.end(), [&](auto const& one) { return one->number == number; });
+        if (place == tab.injections.end())
+            return;
+        std::shared_ptr<Tab::RunningInjection> const run = *place;
+        for (Tab::RunningInjection::Part& part : run->parts) {
+            if (part.frame == in_frame && !part.said) {
+                part.said = true;
+                part.result = result;
+                part.error = error;
+            }
+        }
+        if (std::any_of(run->parts.begin(), run->parts.end(), [](auto const& part) { return !part.said; }))
+            return;
+        tab.injections.erase(place);
+        // (One document alone that failed is the call's failure; of several,
+        // Chrome leaves out the ones that did, and Firefox says of each
+        // what it came to — but for the methods of tabs, where the first
+        // failure is the call's.)
+        Tab::RunningInjection::Part const& first = run->parts.front();
+        if (run->chrome ? (run->tabs_api || run->parts.size() == 1) && !first.error.empty() : run->tabs_api) {
+            for (Tab::RunningInjection::Part const& part : run->parts) {
+                if (!part.error.empty()) {
+                    run->say({}, part.error);
+                    return;
+                }
+            }
+        }
+        std::string all;
+        for (Tab::RunningInjection::Part const& part : run->parts) {
+            if (run->chrome && !part.error.empty())
+                continue;
+            all += all.empty() ? "[" : ",";
+            if (run->tabs_api) {
+                all += part.result;
+                continue;
+            }
+            all += "{\"frameId\":" + std::to_string(part.frame) + ",\"documentId\":\"" + part.document + "\",";
+            all += part.error.empty() ? "\"result\":" + part.result : "\"error\":" + ext::json_quoted(part.error);
+            all += "}";
+        }
+        run->say(all.empty() ? "[]" : all + "]", {});
+    }
+    // A frame's document is gone, and with it what it had still to say.
+    void injections_leave_frame(Tab& tab, std::uint64_t in_frame, std::string const& document)
+    {
+        std::vector<std::shared_ptr<Tab::RunningInjection>> const running = tab.injections;
+        for (std::shared_ptr<Tab::RunningInjection> const& run : running) {
+            for (Tab::RunningInjection::Part const& part : run->parts) {
+                if (part.document == document && !part.said) {
+                    injection_answered(tab, run->number, in_frame, {},
+                        run->chrome && run->tabs_api ? "The frame was removed." : "Frame with ID " + std::to_string(in_frame) + " was removed.");
+                    break;
+                }
+            }
+        }
+    }
+    // The page they waited for has come, or none will.
+    void run_waiting_injections(Tab& tab, bool at_start_alone)
+    {
+        std::vector<Injection> ready;
+        std::vector<Injection> later;
+        for (Injection& one : tab.injections_waiting)
+            (at_start_alone && !one.at_start ? later : ready).push_back(std::move(one));
+        tab.injections_waiting = std::move(later);
+        dom::Document const* const document = tab.document.get();
+        for (Injection const& one : ready) {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return;
+            run_injection(*owner, one);
+        }
     }
 
     // A page's call for the shell: asked of it here, and the answer left
@@ -5923,6 +7133,12 @@ struct Browser::Impl {
             pending_flow.reset();
             return;
         }
+        if (pending_access) {
+            // The question just put to the reader answers when they do.
+            pending_access = false;
+            access_asks.back().reply = reply;
+            return;
+        }
         if (pending_frames) {
             FramesQuery query = std::move(*pending_frames);
             pending_frames.reset();
@@ -5943,7 +7159,7 @@ struct Browser::Impl {
         if (pending_injection) {
             Injection injection = std::move(*pending_injection);
             pending_injection.reset();
-            injection.reply = reply;
+            injection.answer->reply = reply;
             for (Tab& tab : tabs) {
                 if (tab.id != pending_injection_tab)
                     continue;
@@ -5953,8 +7169,7 @@ struct Browser::Impl {
                     run_injection(tab, injection);
                 return;
             }
-            extensions->bus().post(caller, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + ",\"error\":"
-                + ext::json_quoted("The tab is no longer there.") + "}");
+            injection.answer->fail("The tab was closed.");
             return;
         }
         std::string event = "{\"type\":\"reply\",\"id\":" + std::to_string(reply);
@@ -5970,14 +7185,27 @@ struct Browser::Impl {
     // is an event of the API for every extension that may see it.
     struct TabSeen {
         std::uint64_t id = 0;
+        std::uint32_t window = 1;
         std::string url;
         std::string title;
+        std::string icon;
+        std::string zoom;
         bool loading = false;
         bool pinned = false;
         bool private_tab = false;
+        bool highlighted = false;
+        bool may_discard = true;
+        std::uint64_t loads = 0;
+        bool commit_told = true; // that its load brought a document was said
+        bool operator==(TabSeen const&) const = default;
     };
     std::vector<TabSeen> tabs_seen;
-    std::uint64_t front_seen = 0;
+    struct WindowsSeen {
+        std::map<std::uint32_t, std::uint64_t> fronts;
+        std::uint32_t focused = 0; // 0: none of the browser's
+        bool operator==(WindowsSeen const&) const = default;
+    };
+    WindowsSeen windows_seen;
 
     std::vector<TabSeen> tabs_now()
     {
@@ -5985,23 +7213,35 @@ struct Browser::Impl {
         for (Tab& tab : tabs) {
             TabSeen one;
             one.id = tab_id(tab);
+            one.window = tab.window;
             if (HistoryEntry const* const entry = tab.current()) {
                 one.url = entry->url.serialize();
                 one.title = entry->title;
             }
+            if (tab.favicon)
+                one.icon = tab.favicon_key;
+            one.zoom = zoom_told(tab);
             one.loading = tab_loading(tab);
             one.pinned = tab.pinned;
             one.private_tab = is_private(tab.container);
+            one.highlighted = tab.highlighted || one.id == front_of_window(tab.window);
+            one.may_discard = tab.may_discard;
+            one.loads = tab.loads_begun;
+            for (TabSeen const& earlier : tabs_seen) {
+                if (earlier.id == one.id)
+                    one.commit_told = earlier.commit_told;
+            }
             now.push_back(std::move(one));
         }
         return now;
     }
-    bool tabs_differ(std::vector<TabSeen> const& now, std::uint64_t front) const
+    WindowsSeen windows_now()
     {
-        auto const same = [](TabSeen const& a, TabSeen const& b) {
-            return a.id == b.id && a.url == b.url && a.title == b.title && a.loading == b.loading && a.pinned == b.pinned;
-        };
-        return front != front_seen || now.size() != tabs_seen.size() || !std::equal(now.begin(), now.end(), tabs_seen.begin(), same);
+        WindowsSeen now;
+        for (std::uint32_t const window : extension_windows())
+            now.fronts[window] = front_of_window(window);
+        now.focused = window_active ? focused_window() : 0;
+        return now;
     }
     // Whether there is something about the tabs that extensions that are
     // running have not been told yet: a turn of the shell's is owed.
@@ -6009,7 +7249,7 @@ struct Browser::Impl {
     {
         if (engine_self || extensions->bus().empty())
             return false;
-        return tabs_differ(tabs_now(), front_tab_for_extensions());
+        return !tab_moves.empty() || tabs_now() != tabs_seen || windows_now() != windows_seen;
     }
 
     // A download as the downloads API tells of it.
@@ -6111,16 +7351,57 @@ struct Browser::Impl {
         if (engine_self)
             return;
         std::vector<TabSeen> now = tabs_now();
-        std::uint64_t const front = front_tab_for_extensions();
-        if (!tabs_differ(now, front))
+        WindowsSeen const windows = windows_now();
+        std::vector<TabMoved> const moves = std::exchange(tab_moves, {});
+        if (now == tabs_seen && windows == windows_seen && moves.empty())
             return;
-        std::vector<TabSeen> const before = std::exchange(tabs_seen, now);
-        std::uint64_t const front_before = std::exchange(front_seen, front);
+        std::vector<TabSeen> const before = tabs_seen;
+        WindowsSeen const windows_before = std::exchange(windows_seen, windows);
+        auto const earlier_of = [&before](std::uint64_t id) {
+            return std::find_if(before.begin(), before.end(), [id](TabSeen const& one) { return one.id == id; });
+        };
+        // What each tab's load has come to since: that a document is there
+        // is said once a load, with its address or without.
+        struct Step {
+            bool began = false; // a load began
+            bool committed = false; // its document is there
+            bool finished = false;
+            bool went = false; // to another address
+        };
+        std::vector<Step> steps;
+        for (TabSeen& one : now) {
+            Step step;
+            auto const was = earlier_of(one.id);
+            // (A tab that is new was empty and loading, whatever it is by now.)
+            bool const was_loading = was == before.end() || was->loading;
+            std::uint64_t const loads = was == before.end() ? 0 : was->loads;
+            step.went = was == before.end() ? one.url != "about:blank" : was->url != one.url;
+            bool const again = one.loads != loads;
+            step.began = (one.loading && !was_loading) || again;
+            if (step.began || was == before.end())
+                one.commit_told = false;
+            step.finished = !one.loading && (was_loading || again || step.went);
+            step.committed = step.went || (step.finished && !one.commit_told);
+            if (step.committed)
+                one.commit_told = true;
+            steps.push_back(step);
+        }
+        tabs_seen = now;
+        // What the sender of a message is told to be in: its tab as it is
+        // now, whichever extension hears it.
+        for (TabSeen const& gone : before) {
+            if (std::none_of(now.begin(), now.end(), [&](TabSeen const& one) { return one.id == gone.id; }))
+                extensions->bus().tab_is(gone.id, {}, {});
+        }
+        for (Tab& tab : tabs) {
+            auto const all = [](net::Url const&) { return true; };
+            extensions->bus().tab_is(tab_id(tab), tab_json_as(tab, true, false, std::nullopt, all), tab_json_as(tab, false, true, std::nullopt, all));
+        }
+        std::set<std::uint32_t> const closing = std::exchange(windows_closing, {});
+        for (auto made = windows_made.begin(); made != windows_made.end();)
+            made = windows.fronts.contains(made->first) ? std::next(made) : windows_made.erase(made);
         if (extensions->bus().empty())
             return;
-        auto const event = [](std::string_view name, std::string const& args) {
-            return "{\"type\":\"event\",\"name\":\"" + std::string(name) + "\",\"args\":[" + args + "]}";
-        };
         auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
         for (ext::Installed const& installed : extensions->list()) {
             if (!installed.enabled || extensions->bus().contexts(installed.id).empty())
@@ -6128,6 +7409,10 @@ struct Browser::Impl {
             std::shared_ptr<ext::Loaded const> const extension = extensions->open(installed.id);
             if (!extension)
                 continue;
+            bool const chrome = installed.flavor == ext::Flavor::Chrome;
+            auto const raise = [&](std::string_view name, std::string const& args) {
+                extensions->bus().post_all(installed.id, "{\"type\":\"event\",\"name\":\"" + std::string(name) + "\",\"args\":[" + args + "]}", hears);
+            };
             auto const tab_of_id = [&](std::uint64_t id) -> Tab* {
                 for (Tab& tab : tabs) {
                     if (tab.id == id)
@@ -6135,62 +7420,101 @@ struct Browser::Impl {
                 }
                 return nullptr;
             };
+            for (auto const& [window, front] : windows.fronts) {
+                Tab* const tab = tab_of_id(front);
+                if (!windows_before.fronts.contains(window) && tab && extension_sees(installed, *tab))
+                    raise("windows.onCreated", window_json(*extension, window, false));
+            }
             for (TabSeen const& gone : before) {
                 if (!installed.works_in(gone.private_tab) || std::any_of(now.begin(), now.end(), [&](TabSeen const& one) { return one.id == gone.id; }))
                     continue;
-                extensions->bus().post_all(installed.id,
-                    event("tabs.onRemoved", std::to_string(gone.id) + ",{\"windowId\":1,\"isWindowClosing\":false}"), hears);
+                raise("tabs.onRemoved", std::to_string(gone.id) + ",{\"windowId\":" + std::to_string(gone.window) + ",\"isWindowClosing\":"
+                        + (closing.contains(gone.window) ? "true" : "false") + "}");
             }
-            for (TabSeen const& one : now) {
+            for (std::size_t i = 0; i < now.size(); ++i) {
+                TabSeen const& one = now[i];
+                Step const& step = steps[i];
                 Tab* const tab = tab_of_id(one.id);
                 if (!tab || !installed.works_in(one.private_tab))
                     continue;
-                auto const was = std::find_if(before.begin(), before.end(), [&](TabSeen const& earlier) { return earlier.id == one.id; });
-                if (was == before.end()) {
-                    extensions->bus().post_all(installed.id, event("tabs.onCreated", tab_json(*tab, *extension, front)), hears);
-                    continue;
-                }
-                bool const own = one.url.starts_with(installed.base_address());
+                auto const was = earlier_of(one.id);
+                bool const made = was == before.end();
+                if (made)
+                    raise("tabs.onCreated", tab_json(*tab, *extension, one.loading || one.loads > 0));
                 std::optional<net::Url> const url = net::parse_url(one.url);
-                bool const known = own || extension->manifest.has_permission("tabs") || (url && extension->manifest.has_host_access(*url));
-                std::string change;
-                auto const add = [&change](std::string const& member) { change += (change.empty() ? "" : ",") + member; };
-                auto const tell = [&] {
-                    if (!change.empty()) {
-                        extensions->bus().post_all(installed.id,
-                            event("tabs.onUpdated", std::to_string(one.id) + ",{" + change + "}," + tab_json(*tab, *extension, front)), hears);
-                    }
-                    change.clear();
+                bool const known = url && may_know(*extension, *url);
+                auto const changed = [&](std::string const& change, bool loading) {
+                    raise("tabs.onUpdated", std::to_string(one.id) + ",{" + change + "}," + tab_json(*tab, *extension, loading));
                 };
-                // A tab that went elsewhere was loading, whether or not it was
-                // seen to be: said as loading with its new address, and then,
-                // where the load is over, as complete — the order a listener
-                // waiting for a page to finish counts on.
-                bool const went = was->url != one.url;
-                if (went || (one.loading && !was->loading)) {
-                    add("\"status\":\"loading\"");
-                    if (went && known)
-                        add("\"url\":" + ext::json_quoted(one.url));
-                    tell();
-                }
-                if (!one.loading && (went || was->loading)) {
-                    add("\"status\":\"complete\"");
-                }
-                if (was->title != one.title && known)
-                    add("\"title\":" + ext::json_quoted(one.title));
+                // Loading, with the address once its document is there; what
+                // else is new of it; complete: the order a listener waiting
+                // for a page to finish counts on. (Firefox says a load as it
+                // begins, too.)
+                if (step.began && !chrome && !made)
+                    changed("\"status\":\"loading\"", true);
+                if (step.committed)
+                    changed("\"status\":\"loading\"" + (step.went && known ? ",\"url\":" + ext::json_quoted(told_address(chrome, *url)) : std::string()), true);
+                if ((made || was->icon != one.icon) && known && !one.icon.empty())
+                    changed("\"favIconUrl\":" + ext::json_quoted(one.icon), one.loading);
+                if ((made || was->title != one.title) && known && !one.title.empty())
+                    changed("\"title\":" + ext::json_quoted(one.title), one.loading || step.finished);
+                if (step.finished)
+                    changed("\"status\":\"complete\"", false);
+                if (made)
+                    continue;
                 if (was->pinned != one.pinned)
-                    add(std::string("\"pinned\":") + (one.pinned ? "true" : "false"));
-                tell();
-            }
-            if (front != front_before && front != 0) {
-                Tab* const tab = tab_of_id(front);
-                if (tab && extension_sees(installed, *tab)) {
-                    std::string details = "{\"tabId\":" + std::to_string(front) + ",\"windowId\":1";
-                    if (front_before != 0)
-                        details += ",\"previousTabId\":" + std::to_string(front_before);
-                    extensions->bus().post_all(installed.id, event("tabs.onActivated", details + "}"), hears);
+                    changed(std::string("\"pinned\":") + (one.pinned ? "true" : "false"), one.loading);
+                if (was->may_discard != one.may_discard)
+                    changed(std::string("\"autoDiscardable\":") + (one.may_discard ? "true" : "false"), one.loading);
+                if (was->zoom != one.zoom) {
+                    raise("tabs.onZoomChange", "{\"tabId\":" + std::to_string(one.id) + ",\"oldZoomFactor\":" + was->zoom + ",\"newZoomFactor\":" + one.zoom
+                            + ",\"zoomSettings\":" + zoom_settings_json(*tab) + "}");
                 }
             }
+            for (TabMoved const& move : moves) {
+                Tab* const tab = tab_of_id(move.id);
+                if (!tab || !extension_sees(installed, *tab) || earlier_of(move.id) == before.end())
+                    continue;
+                std::string const which = std::to_string(move.id);
+                if (move.from_window == move.to_window) {
+                    raise("tabs.onMoved", which + ",{\"windowId\":" + std::to_string(move.to_window) + ",\"fromIndex\":" + std::to_string(move.from)
+                            + ",\"toIndex\":" + std::to_string(move.to) + "}");
+                } else {
+                    raise("tabs.onDetached", which + ",{\"oldWindowId\":" + std::to_string(move.from_window) + ",\"oldPosition\":" + std::to_string(move.from) + "}");
+                    raise("tabs.onAttached", which + ",{\"newWindowId\":" + std::to_string(move.to_window) + ",\"newPosition\":" + std::to_string(move.to) + "}");
+                }
+            }
+            for (auto const& [window, front] : windows.fronts) {
+                Tab* const tab = tab_of_id(front);
+                if (!tab || !extension_sees(installed, *tab))
+                    continue;
+                std::string const in = ",\"windowId\":" + std::to_string(window);
+                auto const earlier = windows_before.fronts.find(window);
+                if (earlier == windows_before.fronts.end() || earlier->second != front) {
+                    std::string details = "{\"tabId\":" + std::to_string(front) + in;
+                    if (!chrome && earlier != windows_before.fronts.end() && earlier->second != 0)
+                        details += ",\"previousTabId\":" + std::to_string(earlier->second);
+                    raise("tabs.onActivated", details + "}");
+                }
+                std::string chosen;
+                std::string chosen_before;
+                for (TabSeen const& one : now) {
+                    if (one.window == window && one.highlighted)
+                        chosen += (chosen.empty() ? "" : ",") + std::to_string(one.id);
+                }
+                for (TabSeen const& one : before) {
+                    if (one.window == window && one.highlighted)
+                        chosen_before += (chosen_before.empty() ? "" : ",") + std::to_string(one.id);
+                }
+                if (chosen != chosen_before)
+                    raise("tabs.onHighlighted", "{\"tabIds\":[" + chosen + "]" + in + "}");
+            }
+            for (auto const& [window, front] : windows_before.fronts) {
+                if (!windows.fronts.contains(window))
+                    raise("windows.onRemoved", std::to_string(window));
+            }
+            if (windows.focused != windows_before.focused)
+                raise("windows.onFocusChanged", windows.focused == 0 ? std::string("-1") : std::to_string(windows.focused));
         }
     }
 
@@ -6223,6 +7547,69 @@ struct Browser::Impl {
                 engine->wake.notify_one();
             }
         };
+    }
+
+    // An extension's own page, in a tab, in no tab (its background, its
+    // popup) or in a frame of any page (`holder` is the element it is in):
+    // the hooks its realm is made with are given the extension's part, and
+    // the page a place on the bus, which is returned. Null, with the hooks
+    // as they were, where `origin` — the document's — is no extension's
+    // that is on here.
+    std::shared_ptr<ExtensionMember> dress_extension_page(Tab& tab, bindings::HostHooks& hooks, net::Url const& page_url, net::Url const& origin,
+        dom::Element const* holder = nullptr)
+    {
+        if (!ext::is_extension_scheme(origin.scheme))
+            return nullptr;
+        std::optional<ext::Installed> const installed = extensions->find_host(origin.host);
+        // (In a frame of a private tab's page, only one the reader let into those.)
+        bool const works = installed && (holder ? installed->works_in(is_private(tab.container)) : installed->enabled);
+        std::shared_ptr<ext::Loaded const> const loaded = works ? extensions->open(installed->id) : nullptr;
+        if (!loaded || installed->scheme() != origin.scheme)
+            return nullptr;
+        ext::Manifest const& manifest = loaded->manifest;
+        bindings::ExtensionContext context;
+        context.id = installed->id;
+        context.base_address = installed->base_address();
+        context.redirect_address = ext::identity_redirect_address(installed->id, installed->flavor == ext::Flavor::Firefox);
+        context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
+        context.ui_locale = loaded->messages.ui_locale();
+        context.private_tab = is_private(tab.container);
+        context.private_allowed = installed->private_allowed;
+        bool const background = !holder && tab.side && !tab.panel && !tab.offscreen && tab.flow == 0;
+        context.background = background;
+        context.service_worker = background && !manifest.background.service_worker.empty()
+            && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
+        ext::Context joining;
+        joining.extension = installed->id;
+        joining.kind = background ? ext::ContextKind::Background : ext::ContextKind::Page;
+        joining.tab = tab.side ? 0 : tab_id(tab);
+        joining.frame = holder ? frame_number(tab, *holder) : 0;
+        joining.offscreen = tab.offscreen;
+        joining.url = page_url.serialize();
+        joining.private_tab = context.private_tab;
+        std::shared_ptr<ExtensionMember> const member
+            = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
+        hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
+        hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
+            return loaded->messages.get(name, substitutions);
+        };
+        hooks.extension_host_access = [store = extensions, id = installed->id](net::Url const& target) {
+            return (target.scheme == "http" || target.scheme == "https") && store->may_reach(id, target);
+        };
+        hooks.extension_call = [this, member](std::string_view method, std::string_view arguments) {
+            if (ext::is_shell_method(method)) {
+                // The shell's to answer, on its own thread and in its
+                // own turn; the answer comes back as a reply.
+                std::uint64_t const reply = member->store->bus().new_id();
+                ask_of_shell([caller = member->id, reply, method = std::string(method), arguments = std::string(arguments)](Impl& shell, std::size_t) {
+                    shell.answer_extension_call(caller, reply, method, arguments);
+                });
+                return bindings::ExtensionAnswer { "null", {}, reply };
+            }
+            ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+            return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
+        };
+        return member;
     }
 
     // The world an extension's scripts run in over this tab's page, made
@@ -6267,8 +7654,10 @@ struct Browser::Impl {
         context.content = true;
         bindings::Realm& world = over.world(named, [&] {
             bindings::HostHooks hooks = over.hooks();
+            // (frame_point stays: a frame the script puts in the page is one of
+            // the page's, with its own place among the extensions' parts.)
             hooks.before_scripts = nullptr;
-            hooks.frame_point = nullptr;
+            hooks.content_loaded = nullptr;
             hooks.policy = nullptr; // the page's policy is over the page's scripts
             if (!speaks) {
                 hooks.extension = nullptr;
@@ -6289,6 +7678,15 @@ struct Browser::Impl {
         });
         tab.content_worlds.push_back({ named, member, &world, inner });
         return world;
+    }
+
+    // An extension's style sheet as a document holds it: ahead of the
+    // page's own in Chrome, whose relative addresses are then the page's
+    // too; after them in Firefox, with a file's its own.
+    static dom::Document::HostSheet extension_sheet(ext::Installed const& installed, std::string key, std::string text, std::string const& path, bool user)
+    {
+        bool const chrome = installed.flavor == ext::Flavor::Chrome;
+        return { std::move(key), std::move(text), chrome || path.empty() ? std::string() : installed.base_address() + path, user, chrome };
     }
 
     // The scripts extensions have for this page that run at this point of
@@ -6328,13 +7726,8 @@ struct Browser::Impl {
                         std::optional<std::string> const text = put.insert({ false, "css:" + path }).second ? loaded->package.read_text(path) : std::nullopt;
                         if (!text)
                             continue;
-                        // As an element of the page's own, which is where an
-                        // extension's script would put it itself.
-                        content_world(tab, installed, loaded, inner, holder)
-                            .run("{ const sheet = document.createElement('style'); sheet.textContent = "
-                                    + ext::json_quoted(loaded->messages.localize(*text))
-                                    + "; (document.head || document.documentElement).appendChild(sheet); }",
-                                installed.base_address() + path);
+                        put_host_sheet(inner ? *inner : *tab.realm,
+                            extension_sheet(installed, "file:" + installed.base_address() + path, loaded->messages.localize(*text), path, false), false);
                     }
                 }
                 if (script.run_at != when)
@@ -6358,6 +7751,9 @@ struct Browser::Impl {
                 ext::ContentScript const& script = registered.script;
                 if (written ? !(script.match_about_blank && registered.applies_to(tab.content_url, false)) : !registered.applies_to(url, inner == nullptr))
                     continue;
+                // (The manifest's are leave enough of themselves; these are not.)
+                if (!loaded->manifest.has_host_access(written ? tab.content_url : url))
+                    continue;
                 std::optional<std::string> const user_world = registered.own_world ? std::optional<std::string>(registered.world_id) : std::nullopt;
                 auto const text_of = [&](ext::RegisteredScript::Part const& part, bool sheet) -> std::optional<std::string> {
                     if (part.code)
@@ -6368,10 +7764,10 @@ struct Browser::Impl {
                 if (when == ext::RunAt::DocumentStart) {
                     for (ext::RegisteredScript::Part const& part : registered.css) {
                         if (std::optional<std::string> const text = text_of(part, true)) {
-                            content_world(tab, installed, loaded, inner, holder)
-                                .run("{ const sheet = document.createElement('style'); sheet.textContent = " + ext::json_quoted(*text)
-                                        + "; (document.head || document.documentElement).appendChild(sheet); }",
-                                    installed.base_address() + (part.code ? std::string("registered.css") : part.text));
+                            put_host_sheet(inner ? *inner : *tab.realm,
+                                extension_sheet(installed, part.code ? "code:" + installed.id + ":" + part.text : "file:" + installed.base_address() + part.text,
+                                    *text, part.code ? std::string() : part.text, false),
+                                false);
                         }
                     }
                 }
@@ -6576,6 +7972,12 @@ struct Browser::Impl {
         said.favicon_key = tab.favicon_key;
         said.navigating = tab.navigating.has_value()
             || std::any_of(pending.begin(), pending.end(), [](Pending const& load) { return load.tab == 0; });
+        if (tab.navigating)
+            said.load_address = tab.navigating->load.url.serialize();
+        else if (auto const load = std::find_if(pending.begin(), pending.end(), [](Pending const& one) { return one.tab == 0; }); load != pending.end())
+            said.load_address = load->url.serialize();
+        said.loads_heard = tab.loads_heard;
+        said.loads_begun = tab.loads_begun;
         said.fullscreen = page_fullscreen();
         said.menu_open = menus_open();
         said.modal = said.menu_open || hints_active;
@@ -6592,79 +7994,17 @@ struct Browser::Impl {
         said.requests = std::move(shell_requests);
         shell_requests.clear();
         if (tab.panel && tab.document) {
-            // As far across as anything in the document reaches, with as
-            // much room after it as the body leaves before itself (its
-            // margin, which is on both sides); and as far down as the page.
-            // (The root's own box is as wide as the room, whatever is in it.)
-            layout::Fragment const& root = tab.layout.root;
-            float const before = root.children.empty() ? 0.0f : std::max(0.0f, root.children.front().x - root.x);
-            float reach = 0;
-            float short_of = 0;
-            for (layout::Fragment const& child : root.children) {
-                reach = std::max(reach, reach_across(child));
-                short_of = std::min(short_of, reach_back(child));
-            }
-            // (What a row laid from its far end pushed out past the near
-            // edge wants that much more room than there is.)
-            said.wanted_width = static_cast<int>(std::ceil(std::max(reach + before, root.width - short_of)));
-            // A body given a width of its own says how wide the popup is,
-            // whatever lies past its edge (a pane kept beside it for
-            // later): a popup is sized by its document, not by what
-            // overflows the document.
-            if (!root.children.empty()) {
-                layout::Fragment const& body = root.children.front();
-                if (body.style != nullptr && body.style->width.kind == css::LengthPercent::Kind::Px)
-                    said.wanted_width = static_cast<int>(std::ceil(body.x - root.x + body.width + before));
-            }
+            // As wide as its document asks to be, as each browser sizes a
+            // popup of its own: Chrome's is the narrowest its content fits
+            // in, Firefox's the width at which nothing in it has to wrap.
+            // Neither depends on the room the popup has now, so a width in
+            // percent of that room does not hold it small.
+            bool const firefox = tab.current() && tab.current()->final_url.scheme == "moz-extension";
+            float const across = firefox ? tab.content_widths.max : tab.content_widths.min;
+            said.wanted_width = static_cast<int>(std::ceil(across > 0 ? across : tab.layout.root.width));
             said.wanted_height = static_cast<int>(std::ceil(tab.layout.page_height));
         }
         return said;
-    }
-
-    // The right edge of the box that reaches farthest right, of a box and
-    // everything in it.
-    // (What a box clips is not counted: a row of panes of which one shows,
-    // the rest kept out of sight past its edge, is as wide as the box that
-    // clips them. `outermost` is the body's own box, whose overflow is the
-    // viewport's and clips nothing here.)
-    static bool clips_across(layout::Fragment const& box)
-    {
-        return box.style != nullptr && box.style->overflow_x != css::Overflow::Visible;
-    }
-    // (Nor is a box placed in the viewport: it is as wide as the room, or
-    // lies where the room's edge puts it, and would have the room chase it.)
-    static bool placed_in_viewport(layout::Fragment const& box)
-    {
-        return box.style != nullptr && box.style->position == css::Position::Fixed;
-    }
-    static float reach_across(layout::Fragment const& box, bool outermost = true)
-    {
-        if (placed_in_viewport(box))
-            return 0.0f;
-        float reach = box.element ? box.x + box.width : 0.0f;
-        if (!outermost && clips_across(box))
-            return reach;
-        for (layout::TextRun const& run : box.runs)
-            reach = std::max(reach, run.x + run.width);
-        for (layout::Fragment const& child : box.children)
-            reach = std::max(reach, reach_across(child, false));
-        return reach;
-    }
-
-    // The left edge of the box that reaches farthest left of the page's own
-    // left edge, of a box and everything in it: 0 where none does.
-    static float reach_back(layout::Fragment const& box, bool outermost = true)
-    {
-        if (placed_in_viewport(box))
-            return 0.0f;
-        float reach = box.element ? std::min(0.0f, box.x) : 0.0f;
-        if (!outermost && clips_across(box))
-            return reach;
-        for (layout::TextRun const& run : box.runs)
-            reach = std::min(reach, run.x);
-        for (layout::Fragment const& child : box.children)
-            reach = std::min(reach, reach_back(child, false));
-        return reach;
     }
 
     // The shell takes what a tab's engine said into its mirror of the tab.
@@ -6686,6 +8026,10 @@ struct Browser::Impl {
         tab.status = std::move(said.status);
         tab.favicon = std::move(said.favicon);
         tab.favicon_key = std::move(said.favicon_key);
+        tab.loads_heard = said.loads_heard;
+        tab.loads_begun = said.loads_begun;
+        if (tab.loads_heard >= tab.loads_sent)
+            tab.load_address = std::move(said.load_address);
         if (said.navigating) {
             Navigating on_its_way; // only that there is one: the load itself is the engine's
             tab.navigating = std::move(on_its_way);
@@ -7606,6 +8950,7 @@ struct Browser::Impl {
         } else if (active >= position) {
             ++active;
         }
+        note_front();
         dirty.mark();
         return position;
     }
@@ -8550,9 +9895,82 @@ struct Browser::Impl {
         } else if (key.key == Key::Enter || key.key == Key::Space || key.key == Key::Escape) {
             question_focus.reset();
             std::optional<bool> const answer = key.key == Key::Escape || at == 2 ? std::nullopt : std::optional<bool>(at == 0);
-            answer_notification_question(active, answer);
+            answer_question(answer);
         }
     }
+
+    // Whether a key is the question's: the one that goes to it, and any
+    // while it has the keyboard.
+    bool question_takes(platform::KeyEvent const& key)
+    {
+        using platform::Key;
+        if (!question_showing()) {
+            question_focus.reset();
+            return false;
+        }
+        if (key.alt && key.shift && !key.ctrl && key.key == Key::Letter && key.letter == U'A') {
+            question_focus = 0;
+            address_focus = false;
+            find_focus = false;
+            dirty.mark();
+            return true;
+        }
+        if (!question_focus || key.ctrl)
+            return false;
+        question_key(key);
+        return true;
+    }
+
+    // Whether the bar under the toolbar asks something: an extension's
+    // question whatever tab is in front, and else that tab's page's.
+    bool question_showing() const
+    {
+        Tab const* const front = active < tabs.size() ? &tabs[active] : nullptr;
+        return front && (!access_asks.empty() || notification_question(*front));
+    }
+
+    // The reader's answer to it: yes, no, or (the bar closed) neither. An
+    // extension is told no for both of the last two; it may ask again.
+    void answer_question(std::optional<bool> answer)
+    {
+        if (!access_asks.empty())
+            answer_access_ask(answer.value_or(false));
+        else
+            answer_notification_question(active, answer);
+    }
+
+    // The second answer's label. A site that is refused stays blocked; an
+    // extension is refused this once.
+    std::string_view refusal_label() const { return access_asks.empty() ? "Block" : "Deny"; }
+
+    // What an extension would be let do, a line each, broken where the
+    // window is too narrow: all of it is to be read before it is granted.
+    std::vector<std::u32string> access_lines() const
+    {
+        std::vector<std::u32string> out;
+        if (access_asks.empty())
+            return out;
+        float const room = static_cast<float>(std::max(60, width - 4 * theme.padding));
+        for (std::string const& line : access_asks.front().lines) {
+            std::u32string const text = U"\u2022 " + decode_utf8(line);
+            std::u32string row;
+            for (std::size_t at = 0; at < text.size();) {
+                std::size_t const space = std::min(text.find(U' ', at), text.size());
+                std::u32string const word = text.substr(at, space - at);
+                std::u32string const longer = row.empty() ? word : row + U" " + word;
+                if (row.size() > 2 && text_width(longer, theme.font_size) > room) {
+                    out.push_back(std::move(row));
+                    row = U"   " + word;
+                } else {
+                    row = longer;
+                }
+                at = space + 1;
+            }
+            out.push_back(std::move(row));
+        }
+        return out;
+    }
+    int access_line_height() const { return static_cast<int>(theme.font_size * 1.5f + 0.5f); }
 
     void focus_address(bool select_everything)
     {
@@ -9067,10 +10485,12 @@ struct Browser::Impl {
             c.bookmarks_bar = Rect { 0, content_top, width, t.bookmarks_bar_height };
             content_top += t.bookmarks_bar_height;
         }
-        if (Tab const* const front = page_only ? nullptr : active_tab(); front && notification_question(*front)) {
-            // A page's question, under the toolbar and over the find bar:
-            // what is asked at the left, the answers at the right.
-            c.permission_bar = Rect { 0, content_top, width, t.find_height };
+        if (!page_only && question_showing()) {
+            // A question, under the toolbar and over the find bar: what is
+            // asked at the left, the answers at the right; and under them
+            // what an extension would be let do.
+            int const more = access_asks.empty() ? 0 : static_cast<int>(access_lines().size()) * access_line_height() + t.padding;
+            c.permission_bar = Rect { 0, content_top, width, t.find_height + more };
             int const button_height = t.address_height;
             int const button_y = content_top + (t.find_height - button_height) / 2;
             auto const button_width = [&](std::string_view label) {
@@ -9079,10 +10499,10 @@ struct Browser::Impl {
             int right = width - t.padding;
             c.permission_close = Rect { right - button_height, button_y, button_height, button_height };
             right = c.permission_close.x - t.padding;
-            c.permission_block = Rect { right - button_width("Block"), button_y, button_width("Block"), button_height };
+            c.permission_block = Rect { right - button_width(refusal_label()), button_y, button_width(refusal_label()), button_height };
             right = c.permission_block.x - t.padding;
             c.permission_allow = Rect { right - button_width("Allow"), button_y, button_width("Allow"), button_height };
-            content_top += t.find_height;
+            content_top += c.permission_bar.height;
         }
         if (!page_only && find_open) {
             // The find bar sits under the toolbar and takes its height from the content.
@@ -9673,8 +11093,13 @@ struct Browser::Impl {
     // again at it the next time it is looked at (ensure_fresh).
     void set_zoom(int percent)
     {
-        Tab* const tab = active_tab();
-        HistoryEntry const* const entry = tab ? tab->current() : nullptr;
+        if (Tab* const tab = active_tab())
+            set_zoom_of(*tab, percent);
+    }
+    void set_zoom_of(Tab& zoomed, int percent)
+    {
+        Tab* const tab = &zoomed;
+        HistoryEntry const* const entry = tab->current();
         if (!entry)
             return;
         percent = std::clamp(percent, zoom_steps[0], zoom_steps[std::size(zoom_steps) - 1]);
@@ -10006,7 +11431,7 @@ struct Browser::Impl {
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                 static_cast<float>(std::max(1, c.content.height)), page_scale(tab), tab.realm ? &embedded : nullptr, &tab.backgrounds,
-                tab.layout_cache.get(), &scrolled);
+                tab.layout_cache.get(), &scrolled, tab.panel ? &tab.content_widths : nullptr);
             // Container queries answered against the boxes the layout made:
             // the containers whose boxes changed are restyled, with what is
             // in them, and the page laid out again.
@@ -10021,7 +11446,7 @@ struct Browser::Impl {
                 tab.layout = layout::layout_document(*tab.document, tab.styles,
                     static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                     static_cast<float>(std::max(1, c.content.height)), page_scale(tab), tab.realm ? &embedded : nullptr, &tab.backgrounds,
-                    tab.layout_cache.get(), &scrolled);
+                    tab.layout_cache.get(), &scrolled, tab.panel ? &tab.content_widths : nullptr);
             });
         }
         ++profile.relayouts;
@@ -11962,6 +13387,7 @@ struct Browser::Impl {
             HistoryEntry* const entry = owner ? owner->current() : nullptr;
             if (!entry)
                 return;
+            net::Url const before = entry->final_url;
             if (push) {
                 entry->scroll_y = owner->scroll_y;
                 HistoryEntry next = *entry;
@@ -11976,6 +13402,7 @@ struct Browser::Impl {
                 entry->url = now_at;
                 entry->final_url = now_at;
             }
+            address_changed(*owner, before, now_at, false);
             if (owner == active_tab())
                 sync_address();
             dirty.mark();
@@ -12104,7 +13531,13 @@ struct Browser::Impl {
         };
         hooks.navigate = [this, document](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post) {
             if (Tab* const owner = tab_of(document)) {
-                queue(index_of(*owner), target, Mode::Push, false, posted_to(target, post));
+                // Sent on before it had loaded, with nothing of the reader's
+                // in it, a page leaves no entry behind it to go back to
+                // (HTML §7.2.4, Location-object navigate).
+                bool const sent_on = owner->document.get() == document && !owner->document_loaded;
+                bool const acted = std::chrono::steady_clock::now() < activation_until;
+                owner->sent_on_by_script = sent_on;
+                queue(index_of(*owner), target, sent_on && !acted && !post ? Mode::Replace : Mode::Push, false, posted_to(target, post));
             }
         };
         // A move to a fragment of the page's own document, which the page has
@@ -12116,6 +13549,7 @@ struct Browser::Impl {
             HistoryEntry const* const current = owner->current();
             if (!current)
                 return;
+            net::Url const before = current->final_url;
             HistoryEntry copy = *current;
             copy.url = target;
             copy.final_url = target;
@@ -12124,6 +13558,7 @@ struct Browser::Impl {
             owner->history.push_back(std::move(copy));
             owner->index = owner->history.size() - 1;
             note_visit(*owner); // another address is another visit
+            address_changed(*owner, before, target, true);
             if (target.fragment)
                 scroll_to_fragment(*owner, *target.fragment);
             if (owner == active_tab())
@@ -12203,17 +13638,34 @@ struct Browser::Impl {
         // page a place on the extensions' bus for as long as it is there.
         // What it is is fixed when the page is made.
         tab.extension_member.reset();
+        tab.injections.clear();
         tab.content_worlds.clear();
         tab.frame_numbers.clear();
         tab.frame_of_document.clear();
         tab.frames_seen.clear();
+        tab.frame_members.clear();
+        tab.frames_on_their_way.clear();
+        tab.frames_failed.clear();
+        tab.document_id = new_document_id();
+        tab.document_failed = false;
+        tab.document_told = false;
+        tab.document_loaded = false;
         tab.frames_numbered = 0;
         tab.content_url = page_url;
         hooks.before_scripts = [this, document] {
             if (Tab* const owner = tab_of(document)) {
-                tell_extensions_of_frame(*owner, nullptr, owner->content_url, { "onBeforeNavigate", "onCommitted" });
+                navigation_arrived(*owner);
                 run_content_scripts(*owner, ext::RunAt::DocumentStart);
             }
+            if (Tab* const owner = tab_of(document))
+                run_waiting_injections(*owner, true);
+        };
+        hooks.content_loaded = [this, document] {
+            if (Tab* const owner = tab_of(document))
+                run_content_scripts(*owner, ext::RunAt::DocumentEnd);
+            // (Which may have taken the page away.)
+            if (Tab* const owner = tab_of(document))
+                navigation_read(*owner);
         };
         // The same for each of the page's frames, whose documents are
         // chosen scripts by their own addresses; a frame's scripts go with
@@ -12223,8 +13675,13 @@ struct Browser::Impl {
             if (!owner)
                 return;
             if (point == bindings::FramePoint::Gone) {
+                for (auto const& [number, seen] : std::map<std::uint64_t, Tab::FrameSeen>(owner->frames_seen)) {
+                    if (seen.document == &inner.document())
+                        injections_leave_frame(*owner, number, seen.document_id);
+                }
                 std::erase_if(owner->content_worlds, [&inner](Tab::ContentWorld const& one) { return one.frame == &inner; });
                 owner->frame_of_document.erase(&inner.document());
+                owner->frame_members.erase(&inner.document());
                 std::erase_if(owner->frames_seen, [&inner](auto const& seen) { return seen.second.document == &inner.document(); });
                 return;
             }
@@ -12232,19 +13689,37 @@ struct Browser::Impl {
             {
                 auto const above = owner->frame_of_document.find(&holder.document());
                 owner->frames_seen[frame_number(*owner, holder)] = Tab::FrameSeen { inner.url().serialize(),
-                    above == owner->frame_of_document.end() ? 0 : above->second, &inner.document() };
+                    above == owner->frame_of_document.end() ? 0 : above->second, &inner.document(),
+                    point == bindings::FramePoint::Start ? new_document_id() : owner->frames_seen[frame_number(*owner, holder)].document_id,
+                    point == bindings::FramePoint::Start ? owner->frames_failed.erase(frame_number(*owner, holder)) != 0
+                                                         : owner->frames_seen[frame_number(*owner, holder)].failed,
+                    &inner, &holder };
             }
+            Tab::FrameSeen const seen = owner->frames_seen[frame_number(*owner, holder)];
             // An extension that follows navigation hears of a frame's
             // document as it hears of the tab's own: that it is on its way
             // and there, before the extension's scripts in it run and send
             // word from a frame it would not know; and then that it has loaded.
             if (point == bindings::FramePoint::Start) {
-                tell_extensions_of_frame(*owner, &holder, inner.url(), { "onBeforeNavigate", "onCommitted" });
+                if (auto const own = owner->frame_members.find(&inner.document()); own != owner->frame_members.end()) {
+                    owner->content_worlds.push_back({ "a frame of its own", own->second, &inner, &inner });
+                    owner->frame_members.erase(own);
+                }
+                if (owner->frames_on_their_way.erase(frame_number(*owner, holder)) == 0)
+                    tell_navigation_begins(*owner, &holder, inner.url());
+                if (seen.failed)
+                    tell_navigation_failed(*owner, inner.url(), navigation_spot(*owner, &holder), "did not load");
+                else
+                    tell_navigation_arrived(*owner, "onCommitted", inner.url(), navigation_spot(*owner, &holder), "auto_subframe", {});
                 run_content_scripts(*owner, ext::RunAt::DocumentStart, &inner, &holder);
-            } else {
+            } else if (point == bindings::FramePoint::Read) {
                 run_content_scripts(*owner, ext::RunAt::DocumentEnd, &inner, &holder);
+                if (!seen.failed)
+                    tell_document_there(*owner, "onDOMContentLoaded", inner.url(), navigation_spot(*owner, &holder));
+            } else {
                 run_content_scripts(*owner, ext::RunAt::DocumentIdle, &inner, &holder);
-                tell_extensions_of_frame(*owner, &holder, inner.url(), { "onDOMContentLoaded", "onCompleted" });
+                if (!seen.failed)
+                    tell_document_there(*owner, "onCompleted", inner.url(), navigation_spot(*owner, &holder));
             }
         };
         // The new-tab page of the shell's own making changes in place: what
@@ -12255,55 +13730,15 @@ struct Browser::Impl {
                 return owner ? new_tab_answer(*owner, query) : std::string("{}");
             };
         }
-        if (ext::is_extension_scheme(page_url.scheme)) {
-            std::optional<ext::Installed> const installed = extensions->find_host(page_url.host);
-            std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
-            if (loaded && installed->scheme() == page_url.scheme) {
-                ext::Manifest const& manifest = loaded->manifest;
-                bindings::ExtensionContext context;
-                context.id = installed->id;
-                context.base_address = installed->base_address();
-                context.redirect_address = ext::identity_redirect_address(installed->id, installed->flavor == ext::Flavor::Firefox);
-                context.manifest_json = ext::manifest_json_text(loaded->package.read_text("manifest.json").value_or("{}"));
-                context.ui_locale = loaded->messages.ui_locale();
-                context.private_tab = is_private(container);
-                context.private_allowed = installed->private_allowed;
-                bool const background = tab.side && !tab.panel && !tab.offscreen && tab.flow == 0;
-                context.background = background;
-                context.service_worker = background && !manifest.background.service_worker.empty()
-                    && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
-                ext::Context joining;
-                joining.extension = installed->id;
-                joining.kind = background ? ext::ContextKind::Background : ext::ContextKind::Page;
-                joining.tab = tab.side ? 0 : tab_id(tab);
-                joining.offscreen = tab.offscreen;
-                joining.url = page_url.serialize();
-                joining.private_tab = context.private_tab;
-                std::shared_ptr<ExtensionMember> const member
-                    = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
-                tab.extension_member = member;
-                hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
-                hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
-                    return loaded->messages.get(name, substitutions);
-                };
-                hooks.extension_host_access = [loaded](net::Url const& target) {
-                    return (target.scheme == "http" || target.scheme == "https") && loaded->manifest.has_host_access(target);
-                };
-                hooks.extension_call = [this, member](std::string_view method, std::string_view arguments) {
-                    if (ext::is_shell_method(method)) {
-                        // The shell's to answer, on its own thread and in its
-                        // own turn; the answer comes back as a reply.
-                        std::uint64_t const reply = member->store->bus().new_id();
-                        ask_of_shell([caller = member->id, reply, method = std::string(method), arguments = std::string(arguments)](Impl& shell, std::size_t) {
-                            shell.answer_extension_call(caller, reply, method, arguments);
-                        });
-                        return bindings::ExtensionAnswer { "null", {}, reply };
-                    }
-                    ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
-                    return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
-                };
-            }
-        }
+        tab.extension_member = dress_extension_page(tab, hooks, page_url, page_url);
+        hooks.dress_frame = [this, document](bindings::HostHooks& frame_hooks, net::Url const& frame_url, net::Url const& origin,
+                                dom::Element const& holder, dom::Document const& inner) {
+            Tab* const owner = tab_of(document);
+            if (!owner || !ext::is_extension_scheme(origin.scheme))
+                return;
+            if (std::shared_ptr<ExtensionMember> member = dress_extension_page(*owner, frame_hooks, frame_url, origin, &holder))
+                owner->frame_members[&inner] = std::move(member);
+        };
         // Notifications: the site is the document's, fixed when it was made.
         std::string const site = notification_site(page_url);
         hooks.notification_permission = [this, site] { return notification_state(site); };
@@ -12652,7 +14087,8 @@ struct Browser::Impl {
             if (!owner)
                 return std::nullopt;
             net::RequestOwnerScope const asking(owner_for_frame(*owner, iframe));
-            return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner));
+            return frame_followed(*owner, iframe, base, target,
+                [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner)); });
         };
         hooks.posted_frame_document = [this, document](dom::Element const& iframe, net::Url const& base,
                                           net::ContentSecurityPolicy* policy, std::vector<bindings::FrameAncestor> const& ancestors,
@@ -12662,7 +14098,8 @@ struct Browser::Impl {
                 return std::nullopt;
             net::RequestOwnerScope const asking(owner_for_frame(*owner, iframe));
             bool const to_the_web = is_web_scheme(target.scheme);
-            return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, to_the_web ? &form : nullptr));
+            return frame_followed(*owner, iframe, base, target,
+                [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, to_the_web ? &form : nullptr)); });
         };
         auto realm = std::make_unique<bindings::Realm>(*document, url, std::move(hooks));
         realm->trace_if_asked();
@@ -13110,12 +14547,11 @@ struct Browser::Impl {
         tab.realm->parse_document(source, html ? std::string_view(type) : std::string_view("text/html"),
             tab.policy->sandbox_allows_scripts());
         tab.realm->document_parsed();
-        // The page's own tree is whole: the extensions' scripts that wait
-        // for that run now, and then the ones that wait for the page to be
-        // at rest, which is as soon as a browser may run them.
-        run_content_scripts(tab, ext::RunAt::DocumentEnd);
+        // The extensions' scripts that wait for the page to be at rest,
+        // which is as soon as a browser may run them.
         run_content_scripts(tab, ext::RunAt::DocumentIdle);
-        tell_extensions_of_frame(tab, nullptr, tab.content_url, { "onDOMContentLoaded", "onCompleted" });
+        run_waiting_injections(tab, false);
+        navigation_completed(tab);
         refresh_page(tab);
         if (entry->scroll_y == 0 && entry->final_url.fragment && !entry->final_url.fragment->empty())
             scroll_to_fragment(tab, *entry->final_url.fragment);
@@ -13281,8 +14717,11 @@ struct Browser::Impl {
             // The load is the page's engine's to make, from the tab as it
             // stands there.
             leave_script(tabs[tab_index]);
-            ask(tabs[tab_index], [url, mode, https_first, post, typed](Browser& shell) {
+            std::uint64_t const sent = ++tabs[tab_index].loads_sent;
+            tabs[tab_index].load_address = url.serialize();
+            ask(tabs[tab_index], [url, mode, https_first, post, typed, sent](Browser& shell) {
                 shell.m_impl->script_left();
+                shell.m_impl->tabs.front().loads_heard = sent;
                 shell.m_impl->queue(0, url, mode, https_first, post, typed);
             });
             dirty.mark();
@@ -13708,6 +15147,8 @@ struct Browser::Impl {
         }
         // A load on its way for this tab is let go of: this one takes its place.
         tab.navigating.reset();
+        ++tab.loads_begun;
+        navigation_begins(tab, load);
         HistoryEntry const* const from = tab.current();
         HistoryEntry entry;
         entry.url = load.url;
@@ -13716,7 +15157,11 @@ struct Browser::Impl {
         std::string download_status;
         entry.navigation_started = script_now();
 
-        if (load.url.scheme == "about" && load.url.serialize_path() == "sashfold") {
+        if (is_about_blank(load.url)) {
+            // The empty document (HTML §7.5.1): nothing is fetched for it.
+            entry.content_type = "text/html";
+            entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "sashfold") {
             set_document(entry, about_sashfold_page(newer_version, update_checks, update_waits, update_installs));
             entry.internal = true;
             entry.status = 200;
@@ -13909,6 +15354,7 @@ struct Browser::Impl {
             // Saved and listed: nothing was navigated to, and the page the
             // reader was on stays where it is.
             download_taken = false;
+            navigation_dropped(tab);
             tab.status = download_status;
             // The downloads page, if that is the page, says so when it is
             // drawn again with the file on it (refresh_downloads_pages).
@@ -13923,6 +15369,7 @@ struct Browser::Impl {
             // An extension's package: nothing was saved and nothing added;
             // the tab goes to the page that shows what it is.
             std::uint64_t const token = std::exchange(extension_offered, 0);
+            navigation_dropped(tab);
             tab.status = download_status;
             if (std::optional<net::Url> const offer = net::parse_url("about:addons?offer=" + std::to_string(token)))
                 queue(load.tab, *offer, Mode::Push);
@@ -14080,6 +15527,7 @@ struct Browser::Impl {
     {
         std::optional<DownloadEntry> const listed = download_list->find(id);
         ask_where_to_save(id);
+        navigation_dropped(tab);
         tab.navigating.reset();
         tab.status = listed ? "Downloading " + listed->file_name : std::string("Downloading");
         refresh_hover();
@@ -15721,8 +17169,13 @@ struct Browser::Impl {
 
     void go(int delta)
     {
-        Tab* const tab = active_tab();
-        if (!tab || tab->history.empty())
+        if (Tab* const tab = active_tab())
+            go_in(*tab, delta);
+    }
+    void go_in(Tab& gone, int delta)
+    {
+        Tab* const tab = &gone;
+        if (tab->history.empty())
             return;
         if (pages_in_engines) {
             leave_script(*tab);
@@ -15742,6 +17195,8 @@ struct Browser::Impl {
             entry->scroll_y = tab->scroll_y;
         tab->navigating.reset(); // a load on its way was for where the tab stood
         tab->index = static_cast<std::size_t>(target);
+        navigation_dropped(*tab);
+        tab->traversing = true;
         if (HistoryEntry const* const entry = tab->current(); entry && (entry->unloaded || entry->pushed)) {
             // A restored entry, or one a script pushed: its page is fetched
             // now, in place.
@@ -16493,6 +17948,8 @@ struct Browser::Impl {
         tab.favicon = from.favicon; // the same picture, shared
         tab.favicon_key = from.favicon_key;
         tab.pinned = from.pinned; // a pinned tab's copy stands beside it, pinned
+        tab.window = from.window;
+        tab.opener_tab = tab_id(from);
         if (pages_in_engines) {
             // Where the page stands is what its engine's entry says.
             if (HistoryEntry const* const entry = tab.current())
@@ -16525,6 +17982,7 @@ struct Browser::Impl {
         if (from >= tabs.size() || to >= tabs.size() || from == to)
             return;
         close_menus(); // a tab's menu names its tab by where it stood
+        std::size_t const place_before = place_in_window(tabs[from]);
         auto const moved = [from, to](std::size_t index) {
             if (index == from)
                 return to;
@@ -16546,6 +18004,8 @@ struct Browser::Impl {
             window.opener = moved(window.opener);
         active = moved(active);
         opened_beside = 0;
+        if (std::size_t const place = place_in_window(tabs[to]); place != place_before && !quiet_moves)
+            tab_moves.push_back(TabMoved { tab_id(tabs[to]), tabs[to].window, tabs[to].window, place_before, place });
         refresh_hover();
         dirty.mark();
     }
@@ -16723,6 +18183,11 @@ struct Browser::Impl {
         if (tab_cycle.empty() && index != active && active < tabs.size())
             tabs[active].seen = ++seen_count;
         active = index;
+        for (Tab& tab : tabs) {
+            if (tab.window == tabs[index].window)
+                tab.highlighted = false;
+        }
+        note_front();
         if (tab_cycle.empty())
             tabs[index].seen = ++seen_count;
         see_downloads_in_front();
@@ -17807,6 +19272,12 @@ struct Browser::Impl {
                     content.notice = one->name + (request.private_on ? " now works in private tabs too." : " is kept out of private tabs.");
                 else
                     content.notice = one->name + " does not work in private tabs: its maker rules them out.";
+            } else if (request.take_back) {
+                std::optional<ext::Installed> const one = extensions->find(*request.take_back);
+                if (!one)
+                    content.notice = "That extension is no longer installed.";
+                else if (extensions->revoke(one->id, one->granted))
+                    content.notice = one->name + " is back to the permissions you added it with.";
             } else if (request.remove) {
                 std::optional<ext::Installed> const one = extensions->find(*request.remove);
                 if (!one) {
@@ -19770,7 +21241,7 @@ struct Browser::Impl {
     // and fonts it waits for. A page in an engine says so itself.
     bool tab_loading(Tab const& tab) const
     {
-        if (tab.navigating)
+        if (tab.navigating || tab.loads_sent > tab.loads_heard)
             return true;
         if (pages_in_engines) {
             if (!tab.engine)
@@ -19857,6 +21328,7 @@ struct Browser::Impl {
             return;
         std::erase_if(pending, [tab_index](Pending const& load) { return load.tab == tab_index; });
         tab.navigating.reset();
+        navigation_dropped(tab);
         tab.images_owed = false;
         tab.pictures_coming.clear();
         tab.fonts_owed = false;
@@ -21099,47 +22571,243 @@ struct Browser::Impl {
         return proceed;
     }
 
-    // webNavigation's events for a document of the tab's — its own (`holder`
-    // null), or the one in a frame — to each extension that asks to follow
-    // navigation and has the leave of the document's site (for one the page
-    // wrote itself, of the page's), or whose own page it is. Told where
-    // the page runs, as its documents come: a tab's own document first,
-    // then its frames', then that each has loaded, the tab's own last.
-    void tell_extensions_of_frame(Tab& tab, dom::Element const* holder, net::Url const& url, std::initializer_list<std::string_view> names)
+    // --- webNavigation ----------------------------------------------------------
+    // What extensions that follow navigation are told of a tab's own
+    // document and of those in its frames: that one is on its way
+    // (onBeforeNavigate, as it is asked for), that it is there
+    // (onCommitted), read (onDOMContentLoaded) and loaded (onCompleted), or
+    // that it did not come (onErrorOccurred); and of an address that
+    // changes with the document staying. Told where the page runs.
+
+    // A document as extensions name it: 32 digits no one can guess.
+    static std::string new_document_id()
+    {
+        std::array<std::uint8_t, 16> bytes {};
+        platform::fill_random(bytes);
+        std::string out;
+        for (std::uint8_t const byte : bytes) {
+            out += "0123456789ABCDEF"[byte >> 4];
+            out += "0123456789ABCDEF"[byte & 15];
+        }
+        return out;
+    }
+
+    // Which of a tab's documents an event is about: its frame's number (0
+    // for the tab's own), the frame's that one is in, and both documents.
+    struct NavigationSpot {
+        std::uint64_t frame = 0;
+        std::int64_t parent = -1;
+        std::string document = {}; // empty while there is none yet
+        std::string parent_document = {};
+    };
+    NavigationSpot navigation_spot(Tab& tab, dom::Element const* holder)
+    {
+        NavigationSpot spot;
+        if (!holder) {
+            spot.document = tab.document_id;
+            return spot;
+        }
+        spot.frame = frame_number(tab, *holder);
+        if (auto const own = tab.frames_seen.find(spot.frame); own != tab.frames_seen.end())
+            spot.document = own->second.document_id;
+        auto const above = tab.frame_of_document.find(&holder->document());
+        spot.parent = above == tab.frame_of_document.end() ? 0 : static_cast<std::int64_t>(above->second);
+        auto const around = spot.parent > 0 ? tab.frames_seen.find(static_cast<std::uint64_t>(spot.parent)) : tab.frames_seen.end();
+        spot.parent_document = around == tab.frames_seen.end() ? tab.document_id : around->second.document_id;
+        return spot;
+    }
+
+    // How a failed load is put in the words each browser has for it.
+    static std::string navigation_error(net::Url const& url, std::string const& error, bool chrome)
+    {
+        struct Named {
+            std::string_view part; // of our own words
+            std::string_view chrome;
+            std::string_view firefox;
+        };
+        static constexpr Named names[] = {
+            { "aborted", "net::ERR_ABORTED", "2152398850" },
+            { "could not connect", "net::ERR_CONNECTION_REFUSED", "2152398861" },
+            { "resolve", "net::ERR_NAME_NOT_RESOLVED", "2152398878" },
+            { "certificate", "net::ERR_CERT_AUTHORITY_INVALID", "2153390067" },
+            { "blocked", "net::ERR_BLOCKED_BY_CLIENT", "2152398850" },
+            { "timed out", "net::ERR_CONNECTION_TIMED_OUT", "2152398862" },
+        };
+        bool const local = url.scheme == "file" || ext::is_extension_scheme(url.scheme);
+        std::string_view name = local ? (chrome ? "net::ERR_FILE_NOT_FOUND" : "2152857618") : (chrome ? "net::ERR_FAILED" : "2147500037");
+        for (Named const& one : names) {
+            if (error.find(one.part) != std::string::npos) {
+                name = chrome ? one.chrome : one.firefox;
+                break;
+            }
+        }
+        return (chrome ? std::string() : std::string("Error code ")) + std::string(name);
+    }
+
+    // One event, to each extension that has the permission to follow
+    // navigation and works in the tab. `more` makes the rest of the
+    // event's fields, given whether the extension is one of Chrome's.
+    void tell_navigation(Tab& tab, std::string_view name, net::Url const& url, NavigationSpot const& spot,
+        std::function<std::string(bool chrome)> const& more = {})
     {
         if (tab.side || extensions->bus().empty())
             return;
-        std::uint64_t const number = holder ? frame_number(tab, *holder) : 0;
-        std::int64_t parent = -1;
-        if (holder) {
-            auto const above = tab.frame_of_document.find(&holder->document());
-            parent = above == tab.frame_of_document.end() ? 0 : static_cast<std::int64_t>(above->second);
-        }
-        net::Url const& judged = url.scheme == "about" ? tab.content_url : url;
-        bool const of_the_web = is_web_scheme(judged.scheme) || judged.scheme == "file";
-        if (!of_the_web && !ext::is_extension_scheme(judged.scheme))
+        // Neither the pages of the browser's own nor, but to Firefox's
+        // extensions and to its own, an extension's.
+        bool const told = is_web_scheme(url.scheme) || url.scheme == "file" || url.scheme == "data"
+            || (url.scheme == "about" && (url.serialize_path() == "blank" || url.serialize_path() == "srcdoc"));
+        bool const of_extension = ext::is_extension_scheme(url.scheme);
+        if (!told && !of_extension)
             return;
         bool const private_tab = is_private(tab.container);
         char stamp[40];
-        std::snprintf(stamp, sizeof stamp, "%.0f", std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count());
+        std::snprintf(stamp, sizeof stamp, "%.3f", std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count());
         auto const hears = [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; };
         for (ext::Installed const& installed : extensions->list()) {
             if (!installed.works_in(private_tab))
                 continue;
-            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
-            bool const own = !of_the_web && judged.scheme == installed.scheme() && judged.host == installed.host;
-            if (!loaded || !loaded->manifest.has_permission("webNavigation") || !(own || (of_the_web && loaded->manifest.has_host_access(judged))))
+            bool const chrome = installed.flavor == ext::Flavor::Chrome;
+            if (of_extension && chrome && !(url.scheme == installed.scheme() && url.host == installed.host))
                 continue;
-            for (std::string_view const name : names) {
-                extensions->bus().post_all(installed.id,
-                    "{\"type\":\"event\",\"name\":\"webNavigation." + std::string(name) + "\",\"args\":[{\"tabId\":" + std::to_string(tab_id(tab))
-                        + ",\"url\":" + ext::json_quoted(url.serialize()) + ",\"frameId\":" + std::to_string(number) + ",\"parentFrameId\":"
-                        + std::to_string(parent) + ",\"processId\":0,\"timeStamp\":" + stamp
-                        + (name == "onCommitted" ? std::string(",\"transitionType\":\"") + (holder ? "auto_subframe" : "link") + "\",\"transitionQualifiers\":[]}]}"
-                                                 : std::string("}]}")),
-                    hears);
+            std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
+            if (!loaded || !loaded->manifest.has_permission("webNavigation"))
+                continue;
+            std::string event = "{\"type\":\"event\",\"name\":\"webNavigation." + std::string(name) + "\",\"args\":[{\"tabId\":"
+                + std::to_string(tab_id(tab)) + ",\"url\":" + ext::json_quoted(url.serialize()) + ",\"timeStamp\":" + stamp;
+            if (name != "onCreatedNavigationTarget") {
+                event += ",\"frameId\":" + std::to_string(spot.frame) + ",\"parentFrameId\":" + std::to_string(spot.parent);
+                if (!spot.document.empty())
+                    event += ",\"documentId\":\"" + spot.document + "\"";
+                if (!spot.parent_document.empty())
+                    event += ",\"parentDocumentId\":\"" + spot.parent_document + "\"";
+                if (chrome)
+                    event += std::string(",\"frameType\":\"") + (spot.frame == 0 ? "outermost_frame" : "sub_frame") + "\",\"documentLifecycle\":\"active\"";
             }
+            if (more)
+                event += more(chrome);
+            extensions->bus().post_all(installed.id, event + "}]}", hears);
         }
+    }
+    // The process a page is in is no one's to know of here: a number for a
+    // page there is, and -1 for one there is none of.
+    static std::string in_process(bool chrome, bool there) { return chrome ? std::string(",\"processId\":") + (there ? "1" : "-1") : std::string(); }
+
+    void tell_navigation_begins(Tab& tab, dom::Element const* holder, net::Url const& url)
+    {
+        NavigationSpot spot = navigation_spot(tab, holder);
+        spot.document.clear();
+        tell_navigation(tab, "onBeforeNavigate", url, spot, [](bool chrome) { return in_process(chrome, false); });
+    }
+    void tell_navigation_failed(Tab& tab, net::Url const& url, NavigationSpot const& spot, std::string const& error, bool there = false)
+    {
+        tell_navigation(tab, "onErrorOccurred", url, spot,
+            [&](bool chrome) { return in_process(chrome, there) + ",\"error\":" + ext::json_quoted(navigation_error(url, error, chrome)); });
+    }
+    // The three events that say how the address was come to: onCommitted,
+    // onHistoryStateUpdated and onReferenceFragmentUpdated.
+    void tell_navigation_arrived(Tab& tab, std::string_view name, net::Url const& url, NavigationSpot const& spot, std::string const& transition,
+        std::vector<std::string_view> const& qualifiers)
+    {
+        std::string how = ",\"transitionType\":\"" + transition + "\",\"transitionQualifiers\":[";
+        for (std::string_view const one : qualifiers)
+            how += (how.back() == '[' ? "\"" : ",\"") + std::string(one) + "\"";
+        how += "]";
+        tell_navigation(tab, name, url, spot, [&](bool chrome) { return in_process(chrome, true) + how; });
+    }
+    void tell_document_there(Tab& tab, std::string_view name, net::Url const& url, NavigationSpot const& spot)
+    {
+        tell_navigation(tab, name, url, spot, [](bool chrome) { return in_process(chrome, true); });
+    }
+
+    // A load of the tab's own that is now on its way, told of as it is
+    // asked for. One already on its way gives way to it.
+    void navigation_begins(Tab& tab, Pending const& load)
+    {
+        navigation_dropped(tab, true);
+        tab.arrives_by = load.typed ? "typed" : load.mode == Mode::Reload ? "reload" : load.post ? "form_submit" : "link";
+        tab.arrives_with.clear();
+        if (std::exchange(tab.sent_on_by_script, false))
+            tab.arrives_with.push_back("client_redirect");
+        if (std::exchange(tab.traversing, false))
+            tab.arrives_with.push_back("forward_back");
+        if (load.typed)
+            tab.arrives_with.push_back("from_address_bar");
+        tab.on_its_way = load.url;
+        tell_navigation_begins(tab, nullptr, load.url);
+    }
+    // One that comes to nothing: stopped, given up for another, or turned
+    // out to be a file.
+    void navigation_dropped(Tab& tab, bool for_another = false)
+    {
+        if (!tab.on_its_way)
+            return;
+        net::Url const url = *std::exchange(tab.on_its_way, std::nullopt);
+        NavigationSpot spot;
+        spot.document = new_document_id();
+        tell_navigation_failed(tab, url, spot, "aborted");
+        if (!for_another)
+            run_waiting_injections(tab, false);
+    }
+    // The tab's document is made, and none of its scripts has run: it has
+    // arrived, or it is the page that says why it did not.
+    void navigation_arrived(Tab& tab)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (!entry)
+            return;
+        // (A page shown again without a load, going back or forward.)
+        if (!tab.on_its_way) {
+            tab.arrives_by = "link";
+            tab.arrives_with.clear();
+            if (!std::exchange(tab.traversing, false))
+                return;
+            tab.arrives_with.push_back("forward_back");
+            tell_navigation_begins(tab, nullptr, tab.content_url);
+        }
+        tab.on_its_way.reset();
+        tab.document_failed = entry->internal && !entry->error.empty();
+        if (tab.document_failed) {
+            tell_navigation_failed(tab, tab.content_url, navigation_spot(tab, nullptr), entry->error);
+            return;
+        }
+        if (entry->final_url.serialize(true) != entry->url.serialize(true) && is_web_scheme(entry->url.scheme))
+            tab.arrives_with.push_back("server_redirect");
+        tab.document_told = true;
+        tell_navigation_arrived(tab, "onCommitted", tab.content_url, navigation_spot(tab, nullptr), tab.arrives_by, tab.arrives_with);
+    }
+    void navigation_read(Tab& tab) { tell_of_document(tab, "onDOMContentLoaded"); }
+    void navigation_completed(Tab& tab)
+    {
+        tab.document_loaded = true;
+        tell_of_document(tab, "onCompleted");
+    }
+    void tell_of_document(Tab& tab, std::string_view name)
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (entry && tab.document_told)
+            tell_document_there(tab, name, entry->final_url, navigation_spot(tab, nullptr)); // (the address it has by now)
+    }
+    // The address changed and the document stayed: to a place in the page,
+    // or by the page's word (history.pushState).
+    void address_changed(Tab& tab, net::Url const& before, net::Url const& now, bool to_a_place)
+    {
+        if (!tab.document_told)
+            return;
+        std::string const a = before.serialize();
+        std::string const b = now.serialize();
+        bool const place = a != b && before.serialize(true) == now.serialize(true);
+        std::vector<std::string_view> how;
+        if (to_a_place && !tab.document_loaded)
+            how.push_back("client_redirect");
+        tell_navigation_arrived(tab, place ? "onReferenceFragmentUpdated" : "onHistoryStateUpdated", now, navigation_spot(tab, nullptr), "link", how);
+    }
+    // A tab a page had opened, for an address: told of before that is gone to.
+    void tell_navigation_target(Tab& from, Tab& opened, net::Url const& url)
+    {
+        std::uint64_t const source = tab_id(from);
+        tell_navigation(opened, "onCreatedNavigationTarget", url, {}, [source](bool chrome) {
+            return ",\"sourceTabId\":" + std::to_string(source) + ",\"sourceFrameId\":0" + (chrome ? ",\"sourceProcessId\":1" : "");
+        });
     }
 
     // The entries extensions have for a menu opened at this place
@@ -28325,7 +29993,10 @@ struct Browser::Impl {
             }
             std::optional<std::size_t> const on_button = extension_button_at(layout_chrome(), x, y);
             bool const its_own = on_button && *on_button == panel->button;
-            close_panel();
+            // (Its extension's question is answered with it still open: it
+            // is the popup that is waiting for the answer.)
+            if (access_asks.empty() || !layout_chrome().permission_bar.contains(x, y))
+                close_panel();
             if (its_own)
                 return;
         }
@@ -28571,9 +30242,12 @@ struct Browser::Impl {
                 blur_address();
                 focus_find(true);
                 break;
-            case Hover::PermissionAllow: answer_notification_question(active, true); break;
-            case Hover::PermissionBlock: answer_notification_question(active, false); break;
-            case Hover::PermissionClose: answer_notification_question(active, std::nullopt); break;
+            case Hover::PermissionAllow:
+                if (access_asks.empty() || std::chrono::steady_clock::now() - access_asks.front().asked >= access_too_soon)
+                    answer_question(true);
+                break;
+            case Hover::PermissionBlock: answer_question(false); break;
+            case Hover::PermissionClose: answer_question(std::nullopt); break;
             case Hover::PermissionBar: break;
             case Hover::DevtoolsTree:
                 if (Tab* const tab = active_tab())
@@ -28767,6 +30441,10 @@ struct Browser::Impl {
         Tab tab;
         tab.container = container;
         tab.opener_link = std::move(link);
+        if (opener < tabs.size()) {
+            tab.window = tabs[opener].window;
+            tab.opener_tab = tab_id(tabs[opener]);
+        }
         tab.history.push_back(blank_entry());
         // The run is the tab in front's: a tab behind it that opens a window
         // neither reads it nor adds to it.
@@ -28778,6 +30456,10 @@ struct Browser::Impl {
         std::size_t const at = insert_tab(position, std::move(tab), to_front);
         if (from_front)
             opened_beside = run + 1;
+        for (Tab& from : tabs) {
+            if (from.id != 0 && from.id == tabs[at].opener_tab)
+                tell_navigation_target(from, tabs[at], url);
+        }
         render(tabs[at]);
         if (to_front)
             sync_address();
@@ -29123,21 +30805,8 @@ struct Browser::Impl {
         // A page's question waiting under the toolbar is answered from the
         // keyboard too: Alt+Shift+A goes to it (Chrome's key for a prompt
         // that waits), and while it is there it has the keys.
-        if (Tab const* const front = active_tab(); front && notification_question(*front)) {
-            if (key.alt && key.shift && !key.ctrl && key.key == Key::Letter && key.letter == U'A') {
-                question_focus = 0;
-                address_focus = false;
-                find_focus = false;
-                dirty.mark();
-                return;
-            }
-            if (question_focus && !key.ctrl) {
-                question_key(key);
-                return;
-            }
-        } else {
-            question_focus.reset();
-        }
+        if (question_takes(key))
+            return;
         // Escape stops the page in front where it is still loading, as its
         // button does; the key goes on to whoever else hears it.
         if (key.key == Key::Escape && !key.ctrl && !key.alt && !key.shift && !address_focus && !find_focus && !engine_self
@@ -30298,7 +31967,7 @@ struct Browser::Impl {
                     centered_baseline(box, t.font_size), t.font_size, ink);
             };
             text_button(c.permission_allow, "Allow", true, hover == Hover::PermissionAllow || question_focus == 0);
-            text_button(c.permission_block, "Block", false, hover == Hover::PermissionBlock || question_focus == 1);
+            text_button(c.permission_block, refusal_label(), false, hover == Hover::PermissionBlock || question_focus == 1);
             paint_button(c.permission_close, Icon::Close, true, hover == Hover::PermissionClose || question_focus == 2, pressed == Hover::PermissionClose);
             // The keyboard's answer has the focus ring: the accent, two
             // pixels out from the button with a pixel's gap, as a focused
@@ -30309,7 +31978,24 @@ struct Browser::Impl {
                 frame.fill_round_box(ring, t.address_corner_radius + 3, 2, t.accent, Color::rgba(0, 0, 0, 0));
             }
             Rect const label { t.padding * 2, c.permission_bar.y, std::max(0, c.permission_allow.x - 4 * t.padding), t.find_height };
-            if (std::string const* const site = notification_question(*tab); site != nullptr && label.width > 0) {
+            if (!access_asks.empty()) {
+                // The extension's name and what it wants, a line for each.
+                float const room = static_cast<float>(label.width);
+                std::u32string const question = decode_utf8(" asks for permission to:");
+                std::u32string const name = ellipsize(decode_utf8(access_asks.front().name),
+                    std::max(room - text_width(question, t.font_size), room * 0.4f), t.font_size);
+                float const baseline = centered_baseline(label, t.font_size);
+                draw_text(frame, name, static_cast<float>(label.x), baseline, t.font_size, t.chrome_text);
+                float const name_width = text_width(name, t.font_size);
+                if (room > name_width)
+                    draw_text(frame, ellipsize(question, room - name_width, t.font_size), static_cast<float>(label.x) + name_width, baseline,
+                        t.font_size, t.chrome_text_muted);
+                Rect row { label.x, label.bottom(), width - 2 * label.x, access_line_height() };
+                for (std::u32string const& line : access_lines()) {
+                    draw_text(frame, line, static_cast<float>(row.x), centered_baseline(row, t.font_size), t.font_size, t.chrome_text);
+                    row.y += row.height;
+                }
+            } else if (std::string const* const site = notification_question(*tab); site != nullptr && label.width > 0) {
                 // The site in the chrome's own color, the question after it
                 // muted. In a narrow window the question is said shorter
                 // before the site's name is cut, and the name keeps what the
@@ -32892,6 +34578,22 @@ std::string Browser::question_focus() const
     std::optional<int> const at = m_impl->question_focus;
     return !at ? "none" : *at == 0 ? "allow" : *at == 1 ? "block" : "close";
 }
+
+std::string Browser::question() const
+{
+    if (!m_impl->access_asks.empty()) {
+        std::string words = m_impl->access_asks.front().name + " asks for permission to: ";
+        for (std::size_t i = 0; i < m_impl->access_asks.front().lines.size(); ++i)
+            words += (i ? "; " : "") + m_impl->access_asks.front().lines[i];
+        return words;
+    }
+    std::string const site = notification_question();
+    return site.empty() ? site : site + " wants to show notifications";
+}
+
+std::string Browser::question_refusal() const { return std::string(m_impl->refusal_label()); }
+
+void Browser::answer_question(std::optional<bool> answer) { m_impl->answer_question(answer); }
 
 std::string Browser::notification_question() const
 {

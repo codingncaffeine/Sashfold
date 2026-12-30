@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Asker",
+  "version": "1.0",
+  "description": "A fixture that asks for more permissions from its popup.",
+  "permissions": ["storage"],
+  "optional_permissions": ["bookmarks", "alarms", "downloads"],
+  "optional_host_permissions": ["https://*.example.org/*", "https://example.com/*"],
+  "action": { "default_title": "Asker", "default_popup": "popup.html" },
+  "background": { "service_worker": "background.js" }
+}

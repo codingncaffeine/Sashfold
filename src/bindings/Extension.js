@@ -16,6 +16,7 @@ const JSONParse = JSON.parse;
 const JSONStringify = JSON.stringify;
 const Promise_ = Promise;
 const Error_ = Error;
+const String_ = String;
 const TypeError_ = TypeError;
 const ObjectKeys = Object.keys;
 const ObjectFreeze = Object.freeze;
@@ -25,10 +26,10 @@ const ObjectAssign = Object.assign;
 const ArrayIsArray = Array.isArray;
 const Map_ = Map;
 const Set_ = Set;
+const WeakSet_ = WeakSet;
 const Proxy_ = Proxy;
 const ReflectGet = Reflect.get;
 const ObjectIsFrozen = Object.isFrozen;
-const indirectEval = global.eval;
 const setTimeout_ = global.setTimeout;
 const clearTimeout_ = global.clearTimeout;
 const DateNow = Date.now;
@@ -39,6 +40,8 @@ const Event_ = global.Event;
 
 const id = bridge.id;
 const base = bridge.base;
+// Written for Firefox, and not for Chrome: where the two differ.
+const gecko = base.indexOf("moz-extension:") === 0;
 
 // --- Events ------------------------------------------------------------------------
 // An event of the API: listeners added and removed, and `fire` kept apart
@@ -73,7 +76,8 @@ function makeEvent()
         return returned;
     };
     const count = function () { return listeners.length; };
-    return { event, fire, count };
+    const all = function () { return listeners.slice(); };
+    return { event, fire, count, all };
 }
 
 // --- Calls -------------------------------------------------------------------------
@@ -81,7 +85,7 @@ let lastError;
 let lastErrorRead = false;
 
 // One call to the host: its result parsed, or an Error of its words.
-function ask(method, args)
+function ask(method, args, crossed)
 {
     return new Promise_(function (resolve, reject) {
         let answer;
@@ -94,7 +98,7 @@ function ask(method, args)
         if (typeof answer.error === "string")
             reject(new Error_(answer.error));
         else if (typeof answer.pending === "number")
-            waiting.set(answer.pending, { resolve, reject });
+            waiting.set(answer.pending, { resolve, reject, crossed });
         else
             resolve(answer.result);
     });
@@ -218,6 +222,93 @@ function namedEvent(name)
     return made.event;
 }
 
+// An event of webNavigation, whose listeners may each name the addresses
+// they are to hear of: { url: [filter, ...] }, any one of which will do.
+// Every part a filter names has to fit.
+const addressTests = {
+    hostContains: function (url, text) { return ("." + url.hostname).includes(text); },
+    hostEquals: function (url, text) { return url.hostname === text; },
+    hostPrefix: function (url, text) { return url.hostname.startsWith(text); },
+    hostSuffix: function (url, text) { return url.hostname.endsWith(text); },
+    pathContains: function (url, text) { return url.pathname.includes(text); },
+    pathEquals: function (url, text) { return url.pathname === text; },
+    pathPrefix: function (url, text) { return url.pathname.startsWith(text); },
+    pathSuffix: function (url, text) { return url.pathname.endsWith(text); },
+    queryContains: function (url, text) { return url.search.slice(1).includes(text); },
+    queryEquals: function (url, text) { return url.search.slice(1) === text; },
+    queryPrefix: function (url, text) { return url.search.slice(1).startsWith(text); },
+    querySuffix: function (url, text) { return url.search.slice(1).endsWith(text); },
+    urlContains: function (url, text) { return url.plain.includes(text); },
+    urlEquals: function (url, text) { return url.plain === text; },
+    urlPrefix: function (url, text) { return url.plain.startsWith(text); },
+    urlSuffix: function (url, text) { return url.plain.endsWith(text); },
+    urlMatches: function (url, text) { return new RegExp(text).test(url.plain); },
+    originAndPathMatches: function (url, text) { return new RegExp(text).test(url.plain.split("?")[0]); },
+    schemes: function (url, list) { return list.includes(url.protocol.slice(0, -1)); },
+    ports: function (url, list) {
+        const usual = { "http:": 80, "https:": 443, "ftp:": 21 };
+        const port = url.port === "" ? usual[url.protocol] : Number(url.port);
+        return list.some(function (one) { return typeof one === "number" ? one === port : port >= one[0] && port <= one[1]; });
+    },
+};
+function addressFits(filters, address)
+{
+    let url;
+    try {
+        url = new URL(address);
+    } catch (error) {
+        return false;
+    }
+    const parts = { hostname: url.hostname, pathname: url.pathname, search: url.search, protocol: url.protocol, port: url.port,
+        plain: url.href.split("#")[0] };
+    return filters.some(function (filter) {
+        return ObjectKeys(filter).every(function (part) {
+            const test = addressTests[part];
+            return filter[part] === undefined || filter[part] === null || (test !== undefined && test(parts, filter[part]));
+        });
+    });
+}
+function navigationEvent(name)
+{
+    const made = makeEvent();
+    const wanted = new Map();
+    const event = ObjectAssign({}, made.event, {
+        addListener(listener, filter) {
+            if (filter !== undefined && filter !== null && filter.url !== undefined) {
+                if (!ArrayIsArray(filter.url) || filter.url.length === 0)
+                    throw new Error_(gecko ? "filter.url array expected" : "filters.url should be an array of UrlFilter");
+                for (const part of filter.url.flatMap(function (one) { return ObjectKeys(one); })) {
+                    if (addressTests[part] === undefined)
+                        throw new Error_("Unexpected property: '" + part + "'.");
+                }
+                wanted.set(listener, filter.url);
+            } else {
+                wanted.delete(listener);
+            }
+            made.event.addListener(listener);
+        },
+        removeListener(listener) {
+            wanted.delete(listener);
+            made.event.removeListener(listener);
+        },
+    });
+    const fire = function (details) {
+        for (const listener of made.all()) {
+            const filters = wanted.get(listener);
+            if (filters !== undefined && !addressFits(filters, details.url))
+                continue;
+            try {
+                listener(details);
+            } catch (error) {
+                console_.error(error);
+            }
+        }
+        return [];
+    };
+    named.set(name, { event, fire, count: made.count, all: made.all });
+    return event;
+}
+
 // Until the page has loaded, what arrives that a listener is to hear is
 // kept: the scripts that add the listeners may not have run yet. The answer
 // to a call is not kept, since a script may be waiting on it to finish
@@ -254,8 +345,10 @@ function act(event)
         waiting.delete(event.id);
         if (typeof event.error === "string")
             asked.reject(new Error_(event.error));
+        else if (event.unanswered === true)
+            asked.resolve(unanswered);
         else
-            asked.resolve(event.result);
+            asked.resolve(asked.crossed === true && event.result !== undefined ? opened(event.result) : event.result);
         return;
     }
     case "message":
@@ -267,7 +360,7 @@ function act(event)
     case "port.message": {
         const port = ports.get(event.port);
         if (port !== undefined)
-            port.message.fire(event.message, port.face);
+            port.message.fire(port.native ? event.message : opened(event.message), port.face);
         return;
     }
     case "port.disconnect": {
@@ -276,7 +369,9 @@ function act(event)
             return;
         ports.delete(event.port);
         port.open = false;
-        if (typeof event.error === "string") {
+        if (typeof event.error === "string" && gecko) {
+            port.face.error = new Error_(event.error);
+        } else if (typeof event.error === "string") {
             lastError = { message: event.error };
             lastErrorRead = true; // a port's error is the listener's to look for or not
         }
@@ -289,9 +384,6 @@ function act(event)
     }
     case "storage":
         deliverStorage(event);
-        return;
-    case "inject":
-        runInjected(event);
         return;
     case "webRequest":
         deliverRequest(event);
@@ -328,6 +420,16 @@ function callBack(promise, callback)
     });
 }
 
+// A call whose arguments are not what the method takes: Chrome throws it
+// at whoever called, callback or none.
+const misuses = new WeakSet_();
+function misuse(call, at, words)
+{
+    const error = new TypeError_("Error in invocation of " + call + ": " + at + words);
+    misuses.add(error);
+    return error;
+}
+
 function method(make)
 {
     return function (...args) {
@@ -336,7 +438,8 @@ function method(make)
         try {
             promise = Promise_.resolve(make(...args));
         } catch (error) {
-            if (callback === undefined)
+            // (A call that fails is a rejection in Firefox, whenever it does.)
+            if (!gecko && (callback === undefined || (error !== null && typeof error === "object" && misuses.has(error))))
                 throw error;
             promise = Promise_.reject(error);
         }
@@ -344,6 +447,41 @@ function method(make)
             return promise;
         callBack(promise, callback);
         return undefined;
+    };
+}
+
+// The same for a method whose refusals come from the browser and not from
+// the shape of its arguments: those are the promise's in Chrome too.
+function askingMethod(make)
+{
+    return method(function (...args) {
+        try {
+            return make(...args);
+        } catch (error) {
+            if (error instanceof TypeError_)
+                throw error;
+            return Promise_.reject(error);
+        }
+    });
+}
+
+// The same for a method that sends a message, which may be heard and not
+// answered: that is an error to a callback of Chrome's, and nothing to a
+// promise or to Firefox.
+function messageMethod(make)
+{
+    return function (...args) {
+        const callback = args.length > 0 && typeof args[args.length - 1] === "function" ? args.pop() : undefined;
+        const strict = callback !== undefined && !gecko;
+        return method(function () {
+            return make(...args).then(function (answer) {
+                if (answer !== unanswered)
+                    return answer;
+                if (strict)
+                    throw new Error_("The message port closed before a response was received.");
+                return undefined;
+            });
+        })(...(callback === undefined ? [] : [callback]));
     };
 }
 
@@ -405,28 +543,6 @@ function urlOf(path)
     return base + (path.charAt(0) === "/" ? path.slice(1) : path);
 }
 
-// --- Scripts the extension sends into a page ---------------------------------------
-// What scripting.executeScript (or tabs.executeScript) asked to have run
-// here, in the extension's world over the page: each source in turn, as a
-// script of its own, and the value of the last — a promise's, once it
-// settles — sent back to whoever asked.
-function runInjected(event)
-{
-    let value;
-    try {
-        for (const source of event.sources)
-            value = indirectEval(source);
-    } catch (error) {
-        tell("scripting.done", { reply: event.reply, to: event.to, error: String(error && error.message !== undefined ? error.message : error) });
-        return;
-    }
-    Promise_.resolve(value).then(function (settled) {
-        tell("scripting.done", { reply: event.reply, to: event.to, result: packed(settled) });
-    }, function (error) {
-        tell("scripting.done", { reply: event.reply, to: event.to, error: String(error && error.message !== undefined ? error.message : error) });
-    });
-}
-
 // --- Messages and ports ------------------------------------------------------------
 const messageHeard = makeEvent();
 const connectHeard = makeEvent();
@@ -436,8 +552,13 @@ const onConnect = connectHeard;
 // extension's own scripts send: the sender says which it is.
 const onUserScriptMessage = makeEvent();
 const onUserScriptConnect = makeEvent();
-function heardBy(event, own, users)
+// And apart again what another extension sends.
+const onMessageExternal = makeEvent();
+const onConnectExternal = makeEvent();
+function heardBy(event, own, users, others)
 {
+    if (event.external === true)
+        return others;
     if (event.sender !== null && typeof event.sender === "object" && event.sender.userScript === true) {
         delete event.sender.userScript;
         return users;
@@ -445,62 +566,119 @@ function heardBy(event, own, users)
     return own;
 }
 
-// A message crosses as JSON: what JSON cannot say (a function, undefined)
-// is left out of it, as in both browsers.
+// What JSON says of a value; what it cannot say (a function, undefined) is
+// left out of it.
 function packed(value)
 {
     const text = JSONStringify(value);
     return text === undefined ? "null" : text;
 }
 
-// A message from another part of the extension: every listener hears it,
-// and the first to answer — by sendResponse, now or (having returned true)
-// later, or by a promise it returns — answers the sender.
+// A message, an answer to one, on its way to another part of the extension
+// and come from there. In Chrome it crosses as JSON; in Firefox it is a
+// structured clone, which keeps a Map, a Date, a typed array and undefined
+// what they are, and refuses a function. `unanswered` is a message's answer
+// when it was heard and nobody answers.
+const unanswered = {};
+const largestMessage = 64 * 1024 * 1024;
+function crossing(value)
+{
+    if (gecko)
+        return JSONStringify(bridge.clone(value));
+    let text;
+    try {
+        text = value === undefined ? "null" : JSONStringify(value);
+    } catch (error) {
+        text = undefined;
+    }
+    if (text === undefined)
+        throw new Error_("Could not serialize message.");
+    if (text.length > largestMessage)
+        throw new Error_("Message exceeded maximum allowed size of 64MiB.");
+    return text;
+}
+function opened(message)
+{
+    return gecko && typeof message === "string" ? bridge.unclone(message) : message;
+}
+
+// What a listener that failed says to who sent the message.
+function wordsOf(error)
+{
+    if (error !== null && typeof error === "object" && typeof error.message === "string")
+        return error.message;
+    return gecko ? "An unexpected error occurred" : "A runtime.onMessage listener's promise rejected without an Error";
+}
+
+// A message from another part of the extension, or from another extension:
+// every listener hears it, and the first to answer — by sendResponse, now
+// or (having returned true) later, or by a promise it returns — answers the
+// sender, with what its promise is rejected with where it is.
 function deliverMessage(event)
 {
     const request = event.request;
-    const onMessage = heardBy(event, messageHeard, onUserScriptMessage);
+    const onMessage = heardBy(event, messageHeard, onUserScriptMessage, onMessageExternal);
     if (onMessage.count() === 0) {
         tell("runtime.decline", { request, how: 0 });
         return;
     }
     let answered = false;
-    const sendResponse = function (response) {
+    const failWith = function (error) {
         if (answered)
             return;
         answered = true;
-        tell("runtime.respond", response === undefined ? { request } : { request, response: packed(response) });
+        tell("runtime.respond", { request, error: wordsOf(error) });
     };
-    const returned = onMessage.fire(event.message, event.sender, sendResponse);
-    if (answered)
-        return;
+    const sendResponse = function (response) {
+        if (answered)
+            return;
+        let answer;
+        try {
+            answer = crossing(response);
+        } catch (error) {
+            // (An answer that cannot cross is the one who gives it to hear of.)
+            if (gecko)
+                failWith(error);
+            throw error;
+        }
+        answered = true;
+        tell("runtime.respond", response === undefined && !gecko ? { request } : { request, response: answer });
+    };
+    const message = opened(event.message);
     let later = false;
-    for (const value of returned) {
+    for (const listener of onMessage.all()) {
+        let value;
+        try {
+            value = listener(message, event.sender, sendResponse);
+        } catch (error) {
+            console_.error(error);
+            if (gecko)
+                failWith(error);
+            continue;
+        }
         if (value === true) {
             later = true;
         } else if (value !== null && typeof value === "object" && typeof value.then === "function") {
             later = true;
-            value.then(sendResponse, function (error) {
-                console_.error(error);
-                sendResponse(undefined);
-            });
+            value.then(sendResponse).then(undefined, failWith);
         }
     }
-    tell("runtime.decline", { request, how: later ? 2 : 1 });
+    if (!answered)
+        tell("runtime.decline", { request, how: later ? 2 : 1 });
 }
 
 // One end of a port: postMessage, disconnect and its two events.
-function makePort(number, name, sender)
+function makePort(number, name, sender, native)
 {
     const message = makeEvent();
     const disconnected = makeEvent();
-    const port = { open: true, message, disconnected, face: undefined };
+    const port = { open: true, message, disconnected, face: undefined, native: native === true };
     const face = {
         name,
         postMessage(value) {
             if (!port.open)
-                throw new Error_("Attempting to use a disconnected port object");
-            tell("port.post", { port: number, message: packed(value) });
+                throw new Error_(gecko ? "Attempt to postMessage on disconnected port" : "Attempting to use a disconnected port object");
+            tell("port.post", { port: number, message: port.native ? packed(value) : crossing(value) });
         },
         disconnect() {
             if (!port.open)
@@ -514,6 +692,8 @@ function makePort(number, name, sender)
     };
     if (sender !== undefined)
         face.sender = sender;
+    if (gecko)
+        face.error = null;
     port.face = face;
     ports.set(number, port);
     return face;
@@ -521,7 +701,7 @@ function makePort(number, name, sender)
 
 function deliverConnect(event)
 {
-    const onConnect = heardBy(event, connectHeard, onUserScriptConnect);
+    const onConnect = heardBy(event, connectHeard, onUserScriptConnect, onConnectExternal);
     if (onConnect.count() === 0) {
         tell("port.decline", { port: event.port });
         return;
@@ -531,28 +711,61 @@ function deliverConnect(event)
     onConnect.fire(face);
 }
 
+// The extension a call is for: this one, unless another is named.
+function target(named)
+{
+    if (named === undefined || named === null || named === "")
+        return id;
+    if (typeof named !== "string")
+        throw new Error_("runtime.sendMessage's extensionId argument is invalid");
+    if (!gecko && !/^[a-p]{32}$/.test(named))
+        throw new Error_("Invalid extension id: '" + named + "'");
+    if (bridge.userScript && named !== id)
+        throw new Error_("User scripts may not message external extensions.");
+    return named;
+}
+
+// connect(), connect(info), connect(extensionId) and connect(extensionId, info).
 function connect(...args)
 {
-    // connect(), connect(info) and connect(extensionId, info): only this
-    // extension's own parts are there to be reached.
-    let info = args.length > 0 && typeof args[args.length - 1] === "object" ? args[args.length - 1] : undefined;
-    if (info === null)
-        info = undefined;
-    const name = info !== undefined && typeof info.name === "string" ? info.name : "";
-    const answer = JSONParse(bridge.call("runtime.connect", JSONStringify({ name })));
+    const named = typeof args[0] === "string" || args[0] === null || args[0] === undefined ? args.shift() : undefined;
+    const info = args[0] !== null && typeof args[0] === "object" ? args[0] : {};
+    const name = typeof info.name === "string" ? info.name : "";
+    const answer = JSONParse(bridge.call("runtime.connect", JSONStringify({ name, extension: target(named) })));
     if (typeof answer.error === "string")
         throw new Error_(answer.error);
     return makePort(answer.result.port, name);
 }
 
-// sendMessage(message), sendMessage(message, options) and
-// sendMessage(extensionId, message[, options]).
+// sendMessage(message), (message, options), (extensionId, message) and
+// (extensionId, message, options): two are the last but one where the first
+// could be an extension and the second is no options. An empty object is
+// options to Firefox and a message to Chrome.
 function sendMessage(...args)
 {
+    if (args.length === 0) {
+        throw gecko ? new Error_("runtime.sendMessage's message argument is missing")
+                    : new TypeError_("Error in invocation of runtime.sendMessage(optional string extensionId, any message, optional object options, optional function callback): No matching signature.");
+    }
+    const none = function (value) {
+        return value === null || value === undefined || (typeof value === "object" && ObjectKeys(value).length === 0);
+    };
+    let named;
     let message = args[0];
-    if (args.length >= 2 && typeof args[0] === "string" && (args.length >= 3 || args[0] === id))
-        message = args[1];
-    return ask("runtime.sendMessage", { message: packed(message) });
+    let options;
+    if (args.length === 2) {
+        if (gecko ? !none(args[1]) : typeof args[0] === "string" || args[0] === null || args[0] === undefined)
+            [named, message] = args;
+        else
+            options = args[1];
+    } else if (args.length > 2) {
+        [named, message, options] = args;
+    }
+    if (gecko && !none(options))
+        throw new Error_("runtime.sendMessage's options argument is invalid");
+    if (gecko && args.length > 3)
+        throw new Error_("runtime.sendMessage received too many arguments");
+    return ask("runtime.sendMessage", { message: crossing(message), extension: target(named) }, true);
 }
 
 // --- runtime -----------------------------------------------------------------------
@@ -574,7 +787,7 @@ const runtime = {
     }),
     setUninstallURL: method(function () {}),
     reload() { global.location.reload(); },
-    sendMessage: method(sendMessage),
+    sendMessage: messageMethod(sendMessage),
     connect,
     // A program on the computer that the extension's maker installed
     // beside it (ext/NativeHosts.h): a port to it for as long as both keep
@@ -585,20 +798,20 @@ const runtime = {
             // As both browsers have it, a host that is not to be had is a
             // port that closes at once with the reason.
             const number = -(++refusedPorts);
-            const port = makePort(number, String(name));
+            const port = makePort(number, String(name), undefined, true);
             const reason = answer.error;
             queueMicrotask_(function () { act({ type: "port.disconnect", port: number, error: reason }); });
             return port;
         }
-        return makePort(answer.result.port, String(name));
+        return makePort(answer.result.port, String(name), undefined, true);
     },
     sendNativeMessage: method(function (name, message) {
         return ask("runtime.sendNativeMessage", { name: String(name), message: packed(message) });
     }),
     onMessage: onMessage.event,
-    onMessageExternal: makeEvent().event,
+    onMessageExternal: onMessageExternal.event,
     onConnect: onConnect.event,
-    onConnectExternal: makeEvent().event,
+    onConnectExternal: onConnectExternal.event,
     onInstalled: namedEvent("runtime.onInstalled"),
     onStartup: namedEvent("runtime.onStartup"),
     onSuspend: namedEvent("runtime.onSuspend"),
@@ -742,65 +955,22 @@ const managed = {
 const storage = { local, sync, session, managed, onChanged: storageChanged.event };
 
 // --- permissions, extension --------------------------------------------------------
-function declared()
+// What the extension has now: its manifest's, and what the reader let it
+// have since. The store knows both; asking for more is the shell's, which
+// puts the question to the reader.
+function wantedAccess(given)
 {
-    const from = manifest();
-    const names = [];
-    const origins = [];
-    const sort = function (list) {
-        for (const entry of ArrayIsArray(list) ? list : []) {
-            if (typeof entry !== "string")
-                continue;
-            (entry === "<all_urls>" || entry.indexOf("://") >= 0 ? origins : names).push(entry);
-        }
-    };
-    sort(from.permissions);
-    sort(from.host_permissions);
-    return { permissions: names, origins };
-}
-
-// Whether a host pattern the extension has gives everything another asks
-// for: the same scheme or every web scheme, the same host or one above it.
-// (A host permission is for a site: its paths are not compared.)
-function covers(granted, wanted)
-{
-    if (granted === wanted || granted === "<all_urls>")
-        return true;
-    const parts = function (pattern) {
-        const found = /^(\*|[a-z][a-z0-9+.-]*):\/\/([^/]*)/i.exec(String(pattern));
-        return found === null ? null : { scheme: found[1].toLowerCase(), host: found[2].toLowerCase() };
-    };
-    const has = parts(granted);
-    const asks = parts(wanted);
-    if (has === null || asks === null)
-        return false;
-    if (has.scheme !== asks.scheme && !(has.scheme === "*" && (asks.scheme === "http" || asks.scheme === "https")))
-        return false;
-    if (has.host === "*" || has.host === asks.host)
-        return true;
-    if (has.host.indexOf("*.") !== 0)
-        return false;
-    const base = has.host.slice(2);
-    const asked = asks.host.indexOf("*.") === 0 ? asks.host.slice(2) : asks.host;
-    return asked === base || asked.slice(-(base.length + 1)) === "." + base;
+    const from = given !== null && typeof given === "object" ? given : {};
+    return { permissions: ArrayIsArray(from.permissions) ? from.permissions : [], origins: ArrayIsArray(from.origins) ? from.origins : [] };
 }
 
 const permissions = {
-    getAll: method(declared),
-    contains: method(function (wanted) {
-        const have = declared();
-        if (wanted === null || typeof wanted !== "object")
-            return false;
-        const names = ArrayIsArray(wanted.permissions) ? wanted.permissions : [];
-        const origins = ArrayIsArray(wanted.origins) ? wanted.origins : [];
-        return names.every(function (name) { return have.permissions.indexOf(name) >= 0; })
-            && origins.every(function (origin) { return have.origins.some(function (held) { return covers(held, origin); }); });
-    }),
-    // Asking the reader for more is not built yet: nothing more is granted.
-    request: method(function () { return false; }),
-    remove: method(function () { return false; }),
-    onAdded: makeEvent().event,
-    onRemoved: makeEvent().event,
+    getAll: method(function () { return ask("permissions.getAll"); }),
+    contains: method(function (wanted) { return ask("permissions.contains", wantedAccess(wanted)); }),
+    request: method(function (wanted) { return ask("permissions.request", wantedAccess(wanted)); }),
+    remove: method(function (given) { return ask("permissions.remove", wantedAccess(given)); }),
+    onAdded: namedEvent("permissions.onAdded"),
+    onRemoved: namedEvent("permissions.onRemoved"),
 };
 
 const extension = {
@@ -811,6 +981,16 @@ const extension = {
     isAllowedIncognitoAccess: method(function () { return bridge.privateAllowed; }),
     isAllowedFileSchemeAccess: method(function () { return false; }),
 };
+
+if (!gecko && manifest().manifest_version === 2) {
+    extension.sendMessage = extension.sendRequest = runtime.sendMessage;
+    extension.connect = connect;
+    extension.onMessage = extension.onRequest = runtime.onMessage;
+    extension.onMessageExternal = extension.onRequestExternal = runtime.onMessageExternal;
+    extension.onConnect = runtime.onConnect;
+    extension.onConnectExternal = runtime.onConnectExternal;
+    ObjectDefineProperty(extension, "lastError", ObjectGetOwnPropertyDescriptor(runtime, "lastError"));
+}
 
 // --- tabs, windows -----------------------------------------------------------------
 // The shell's to answer: each goes to it and comes back as a reply.
@@ -835,11 +1015,28 @@ const tabs = {
     update: method(function (first, second) { return ask("tabs.update", tabAndProperties(first, second)); }),
     reload: method(function (first, second) { return ask("tabs.reload", tabAndProperties(first, second)).then(function () {}); }),
     remove: method(function (ids) { return ask("tabs.remove", { tabs: ArrayIsArray(ids) ? ids : [ids] }).then(function () {}); }),
+    // One tab named by itself is answered by itself, in Chrome.
+    move: method(function (ids, props) {
+        const single = !ArrayIsArray(ids);
+        return ask("tabs.move", { tabs: single ? [ids] : ids, props: props === null || props === undefined ? {} : props })
+            .then(function (moved) { return single && !gecko ? moved[0] : moved; });
+    }),
+    highlight: method(function (info) { return ask("tabs.highlight", { props: info === null || info === undefined ? {} : info }); }),
+    goBack: method(function (tabId) { return ask("tabs.goBack", { tab: orUndefined(tabId) }).then(function () {}); }),
+    goForward: method(function (tabId) { return ask("tabs.goForward", { tab: orUndefined(tabId) }).then(function () {}); }),
+    getZoom: method(function (tabId) { return ask("tabs.getZoom", { tab: orUndefined(tabId) }); }),
+    // (tabId, factor) with the tab left out: (factor).
+    setZoom: method(function (first, second) {
+        const alone = second === undefined;
+        return ask("tabs.setZoom", { tab: alone ? undefined : orUndefined(first), factor: alone ? first : second }).then(function () {});
+    }),
+    getZoomSettings: method(function (tabId) { return ask("tabs.getZoomSettings", { tab: orUndefined(tabId) }); }),
+    setZoomSettings: method(function (first, second) { return ask("tabs.setZoomSettings", tabAndProperties(first, second)).then(function () {}); }),
     duplicate: method(function (tabId) { return ask("tabs.duplicate", { tab: tabId }); }),
     // To the extension's scripts in that tab's page.
-    sendMessage: method(function (tabId, message, options) {
+    sendMessage: messageMethod(function (tabId, message, options) {
         const frame = options !== null && typeof options === "object" && typeof options.frameId === "number" ? options.frameId : -1;
-        return ask("tabs.sendMessage", { tab: tabId, frame, message: packed(message) });
+        return ask("tabs.sendMessage", { tab: tabId, frame, message: crossing(message) }, true);
     }),
     connect(tabId, info) {
         const name = info !== null && typeof info === "object" && typeof info.name === "string" ? info.name : "";
@@ -853,67 +1050,214 @@ const tabs = {
     onUpdated: namedEvent("tabs.onUpdated"),
     onRemoved: namedEvent("tabs.onRemoved"),
     onActivated: namedEvent("tabs.onActivated"),
-    onHighlighted: makeEvent().event,
-    onMoved: makeEvent().event,
+    onHighlighted: namedEvent("tabs.onHighlighted"),
+    onMoved: namedEvent("tabs.onMoved"),
     onReplaced: makeEvent().event,
-    onAttached: makeEvent().event,
-    onDetached: makeEvent().event,
-    onZoomChange: makeEvent().event,
+    onAttached: namedEvent("tabs.onAttached"),
+    onDetached: namedEvent("tabs.onDetached"),
+    onZoomChange: namedEvent("tabs.onZoomChange"),
     TAB_ID_NONE: -1,
+    MutedInfoReason: { USER: "user", CAPTURE: "capture", EXTENSION: "extension" },
+    TabStatus: gecko ? { LOADING: "loading", COMPLETE: "complete" } : { UNLOADED: "unloaded", LOADING: "loading", COMPLETE: "complete" },
+    WindowType: { NORMAL: "normal", POPUP: "popup", PANEL: "panel", APP: "app", DEVTOOLS: "devtools" },
+    ZoomSettingsMode: { AUTOMATIC: "automatic", MANUAL: "manual", DISABLED: "disabled" },
+    ZoomSettingsScope: { PER_ORIGIN: "per-origin", PER_TAB: "per-tab" },
 };
+if (!gecko) {
+    tabs.TAB_INDEX_NONE = -1;
+    tabs.SPLIT_VIEW_ID_NONE = -1;
+    tabs.MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2;
+}
+if (!gecko && manifest().manifest_version === 2) {
+    // What Chrome keeps for the extensions written before tabs.query, and
+    // the names its events had.
+    tabs.getSelected = method(function (windowId) {
+        return tabs.query({ active: true, windowId: windowId === null || windowId === undefined ? -2 : windowId }).then(function (found) { return found[0]; });
+    });
+    tabs.getAllInWindow = method(function (windowId) {
+        return tabs.query({ windowId: windowId === null || windowId === undefined ? -2 : windowId });
+    });
+    const selected = makeEvent();
+    const activeChanged = makeEvent();
+    const highlightChanged = makeEvent();
+    tabs.onActivated.addListener(function (info) {
+        selected.fire(info.tabId, { windowId: info.windowId });
+        activeChanged.fire(info.tabId, { windowId: info.windowId });
+    });
+    tabs.onHighlighted.addListener(function (info) { highlightChanged.fire(info); });
+    tabs.onSelectionChanged = selected.event;
+    tabs.onActiveChanged = activeChanged.event;
+    tabs.onHighlightChanged = highlightChanged.event;
+}
 
 const windows = {
     get: method(function (windowId, info) { return ask("windows.get", { window: windowId, info: info === undefined ? null : info }); }),
     getCurrent: method(function (info) { return ask("windows.get", { window: -2, info: info === undefined ? null : info }); }),
-    getLastFocused: method(function (info) { return ask("windows.get", { window: -2, info: info === undefined ? null : info }); }),
+    getLastFocused: method(function (info) { return ask("windows.getLastFocused", { info: info === undefined ? null : info }); }),
     getAll: method(function (info) { return ask("windows.getAll", { info: info === undefined ? null : info }); }),
     create: method(function (props) { return ask("windows.create", { props: props === null || props === undefined ? {} : props }); }),
-    update: method(function (windowId) { return ask("windows.get", { window: windowId, info: null }); }),
-    remove: unsupported("windows.remove"),
-    onCreated: makeEvent().event,
-    onRemoved: makeEvent().event,
-    onFocusChanged: makeEvent().event,
+    update: method(function (windowId, props) { return ask("windows.update", { window: windowId, props: props === null || props === undefined ? {} : props }); }),
+    remove: method(function (windowId) { return ask("windows.remove", { window: windowId }).then(function () {}); }),
+    onCreated: namedEvent("windows.onCreated"),
+    onRemoved: namedEvent("windows.onRemoved"),
+    onFocusChanged: namedEvent("windows.onFocusChanged"),
+    onBoundsChanged: makeEvent().event,
     WINDOW_ID_NONE: -1,
     WINDOW_ID_CURRENT: -2,
+    CreateType: gecko ? { NORMAL: "normal", POPUP: "popup", PANEL: "panel", DETACHED_PANEL: "detached_panel" } : { NORMAL: "normal", POPUP: "popup", PANEL: "panel" },
+    WindowState: { NORMAL: "normal", MINIMIZED: "minimized", MAXIMIZED: "maximized", FULLSCREEN: "fullscreen", LOCKED_FULLSCREEN: "locked-fullscreen" },
+    WindowType: { NORMAL: "normal", POPUP: "popup", PANEL: "panel", APP: "app", DEVTOOLS: "devtools" },
 };
 
 // --- scripting, and the tabs methods that came before it ---------------------------
-// A function is sent as its text, called with its arguments; a file by its
-// path in the package.
-function injection(tab, details, css)
+// What is sent goes to the host as a list of sources, each a text or a
+// file of the package, with the documents it is for; the page they are in
+// answers (Browser.cpp, run_injection). A function is sent as its text,
+// called with its arguments.
+function given(value)
 {
-    const asked = { tab: tab === null ? undefined : tab, world: details.world === "MAIN" ? "MAIN" : "ISOLATED" };
-    const files = ArrayIsArray(details.files) ? details.files : typeof details.file === "string" ? [details.file] : [];
-    if (css) {
-        asked.cssFiles = files;
-        if (typeof details.css === "string" || typeof details.code === "string")
-            asked.css = [typeof details.css === "string" ? details.css : details.code];
-    } else {
-        asked.files = files;
-        if (typeof details.func === "function" || typeof details.function === "function") {
-            const called = typeof details.func === "function" ? details.func : details.function;
-            asked.code = "(" + String(called) + ")(..." + packed(ArrayIsArray(details.args) ? details.args : []) + ")";
-        } else if (typeof details.code === "string") {
-            asked.code = details.code;
-        }
-    }
+    return value !== undefined && value !== null;
+}
+
+function inject(asked)
+{
     return ask("scripting.execute", asked);
 }
 
-function targetTab(details)
+// The documents a call of scripting's names.
+function injectionTarget(details)
 {
     if (details === null || typeof details !== "object" || details.target === null || typeof details.target !== "object")
         throw new TypeError_("scripting: the details name no target");
-    return details.target.tabId;
+    const target = details.target;
+    const frames = given(target.frameIds);
+    const documents = given(target.documentIds);
+    if (gecko) {
+        if (documents && frames)
+            throw new Error_("Cannot specify both 'documentIds' and 'frameIds'.");
+        if (target.allFrames && frames)
+            throw new Error_("Cannot specify both 'allFrames' and 'frameIds'.");
+        if (target.allFrames && documents)
+            throw new Error_("Cannot specify both 'allFrames' and 'documentIds'.");
+    } else if (target.allFrames && (frames || documents)) {
+        throw new Error_("Cannot specify 'allFrames' if either 'frameIds' or 'documentIds' is specified.");
+    } else if (documents && frames) {
+        throw new Error_("Cannot specify both 'frameIds' and 'documentIds'.");
+    }
+    return { api: "scripting", tab: target.tabId, frames: target.frameIds, documents: target.documentIds, allFrames: target.allFrames === true };
+}
+
+function fileSources(files)
+{
+    if (files.length === 0 && !gecko)
+        throw new Error_("At least one file must be specified.");
+    return files.map(function (file) { return { file: String_(file) }; });
+}
+
+// (A null inside an object does not cross in Chrome.)
+function argumentsText(args)
+{
+    if (!given(args))
+        return "";
+    return args.map(function (one, index) {
+        let text;
+        try {
+            text = JSONStringify(one, gecko ? undefined : function (key, value) {
+                return value === null && key !== "" && !ArrayIsArray(this) ? undefined : value;
+            });
+        } catch (error) {
+            text = undefined;
+        }
+        if (text === undefined && gecko)
+            return "null";
+        if (text === undefined) {
+            throw misuse("scripting.executeScript(scripting.ScriptInjection injection, optional function callback)",
+                "Error at parameter 'injection': Error at property 'args': Error at index " + index + ": ", "Value is unserializable.");
+        }
+        return text;
+    }).join(",");
+}
+
+// What each document's scripts came to.
+function injectionResults(results)
+{
+    if (gecko) {
+        for (const one of results) {
+            if (typeof one.error === "string")
+                one.error = new Error_(one.error);
+            else
+                one.result = opened(one.result);
+        }
+    }
+    return results;
+}
+
+function injectSheets(details, kind)
+{
+    const asked = injectionTarget(details);
+    if (given(details.files) === given(details.css))
+        throw new Error_(gecko ? "Exactly one of files and css must be specified." : "Exactly one of 'css' and 'files' must be specified.");
+    asked.kind = kind;
+    asked.sources = given(details.files) ? fileSources(details.files) : [{ code: String_(details.css) }];
+    asked.user = details.origin === "USER";
+    return inject(asked).then(function () {});
+}
+
+// tabs.executeScript, insertCSS and removeCSS: one text or one file, for
+// one frame or for it and all below it.
+function tabsInjection(name, kind, first, second)
+{
+    const { tab, props } = tabAndProperties(first, second);
+    const wrong = function (key, words) {
+        return misuse("tabs." + name + "(optional integer tabId, extensionTypes.InjectDetails details, optional function callback)",
+            "Error at parameter 'details': Error at property '" + key + "': ", words);
+    };
+    if (!gecko && typeof props.frameId === "number" && props.frameId < 0)
+        throw wrong("frameId", "Value must be at least 0.");
+    if (given(props.cssOrigin) && props.cssOrigin !== "author" && props.cssOrigin !== "user")
+        throw wrong("cssOrigin", "Value must be one of author, user.");
+    const code = given(props.code);
+    const file = given(props.file);
+    if (gecko) {
+        if (code === file)
+            throw new Error_(name + " requires either a 'code' or a 'file' property, but not both");
+        if (given(props.frameId) && props.allFrames)
+            throw new Error_("'frameId' and 'allFrames' are mutually exclusive");
+    } else if (!code && (!file || props.file === "")) {
+        throw new Error_("No source code or file specified.");
+    } else if (code && file) {
+        throw new Error_("Code and file should not be specified at the same time in the second argument.");
+    } else if (kind === "script" && given(props.cssOrigin)) {
+        throw new Error_("CSS origin should be specified only for CSS code.");
+    }
+    return inject({
+        api: "tabs", kind, tab, sources: [code ? { code: String_(props.code) } : { file: String_(props.file) }],
+        frames: given(props.frameId) ? [props.frameId] : undefined, allFrames: props.allFrames === true,
+        matchAboutBlank: props.matchAboutBlank === true, atStart: props.runAt === "document_start", user: props.cssOrigin === "user",
+    });
 }
 
 const scripting = {
-    executeScript: method(function (details) {
-        return injection(targetTab(details), details, false).then(function (result) { return [{ frameId: 0, result: orUndefined(result) }]; });
+    executeScript: askingMethod(function (details) {
+        const asked = injectionTarget(details);
+        const files = given(details.files);
+        if (!gecko && given(details.func) && given(details.function))
+            throw new Error_("Both 'func' and 'function' were specified. Only 'func' should be used.");
+        const called = given(details.func) || gecko ? details.func : details.function;
+        if (files === given(called)) {
+            throw new Error_(gecko ? "Exactly one of files and func must be specified."
+                                   : "Exactly one of 'func' and 'files' must be specified");
+        }
+        if (files && given(details.args))
+            throw new Error_("'args' may not be used with file injections.");
+        asked.kind = "script";
+        asked.sources = files ? fileSources(details.files) : [{ code: "(" + String_(called) + ")(" + argumentsText(details.args) + ")" }];
+        asked.world = details.world === "MAIN" ? "MAIN" : "ISOLATED";
+        asked.atStart = details.injectImmediately === true;
+        return inject(asked).then(injectionResults);
     }),
-    insertCSS: method(function (details) { return injection(targetTab(details), details, true).then(function () {}); }),
-    // What was put on a page stays until the page goes.
-    removeCSS: method(function () {}),
+    insertCSS: askingMethod(function (details) { return injectSheets(details, "insert"); }),
+    removeCSS: askingMethod(function (details) { return injectSheets(details, "remove"); }),
     // Content scripts registered while the extension runs (ext/Scripts.h):
     // for the documents loaded from then on.
     getRegisteredContentScripts: method(function (filter) {
@@ -925,15 +1269,11 @@ const scripting = {
         return ask("scripting.unregisterContentScripts", { filter: filter === undefined ? null : filter }).then(function () {});
     }),
 };
-tabs.executeScript = method(function (first, second) {
-    const given = tabAndProperties(first, second);
-    return injection(given.tab, given.props, false).then(function (result) { return [orUndefined(result)]; });
+tabs.executeScript = askingMethod(function (first, second) {
+    return tabsInjection("executeScript", "script", first, second).then(function (results) { return gecko ? results.map(opened) : results; });
 });
-tabs.insertCSS = method(function (first, second) {
-    const given = tabAndProperties(first, second);
-    return injection(given.tab, given.props, true).then(function () {});
-});
-tabs.removeCSS = method(function () {});
+tabs.insertCSS = askingMethod(function (first, second) { return tabsInjection("insertCSS", "insert", first, second).then(function () {}); });
+tabs.removeCSS = askingMethod(function (first, second) { return tabsInjection("removeCSS", "remove", first, second).then(function () {}); });
 
 // --- alarms ------------------------------------------------------------------------
 // Kept by the page that set them, which for a background is as long as the
@@ -1108,15 +1448,26 @@ if (asksFor("webNavigation")) {
     // A tab's own document, and each of its frames', is told of as it goes
     // to an address and as it finishes loading there. The frames a tab's
     // page has are the page's to tell.
-    waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onErrorOccurred", "onCreatedNavigationTarget", "onHistoryStateUpdated",
-        "onReferenceFragmentUpdated", "onTabReplaced"]), {
-        onBeforeNavigate: namedEvent("webNavigation.onBeforeNavigate"),
-        onCommitted: namedEvent("webNavigation.onCommitted"),
-        onDOMContentLoaded: namedEvent("webNavigation.onDOMContentLoaded"),
-        onCompleted: namedEvent("webNavigation.onCompleted"),
+    waiting_namespaces.webNavigation = ObjectAssign(silentEvents(["onTabReplaced"]), {
+        onBeforeNavigate: navigationEvent("webNavigation.onBeforeNavigate"),
+        onCreatedNavigationTarget: navigationEvent("webNavigation.onCreatedNavigationTarget"),
+        onCommitted: navigationEvent("webNavigation.onCommitted"),
+        onDOMContentLoaded: navigationEvent("webNavigation.onDOMContentLoaded"),
+        onCompleted: navigationEvent("webNavigation.onCompleted"),
+        onErrorOccurred: navigationEvent("webNavigation.onErrorOccurred"),
+        onHistoryStateUpdated: navigationEvent("webNavigation.onHistoryStateUpdated"),
+        onReferenceFragmentUpdated: navigationEvent("webNavigation.onReferenceFragmentUpdated"),
         getFrame: method(function (details) {
             const asked = details !== null && typeof details === "object" ? details : {};
-            return ask("webNavigation.getFrame", { tab: asked.tabId, frame: typeof asked.frameId === "number" ? asked.frameId : 0 });
+            const byDocument = typeof asked.documentId === "string";
+            if (!byDocument && (typeof asked.tabId !== "number" || typeof asked.frameId !== "number"))
+                throw new Error_("Either documentId or both tabId and frameId must be specified.");
+            if (byDocument && !/^[0-9A-F]{32}$/.test(asked.documentId)) {
+                if (gecko)
+                    return Promise_.resolve(null);
+                throw new Error_("Invalid documentId.");
+            }
+            return ask("webNavigation.getFrame", { tab: asked.tabId, frame: asked.frameId, document: asked.documentId });
         }),
         getAllFrames: method(function (details) {
             return ask("webNavigation.getAllFrames", { tab: details !== null && typeof details === "object" ? details.tabId : undefined });
@@ -1245,7 +1596,6 @@ if (asksFor("idle")) {
 // Both browsers give each namespace the values its calls take, by name, and
 // scripts read them as they start (the kinds of request a listener is for,
 // the reasons a background is told it was installed).
-const gecko = base.indexOf("moz-extension:") === 0;
 function names(...values)
 {
     const out = {};
@@ -1291,7 +1641,7 @@ ObjectAssign(tabs, {
     // whichever format is asked for: nothing here writes another.)
     captureVisibleTab: method(function (first, second) {
         const options = first !== null && typeof first === "object" ? first : second;
-        return ask("tabs.captureVisibleTab", { options: options === null || options === undefined ? {} : options });
+        return ask("tabs.captureVisibleTab", { window: typeof first === "number" ? first : undefined, options: options === null || options === undefined ? {} : options });
     }),
     captureTab: method(function (tabId, options) {
         return ask("tabs.captureVisibleTab", { tab: typeof tabId === "number" ? tabId : undefined,
@@ -1301,9 +1651,10 @@ ObjectAssign(tabs, {
     // `lang`); "und" for a page that does not say, or that the extension
     // may not look into. (Nothing here reads the text to tell.)
     detectLanguage: method(function (tabId) {
-        return ask("scripting.execute", { tab: typeof tabId === "number" ? tabId : undefined, world: "ISOLATED", files: [],
-            code: "document.documentElement ? document.documentElement.lang : ''" }).then(function (said) {
-            return typeof said === "string" && said !== "" ? said : "und";
+        return inject({ api: "tabs", kind: "script", tab: typeof tabId === "number" ? tabId : undefined,
+            sources: [{ code: "document.documentElement ? document.documentElement.lang : ''" }] }).then(function (said) {
+            const language = gecko ? opened(said[0]) : said[0];
+            return typeof language === "string" && language !== "" ? language : "und";
         }, function () { return "und"; });
     }),
     // Zoom is kept for each site by the browser, as these say.
@@ -1740,7 +2091,23 @@ if (asksFor("userScripts") && manifest().manifest_version === 3) {
         resetWorldConfiguration: method(function (worldId) {
             return ask("userScripts.resetWorldConfiguration", { worldId: worldId === undefined ? null : worldId }).then(function () {});
         }),
-        execute: unsupported("userScripts.execute"),
+        // Sent into the documents there now, as scripting.executeScript's
+        // are, in one of the worlds for user scripts.
+        execute: askingMethod(function (injected) {
+            const asked = injectionTarget(injected);
+            if (!ArrayIsArray(injected.js) || injected.js.length === 0)
+                throw new Error_("At least one user script source must be specified.");
+            asked.kind = "script";
+            asked.sources = injected.js.map(function (source) {
+                if (given(source.code) === given(source.file))
+                    throw new Error_("Exactly one of 'code' or 'file' must be specified.");
+                return given(source.code) ? { code: String_(source.code) } : { file: String_(source.file) };
+            });
+            asked.world = injected.world === "MAIN" ? "MAIN" : "USER_SCRIPT";
+            asked.worldId = given(injected.worldId) ? String_(injected.worldId) : "";
+            asked.atStart = injected.injectImmediately === true;
+            return inject(asked).then(injectionResults);
+        }),
         ExecutionWorld: names("MAIN", "USER_SCRIPT"),
     };
     runtime.onUserScriptMessage = onUserScriptMessage.event;
@@ -1830,9 +2197,14 @@ function watched(target, path, told)
             if (value === null || typeof value !== "object" || typeof value.addListener === "function" || ArrayIsArray(value)
                 || ObjectIsFrozen(value))
                 return value;
-            if (!kept.has(key))
-                kept.set(key, watched(value, path + "." + key, told));
-            return kept.get(key);
+            // (One that holds another object by now, as lastError does, is
+            // that one.)
+            let known = kept.get(key);
+            if (known === undefined || known.value !== value) {
+                known = { value, seen: watched(value, path + "." + key, told) };
+                kept.set(key, known);
+            }
+            return known.seen;
         },
     });
 }

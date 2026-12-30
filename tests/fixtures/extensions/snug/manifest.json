@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Snug",
+  "version": "1.0",
+  "description": "A fixture whose popup has a width in pixels and at most all of its room.",
+  "action": { "default_title": "Snug", "default_popup": "popup.html" }
+}

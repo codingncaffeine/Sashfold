@@ -324,6 +324,19 @@ std::vector<SheetSource> collect_stylesheets(dom::Document const& document, net:
     // the document base URL, which a base element moves (HTML §2.4.3).
     std::optional<net::Url> const named_against
         = base ? std::optional<net::Url>(html::document_base_url(document, *base)) : std::nullopt;
+    // Those the host put on (dom::Document::host_sheets).
+    auto const add_host_sheets = [&](bool ahead) {
+        for (dom::Document::HostSheet const& sheet : document.host_sheets) {
+            if (sheet.ahead != ahead)
+                continue;
+            std::size_t const from = sheets.size();
+            std::optional<net::Url> const own = sheet.base.empty() ? named_against : net::parse_url(sheet.base);
+            collector.add_text(sheet.text, own, 0);
+            for (std::size_t i = from; i < sheets.size(); ++i)
+                sheets[i].user = sheet.user;
+        }
+    };
+    add_host_sheets(true);
     walk(document, named_against ? &*named_against : nullptr, collector);
     // The document's adopted sheets come after its own (CSSOM §6.1).
     if (std::vector<std::shared_ptr<dom::ScriptedSheet>> const* adopted = document.adopted(document)) {
@@ -332,6 +345,7 @@ std::vector<SheetSource> collect_stylesheets(dom::Document const& document, net:
                 collector.add_text(sheet->text(), named_against, 0);
         }
     }
+    add_host_sheets(false);
     // Then the faces scripts made (CSS Font Loading's FontFaceSet).
     if (!document.script_font_faces.empty())
         collector.add_text(document.script_font_faces, named_against, 0);
@@ -349,6 +363,8 @@ std::string scripted_sheets_signature(dom::Document const& document)
             signature += std::to_string(reinterpret_cast<std::uintptr_t>(sheet.get())) + ":" + std::to_string(sheet->version)
                 + (sheet->disabled ? "d," : ",");
     }
+    if (document.host_sheets_version > 0)
+        signature += "h" + std::to_string(document.host_sheets_version);
     if (document.script_font_faces_version > 0)
         signature += "f" + std::to_string(document.script_font_faces_version);
     return signature;

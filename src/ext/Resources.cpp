@@ -86,6 +86,23 @@ bool is_extension_scheme(std::string_view scheme)
     return scheme == "chrome-extension" || scheme == "moz-extension";
 }
 
+std::string percent_decoded(std::string_view text)
+{
+    auto const digit = [](char c) {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size() && digit(text[i + 1]) >= 0 && digit(text[i + 2]) >= 0) {
+            out.push_back(static_cast<char>(digit(text[i + 1]) * 16 + digit(text[i + 2])));
+            i += 2;
+        } else {
+            out.push_back(text[i]);
+        }
+    }
+    return out;
+}
+
 std::string content_type_of(std::string_view path)
 {
     std::size_t const slash = path.rfind('/');
@@ -103,7 +120,7 @@ std::string content_type_of(std::string_view path)
 
 bool web_accessible(Loaded const& extension, std::string_view path, net::Url const& requester)
 {
-    std::optional<std::string> const plain = normalize_package_path(path);
+    std::optional<std::string> const plain = normalize_package_path(path, true);
     if (!plain)
         return false;
     for (AccessibleResources const& entry : extension.manifest.web_accessible_resources) {
@@ -173,8 +190,7 @@ std::optional<Resource> serve(Store const& store, net::Url const& url, net::Url 
         say(refusal, entry->name + " could not be read");
         return std::nullopt;
     }
-    std::string const path = url.serialize_path();
-    std::optional<std::string> const plain = normalize_package_path(path);
+    std::optional<std::string> const plain = normalize_package_path(percent_decoded(url.serialize_path()), true);
     if (!plain) {
         say(refusal, "that address names no file of " + entry->name);
         return std::nullopt;
@@ -197,7 +213,7 @@ std::optional<Resource> serve(Store const& store, net::Url const& url, net::Url 
         std::string const page = background_page_for(loaded->manifest, entry->flavor);
         resource.body.assign(page.begin(), page.end());
     } else {
-        std::optional<std::vector<std::uint8_t>> bytes = loaded->package.read(*plain);
+        std::optional<std::vector<std::uint8_t>> bytes = loaded->package.read(*plain, std::size_t { 64 } << 20, true);
         if (!bytes) {
             say(refusal, entry->name + " has no file " + *plain);
             return std::nullopt;

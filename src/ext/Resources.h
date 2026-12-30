@@ -31,6 +31,9 @@ inline constexpr std::string_view generated_background_page = "_generated_backgr
 
 bool is_extension_scheme(std::string_view scheme);
 
+// A part of an address with its escapes (%20) undone.
+std::string percent_decoded(std::string_view text);
+
 // The media type a package's file is served as, by its name.
 std::string content_type_of(std::string_view path);
 

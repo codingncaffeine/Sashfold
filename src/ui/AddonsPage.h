@@ -31,12 +31,13 @@ struct AddonsRequest {
     std::optional<std::string> off;
     std::optional<std::string> private_on; // let into private tabs
     std::optional<std::string> private_off; // kept out of them
+    std::optional<std::string> take_back; // what the reader granted it since they added it
     std::optional<std::string> remove;
     bool sure = false; // the removal was confirmed; or a path installed without the asking
 
     bool acts() const
     {
-        return install || from || offer || accept || decline || choose_file || choose_folder || on || off || private_on || private_off || remove;
+        return install || from || offer || accept || decline || choose_file || choose_folder || on || off || private_on || private_off || take_back || remove;
     }
 };
 

@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "name": "Sender for the other kind",
+  "version": "1.0",
+  "description": "A fixture that sends scripts and style sheets into the documents of a page.",
+  "browser_action": {
+    "default_title": "Sender",
+    "default_popup": "popup.html"
+  },
+  "permissions": [
+    "scripting",
+    "webNavigation",
+    "tabs",
+    "file:///*"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "sender@fixtures.test"
+    }
+  }
+}

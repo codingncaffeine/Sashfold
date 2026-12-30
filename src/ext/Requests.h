@@ -277,7 +277,9 @@ private:
     std::map<std::uint64_t, Flow> m_flows; // under m_flow_mutex
     std::atomic<std::size_t> m_flow_count { 0 };
     std::atomic<std::size_t> m_flows_ended { 0 };
+    void refresh_listeners();
     std::vector<Listener> m_listeners; // under the lock
+    std::uint64_t m_listeners_seen = 0; // the store's changes they were last brought in line with
     std::atomic<std::size_t> m_listener_count { 0 };
     std::map<std::uint64_t, Wait> m_waits; // by the reply's number; under the lock
     std::condition_variable m_answered;

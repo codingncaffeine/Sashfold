@@ -1,0 +1,4 @@
+<!DOCTYPE html>
+<script>
+parent.postMessage("The page's own frame has " + (typeof chrome === "undefined" && typeof browser === "undefined" ? "no API." : "the API."), "*");
+</script>

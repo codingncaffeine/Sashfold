@@ -1219,9 +1219,12 @@ net::RequestGuard Realm::Internals::request_guard(net::ResourceKind kind, std::s
     }
     // The document asking: its own address, or for one without a web
     // address of its own (about:blank, srcdoc, a blob) the one its origin
-    // came from.
+    // came from. An extension's page is asked for by its address too: in a
+    // sandboxed frame its origin is no one's, and its files are still its
+    // extension's to load.
     net::Url const& own = realm.url();
-    guard.client = own.scheme == "http" || own.scheme == "https" ? own : origin_url;
+    bool const has_own = own.scheme == "http" || own.scheme == "https" || own.scheme == "chrome-extension" || own.scheme == "moz-extension";
+    guard.client = has_own ? own : origin_url;
     return guard;
 }
 
@@ -3113,6 +3116,7 @@ std::uint64_t Realm::style_mutation_count() const
     return document_realm.style_mutations;
 }
 void Realm::note_mutation() { ++m_internals->mutations; }
+std::string Realm::origin_text() const { return (m_internals->sandbox_flags & sandboxing::origin) ? "null" : m_internals->origin_url.serialize_origin(); }
 std::vector<VideoFrame> Realm::video_frames()
 {
     std::vector<VideoFrame> frames = media_video_frames(*m_internals);
@@ -3352,6 +3356,8 @@ void Realm::document_parsed()
     in.navigation_timing.dom_content_loaded_start = in.now() - in.time_origin;
     dispatch_event(in.document, "DOMContentLoaded", EventInit { true, false, false });
     in.navigation_timing.dom_content_loaded_end = in.now() - in.time_origin;
+    if (in.hooks.content_loaded)
+        in.hooks.content_loaded();
     // A page's load waits on its frames' documents, so every iframe the
     // parse left in the tree has fired its load event, in tree order, by the
     // time the window fires its own. A frame's document the host answers for
@@ -3804,8 +3810,10 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
         OriginSnapshot const next { answer.origin.serialize_origin(), answer.origin.scheme, parents_origin ? domain.get() : std::nullopt,
             answer.opaque_origin };
         // (A window that scripts of the host's run in, in worlds of their
-        // own, is not kept: those worlds are its old document's.)
-        if (existing->initial_blank && existing->realm->internals().worlds.empty()
+        // own, is not kept: those worlds are its old document's. Nor is one
+        // in an extension's page: the frame's place among the extension's
+        // parts is known by its document's address.)
+        if (existing->initial_blank && existing->realm->internals().worlds.empty() && !existing->realm->internals().hooks.extension
             && same_origin_domain(snapshot_of(existing->realm->internals()), next)) {
             reuse_frame_window(*existing, std::move(answer), std::move(source), mutations_from, flags, type, initial_blank);
             return;
@@ -3873,6 +3881,11 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     frame_hooks.activated_before = activated_before;
     frame_hooks.storage_partition = hooks.storage_partition;
     frame_hooks.worker_fetch = hooks.worker_fetch;
+    Internals const* top = this;
+    while (top->parent_realm)
+        top = top->parent_realm;
+    if (top->hooks.dress_frame)
+        top->hooks.dress_frame(frame_hooks, answer.url, answer.origin, iframe, *opened.document);
     // The frame's own geometry, and its viewport: its container's box.
     std::shared_ptr<FrameGeometry> const geometry = frame_geometry(*this, iframe, *opened.document, answer.url, frame_hooks);
     opened.geometry = std::move(geometry->made);
@@ -3912,6 +3925,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     // The page's host hears of the frame's document before its first
     // script runs, and again below once its tree is whole.
     opened_realm.internals().hooks.before_scripts = [this, frame = &opened_realm, container] { tell_frame(*frame, *container, FramePoint::Start); };
+    opened_realm.internals().hooks.content_loaded = [this, frame = &opened_realm, container] { tell_frame(*frame, *container, FramePoint::Read); };
     trace("frame opened: " + (opened.source.empty() ? std::string("about:blank") : opened.source) + " in " + url.serialize(true));
     child_frames.push_back(std::move(opened));
     std::string_view const text(reinterpret_cast<char const*>(answer.bytes.data()), answer.bytes.size());

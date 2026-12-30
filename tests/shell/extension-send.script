@@ -1,0 +1,52 @@
+# What an extension sends into a page: scripts, run in the documents it
+# names with each one's value handed back by its frame and its document, and
+# style sheets, which are no part of the page and are taken off again. The
+# two kinds of extension have the same calls, and differ in what an answer
+# may hold and in how a failure is said: this is Chrome's kind, whose
+# fixture is tests/fixtures/extensions/sender; the same script is in both.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/sender
+open extension-send.html
+press-extension 0
+in-panel assert-title Sender popup
+in-panel page-script (async () => { await look(); for (const name of Object.keys(act)) try { await act[name](); } catch (e) { tell(name, "broke: " + e.message); } console.log("done"); })()
+wait 1500
+in-panel assert-console done
+
+# Every document answers, the page's own first; one may be named by its
+# frame or its document, and one named twice runs once.
+in-panel assert-console all:Send top,Send inner,Send written
+in-panel assert-console ids:true
+in-panel assert-console one:Send top,Send inner,Send inner,Send inner+Send top
+in-panel assert-console top:1
+# A promise's value is waited for; an answer is what JSON makes of it, an
+# error thrown inside leaves none, and the page's world has no API.
+in-panel assert-console values:5,null,undefinedobject,declared second,null
+in-panel assert-console kinds:node,when,list,map {"node":{},"when":{},"list":[null,1],"map":{}}
+in-panel assert-console map:{}
+in-panel assert-console thrown:no error, but "result null"
+in-panel assert-console old:[null]
+in-panel assert-console older:Send top,Send inner,Send top+Send inner,Send top+Send inner+Send written,
+# A sheet is over the page's plain rules and under its important ones, no
+# element or sheet the page can see, and gone only when taken off as it was
+# put on; one of the user's is over the page's important rules too.
+in-panel assert-console sheets:(200,0,0)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0) | (1,2,3)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0) | 2 | (1,2,3)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0) | (200,0,0)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0) | (1,2,3)/(4,5,6),(1,2,3)/(4,5,6),(1,2,3)/(4,5,6) | (200,0,0)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0) | (7,8,9)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0) | (200,0,0)/(0,200,0),(0,0,0)/a(0,0,0,0),(0,0,0)/a(0,0,0,0)
+# What cannot be sent, and why.
+in-panel assert-console tab:No tab with id: 987654
+in-panel assert-console frame:No frame with id 9999 in tab with id TAB
+in-panel assert-console form:Invalid document id none
+in-panel assert-console both:Cannot specify 'allFrames' if either 'frameIds' or 'documentIds' is specified.
+in-panel assert-console file:Could not load file: 'not-there.js'.
+in-panel assert-console twice:Duplicate file specified: '/first.js'.
+in-panel assert-console neither:Exactly one of 'css' and 'files' must be specified.
+in-panel assert-console blank:Cannot access "about:srcdoc" at its origin. Extension must have permission to access the frame's origin, and matchAboutBlank must be true.
+in-panel assert-console empty:No source code or file specified.
+# A page of the browser's own is nobody's to send anything into.
+click 300 600
+open about:addons
+press-extension 0
+in-panel page-script look().catch(() => {}).then(refused)
+advance 50
+in-panel assert-console refused:Cannot access a chrome:// URL / Cannot access a chrome:// URL

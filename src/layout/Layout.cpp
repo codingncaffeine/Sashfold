@@ -20752,7 +20752,7 @@ namespace {
 LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const& styles, float viewport_width,
     ImageMap const* images, ControlStates const* controls, float viewport_height, float device_scale,
     EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes, LayoutCache* cache,
-    LaidOutScrolls const* scrolls);
+    LaidOutScrolls const* scrolls, ContentWidths* widths = nullptr);
 void follow_anchors(Fragment& root, ScrollOffsets const* box_scrolls, ScrollOffset const* page);
 
 // SASHFOLD_TRACE_LAYOUT: the elements marked since the page's layout before
@@ -20877,7 +20877,7 @@ LayoutCheckCounts layout_check_counts()
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images, ControlStates const* controls, float viewport_height,
     float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images, LayoutCache* cache,
-    LaidOutScrolls const* scrolls)
+    LaidOutScrolls const* scrolls, ContentWidths* widths)
 {
     // =2: every layout, laid out again with nothing kept either time — what
     // tells a difference the keeping made from one layout always makes.
@@ -20885,7 +20885,7 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
     int const checked = t_check_layouts >= 0 ? t_check_layouts : asked;
     std::optional<LayoutLeavings> const before = checked ? std::optional<LayoutLeavings>(LayoutLeavings::of(document)) : std::nullopt;
     LayoutResult result = lay_out_document(document, styles, viewport_width, images, controls, viewport_height, device_scale,
-        embedded, css_images, true, cache, scrolls);
+        embedded, css_images, true, cache, scrolls, widths);
     t_last_counts = { t_census.blocks, t_census.boxes_kept };
     if (checked == 2) {
         LayoutLeavings const after = LayoutLeavings::of(document);
@@ -20920,7 +20920,7 @@ namespace {
 LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const& styles, float viewport_width,
     ImageMap const* images, ControlStates const* controls, float viewport_height, float device_scale,
     EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes, LayoutCache* cache,
-    LaidOutScrolls const* scrolls)
+    LaidOutScrolls const* scrolls, ContentWidths* widths)
 {
     t_census = {};
     std::uint64_t const copied_before = t_boxes_copied;
@@ -21100,9 +21100,9 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             release_later(std::move(layouter.boxes_kept));
             layouter.boxes_kept = {};
             auto& intrinsics = kept_across.intrinsics;
-            for (auto const& [key, widths] : layouter.intrinsic_kept) {
+            for (auto const& [key, kept] : layouter.intrinsic_kept) {
                 if (layouter.pages_own(*key.element, key.style) && !layouter.volatile_inside(*key.element))
-                    intrinsics.insert_or_assign(key, KeptIntrinsic { widths, layouter.clock });
+                    intrinsics.insert_or_assign(key, KeptIntrinsic { kept, layouter.clock });
             }
             if (intrinsics.size() > 2 * kept_across.intrinsics_swept + 1024) {
                 std::erase_if(intrinsics, [&](auto const& entry) { return !layouter.still_pages_own(entry.first.element, entry.first.style); });
@@ -21139,6 +21139,10 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     ComputedStyle const* html_style = layouter.style_of(*html);
     if (!html_style)
         return result;
+    if (widths && !vertical) {
+        Intrinsic const across = layouter.block_intrinsic(*html, *html_style);
+        *widths = { across.min, across.max };
+    }
 
     // HTML §15.6: a document whose body is a frameset is the frameset's
     // grid, the size of the viewport, and nothing else — no body and no

@@ -353,6 +353,7 @@ std::optional<std::string> Store::adopt(Package const& package, std::vector<std:
         entry.private_allowed = earlier->private_allowed && !entry.private_refused;
         entry.installed_at = earlier->installed_at;
         entry.proxy = earlier->proxy;
+        entry.granted = earlier->granted;
     } else {
         entry.host = entry.flavor == Flavor::Firefox ? random_uuid() : entry.id;
     }
@@ -571,6 +572,78 @@ bool Store::set_proxy(std::string_view id, std::string value_json)
     return false;
 }
 
+std::optional<Access> Store::grant(std::string_view id, Access const& access)
+{
+    std::shared_ptr<Loaded const> const loaded = open(id);
+    if (!loaded)
+        return std::nullopt;
+    Access fresh = missing_from(loaded->manifest, access);
+    std::unique_lock lock(m_mutex);
+    auto const entry = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
+    if (entry == m_list.end())
+        return std::nullopt;
+    if (fresh.empty())
+        return fresh;
+    for (std::string const& permission : fresh.permissions) {
+        if (std::find(entry->granted.permissions.begin(), entry->granted.permissions.end(), permission) == entry->granted.permissions.end())
+            entry->granted.permissions.push_back(permission);
+    }
+    for (MatchPattern const& origin : fresh.origins) {
+        if (std::find(entry->granted.origins.begin(), entry->granted.origins.end(), origin) == entry->granted.origins.end())
+            entry->granted.origins.push_back(origin);
+    }
+    std::erase_if(m_open, [&](auto const& one) { return one.first == id; });
+    ++m_changes;
+    lock.unlock();
+    m_bus.post_all(id, "{\"type\":\"event\",\"name\":\"permissions.onAdded\",\"args\":[" + access_json(fresh) + "]}",
+        [](Context const& context) { return context.kind != ContextKind::Content; });
+    return fresh;
+}
+
+std::optional<Access> Store::revoke(std::string_view id, Access const& access)
+{
+    std::unique_lock lock(m_mutex);
+    auto const entry = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
+    if (entry == m_list.end())
+        return std::nullopt;
+    Access gone;
+    std::erase_if(entry->granted.permissions, [&](std::string const& held) {
+        bool const goes = std::find(access.permissions.begin(), access.permissions.end(), held) != access.permissions.end();
+        if (goes)
+            gone.permissions.push_back(held);
+        return goes;
+    });
+    std::erase_if(entry->granted.origins, [&](MatchPattern const& held) {
+        bool const goes = std::any_of(access.origins.begin(), access.origins.end(), [&](MatchPattern const& one) { return one.covers(held); });
+        if (goes)
+            gone.origins.push_back(held);
+        return goes;
+    });
+    if (gone.empty())
+        return gone;
+    std::erase_if(m_open, [&](auto const& one) { return one.first == id; });
+    ++m_changes;
+    lock.unlock();
+    m_bus.post_all(id, "{\"type\":\"event\",\"name\":\"permissions.onRemoved\",\"args\":[" + access_json(gone) + "]}",
+        [](Context const& context) { return context.kind != ContextKind::Content; });
+    return gone;
+}
+
+bool Store::may_reach(std::string_view id, net::Url const& url) const
+{
+    {
+        // (An open one serves here even for a developer's folder: this is
+        // asked for every request its pages make.)
+        std::lock_guard lock(m_mutex);
+        for (auto const& [open_id, loaded] : m_open) {
+            if (open_id == id)
+                return loaded->manifest.has_host_access(url);
+        }
+    }
+    std::shared_ptr<Loaded const> const loaded = open(id);
+    return loaded && loaded->manifest.has_host_access(url);
+}
+
 bool Store::set_private_allowed(std::string_view id, bool allowed)
 {
     std::lock_guard lock(m_mutex);
@@ -607,7 +680,21 @@ std::shared_ptr<Loaded const> Store::open(std::string_view id, std::vector<std::
     if (!manifest)
         return nullptr;
     Messages words = Messages::load(*package, manifest->default_locale, m_locale, found->id);
-    auto loaded = std::make_shared<Loaded const>(Loaded { *found, std::move(*package), std::move(*manifest), std::move(words) });
+    // What the reader granted counts for as long as the manifest still says
+    // the extension may ask for it: a later version may not.
+    Access added;
+    for (std::string const& permission : found->granted.permissions) {
+        if (!not_offered(*manifest, Access { { permission }, {} }))
+            added.permissions.push_back(permission);
+    }
+    for (MatchPattern const& origin : found->granted.origins) {
+        if (!not_offered(*manifest, Access { {}, { origin } }))
+            added.origins.push_back(origin);
+    }
+    added = missing_from(*manifest, added);
+    manifest->permissions.insert(manifest->permissions.end(), added.permissions.begin(), added.permissions.end());
+    manifest->host_permissions.insert(manifest->host_permissions.end(), added.origins.begin(), added.origins.end());
+    auto loaded = std::make_shared<Loaded const>(Loaded { *found, std::move(*package), std::move(*manifest), std::move(added), std::move(words) });
     std::erase_if(m_open, [&](auto const& open) { return open.first == id; });
     m_open.emplace_back(std::string(id), loaded);
     return loaded;
@@ -653,6 +740,8 @@ std::string Store::json() const
         out += ", \"private_refused\": " + std::string(entry.private_refused ? "true" : "false");
         if (!entry.proxy.empty())
             out += ", \"proxy\": " + json_string(entry.proxy);
+        if (!entry.granted.empty())
+            out += ", \"granted\": " + access_json(entry.granted);
         out += ", \"installed\": " + std::to_string(entry.installed_at) + " }";
     }
     out += first ? "]\n}\n" : "\n  ]\n}\n";
@@ -696,6 +785,10 @@ bool Store::restore(std::string_view json)
             entry.installed_at = static_cast<std::int64_t>(installed->as_number());
         if (JsonValue const* const proxy = item.get("proxy"); proxy && proxy->is_string())
             entry.proxy = proxy->as_string();
+        if (JsonValue const* const granted = item.get("granted"); granted && granted->is_object()) {
+            std::string problem;
+            entry.granted = read_access(*granted, problem).value_or(Access {});
+        }
         bool const repeated = std::any_of(restored.begin(), restored.end(),
             [&](Installed const& one) { return one.id == entry.id || one.host == entry.host; });
         if (!repeated)
@@ -704,6 +797,7 @@ bool Store::restore(std::string_view json)
     std::lock_guard lock(m_mutex);
     m_list = std::move(restored);
     m_open.clear();
+    ++m_changes;
     return true;
 }
 

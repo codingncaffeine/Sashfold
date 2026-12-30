@@ -676,11 +676,22 @@ struct LaidOutScrolls {
     ScrollOffset page;
 };
 
+// The narrowest a document can be laid out without anything in it sticking
+// out, and the width at which nothing in it has to wrap: the min-content and
+// max-content contributions of its root element (css-sizing-3 §5.2), which
+// do not depend on the viewport. Both 0 for a document with no root box, and
+// for one written in a vertical mode.
+struct ContentWidths {
+    float min = 0;
+    float max = 0;
+};
+
+// `widths`, when given, is filled in along the way.
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images = nullptr,
     ControlStates const* controls = nullptr, float viewport_height = 0, float device_scale = 1,
     EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr,
-    LayoutCache* cache = nullptr, LaidOutScrolls const* scrolls = nullptr);
+    LayoutCache* cache = nullptr, LaidOutScrolls const* scrolls = nullptr, ContentWidths* widths = nullptr);
 
 // How much work the calling thread's last layout_document was: the boxes it
 // laid out, of the kind a layout can keep (those of their own formatting

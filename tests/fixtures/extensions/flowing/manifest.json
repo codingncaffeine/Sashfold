@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "Flowing",
+  "version": "1.0",
+  "description": "A fixture whose popup is a row that would wrap were it given less room than it asks for.",
+  "browser_specific_settings": { "gecko": { "id": "flowing@example.test" } },
+  "browser_action": { "default_title": "Flowing", "default_popup": "popup.html" }
+}
