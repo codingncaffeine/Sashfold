@@ -2141,9 +2141,10 @@ bool Builder::named(std::uint32_t pc, Instruction const& ins)
     // through all the site knows and takes the rest to the step. That may
     // run script, so nothing read before it is known after it.
     auto const many = [&] {
-        // (In a callee built in, what the site does not know leaves and
-        // makes the frame: once it has, the call stays a call.)
-        if (m_inline != nullptr && (left_at(pc) || site.state != PropertySite::Polymorphic))
+        // (In a callee built in, what neither the site nor the cache for
+        // sites of many shapes knows leaves and makes the frame: once it
+        // has, the call stays a call.)
+        if (m_inline != nullptr && (left_at(pc) || (site.state != PropertySite::Polymorphic && site.state != PropertySite::Megamorphic)))
             return false;
         NodeId const value = checked(Op::LoadNamed, Rep::Tagged, object);
         clobber();

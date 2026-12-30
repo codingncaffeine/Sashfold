@@ -252,6 +252,7 @@ constexpr std::string_view more_fixtures[] = {
     "splices", // splice and fill where an array's elements lie, and every array that wants the steps one by one: holes, frozen and non-extensible arrays, a species, a constructor getter that shortens the array
     "loopheads", // loops a frame is taken up in at their heads by optimized code: every kind of value on the way in, loops inside loops, handlers, more values than registers
     "arraywalks", // for-of and array patterns over plain arrays, and over everything that is not one; the realm's array iteration changed while such code exists
+    "coldcallers", // functions called a few times whose time goes in an array method's loop, with callbacks that read objects of many shapes
     "shrinking", // the callback methods over typed arrays whose buffers shrink under them mid-walk
 };
 

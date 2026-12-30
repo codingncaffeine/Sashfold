@@ -474,6 +474,18 @@ struct Interpreter::Impl {
     // program asks for one per call site, made for `code`'s sites before
     // its optimized code is written.
     void specialize_calls(CodeBlock const& code);
+    // Asked before a step or a call that may spend the interrupt budget:
+    // when it does inside a method whose copies are per call site, the
+    // steps it was spent on count toward optimized code for the function
+    // that called the method. Its own calls and loops say little of it: one
+    // that calls such a method on a long array is called seldom, has no
+    // loop of its own, and is where the time goes.
+    void count_for_caller(Frame const& frame)
+    {
+        if (self.m_budget <= 1) [[unlikely]]
+            heat_caller(frame);
+    }
+    void heat_caller(Frame const& frame);
     std::vector<std::unique_ptr<CodeBlock>> cloned_blocks;
     // A call from C++ of a plain script function that has run before (its
     // body compiled, no class constructor, generator or async body), whose

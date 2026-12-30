@@ -1290,6 +1290,30 @@ void Interpreter::Impl::specialize_calls(CodeBlock const& code)
     }
 }
 
+void Interpreter::Impl::heat_caller(Frame const& frame)
+{
+    auto const has_copies = [](CodeBlock const* code) {
+        return code != nullptr && code->function != nullptr && code->function->program != nullptr && code->function->program->specialize_calls;
+    };
+    if (!has_copies(frame.code) || frame.lower == nullptr || frame.lower->code == nullptr || has_copies(frame.lower->code))
+        return;
+    CodeBlock const& caller = *frame.lower->code;
+    if (caller.jit_refused || caller.optimize_refused || caller.jit_optimized || jit::mode() != jit::Mode::Tiered)
+        return;
+    // A call of the caller's for every 64 steps: the look that comes when
+    // nobody asked for one sooner is enough by itself.
+    std::uint32_t const spent = self.m_should_stop ? static_cast<std::uint32_t>(self.m_interrupt_interval) : Interpreter::heap_look_steps;
+    std::uint32_t const calls = std::max(spent / 64, 1u);
+    if (!caller.jit) {
+        // (Its next call or turn still has to be the one that brings it.)
+        if (std::uint32_t const most = jit::threshold(); most > 1 && caller.hotness < most - 1)
+            caller.hotness = std::min(caller.hotness + calls, most - 1);
+        return;
+    }
+    if (jit::optimize_threshold() != 0 && caller.tier.countdown > 1)
+        caller.tier.countdown = static_cast<std::int32_t>(std::max<std::int64_t>(static_cast<std::int64_t>(caller.tier.countdown) - calls, 1));
+}
+
 void Interpreter::Impl::prepare_closure(ScriptFunction& function)
 {
     // A closure of a function whose body is compiled already (another
@@ -1575,6 +1599,7 @@ Interpreter::Impl::InlineCall Interpreter::Impl::inline_call(Frame& frame, std::
     if (!target.is_object() || target.as_object()->class_id() != Object::Class::Function || !static_cast<Function*>(target.as_object())->is_script())
         return InlineCall::Declined;
     bool threw = false;
+    count_for_caller(frame);
     Args const arguments(frame.stack.data() + size - argc, argc);
     if (Frame* callee = enter_call(target, frame.stack[size - argc - 1], arguments, threw)) {
         next = callee;
@@ -3028,6 +3053,7 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             self.throw_value(frame.pop());
             VM_FAIL;
         VM_CASE(Step):
+            count_for_caller(frame);
             if (!tick())
                 VM_FAIL;
             // A loop hot enough for machine code (tiered) goes on in it from
