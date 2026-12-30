@@ -25,7 +25,7 @@ struct Kept {
     {
         if (file && file != stderr)
             std::fclose(file);
-        file = path.empty() ? nullptr : path == "-" ? stderr : std::fopen(path.c_str(), "w");
+        file = path.empty() ? nullptr : path == "-" ? stderr : std::fopen(path.c_str(), "wb");
         on = file != nullptr;
     }
 };
