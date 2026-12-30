@@ -1224,6 +1224,10 @@ struct Realm::Internals {
     // For a frame's realm, the realm of the document its iframe is in and
     // that iframe; null for a page's.
     Internals* parent_realm = nullptr;
+    // Whether the page could be seen when its document was last told, and
+    // whether it can now: the page's own realm knows for its frames.
+    std::optional<bool> told_visible;
+    bool page_visible() const;
     // A script world (Realm::world): a second realm over the same document,
     // for an extension's scripts in the page. `world_of` is the document's
     // own realm, null for a realm that is one; the worlds a document's realm

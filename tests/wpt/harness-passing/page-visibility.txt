@@ -1,0 +1,36 @@
+# The testharness subtests under page-visibility that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+page-visibility/test_attributes_exist.html
+	document.hidden is defined and not null.
+	document.hidden is defined.
+	document.visibilityState is defined and not null.
+	document.visibilityState is defined.
+page-visibility/test_child_document.html
+	Page Visibility API Child Document Test
+	Page Visibility API Child Document Test 1
+	Page Visibility API Child Document Test 2
+	document.hidden is defined and not null.
+	document.hidden is defined for frame with 'display:none' style.
+	document.hidden is defined for frame with 'visibility:hidden' style.
+	document.hidden is defined for frame with no style attribute.
+	document.visibilityState for frame with 'display:none' style == visible
+	document.visibilityState for frame with 'visibility:hidden' style == visible
+	document.visibilityState for frame with no style attribute == visible
+	document.visibilityState is defined and not null.
+	document.visibilityState is defined for frame with 'display:none' style.
+	document.visibilityState is defined for frame with 'visibility:hidden' style.
+	document.visibilityState is defined for frame with no style attribute.
+page-visibility/test_default_view.html
+	document.hidden is defined and not null.
+	document.hidden is definedwindowless subdocument.
+	document.visibilityState is defined and not null.
+	document.visibilityState is definedwindowless subdocument.
+	hidden == true for windowless subdocuments with a null default view
+	visibilityState == hidden for windowless subdocuments with a null default view
+	windowless subdocument generated for test has a null default view
+page-visibility/test_read_only.html
+	document.hidden is defined and not null.
+	document.hidden is read only.
+	document.visibilityState is defined and not null.
+	document.visibilityState is read only.

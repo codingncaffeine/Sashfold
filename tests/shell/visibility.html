@@ -1,0 +1,12 @@
+<!doctype html><html><head><title>start</title></head>
+<body style="margin: 0"><iframe srcdoc="<script>document.addEventListener('visibilitychange', function () {
+  parent.postMessage('frame:' + document.visibilityState + ':' + document.hidden, '*'); });</script>"></iframe>
+<script>
+var seen = [];
+document.title = document.visibilityState + ' ' + document.hidden + ' ' + document.implementation.createHTMLDocument('').visibilityState;
+document.addEventListener('visibilitychange', function (event) {
+  seen.push('page:' + document.visibilityState + ':' + document.hidden + ':' + event.bubbles + ':' + event.cancelable + ':' + (event.target === document));
+});
+document.onvisibilitychange = function () { seen.push('handler'); };
+window.addEventListener('message', function (event) { seen.push(event.data); document.title = seen.join(' '); });
+</script></body></html>

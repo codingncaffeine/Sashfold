@@ -759,8 +759,13 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             return js::Value::undefined();
         });
     document_getter(in, *document, "lastModified", [](Realm::Internals& internals, dom::Document&) -> Native { return internals.string("01/01/1970 00:00:00"); });
-    document_getter(in, *document, "hidden", [](Realm::Internals&, dom::Document&) -> Native { return js::Value::boolean(false); });
-    document_getter(in, *document, "visibilityState", [](Realm::Internals& internals, dom::Document&) -> Native { return internals.string("visible"); });
+    // (A document no window shows is hidden, whatever the page is.)
+    document_getter(in, *document, "hidden", [](Realm::Internals& internals, dom::Document& d) -> Native {
+        return js::Value::boolean(&d != internals.document || !internals.page_visible());
+    });
+    document_getter(in, *document, "visibilityState", [](Realm::Internals& internals, dom::Document& d) -> Native {
+        return internals.string(&d == internals.document && internals.page_visible() ? "visible" : "hidden");
+    });
     // The document's own reflections, which read and write a content
     // attribute of another element: dir is the root element's, and the
     // colour attributes are the body element's (HTML §3.1.1, §16.3.3).

@@ -1,0 +1,63 @@
+# A video as the new-tab page's wallpaper. The one here is a second long:
+# half a second of green and half a second of violet, which under the
+# page's quarter of black are #184918 and #491749.
+# With no wallpaper the page is the theme's colors: #20232a at its corner.
+resize 800 760
+
+# The panel's button takes a video as it takes a picture, and it plays.
+open about:newtab?customize=1
+open about:newtab?customize=1&choose=picture
+assert-chooser open 1
+choose-files wallpapers-video/film.mp4
+assert-url about:newtab?customize=1
+assert-text film.mp4
+advance 50 2
+assert-pixel 5 100 #184918
+advance 50 10
+assert-pixel 5 100 #491749
+# It covers the page: the same at its other corner.
+assert-pixel 5 750 #491749
+# At its end it begins again, by itself.
+advance 50 10
+assert-pixel 5 100 #184918
+
+# Behind another tab it stands still, and goes on from there: half a second
+# away, and it has not come to the violet.
+open about:newtab
+advance 50 3
+assert-pixel 5 100 #184918
+key ctrl+t
+assert-tabs 2
+open data:text/html,<title>Elsewhere</title><body style="background:%23ffffff">
+advance 50 10
+assert-pixel 5 100 #ffffff
+select-tab 0
+advance 10
+assert-pixel 5 100 #184918
+advance 50 10
+assert-pixel 5 100 #491749
+
+# And so it does in a window that cannot be seen.
+open about:newtab
+advance 50 3
+assert-pixel 5 100 #184918
+window-visible off
+advance 50 10
+window-visible on
+advance 10
+assert-pixel 5 100 #184918
+advance 50 10
+assert-pixel 5 100 #491749
+
+# A folder's videos are taken as its pictures are.
+open about:newtab?customize=1
+open about:newtab?customize=1&choose=folder
+choose-files wallpapers-video
+advance 50 2
+assert-pixel 5 100 #184918
+
+# A file that is neither is not shown as one.
+open about:newtab?customize=1&choose=picture
+choose-files wallpapers-mine/notes.txt
+assert-text That file is not
+assert-pixel 5 100 #20232a

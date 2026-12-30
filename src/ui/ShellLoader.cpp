@@ -1187,7 +1187,10 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     if (std::optional<std::string> refused = refusal(url, &first_party, kind, guard, false))
         return { std::nullopt, std::move(*refused) };
     if (url.scheme == "file") {
-        if (first_party.scheme != "file")
+        // (The new-tab page plays the video the reader chose for its
+        // wallpaper; a script's own request there reads no file.)
+        bool const wallpaper = kind == net::ResourceKind::Media && first_party.scheme == "about" && first_party.serialize_path() == "newtab";
+        if (first_party.scheme != "file" && !wallpaper)
             return { std::nullopt, "a web page cannot read local files" };
         if (request.method != "GET" && request.method != "HEAD")
             return { std::nullopt, "a local file takes no " + request.method };

@@ -237,3 +237,6 @@ css/css-overscroll-behavior
 css/css-properties-values-api
 scroll-animations
 css/css-overflow
+# Added 2026-12-29 with a page being told whether it can be seen. What fires
+# as a document unloads, and a window minimized by the driver, are not there.
+page-visibility

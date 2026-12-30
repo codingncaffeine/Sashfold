@@ -458,6 +458,8 @@ std::string new_tab_page(NewTabPage const& page)
     html += ".bg { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-size: cover; "
             "background-position: center; background-repeat: no-repeat }\n";
     html += "#b1 { opacity: 0 }\n";
+    if (page.video)
+        html += "video.bg { width: 100%; height: 100%; object-fit: cover }\n";
     html += ".scrim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.25) }\n";
     html += ".center { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; "
             "align-items: center; justify-content: center; text-align: center }\n";
@@ -535,7 +537,10 @@ std::string new_tab_page(NewTabPage const& page)
     }
     html += "</style></head><body data-hour=\"" + std::to_string(page.hour) + "\" data-minute=\""
         + std::to_string(page.minute) + "\" data-next-minute-ms=\"" + std::to_string(page.next_minute_ms) + "\">";
-    if (!page.pictures.empty()) {
+    if (page.video && !page.pictures.empty()) {
+        // (The words' scrim over it, as over a picture.)
+        html += "<video class=bg id=film autoplay muted loop src=\"" + html_escape(page.pictures.front()) + "\"></video><div class=scrim></div>";
+    } else if (!page.pictures.empty()) {
         // Two picture layers — the next one fades in over the one showing —
         // and a scrim so the words read over any picture.
         html += "<div class=bg id=b0 style=\"background-image: url(&quot;" + html_escape(page.pictures.front())
@@ -659,13 +664,13 @@ std::string new_tab_page(NewTabPage const& page)
         } else if (page.wallpaper == Wallpaper::Picture) {
             if (!page.wallpaper_picture.empty())
                 html += "<p class=path>" + html_escape(page.wallpaper_picture) + "</p>";
-            html += "<a class=pick href=\"about:newtab?customize=1&amp;choose=picture\">Choose a picture\xE2\x80\xA6</a>";
-            html += "<p class=hint>A GIF or another picture that moves plays.</p>";
+            html += "<a class=pick href=\"about:newtab?customize=1&amp;choose=picture\">Choose a picture or video\xE2\x80\xA6</a>";
+            html += "<p class=hint>GIFs and other pictures that move play, and so do MP4 and WebM videos, without their sound.</p>";
         } else if (page.wallpaper == Wallpaper::Folder) {
             if (!page.wallpaper_folder.empty())
                 html += "<p class=path>" + html_escape(page.wallpaper_folder) + "</p>";
             html += "<a class=pick href=\"about:newtab?customize=1&amp;choose=folder\">Choose a folder\xE2\x80\xA6</a>";
-            html += "<p class=hint>Every new tab shows one of its pictures, taken at random. GIFs and other pictures that move play.</p>";
+            html += "<p class=hint>Every new tab shows one of its pictures or videos, taken at random. GIFs and videos play, without sound.</p>";
         } else if (page.wallpaper == Wallpaper::Default) {
             html += "<p class=hint>Your theme\xE2\x80\x99s pictures when it has some, and one of Sashfold\xE2\x80\x99s when it has none.</p>";
         }
@@ -714,6 +719,13 @@ std::string new_tab_page(NewTabPage const& page)
           "function tick() { minute += 1; if (minute === 60) { minute = 0; hour = (hour + 1) % 24; } tickZones(hour === 0 && minute === 0); show(); "
           "setTimeout(tick, 60000); }\n"
           "setTimeout(tick, Number(body.getAttribute('data-next-minute-ms')));\n";
+    if (page.video) {
+        // Out of sight — another tab in front, the window put away — it
+        // stands still, and goes on from there when it is seen again.
+        html += "var film = document.getElementById('film');\n"
+                "function watch() { if (document.hidden) film.pause(); else film.play().catch(function () {}); }\n"
+                "if (film) { document.addEventListener('visibilitychange', watch); if (document.hidden) film.pause(); }\n";
+    }
     if (page.pictures.size() > 1 && page.rotate_ms > 0) {
         html += "var pictures = [";
         for (std::size_t i = 0; i < page.pictures.size(); ++i)

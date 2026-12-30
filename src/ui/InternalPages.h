@@ -73,6 +73,9 @@ struct NewTabPage {
     // not the theme's: the words over it carry a shadow, to read over
     // whatever it shows.
     bool over_wallpaper = false;
+    // The wallpaper is a video: it plays without sound, over and over, for
+    // as long as the page can be seen.
+    bool video = false;
     // The wallpaper as the cog's panel shows it: which kind is chosen;
     // Sashfold's own, each by name with its address, for the panel's small
     // pictures, and which of them is chosen ("shuffle", or a name); the

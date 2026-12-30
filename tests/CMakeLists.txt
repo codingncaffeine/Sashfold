@@ -687,6 +687,22 @@ add_test(NAME shell_animated_theme
 add_test(NAME shell_newtab_wallpaper
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-wallpaper.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# A video for the wallpaper: it plays, begins again at its end, and stands
+# still while the page is behind another tab or the window out of sight.
+add_test(NAME shell_newtab_video
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-video.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_newtab_video PROPERTIES ENVIRONMENT
+  "SASHFOLD_MEDIA=1;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan-suppressions.txt")
+# What a page is told of whether it can be seen.
+add_test(NAME shell_visibility
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/visibility.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_visibility_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/visibility.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_visibility_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 # The new-tab page's clocks for other places: added by a city's or a zone's
 # name, four at most, taken away again, and ticking with the page's own.
 add_test(NAME shell_newtab_clocks

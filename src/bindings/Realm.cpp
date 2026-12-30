@@ -4791,6 +4791,33 @@ dom::Element const* Realm::focused_in_tree()
     return bindings::focused_element(*m_internals);
 }
 
+bool Realm::Internals::page_visible() const
+{
+    Internals const* top = this;
+    while (top->parent_realm != nullptr)
+        top = top->parent_realm;
+    return !top->hooks.document_visible || top->hooks.document_visible();
+}
+
+bool Realm::look_at_visibility()
+{
+    Internals& in = *m_internals;
+    bool const visible = in.page_visible();
+    std::optional<bool> const told = std::exchange(in.told_visible, visible);
+    bool changed = false;
+    if (told && *told != visible) {
+        dispatch_event(in.document, "visibilitychange", EventInit { .bubbles = true });
+        changed = true;
+    }
+    // (By place in the list, asked again each time: a listener may take a
+    // frame away.)
+    for (std::size_t i = 0; i < in.child_frames.size(); ++i) {
+        if (in.child_frames[i].realm && in.child_frames[i].realm->look_at_visibility())
+            changed = true;
+    }
+    return changed;
+}
+
 bool Realm::dispatch_event(dom::Node* target, std::string_view type, EventInit init)
 {
     Internals& in = *m_internals;

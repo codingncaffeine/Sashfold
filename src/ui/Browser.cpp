@@ -12035,6 +12035,13 @@ struct Browser::Impl {
             hooks.cancel_security_key_ceremony = [keys](std::uint64_t id, bool by_page) { keys->cancel(id, by_page); };
             hooks.document_focused = [this, document] { return window_active && page_shown && tab_of(document) == active_tab(); };
         }
+        // Whether the page can be seen, which its scripts are told: a tab
+        // behind another cannot, nor one of a window that is out of sight.
+        // (An extension's pages, which are in no tab, always say they can.)
+        hooks.document_visible = [this, document] {
+            Tab const* const owner = tab_of(document);
+            return !owner || owner->side || owner->panel || owner->offscreen || (window_visible && page_shown && owner == active_tab());
+        };
         // A page's element going full screen: only the page in front, and
         // only its own document (a frame is refused before it asks). The
         // page gets the whole window — the chrome is put away — and the
@@ -15503,15 +15510,25 @@ struct Browser::Impl {
             || extension == ".webp" || extension == ".bmp" || extension == ".svg";
     }
 
-    // A folder's pictures, in name order; not those of the folders in it.
-    static std::vector<std::filesystem::path> wallpaper_files(std::string const& folder)
+    // Whether it is a video the page can play behind its words.
+    static bool is_wallpaper_video(std::filesystem::path const& path)
+    {
+        std::string extension = path.extension().string();
+        for (char& c : extension)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return extension == ".mp4" || extension == ".m4v" || extension == ".webm";
+    }
+
+    // A folder's pictures — and its videos, where `videos` asks for them — in
+    // name order; not those of the folders in it.
+    static std::vector<std::filesystem::path> wallpaper_files(std::string const& folder, bool videos = false)
     {
         std::vector<std::filesystem::path> files;
         if (folder.empty())
             return files;
         std::error_code error;
         for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error)) {
-            if (entry->is_regular_file(error) && is_wallpaper_file(entry->path()))
+            if (entry->is_regular_file(error) && (is_wallpaper_file(entry->path()) || (videos && is_wallpaper_video(entry->path()))))
                 files.push_back(entry->path());
             if (files.size() >= 20000)
                 break; // (a folder of everything: enough to choose from)
@@ -15592,9 +15609,9 @@ struct Browser::Impl {
             if (set.new_tab_wallpaper_picture.empty())
                 backdrop.note = "No picture is chosen yet.";
             else if (!std::filesystem::is_regular_file(picture, error))
-                backdrop.note = "The picture is not where it was: " + set.new_tab_wallpaper_picture;
-            else if (!is_wallpaper_file(picture))
-                backdrop.note = "That file is not a kind of picture this page can show.";
+                backdrop.note = "The file is not where it was: " + set.new_tab_wallpaper_picture;
+            else if (!is_wallpaper_file(picture) && !is_wallpaper_video(picture))
+                backdrop.note = "That file is not a kind of picture or video this page can show.";
             else
                 files = { picture };
         } else {
@@ -15603,8 +15620,8 @@ struct Browser::Impl {
                 backdrop.note = "No folder is chosen yet.";
             else if (!std::filesystem::is_directory(set.new_tab_wallpaper_folder, error))
                 backdrop.note = "The folder is not where it was: " + set.new_tab_wallpaper_folder;
-            else if (files = wallpaper_files(set.new_tab_wallpaper_folder); files.empty())
-                backdrop.note = "That folder has no pictures in it.";
+            else if (files = wallpaper_files(set.new_tab_wallpaper_folder, true); files.empty())
+                backdrop.note = "That folder has no pictures or videos in it.";
         }
         if (files.empty())
             return backdrop;
@@ -15726,9 +15743,10 @@ struct Browser::Impl {
                 choice.directory = choose == "folder";
                 choice.title = choice.directory ? "Choose a folder of wallpapers" : "Choose a wallpaper";
                 if (!choice.directory)
-                    choice.filters.push_back(platform::FileFilter { "Pictures",
-                        { "*.png", "*.apng", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg" },
-                        { "image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml" } });
+                    choice.filters.push_back(platform::FileFilter { "Pictures and videos",
+                        { "*.png", "*.apng", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg", "*.mp4", "*.m4v", "*.webm" },
+                        { "image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml", "video/mp4", "video/x-m4v",
+                            "video/webm" } });
                 std::string const answer_to = std::string("about:newtab?customize=1&set=new-tab-wallpaper-") + choose + "&to=";
                 if (engine_self)
                     ask_shell([choice, answer_to](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice, answer_to); });
@@ -15791,6 +15809,7 @@ struct Browser::Impl {
         NewTabBackdrop backdrop = new_tab_backdrop(set, tab);
         page.pictures = std::move(backdrop.pictures);
         page.over_wallpaper = backdrop.wallpaper;
+        page.video = backdrop.wallpaper && page.pictures.size() == 1 && is_wallpaper_video(page.pictures.front());
         page.wallpaper_note = std::move(backdrop.note);
         page.wallpaper = set.new_tab_wallpaper == Settings::NewTabWallpaper::Sashfold ? NewTabPage::Wallpaper::Sashfold
             : set.new_tab_wallpaper == Settings::NewTabWallpaper::Picture ? NewTabPage::Wallpaper::Picture
@@ -31410,6 +31429,8 @@ bool Browser::run_scripts()
             continue;
         impl.script_started = std::chrono::steady_clock::now();
         if (impl.hand_extension_events(tab))
+            ran = true;
+        if (tab.realm && tab.realm->look_at_visibility())
             ran = true;
         if (tab.realm && tab.realm->run_pending())
             ran = true;

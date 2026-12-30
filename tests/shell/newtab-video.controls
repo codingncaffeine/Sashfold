@@ -1,0 +1,28 @@
+# Planted-fault controls for tests/shell/newtab-video.script: a video plays as the wallpaper, begins again at its end, and stands still while it cannot be seen.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/newtab-video.script
+env SASHFOLD_MEDIA=1
+
+# It plays on behind another tab and in a window out of sight.
+control away
+file src/ui/InternalPages.cpp
+fails 36 38 48 50
+plant s~if \(document\.hidden\) film\.pause\(\); else film\.play~if (false) film.pause(); else film.play~
+
+# It plays once.
+control loop
+file src/ui/InternalPages.cpp
+fails 22
+plant s~id=film autoplay muted loop src~id=film autoplay muted src~
+
+# The page may not read the file.
+control read
+file src/ui/ShellLoader.cpp
+fails 15 17 19 22 28 36 38 43 48 50 57
+plant s~first_party\.serialize_path\(\) == "newtab"~first_party.serialize_path() == "nowhere"~
+
+# A folder's videos are passed over.
+control folder
+file src/ui/Browser.cpp
+fails 57
+plant s~wallpaper_files\(set\.new_tab_wallpaper_folder, true\)~wallpaper_files(set.new_tab_wallpaper_folder)~

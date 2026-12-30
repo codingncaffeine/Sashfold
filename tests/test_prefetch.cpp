@@ -6,6 +6,7 @@
 #include "platform/Net.h"
 #include "ui/ShellLoader.h"
 
+#include <filesystem>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -349,6 +350,29 @@ int main()
         // Local servers are trustworthy: a secure page may use one.
         CHECK_EQ(body_of(loader.load_subresource(server.url("/local.js"), secure_page, "", net::ResourceKind::Script)),
             std::string("body of /local.js"));
+    }
+
+    // The new-tab page plays a video file the reader chose; nothing else of
+    // it, and no other page that is not a file itself, is handed a file.
+    {
+        ui::ShellLoader loader;
+        std::filesystem::path const file = std::filesystem::absolute(std::filesystem::path(__FILE__));
+        std::string named = file.generic_string();
+        if (!named.starts_with("/"))
+            named = "/" + named;
+        net::Url const where = *net::parse_url("file://" + named, nullptr);
+        auto const given = [&](char const* page, char const* destination) {
+            net::ResourceRequest request;
+            request.destination = destination;
+            return loader.load_resource(where, *net::parse_url(page, nullptr), "", request).response.has_value();
+        };
+        CHECK(given("about:newtab", "video"));
+        CHECK(given("about:newtab?customize=1", "audio"));
+        CHECK(!given("about:newtab", ""));
+        CHECK(!given("about:newtab", "script"));
+        CHECK(!given("about:blank", "video"));
+        CHECK(!given("https://example.test/newtab", "video"));
+        CHECK(given(where.serialize().c_str(), "video"));
     }
 
     return test::report("prefetch");

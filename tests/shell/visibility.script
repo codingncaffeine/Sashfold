@@ -1,0 +1,32 @@
+# What a page is told of whether it can be seen (document.visibilityState,
+# document.hidden and visibilitychange): it cannot behind another tab, nor
+# in a window that is out of sight, and its frames are told after it.
+resize 600 400
+open visibility.html
+# (A document that is in no window is hidden.)
+assert-title visible false hidden
+
+# Another tab in front.
+key ctrl+t
+assert-tabs 2
+advance 20
+select-tab 0
+advance 20
+assert-title page:hidden:true:true:false:true handler frame:hidden:true page:visible:false:true:false:true handler frame:visible:false
+
+# The window out of sight and seen again, afresh.
+open visibility.html
+assert-title visible false hidden
+window-visible off
+advance 20
+window-visible on
+advance 20
+assert-title page:hidden:true:true:false:true handler frame:hidden:true page:visible:false:true:false:true handler frame:visible:false
+
+# A window that is only not the one in front is still seen.
+open visibility.html
+window-active off
+advance 20
+window-active on
+advance 20
+assert-title visible false hidden

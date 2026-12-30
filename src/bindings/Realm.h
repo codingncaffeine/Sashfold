@@ -581,6 +581,10 @@ struct HostHooks {
     // require of a page (Chrome and Firefox refuse an unfocused document
     // with NotAllowedError). Unset, every document has it.
     std::function<bool()> document_focused;
+    // Whether the page can be seen: its tab in front, of a window that is
+    // not wholly out of sight (HTML §6.2, "visibility state"). Unset, every
+    // page can.
+    std::function<bool()> document_visible;
 
     // Dedicated workers (HTML §10.2, Workers.h). With `worker_threads`, each
     // worker a document here starts runs on a thread of its own, and all it
@@ -1102,6 +1106,13 @@ public:
     // The name a link's target names this window by: its navigable's, or
     // nothing once it has none.
     std::optional<std::string> target_name() const;
+
+    // --- Page visibility ----------------------------------------------------
+    // Asks the host whether the page can be seen (HostHooks::
+    // document_visible) and, when that has changed since the last look,
+    // tells its document and then its frames' (HTML §6.2,
+    // visibilitychange). True when any was told.
+    bool look_at_visibility();
 
     // --- The event loop -----------------------------------------------------
     // Runs every timer due by now on the hooks' clock, oldest first, and the

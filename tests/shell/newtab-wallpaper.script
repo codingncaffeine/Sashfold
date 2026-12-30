@@ -60,11 +60,11 @@ assert-pixel 5 100 #1e5a2d
 open about:newtab?customize=1&set=new-tab-wallpaper&to=picture
 assert-text No picture is chosen yet.
 assert-pixel 5 100 #20232a
-# The panel's button opens the file chooser, for pictures only; the picture
-# chosen is the wallpaper.
-click-text picture…
+# The panel's button opens the file chooser, for pictures and videos only;
+# the picture chosen is the wallpaper.
+click-text video…
 assert-chooser open 1
-assert-chooser-filters single;Pictures=*.png *.apng *.jpg *.jpeg *.gif *.webp *.bmp *.svg image/png image/apng image/jpeg image/gif image/webp image/bmp image/svg+xml
+assert-chooser-filters single;Pictures and videos=*.png *.apng *.jpg *.jpeg *.gif *.webp *.bmp *.svg *.mp4 *.m4v *.webm image/png image/apng image/jpeg image/gif image/webp image/bmp image/svg+xml video/mp4 video/x-m4v video/webm
 choose-files wallpapers-mine/plum.png
 assert-chooser closed
 assert-url about:newtab?customize=1
