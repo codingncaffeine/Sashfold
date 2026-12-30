@@ -1098,6 +1098,7 @@ public:
     explicit CollectionTable(Cell const* owner = nullptr)
         : m_owner(owner)
     {
+        note_places();
     }
     ~CollectionTable();
     CollectionTable(CollectionTable const&) = delete;
@@ -1109,15 +1110,12 @@ public:
     Entry const* find(Value const& key) const
     {
         if (key.is_int32()) [[likely]] {
-            if (m_slots.empty())
-                return nullptr;
-            std::size_t const mask = m_slots.size() - 1;
-            for (std::size_t at = mixed(key.bits()) & mask;; at = (at + 1) & mask) {
-                std::uint32_t const held = m_slots[at];
+            for (std::uint64_t at = mixed(key.bits()) & m_mask;; at = (at + 1) & m_mask) {
+                std::uint32_t const held = m_index[at];
                 if (held == no_entry)
                     return nullptr;
-                if (held != removed_entry && m_entries[held - 1].key == key)
-                    return &m_entries[held - 1];
+                if (held != removed_entry && m_places[held - 1].key == key)
+                    return &m_places[held - 1];
             }
         }
         return find_any(key);
@@ -1157,10 +1155,13 @@ private:
     // Its size is a power of two, kept at least twice the slots in use.
     static constexpr std::uint32_t no_entry = 0;
     static constexpr std::uint32_t removed_entry = 0xffffffffu;
+    // (The machine code mixes a key the same way: GraphCode.cpp.)
+    static constexpr std::uint64_t mixing = 0x9e3779b97f4a7c15ull;
+    static constexpr int mixing_shift = 29;
     static std::uint64_t mixed(std::uint64_t bits)
     {
-        bits *= 0x9e3779b97f4a7c15ull;
-        return bits ^ (bits >> 29);
+        bits *= mixing;
+        return bits ^ (bits >> mixing_shift);
     }
     // SameValueZero's classes: a string by its contents, a bigint by its
     // value, anything else by its bits (a number has one encoding, every
@@ -1173,8 +1174,22 @@ private:
     void index_entry(std::size_t entry); // a live entry not in the index yet
     void rebuild_index();
     void compact();
+    // Where the two vectors lie now, for a lookup to read in one step: said
+    // again after anything that may move them. A table with no index has
+    // one of a single slot, never used.
+    static constexpr std::uint32_t empty_index[1] = { no_entry };
+    void note_places()
+    {
+        m_index = m_slots.empty() ? empty_index : m_slots.data();
+        m_mask = m_slots.empty() ? 0 : m_slots.size() - 1;
+        m_places = m_entries.data();
+    }
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
 
     Cell const* m_owner;
+    std::uint32_t const* m_index = nullptr;
+    std::uint64_t m_mask = 0;
+    Entry const* m_places = nullptr;
     std::vector<Entry> m_entries;
     std::vector<std::uint32_t> m_slots;
     std::size_t m_used = 0; // slots that are not `no_entry`
@@ -1199,6 +1214,7 @@ public:
     std::size_t size_in_bytes() const override { return Object::size_in_bytes() + m_table.size_in_bytes(); }
 
 private:
+    friend struct MachineLayout; // the offsets the machine code reads (Vm.cpp)
     CollectionTable m_table;
 };
 

@@ -4306,6 +4306,20 @@ struct MachineLayout {
         layout.typed_fixed_length = static_cast<std::int32_t>(offsetof(TypedArrayObject, m_fixed_length));
         layout.buffer_data = static_cast<std::int32_t>(offsetof(ArrayBufferObject, m_data_now));
         layout.buffer_length = static_cast<std::int32_t>(offsetof(ArrayBufferObject, m_length_now));
+        {
+            auto const table = static_cast<std::int32_t>(offsetof(CollectionObject, m_table));
+            static_assert(sizeof(CollectionTable::Entry) == 24 && offsetof(CollectionTable::Entry, key) == 0 && offsetof(CollectionTable::Entry, value) == 8,
+                "the machine code reads a collection's entries as these");
+            static_assert(CollectionTable::no_entry == 0 && CollectionTable::removed_entry == 0xffffffffu, "and its index's marks as these");
+            layout.collections = true;
+            layout.collection_index = table + static_cast<std::int32_t>(offsetof(CollectionTable, m_index));
+            layout.collection_mask = table + static_cast<std::int32_t>(offsetof(CollectionTable, m_mask));
+            layout.collection_entries = table + static_cast<std::int32_t>(offsetof(CollectionTable, m_places));
+            layout.collection_mixing = CollectionTable::mixing;
+            layout.collection_mixing_shift = CollectionTable::mixing_shift;
+            layout.class_map = static_cast<std::uint8_t>(Object::Class::Map);
+            layout.class_set = static_cast<std::uint8_t>(Object::Class::Set);
+        }
         layout.pushes = vectors_as_expected && layout.arguments;
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
@@ -4322,6 +4336,10 @@ struct MachineLayout {
         layout.kernel_abs = &math_abs_of;
         layout.kernel_max = &math_max_of;
         layout.kernel_min = &math_min_of;
+        layout.kernel_hypot = &math_hypot_of;
+        layout.quick_map_get = reinterpret_cast<void const*>(&map_get_quick);
+        layout.quick_map_has = reinterpret_cast<void const*>(&map_has_quick);
+        layout.quick_set_has = reinterpret_cast<void const*>(&set_has_quick);
 #if defined(__GNUC__) && defined(__x86_64__)
         layout.rounds = __builtin_cpu_supports("sse4.1") != 0;
 #endif

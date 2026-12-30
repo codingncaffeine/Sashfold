@@ -133,6 +133,7 @@ public:
     void cmp(Reg, Reg);
     void test(Reg, Reg);
     void cmp(Reg, Mem);
+    void add(Reg, Mem); // 64-bit
     void add32(Reg, Reg);
     void sub32(Reg, Reg);
     void and32(Reg, Reg);

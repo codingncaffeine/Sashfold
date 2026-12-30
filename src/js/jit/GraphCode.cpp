@@ -2543,6 +2543,82 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.mov(out, Reg::rax);
         break;
     }
+    case Op::FindKey: {
+        // An int32 looked for in a Map's or a Set's index, as
+        // CollectionTable::find does it: the key's bits mixed, then slot
+        // after slot until one was never used or its entry has the key.
+        if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.collections) {
+            fail();
+            return;
+        }
+        Reg const object = gpr_of(node.inputs[0]);
+        Node const& asked = at(node.inputs[1]);
+        bool const boxed = asked.rep != Rep::Int32 && asked.op != Op::Constant;
+        // (Every register taken before the ways out are made: they name the
+        // registers as they stand.)
+        Reg key = Reg::rax;
+        if (boxed)
+            key = tagged_any(node.inputs[1]);
+        if (key == Reg::rax) {
+            // (Boxed in rax, or not yet: a register of its own.)
+            key = take_gpr();
+            a.mov(key, tagged_any(node.inputs[1]));
+        }
+        Reg const found = take_gpr();
+        Reg const mask = take_gpr();
+        if (asked.op == Op::Constant ? (asked.rep != Rep::Int32 && (asked.bits & Value::NumberTag) != Value::NumberTag) : boxed) {
+            // (No int32: the way out marks the call as one to be made.)
+            Exit other = made_exit(node.state);
+            other.flag = ExitKey;
+            other.what = "a key";
+            Label const out = other.label;
+            m_exits.push_back(std::move(other));
+            a.cmp(key, tag_reg);
+            a.j(Cond::Below, out);
+        }
+        Label const exit = exit_for(node);
+        require_object(object, Reg::rax, exit);
+        a.cmp8(Mem::at(object, m_layout.object_class), static_cast<std::uint8_t>(node.bits));
+        a.j(Cond::NotEqual, exit);
+        Label const look = a.label();
+        Label const next = a.label();
+        Label const missing = a.label();
+        Label const done = a.label();
+        a.mov_imm64(Reg::rax, m_layout.collection_mixing);
+        a.imul(Reg::rax, key);
+        a.mov(Reg::rdx, Reg::rax);
+        a.shr(Reg::rdx, m_layout.collection_mixing_shift);
+        a.xor_(Reg::rax, Reg::rdx);
+        a.mov(found, Mem::at(object, m_layout.collection_index));
+        a.mov(mask, Mem::at(object, m_layout.collection_mask));
+        a.bind(look);
+        a.and_(Reg::rax, mask);
+        a.mov32(Reg::rdx, Mem::at_index(found, Reg::rax, 4));
+        a.test32(Reg::rdx, Reg::rdx);
+        a.j(Cond::Equal, missing);
+        a.cmp32(Reg::rdx, -1);
+        a.j(Cond::Equal, next);
+        // (Entry `rdx - 1`, 24 bytes each.)
+        a.lea(Reg::rdx, Mem::at_index(Reg::rdx, Reg::rdx, 2));
+        a.shl(Reg::rdx, 3);
+        a.add(Reg::rdx, Mem::at(object, m_layout.collection_entries));
+        a.cmp(key, Mem::at(Reg::rdx, -24));
+        a.j(Cond::NotEqual, next);
+        if (node.aux == 0)
+            a.mov(found, Mem::at(Reg::rdx, -24 + 8));
+        else
+            a.mov32(found, static_cast<std::uint32_t>(Value::ValueTrue)); // (a boolean is held as the value it is)
+        a.jmp(done);
+        a.bind(next);
+        a.add(Reg::rax, 1);
+        a.jmp(look);
+        a.bind(missing);
+        a.mov32(found, static_cast<std::uint32_t>(node.aux == 0 ? Value::ValueUndefined : Value::ValueFalse));
+        a.bind(done);
+        release_dead();
+        place(id, found);
+        break;
+    }
     case Op::ArrayLength: {
         // An array's length: an int32 while it is in their range.
         if (is_constant(node.inputs[0]) || at(node.inputs[0]).rep != Rep::Tagged || !m_layout.arrays || !m_layout.lookups) {
@@ -2679,6 +2755,47 @@ void GraphWriter::emit(BlockId b, NodeId id)
         a.movsd(scratch_xmm, x);
         a.bind(done);
         a.movsd(out, scratch_xmm);
+        break;
+    }
+    case Op::Float64Hypot: {
+        // The sum hypot_of makes, in its order: both by the larger of the
+        // two, squared and added, the root times that one. An infinity or
+        // a NaN goes out at the call.
+        Xmm const x = double_in_reg(node.inputs[0]);
+        Xmm const y = double_in_reg(node.inputs[1]);
+        Xmm const first = take_xmm();
+        Xmm const second = take_xmm();
+        Label const exit = exit_for(node);
+        Label const larger = a.label();
+        Label const done = a.label();
+        a.mov_imm64(Reg::rax, 0x7FFFFFFFFFFFFFFFull);
+        a.movq(scratch_xmm, Reg::rax);
+        a.movsd(first, x);
+        a.andpd(first, scratch_xmm);
+        a.movsd(second, y);
+        a.andpd(second, scratch_xmm);
+        a.movsd(scratch_xmm, first);
+        a.ucomisd(first, second);
+        a.j(Cond::Parity, exit);
+        a.j(Cond::AboveOrEqual, larger);
+        a.movsd(scratch_xmm, second);
+        a.bind(larger);
+        a.movq(Reg::rax, scratch_xmm);
+        a.test(Reg::rax, Reg::rax);
+        a.j(Cond::Equal, done); // (two zeros: `first` is the answer)
+        a.shr(Reg::rax, 52);
+        a.cmp32(Reg::rax, 0x7FF);
+        a.j(Cond::Equal, exit);
+        a.divsd(first, scratch_xmm);
+        a.divsd(second, scratch_xmm);
+        a.mulsd(first, first);
+        a.mulsd(second, second);
+        a.addsd(first, second);
+        a.sqrtsd(first, first);
+        a.mulsd(first, scratch_xmm);
+        a.bind(done);
+        release_dead();
+        place(id, first);
         break;
     }
     case Op::CallNumber: {
@@ -3892,6 +4009,14 @@ std::unique_ptr<Code> compile_graph(CodeBlock const& block, FeedbackVector* feed
         kernels.floor = reinterpret_cast<void const*>(layout.kernel_floor);
         kernels.imul = reinterpret_cast<void const*>(layout.kernel_imul);
         kernels.max = reinterpret_cast<void const*>(layout.kernel_max);
+        kernels.hypot = reinterpret_cast<void const*>(layout.kernel_hypot);
+        if (layout.collections) {
+            kernels.map_get = layout.quick_map_get;
+            kernels.map_has = layout.quick_map_has;
+            kernels.set_has = layout.quick_set_has;
+            kernels.class_map = layout.class_map;
+            kernels.class_set = layout.class_set;
+        }
         kernels.min = reinterpret_cast<void const*>(layout.kernel_min);
         kernels.rounds = layout.rounds;
         kernels.quick = layout.function_quick != 0;

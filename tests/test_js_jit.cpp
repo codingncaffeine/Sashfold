@@ -232,6 +232,7 @@ constexpr std::string_view more_fixtures[] = {
     "callbacks", // every, some, forEach, map, filter and the finds
     "functions", // calls between script functions, in every shape a call takes
     "collections", // Map and Set by every kind of key, literals, array patterns, template literals
+    "keyed", // Map.get, Map.has and Set.has by int32s, found by the code itself, and by every other key; Math.hypot of two numbers
     "inlining", // small functions written into their callers, and every way such a call turns out otherwise
     "branches", // conditions of every kind of value, in loops and in functions written into their callers
     "shapes", // one property read from objects of many shapes, and lengths

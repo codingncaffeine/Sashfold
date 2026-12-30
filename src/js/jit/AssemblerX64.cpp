@@ -541,6 +541,12 @@ void AssemblerX64::cmp(Reg left, Mem right)
     byte(0x3B);
     modrm_mem(number(left), right);
 }
+void AssemblerX64::add(Reg destination, Mem source)
+{
+    rex_mem(true, number(destination), source);
+    byte(0x03);
+    modrm_mem(number(destination), source);
+}
 
 void AssemblerX64::imul32(Reg destination, Reg source)
 {

@@ -509,6 +509,7 @@ private:
     // call built in there, which marks the call another way), and whether
     // it left there with a double too far from zero to cut to an int32.
     bool left_at(std::uint32_t pc) const { return m_at->exit_flags && (m_at->exit_flags[pc] & (ExitLeft | ExitWide)) != 0; }
+    bool key_at(std::uint32_t pc) const { return m_at->exit_flags && (m_at->exit_flags[pc] & ExitKey) != 0; }
     bool wide_at(std::uint32_t pc) const { return m_at->exit_flags && (m_at->exit_flags[pc] & ExitWide) != 0; }
     // Whether the instruction has a site that has seen nothing, and
     // optimized code has not been out at it: it has never run.
@@ -1680,6 +1681,20 @@ bool Builder::quick_call(std::uint32_t pc, Instruction const& ins)
         m_graph[check].source = quick;
         note(Read::Kernel, callee, quick, argc, check);
     }
+    if (bool const gets = quick == m_kernels->map_get; quick != nullptr && argc == 1 && !key_at(pc)
+        && (gets || quick == m_kernels->map_has || quick == m_kernels->set_has) && m_graph[top_node(1)].rep == Rep::Tagged
+        && !is_constant(top_node(1)) && (m_graph[top_node(0)].rep == Rep::Float64 || may_be_number(top_node(0), true))) {
+        // A Map or a Set asked for a key that may be an int32: found
+        // here, in the table itself. (A sum made in doubles often is
+        // one: boxed, it is an int32 or it is not.)
+        NodeId const key = top_node(0);
+        NodeId const looked = m_graph[key].rep == Rep::Int32 ? key : tagged(key);
+        std::uint8_t const of = quick == m_kernels->set_has ? m_kernels->class_set : m_kernels->class_map;
+        NodeId const found = checked(Op::FindKey, gets ? Rep::Tagged : Rep::Bool, top_node(1), looked, of, gets ? 0 : 1);
+        pop(3);
+        push(found);
+        return true;
+    }
     NodeId const receiver = tagged(top_node(argc));
     NodeId const first = argc >= 1 ? tagged(top_node(argc - 1)) : no_node;
     NodeId const second = argc == 2 ? tagged(top_node(0)) : no_node;
@@ -2119,7 +2134,10 @@ bool Builder::number_call(std::uint32_t pc, Instruction const& ins)
             made = Op::Float64Max;
         else if (kernel == m_kernels->min)
             made = Op::Float64Min;
-        result = add(made, Rep::Float64, pc, x, y, 0, static_cast<std::uint8_t>(argc));
+        else if (kernel == m_kernels->hypot && argc == 2)
+            made = Op::Float64Hypot;
+        result = made == Op::Float64Hypot ? checked(made, Rep::Float64, x, y)
+                                          : add(made, Rep::Float64, pc, x, y, 0, static_cast<std::uint8_t>(argc));
         if (made == Op::CallNumber)
             m_graph[result].source = kernel;
     }
@@ -2972,6 +2990,8 @@ bool removable(Op op)
     case Op::CheckKernel:
     case Op::CheckQuick:
     case Op::CallQuick:
+    case Op::FindKey:
+    case Op::Float64Hypot:
     case Op::LoadNamed:
     case Op::LoadElement:
     case Op::StoreElement:

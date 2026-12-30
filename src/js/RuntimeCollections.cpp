@@ -110,6 +110,7 @@ void CollectionTable::rebuild_index()
         if (m_entries[i].live)
             index_entry(i);
     }
+    note_places();
 }
 
 void CollectionTable::set(Value const& key, Value const& value)
@@ -132,6 +133,7 @@ void CollectionTable::set(Value const& key, Value const& value)
         rebuild_index();
     else
         index_entry(m_entries.size() - 1);
+    note_places();
     if (Heap* owner = m_owner != nullptr ? m_owner->heap() : nullptr)
         owner->grew(sizeof(Entry) + 2 * sizeof(std::uint32_t));
 }
@@ -165,6 +167,7 @@ void CollectionTable::clear()
     m_slots.clear();
     m_used = 0;
     m_live = 0;
+    note_places();
     compact();
 }
 
@@ -916,6 +919,9 @@ CollectionObject* quick_collection(Value const& receiver, Object::Class class_id
     return static_cast<CollectionObject*>(receiver.as_object());
 }
 
+} // namespace
+
+// (These three named outside: the machine code makes their lookups itself.)
 bool map_get_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
@@ -935,6 +941,8 @@ bool map_has_quick(Value const* operands, Value* result, std::uint32_t)
     return true;
 }
 
+namespace {
+
 bool map_set_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const map = quick_collection(operands[0], Object::Class::Map);
@@ -946,6 +954,8 @@ bool map_set_quick(Value const* operands, Value* result, std::uint32_t)
     return true;
 }
 
+} // namespace
+
 bool set_has_quick(Value const* operands, Value* result, std::uint32_t)
 {
     CollectionObject* const set = quick_collection(operands[0], Object::Class::Set);
@@ -954,6 +964,8 @@ bool set_has_quick(Value const* operands, Value* result, std::uint32_t)
     *result = Value::boolean(set->table().has(operands[1]));
     return true;
 }
+
+namespace {
 
 bool set_add_quick(Value const* operands, Value* result, std::uint32_t)
 {

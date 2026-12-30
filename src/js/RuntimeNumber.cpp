@@ -370,10 +370,12 @@ void define_unary(Interpreter& in, Object& math, std::string_view name, Unary fu
     }, function, nullptr);
 }
 
+} // namespace
+
 // Math.hypot of two numbers, step for step what the general form below
 // does with two: an infinity wins over a NaN, and the sum is scaled by the
 // larger so that it cannot overflow early.
-double hypot_of(double a, double b)
+double math_hypot_of(double a, double b)
 {
     if (std::isinf(a) || std::isinf(b))
         return std::numeric_limits<double>::infinity();
@@ -389,6 +391,9 @@ double hypot_of(double a, double b)
     sum += second * second;
     return std::sqrt(sum) * largest;
 }
+
+namespace {
+
 double math_round(double x)
 {
     // §21.3.2.28: halves round toward +∞, and the sign of a zero result
@@ -625,7 +630,7 @@ void install_math_library(Interpreter& in)
             sum += scaled * scaled;
         }
         return Value::number(std::sqrt(sum) * largest);
-    }, nullptr, hypot_of);
+    }, nullptr, math_hypot_of);
     define_number_method(in, *math, "imul", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<std::int32_t> const a = interp.to_int32(argument(args, 0));
         if (!a)

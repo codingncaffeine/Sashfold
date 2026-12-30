@@ -291,6 +291,23 @@ struct Layout {
     double (*kernel_abs)(double) = nullptr;
     double (*kernel_max)(double, double) = nullptr;
     double (*kernel_min)(double, double) = nullptr;
+    double (*kernel_hypot)(double, double) = nullptr;
+    // A Map's or a Set's table (CollectionTable): its index (uint32 slots,
+    // each an entry's place plus one, 0 for none, all ones for one taken
+    // out), the index's mask (uint64) and the entries (a key, a value and a
+    // flag each); the common cases that look a key up in it; the classes.
+    // False: every lookup is a call.
+    bool collections = false;
+    std::int32_t collection_index = 0;
+    std::int32_t collection_mask = 0;
+    std::int32_t collection_entries = 0;
+    std::uint64_t collection_mixing = 0;
+    std::uint8_t collection_mixing_shift = 0;
+    void const* quick_map_get = nullptr;
+    void const* quick_map_has = nullptr;
+    void const* quick_set_has = nullptr;
+    std::uint8_t class_map = 0;
+    std::uint8_t class_set = 0;
     bool rounds = false; // the processor rounds a double in one instruction (SSE4.1)
     bool arrays = false;
     std::int32_t array_data = 0; // the dense storage (Value*)

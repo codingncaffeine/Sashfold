@@ -258,6 +258,7 @@ struct CodeBlock {
 inline constexpr std::uint8_t ExitLeft = 1;
 inline constexpr std::uint8_t ExitInside = 2;
 inline constexpr std::uint8_t ExitWide = 4;
+inline constexpr std::uint8_t ExitKey = 16; // … a Map's or a Set's lookup by a key that is no int32 (the next writing calls it)
 inline constexpr std::uint8_t ExitCold = 8; // … it had never run when the code was written (a callee built in)
 
 // How a run of a frame ended.

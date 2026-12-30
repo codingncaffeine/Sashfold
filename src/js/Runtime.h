@@ -145,6 +145,12 @@ double math_sqrt_of(double);
 double math_floor_of(double);
 double math_abs_of(double);
 double math_max_of(double, double);
+double math_hypot_of(double, double);
+// The common cases of Map.prototype.get and has and Set.prototype.has
+// (Function::quick): the machine code looks an int32 up itself.
+bool map_get_quick(Value const*, Value*, std::uint32_t);
+bool map_has_quick(Value const*, Value*, std::uint32_t);
+bool set_has_quick(Value const*, Value*, std::uint32_t);
 double math_min_of(double, double);
 double math_imul_of(double, double);
 // A getter (and optional setter) pair, non-enumerable, configurable; or

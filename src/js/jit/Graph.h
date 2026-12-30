@@ -76,7 +76,7 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(StoreFrameSlot) /* bits: the slot; input: the value */                                                   \
     /* a call of a function of numbers alone (Math.sqrt, Math.imul): the callee checked, then its sum */     \
     X(CheckKernel) /* input: a value, taken for the function whose kernel is `source`; aux: its arguments */  \
-    X(Float64Sqrt) X(Float64Abs) X(Float64Floor) X(Float64Max) X(Float64Min)                                    \
+    X(Float64Sqrt) X(Float64Abs) X(Float64Floor) X(Float64Max) X(Float64Min) X(Float64Hypot) /* out for infinities and NaN */                                    \
     X(Int32Imul) /* the product's low 32 bits */                                                              \
     X(CallNumber) /* source: the kernel, called with its one or two doubles; every register is lost */        \
     /* a call of a built-in by its common case (Map.prototype.get): the callee checked, then that case      \
@@ -88,6 +88,8 @@ enum class Rep : std::uint8_t { None, Tagged, Int32, Float64, Bool };
     X(CheckShape) /* input: a value, taken for an object of the shape `source` */                             \
     X(LoadSlot) /* input: an object; bits: which slot of its own */                                           \
     X(LoadHeldSlot) /* source: an object the code names; bits: its slot, and above it the prototype epoch */ \
+    X(FindKey) /* inputs: a value, taken for a Map or a Set (bits: which class byte), then a key: an int32, or a      \
+                  value taken for one, else out; aux 0: what the Map holds for it, 1: whether it is there */  \
     X(ArrayLength) /* input: a value, taken for an array: its length, an int32 */                             \
     X(LoadNamed) /* input: a value; the named read at `pc` by whatever its site knows, the step's the rest */ \
     X(LoadNamedOne) /* input: a value; the read by a site's one answer, read from the site: `source` the   \
@@ -258,6 +260,14 @@ struct Kernels {
     void const* imul = nullptr;
     void const* max = nullptr;
     void const* min = nullptr;
+    void const* hypot = nullptr;
+    // The common cases of Map.prototype.get and has and Set.prototype.has,
+    // whose lookup of an int32 the code makes itself; and the class bytes.
+    void const* map_get = nullptr;
+    void const* map_has = nullptr;
+    void const* set_has = nullptr;
+    std::uint8_t class_map = 0;
+    std::uint8_t class_set = 0;
     bool rounds = false;
     // Whether a built-in's common case (Function::quick) can be called.
     bool quick = false;
