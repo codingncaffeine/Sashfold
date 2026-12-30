@@ -1,0 +1,17 @@
+# Planted-fault controls for tests/shell/partitions.script: the locks of another container are not found, and its broadcasts are not heard.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/partitions.script
+args --theme {root}/themes/default.json --certificates tests/fixtures/x509
+binary shell_sites
+
+# Every container's locks are in one list.
+control locks
+file src/bindings/WebLocks.cpp
+fails 12 16
+plant s~    return in\.hooks\.storage_partition \+ '\\n'~    return std::string()~
+
+# Every container's channels meet.
+control channels
+file src/bindings/BroadcastChannel.cpp
+fails 19 21 26
+plant s~    return in\.hooks\.storage_partition \+ '\\n' \+ said~    return said~

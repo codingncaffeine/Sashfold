@@ -1089,6 +1089,9 @@ TestResult run_test(Server const& server, std::string const& id)
     // ceremonies its pages start on them; they outlive the realm.
     test::VirtualAuthenticators authenticators;
     bindings::HostHooks hooks;
+    // Many tests run at once in this process, all of one origin: a partition
+    // each, or one would find the locks another holds.
+    hooks.storage_partition = id;
     hooks.security_key_ceremony = [&authenticators](bindings::HostHooks::SecurityKeyAsk const&, auth::Request const& request,
                                       std::function<void(auth::Outcome)> done) { return authenticators.start(request, std::move(done)); };
     hooks.cancel_security_key_ceremony = [&authenticators](std::uint64_t ceremony, bool by_page) { authenticators.cancel(ceremony, by_page); };

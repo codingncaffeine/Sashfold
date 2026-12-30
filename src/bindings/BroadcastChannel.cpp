@@ -71,13 +71,14 @@ std::optional<BroadcastChannelObject*> this_channel(js::Interpreter& interp, js:
     return interp.throw_type_error("Illegal invocation");
 }
 
-// The key channels meet by: the origin, and the name. An opaque origin is
-// the same only as itself, so its identity stands in for it.
+// The key channels meet by: the storage partition (a container's or a
+// private tab's channels are its own), the origin, and the name. An opaque
+// origin is the same only as itself, so its identity stands in for it.
 std::string channel_key(Realm::Internals& in, std::string const& name)
 {
     Origin const origin = document_origin(in);
     std::string const said = origin.opaque() ? "null:" + std::to_string(origin.opaque_id) : in.origin_url.serialize_origin();
-    return said + '\n' + name;
+    return in.hooks.storage_partition + '\n' + said + '\n' + name;
 }
 
 // "Eligible for messaging" (§9.6): a window's channel while its document is

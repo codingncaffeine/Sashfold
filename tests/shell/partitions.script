@@ -1,0 +1,26 @@
+# What pages of one origin have in common, the locks they hold and the
+# channels they broadcast on, is theirs within one container: a tab in
+# another container and a private tab have their own.
+resize 800 500
+open https://sashfold.test/partitions.html
+assert-text lock mine
+new-tab
+open https://sashfold.test/partitions.html
+assert-text lock taken
+new-tab Work
+open https://sashfold.test/partitions.html
+assert-text lock mine
+click-text Send
+new-private-tab
+open https://sashfold.test/partitions.html
+assert-text lock mine
+click-text Send
+select-tab 0
+assert-text heard nothing
+select-tab 1
+assert-text heard nothing
+click-text Send
+select-tab 0
+assert-text heard hello
+select-tab 2
+assert-text heard nothing

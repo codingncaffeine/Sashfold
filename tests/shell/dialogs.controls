@@ -2,10 +2,10 @@
 # Run by tools/shell-controls.sh, which says what each line means.
 script tests/shell/dialogs.script
 
-# A page the reader never touched has them asked as well.
+# A page the reader never touched has them asked as well. (With nobody to answer it is never left, so nothing after it opens.)
 control untouched
 file src/bindings/Realm.cpp
-fails 65 67
+fails 65 72 74 75 81 82 84 85 87 88 90 91
 plant s~    return has_been_active && !\(sandbox_flags~    return !(sandbox_flags~
 
 # A page that is going is not told so.
@@ -29,5 +29,5 @@ plant s~    if \(page_unloading\(\) \|\| \(sandbox_flags & sandboxing::modals\)\
 # A page told to ask no more goes on asking.
 control silence
 file src/ui/Browser.cpp
-fails 87
+fails 88 91
 plant s~            tab\.dialogs_silenced = true;~            tab.dialogs_silenced = false;~

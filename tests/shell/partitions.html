@@ -1,0 +1,14 @@
+<!doctype html>
+<title>Names in common</title>
+<p id=lock>lock waiting</p>
+<p id=heard>heard nothing</p>
+<button id=send>Send</button>
+<script>
+const channel = new BroadcastChannel('news');
+channel.onmessage = event => { document.getElementById('heard').textContent = 'heard ' + event.data; };
+document.getElementById('send').onclick = () => channel.postMessage('hello');
+navigator.locks.request('one', { ifAvailable: true }, lock => {
+  document.getElementById('lock').textContent = lock ? 'lock mine' : 'lock taken';
+  return lock ? new Promise(() => {}) : undefined;
+});
+</script>

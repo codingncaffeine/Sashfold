@@ -616,7 +616,8 @@ struct HostHooks {
     // or a headless run wants, since it keeps the run deterministic.
     WorkerThreads* worker_threads = nullptr;
     // Which of the host's storage partitions the page's is (a container
-    // tab's name): shared workers are shared only inside one.
+    // tab's name): shared workers, locks and broadcast channels are shared
+    // only inside one.
     std::string storage_partition;
     std::function<net::FetchResult(net::Url const&, net::ResourceRequest const&, net::RequestGuard const&)> worker_fetch;
 

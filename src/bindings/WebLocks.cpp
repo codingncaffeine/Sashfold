@@ -24,7 +24,7 @@ namespace {
 class LockRequestObject;
 
 struct Request {
-    std::string key; // the origin, then the name
+    std::string key; // the storage partition, the origin, then the name
     std::string name;
     bool shared = false;
     std::string client;
@@ -83,10 +83,13 @@ public:
     }
 };
 
+// What the names are apart by: the origin, within the page's storage
+// partition (a container's or a private tab's locks are its own).
 std::string origin_key(Realm::Internals& in)
 {
     Origin const origin = document_origin(in);
-    return origin.opaque() ? "null:" + std::to_string(origin.opaque_id) : in.origin_url.serialize_origin();
+    return in.hooks.storage_partition + '\n'
+        + (origin.opaque() ? "null:" + std::to_string(origin.opaque_id) : in.origin_url.serialize_origin());
 }
 
 void run_granted(Realm::Internals& in, LockRequestObject& object);
