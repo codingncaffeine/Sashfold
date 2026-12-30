@@ -27,16 +27,17 @@ OriginSnapshot snapshot_of(Realm::Internals const& in)
     // document of another origin reaches.
     if (in.world_of)
         return OriginSnapshot { "null", in.origin_url.scheme, std::nullopt };
-    return OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get() };
+    return OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get(), in.opaque_origin_id };
 }
 
 // Same origin-domain (HTML §7.1.1): two tuple origins whose documents both
 // set the same domain under one scheme, or the same origin where neither did.
-// An opaque origin is only its own, which the caller has already asked.
+// An opaque origin is the same as itself alone: the documents that have it are
+// the one it was made for and those that inherited it (srcdoc, about:blank).
 bool same_origin_domain(OriginSnapshot const& a, OriginSnapshot const& b)
 {
     if (a.serialized == "null" || b.serialized == "null")
-        return false;
+        return a.serialized == b.serialized && a.opaque_id != 0 && a.opaque_id == b.opaque_id;
     if (a.domain || b.domain)
         return a.domain && b.domain && a.scheme == b.scheme && *a.domain == *b.domain;
     return a.serialized == b.serialized;
@@ -193,9 +194,7 @@ bool is_platform_object_same_origin(js::Interpreter& interpreter, js::RealmRecor
     std::optional<OriginSnapshot> const theirs = origin_of(window_realm);
     if (!mine || !theirs)
         return true; // no host behind one of them: no origins to keep apart
-    // (A script world's is "null", which is the same as nothing's.)
-    if (mine->serialized == "null" || theirs->serialized == "null")
-        return false;
+    // (A script world's is "null" with no identity: the same as nothing's.)
     return same_origin_domain(*mine, *theirs);
 }
 

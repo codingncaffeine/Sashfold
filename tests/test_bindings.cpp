@@ -3065,6 +3065,87 @@ void test_document_domain_relaxes_the_same_origin_rule()
     page.reset();
 }
 
+// A page of an opaque origin (a file:, a data: URL's) shares it with the
+// frames that inherit it: an about:blank, an srcdoc, a Blob of its own, a
+// javascript: URL's result. Every other document of an opaque origin has one
+// of its own, though each serializes as "null": a fetched file, a data: URL's,
+// a sandboxed one, one that failed to load.
+void test_frames_inherit_an_opaque_origin()
+{
+    bindings::HostHooks hooks;
+    hooks.frame_document = [](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
+                               std::vector<bindings::FrameAncestor> const& ancestors, std::optional<net::Url> const&) -> std::optional<bindings::FrameDocument> {
+        bindings::FrameDocument answer;
+        answer.content_type = "text/html";
+        if (dom::Attr const* const srcdoc = iframe.find_attribute("srcdoc")) {
+            answer.bytes.assign(srcdoc->value.begin(), srcdoc->value.end());
+            answer.url = *net::parse_url("about:srcdoc");
+            answer.origin = ancestors.empty() ? base : ancestors.back().origin;
+            answer.srcdoc = true;
+        } else {
+            dom::Attr const* const src = iframe.find_attribute("src");
+            std::optional<net::Url> const url = src ? net::parse_url(src->value, &base) : std::nullopt;
+            if (!url || src->value.ends_with("missing.html"))
+                return std::nullopt;
+            // What a fetched frame does: it keeps a secret, tries every way
+            // to its neighbors, and says what it reached.
+            std::string const text = "<script>var secret = 'kept'; var inner = document.createElement('iframe'); document.documentElement.append(inner);"
+                                     "function tries(f) { try { return String(f()); } catch (e) { return e.name; } }"
+                                     "parent.postMessage([tries(function () { return parent.secret; }), tries(function () { return parent.frames[0].secret; }),"
+                                     " tries(function () { return frameElement; }), tries(function () { return inner.contentWindow.frameElement === inner; })].join(), '*');</script>";
+            answer.bytes.assign(text.begin(), text.end());
+            answer.url = *url;
+            answer.origin = *url;
+        }
+        if (policy)
+            answer.policy = *policy;
+        return answer;
+    };
+    for (std::string const address : { "file:///dir/page.html", "data:text/html,page" }) {
+        auto page = std::make_unique<Page>(R"HTML(<!DOCTYPE html>
+<script>var secret = 'the page'; var said = [], own = []; addEventListener('message', function (e) { (String(e.data).startsWith('own') ? own : said).push(e.data); });
+function tries(f) { try { return String(f()); } catch (e) { return e.name; } }
+function reached(id) { var frame = document.getElementById(id); return [tries(function () { return frame.contentWindow.secret; }), tries(function () { return frame.contentDocument !== null; })].join(); }</script>
+<iframe id=srcdoc srcdoc="<script>var secret = 'srcdoc'; parent.postMessage('own ' + (frameElement === parent.document.getElementById('srcdoc')) + ' ' + parent.secret, '/');</script><iframe srcdoc='<script>var secret = &quot;nested&quot;; top.nested = parent.secret + top.secret;</script>'></iframe>"></iframe>
+<iframe id=blank></iframe>
+<iframe id=url src="javascript:'<script>var secret = 1 + parent.secret;<' + '/script>'"></iframe>
+<iframe id=allowed sandbox="allow-scripts allow-same-origin" srcdoc="<script>var secret = 'allowed';</script>"></iframe>
+<iframe id=sandboxed sandbox="allow-scripts" srcdoc="<script>var secret = 'sandboxed'; parent.postMessage('own sandboxed', '/');</script>"></iframe>
+<iframe id=data src="data:text/html,frame"></iframe>
+<iframe id=file src="file:///dir/other.html"></iframe>
+<iframe id=failed src="file:///dir/missing.html"></iframe>)HTML",
+            address, hooks);
+        page->load();
+        page->realm->run_pending();
+        CHECK_EQ(page->string("reached('srcdoc')"), "srcdoc,true");
+        CHECK_EQ(page->string("document.getElementById('srcdoc').contentWindow.frames[0].secret + ' ' + nested"), "nested srcdocthe page");
+        CHECK_EQ(page->string("document.getElementById('blank').contentWindow.secret = 'blank'; reached('blank')"), "blank,true");
+        CHECK_EQ(page->string("reached('url')"), "1the page,true");
+        CHECK_EQ(page->string("reached('allowed')"), "allowed,true");
+        CHECK_EQ(page->string("reached('sandboxed')"), "SecurityError,false");
+        CHECK_EQ(page->string("reached('data')"), "SecurityError,false");
+        CHECK_EQ(page->string("reached('file')"), "SecurityError,false");
+        CHECK_EQ(page->string("reached('failed')"), "SecurityError,false");
+        // The two fetched frames reach neither the page nor the page's own
+        // frames, and each reaches the frame it made itself.
+        CHECK_EQ(page->string("said.join('|')"), "SecurityError,SecurityError,null,true|SecurityError,SecurityError,null,true");
+        // A message to the sender's own origin arrives from the frame that
+        // has it and from no other.
+        CHECK_EQ(page->string("own.join('|')"), "own true the page");
+        // The page is not of the origin of the frames inside another's.
+        CHECK_EQ(page->string("tries(function () { return document.getElementById('data').contentWindow.frames[0].document; })"), "SecurityError");
+        // A Blob's document has the origin of the page that made its URL.
+        page->eval("var held = document.createElement('iframe'); held.id = 'blob';"
+                   "held.src = URL.createObjectURL(new Blob(['<script>var secret = \"blob\" + parent.secret;<' + '/script>'], { type: 'text/html' })); document.documentElement.append(held);");
+        page->realm->run_pending();
+        CHECK_EQ(page->string("reached('blob')"), "blobthe page,true");
+        // An srcdoc given to a frame that showed another origin's document.
+        page->eval("document.getElementById('data').srcdoc = '<script>var secret = \"moved\";<' + '/script>';");
+        page->realm->run_pending();
+        CHECK_EQ(page->string("reached('data')"), "moved,true");
+    }
+}
+
 // The Origin interface (HTML §7.1.1): an origin as an object. `new Origin()`
 // is a fresh opaque origin; Origin.from reads one out of a URL string, a URL,
 // an Origin, a hyperlink element (<a>, <area>, the SVG <a> by its href or
@@ -8287,6 +8368,7 @@ int main()
     test_a_native_of_another_realm_acts_on_its_receiver();
     test_a_window_of_another_origin_shows_little();
     test_document_domain_relaxes_the_same_origin_rule();
+    test_frames_inherit_an_opaque_origin();
     test_the_origin_interface();
     test_attributes_in_namespaces();
     test_a_frame_navigates();

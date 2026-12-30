@@ -63,15 +63,6 @@ std::optional<Origin> tuple_origin_of(net::Url const& url)
     return origin;
 }
 
-// Same origin (HTML §7.1.1): one opaque origin, or two tuples with the same
-// scheme, host and port.
-bool same_origin(Origin const& a, Origin const& b)
-{
-    if (a.opaque() || b.opaque())
-        return a.opaque_id == b.opaque_id;
-    return a.scheme == b.scheme && a.host == b.host && a.port == b.port;
-}
-
 // Same site (HTML §7.1.1): the sites obtained from the two are the same. An
 // opaque origin is its own site; a tuple's is its scheme with its host's
 // registrable domain, or with the host itself when that has none. The engine
@@ -223,6 +214,15 @@ js::NativeFunction::Callback comparison(bool (*relation)(Origin const&, Origin c
 }
 
 } // namespace
+
+// Same origin (HTML §7.1.1): one opaque origin, or two tuples with the same
+// scheme, host and port.
+bool same_origin(Origin const& a, Origin const& b)
+{
+    if (a.opaque() || b.opaque())
+        return a.opaque_id == b.opaque_id;
+    return a.scheme == b.scheme && a.host == b.host && a.port == b.port;
+}
 
 Origin origin_of_url(net::Url const& url)
 {

@@ -532,7 +532,8 @@ void install_message_channel(Realm::Internals& in)
         std::string const sender_origin = sender.origin_url.serialize_origin();
         // The origin a delivery requires; none for "*".
         std::optional<std::string> required;
-        if (!target_text || *target_text == "/") {
+        bool const to_own_origin = !target_text || *target_text == "/";
+        if (to_own_origin) {
             required = sender_origin;
         } else if (*target_text != "*") {
             std::optional<net::Url> const parsed = net::parse_url(*target_text);
@@ -548,12 +549,13 @@ void install_message_channel(Realm::Internals& in)
         Origin const sender_document_origin = document_origin(sender);
         auto flight = std::make_shared<MessageInFlight>(interp.heap(), message);
         auto source = std::make_shared<js::Persistent>(interp.heap(), js::Value::object(sender.window_proxy()));
-        target.post_task([&target, flight, source, required, sender_origin, sender_document_origin, to_itself] {
+        target.post_task([&target, flight, source, required, sender_origin, sender_document_origin, to_itself, to_own_origin] {
             if (required) {
-                // An opaque origin matches nothing but the window itself.
+                // An opaque origin matches the window itself and, where the
+                // sender asked for its own, a document that shares it.
                 std::string const own = target.origin_url.serialize_origin();
                 bool const opaque = own == "null" || *required == "null";
-                if (opaque ? !to_itself : *required != own)
+                if (opaque ? !to_itself && !(to_own_origin && same_origin(document_origin(target), sender_document_origin)) : *required != own)
                     return;
             }
             js::Object* const window = target.window_proxy();

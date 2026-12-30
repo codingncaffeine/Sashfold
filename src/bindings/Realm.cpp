@@ -2778,7 +2778,7 @@ Realm::Realm(World, Internals& main, std::string name, HostHooks hooks)
     in.world_of = &main;
     in.world_name = std::move(name);
     in.origin_url = main.origin_url;
-    in.opaque_origin_id = main.opaque_origin_id;
+    in.opaque_origin_id = document_origin(main).opaque_id;
     in.domain.share(main.domain);
     in.sandbox_flags = main.sandbox_flags;
     in.parent_realm = main.parent_realm;
@@ -2939,7 +2939,7 @@ Realm::~Realm()
         // What a script still holds of this window is judged by the origin
         // it had, not by the stand-in's.
         if (!in.agent.ending && !in.ended)
-            in.agent.ended_origins[in.realm_record] = OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get() };
+            in.agent.ended_origins[in.realm_record] = OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get(), in.opaque_origin_id };
         in.realm_record->host_defined = in.agent.ending || in.ended ? nullptr : stand_in_of(in.agent);
         in.interpreter.release_realm(in.realm_record);
     }
@@ -3244,10 +3244,11 @@ std::optional<net::Url> javascript_src(dom::Element const& iframe, net::Url cons
 
 // The navigation a javascript: src makes as the page's parse ends: the page's,
 // and the iframe's initial insertion.
-FrameNavigation parsed_javascript_navigation(Realm::Internals const& in)
+FrameNavigation parsed_javascript_navigation(Realm::Internals& in)
 {
     FrameNavigation navigation;
     navigation.initiator_origin = in.origin_url;
+    navigation.initiator_opaque_origin = document_origin(in).opaque_id;
     navigation.initial_insertion = true;
     return navigation;
 }
@@ -3437,6 +3438,7 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
             answer->content_type = entry->second.type;
             answer->url = *shown;
             answer->origin = entry->second.origin;
+            answer->opaque_origin = entry->second.opaque_origin;
             if (hooks.policy)
                 answer->policy = *hooks.policy;
         }
@@ -3471,6 +3473,10 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
             answer->origin = *net::parse_url("about:blank");
         }
     }
+    // An srcdoc or about:blank document's origin is this document's, the very
+    // same one where it is opaque.
+    if (answer->srcdoc)
+        answer->opaque_origin = document_origin(*this).opaque_id;
     open_frame_document(iframe, std::move(*answer), target ? "url:" + target->serialize() : frame_source(iframe, base_url()), mutations_from, false);
 }
 
@@ -3649,8 +3655,10 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     std::uint32_t flags = sandbox_flags;
     if (dom::Attr const* const sandbox = container_kind(iframe) == ContainerKind::IFrame ? iframe.find_attribute("sandbox") : nullptr)
         flags |= parse_sandboxing_directive(sandbox->value);
-    if (flags & sandboxing::origin)
+    if (flags & sandboxing::origin) {
         answer.origin = *net::parse_url("about:blank");
+        answer.opaque_origin = 0;
+    }
     // HTML's "create and initialize a Document object": a frame still on its
     // initial about:blank document keeps its window for a document same
     // origin-domain with that one — an srcdoc or about:blank one by having
@@ -3661,7 +3669,8 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
         [&iframe](ChildFrame const& listed) { return listed.container == &iframe; });
     if (existing != child_frames.end()) {
         bool const parents_origin = answer.srcdoc && answer.origin.serialize() == origin_url.serialize();
-        OriginSnapshot const next { answer.origin.serialize_origin(), answer.origin.scheme, parents_origin ? domain.get() : std::nullopt };
+        OriginSnapshot const next { answer.origin.serialize_origin(), answer.origin.scheme, parents_origin ? domain.get() : std::nullopt,
+            answer.opaque_origin };
         // (A window that scripts of the host's run in, in worlds of their
         // own, is not kept: those worlds are its old document's.)
         if (existing->initial_blank && existing->realm->internals().worlds.empty()
@@ -3731,6 +3740,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     opened.geometry->set_realm(opened.realm.get());
     opened.geometry->set_policy(opened.policy.get());
     opened.realm->internals().origin_url = answer.origin;
+    opened.realm->internals().opaque_origin_id = answer.opaque_origin;
     opened.realm->internals().sandbox_flags = flags;
     opened.realm->internals().document_content_type = type.empty() ? std::string("text/html") : mime_essence(type);
     opened.document->xml = is_xml_mime_type(opened.realm->internals().document_content_type);
@@ -3831,7 +3841,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     window.give_document_states();
     window.url = answer.url;
     window.origin_url = answer.origin;
-    window.opaque_origin_id = 0;
+    window.opaque_origin_id = answer.opaque_origin;
     // In this isolated page's cluster: a same-origin document with an embedder policy.
     bool const inherited = answer.srcdoc || answer.url.scheme == "data" || answer.url.scheme == "about";
     window.hooks.cross_origin_isolated = hooks.cross_origin_isolated
@@ -4473,6 +4483,7 @@ void Realm::Internals::update_embedder(dom::Element& element)
             answer->content_type = entry->second.type;
             answer->url = *target;
             answer->origin = entry->second.origin;
+            answer->opaque_origin = entry->second.opaque_origin;
             if (hooks.policy)
                 answer->policy = *hooks.policy;
         }
@@ -4561,6 +4572,7 @@ void Realm::Internals::navigate_frame(dom::Element& iframe, std::uint64_t number
                 return;
             FrameNavigation from_attributes = navigation;
             from_attributes.initiator_origin = origin_url;
+            from_attributes.initiator_opaque_origin = document_origin(*this).opaque_id;
             run_javascript_url(iframe, *script, from_attributes);
             return;
         }
@@ -4605,8 +4617,9 @@ void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& 
     Internals& target = frame.internals();
     bool const initial_blank = existing->initial_blank;
     // Only a document of the origin of the frame's document runs script in it.
-    std::string const active = target.origin_url.serialize_origin();
-    if (!navigation.initiator_is_frame && (active == "null" || navigation.initiator_origin.serialize_origin() != active))
+    if (!navigation.initiator_is_frame
+        && (navigation.initiator_origin.serialize_origin() != target.origin_url.serialize_origin()
+            || navigation.initiator_opaque_origin != document_origin(target).opaque_id))
         return;
     // HTML's "evaluate a javascript: URL": what follows the scheme,
     // percent-decoded, run as a classic script in the frame's document — not
@@ -4657,6 +4670,7 @@ void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& 
     answer.content_type = "text/html";
     answer.url = target.url;
     answer.origin = navigation.initiator_origin;
+    answer.opaque_origin = navigation.initiator_opaque_origin;
     answer.srcdoc = true;
     if (target.hooks.policy)
         answer.policy = *target.hooks.policy;
@@ -4752,6 +4766,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
         navigation.target = target_url;
     navigation.reload = reload;
     navigation.initiator_origin = source.origin_url;
+    navigation.initiator_opaque_origin = document_origin(source).opaque_id;
     navigation.initiator_is_frame = &source == this;
     trace("navigate: " + target_url.serialize());
     parent_realm->schedule_frame_navigation(*frame_element, std::move(navigation));

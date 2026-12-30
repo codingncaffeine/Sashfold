@@ -194,6 +194,9 @@ struct FrameDocument {
     bool srcdoc = false;
     std::optional<net::ContentSecurityPolicy> policy;
     int status = 200;
+    // Which opaque origin it is, when `origin` is opaque and is one a
+    // document already has (the bindings say, not the host); 0 is a new one.
+    std::uint64_t opaque_origin = 0;
 };
 
 // Where an <img>'s picture stands, as the host that fetches it knows: it

@@ -777,6 +777,9 @@ struct OriginSnapshot {
     std::string serialized;
     std::string scheme;
     std::optional<std::string> domain;
+    // Which opaque origin it is; 0 for a tuple origin, and for an opaque one
+    // that no other document has been given.
+    std::uint64_t opaque_id = 0;
 };
 
 struct ChildFrame;
@@ -1014,6 +1017,7 @@ std::uint32_t parse_sandboxing_directive(std::string_view tokens);
 struct FrameNavigation {
     std::optional<net::Url> target;
     net::Url initiator_origin;
+    std::uint64_t initiator_opaque_origin = 0; // which one, when it is opaque
     bool initiator_is_frame = false;
     bool initial_insertion = false;
     bool reload = false;
@@ -1099,6 +1103,7 @@ struct Agent {
         std::string type;
         net::Url origin;
         dom::Document const* document = nullptr; // erased when it unloads
+        std::uint64_t opaque_origin = 0; // which one, when `origin` is opaque
     };
     std::unordered_map<std::string, BlobUrlEntry> blob_urls;
     // The workers the agent's documents have started and not seen end, each
@@ -2528,6 +2533,7 @@ void deliver_message_error(Realm::Internals&, js::Object* target, std::string_vi
 // one identity for as long as the realm lasts.
 Origin origin_of_url(net::Url const&);
 Origin document_origin(Realm::Internals&);
+bool same_origin(Origin const&, Origin const&);
 // The value of an SVG element's href attribute in no namespace, else of its
 // href in the XLink namespace (SVG 2 §16.1.1); null for neither (Node.cpp).
 std::string const* svg_href(dom::Element const&);
