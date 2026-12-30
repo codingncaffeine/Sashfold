@@ -61,6 +61,10 @@ IndexedDB
 # 2d.* tests read pixels back through getImageData.
 html/canvas/element
 
+# Added 2026-12-30 with OffscreenCanvas: the same tests drawn on one, and
+# its own, in documents and in workers.
+html/canvas/offscreen
+
 # Added 2026-09-29 with the media element's rules a player leans on: the
 # Media Source Extensions suite and the media elements' own. Most of
 # media-source needs VP8 and Vorbis to run at all, and the media elements'

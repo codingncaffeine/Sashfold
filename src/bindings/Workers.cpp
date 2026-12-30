@@ -452,6 +452,7 @@ void WorkerRuntime::start()
             failure = m_realm->interpreter().describe(outcome.value);
     }
     m_realm->internals().worker_starting = false;
+    show_offscreen_canvases(m_realm->internals());
     if (failure && !m_over)
         return fail("The worker script at '" + address + "' could not be run: " + *failure);
     look_for_the_end();
@@ -1450,6 +1451,24 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
         define_event_handlers(in, *global, shared_scope_events);
     else
         define_event_handlers(in, *global, scope_events);
+
+    // AnimationFrameProvider (HTML §8.11): a dedicated worker's frames.
+    if (shared)
+        return;
+    define_operation(interpreter, *global, "requestAnimationFrame", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        js::Value const callback = js::argument(args, 0);
+        if (!js::Interpreter::is_callable(callback))
+            return interp.throw_type_error("Failed to execute 'requestAnimationFrame' on 'DedicatedWorkerGlobalScope': parameter 1 is not of type 'Function'.");
+        return js::Value::number(request_animation_frame(internals_of(interp), callback));
+    });
+    define_operation(interpreter, *global, "cancelAnimationFrame", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        std::optional<double> const id = interp.to_number(js::argument(args, 0));
+        if (!id)
+            return std::nullopt;
+        if (std::isfinite(*id))
+            cancel_animation_frame(internals_of(interp), static_cast<int>(*id));
+        return js::Value::undefined();
+    });
 }
 
 }

@@ -1526,6 +1526,9 @@ struct Realm::Internals {
     // whose pictures the host draws (Canvas.cpp), found again from the tree
     // whenever it has changed since `canvases_found_at`.
     std::vector<js::Object*> canvases;
+    // The OffscreenCanvases that draw for an element and have been drawn on
+    // since that element was last given their picture.
+    std::vector<js::Object*> offscreen_canvases_drawn;
     std::uint64_t canvases_found_at = ~std::uint64_t { 0 };
     // How many times document.open() has aborted the document (HTML
     // §8.4.1.2's abort steps): the picture loads queued before it are
@@ -2307,6 +2310,34 @@ struct ImageBitmapCopy {
     bool closed = false;
 };
 std::optional<ImageBitmapCopy> image_bitmap_copy(js::Object const&);
+// What a canvas element shares with the OffscreenCanvas it gave its control
+// to, which may be another agent's: the last picture that one has shown.
+struct CanvasPlaceholder {
+    std::mutex mutex;
+    std::shared_ptr<Bitmap const> picture; // null before the first, and for one without pixels
+    std::pair<int, int> size { 0, 0 }; // that picture's
+    bool origin_clean = true;
+    std::uint64_t painted = 0;
+    std::function<void()> wake; // the element's agent's loop; called outside the lock
+};
+// An OffscreenCanvas on its way to another realm. nullopt for an object
+// that is not one; one with a context, or gone already, cannot be sent.
+struct OffscreenCanvasCopy {
+    double width = 0;
+    double height = 0;
+    std::shared_ptr<CanvasPlaceholder> placeholder;
+    bool detached = false;
+    bool has_context = false;
+};
+std::optional<OffscreenCanvasCopy> offscreen_canvas_copy(js::Object const&);
+js::Value offscreen_canvas_from_copy(Realm::Internals&, OffscreenCanvasCopy const&);
+void detach_offscreen_canvas(js::Object&);
+// What the OffscreenCanvases of this realm have drawn, given to the
+// elements they draw for (HTML's "update the rendering" of an event loop).
+void show_offscreen_canvases(Realm::Internals&);
+// The canvas elements of this realm that an OffscreenCanvas draws for, each
+// given the size of the picture it was last given.
+void size_placeholder_canvases(Realm::Internals&);
 js::Value image_bitmap_from_copy(Realm::Internals&, ImageBitmapCopy const&);
 // An ImageBitmap closed, as a transfer leaves the one it took.
 void close_image_bitmap(js::Object&);

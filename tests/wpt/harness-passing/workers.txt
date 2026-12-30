@@ -276,6 +276,8 @@ workers/examples/fetch_tests_from_worker.html
 	Test that should pass
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/event-ports-dedicated.html
 	e.ports in dedicated worker
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/imagedata-cloned-canvas-in-array.html
+	posting an imagedata (from a cloned canvas) in an array
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/message-event.html
 	Properties of the 'message' event
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-dictionary.html
@@ -288,6 +290,8 @@ workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-undefi
 	Using undefined in postMessage's second argument
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/setting-postMessage.html
 	setting postMessage
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/structured-clone-imagedata.html
+	structured clone of ImageData
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/structured-clone-message.html
 	1
 	Infinity
@@ -651,6 +655,7 @@ workers/semantics/structured-clone/dedicated.html
 	EvalError object
 	File basic
 	Growable SharedArrayBuffer
+	ImageBitmap
 	ImageBitmap 1x1 non-transparent non-black
 	ImageBitmap 1x1 transparent black
 	ImageData 1x1 non-transparent non-black
@@ -700,6 +705,7 @@ workers/semantics/structured-clone/dedicated.html
 	Object with non-writable property
 	Object with property on prototype
 	ObjectPrototype must lose its exotic-ness when cloned
+	OffscreenCanvas
 	RangeError object
 	ReferenceError object
 	RegExp empty
@@ -798,6 +804,7 @@ workers/semantics/structured-clone/shared.html
 	EvalError object
 	File basic
 	Growable SharedArrayBuffer
+	ImageBitmap
 	ImageBitmap 1x1 non-transparent non-black
 	ImageBitmap 1x1 transparent black
 	ImageData 1x1 non-transparent non-black
@@ -847,6 +854,7 @@ workers/semantics/structured-clone/shared.html
 	Object with non-writable property
 	Object with property on prototype
 	ObjectPrototype must lose its exotic-ness when cloned
+	OffscreenCanvas
 	RangeError object
 	ReferenceError object
 	RegExp empty
@@ -956,5 +964,7 @@ workers/shared-worker-runtime-error-is-not-parse-error.html
 	JSON.parse() error fires at global scope but not at SharedWorker
 	Script parse error dispatches plain Event at SharedWorker
 	eval() with syntax error fires at global scope but not at SharedWorker
+workers/worker-request-animation-frame.html
+	requestAnimationTime reports frame time relative to worker load
 workers/worker-url-encoding.html
 	Worker URL is parsed using document encoding

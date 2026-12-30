@@ -216,8 +216,10 @@ int main()
         // 2026-12-22: 614 with the SVG DOM's lists of numbers, lengths and
         // strings, their animated pairs, and SVGAngle with its animated pair;
         // 615 with TimeEvent, which the SVG group makes.
+        // 2026-12-30: 619 with OffscreenCanvas, its 2D context and
+        // ImageBitmapRenderingContext.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "every group installed", static_cast<unsigned long long>(census.natives_made_at_once));
-        CHECK(census.natives_made_at_once <= 616);
+        CHECK(census.natives_made_at_once <= 620);
     }
 
     // --- What a realm is born with.

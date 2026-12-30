@@ -151,7 +151,9 @@ void test_context_is_made_once_and_only_for_2d()
     CHECK(page->boolean("x.canvas === c"));
     CHECK(page->boolean("x instanceof CanvasRenderingContext2D"));
     CHECK(page->boolean("c.getContext('webgl') === null"));
-    CHECK(page->boolean("document.createElement('canvas').getContext('bitmaprenderer') === null"));
+    CHECK(page->boolean("c.getContext('bitmaprenderer') === null"));
+    CHECK(page->boolean("var r = document.createElement('canvas'), br = r.getContext('bitmaprenderer'); br instanceof ImageBitmapRenderingContext && br.canvas === r"
+                        " && r.getContext('bitmaprenderer') === br && r.getContext('2d') === null && r.getContext('webgl') === null"));
     // An id this engine makes no context for leaves the canvas free.
     CHECK(page->boolean("var o = document.createElement('canvas'); o.getContext('webgpu') === null && o.getContext('2d') !== null"));
     CHECK(page->boolean("o.getContext('webgl') === null"));
@@ -612,6 +614,49 @@ void test_the_host_is_handed_the_picture()
     CHECK(page->realm->video_frames().empty());
 }
 
+// An OffscreenCanvas: drawn on with no element, and for an element that gave
+// it its control, which shows what it drew once the turn is over.
+void test_an_offscreen_canvas()
+{
+    auto page = canvas_page("width=20 height=10");
+    page->eval("var o = new OffscreenCanvas(8, 4), y = o.getContext('2d'); y.fillStyle = '#0f0'; y.fillRect(0, 0, 4, 4);"
+               "function name(f) { try { return String(f()); } catch (e) { return e.name; } }");
+    CHECK_EQ(page->string("[o.width, o.height, y.canvas === o, o instanceof EventTarget, y.constructor.name, 'drawFocusIfNeeded' in y, 'drawImage' in y, o.getContext('webgl')].join()"),
+        "8,4,true,true,OffscreenCanvasRenderingContext2D,false,true,");
+    page->eval("x.drawImage(o, 0, 0);");
+    CHECK(near(page->string("px(2, 2)"), 0, 255, 0, 255));
+    CHECK(near(page->string("px(6, 2)"), 0, 0, 0, 0));
+    // Its picture taken leaves it clear, and it goes on.
+    CHECK_EQ(page->string("var b = o.transferToImageBitmap(); [b.width, b.height, y.getImageData(1, 1, 1, 1).data[1]].join()"), "8,4,0");
+    CHECK_EQ(page->string("[name(() => new OffscreenCanvas(1)), name(() => new OffscreenCanvas(-1, 1)), name(() => o.getContext('3d')),"
+                          " name(() => new OffscreenCanvas(1, 1).transferToImageBitmap()), name(() => c.transferControlToOffscreen()),"
+                          " name(() => structuredClone(o)), name(() => structuredClone(o, { transfer: [o] }))].join()"),
+        "TypeError,TypeError,TypeError,InvalidStateError,InvalidStateError,DataCloneError,InvalidStateError");
+    // An element's control given away, and the OffscreenCanvas sent on.
+    page->eval("var e = document.createElement('canvas'); e.id = 'e'; e.width = 6; e.height = 6; document.body.append(e);"
+               "var first = e.transferControlToOffscreen(), p = structuredClone(first, { transfer: [first] }), z = p.getContext('2d');");
+    CHECK_EQ(page->string("[first.width, name(() => first.getContext('2d')), name(() => e.getContext('2d')), name(() => e.transferControlToOffscreen()),"
+                          " name(() => { e.width = 6; }), e.width, p.width].join()"),
+        "0,InvalidStateError,InvalidStateError,InvalidStateError,InvalidStateError,6,6");
+    auto const shown = [&page]() -> std::shared_ptr<Bitmap const> {
+        for (bindings::VideoFrame const& frame : page->realm->video_frames()) {
+            dom::Attr const* const id = frame.element->find_attribute("id");
+            if (id && id->value == "e")
+                return frame.bitmap;
+        }
+        return nullptr;
+    };
+    page->eval("z.fillStyle = '#f00'; z.fillRect(0, 0, 6, 6);");
+    std::shared_ptr<Bitmap const> const red = shown();
+    CHECK(red && red->width() == 6 && red->pixel(3, 3) == Color::rgb(255, 0, 0));
+    // A new size reaches the element with the next picture.
+    page->eval("p.width = 9; z.fillStyle = '#00f'; z.fillRect(0, 0, 9, 6);");
+    std::shared_ptr<Bitmap const> const blue = shown();
+    CHECK(blue && blue->width() == 9 && blue->pixel(8, 3) == Color::rgb(0, 0, 255));
+    page->realm->run_pending();
+    CHECK_EQ(page->string("[e.width, e.height].join()"), "9,6");
+}
+
 void test_exports_and_the_origin_clean_flag()
 {
     Bitmap picture(1, 1);
@@ -894,6 +939,7 @@ int main()
     test_path_errors_and_path2d();
     test_setting_the_size_resets_the_bitmap_and_the_state();
     test_the_host_is_handed_the_picture();
+    test_an_offscreen_canvas();
     test_exports_and_the_origin_clean_flag();
     test_a_host_picture_is_judged_by_where_it_came_from();
     test_line_settings_read_back_as_set();

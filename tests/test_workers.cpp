@@ -924,6 +924,40 @@ constexpr std::string_view counter = R"js(
 // One shared worker per URL and name: two SharedWorkers of a page with the
 // same pair are two connections to one worker, a third with another name
 // another worker.
+// A worker that draws, on its own thread, for a canvas of the page.
+void test_a_worker_draws_for_a_canvas()
+{
+    std::atomic<int> wakes { 0 };
+    bindings::WorkerThreads threads;
+    threads.set_wake([&wakes] { ++wakes; });
+    Page page("https://example.test/dir/page.html", {}, &threads);
+    page.script("https://example.test/dir/draws.js", R"js(
+        onmessage = function (e) {
+            var c = e.data, x = c.getContext('2d'), frames = 0;
+            requestAnimationFrame(function draw() {
+                x.fillStyle = ['#f00', '#0f0', '#00f'][frames];
+                x.fillRect(0, 0, c.width, c.height);
+                if (++frames < 3) requestAnimationFrame(draw);
+            });
+        };
+    )js");
+    page.open();
+    page.realm->set_wake_loop([&wakes] { ++wakes; });
+    page.eval("var c = document.createElement('canvas'); c.width = 5; c.height = 5; document.body.append(c);"
+              "var o = c.transferControlToOffscreen(), w = new Worker('draws.js'); w.postMessage(o, [o]);");
+    auto const began = std::chrono::steady_clock::now();
+    bool drawn = false;
+    while (!drawn && elapsed_ms(began) < 10000) {
+        page.clock += 20;
+        page.realm->run_pending();
+        for (bindings::VideoFrame const& frame : page.realm->video_frames())
+            drawn = drawn || (frame.bitmap->width() == 5 && frame.bitmap->pixel(2, 2) == Color::rgb(0, 0, 255));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(drawn);
+    CHECK(wakes.load() >= 1);
+}
+
 void test_shared_workers_on_the_pages_thread()
 {
     Page page;
@@ -1248,6 +1282,7 @@ int main()
     test_a_worker_fetches();
     test_a_page_that_ends_takes_its_workers();
     test_a_worker_on_a_thread_of_its_own();
+    test_a_worker_draws_for_a_canvas();
     test_a_database_on_a_workers_thread_wakes_its_page();
     test_a_shared_wasm_memory_crosses_to_a_worker();
     test_a_shared_wasm_memory_needs_isolation();

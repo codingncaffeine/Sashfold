@@ -57,6 +57,7 @@ html/webappapis/structured-clone/structured-clone.any.html
 	EvalError object
 	File basic
 	Growable SharedArrayBuffer
+	ImageBitmap
 	ImageBitmap 1x1 non-transparent non-black
 	ImageBitmap 1x1 transparent black
 	ImageData 1x1 non-transparent non-black
@@ -106,6 +107,7 @@ html/webappapis/structured-clone/structured-clone.any.html
 	Object with non-writable property
 	Object with property on prototype
 	ObjectPrototype must lose its exotic-ness when cloned
+	OffscreenCanvas
 	RangeError object
 	ReferenceError object
 	RegExp empty

@@ -60,18 +60,27 @@ using canvas::Surface;
 constexpr std::size_t max_canvas_pixels = 64u * 1024u * 1024u;
 
 class ContextObject;
+class OffscreenCanvasObject;
 
 // A canvas element's own state, kept by its wrapper: its bitmap, its
 // context, whether anything of another origin has been drawn into it, and
-// the picture handed to the host.
+// the picture handed to the host. An OffscreenCanvas keeps one too, which
+// no host is shown.
 class CanvasStateObject final : public js::Object {
 public:
-    explicit CanvasStateObject(NodeWrapper& the_wrapper)
+    explicit CanvasStateObject(NodeWrapper* the_wrapper, OffscreenCanvasObject* the_offscreen = nullptr)
         : Object(nullptr, Class::Host)
-        , wrapper(&the_wrapper)
+        , wrapper(the_wrapper)
+        , offscreen(the_offscreen)
     {
     }
+    // The canvas it is the state of: one of the two.
     NodeWrapper* wrapper;
+    OffscreenCanvasObject* offscreen;
+    // An element whose control has gone to an OffscreenCanvas: what that
+    // one has drawn, which is what the element shows from then on.
+    std::shared_ptr<CanvasPlaceholder> placeholder;
+    std::uint64_t taken_at = 0; // CanvasPlaceholder::painted, as last read into the bitmap
     std::shared_ptr<Surface> surface;
     // The color space its 2D context was made with (HTML §4.12.5.1.1,
     // CanvasRenderingContext2DSettings): the bitmap's.
@@ -84,6 +93,8 @@ public:
     // The canvas's WebGL context, when that is the kind it has: what it
     // draws is brought into the bitmap when something reads the bitmap.
     js::Object* webgl = nullptr;
+    // Its ImageBitmapRenderingContext, when that is the kind it has.
+    js::Object* bitmap_renderer = nullptr;
     // The same picture with its colors straight, for a WebGL context that
     // keeps them so.
     std::shared_ptr<Bitmap> webgl_straight;
@@ -162,12 +173,58 @@ public:
     }
 };
 
+// An OffscreenCanvas (HTML section 4.12.5.3): its size, its state, and the
+// element it draws for, if one gave it its control.
+class OffscreenCanvasObject final : public EventTargetObject {
+public:
+    explicit OffscreenCanvasObject(js::Object* prototype)
+        : EventTargetObject(prototype)
+    {
+    }
+    double width = 0;
+    double height = 0;
+    CanvasStateObject* state = nullptr;
+    std::shared_ptr<CanvasPlaceholder> placeholder;
+    bool detached = false;
+    bool waiting = false; // in Internals::offscreen_canvases_drawn
+
+    void trace(js::Tracer& tracer) override
+    {
+        EventTargetObject::trace(tracer);
+        tracer.visit(state);
+    }
+};
+
+// An ImageBitmapRenderingContext (HTML section 4.12.5.2).
+class BitmapRendererObject final : public js::Object {
+public:
+    BitmapRendererObject(js::Object* prototype, CanvasStateObject& the_owner)
+        : Object(prototype, Class::Host)
+        , owner(&the_owner)
+    {
+    }
+    CanvasStateObject* owner;
+    void trace(js::Tracer& tracer) override
+    {
+        Object::trace(tracer);
+        tracer.visit(owner);
+    }
+};
+
 void CanvasStateObject::trace(js::Tracer& tracer)
 {
     Object::trace(tracer);
     tracer.visit(wrapper);
+    tracer.visit(offscreen);
     tracer.visit(context);
     tracer.visit(webgl);
+    tracer.visit(bitmap_renderer);
+}
+
+// The canvas a context's `canvas` attribute answers with.
+js::Value canvas_of(CanvasStateObject const& state)
+{
+    return state.wrapper ? js::Value::object(state.wrapper) : js::Value::object(state.offscreen);
 }
 
 class GradientObject final : public js::Object {
@@ -411,10 +468,17 @@ CanvasStateObject& state_of(Realm::Internals& in, dom::Element& element)
     CanvasStateObject* made = nullptr;
     {
         js::Heap::NoCollect const no_collect(in.interpreter.heap());
-        made = in.interpreter.heap().allocate<CanvasStateObject>(wrapper);
+        made = in.interpreter.heap().allocate<CanvasStateObject>(&wrapper);
         wrapper.keep_same_object("canvas state", made);
     }
     return *made;
+}
+
+std::pair<int, int> offscreen_size(OffscreenCanvasObject const& canvas)
+{
+    // (One too large for a bitmap gets none, as an element's does.)
+    double const most = 2147483647.0;
+    return { static_cast<int>(std::min(canvas.width, most)), static_cast<int>(std::min(canvas.height, most)) };
 }
 
 std::shared_ptr<Surface> make_surface(std::pair<int, int> size)
@@ -438,7 +502,7 @@ Surface& surface_of(CanvasStateObject& state)
 {
     if (!state.surface) {
         dom::Element* element = canvas_element(state);
-        state.surface = make_surface(element ? canvas_size(*element) : std::pair { 300, 150 });
+        state.surface = make_surface(element ? canvas_size(*element) : state.offscreen ? offscreen_size(*state.offscreen) : std::pair { 300, 150 });
         if (state.opaque)
             force_opaque(*state.surface);
     }
@@ -514,6 +578,14 @@ void touched(Realm::Internals& in, CanvasStateObject& state)
     if (state.opaque && state.surface)
         force_opaque(*state.surface);
     ++state.painted;
+    if (state.offscreen) {
+        // Shown by the element it draws for, once this turn of the loop is over.
+        if (state.offscreen->placeholder && !state.offscreen->waiting) {
+            state.offscreen->waiting = true;
+            in.offscreen_canvases_drawn.push_back(state.offscreen);
+        }
+        return;
+    }
     if (!state.listed) {
         state.listed = true;
         in.canvases.push_back(&state);
@@ -524,6 +596,17 @@ void touched(Realm::Internals& in, CanvasStateObject& state)
 // bitmap last had it is read into the bitmap. False when nothing changed.
 void bring_webgl(Realm::Internals& in, CanvasStateObject& state)
 {
+    if (state.placeholder) {
+        // What the OffscreenCanvas that draws for it has shown so far.
+        std::lock_guard<std::mutex> const lock(state.placeholder->mutex);
+        if (state.placeholder->picture && state.taken_at != state.placeholder->painted) {
+            state.taken_at = state.placeholder->painted;
+            state.surface = std::make_shared<Surface>(Surface::from_bitmap(*state.placeholder->picture));
+            state.origin_clean = state.placeholder->origin_clean;
+            ++state.painted;
+        }
+        return;
+    }
     if (!state.webgl || !webgl_changed(*state.webgl))
         return;
     std::pair<int, int> const size = webgl_buffer_size(*state.webgl);
@@ -822,6 +905,17 @@ Native source_picture(Realm::Internals& in, js::Value const& value, SourcePictur
             out.usable = true;
             return js::Value::undefined();
         }
+    }
+    if (auto* canvas = object_as<OffscreenCanvasObject>(value)) {
+        if (canvas->detached)
+            return in.throw_dom_exception("InvalidStateError", "The OffscreenCanvas has been transferred.");
+        Surface const& surface = surface_of(*canvas->state);
+        if (surface.width == 0 || surface.height == 0)
+            return in.throw_dom_exception("InvalidStateError", "The canvas has no pixels.");
+        out.surface = std::make_shared<Surface const>(surface);
+        out.origin_clean = canvas->state->origin_clean;
+        out.usable = true;
+        return js::Value::undefined();
     }
     if (auto* bitmap = object_as<ImageBitmapObject>(value)) {
         if (!bitmap->surface)
@@ -1451,13 +1545,15 @@ void install_path_methods(Realm::Internals& in, js::Object& prototype, bool on_c
     });
 }
 
-void install_context(Realm::Internals& in)
+// The members of a 2D context: an element's, or an OffscreenCanvas's, which
+// has no element to draw a focus ring for.
+void install_context(Realm::Internals& in, bool offscreen)
 {
-    js::Object* proto = define_interface(in, "CanvasRenderingContext2D", nullptr);
+    js::Object* proto = define_interface(in, offscreen ? "OffscreenCanvasRenderingContext2D" : "CanvasRenderingContext2D", nullptr);
     js::Object& context = *proto;
 
     context_attribute(in, context, "canvas", [](Realm::Internals&, ContextObject& c) -> Native {
-        return js::Value::object(c.owner->wrapper);
+        return canvas_of(*c.owner);
     });
     context_method(in, context, "getContextAttributes", 0, [](Realm::Internals& internals, ContextObject& c, Args) -> Native {
         js::Interpreter& interp = internals.interpreter;
@@ -1845,13 +1941,14 @@ void install_context(Realm::Internals& in)
         PathArgument const target = path_argument(c, args);
         return js::Value::boolean(canvas::point_in_stroke(*target.path, c.state.pen, c.state.draw.transform, (*v)[0], (*v)[1]));
     });
-    context_method(in, context, "drawFocusIfNeeded", 1, [](Realm::Internals& internals, ContextObject&, Args args) -> Native {
-        js::Value const element = is_path_object(js::argument(args, 0)) ? js::argument(args, 1) : js::argument(args, 0);
-        NodeWrapper* const wrapper = internals.wrapper_of(element);
-        if (!wrapper || !wrapper->node().is_element())
-            return internals.interpreter.throw_type_error("Failed to execute 'drawFocusIfNeeded': parameter is not of type 'Element'.");
-        return js::Value::undefined();
-    });
+    if (!offscreen) // (which has no element to ring)
+        context_method(in, context, "drawFocusIfNeeded", 1, [](Realm::Internals& internals, ContextObject&, Args args) -> Native {
+            js::Value const element = is_path_object(js::argument(args, 0)) ? js::argument(args, 1) : js::argument(args, 0);
+            NodeWrapper* const wrapper = internals.wrapper_of(element);
+            if (!wrapper || !wrapper->node().is_element())
+                return internals.interpreter.throw_type_error("Failed to execute 'drawFocusIfNeeded': parameter is not of type 'Element'.");
+            return js::Value::undefined();
+        });
     install_path_methods(in, context, true);
 
     // --- Line styles ---
@@ -2899,6 +2996,8 @@ void install_image_bitmap(Realm::Internals& in)
 
 // --- The canvas element ------------------------------------------------------------------
 
+Native context_of(Realm::Internals& in, CanvasStateObject& state, std::string_view id, Args args);
+
 Native get_context(Realm::Internals& in, dom::Element& element, Args args)
 {
     js::Interpreter& interp = in.interpreter;
@@ -2908,6 +3007,11 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
     if (!id)
         return std::nullopt;
     CanvasStateObject& state = state_of(in, element);
+    if (state.placeholder)
+        return in.throw_dom_exception("InvalidStateError",
+            "Failed to execute 'getContext' on 'HTMLCanvasElement': Cannot get context from a canvas that has transferred its control to offscreen.");
+    if (state.bitmap_renderer && *id != "bitmaprenderer")
+        return js::Value::null();
     if (is_webgl_context_id(*id)) {
         // A canvas has one kind of context for good: one drawn on in 2D
         // answers null for WebGL.
@@ -2924,7 +3028,30 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
         }
         return context;
     }
-    if (*id != "2d" || state.webgl) {
+    return context_of(in, state, *id, args);
+}
+
+// getContext's other kinds, for an element and for an OffscreenCanvas.
+Native context_of(Realm::Internals& in, CanvasStateObject& state, std::string_view id, Args args)
+{
+    js::Interpreter& interp = in.interpreter;
+    if (id == "bitmaprenderer" && !state.webgl && !state.context) {
+        if (state.bitmap_renderer)
+            return js::Value::object(state.bitmap_renderer);
+        bool alpha = true;
+        if (js::Value const options = js::argument(args, 1); options.is_object()) {
+            std::optional<js::Value> const got = interp.get(*options.as_object(), interp.key("alpha"));
+            if (!got)
+                return std::nullopt;
+            alpha = got->is_undefined() || js::Interpreter::to_boolean(*got);
+        }
+        state.bitmap_renderer = interp.heap().allocate<BitmapRendererObject>(in.prototype("ImageBitmapRenderingContext"), state);
+        state.opaque = !alpha;
+        surface_of(state);
+        touched(in, state);
+        return js::Value::object(state.bitmap_renderer);
+    }
+    if (id != "2d" || state.webgl || state.bitmap_renderer) {
         // A canvas that has a context answers null for any other kind,
         // and an id this engine makes no context for leaves the canvas
         // without one, free to make one later.
@@ -2977,7 +3104,7 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
     ContextObject* made = nullptr;
     {
         js::Heap::NoCollect const no_collect(interp.heap());
-        made = interp.heap().allocate<ContextObject>(in.prototype("CanvasRenderingContext2D"), state);
+        made = interp.heap().allocate<ContextObject>(in.prototype(state.offscreen ? "OffscreenCanvasRenderingContext2D" : "CanvasRenderingContext2D"), state);
         state.context = made;
     }
     made->alpha = alpha;
@@ -3034,6 +3161,227 @@ Native to_blob(Realm::Internals& in, dom::Element& element, Args args)
     return js::Value::undefined();
 }
 
+// --- OffscreenCanvas ----------------------------------------------------------------------
+
+OffscreenCanvasObject* new_offscreen(Realm::Internals& in, double width, double height, std::shared_ptr<CanvasPlaceholder> placeholder)
+{
+    js::Heap& heap = in.interpreter.heap();
+    js::Heap::NoCollect const no_collect(heap);
+    auto* const canvas = heap.allocate<OffscreenCanvasObject>(in.prototype("OffscreenCanvas"));
+    canvas->width = width;
+    canvas->height = height;
+    canvas->placeholder = std::move(placeholder);
+    canvas->state = heap.allocate<CanvasStateObject>(nullptr, canvas);
+    return canvas;
+}
+
+// [EnforceRange] unsigned long long.
+std::optional<double> canvas_length(js::Interpreter& interp, js::Value const& value)
+{
+    std::optional<double> const number = interp.to_number(value);
+    if (!number)
+        return std::nullopt;
+    double const whole = std::trunc(*number);
+    if (!std::isfinite(*number) || whole < 0 || whole > 9007199254740991.0) {
+        interp.throw_type_error("Value is outside the 'unsigned long long' value range.");
+        return std::nullopt;
+    }
+    return whole + 0.0;
+}
+
+Native set_dimension(Realm::Internals& in, dom::Element& element, std::string_view name, int fallback, js::Value const& value)
+{
+    std::optional<double> const number = in.interpreter.to_number(value);
+    if (!number)
+        return std::nullopt;
+    if (state_of(in, element).placeholder)
+        return in.throw_dom_exception("InvalidStateError",
+            "Failed to set the '" + std::string(name) + "' property on 'HTMLCanvasElement': Cannot resize canvas after call to transferControlToOffscreen().");
+    std::uint32_t const length = to_unsigned_long(*number);
+    set_attribute(in, element, name, std::to_string(length > 2147483647u ? static_cast<std::uint32_t>(fallback) : length));
+    return js::Value::undefined();
+}
+
+Native transfer_control(Realm::Internals& in, dom::Element& element, Args)
+{
+    CanvasStateObject& state = state_of(in, element);
+    if (state.placeholder)
+        return in.throw_dom_exception("InvalidStateError",
+            "Failed to execute 'transferControlToOffscreen' on 'HTMLCanvasElement': Cannot transfer control from a canvas for more than one time.");
+    if (state.context || state.webgl || state.bitmap_renderer)
+        return in.throw_dom_exception("InvalidStateError",
+            "Failed to execute 'transferControlToOffscreen' on 'HTMLCanvasElement': Cannot transfer control from a canvas that has a rendering context.");
+    auto const [width, height] = canvas_size(element);
+    auto placeholder = std::make_shared<CanvasPlaceholder>();
+    placeholder->wake = in.agent.wake_loop;
+    state.placeholder = placeholder;
+    surface_of(state);
+    touched(in, state);
+    return js::Value::object(new_offscreen(in, width, height, std::move(placeholder)));
+}
+
+// The bitmap of an OffscreenCanvas thrown away for a clear one of its size,
+// its 2D context with it as it was when made.
+void clear_offscreen(Realm::Internals& in, OffscreenCanvasObject& canvas)
+{
+    CanvasStateObject& state = *canvas.state;
+    state.surface.reset();
+    state.origin_clean = true;
+    if (state.context)
+        reset_context(*state.context);
+    if (state.context || state.bitmap_renderer) {
+        surface_of(state);
+        touched(in, state);
+    }
+}
+
+void install_offscreen(Realm::Internals& in)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Object* const renderer = define_interface(in, "ImageBitmapRenderingContext", nullptr);
+    define_getter(in, *renderer, "canvas", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        auto* const self = object_as<BitmapRendererObject>(this_value);
+        return self ? Native(canvas_of(*self->owner)) : interp.throw_type_error("Illegal invocation");
+    });
+    define_operation(interpreter, *renderer, "transferFromImageBitmap", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        auto* const self = object_as<BitmapRendererObject>(this_value);
+        if (!self)
+            return interp.throw_type_error("Illegal invocation");
+        if (args.empty())
+            return not_enough(interp, "transferFromImageBitmap", "ImageBitmapRenderingContext", 1, 0);
+        CanvasStateObject& state = *self->owner;
+        if (args[0].is_nullish()) {
+            state.surface.reset();
+            state.origin_clean = true;
+            surface_of(state);
+            touched(internals, state);
+            return js::Value::undefined();
+        }
+        auto* const bitmap = object_as<ImageBitmapObject>(args[0]);
+        if (!bitmap)
+            return interp.throw_type_error("Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': parameter 1 is not of type 'ImageBitmap'.");
+        if (!bitmap->surface)
+            return internals.throw_dom_exception("InvalidStateError", "The input ImageBitmap has been detached.");
+        state.surface = std::make_shared<Surface>(*bitmap->surface);
+        state.origin_clean = bitmap->origin_clean;
+        close_image_bitmap(*bitmap);
+        touched(internals, state);
+        return js::Value::undefined();
+    });
+
+    js::Object* const canvas = define_interface(in, "OffscreenCanvas", in.prototype("EventTarget"),
+        [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            if (args.size() < 2)
+                return not_enough(interp, "OffscreenCanvas", "OffscreenCanvas", 2, args.size());
+            std::optional<double> const width = canvas_length(interp, args[0]);
+            std::optional<double> const height = width ? canvas_length(interp, args[1]) : std::nullopt;
+            if (!height)
+                return std::nullopt;
+            return js::Value::object(new_offscreen(internals_of(interp), *width, *height, nullptr));
+        },
+        2);
+    for (auto const& [name, member] : { std::pair { "width", &OffscreenCanvasObject::width }, std::pair { "height", &OffscreenCanvasObject::height } }) {
+        define_getter(
+            in, *canvas, name,
+            [member](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+                auto* const self = object_as<OffscreenCanvasObject>(this_value);
+                return self ? Native(js::Value::number(self->*member)) : interp.throw_type_error("Illegal invocation");
+            },
+            [member](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                auto* const self = object_as<OffscreenCanvasObject>(this_value);
+                if (!self)
+                    return interp.throw_type_error("Illegal invocation");
+                std::optional<double> const length = canvas_length(interp, js::argument(args, 0));
+                if (!length)
+                    return std::nullopt;
+                if (self->detached)
+                    return js::Value::undefined();
+                self->*member = *length;
+                clear_offscreen(internals_of(interp), *self);
+                return js::Value::undefined();
+            });
+    }
+    define_operation(interpreter, *canvas, "getContext", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        auto* const self = object_as<OffscreenCanvasObject>(this_value);
+        if (!self)
+            return interp.throw_type_error("Illegal invocation");
+        if (args.empty())
+            return not_enough(interp, "getContext", "OffscreenCanvas", 1, 0);
+        std::optional<std::string> const id = internals.to_utf8(args[0]);
+        if (!id)
+            return std::nullopt;
+        // OffscreenRenderingContextId, an enumeration: another word is an error.
+        if (*id != "2d" && *id != "bitmaprenderer" && *id != "webgl" && *id != "webgl2" && *id != "webgpu")
+            return interp.throw_type_error("Failed to execute 'getContext' on 'OffscreenCanvas': The provided value '" + *id
+                + "' is not a valid enum value of type OffscreenRenderingContextType.");
+        if (self->detached)
+            return internals.throw_dom_exception("InvalidStateError", "Failed to execute 'getContext' on 'OffscreenCanvas': OffscreenCanvas object is detached.");
+        return context_of(internals, *self->state, *id, args);
+    });
+    define_operation(interpreter, *canvas, "transferToImageBitmap", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        auto* const self = object_as<OffscreenCanvasObject>(this_value);
+        if (!self)
+            return interp.throw_type_error("Illegal invocation");
+        if (self->detached)
+            return internals.throw_dom_exception("InvalidStateError", "Cannot transfer an ImageBitmap from a detached OffscreenCanvas");
+        CanvasStateObject& state = *self->state;
+        if (!state.context && !state.bitmap_renderer)
+            return internals.throw_dom_exception("InvalidStateError", "Cannot transfer an ImageBitmap from an OffscreenCanvas with no context");
+        surface_of(state);
+        std::shared_ptr<Surface const> const taken = std::exchange(state.surface, nullptr);
+        js::Value const bitmap = new_image_bitmap(internals, taken, state.origin_clean);
+        surface_of(state);
+        touched(internals, state);
+        return bitmap;
+    });
+    define_promise_operation(interpreter, *canvas, "convertToBlob", 0, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        auto* const self = object_as<OffscreenCanvasObject>(this_value);
+        if (!self)
+            return interp.throw_type_error("Illegal invocation");
+        // ImageEncodeOptions' members, read in order; PNG whatever is asked,
+        // which the specification allows an engine that encodes no other.
+        js::Value const options = js::argument(args, 0);
+        if (!options.is_nullish() && !options.is_object())
+            return interp.throw_type_error("Failed to execute 'convertToBlob' on 'OffscreenCanvas': The provided value is not of type 'ImageEncodeOptions'.");
+        if (options.is_object()) {
+            for (char const* const name : { "quality", "type" }) {
+                std::optional<js::Value> const got = interp.get(*options.as_object(), interp.key(name));
+                if (!got || (!got->is_undefined() && (name[0] == 'q' ? !interp.to_number(*got) : !internals.to_utf8(*got))))
+                    return std::nullopt;
+            }
+        }
+        if (self->detached)
+            return internals.throw_dom_exception("InvalidStateError", "OffscreenCanvas object is detached.");
+        if (!self->state->origin_clean)
+            return internals.throw_dom_exception("SecurityError", "Tainted OffscreenCanvas may not be exported.");
+        Surface const& surface = surface_of(*self->state);
+        if (surface.width == 0 || surface.height == 0)
+            return internals.throw_dom_exception("IndexSizeError", "The size of the OffscreenCanvas is zero.");
+        std::vector<std::uint8_t> png = encode_canvas(surface);
+        js::Interpreter::Roots const roots(interp);
+        std::optional<js::PromiseCapability> const capability
+            = js::new_promise_capability(interp, js::Value::object(interp.intrinsics().promise_constructor));
+        if (!capability)
+            return std::nullopt;
+        interp.root(capability->promise);
+        auto resolve = std::make_shared<js::Persistent>(interp.heap(), capability->resolve);
+        internals.post_task([&internals, resolve, png = std::move(png)]() mutable {
+            Realm::Internals::Entry const entry(internals);
+            js::Interpreter::Roots const task_roots(internals.interpreter);
+            js::Value const arguments[1] = { js::Value::object(new_blob(internals, std::move(png), "image/png")) };
+            internals.interpreter.root(arguments[0]);
+            (void)internals.interpreter.call(resolve->value(), js::Value::undefined(), arguments);
+        });
+        return capability->promise;
+    });
+    static constexpr std::string_view events[] = { "contextlost", "contextrestored" };
+    define_event_handlers(in, *canvas, events);
+}
+
 } // namespace
 
 void install_canvas(Realm::Internals& in)
@@ -3044,12 +3392,98 @@ void install_canvas(Realm::Internals& in)
         element_method(in, canvas, "getContext", 1, get_context);
         element_method(in, canvas, "toDataURL", 0, to_data_url);
         element_method(in, canvas, "toBlob", 1, to_blob);
+        element_method(in, canvas, "transferControlToOffscreen", 0, transfer_control);
+        // Reflected as unsigned longs, but by a canvas whose control has
+        // gone to an OffscreenCanvas, whose size is that one's to change.
+        element_accessor(
+            in, canvas, "width", [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::number(canvas_size(e).first); },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native { return set_dimension(internals, e, "width", 300, value); });
+        element_accessor(
+            in, canvas, "height", [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::number(canvas_size(e).second); },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native { return set_dimension(internals, e, "height", 150, value); });
+        install_context(in, false);
     }
-    install_context(in);
+    install_context(in, true);
     install_gradient_pattern_path(in);
     install_image_data(in);
-    if (in.worker == nullptr)
-        install_image_bitmap(in);
+    install_image_bitmap(in);
+    install_offscreen(in);
+}
+
+void size_placeholder_canvases(Realm::Internals& in)
+{
+    for (std::size_t i = 0; i < in.canvases.size(); ++i) {
+        auto& state = static_cast<CanvasStateObject&>(*in.canvases[i]);
+        dom::Element* const element = state.placeholder ? canvas_element(state) : nullptr;
+        if (!element)
+            continue;
+        std::optional<std::pair<int, int>> size;
+        {
+            std::lock_guard<std::mutex> const lock(state.placeholder->mutex);
+            if (state.placeholder->painted != 0)
+                size = state.placeholder->size;
+        }
+        if (!size || *size == canvas_size(*element))
+            continue;
+        set_attribute(in, *element, "width", std::to_string(size->first));
+        set_attribute(in, *element, "height", std::to_string(size->second));
+    }
+}
+
+void show_offscreen_canvases(Realm::Internals& in)
+{
+    if (in.offscreen_canvases_drawn.empty())
+        return;
+    std::vector<js::Object*> const drawn = std::exchange(in.offscreen_canvases_drawn, {});
+    for (js::Object* const object : drawn) {
+        auto& canvas = static_cast<OffscreenCanvasObject&>(*object);
+        canvas.waiting = false;
+        if (canvas.detached || !canvas.placeholder)
+            continue;
+        Surface const& surface = surface_of(*canvas.state);
+        auto picture = surface.width == 0 || surface.height == 0 ? nullptr : std::make_shared<Bitmap const>(surface.to_srgb_bitmap());
+        std::function<void()> wake;
+        {
+            std::lock_guard<std::mutex> const lock(canvas.placeholder->mutex);
+            canvas.placeholder->picture = std::move(picture);
+            canvas.placeholder->origin_clean = canvas.state->origin_clean;
+            canvas.placeholder->size = offscreen_size(canvas);
+            ++canvas.placeholder->painted;
+            wake = canvas.placeholder->wake;
+        }
+        if (wake)
+            wake();
+    }
+}
+
+std::optional<OffscreenCanvasCopy> offscreen_canvas_copy(js::Object const& object)
+{
+    auto const* const canvas = dynamic_cast<OffscreenCanvasObject const*>(&object);
+    if (!canvas)
+        return std::nullopt;
+    OffscreenCanvasCopy copy;
+    copy.width = canvas->width;
+    copy.height = canvas->height;
+    copy.placeholder = canvas->placeholder;
+    copy.detached = canvas->detached;
+    copy.has_context = canvas->state->context || canvas->state->webgl || canvas->state->bitmap_renderer;
+    return copy;
+}
+
+js::Value offscreen_canvas_from_copy(Realm::Internals& in, OffscreenCanvasCopy const& copy)
+{
+    return js::Value::object(new_offscreen(in, copy.width, copy.height, copy.placeholder));
+}
+
+void detach_offscreen_canvas(js::Object& object)
+{
+    if (auto* const canvas = dynamic_cast<OffscreenCanvasObject*>(&object)) {
+        canvas->detached = true;
+        canvas->width = 0;
+        canvas->height = 0;
+        canvas->placeholder.reset();
+        canvas->state->surface.reset();
+    }
 }
 
 void canvas_size_changed(Realm::Internals& in, dom::Element& element)
@@ -3058,7 +3492,7 @@ void canvas_size_changed(Realm::Internals& in, dom::Element& element)
     if (!wrapper)
         return;
     auto* state = static_cast<CanvasStateObject*>(wrapper->same_object("canvas state"));
-    if (!state)
+    if (!state || state->placeholder)
         return;
     if (state->webgl) {
         // A new drawing buffer, cleared, at the size the context can make
@@ -3097,7 +3531,7 @@ Native texture_picture(Realm::Internals& in, js::Value const& source, TexturePic
         out.usable = length == static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height) * 4;
         return js::Value::undefined();
     }
-    bool const known = object_as<ImageBitmapObject>(source) != nullptr;
+    bool const known = object_as<ImageBitmapObject>(source) != nullptr || object_as<OffscreenCanvasObject>(source) != nullptr;
     NodeWrapper* const wrapper = known ? nullptr : in.wrapper_of(source);
     bool const element = wrapper && wrapper->node().is_element();
     if (!known && !(element && (static_cast<dom::Element&>(wrapper->node()).is_html("img") || static_cast<dom::Element&>(wrapper->node()).is_html("canvas")
@@ -3132,6 +3566,7 @@ Native texture_picture(Realm::Internals& in, js::Value const& source, TexturePic
 
 std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
 {
+    show_offscreen_canvases(in);
     // The tree changed since the list was made: the canvases in it now,
     // any of them drawn on while out of it included.
     if (in.canvases_found_at != in.mutations) {
@@ -3144,7 +3579,7 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
                 auto& element = static_cast<dom::Element&>(node);
                 if (element.is_html("canvas") && element.wrapper) {
                     if (auto* wrapper = dynamic_cast<NodeWrapper*>(element.wrapper)) {
-                        if (auto* state = static_cast<CanvasStateObject*>(wrapper->same_object("canvas state")); state && state->surface) {
+                        if (auto* state = static_cast<CanvasStateObject*>(wrapper->same_object("canvas state")); state && (state->surface || state->placeholder)) {
                             state->listed = true;
                             in.canvases.push_back(state);
                         }
@@ -3160,7 +3595,11 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
     for (js::Object* object : in.canvases) {
         auto& state = *static_cast<CanvasStateObject*>(object);
         dom::Element* element = canvas_element(state);
-        if (!element || &element->root() != in.document || !state.surface)
+        if (!element || &element->root() != in.document)
+            continue;
+        if (state.placeholder)
+            bring_webgl(in, state);
+        if (!state.surface)
             continue;
         // What a WebGL context drew since the canvas was last shown is
         // taken now, and its drawing buffer cleared as one shown is. A
@@ -3194,6 +3633,8 @@ void trace_canvases(Realm::Internals const& in, js::Tracer& tracer)
 {
     for (js::Object* const state : in.canvases)
         tracer.visit(state);
+    for (js::Object* const canvas : in.offscreen_canvases_drawn)
+        tracer.visit(canvas);
 }
 
 bool image_fetch_pending(Realm::Internals& in, dom::Element& image)

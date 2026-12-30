@@ -385,6 +385,8 @@ html/canvas/element/drawing-images-to-the-canvas/2d.drawImage.clip.html
 	Canvas test: 2d.drawImage.clip
 html/canvas/element/drawing-images-to-the-canvas/2d.drawImage.composite.html
 	Canvas test: 2d.drawImage.composite
+html/canvas/element/drawing-images-to-the-canvas/2d.drawImage.detachedcanvas.html
+	drawImage with detached OffscreenCanvas as the source should throw exception
 html/canvas/element/drawing-images-to-the-canvas/2d.drawImage.floatsource.html
 	Canvas test: 2d.drawImage.floatsource
 html/canvas/element/drawing-images-to-the-canvas/2d.drawImage.incomplete.emptysrc.html
@@ -975,6 +977,19 @@ html/canvas/element/fill-and-stroke-styles/2d.strokeStyle.default.html
 	Canvas test: 2d.strokeStyle.default
 html/canvas/element/filters/2d.filter.layers.blur.exceptions.tentative.html
 	Test exceptions on gaussianBlur filter
+html/canvas/element/global-hdr-headroom/attribute.html
+	attribute
+html/canvas/element/global-hdr-headroom/clli-mdcv-png.html
+	CLLI 100, MDCV 5000
+	CLLI 500
+	MDCV 5000
+	No CLLI or MDCV
+html/canvas/element/global-hdr-headroom/iso21496-1-jpg.html
+	base Rec2100 HLG, use base primaries
+	base Rec2100 PQ, alternate has no profile, use alternate primaries
+	base Rec2100 PQ, use base primaries
+	base sRGB, alternate Rec2020, use alternate primaries
+	base sRGB, use base primaries
 html/canvas/element/layers/2d.layer.valid-calls.restore.html
 	No exception raised on lone restore() calls.
 html/canvas/element/layers/2d.layer.valid-calls.save.html
@@ -1454,6 +1469,8 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-flipY.html
 	createImageBitmap from a vector HTMLImageElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement imageOrientation: "flipY", and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
+html/canvas/element/manual/imagebitmap/createImageBitmap-in-worker-transfer.html
+	Transfer ImageBitmap created in worker
 html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html
 	createImageBitmap with a bitmap HTMLImageElement source and a value between 0 and 1 in resizeHeight
 	createImageBitmap with a bitmap HTMLImageElement source and a value between 0 and 1 in resizeWidth
@@ -1488,6 +1505,7 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html
 	createImageBitmap with an HTMLVideoElement source and oversized (unallocatable) crop region
 html/canvas/element/manual/imagebitmap/createImageBitmap-origin.sub.html
 	cross-origin HTMLImageElement: origin unclear 2dContext.drawImage
+	cross-origin HTMLImageElement: origin unclear bitmaprenderer.transferFromImageBitmap
 	cross-origin HTMLImageElement: origin unclear getImageData
 html/canvas/element/manual/imagebitmap/createImageBitmap-premultiplyAlpha.html
 	createImageBitmap: from Canvas2D willReadFrequently:false, default, drawn to canvas

@@ -105,6 +105,7 @@ struct SerializedMessage {
         std::shared_ptr<PortChannel> channel;
         int channel_end = 0;
         std::shared_ptr<ImageBitmapCopy const> bitmap; // a transferred ImageBitmap's pictures
+        std::shared_ptr<OffscreenCanvasCopy const> canvas; // a transferred OffscreenCanvas
     };
     std::vector<Record> records;
     // A WebAssembly.Module is serializable but not for storage (WebAssembly
@@ -635,7 +636,7 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
             && static_cast<js::ArrayBufferObject const*>(entry)->is_shared();
         bool const transferable = entry != nullptr && !shared
             && (entry->class_id() == js::Object::Class::ArrayBuffer || dynamic_cast<MessagePortObject*>(entry) != nullptr
-                || image_bitmap_copy(*entry).has_value());
+                || image_bitmap_copy(*entry).has_value() || offscreen_canvas_copy(*entry).has_value());
         if (!transferable) {
             data_clone_error(in, "Value at index " + std::to_string(i) + " does not have a transferable type.");
             return nullptr;
@@ -675,6 +676,17 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
             }
             holder.bitmap = std::make_shared<ImageBitmapCopy const>(std::move(*bitmap));
             close_image_bitmap(*transfer[i].as_object());
+        } else if (std::optional<OffscreenCanvasCopy> canvas = offscreen_canvas_copy(*transfer[i].as_object())) {
+            if (canvas->detached) {
+                data_clone_error(in, "OffscreenCanvas at index " + std::to_string(i) + " is already detached.");
+                return nullptr;
+            }
+            if (canvas->has_context) {
+                (void)in.throw_dom_exception("InvalidStateError", "OffscreenCanvas at index " + std::to_string(i) + " has a rendering context and cannot be transferred.");
+                return nullptr;
+            }
+            holder.canvas = std::make_shared<OffscreenCanvasCopy const>(std::move(*canvas));
+            detach_offscreen_canvas(*transfer[i].as_object());
         } else {
             auto& buffer = static_cast<js::ArrayBufferObject&>(*transfer[i].as_object());
             if (buffer.is_detached()) {
@@ -770,6 +782,10 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
             }
             if (holder.bitmap) {
                 result.transferred.push_back(interp.root(image_bitmap_from_copy(target, *holder.bitmap)));
+                continue;
+            }
+            if (holder.canvas) {
+                result.transferred.push_back(interp.root(offscreen_canvas_from_copy(target, *holder.canvas)));
                 continue;
             }
             std::optional<double> maximum;

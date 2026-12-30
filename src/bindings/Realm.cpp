@@ -2636,6 +2636,8 @@ void install_interfaces(Realm::Internals& in)
             step("workers", [&] { install_workers(in); });
             install_worker_scope(in, language_globals);
             install_indexeddb(in);
+            step("geometry", [&] { install_geometry(in); });
+            step("canvas", [&] { install_canvas(in); });
             return;
         }
         InterfaceGroup const& group = interface_groups[i];
@@ -5845,6 +5847,8 @@ bool Realm::run_pending()
     // observers, after the layout that measured them.
     auto const observe = [](auto const& self, Internals& realm) -> bool {
         bool any = false;
+        size_placeholder_canvases(realm);
+        show_offscreen_canvases(realm);
         realm.fold_world_mutations();
         if (!realm.interpreter.terminated() && update_intersection_observations(realm))
             any = true;
