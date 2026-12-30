@@ -31,6 +31,14 @@ var fake = Object.create(Uint8Array.prototype);
 class Sub extends Uint8Array { } class Told extends Uint8Array { get length() { return "told " + super.length; } }
 [own, fake, new Sub(6), new Told(6), [1, 2], "abc", { length: 9 }, {}, 5, null, undefined, function (a, b) { }, new Proxy(u, {}), Uint8Array.prototype, new DataView(new ArrayBuffer(4)), u].forEach(function (x) { log.push(why(len, x)); });
 for (var r = 0; r < 300; r++) if (len(u) !== 100) log.push("wrong at " + r);
+// Every other kind of object given a typed array's prototype, at a site that has only seen typed arrays: an array and a string keep a length of their own.
+function given(x) { return Object.setPrototypeOf(x, Uint8Array.prototype); } function passed() { return arguments; }
+[function () { return given([1, 2, 3]); }, function () { return given(new String("four")); }, function () { return given(passed(1, 2)); }, function () { return given({}); }, function () { return given(new Date(0)); },
+  function () { return given(new Map()); }, function () { return given(new DataView(new ArrayBuffer(8))); }, function () { return given(new ArrayBuffer(8)); }, function () { return Object.create(Uint8Array.prototype); },
+  function () { return Reflect.construct(Object, [], Uint8Array); }, function () { return Reflect.construct(Array, [1, 2, 3, 4, 5], Uint8Array); }, function () { return Reflect.construct(String, ["six666"], Uint8Array); }].forEach(function (make) {
+  var f = new Function("a", "return a.length;"), g = new Function("a", "'use strict'; a.length = 1; return a.length;"); for (var r = 0; r < 400; r++) { f(u); if (r < 40) why(g, u); }
+  log.push([why(f, make()), why(f, u), why(f, make()), why(g, make()), why(g, u)].join());
+});
 // The sizes.
 var m = new Map(), s = new Set(), sum = 0; for (var r = 0; r < 500; r++) { m.set(r % 90, r); s.add(r % 70); if (r % 50 == 49) { m.delete(3); s.clear(); } sum += size(m) * 1000 + size(s); } log.push(sum);
 [m, s, new WeakMap(), {}, new (class extends Map { })([[1, 2]]), Object.create(Map.prototype), Map.prototype, 1, null, m].forEach(function (x) { log.push(why(size, x)); });

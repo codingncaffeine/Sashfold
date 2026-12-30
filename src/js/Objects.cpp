@@ -265,6 +265,7 @@ std::uint8_t root_flags(Object::Class class_id)
     switch (class_id) {
     case Object::Class::Array:
     case Object::Class::String:
+        return Shape::IndexedWithLength;
     case Object::Class::TypedArray:
     case Object::Class::Arguments:
         return Shape::Indexed;
@@ -729,7 +730,7 @@ void Object::become_dictionary()
 
 void Object::mark_uncacheable()
 {
-    auto const flags = static_cast<std::uint8_t>(m_shape->flags() | Shape::Uncacheable);
+    auto const flags = static_cast<std::uint8_t>((m_shape->flags() & ~Shape::Indexed) | Shape::Uncacheable);
     if (m_shape->is_dictionary()) {
         m_shape->set_flags(flags);
         changed(nullptr, true);

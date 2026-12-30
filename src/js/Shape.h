@@ -156,6 +156,11 @@ public:
     // string wrapper, a typed array, an arguments object): a cache may
     // take the storage's word for any other name.
     static constexpr std::uint8_t Indexed = 64;
+    // Both together: an indexed object with a `length` of its own that is
+    // not in its storage (an array, a string wrapper). It must never share
+    // a shape with one that has none (a typed array), whose cached `length`
+    // comes from up its chain, whatever prototype either is given.
+    static constexpr std::uint8_t IndexedWithLength = Indexed | Uncacheable;
     // A dictionary that is some object's prototype: any change to it moves
     // its heap's prototype epoch, which every cached lookup up a chain is
     // made under.
@@ -173,7 +178,7 @@ public:
     std::uint8_t pending() const { return static_cast<std::uint8_t>(m_flags & PendingMask); }
     bool is_dictionary() const { return (m_flags & Dictionary) != 0; }
     bool is_extensible() const { return (m_flags & NotExtensible) == 0; }
-    bool is_uncacheable() const { return (m_flags & Uncacheable) != 0; }
+    bool is_uncacheable() const { return (m_flags & IndexedWithLength) == Uncacheable; }
     bool is_indexed() const { return (m_flags & Indexed) != 0; }
     bool is_prototype() const { return (m_flags & Prototype) != 0; }
     // A dictionary's count of the changes made to what it has (a property

@@ -4119,7 +4119,7 @@ bool array_walk_facts(Interpreter::Impl& impl, jit::ArrayWalk* out)
     // The shape an array of this realm has while it has no property of
     // its own: the one a new array is given (ArrayObject's constructor
     // asks for the same root).
-    Shape* const shape = Shape::root(impl.heap(), i.array_prototype, Shape::Indexed);
+    Shape* const shape = Shape::root(impl.heap(), i.array_prototype, Shape::IndexedWithLength);
     if (shape == nullptr || shape->is_dictionary() || shape->count() != 0 || shape->prototype() != i.array_prototype)
         return false;
     out->realm = &current;
