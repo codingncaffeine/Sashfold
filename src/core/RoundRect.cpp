@@ -41,8 +41,10 @@ float curve_inset(float from_edge, float along, float across)
         return 0;
     float const remaining = (across - from_edge) / across;
     float const squared = 1.0f - remaining * remaining;
+    // (On the edge itself the curve has only just begun: all of it is still
+    // to come.)
     if (squared <= 0)
-        return 0;
+        return along;
     return along - along * std::sqrt(squared);
 }
 

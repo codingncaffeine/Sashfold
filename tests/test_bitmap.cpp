@@ -113,7 +113,7 @@ int main()
     rounded.draw_scaled_opaque(Bitmap(1, 1, Color::rgb(255, 255, 255)), Rect { 0, 0, 10, 10 });
     CHECK(rounded.pixel(0, 0) == Color::rgb(255, 0, 0));
     CHECK(rounded.pixel(5, 5) == Color::rgb(255, 255, 255));
-    CHECK(rounded.pixel(5, 0) == Color::rgb(255, 255, 255));
+    CHECK(rounded.pixel(5, 0).g > 240 && rounded.pixel(5, 0).g < 255); // the curve bends away from the edge within the pixel
     Color const edge = rounded.pixel(1, 1);
     CHECK(edge.r == 255 && edge.g > 0 && edge.g < 255);
 

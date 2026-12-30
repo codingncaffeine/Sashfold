@@ -308,5 +308,19 @@ int main()
         CHECK(same(canvas.pixel(1, 140 + 1), Color::rgb(255, 255, 255)));
     }
 
+    // A circle is the same at its top as at its foot and its sides, where it
+    // stands on whole pixels too: the row its curve only just reaches is
+    // not one straight line.
+    {
+        RoundedRect circle = RoundedRect::of(Rect { 10, 20, 200, 200 });
+        circle.top_left_x = circle.top_left_y = circle.top_right_x = circle.top_right_y = 100;
+        circle.bottom_left_x = circle.bottom_left_y = circle.bottom_right_x = circle.bottom_right_y = 100;
+        circle.settle();
+        for (int x = 0; x < 200; ++x)
+            CHECK_EQ(static_cast<int>(circle.coverage(10 + x, 20)), static_cast<int>(circle.coverage(10 + x, 219)));
+        CHECK(circle.coverage(10 + 100, 20) > 250);
+        CHECK(circle.coverage(10 + 90, 20) > 100 && circle.coverage(10 + 90, 20) < 180); // about half: 10 squared over 200
+    }
+
     return sashfold::test::report("rounded corners");
 }
