@@ -6,13 +6,13 @@ script tests/shell/extension-listeners.script
 control kinds
 file src/ext/Requests.cpp
 fails 31
-plant s~            if \(listener\.types != 0 && \(listener\.types & static_cast<std::uint16_t>\(pass\.type\)\) == 0\)\n                continue;~            if (false)\n                continue;~
+plant s~    if \(listener\.types != 0 && \(listener\.types & static_cast<std::uint16_t>\(pass\.type\)\) == 0\)\n        return false;~    if (false)\n        return false;~
 
 # No request says which tab it was made in.
 control tab
 file src/ui/ShellLoader.cpp
 fails 25
-plant s~    watch->tab = net::current_request_owner\(\)\.tab;~    watch->tab = -1;~
+plant s~    watch->tab = owner\.tab;~    watch->tab = -1;~
 
 # A navigation an extension refused is shown as one a filter list refused.
 control page

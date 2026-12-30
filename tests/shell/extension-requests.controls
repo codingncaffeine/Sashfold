@@ -6,7 +6,7 @@ script tests/shell/extension-requests.script
 control tab
 file src/ui/ShellLoader.cpp
 fails 25 36 43
-plant s~    watch->tab = net::current_request_owner\(\)\.tab;~    watch->tab = -1;~
+plant s~    watch->tab = owner\.tab;~    watch->tab = -1;~
 
 # What the rules did in a tab's page is counted on into the next.
 control count

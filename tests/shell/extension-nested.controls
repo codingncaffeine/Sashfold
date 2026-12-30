@@ -1,0 +1,9 @@
+# Planted-fault controls for tests/shell/extension-nested.script: a frame of an extension's own page has the extension's API, wherever it is.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-nested.script
+
+# Only a tab's own page has the API.
+control frames
+file src/bindings/Realm.cpp
+fails 14 20 25
+plant s~    if \(in\.hooks\.extension\)\n        step\("extension_api"~    if (in.hooks.extension && in.parent_realm == nullptr)\n        step("extension_api"~

@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/extension-permissions.script: an extension may ask only after a press, a refusal grants nothing, an allowance is kept and told of, what neither browser asks about is granted at once, and what the extension was added with stays.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-permissions.script
+
+# An extension may ask without a press of the reader's.
+control unpressed
+file src/ui/Browser.cpp
+fails 17 27
+plant s~        if \(!acted\) \{\n            answer\.error = firefox \? "permissions\.request may only~        if (false && !acted) {\n            answer.error = firefox ? "permissions.request may only~
+
+# A refusal grants what was asked for all the same.
+control refused
+file src/ui/Browser.cpp
+fails 27 30 34 36 40
+plant s~        bool const done = allowed && extensions->grant\(ask\.extension, ask\.wanted\)\.has_value\(\);~        bool const done = (allowed || true) && extensions->grant(ask.extension, ask.wanted).has_value();~
+
+# What needs no question is said to be granted, and is not.
+control quiet
+file src/ui/Browser.cpp
+fails 75
+plant s~            if \(!missing\.empty\(\)\)\n                extensions->grant\(installed\.id, missing\);~            static_cast<void>(missing);~
+
+# What the extension was added with can be taken from it by itself.
+control required
+file src/ui/Browser.cpp
+fails 72
+plant s~            if \(required && !firefox\) \{~            if (false && required && !firefox) {~
+
+# What the manifest does not name may be asked for.
+control unnamed
+file src/ui/Browser.cpp
+fails 63 64 88
+plant s~        if \(std::optional<std::string> const left_out = ext::not_offered\(loaded\.manifest, \*wanted\)\) \{~        if (std::optional<std::string> const left_out = ext::not_offered(loaded.manifest, *wanted); false && left_out) {~

@@ -12,7 +12,7 @@ plant s~bindings::Realm& where = script\.world == ext::ScriptWorld::Main \? main
 control start
 file src/ui/Browser.cpp
 fails 128 134
-plant s~            if \(Tab\* const owner = tab_of\(document\)\)\n                run_content_scripts\(\*owner, ext::RunAt::DocumentStart\);~            static_cast<void>(document);~
+plant s~                navigation_arrived\(\*owner\);\n                run_content_scripts\(\*owner, ext::RunAt::DocumentStart\);~                navigation_arrived(*owner);~
 
 # What is typed while a popup is open goes to the tab under it.
 control keys
@@ -20,11 +20,11 @@ file src/ui/Browser.cpp
 fails 208
 plant s~    if \(Impl::Tab\* const its = m_impl->panel_tab\(\)\) \{\n        m_impl->ask\(\*its, \[code_point\]~    if (Impl::Tab* const its = nullptr) {\n        m_impl->ask(*its, [code_point]~
 
-# A popup is as wide as its content alone, with no room for the margin after it.
+# A popup is as wide as the room it has, and not as its content asks.
 control width
 file src/ui/Browser.cpp
-fails 199 245
-plant s~said\.wanted_width = static_cast<int>\(std::ceil\(reach \+ before\)\);~said.wanted_width = static_cast<int>(std::ceil(reach + 0 * before));~
+fails 199 202 203 204 205 207 208 210 212 245
+plant s~float const across = firefox \? tab\.content_widths\.max : tab\.content_widths\.min;~float const across = 0 * (firefox ? tab.content_widths.max : tab.content_widths.min);~
 
 # A press beside a popup leaves it open.
 control outside

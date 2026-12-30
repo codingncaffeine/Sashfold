@@ -32,7 +32,7 @@
 # A control MATCHES when the planted tree builds,
 # the script fails, and the lines that failed are exactly `fails`. Anything
 # else — the plant landing nowhere or twice, the build breaking, the script
-# passing, other lines failing — is reported as what it is, and the run
+# passing or never ending, other lines failing — is reported as what it is, and the run
 # fails. The source is put back from a copy after every control, on any
 # exit, and at the start of a run that finds a copy left by one that was
 # killed; at the end it is compared byte for byte and the tree rebuilt.
@@ -130,11 +130,12 @@ run_control() {
     local program
     program=$(program_of "$target")
     # shellcheck disable=SC2086
-    (cd "$logs" && env $environment "$program" --script "$root/$script" $there_args --downloads "$root/$build/test-downloads") > "$logs/$name.run.log" 2>&1
+    (cd "$logs" && env $environment timeout "${CONTROL_TIMEOUT:-300}" "$program" --script "$root/$script" $there_args --downloads "$root/$build/test-downloads") > "$logs/$name.run.log" 2>&1
     local rc=$?
     local got
     got=$(grep -o "^FAIL line [0-9]*" "$logs/$name.run.log" | awk '{print $3}' | tr '\n' ' ' | sed 's/ $//')
     if [ $rc -eq 0 ]; then echo "CONTROL $name: the script PASSED with the fault planted"; return 1; fi
+    if [ $rc -eq 124 ]; then echo "CONTROL $name: the script did not END in ${CONTROL_TIMEOUT:-300} s (failed lines so far: $got)"; return 1; fi
     if [ "$got" = "$predicted" ]; then echo "CONTROL $name: MATCH (failed lines: $got)"; return 0; fi
     echo "CONTROL $name: MISMATCH predicted [$predicted] got [$got]"
     return 1

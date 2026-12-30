@@ -30,7 +30,7 @@ plant s~    sheet\.link_readable = true;~    sheet.link_readable = false;~
 control frames
 file src/ui/Browser.cpp
 fails 53
-plant s~result \+= "," \+ one\(number, seen\.url, static_cast<std::int64_t>\(seen\.parent\)\);~result += "," + one(number, seen.url, 0 * static_cast<std::int64_t>(seen.parent) - 1);~
+plant s~all\.push_back\(\{ number, static_cast<std::int64_t>\(seen\.parent\), seen\.url,~all.push_back({ number, 0 * static_cast<std::int64_t>(seen.parent) - 1, seen.url,~
 
 # A registered script is chosen for no document.
 control registered
@@ -56,11 +56,11 @@ file src/ui/Browser.cpp
 fails 107
 plant s~content_world\(tab, installed, loaded, inner, holder, user_world\);~content_world(tab, installed, loaded, inner, holder, user_world ? std::optional<std::string>() : std::optional<std::string>());~
 
-# What a row laid from its far end pushed out past the near edge is not counted.
+# A popup is as wide as the room it has, and not as its content asks.
 control row
 file src/ui/Browser.cpp
-fails 124
-plant s~short_of = std::min\(short_of, reach_back\(child\)\);~short_of = std::min(short_of, 0 * reach_back(child));~
+fails 124 172 179 192 194 203 210
+plant s~float const across = firefox \? tab\.content_widths\.max : tab\.content_widths\.min;~float const across = 0 * (firefox ? tab.content_widths.max : tab.content_widths.min);~
 
 # A closed shadow tree is closed to an extension's script too.
 control shadow
@@ -73,24 +73,6 @@ control pressed
 file src/ui/Browser.cpp
 fails 141
 plant s~std::string_view const told = event\.kind == platform::Notifier::Event::Kind::Clicked \? "onClicked"~std::string_view const told = event.kind == platform::Notifier::Event::Kind::Clicked ? "onClosed"~
-
-# What a box clips counts toward a popup's width.
-control clipped
-file src/ui/Browser.cpp
-fails 172
-plant s~return box\.style != nullptr && box\.style->overflow_x != css::Overflow::Visible;~return box.style != nullptr \&\& box.style->overflow_x != css::Overflow::Visible \&\& false;~
-
-# A box placed in the viewport counts toward a popup's width.
-control veil
-file src/ui/Browser.cpp
-fails 172
-plant s~return box\.style != nullptr && box\.style->position == css::Position::Fixed;~return box.style != nullptr \&\& box.style->position == css::Position::Fixed \&\& false;~
-
-# A popup is as wide as what overflows a body that was given a width.
-control body
-file src/ui/Browser.cpp
-fails 179
-plant s~if \(body\.style != nullptr && body\.style->width\.kind == css::LengthPercent::Kind::Px\)~if (body.style != nullptr \&\& body.style->width.kind == css::LengthPercent::Kind::Px \&\& false)~
 
 # The shell does not know where the pointer is while it is over a popup.
 control pointer

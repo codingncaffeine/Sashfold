@@ -1,0 +1,27 @@
+# Planted-fault controls for tests/shell/extension-send.script: a document named twice runs a script once, every frame of the page is reached, a file is named once, and a frame that is not there is an error.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-send.script
+
+# A document named twice is run in twice.
+control twice
+file src/ui/Browser.cpp
+fails 22
+plant s~            if \(std::none_of\(chosen\.begin\(\), chosen\.end\(\), \[&\]\(PagePart const& one\) \{ return one\.frame == part\.frame; \}\)\)\n~            static_cast<void>(chosen);\n~
+
+# A frame's own frames are left out of all of them.
+control below
+file src/ui/Browser.cpp
+fails 20 31 35
+plant s~                    below = std::any_of\(chosen\.begin\(\), chosen\.end\(\), \[&\]\(PagePart const& one\) \{ return one\.frame == at->parent; \}\);~                    below = false;~
+
+# A file named twice is taken twice.
+control file
+file src/ui/Browser.cpp
+fails 42
+plant s~            if \(chrome && plain && std::find\(named\.begin\(\), named\.end\(\), \*plain\) != named\.end\(\)\)~            if (false && plain && std::find(named.begin(), named.end(), *plain) != named.end())~
+
+# A document that cannot be is only one that is not there.
+control form
+file src/ui/Browser.cpp
+fails 39
+plant s~bool const formed = wanted\.size\(\) == 32 && wanted~bool const formed = wanted.size() != 1 || wanted~
