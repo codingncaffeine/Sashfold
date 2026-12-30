@@ -3209,6 +3209,8 @@ svg/interact/scripted/tabindex-focus-flag.svg
 	unknown[tabindex] should be focusable.
 	use[tabindex] should be focusable.
 	video[controls] should be focusable.
+svg/linking/scripted/a-download-click.svg
+	Clicking on an <a> element with a download attribute must not throw an exception
 svg/linking/scripted/a.hreflang-getter-01.svg
 	SVGAElement.hreflang getter
 	Test anchor's hreflang getter
@@ -4937,6 +4939,9 @@ svg/types/SVGElement.ownerSVGElement-01.html
 	outer <svg> element (in document)
 	outer <svg> element (not in document)
 	svg element with no parent
+svg/types/SVGElement.ownerSVGElement-02.html
+	non-svg child of root svg element
+	root svg element
 svg/types/SameObject-identity.html
 	DOMPointReadOnly: root.currentTranslate
 	DOMTokenList: anchor.relList

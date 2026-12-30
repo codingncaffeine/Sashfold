@@ -125,6 +125,13 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 	caption-side (type: discrete) has testAccumulation function
 	caption-side: "bottom" onto "top"
 	caption-side: "top" onto "bottom"
+	caret-color (type: color) has testAccumulation function
+	caret-color supports animating as color of #RGB
+	caret-color supports animating as color of #RGBa
+	caret-color supports animating as color of hsl()
+	caret-color supports animating as color of hsla()
+	caret-color supports animating as color of rgb() with overflowed  from and to values
+	caret-color supports animating as color of rgba()
 	clear (type: discrete) has testAccumulation function
 	clear: "left" onto "right"
 	clear: "right" onto "left"
@@ -739,6 +746,13 @@ web-animations/animation-model/animation-types/addition-per-property-001.html
 	caption-side (type: discrete) has testAddition function
 	caption-side: "bottom" onto "top"
 	caption-side: "top" onto "bottom"
+	caret-color (type: color) has testAddition function
+	caret-color supports animating as color of #RGB
+	caret-color supports animating as color of #RGBa
+	caret-color supports animating as color of hsl()
+	caret-color supports animating as color of hsla()
+	caret-color supports animating as color of rgb() with overflowed  from and to values
+	caret-color supports animating as color of rgba()
 	clear (type: discrete) has testAddition function
 	clear: "left" onto "right"
 	clear: "right" onto "left"
@@ -1397,6 +1411,13 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 	caption-side uses discrete animation when animating between "top" and "bottom" with effect easing
 	caption-side uses discrete animation when animating between "top" and "bottom" with keyframe easing
 	caption-side uses discrete animation when animating between "top" and "bottom" with linear easing
+	caret-color (type: color) has testInterpolation function
+	caret-color supports animating as color of #RGB
+	caret-color supports animating as color of #RGBa
+	caret-color supports animating as color of hsl()
+	caret-color supports animating as color of hsla()
+	caret-color supports animating as color of rgb()
+	caret-color supports animating as color of rgba()
 	clear (type: discrete) has testInterpolation function
 	clear uses discrete animation when animating between "left" and "right" with effect easing
 	clear uses discrete animation when animating between "left" and "right" with keyframe easing

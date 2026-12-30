@@ -23,6 +23,8 @@ html/semantics/embedded-content/the-object-element/object-attributes.html
 	object.contentWindow.name
 	object.height
 	object.width
+html/semantics/embedded-content/the-object-element/object-constraint-validation.html
+	the object element's constraint validation is correct
 html/semantics/embedded-content/the-object-element/object-events.html
 	error event (using 'file:' protocol)
 	error event (using 'http:' protocol)
@@ -51,6 +53,8 @@ html/semantics/embedded-content/the-object-element/object-javascript-url.html
 	javascript: in data attribute should do nothing
 	location.href = 'javascript:"test"' should fire a load event
 	location.href = 'javascript:1' should not fire a load event
+html/semantics/embedded-content/the-object-element/object-setcustomvalidity.html
+	object setCustomValidity is correct
 html/semantics/embedded-content/the-object-element/usemap-casing.html
 	Object with usemap of #blah1 should not match any of the areas (it does not support usemap)
 	Object with usemap of #paSSfield-killroyß should not match any of the areas (it does not support usemap)

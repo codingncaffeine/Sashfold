@@ -498,6 +498,59 @@ custom-elements/form-associated/ElementInternals-setFormValue-nullish-value.html
 	ElementInternals.setFormValue(undefined) clears submission value
 custom-elements/form-associated/ElementInternals-setFormValue.html
 	ElementInternals.setFormValue() should throw NotSupportedError if the target element is not a form-associated custom element
+	Multiple values - name content attribute is ignored
+	Newline normalization - \\n in FormData filename (formdata)
+	Newline normalization - \\n in FormData filename (urlencoded)
+	Newline normalization - \\n in FormData name (formdata)
+	Newline normalization - \\n in FormData name (urlencoded)
+	Newline normalization - \\n in FormData value (formdata)
+	Newline normalization - \\n in FormData value (urlencoded)
+	Newline normalization - \\n in filename (formdata)
+	Newline normalization - \\n in filename (urlencoded)
+	Newline normalization - \\n in name (formdata)
+	Newline normalization - \\n in name (urlencoded)
+	Newline normalization - \\n in value (formdata)
+	Newline normalization - \\n in value (urlencoded)
+	Newline normalization - \\n\\r in FormData filename (formdata)
+	Newline normalization - \\n\\r in FormData filename (urlencoded)
+	Newline normalization - \\n\\r in FormData name (formdata)
+	Newline normalization - \\n\\r in FormData name (urlencoded)
+	Newline normalization - \\n\\r in FormData value (formdata)
+	Newline normalization - \\n\\r in FormData value (urlencoded)
+	Newline normalization - \\n\\r in filename (formdata)
+	Newline normalization - \\n\\r in filename (urlencoded)
+	Newline normalization - \\n\\r in name (formdata)
+	Newline normalization - \\n\\r in name (urlencoded)
+	Newline normalization - \\n\\r in value (formdata)
+	Newline normalization - \\n\\r in value (urlencoded)
+	Newline normalization - \\r in FormData filename (formdata)
+	Newline normalization - \\r in FormData filename (urlencoded)
+	Newline normalization - \\r in FormData name (formdata)
+	Newline normalization - \\r in FormData name (urlencoded)
+	Newline normalization - \\r in FormData value (formdata)
+	Newline normalization - \\r in FormData value (urlencoded)
+	Newline normalization - \\r in filename (formdata)
+	Newline normalization - \\r in filename (urlencoded)
+	Newline normalization - \\r in name (formdata)
+	Newline normalization - \\r in name (urlencoded)
+	Newline normalization - \\r in value (formdata)
+	Newline normalization - \\r in value (urlencoded)
+	Newline normalization - \\r\\n in FormData filename (formdata)
+	Newline normalization - \\r\\n in FormData filename (urlencoded)
+	Newline normalization - \\r\\n in FormData name (formdata)
+	Newline normalization - \\r\\n in FormData name (urlencoded)
+	Newline normalization - \\r\\n in FormData value (formdata)
+	Newline normalization - \\r\\n in FormData value (urlencoded)
+	Newline normalization - \\r\\n in filename (formdata)
+	Newline normalization - \\r\\n in filename (urlencoded)
+	Newline normalization - \\r\\n in name (formdata)
+	Newline normalization - \\r\\n in name (urlencoded)
+	Newline normalization - \\r\\n in value (formdata)
+	Newline normalization - \\r\\n in value (urlencoded)
+	Null value should submit nothing
+	Single value - empty name exists
+	Single value - name is missing
+	setFormValue with an empty FormData should submit nothing
 custom-elements/form-associated/ElementInternals-setValidity-normalize-newlines.html
 	setValidity() should normalize newlines with another validity flag set
 	setValidity() should normalize newlines with the customError flag set
@@ -525,12 +578,14 @@ custom-elements/form-associated/fieldset-elements.html
 custom-elements/form-associated/focusability.html
 	Focusability of form-associated custom elements
 custom-elements/form-associated/form-associated-callback.html
+	Associate by parser, customized at element creation
 	Disassociation
 	Parsed, connected, then upgraded
 	Updating "form" content attribute
 	Updating "id" attribute of form element
 custom-elements/form-associated/form-disabled-callback.html
 	A disabled form-associated custom element should not provide an entry for it
+	A disabled form-associated custom element should not submit an entry for it
 	Adding/removing disabled content attribute
 	Callback triggered during a clone operation, with disabled state provided by ancestor
 	Callback triggered during a clone/append operation, with disabled state provided by ancestor
@@ -870,6 +925,15 @@ custom-elements/reactions/HTMLElement.html
 	title on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
 custom-elements/reactions/HTMLOptionElement.html
 	text on HTMLOptionElement must enqueue disconnectedCallback when removing a custom element
+custom-elements/reactions/HTMLOptionsCollection.html
+	The indexed setter on HTMLOptionsCollection must enqueue connectedCallback when inserting a custom element
+	The indexed setter on HTMLOptionsCollection must enqueue disconnectedCallback when removing a custom element
+	add on HTMLOptionsCollection must enqueue connectedCallback when inserting a custom element
+	length on HTMLOptionsCollection must enqueue disconnectedCallback when removing a custom element
+	remove on HTMLOptionsCollection must enqueue disconnectedCallback when removing a custom element
+custom-elements/reactions/HTMLOutputElement.html
+	defaultValue on HTMLOutputElement must enqueue disconnectedCallback when removing a custom element
+	value on HTMLOutputElement must enqueue disconnectedCallback when removing a custom element
 custom-elements/reactions/HTMLSelectElement.html
 	add on HTMLSelectElement must enqueue connectedCallback when inserting a custom element
 	length on HTMLSelectElement must enqueue disconnectedCallback when removing a custom element
@@ -2907,6 +2971,24 @@ custom-elements/state/state-pseudo-class.html
 	:state(foo) and other pseudo classes
 	:state(foo) in simple cases
 	deprecated :--state parsing failures
+custom-elements/throw-on-dynamic-markup-insertion-counter-construct-xml-parser.xhtml
+	document.close() must throw an InvalidStateError when synchronously constructing a custom element
+	document.close() of another document must not throw an InvalidStateError when synchronously constructing a custom element
+	document.open("text/html") must throw an InvalidStateError when synchronously constructing a custom element
+	document.open("text/html") of another document must not throw an InvalidStateError when synchronously constructing a custom element
+	document.open() must throw an InvalidStateError when synchronously constructing a custom element
+	document.open() of another document must not throw an InvalidStateError when synchronously constructing a custom element
+	document.write of another document must not throw an InvalidStateError when synchronously constructing a custom element
+	document.writeln of another document must not throw an InvalidStateError when synchronously constructing a custom element
+custom-elements/throw-on-dynamic-markup-insertion-counter-reactions-xml-parser.xhtml
+	document.close() must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.close() of another document must not throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.open("text/html") must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.open("text/html") of another document must not throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.open() must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.open() of another document must not throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.write of another document must not throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
+	document.writeln of another document must not throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
 custom-elements/upgrading.html
 	"define" in the document of an iframe must enqueue a custom element upgrade reaction on a connected unresolved custom element
 	"define" in the document of an iframe must not enqueue a custom element upgrade reaction on a disconnected unresolved custom element

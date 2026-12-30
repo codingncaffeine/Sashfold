@@ -12,6 +12,8 @@ html/semantics/embedded-content/media-elements/audio_volume_check.html
 	Check if media.volume is able to set to new value 1.0 as loudest
 	Check if media.volume is set to new value less than 0.0 that expecting an IndexSizeError exception is to be thrown
 	Check if the intial value of the audio.volume is in the range 0.0 to 1.0 inclusive
+html/semantics/embedded-content/media-elements/autoplay-allowed-by-permissions-policy-attribute-redirect-on-load.https.sub.html
+	Permissions-Policy allow="autoplay" allows same-origin navigation in an iframe.
 html/semantics/embedded-content/media-elements/autoplay-allowed-by-permissions-policy-attribute.https.sub.html
 	Feature policy "autoplay" can be enabled in cross-origin iframe using allow="autoplay" attribute
 	Feature policy "autoplay" can be enabled in same-origin iframe using allow="autoplay" attribute

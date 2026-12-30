@@ -3146,6 +3146,7 @@ css/css-transitions/transitionevent-interface.html
 	TransitionEventInit animation property sets value
 	TransitionEventInit properties set value
 	animationEventInit argument is empty dictionary
+	animationEventInit argument is null
 	animationEventInit argument is undefined
 	elapsedTime has default value of 0.0
 	elapsedTime is readonly

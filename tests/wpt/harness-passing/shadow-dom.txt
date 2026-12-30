@@ -8473,6 +8473,8 @@ shadow-dom/innerHTML-setter.xhtml
 	Setting up the custom elements
 shadow-dom/input-element-list.html
 	Input element's list attribute should point to the datalist element.
+shadow-dom/input-type-radio.html
+	input type=radio elements should form a group inside shadow DOM.
 shadow-dom/inserting-fragment-under-shadow-host.html
 	This tests inserting a document fragment with a mixture of elements and text nodes, which should dispatch a `slotchange` event.
 shadow-dom/leaktests/get-elements.html
@@ -9585,6 +9587,21 @@ shadow-dom/reference-target/tentative/property-reflection-idl-setters.html
 	legend.ariaOwnsElements has IDL setter behavior ReflectsHostInArray when pointing to progress with reference target
 	legend.ariaOwnsElements has IDL setter behavior ReflectsHostInArray when pointing to select with reference target
 	legend.ariaOwnsElements has IDL setter behavior ReflectsHostInArray when pointing to textarea with reference target
+	legend.form has IDL setter behavior IsNull when pointing to button with reference target
+	legend.form has IDL setter behavior IsNull when pointing to datalist with reference target
+	legend.form has IDL setter behavior IsNull when pointing to div with reference target
+	legend.form has IDL setter behavior IsNull when pointing to fieldset with reference target
+	legend.form has IDL setter behavior IsNull when pointing to form with reference target
+	legend.form has IDL setter behavior IsNull when pointing to input with reference target
+	legend.form has IDL setter behavior IsNull when pointing to label with reference target
+	legend.form has IDL setter behavior IsNull when pointing to legend with reference target
+	legend.form has IDL setter behavior IsNull when pointing to meter with reference target
+	legend.form has IDL setter behavior IsNull when pointing to object with reference target
+	legend.form has IDL setter behavior IsNull when pointing to option with reference target
+	legend.form has IDL setter behavior IsNull when pointing to output with reference target
+	legend.form has IDL setter behavior IsNull when pointing to progress with reference target
+	legend.form has IDL setter behavior IsNull when pointing to select with reference target
+	legend.form has IDL setter behavior IsNull when pointing to textarea with reference target
 	meter.ariaActiveDescendantElement has IDL setter behavior ReflectsHost when pointing to button with reference target
 	meter.ariaActiveDescendantElement has IDL setter behavior ReflectsHost when pointing to datalist with reference target
 	meter.ariaActiveDescendantElement has IDL setter behavior ReflectsHost when pointing to div with reference target
@@ -9825,6 +9842,21 @@ shadow-dom/reference-target/tentative/property-reflection-idl-setters.html
 	object.ariaOwnsElements has IDL setter behavior ReflectsHostInArray when pointing to progress with reference target
 	object.ariaOwnsElements has IDL setter behavior ReflectsHostInArray when pointing to select with reference target
 	object.ariaOwnsElements has IDL setter behavior ReflectsHostInArray when pointing to textarea with reference target
+	object.form has IDL setter behavior IsNull when pointing to button with reference target
+	object.form has IDL setter behavior IsNull when pointing to datalist with reference target
+	object.form has IDL setter behavior IsNull when pointing to div with reference target
+	object.form has IDL setter behavior IsNull when pointing to fieldset with reference target
+	object.form has IDL setter behavior IsNull when pointing to input with reference target
+	object.form has IDL setter behavior IsNull when pointing to label with reference target
+	object.form has IDL setter behavior IsNull when pointing to legend with reference target
+	object.form has IDL setter behavior IsNull when pointing to meter with reference target
+	object.form has IDL setter behavior IsNull when pointing to object with reference target
+	object.form has IDL setter behavior IsNull when pointing to option with reference target
+	object.form has IDL setter behavior IsNull when pointing to output with reference target
+	object.form has IDL setter behavior IsNull when pointing to progress with reference target
+	object.form has IDL setter behavior IsNull when pointing to select with reference target
+	object.form has IDL setter behavior IsNull when pointing to textarea with reference target
+	object.form has IDL setter behavior ReflectsHostReadOnly when pointing to form with reference target
 	option.ariaActiveDescendantElement has IDL setter behavior ReflectsHost when pointing to button with reference target
 	option.ariaActiveDescendantElement has IDL setter behavior ReflectsHost when pointing to datalist with reference target
 	option.ariaActiveDescendantElement has IDL setter behavior ReflectsHost when pointing to div with reference target
@@ -11248,6 +11280,20 @@ shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html
 	input.form has reflection behavior IsNull when pointing to progress with reference target with imperative setup
 	input.form has reflection behavior IsNull when pointing to select with reference target with imperative setup
 	input.form has reflection behavior IsNull when pointing to textarea with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to button with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to div with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to fieldset with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to form with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to input with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to label with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to legend with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to meter with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to object with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to option with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to output with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to progress with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to select with reference target with imperative setup
+	input.list has reflection behavior IsNull when pointing to textarea with reference target with imperative setup
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target with imperative setup
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target with imperative setup
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target with imperative setup
@@ -11526,6 +11572,21 @@ shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html
 	legend.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to progress with reference target with imperative setup
 	legend.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to select with reference target with imperative setup
 	legend.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to textarea with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to button with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to datalist with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to div with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to fieldset with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to form with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to input with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to label with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to legend with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to meter with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to object with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to option with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to output with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to progress with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to select with reference target with imperative setup
+	legend.form has reflection behavior IsNull when pointing to textarea with reference target with imperative setup
 	meter.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target with imperative setup
 	meter.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target with imperative setup
 	meter.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target with imperative setup
@@ -11766,6 +11827,20 @@ shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html
 	object.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to progress with reference target with imperative setup
 	object.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to select with reference target with imperative setup
 	object.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to textarea with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to button with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to datalist with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to div with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to fieldset with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to input with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to label with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to legend with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to meter with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to object with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to option with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to output with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to progress with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to select with reference target with imperative setup
+	object.form has reflection behavior IsNull when pointing to textarea with reference target with imperative setup
 	option.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target with imperative setup
 	option.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target with imperative setup
 	option.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target with imperative setup
@@ -13186,6 +13261,20 @@ shadow-dom/reference-target/tentative/property-reflection.html
 	input.form has reflection behavior IsNull when pointing to progress with reference target
 	input.form has reflection behavior IsNull when pointing to select with reference target
 	input.form has reflection behavior IsNull when pointing to textarea with reference target
+	input.list has reflection behavior IsNull when pointing to button with reference target
+	input.list has reflection behavior IsNull when pointing to div with reference target
+	input.list has reflection behavior IsNull when pointing to fieldset with reference target
+	input.list has reflection behavior IsNull when pointing to form with reference target
+	input.list has reflection behavior IsNull when pointing to input with reference target
+	input.list has reflection behavior IsNull when pointing to label with reference target
+	input.list has reflection behavior IsNull when pointing to legend with reference target
+	input.list has reflection behavior IsNull when pointing to meter with reference target
+	input.list has reflection behavior IsNull when pointing to object with reference target
+	input.list has reflection behavior IsNull when pointing to option with reference target
+	input.list has reflection behavior IsNull when pointing to output with reference target
+	input.list has reflection behavior IsNull when pointing to progress with reference target
+	input.list has reflection behavior IsNull when pointing to select with reference target
+	input.list has reflection behavior IsNull when pointing to textarea with reference target
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target
@@ -13464,6 +13553,21 @@ shadow-dom/reference-target/tentative/property-reflection.html
 	legend.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to progress with reference target
 	legend.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to select with reference target
 	legend.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to textarea with reference target
+	legend.form has reflection behavior IsNull when pointing to button with reference target
+	legend.form has reflection behavior IsNull when pointing to datalist with reference target
+	legend.form has reflection behavior IsNull when pointing to div with reference target
+	legend.form has reflection behavior IsNull when pointing to fieldset with reference target
+	legend.form has reflection behavior IsNull when pointing to form with reference target
+	legend.form has reflection behavior IsNull when pointing to input with reference target
+	legend.form has reflection behavior IsNull when pointing to label with reference target
+	legend.form has reflection behavior IsNull when pointing to legend with reference target
+	legend.form has reflection behavior IsNull when pointing to meter with reference target
+	legend.form has reflection behavior IsNull when pointing to object with reference target
+	legend.form has reflection behavior IsNull when pointing to option with reference target
+	legend.form has reflection behavior IsNull when pointing to output with reference target
+	legend.form has reflection behavior IsNull when pointing to progress with reference target
+	legend.form has reflection behavior IsNull when pointing to select with reference target
+	legend.form has reflection behavior IsNull when pointing to textarea with reference target
 	meter.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target
 	meter.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target
 	meter.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target
@@ -13704,6 +13808,20 @@ shadow-dom/reference-target/tentative/property-reflection.html
 	object.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to progress with reference target
 	object.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to select with reference target
 	object.ariaOwnsElements has reflection behavior ReflectsHostInArray when pointing to textarea with reference target
+	object.form has reflection behavior IsNull when pointing to button with reference target
+	object.form has reflection behavior IsNull when pointing to datalist with reference target
+	object.form has reflection behavior IsNull when pointing to div with reference target
+	object.form has reflection behavior IsNull when pointing to fieldset with reference target
+	object.form has reflection behavior IsNull when pointing to input with reference target
+	object.form has reflection behavior IsNull when pointing to label with reference target
+	object.form has reflection behavior IsNull when pointing to legend with reference target
+	object.form has reflection behavior IsNull when pointing to meter with reference target
+	object.form has reflection behavior IsNull when pointing to object with reference target
+	object.form has reflection behavior IsNull when pointing to option with reference target
+	object.form has reflection behavior IsNull when pointing to output with reference target
+	object.form has reflection behavior IsNull when pointing to progress with reference target
+	object.form has reflection behavior IsNull when pointing to select with reference target
+	object.form has reflection behavior IsNull when pointing to textarea with reference target
 	option.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target
 	option.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target
 	option.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target
@@ -14537,6 +14655,8 @@ shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-002.html
 	A_08_02_02_T01
 	A_08_02_02_T02
 	A_08_02_02_T03
+shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html
+	A_08_02_03_T01
 shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html
 	A_08_01_01_T01
 shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html
@@ -14599,8 +14719,10 @@ shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/shadow-root-001.h
 	The parentNode attribute of a shadow root must always return null.
 shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-005.html
 	A_04_01_05_T01
+	A_04_01_05_T02
 shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-007.html
 	A_04_01_07_T01
+	A_04_01_07_T02
 shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-009.html
 	A_04_01_09_T01
 	A_04_01_09_T03

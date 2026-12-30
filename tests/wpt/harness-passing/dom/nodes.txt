@@ -1026,100 +1026,148 @@ dom/nodes/Document-createElement-namespace.html
 dom/nodes/Document-createElement.html
 	createElement("") in HTML document
 	createElement("") in XHTML document
+	createElement("") in XML document
 	createElement("-foo") in HTML document
 	createElement("-foo") in XHTML document
+	createElement("-foo") in XML document
 	createElement(".foo") in HTML document
 	createElement(".foo") in XHTML document
+	createElement(".foo") in XML document
 	createElement("1:foo") in HTML document
 	createElement("1:foo") in XHTML document
+	createElement("1:foo") in XML document
 	createElement("1foo") in HTML document
 	createElement("1foo") in XHTML document
+	createElement("1foo") in XML document
 	createElement(":") in HTML document
 	createElement(":") in XHTML document
+	createElement(":") in XML document
 	createElement(":foo") in HTML document
 	createElement(":foo") in XHTML document
+	createElement(":foo") in XML document
 	createElement("<foo") in HTML document
 	createElement("<foo") in XHTML document
+	createElement("<foo") in XML document
 	createElement("<foo>") in HTML document
 	createElement("<foo>") in XHTML document
+	createElement("<foo>") in XML document
 	createElement("FOO") in HTML document
 	createElement("FOO") in XHTML document
+	createElement("FOO") in XML document
 	createElement("\\ufffffoo") in HTML document
 	createElement("\\ufffffoo") in XHTML document
+	createElement("\\ufffffoo") in XML document
 	createElement("f1oo") in HTML document
 	createElement("f1oo") in XHTML document
+	createElement("f1oo") in XML document
 	createElement("f::oo") in HTML document
 	createElement("f::oo") in XHTML document
+	createElement("f::oo") in XML document
 	createElement("f::oo:") in HTML document
 	createElement("f::oo:") in XHTML document
+	createElement("f::oo:") in XML document
 	createElement("f:o:o") in HTML document
 	createElement("f:o:o") in XHTML document
+	createElement("f:o:o") in XML document
 	createElement("f:oo") in HTML document
 	createElement("f:oo") in XHTML document
+	createElement("f:oo") in XML document
 	createElement("f\\uffffoo") in HTML document
 	createElement("f\\uffffoo") in XHTML document
+	createElement("f\\uffffoo") in XML document
 	createElement("fo o") in HTML document
 	createElement("fo o") in XHTML document
+	createElement("fo o") in XML document
 	createElement("foo") in HTML document
 	createElement("foo") in XHTML document
+	createElement("foo") in XML document
 	createElement("foo1") in HTML document
 	createElement("foo1") in XHTML document
+	createElement("foo1") in XML document
 	createElement("foo:") in HTML document
 	createElement("foo:") in XHTML document
+	createElement("foo:") in XML document
 	createElement("foo:0") in HTML document
 	createElement("foo:0") in XHTML document
+	createElement("foo:0") in XML document
 	createElement("foo:_") in HTML document
 	createElement("foo:_") in XHTML document
+	createElement("foo:_") in XML document
 	createElement("foo:fooெ") in HTML document
 	createElement("foo:fooெ") in XHTML document
+	createElement("foo:fooெ") in XML document
 	createElement("foo:ெ") in HTML document
 	createElement("foo:ெ") in XHTML document
+	createElement("foo:ெ") in XML document
 	createElement("foo>") in HTML document
 	createElement("foo>") in XHTML document
+	createElement("foo>") in XML document
 	createElement("foo\\uffff") in HTML document
 	createElement("foo\\uffff") in XHTML document
+	createElement("foo\\uffff") in XML document
 	createElement("foo}") in HTML document
 	createElement("foo}") in XHTML document
+	createElement("foo}") in XML document
 	createElement("fooெ") in HTML document
 	createElement("fooெ") in XHTML document
+	createElement("fooெ") in XML document
 	createElement("fooெ:foo") in HTML document
 	createElement("fooெ:foo") in XHTML document
+	createElement("fooெ:foo") in XML document
 	createElement("f}oo") in HTML document
 	createElement("f}oo") in XHTML document
+	createElement("f}oo") in XML document
 	createElement("fெ") in HTML document
 	createElement("fெ") in XHTML document
+	createElement("fெ") in XML document
 	createElement("marK") in HTML document
 	createElement("marK") in XHTML document
+	createElement("marK") in XML document
 	createElement("math") in HTML document
 	createElement("math") in XHTML document
+	createElement("math") in XML document
 	createElement("svg") in HTML document
 	createElement("svg") in XHTML document
+	createElement("svg") in XML document
 	createElement("xml") in HTML document
 	createElement("xml") in XHTML document
+	createElement("xml") in XML document
 	createElement("xml:foo") in HTML document
 	createElement("xml:foo") in XHTML document
+	createElement("xml:foo") in XML document
 	createElement("xmlfoo") in HTML document
 	createElement("xmlfoo") in XHTML document
+	createElement("xmlfoo") in XML document
 	createElement("xmlfoo:bar") in HTML document
 	createElement("xmlfoo:bar") in XHTML document
+	createElement("xmlfoo:bar") in XML document
 	createElement("xmlns") in HTML document
 	createElement("xmlns") in XHTML document
+	createElement("xmlns") in XML document
 	createElement("xmlns:foo") in HTML document
 	createElement("xmlns:foo") in XHTML document
+	createElement("xmlns:foo") in XML document
 	createElement("}foo") in HTML document
 	createElement("}foo") in XHTML document
+	createElement("}foo") in XML document
 	createElement("İnput") in HTML document
 	createElement("İnput") in XHTML document
+	createElement("İnput") in XML document
 	createElement("ınput") in HTML document
 	createElement("ınput") in XHTML document
+	createElement("ınput") in XML document
 	createElement("̀") in HTML document
 	createElement("̀") in XHTML document
+	createElement("̀") in XML document
 	createElement("̀foo") in HTML document
 	createElement("̀foo") in XHTML document
+	createElement("̀foo") in XML document
 	createElement(null) in HTML document
 	createElement(null) in XHTML document
+	createElement(null) in XML document
 	createElement(undefined) in HTML document
 	createElement(undefined) in XHTML document
+	createElement(undefined) in XML document
 dom/nodes/Document-createElementNS.html
 	Lower-case HTML element with a prefix
 	Lower-case HTML element without a prefix
@@ -1518,6 +1566,201 @@ dom/nodes/Document-createElementNS.html
 	createElementNS test in XHTML document: undefined,"xmlns:foo","NAMESPACE_ERR"
 	createElementNS test in XHTML document: undefined,null,null
 	createElementNS test in XHTML document: undefined,undefined,null
+	createElementNS test in XML document: "","","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "",":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "","f:oo","NAMESPACE_ERR"
+	createElementNS test in XML document: "","foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "",null,null
+	createElementNS test in XML document: "/","","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "/","1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "/",":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "/","f1oo",null
+	createElementNS test in XML document: "/","f:oo",null
+	createElementNS test in XML document: "/","foo",null
+	createElementNS test in XML document: "/","foo1",null
+	createElementNS test in XML document: "/","foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "/","xml",null
+	createElementNS test in XML document: "/","xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "/","xmlfoo",null
+	createElementNS test in XML document: "/","xmlfoo:bar",null
+	createElementNS test in XML document: "/","xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: "/","xmlns:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "/",null,null
+	createElementNS test in XML document: "foo:","","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "foo:","1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "foo:",":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "foo:","f1oo",null
+	createElementNS test in XML document: "foo:","f:oo",null
+	createElementNS test in XML document: "foo:","foo",null
+	createElementNS test in XML document: "foo:","foo1",null
+	createElementNS test in XML document: "foo:","foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "foo:","xml",null
+	createElementNS test in XML document: "foo:","xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "foo:","xmlfoo",null
+	createElementNS test in XML document: "foo:","xmlfoo:bar",null
+	createElementNS test in XML document: "foo:","xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: "foo:","xmlns:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "foo:",null,null
+	createElementNS test in XML document: "http://example.com/","","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","-foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/",".foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","0:a",null
+	createElementNS test in XML document: "http://example.com/","1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/",":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","<foo>","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","XML:foo",null
+	createElementNS test in XML document: "http://example.com/","XMLNS",null
+	createElementNS test in XML document: "http://example.com/","XMLNS:foo",null
+	createElementNS test in XML document: "http://example.com/","_:_",null
+	createElementNS test in XML document: "http://example.com/","_:h0",null
+	createElementNS test in XML document: "http://example.com/","_:test",null
+	createElementNS test in XML document: "http://example.com/","a-b:c",null
+	createElementNS test in XML document: "http://example.com/","a.b:c",null
+	createElementNS test in XML document: "http://example.com/","a:0","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","a:_",null
+	createElementNS test in XML document: "http://example.com/","a:aெ",null
+	createElementNS test in XML document: "http://example.com/","a:̀",null
+	createElementNS test in XML document: "http://example.com/","a:;",null
+	createElementNS test in XML document: "http://example.com/","a:ெ",null
+	createElementNS test in XML document: "http://example.com/","aெ:a",null
+	createElementNS test in XML document: "http://example.com/","f1oo",null
+	createElementNS test in XML document: "http://example.com/","f::oo",null
+	createElementNS test in XML document: "http://example.com/","f:o:o",null
+	createElementNS test in XML document: "http://example.com/","f:oo",null
+	createElementNS test in XML document: "http://example.com/","fo<o",null
+	createElementNS test in XML document: "http://example.com/","foo",null
+	createElementNS test in XML document: "http://example.com/","foo1",null
+	createElementNS test in XML document: "http://example.com/","foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","l_:_",null
+	createElementNS test in XML document: "http://example.com/","namespaceURI:!","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:#","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:$","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:%","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:&","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:'","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:(","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:)","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:*","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:+","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:,","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:/","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:;","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:<","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:=","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:>","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:@","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:[","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:\\"","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:\\\\","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:]","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:^","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:`","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:a ","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:{","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:}","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","namespaceURI:~","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://example.com/","ns0:test",null
+	createElementNS test in XML document: "http://example.com/","ns:_0",null
+	createElementNS test in XML document: "http://example.com/","ns:a0",null
+	createElementNS test in XML document: "http://example.com/","prefix::local",null
+	createElementNS test in XML document: "http://example.com/","test:xmlns",null
+	createElementNS test in XML document: "http://example.com/","xml",null
+	createElementNS test in XML document: "http://example.com/","xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://example.com/","xml:test","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://example.com/","xmlfoo",null
+	createElementNS test in XML document: "http://example.com/","xmlfoo:bar",null
+	createElementNS test in XML document: "http://example.com/","xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://example.com/","xmlns:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://example.com/","xmlns:test","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://example.com/","̀:a",null
+	createElementNS test in XML document: "http://example.com/",";:a",null
+	createElementNS test in XML document: "http://example.com/","ெ:a",null
+	createElementNS test in XML document: "http://example.com/",null,null
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/",":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","f1oo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","f:oo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","foo1","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","foo:xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","xml","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","xmlfoo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","xmlfoo:bar","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","xmlns",null
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/","xmlns:foo",null
+	createElementNS test in XML document: "http://www.w3.org/2000/xmlns/",null,"NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace",":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","f1oo",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","f:oo",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","foo",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","foo1",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","xml",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","xml:foo",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","xmlfoo",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","xmlfoo:bar",null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace","xmlns:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespace",null,null
+	createElementNS test in XML document: "http://www.w3.org/XML/1998/namespaces","xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: "http://www.w3.org/xml/1998/namespace","xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"-foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,".foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,":","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"<foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"<foo>","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"\\ufffffoo",null
+	createElementNS test in XML document: null,"^^","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"f1oo",null
+	createElementNS test in XML document: null,"f:o:o","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"f:oo","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"f<oo",null
+	createElementNS test in XML document: null,"f\\uffffoo",null
+	createElementNS test in XML document: null,"fo o","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"foo",null
+	createElementNS test in XML document: null,"foo1",null
+	createElementNS test in XML document: null,"foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"foo>","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,"foo\\uffff",null
+	createElementNS test in XML document: null,"foo}",null
+	createElementNS test in XML document: null,"f}oo",null
+	createElementNS test in XML document: null,"null:xml","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"xml",null
+	createElementNS test in XML document: null,"xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"xmlfoo",null
+	createElementNS test in XML document: null,"xmlfoo:bar","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"xmlns:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: null,"}foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: null,";foo",null
+	createElementNS test in XML document: null,"ெfoo",null
+	createElementNS test in XML document: null,null,null
+	createElementNS test in XML document: null,undefined,null
+	createElementNS test in XML document: undefined,"","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: undefined,"1foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: undefined,":foo","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: undefined,"f1oo",null
+	createElementNS test in XML document: undefined,"f::oo","NAMESPACE_ERR"
+	createElementNS test in XML document: undefined,"f:oo","NAMESPACE_ERR"
+	createElementNS test in XML document: undefined,"foo",null
+	createElementNS test in XML document: undefined,"foo1",null
+	createElementNS test in XML document: undefined,"foo:","INVALID_CHARACTER_ERR"
+	createElementNS test in XML document: undefined,"xml",null
+	createElementNS test in XML document: undefined,"xml:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: undefined,"xmlfoo",null
+	createElementNS test in XML document: undefined,"xmlfoo:bar","NAMESPACE_ERR"
+	createElementNS test in XML document: undefined,"xmlns","NAMESPACE_ERR"
+	createElementNS test in XML document: undefined,"xmlns:foo","NAMESPACE_ERR"
+	createElementNS test in XML document: undefined,null,null
+	createElementNS test in XML document: undefined,undefined,null
 	empty string namespace
 	null namespace
 	undefined namespace
@@ -8089,6 +8332,7 @@ dom/nodes/Node-isEqualNode-xhtml.xhtml
 	isEqualNode should return false if elements have different local name
 	isEqualNode should return false if elements have different prefix
 	isEqualNode should return true if elements have same namespace, prefix, and local name
+	isEqualNode should return true when only the internal subsets of DocumentTypes differ.
 dom/nodes/Node-isEqualNode.html
 	comments should be compared on data
 	document fragments should not be compared based on properties

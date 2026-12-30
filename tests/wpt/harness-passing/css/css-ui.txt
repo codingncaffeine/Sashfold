@@ -1,8 +1,230 @@
 # The testharness subtests under css/css-ui that pass: each test's path, then its passing subtests,
 # one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-ui/accent-color-computed.html
+	Property accent-color value '#fff'
+	Property accent-color value 'auto'
+	Property accent-color value 'blue'
+	Property accent-color value 'currentcolor'
+	Property accent-color value 'inherit'
+	Property accent-color value 'initial'
+	Property accent-color value 'red'
 css/css-ui/accent-color-parsing.html
+	e.style['accent-color'] = "#fff" should set the property value
 	e.style['accent-color'] = "auto auto" should not set the property value
+	e.style['accent-color'] = "auto" should set the property value
+	e.style['accent-color'] = "blue" should set the property value
+	e.style['accent-color'] = "currentcolor" should set the property value
+	e.style['accent-color'] = "inherit" should set the property value
+	e.style['accent-color'] = "initial" should set the property value
+	e.style['accent-color'] = "red" should set the property value
+	e.style['accent-color'] = "revert" should set the property value
+	e.style['accent-color'] = "unset" should set the property value
+css/css-ui/animation/accent-color-interpolation.html
+	CSS Animations: property <accent-color> from [auto] to [green] at (-0.3) should be [auto]
+	CSS Animations: property <accent-color> from [auto] to [green] at (0) should be [auto]
+	CSS Animations: property <accent-color> from [auto] to [green] at (0.3) should be [auto]
+	CSS Animations: property <accent-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Animations: property <accent-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Animations: property <accent-color> from [auto] to [green] at (1) should be [green]
+	CSS Animations: property <accent-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Animations: property <accent-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Animations: property <accent-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	CSS Animations: property <accent-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	CSS Animations: property <accent-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	CSS Animations: property <accent-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	CSS Animations: property <accent-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	CSS Animations: property <accent-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Animations: property <accent-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Animations: property <accent-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Animations: property <accent-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Animations: property <accent-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <accent-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <accent-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Animations: property <accent-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Animations: property <accent-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Animations: property <accent-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Animations: property <accent-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <accent-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <accent-color> from [initial] to [green] at (-0.3) should be [initial]
+	CSS Animations: property <accent-color> from [initial] to [green] at (0) should be [initial]
+	CSS Animations: property <accent-color> from [initial] to [green] at (0.3) should be [initial]
+	CSS Animations: property <accent-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Animations: property <accent-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Animations: property <accent-color> from [initial] to [green] at (1) should be [green]
+	CSS Animations: property <accent-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Animations: property <accent-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Animations: property <accent-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Animations: property <accent-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Animations: property <accent-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Animations: property <accent-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <accent-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <accent-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Animations: property <accent-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Animations: property <accent-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Animations: property <accent-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Animations: property <accent-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <accent-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (-0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (0) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <accent-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (-0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (0) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <accent-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (-0.3) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (0) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (0.3) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <accent-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <accent-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions with transition: all: property <accent-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions with transition: all: property <accent-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (-0.3) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (0) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (0.3) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions with transition: all: property <accent-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <accent-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <accent-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions with transition: all: property <accent-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions with transition: all: property <accent-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <accent-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <accent-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Transitions with transition: all: property <accent-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Transitions with transition: all: property <accent-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Transitions with transition: all: property <accent-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Transitions with transition: all: property <accent-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <accent-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (-0.3) should be [green]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (0) should be [green]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (0.3) should be [green]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions: property <accent-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions: property <accent-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <accent-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <accent-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	CSS Transitions: property <accent-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	CSS Transitions: property <accent-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	CSS Transitions: property <accent-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	CSS Transitions: property <accent-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <accent-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <accent-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions: property <accent-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions: property <accent-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <accent-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <accent-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <accent-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <accent-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions: property <accent-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions: property <accent-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <accent-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (-0.3) should be [green]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (0) should be [green]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (0.3) should be [green]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions: property <accent-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions: property <accent-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <accent-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <accent-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions: property <accent-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions: property <accent-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <accent-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <accent-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Transitions: property <accent-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Transitions: property <accent-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Transitions: property <accent-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Transitions: property <accent-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <accent-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
+	Web Animations: property <accent-color> from [auto] to [green] at (-0.3) should be [auto]
+	Web Animations: property <accent-color> from [auto] to [green] at (0) should be [auto]
+	Web Animations: property <accent-color> from [auto] to [green] at (0.3) should be [auto]
+	Web Animations: property <accent-color> from [auto] to [green] at (0.5) should be [green]
+	Web Animations: property <accent-color> from [auto] to [green] at (0.6) should be [green]
+	Web Animations: property <accent-color> from [auto] to [green] at (1) should be [green]
+	Web Animations: property <accent-color> from [auto] to [green] at (1.5) should be [green]
+	Web Animations: property <accent-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	Web Animations: property <accent-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	Web Animations: property <accent-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	Web Animations: property <accent-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	Web Animations: property <accent-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	Web Animations: property <accent-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	Web Animations: property <accent-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	Web Animations: property <accent-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	Web Animations: property <accent-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	Web Animations: property <accent-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	Web Animations: property <accent-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <accent-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <accent-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	Web Animations: property <accent-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	Web Animations: property <accent-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	Web Animations: property <accent-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	Web Animations: property <accent-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <accent-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <accent-color> from [initial] to [green] at (-0.3) should be [initial]
+	Web Animations: property <accent-color> from [initial] to [green] at (0) should be [initial]
+	Web Animations: property <accent-color> from [initial] to [green] at (0.3) should be [initial]
+	Web Animations: property <accent-color> from [initial] to [green] at (0.5) should be [green]
+	Web Animations: property <accent-color> from [initial] to [green] at (0.6) should be [green]
+	Web Animations: property <accent-color> from [initial] to [green] at (1) should be [green]
+	Web Animations: property <accent-color> from [initial] to [green] at (1.5) should be [green]
+	Web Animations: property <accent-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	Web Animations: property <accent-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	Web Animations: property <accent-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	Web Animations: property <accent-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	Web Animations: property <accent-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <accent-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <accent-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	Web Animations: property <accent-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	Web Animations: property <accent-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	Web Animations: property <accent-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	Web Animations: property <accent-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <accent-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
 css/css-ui/animation/appearance-no-interpolation.html
 	CSS Animations: property <appearance> from [initial] to [none] at (-0.3) should be [initial]
 	CSS Animations: property <appearance> from [initial] to [none] at (0) should be [initial]
@@ -51,6 +273,232 @@ css/css-ui/animation/caret-animation-parsing.html
 	e.style['caret-animation'] = "fade" should not set the property value
 	e.style['caret-animation'] = "manua" should not set the property value
 	e.style['caret-animation'] = "none" should not set the property value
+css/css-ui/animation/caret-color-composition.html
+	Compositing CSS Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (-0.3) should be [rgb(70, 70, 70)]
+	Compositing CSS Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0) should be [rgb(100, 100, 100)]
+	Compositing CSS Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0.5) should be [rgb(150, 150, 150)]
+	Compositing CSS Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1) should be [rgb(200, 200, 200)]
+	Compositing CSS Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1.5) should be [rgb(250, 250, 250)]
+	Compositing CSS Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (-0.3) should be [rgb(120, 120, 120)]
+	Compositing CSS Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0) should be [rgb(150, 150, 150)]
+	Compositing CSS Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0.5) should be [rgb(200, 200, 200)]
+	Compositing CSS Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1) should be [rgb(250, 250, 250)]
+	Compositing CSS Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1.5) should be [rgb(255, 255, 255)]
+	Compositing Web Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (-0.3) should be [rgb(70, 70, 70)]
+	Compositing Web Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0) should be [rgb(100, 100, 100)]
+	Compositing Web Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0.5) should be [rgb(150, 150, 150)]
+	Compositing Web Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1) should be [rgb(200, 200, 200)]
+	Compositing Web Animations: property <caret-color> underlying [auto] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1.5) should be [rgb(250, 250, 250)]
+	Compositing Web Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (-0.3) should be [rgb(120, 120, 120)]
+	Compositing Web Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0) should be [rgb(150, 150, 150)]
+	Compositing Web Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (0.5) should be [rgb(200, 200, 200)]
+	Compositing Web Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1) should be [rgb(250, 250, 250)]
+	Compositing Web Animations: property <caret-color> underlying [rgb(50, 50, 50)] from add [rgb(100, 100, 100)] to add [rgb(200, 200, 200)] at (1.5) should be [rgb(255, 255, 255)]
+css/css-ui/animation/caret-color-interpolation.html
+	CSS Animations: property <caret-color> from [auto] to [green] at (-0.3) should be [auto]
+	CSS Animations: property <caret-color> from [auto] to [green] at (0) should be [auto]
+	CSS Animations: property <caret-color> from [auto] to [green] at (0.3) should be [auto]
+	CSS Animations: property <caret-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Animations: property <caret-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Animations: property <caret-color> from [auto] to [green] at (1) should be [green]
+	CSS Animations: property <caret-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Animations: property <caret-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Animations: property <caret-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	CSS Animations: property <caret-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	CSS Animations: property <caret-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	CSS Animations: property <caret-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	CSS Animations: property <caret-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	CSS Animations: property <caret-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Animations: property <caret-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Animations: property <caret-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Animations: property <caret-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Animations: property <caret-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <caret-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <caret-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Animations: property <caret-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Animations: property <caret-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Animations: property <caret-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Animations: property <caret-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <caret-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <caret-color> from [initial] to [green] at (-0.3) should be [initial]
+	CSS Animations: property <caret-color> from [initial] to [green] at (0) should be [initial]
+	CSS Animations: property <caret-color> from [initial] to [green] at (0.3) should be [initial]
+	CSS Animations: property <caret-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Animations: property <caret-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Animations: property <caret-color> from [initial] to [green] at (1) should be [green]
+	CSS Animations: property <caret-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Animations: property <caret-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Animations: property <caret-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Animations: property <caret-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Animations: property <caret-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Animations: property <caret-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <caret-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <caret-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Animations: property <caret-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Animations: property <caret-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Animations: property <caret-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Animations: property <caret-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <caret-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (-0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (0) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions with transition-behavior:allow-discrete: property <caret-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (-0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (0) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <caret-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (-0.3) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (0) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (0.3) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <caret-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <caret-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions with transition: all: property <caret-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions with transition: all: property <caret-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (-0.3) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (0) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (0.3) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions with transition: all: property <caret-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <caret-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <caret-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions with transition: all: property <caret-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions with transition: all: property <caret-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <caret-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <caret-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Transitions with transition: all: property <caret-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Transitions with transition: all: property <caret-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Transitions with transition: all: property <caret-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Transitions with transition: all: property <caret-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <caret-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (-0.3) should be [green]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (0) should be [green]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (0.3) should be [green]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (0.5) should be [green]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (0.6) should be [green]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (1) should be [green]
+	CSS Transitions: property <caret-color> from [auto] to [green] at (1.5) should be [green]
+	CSS Transitions: property <caret-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <caret-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <caret-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	CSS Transitions: property <caret-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	CSS Transitions: property <caret-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	CSS Transitions: property <caret-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	CSS Transitions: property <caret-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <caret-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <caret-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions: property <caret-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions: property <caret-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <caret-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <caret-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <caret-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <caret-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions: property <caret-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions: property <caret-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <caret-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (-0.3) should be [green]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (0) should be [green]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (0.3) should be [green]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (0.5) should be [green]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (0.6) should be [green]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (1) should be [green]
+	CSS Transitions: property <caret-color> from [initial] to [green] at (1.5) should be [green]
+	CSS Transitions: property <caret-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <caret-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <caret-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions: property <caret-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions: property <caret-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <caret-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <caret-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Transitions: property <caret-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Transitions: property <caret-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Transitions: property <caret-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Transitions: property <caret-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <caret-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
+	Web Animations: property <caret-color> from [auto] to [green] at (-0.3) should be [auto]
+	Web Animations: property <caret-color> from [auto] to [green] at (0) should be [auto]
+	Web Animations: property <caret-color> from [auto] to [green] at (0.3) should be [auto]
+	Web Animations: property <caret-color> from [auto] to [green] at (0.5) should be [green]
+	Web Animations: property <caret-color> from [auto] to [green] at (0.6) should be [green]
+	Web Animations: property <caret-color> from [auto] to [green] at (1) should be [green]
+	Web Animations: property <caret-color> from [auto] to [green] at (1.5) should be [green]
+	Web Animations: property <caret-color> from [black] to [orange] at (-0.3) should be [rgb(0, 0, 0)]
+	Web Animations: property <caret-color> from [black] to [orange] at (0) should be [rgb(0, 0, 0)]
+	Web Animations: property <caret-color> from [black] to [orange] at (0.3) should be [rgb(77, 50, 0)]
+	Web Animations: property <caret-color> from [black] to [orange] at (0.6) should be [rgb(153, 99, 0)]
+	Web Animations: property <caret-color> from [black] to [orange] at (1) should be [rgb(255, 165, 0)]
+	Web Animations: property <caret-color> from [black] to [orange] at (1.5) should be [rgb(255, 248, 0)]
+	Web Animations: property <caret-color> from [currentColor] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	Web Animations: property <caret-color> from [currentColor] to [green] at (0) should be [rgb(0, 0, 0)]
+	Web Animations: property <caret-color> from [currentColor] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	Web Animations: property <caret-color> from [currentColor] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	Web Animations: property <caret-color> from [currentColor] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <caret-color> from [currentColor] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <caret-color> from [inherit] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	Web Animations: property <caret-color> from [inherit] to [green] at (0) should be [rgb(0, 0, 255)]
+	Web Animations: property <caret-color> from [inherit] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	Web Animations: property <caret-color> from [inherit] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	Web Animations: property <caret-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <caret-color> from [inherit] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <caret-color> from [initial] to [green] at (-0.3) should be [initial]
+	Web Animations: property <caret-color> from [initial] to [green] at (0) should be [initial]
+	Web Animations: property <caret-color> from [initial] to [green] at (0.3) should be [initial]
+	Web Animations: property <caret-color> from [initial] to [green] at (0.5) should be [green]
+	Web Animations: property <caret-color> from [initial] to [green] at (0.6) should be [green]
+	Web Animations: property <caret-color> from [initial] to [green] at (1) should be [green]
+	Web Animations: property <caret-color> from [initial] to [green] at (1.5) should be [green]
+	Web Animations: property <caret-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	Web Animations: property <caret-color> from [unset] to [green] at (0) should be [rgb(0, 0, 255)]
+	Web Animations: property <caret-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 179)]
+	Web Animations: property <caret-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 102)]
+	Web Animations: property <caret-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <caret-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <caret-color> from neutral to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	Web Animations: property <caret-color> from neutral to [green] at (0) should be [rgb(255, 255, 0)]
+	Web Animations: property <caret-color> from neutral to [green] at (0.3) should be [rgb(179, 217, 0)]
+	Web Animations: property <caret-color> from neutral to [green] at (0.6) should be [rgb(102, 179, 0)]
+	Web Animations: property <caret-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <caret-color> from neutral to [green] at (1.5) should be [rgb(0, 65, 0)]
 css/css-ui/animation/cursor-no-interpolation.html
 	CSS Animations: property <cursor> from [initial] to [none] at (-0.3) should be [initial]
 	CSS Animations: property <cursor> from [initial] to [none] at (0) should be [initial]
@@ -948,6 +1396,32 @@ css/css-ui/box-sizing-027.html
 	Check the resolved value of 'width' when box-sizing is  border-box.
 css/css-ui/button-author-level-padding-applies.html
 	Author-level CSS padding should apply to buttons with native appearance
+css/css-ui/caret-color-009.html
+	Check the resolved value of 'auto'
+	Check the resolved value of 'currentcolor'
+	Check the resolved value of 'initial'
+css/css-ui/caret-color-013.html
+	Reset caret-color: initial
+	Test caret-color: auto
+	Test caret-color: blue (inherited)
+	Test caret-color: currentcolor
+	Test caret-color: inherit
+	Test caret-color: inherit (inherited)
+	Test caret-color: initial
+	Test caret-color: initial (inherited)
+	Test caret-color: lime
+	Test caret-color: rgb(0, 100, 100)
+	Test default caret-color
+css/css-ui/caret-color-016.html
+	The computed value of a visited link should be the same than a non-visited link
+css/css-ui/caret-color-018.html
+	The caret-color property is animatable
+css/css-ui/caret-color-019.html
+	caret-color: auto is not interpolable
+css/css-ui/caret-color-020.html
+	caret-color: currentcolor is interpolable
+css/css-ui/caret-color-021.html
+	Default caret-color is not interpolable
 css/css-ui/caret-shape-parsing.html
 	e.style['caret-shape'] = "ba" should not set the property value
 	e.style['caret-shape'] = "none" should not set the property value
@@ -960,6 +1434,8 @@ css/css-ui/inert-attribute-overriding.html
 css/css-ui/inheritance.html
 	Property appearance does not inherit
 	Property appearance has initial value none
+	Property caret-color has initial value rgb(0, 255, 0)
+	Property caret-color inherits
 	Property cursor has initial value auto
 	Property cursor inherits
 	Property outline-color does not inherit
@@ -1021,6 +1497,19 @@ css/css-ui/parsing/box-sizing-invalid.html
 css/css-ui/parsing/box-sizing-valid.html
 	e.style['box-sizing'] = "border-box" should set the property value
 	e.style['box-sizing'] = "content-box" should set the property value
+css/css-ui/parsing/caret-color-computed.html
+	Property caret-color value 'auto auto'
+	Property caret-color value 'auto currentcolor'
+	Property caret-color value 'auto rgb(0, 255, 0)'
+	Property caret-color value 'auto'
+	Property caret-color value 'currentColor'
+	Property caret-color value 'currentcolor currentcolor'
+	Property caret-color value 'currentcolor red'
+	Property caret-color value 'red rgb(0, 255, 0)'
+	Property caret-color value 'red transparent'
+	Property caret-color value 'red'
+	Property caret-color value 'rgb(0, 255, 0) auto'
+	Property caret-color value 'transparent'
 css/css-ui/parsing/caret-color-invalid.html
 	e.style['caret-color'] = "50%" should not set the property value
 	e.style['caret-color'] = "auto !" should not set the property value
@@ -1034,6 +1523,22 @@ css/css-ui/parsing/caret-color-invalid.html
 	e.style['caret-color'] = "red green blue yellow" should not set the property value
 	e.style['caret-color'] = "red green blue" should not set the property value
 	e.style['caret-color'] = "red, green" should not set the property value
+css/css-ui/parsing/caret-color-valid.html
+	e.style['caret-color'] = "auto auto" should set the property value
+	e.style['caret-color'] = "auto rgba(10, 20, 30, 0.4)" should set the property value
+	e.style['caret-color'] = "auto transparent" should set the property value
+	e.style['caret-color'] = "auto" should set the property value
+	e.style['caret-color'] = "currentcolor auto" should set the property value
+	e.style['caret-color'] = "currentcolor currentcolor" should set the property value
+	e.style['caret-color'] = "inherit" should set the property value
+	e.style['caret-color'] = "initial" should set the property value
+	e.style['caret-color'] = "revert" should set the property value
+	e.style['caret-color'] = "revert-layer" should set the property value
+	e.style['caret-color'] = "rgba(10, 20, 30, 0.4) auto" should set the property value
+	e.style['caret-color'] = "rgba(10, 20, 30, 0.4)" should set the property value
+	e.style['caret-color'] = "transparent transparent" should set the property value
+	e.style['caret-color'] = "transparent" should set the property value
+	e.style['caret-color'] = "unset" should set the property value
 css/css-ui/parsing/cursor-computed.html
 	Property cursor value 'alias'
 	Property cursor value 'all-scroll'

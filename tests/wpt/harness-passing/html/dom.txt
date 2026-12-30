@@ -3430,6 +3430,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLDataElement must be primary interface of document.createElement("data")
 	HTMLDataListElement interface object length
 	HTMLDataListElement interface object name
+	HTMLDataListElement interface: attribute options
+	HTMLDataListElement interface: document.createElement("datalist") must inherit property "options" with the proper type
 	HTMLDataListElement interface: existence and properties of interface object
 	HTMLDataListElement interface: existence and properties of interface prototype object
 	HTMLDataListElement interface: existence and properties of interface prototype object's "constructor" property
@@ -4050,9 +4052,11 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface object name
 	HTMLInputElement interface: attribute accept
 	HTMLInputElement interface: attribute align
+	HTMLInputElement interface: attribute alpha
 	HTMLInputElement interface: attribute alt
 	HTMLInputElement interface: attribute autocomplete
 	HTMLInputElement interface: attribute checked
+	HTMLInputElement interface: attribute colorSpace
 	HTMLInputElement interface: attribute defaultChecked
 	HTMLInputElement interface: attribute defaultValue
 	HTMLInputElement interface: attribute dirName
@@ -4089,6 +4093,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: attribute validationMessage
 	HTMLInputElement interface: attribute validity
 	HTMLInputElement interface: attribute value
+	HTMLInputElement interface: attribute valueAsDate
 	HTMLInputElement interface: attribute valueAsNumber
 	HTMLInputElement interface: attribute width
 	HTMLInputElement interface: attribute willValidate
@@ -4232,10 +4237,12 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: calling stepUp(optional long) on document.createElement("input") with too few arguments must throw TypeError
 	HTMLInputElement interface: createInput("button") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("button") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("button") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "dirName" with the proper type
@@ -4281,15 +4288,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("button") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("button") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("checkbox") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("checkbox") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "dirName" with the proper type
@@ -4335,15 +4345,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("checkbox") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("checkbox") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("color") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("color") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "dirName" with the proper type
@@ -4389,15 +4402,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("color") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("color") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("date") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("date") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "dirName" with the proper type
@@ -4443,15 +4459,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("date") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("date") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("datetime-local") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("datetime-local") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "dirName" with the proper type
@@ -4497,15 +4516,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("datetime-local") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("email") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("email") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "dirName" with the proper type
@@ -4551,15 +4573,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("email") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("email") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("file") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("file") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "dirName" with the proper type
@@ -4605,15 +4630,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("file") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("file") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("hidden") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("hidden") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "dirName" with the proper type
@@ -4659,15 +4687,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("hidden") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("hidden") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("image") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("image") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "dirName" with the proper type
@@ -4713,15 +4744,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("image") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("image") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("month") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("month") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "dirName" with the proper type
@@ -4767,15 +4801,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("month") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("month") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("number") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("number") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "dirName" with the proper type
@@ -4821,15 +4858,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("number") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("number") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("password") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("password") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "dirName" with the proper type
@@ -4875,15 +4915,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("password") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("password") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("radio") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("radio") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "dirName" with the proper type
@@ -4929,15 +4972,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("radio") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("radio") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("range") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("range") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "dirName" with the proper type
@@ -4983,15 +5029,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("range") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("range") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("reset") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("reset") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "dirName" with the proper type
@@ -5037,15 +5086,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("reset") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("reset") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("search") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("search") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "dirName" with the proper type
@@ -5091,15 +5143,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("search") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("search") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("submit") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("submit") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "dirName" with the proper type
@@ -5145,15 +5200,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("submit") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("submit") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("tel") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("tel") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "dirName" with the proper type
@@ -5199,15 +5257,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("tel") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("tel") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("text") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("text") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "dirName" with the proper type
@@ -5253,15 +5314,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("text") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("text") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("time") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("time") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "dirName" with the proper type
@@ -5307,15 +5371,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("time") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("time") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("url") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("url") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "dirName" with the proper type
@@ -5361,15 +5428,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("url") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("url") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "accept" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "align" with the proper type
+	HTMLInputElement interface: createInput("week") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "alt" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "checked" with the proper type
+	HTMLInputElement interface: createInput("week") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "dirName" with the proper type
@@ -5415,15 +5485,18 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("week") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "validity" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "value" with the proper type
+	HTMLInputElement interface: createInput("week") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "width" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "willValidate" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "accept" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "align" with the proper type
+	HTMLInputElement interface: document.createElement("input") must inherit property "alpha" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "alt" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "autocomplete" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "checkValidity()" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "checked" with the proper type
+	HTMLInputElement interface: document.createElement("input") must inherit property "colorSpace" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "defaultChecked" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "defaultValue" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "dirName" with the proper type
@@ -5469,6 +5542,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: document.createElement("input") must inherit property "validationMessage" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "validity" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "value" with the proper type
+	HTMLInputElement interface: document.createElement("input") must inherit property "valueAsDate" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "valueAsNumber" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "width" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "willValidate" with the proper type
@@ -5536,7 +5610,9 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLLegendElement interface object length
 	HTMLLegendElement interface object name
 	HTMLLegendElement interface: attribute align
+	HTMLLegendElement interface: attribute form
 	HTMLLegendElement interface: document.createElement("legend") must inherit property "align" with the proper type
+	HTMLLegendElement interface: document.createElement("legend") must inherit property "form" with the proper type
 	HTMLLegendElement interface: existence and properties of interface object
 	HTMLLegendElement interface: existence and properties of interface prototype object
 	HTMLLegendElement interface: existence and properties of interface prototype object's "constructor" property
@@ -5809,12 +5885,14 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLMeterElement interface object length
 	HTMLMeterElement interface object name
 	HTMLMeterElement interface: attribute high
+	HTMLMeterElement interface: attribute labels
 	HTMLMeterElement interface: attribute low
 	HTMLMeterElement interface: attribute max
 	HTMLMeterElement interface: attribute min
 	HTMLMeterElement interface: attribute optimum
 	HTMLMeterElement interface: attribute value
 	HTMLMeterElement interface: document.createElement("meter") must inherit property "high" with the proper type
+	HTMLMeterElement interface: document.createElement("meter") must inherit property "labels" with the proper type
 	HTMLMeterElement interface: document.createElement("meter") must inherit property "low" with the proper type
 	HTMLMeterElement interface: document.createElement("meter") must inherit property "max" with the proper type
 	HTMLMeterElement interface: document.createElement("meter") must inherit property "min" with the proper type
@@ -5861,17 +5939,23 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLObjectElement interface: attribute contentWindow
 	HTMLObjectElement interface: attribute data
 	HTMLObjectElement interface: attribute declare
+	HTMLObjectElement interface: attribute form
 	HTMLObjectElement interface: attribute height
 	HTMLObjectElement interface: attribute hspace
 	HTMLObjectElement interface: attribute name
 	HTMLObjectElement interface: attribute standby
 	HTMLObjectElement interface: attribute type
 	HTMLObjectElement interface: attribute useMap
+	HTMLObjectElement interface: attribute validationMessage
+	HTMLObjectElement interface: attribute validity
 	HTMLObjectElement interface: attribute vspace
 	HTMLObjectElement interface: attribute width
+	HTMLObjectElement interface: attribute willValidate
+	HTMLObjectElement interface: calling setCustomValidity(DOMString) on document.createElement("object") with too few arguments must throw TypeError
 	HTMLObjectElement interface: document.createElement("object") must inherit property "align" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "archive" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "border" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "checkValidity()" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "code" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "codeBase" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "codeType" with the proper type
@@ -5879,20 +5963,29 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLObjectElement interface: document.createElement("object") must inherit property "contentWindow" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "data" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "declare" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "form" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "getSVGDocument()" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "height" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "hspace" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "name" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "reportValidity()" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "setCustomValidity(DOMString)" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "standby" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "type" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "useMap" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "validationMessage" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "validity" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "vspace" with the proper type
 	HTMLObjectElement interface: document.createElement("object") must inherit property "width" with the proper type
+	HTMLObjectElement interface: document.createElement("object") must inherit property "willValidate" with the proper type
 	HTMLObjectElement interface: existence and properties of interface object
 	HTMLObjectElement interface: existence and properties of interface prototype object
 	HTMLObjectElement interface: existence and properties of interface prototype object's "constructor" property
 	HTMLObjectElement interface: existence and properties of interface prototype object's @@unscopables property
+	HTMLObjectElement interface: operation checkValidity()
 	HTMLObjectElement interface: operation getSVGDocument()
+	HTMLObjectElement interface: operation reportValidity()
+	HTMLObjectElement interface: operation setCustomValidity(DOMString)
 	HTMLObjectElement must be primary interface of document.createElement("object")
 	HTMLOptGroupElement interface object length
 	HTMLOptGroupElement interface object name
@@ -5943,12 +6036,30 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLOptionElement interface: new Option() must inherit property "value" with the proper type
 	HTMLOptionElement must be primary interface of document.createElement("option")
 	HTMLOptionElement must be primary interface of new Option()
+	HTMLOptionsCollection interface object length
+	HTMLOptionsCollection interface object name
+	HTMLOptionsCollection interface: attribute length
+	HTMLOptionsCollection interface: attribute selectedIndex
+	HTMLOptionsCollection interface: calling add((HTMLOptionElement or HTMLOptGroupElement), optional (HTMLElement or long)?) on document.createElement("select").options with too few arguments must throw TypeError
+	HTMLOptionsCollection interface: calling remove(long) on document.createElement("select").options with too few arguments must throw TypeError
+	HTMLOptionsCollection interface: document.createElement("select").options must inherit property "add((HTMLOptionElement or HTMLOptGroupElement), optional (HTMLElement or long)?)" with the proper type
+	HTMLOptionsCollection interface: document.createElement("select").options must inherit property "length" with the proper type
+	HTMLOptionsCollection interface: document.createElement("select").options must inherit property "remove(long)" with the proper type
+	HTMLOptionsCollection interface: document.createElement("select").options must inherit property "selectedIndex" with the proper type
+	HTMLOptionsCollection interface: existence and properties of interface object
+	HTMLOptionsCollection interface: existence and properties of interface prototype object
+	HTMLOptionsCollection interface: existence and properties of interface prototype object's "constructor" property
+	HTMLOptionsCollection interface: existence and properties of interface prototype object's @@unscopables property
+	HTMLOptionsCollection interface: operation add((HTMLOptionElement or HTMLOptGroupElement), optional (HTMLElement or long)?)
+	HTMLOptionsCollection interface: operation remove(long)
+	HTMLOptionsCollection must be primary interface of document.createElement("select").options
 	HTMLOutputElement interface object length
 	HTMLOutputElement interface object name
 	HTMLOutputElement interface: attribute defaultValue
 	HTMLOutputElement interface: attribute form
 	HTMLOutputElement interface: attribute labels
 	HTMLOutputElement interface: attribute name
+	HTMLOutputElement interface: attribute type
 	HTMLOutputElement interface: attribute validationMessage
 	HTMLOutputElement interface: attribute validity
 	HTMLOutputElement interface: attribute value
@@ -5961,6 +6072,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLOutputElement interface: document.createElement("output") must inherit property "name" with the proper type
 	HTMLOutputElement interface: document.createElement("output") must inherit property "reportValidity()" with the proper type
 	HTMLOutputElement interface: document.createElement("output") must inherit property "setCustomValidity(DOMString)" with the proper type
+	HTMLOutputElement interface: document.createElement("output") must inherit property "type" with the proper type
 	HTMLOutputElement interface: document.createElement("output") must inherit property "validationMessage" with the proper type
 	HTMLOutputElement interface: document.createElement("output") must inherit property "validity" with the proper type
 	HTMLOutputElement interface: document.createElement("output") must inherit property "value" with the proper type
@@ -6019,9 +6131,11 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLPreElement must be primary interface of document.createElement("xmp")
 	HTMLProgressElement interface object length
 	HTMLProgressElement interface object name
+	HTMLProgressElement interface: attribute labels
 	HTMLProgressElement interface: attribute max
 	HTMLProgressElement interface: attribute position
 	HTMLProgressElement interface: attribute value
+	HTMLProgressElement interface: document.createElement("progress") must inherit property "labels" with the proper type
 	HTMLProgressElement interface: document.createElement("progress") must inherit property "max" with the proper type
 	HTMLProgressElement interface: document.createElement("progress") must inherit property "position" with the proper type
 	HTMLProgressElement interface: document.createElement("progress") must inherit property "value" with the proper type
@@ -6118,7 +6232,9 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLSelectElement interface: document.createElement("select") must inherit property "reportValidity()" with the proper type
 	HTMLSelectElement interface: document.createElement("select") must inherit property "required" with the proper type
 	HTMLSelectElement interface: document.createElement("select") must inherit property "selectedIndex" with the proper type
+	HTMLSelectElement interface: document.createElement("select") must inherit property "selectedOptions" with the proper type
 	HTMLSelectElement interface: document.createElement("select") must inherit property "setCustomValidity(DOMString)" with the proper type
+	HTMLSelectElement interface: document.createElement("select") must inherit property "showPicker()" with the proper type
 	HTMLSelectElement interface: document.createElement("select") must inherit property "size" with the proper type
 	HTMLSelectElement interface: document.createElement("select") must inherit property "type" with the proper type
 	HTMLSelectElement interface: document.createElement("select") must inherit property "validationMessage" with the proper type
@@ -6137,6 +6253,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLSelectElement interface: operation remove(long)
 	HTMLSelectElement interface: operation reportValidity()
 	HTMLSelectElement interface: operation setCustomValidity(DOMString)
+	HTMLSelectElement interface: operation showPicker()
 	HTMLSelectElement must be primary interface of document.createElement("select")
 	HTMLSlotElement interface object length
 	HTMLSlotElement interface object name

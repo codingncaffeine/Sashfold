@@ -5551,6 +5551,196 @@ url/failure.html
 	XHR: urn://:443 should throw
 	XHR: urn://[:1] should throw
 	XHR: urn://test:test should throw
+	sendBeacon(): asdf://%43|/ should throw
+	sendBeacon(): data://:443 should throw
+	sendBeacon(): data://[:1] should throw
+	sendBeacon(): data://test:test should throw
+	sendBeacon(): file://%43%3A should throw
+	sendBeacon(): file://%43%7C should throw
+	sendBeacon(): file://%43%7C/ should throw
+	sendBeacon(): file://%43| should throw
+	sendBeacon(): file://%C2%AD/p should throw
+	sendBeacon(): file://C%7C should throw
+	sendBeacon(): file://[example]/ should throw
+	sendBeacon(): file://example%/ should throw
+	sendBeacon(): file://example:1/ should throw
+	sendBeacon(): file://example:test/ should throw
+	sendBeacon(): file://­/p should throw
+	sendBeacon(): ftp://example.com%80/ should throw
+	sendBeacon(): ftp://example.com%A0/ should throw
+	sendBeacon(): http://# should throw
+	sendBeacon(): http://0..0x300./ should throw
+	sendBeacon(): http://0..0x300/ should throw
+	sendBeacon(): http://01.2.3.4.5 should throw
+	sendBeacon(): http://01.2.3.4.5. should throw
+	sendBeacon(): http://09.2.3.4 should throw
+	sendBeacon(): http://09.2.3.4. should throw
+	sendBeacon(): http://0999999999999999999/ should throw
+	sendBeacon(): http://0x1.2.3.4.5 should throw
+	sendBeacon(): http://0x1.2.3.4.5. should throw
+	sendBeacon(): http://0x100.2.3.4 should throw
+	sendBeacon(): http://0x100.2.3.4. should throw
+	sendBeacon(): http://1.2.3.08 should throw
+	sendBeacon(): http://1.2.3.08. should throw
+	sendBeacon(): http://1.2.3.09 should throw
+	sendBeacon(): http://? should throw
+	sendBeacon(): http://@/www.example.com should throw
+	sendBeacon(): http://@:www.example.com should throw
+	sendBeacon(): http://[::127.0.0.0.1] should throw
+	sendBeacon(): http://[www.google.com]/ should throw
+	sendBeacon(): http://a b/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://a b/ should throw
+	sendBeacon(): http://a%b/ should throw
+	sendBeacon(): http://a:b@/www.example.com should throw
+	sendBeacon(): http://a<b should throw
+	sendBeacon(): http://a>b should throw
+	sendBeacon(): http://a[b/ should throw
+	sendBeacon(): http://a]b/ should throw
+	sendBeacon(): http://a^b should throw
+	sendBeacon(): http://a|b/ should throw
+	sendBeacon(): http://ab/ should throw
+	sendBeacon(): http://foo.09 should throw
+	sendBeacon(): http://foo.09. should throw
+	sendBeacon(): http://foo.0XFfFfFfFfFfFfFfFfFfAcE123 should throw
+	sendBeacon(): http://foo.0x should throw
+	sendBeacon(): http://foo.0x4 should throw
+	sendBeacon(): http://foo.0x4. should throw
+	sendBeacon(): http://foo.1.2.3.4 should throw
+	sendBeacon(): http://foo.1.2.3.4. should throw
+	sendBeacon(): http://foo.2.3.4 should throw
+	sendBeacon(): http://foo.2.3.4. should throw
+	sendBeacon(): http://foo:-80/ should throw
+	sendBeacon(): http://ho%00st/ should throw
+	sendBeacon(): http://ho%01st/ should throw
+	sendBeacon(): http://ho%02st/ should throw
+	sendBeacon(): http://ho%03st/ should throw
+	sendBeacon(): http://ho%04st/ should throw
+	sendBeacon(): http://ho%05st/ should throw
+	sendBeacon(): http://ho%06st/ should throw
+	sendBeacon(): http://ho%07st/ should throw
+	sendBeacon(): http://ho%08st/ should throw
+	sendBeacon(): http://ho%09st/ should throw
+	sendBeacon(): http://ho%0Ast/ should throw
+	sendBeacon(): http://ho%0Bst/ should throw
+	sendBeacon(): http://ho%0Cst/ should throw
+	sendBeacon(): http://ho%0Dst/ should throw
+	sendBeacon(): http://ho%0Est/ should throw
+	sendBeacon(): http://ho%0Fst/ should throw
+	sendBeacon(): http://ho%10st/ should throw
+	sendBeacon(): http://ho%11st/ should throw
+	sendBeacon(): http://ho%12st/ should throw
+	sendBeacon(): http://ho%13st/ should throw
+	sendBeacon(): http://ho%14st/ should throw
+	sendBeacon(): http://ho%15st/ should throw
+	sendBeacon(): http://ho%16st/ should throw
+	sendBeacon(): http://ho%17st/ should throw
+	sendBeacon(): http://ho%18st/ should throw
+	sendBeacon(): http://ho%19st/ should throw
+	sendBeacon(): http://ho%1Ast/ should throw
+	sendBeacon(): http://ho%1Bst/ should throw
+	sendBeacon(): http://ho%1Cst/ should throw
+	sendBeacon(): http://ho%1Dst/ should throw
+	sendBeacon(): http://ho%1Est/ should throw
+	sendBeacon(): http://ho%1Fst/ should throw
+	sendBeacon(): http://ho%20st/ should throw
+	sendBeacon(): http://ho%23st/ should throw
+	sendBeacon(): http://ho%25st/ should throw
+	sendBeacon(): http://ho%2Fst/ should throw
+	sendBeacon(): http://ho%3Ast/ should throw
+	sendBeacon(): http://ho%3Cst/ should throw
+	sendBeacon(): http://ho%3Est/ should throw
+	sendBeacon(): http://ho%3Fst/ should throw
+	sendBeacon(): http://ho%40st/ should throw
+	sendBeacon(): http://ho%5Bst/ should throw
+	sendBeacon(): http://ho%5Cst/ should throw
+	sendBeacon(): http://ho%5Dst/ should throw
+	sendBeacon(): http://ho%7Cst/ should throw
+	sendBeacon(): http://ho%7Fst/ should throw
+	sendBeacon(): http://user:pass@/ should throw
+	sendBeacon(): http://user@/www.example.com should throw
+	sendBeacon(): http://💩.123/ should throw
+	sendBeacon(): https:// y should throw
+	sendBeacon(): https://%43%7C/ should throw
+	sendBeacon(): https://%C2%AD/ should throw
+	sendBeacon(): https://%EF%BF%BD should throw
+	sendBeacon(): https://0x100000000/test should throw
+	sendBeacon(): https://256.0.0.1/test should throw
+	sendBeacon(): https://[0:.0] should throw
+	sendBeacon(): https://[0:0:] should throw
+	sendBeacon(): https://[0:1.00.0.0.0] should throw
+	sendBeacon(): https://[0:1.23.23] should throw
+	sendBeacon(): https://[0:1.290.0.0.0] should throw
+	sendBeacon(): https://[0:1:2:3:4:5:192.0.02.1]/ should throw
+	sendBeacon(): https://[0:1:2:3:4:5:6:7.0.0.0.1] should throw
+	sendBeacon(): https://[0::0::0] should throw
+	sendBeacon(): https://[192.0.2.1::]/ should throw
+	sendBeacon(): https://example.com%80/ should throw
+	sendBeacon(): https://example.com%A0/ should throw
+	sendBeacon(): https://x x:12 should throw
+	sendBeacon(): https://­/ should throw
+	sendBeacon(): https://� should throw
+	sendBeacon(): https://￿y should throw
+	sendBeacon(): intent://:443 should throw
+	sendBeacon(): intent://[:1] should throw
+	sendBeacon(): intent://test:test should throw
+	sendBeacon(): javascript://:443 should throw
+	sendBeacon(): javascript://[:1] should throw
+	sendBeacon(): javascript://test:test should throw
+	sendBeacon(): mailto://:443 should throw
+	sendBeacon(): mailto://[:1] should throw
+	sendBeacon(): mailto://test:test should throw
+	sendBeacon(): non-special://[:80/ should throw
+	sendBeacon(): non-special://host\\a should throw
+	sendBeacon(): sc://:/ should throw
+	sendBeacon(): sc://:12/ should throw
+	sendBeacon(): sc://@/ should throw
+	sendBeacon(): sc://a b/ should throw
+	sendBeacon(): sc://a b/ should throw
+	sendBeacon(): sc://a<b should throw
+	sendBeacon(): sc://a>b should throw
+	sendBeacon(): sc://a[b/ should throw
+	sendBeacon(): sc://a\\b/ should throw
+	sendBeacon(): sc://a]b/ should throw
+	sendBeacon(): sc://a^b should throw
+	sendBeacon(): sc://a|b/ should throw
+	sendBeacon(): sc://te@s:t@/ should throw
+	sendBeacon(): stun://:443 should throw
+	sendBeacon(): stun://[:1] should throw
+	sendBeacon(): stun://test:test should throw
+	sendBeacon(): turn://:443 should throw
+	sendBeacon(): turn://[:1] should throw
+	sendBeacon(): turn://test:test should throw
+	sendBeacon(): urn://:443 should throw
+	sendBeacon(): urn://[:1] should throw
+	sendBeacon(): urn://test:test should throw
 	window.open(): asdf://%43|/ should throw
 	window.open(): data://:443 should throw
 	window.open(): data://[:1] should throw

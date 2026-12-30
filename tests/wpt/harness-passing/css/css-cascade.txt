@@ -5,6 +5,7 @@ css/css-cascade/all-prop-initial-xml.html
 	-webkit-text-fill-color
 	-webkit-text-stroke-color
 	-webkit-text-stroke-width
+	accent-color
 	align-content
 	align-items
 	align-self
@@ -39,6 +40,7 @@ css/css-cascade/all-prop-initial-xml.html
 	baseline-shift
 	baseline-source
 	block-ellipsis
+	block-size
 	border-block-end-color
 	border-block-end-style
 	border-block-end-width
@@ -86,6 +88,7 @@ css/css-cascade/all-prop-initial-xml.html
 	break-before
 	break-inside
 	caption-side
+	caret-color
 	clear
 	clip
 	clip-path
@@ -166,6 +169,7 @@ css/css-cascade/all-prop-initial-xml.html
 	grid-template-areas
 	grid-template-columns
 	grid-template-rows
+	height
 	hyphenate-character
 	hyphens
 	image-orientation
@@ -257,6 +261,7 @@ css/css-cascade/all-prop-initial-xml.html
 	padding-top
 	paint-order
 	perspective
+	perspective-origin
 	pointer-events
 	position
 	position-anchor
@@ -340,6 +345,7 @@ css/css-cascade/all-prop-initial-xml.html
 	top
 	transform
 	transform-box
+	transform-origin
 	transform-style
 	transition-behavior
 	transition-delay
@@ -487,6 +493,7 @@ css/css-cascade/all-prop-revert-layer-noop.html?include=7
 	thead
 	video
 css/css-cascade/all-prop-revert-layer.html
+	accent-color
 	align-content
 	align-items
 	align-self
@@ -566,6 +573,7 @@ css/css-cascade/all-prop-revert-layer.html
 	break-before
 	break-inside
 	caption-side
+	caret-color
 	clear
 	clip
 	clip-rule

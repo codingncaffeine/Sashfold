@@ -229,6 +229,7 @@ css/css-animations/animationevent-interface.html
 	AnimationEventInit properties set value
 	Missing type argument
 	animationEventInit argument is empty dictionary
+	animationEventInit argument is null
 	animationEventInit argument is undefined
 	animationName has default value of empty string
 	animationName is readonly

@@ -5,6 +5,8 @@ css/css-pseudo/before-in-display-none-thcrash.html
 	Invalidating style inside display:none with ::before should not crash.
 css/css-pseudo/chrome-486467574.html
 	computed ::selection color should follow the configured rule
+css/css-pseudo/file-selector-button-inherit.html
+	::file-selector-button should inherit from its originating element
 css/css-pseudo/first-letter-allowed-properties.html
 	backgroundAttachment should be applied to first-letter pseudo elements.
 	backgroundBlendMode should be applied to first-letter pseudo elements.

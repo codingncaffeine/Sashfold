@@ -25,6 +25,8 @@ html/semantics/embedded-content/the-img-element/currentSrc-blob-cache.html
 	currentSrc is right even if underlying image is a shared blob
 html/semantics/embedded-content/the-img-element/data-url.html
 	data URL image
+html/semantics/embedded-content/the-img-element/decode/image-decode-image-document.html
+	HTMLImageElement.prototype.decode(), image document tests. Decode from iframe with image document, succeeds (img not loaded)
 html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes.html
 	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode.
 	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode; following bad decode fails.

@@ -1,6 +1,20 @@
 # The testharness subtests under html/semantics/forms that pass: each test's path, then its passing subtests,
 # one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/forms/attributes-common-to-form-controls/dirname-ltr.html
+	submit input element directionality
+	submit textarea element directionality
+html/semantics/forms/attributes-common-to-form-controls/dirname-only-if-applies.html
+	Submit input element directionality to FormData, if dirname applies.
+	Submit input element directionality, if dirname applies.
+	Submit textarea element directionality to FormData.
+	Submit textarea element directionality.
+html/semantics/forms/attributes-common-to-form-controls/dirname-rtl-auto.html
+	submit input element directionality
+	submit textarea element directionality
+html/semantics/forms/attributes-common-to-form-controls/dirname-rtl-inherited.html
+	submit input element directionality
+	submit textarea element directionality
 html/semantics/forms/attributes-common-to-form-controls/disabled-elements-01.html
 	Test [button]: click() should not dispatch a click event
 	Test [button]: default behaviour is NOT disabled
@@ -849,6 +863,7 @@ html/semantics/forms/constraints/form-validation-validity-valueMissing.html
 	[INPUT in PASSWORD status] The value is empty and required is true
 	[INPUT in PASSWORD status] The value is not empty and required is true
 	[INPUT in RADIO status] The checked attribute is false
+	[INPUT in RADIO status] The checked attribute is false and the name attribute is empty
 	[INPUT in RADIO status] The checked attribute is true
 	[INPUT in RADIO status] The required attribute is not set
 	[INPUT in SEARCH status] The required attribute is not set
@@ -909,6 +924,7 @@ html/semantics/forms/constraints/form-validation-willValidate.html
 	[BUTTON in SUBMIT status] The willValidate attribute must be true if an element is mutable
 	[INPUT in BUTTON status] Must be barred from the constraint validation
 	[INPUT in COLOR status] Must be barred from the constraint validation if it is disabled
+	[INPUT in COLOR status] Must be barred from the constraint validation if it is readonly
 	[INPUT in COLOR status] The willValidate attribute must be false if it has a datalist ancestor
 	[INPUT in COLOR status] The willValidate attribute must be true if an element is mutable
 	[INPUT in DATE status] Must be barred from the constraint validation if it is disabled
@@ -924,6 +940,7 @@ html/semantics/forms/constraints/form-validation-willValidate.html
 	[INPUT in EMAIL status] The willValidate attribute must be false if it has a datalist ancestor
 	[INPUT in EMAIL status] The willValidate attribute must be true if an element is mutable
 	[INPUT in FILE status] Must be barred from the constraint validation if it is disabled
+	[INPUT in FILE status] Must be barred from the constraint validation if it is readonly
 	[INPUT in FILE status] The willValidate attribute must be false if it has a datalist ancestor
 	[INPUT in FILE status] The willValidate attribute must be true if an element is mutable
 	[INPUT in HIDDEN status] Must be barred from the constraint validation
@@ -941,6 +958,7 @@ html/semantics/forms/constraints/form-validation-willValidate.html
 	[INPUT in SEARCH status] The willValidate attribute must be false if it has a datalist ancestor
 	[INPUT in SEARCH status] The willValidate attribute must be true if an element is mutable
 	[INPUT in SUBMIT status] Must be barred from the constraint validation if it is disabled
+	[INPUT in SUBMIT status] Must be barred from the constraint validation if it is readonly
 	[INPUT in SUBMIT status] The willValidate attribute must be false if it has a datalist ancestor
 	[INPUT in SUBMIT status] The willValidate attribute must be true if an element is mutable
 	[INPUT in TEL status] Must be barred from the constraint validation if it is disabled
@@ -964,6 +982,7 @@ html/semantics/forms/constraints/form-validation-willValidate.html
 	[INPUT in WEEK status] The willValidate attribute must be false if it has a datalist ancestor
 	[INPUT in WEEK status] The willValidate attribute must be true if an element is mutable
 	[fieldset]  The willValidate attribute must be false since FIELDSET is not a submittable element
+	[object]  Must be barred from the constraint validation
 	[output]  The willValidate attribute must be false since OUTPUT is not a submittable element
 	[select]  Must be barred from the constraint validation
 	[select]  The willValidate attribute must be false if it has a datalist ancestor
@@ -1001,9 +1020,12 @@ html/semantics/forms/form-control-infrastructure/form.html
 	label-for.form
 	label-form-form2.form
 	label-form.form
+	label-in-table-for.form
+	label-in-table-with-control.form
 	label-in-table.form
 	label-with-control.form
 	label.form
+	object.form
 	output.form
 	select.form
 	textarea.form
@@ -1052,6 +1074,20 @@ html/semantics/forms/form-control-infrastructure/form_attribute.html
 	[INPUT] When form element with same ID as the control's form attribute is inserted earlier in tree order, the form owner is changed to the inserted form
 	[INPUT] When non-form element with same ID as the control's form attribute is inserted earlier in tree order, the control does not have a form owner
 	[INPUT] When the id of a non-ancestor form changes from not being a match for the form attribute to being a match, the control's form owner is reset
+	[OBJECT] A control that is not in the document but has the form attribute set is associated with the nearest ancestor form if one exists
+	[OBJECT] Basic form association - control with no form attribute is associated with ancestor
+	[OBJECT] Changing form attibute of control resets form owner to correct form
+	[OBJECT] Control whose form attribute is an empty string has no form owner
+	[OBJECT] Control whose form attribute is an empty string has no form owner even when form with empty attribute is present
+	[OBJECT] Control's form attribute must be a case sensitive match for the form's id
+	[OBJECT] Form owner is reset to null when control's form attribute is set to an ID that does not exist in the document
+	[OBJECT] Moving a control with form attribute within the document does not change the form owner
+	[OBJECT] Removing form id from a control resets the form owner to ancestor
+	[OBJECT] Removing the form owner of a control with form attribute resets the form owner to null
+	[OBJECT] Setting the form attribute of a control to the id of a non-ancestor form works
+	[OBJECT] When form element with same ID as the control's form attribute is inserted earlier in tree order, the form owner is changed to the inserted form
+	[OBJECT] When non-form element with same ID as the control's form attribute is inserted earlier in tree order, the control does not have a form owner
+	[OBJECT] When the id of a non-ancestor form changes from not being a match for the form attribute to being a match, the control's form owner is reset
 	[OUTPUT] A control that is not in the document but has the form attribute set is associated with the nearest ancestor form if one exists
 	[OUTPUT] Basic form association - control with no form attribute is associated with ancestor
 	[OUTPUT] Changing form attibute of control resets form owner to correct form
@@ -1094,51 +1130,398 @@ html/semantics/forms/form-control-infrastructure/form_attribute.html
 	[TEXTAREA] When form element with same ID as the control's form attribute is inserted earlier in tree order, the form owner is changed to the inserted form
 	[TEXTAREA] When non-form element with same ID as the control's form attribute is inserted earlier in tree order, the control does not have a form owner
 	[TEXTAREA] When the id of a non-ancestor form changes from not being a match for the form attribute to being a match, the control's form owner is reset
+html/semantics/forms/form-control-infrastructure/form_owner_and_table.html
+	Form element and form controls nested inside a table are correctly handled
 html/semantics/forms/form-control-infrastructure/form_owner_and_table_2.html
 	Controls nested in tables are not associated with form element inside the table if the form had been removed by script before the controls were inserted by the parser
+html/semantics/forms/form-control-infrastructure/form_owner_and_table_3.html
+	parser inserted flag is not reset by insertions with the owner form, but reset by by removal from the owner form
 html/semantics/forms/form-submission-0/FormDataEvent.window.html
+	Failing FormDataEvent constructor
 	Successful FormDataEvent constructor
 html/semantics/forms/form-submission-0/SubmitEvent.window.html
+	Failing SubmitEvent constructor
 	Successful SubmitEvent constructor
 	Successful SubmitEvent constructor; empty dictionary
 	Successful SubmitEvent constructor; missing dictionary
+	Successful SubmitEvent constructor; null/undefined dictionary
 	Successful SubmitEvent constructor; null/undefined submitter
 html/semantics/forms/form-submission-0/constructing-form-data-set.html
+	"formData" IDL attribute should have entries for form-associated elements in the first event handler, and the second handler can read entries set by the first handler.
 	"formdata" event bubbles in an orphan tree.
 	"formdata" event bubbles, and is not cancelable.
+	Entries added to "formData" IDL attribute should be submitted.
 	Entries added to the "formdata" IDL attribute shouldn't be newline normalized in the resulting FormData
 	Files in a application/x-www-form-urlencoded form show up as File objects in the "formData" IDL attribute
 	Files in a multipart/form-data form show up as File objects in the "formData" IDL attribute
 	Files in a text/plain form show up as File objects in the "formData" IDL attribute
+	FormData constructor always produces UTF-8 _charset_ value.
+	The button cannot be setted if it is not a submitter.
 	The constructed FormData object should not contain an entry for the image submit button that was used to submit the form.
 	The constructed FormData object should not contain an entry for the submit button that was used to submit the form.
+	_charset_ control sets the expected encoding name.
 html/semantics/forms/form-submission-0/form-data-set-empty-file.window.html
 	Empty <input type=file> is still added to the form's entry list
+	Empty <input type=file> shows up in the multipart/form-data serialization
+	Empty <input type=file> shows up in the text/plain serialization
+	Empty <input type=file> shows up in the urlencoded serialization
+html/semantics/forms/form-submission-0/form-data-set-usv.html
+	Strings from form controls should be converted to Unicode scalar values in form submission
+html/semantics/forms/form-submission-0/form-double-submit-2.html
+	preventDefault should allow onclick submit() to succeed
+html/semantics/forms/form-submission-0/form-double-submit-3.html
+	<button> should have the same double-submit protection as <input type=submit>
+html/semantics/forms/form-submission-0/form-double-submit-default-action.html
+	default submit action should supersede button onclick submit()
+	default submit action should supersede form onclick submit()
+	default submit action should supersede form onclick/onsubmit submit()
+	default submit action should supersede form onsubmit submit()
+	default submit action should supersede input onclick submit()
+html/semantics/forms/form-submission-0/form-double-submit-input-type-change.html
+	default submit action should supersede input onclick submit() and change the input type from button to submit
+	default submit action should supersede input onclick submit() and change the input type from checkbox to submit
+	default submit action should supersede input onclick submit() and change the input type from color to submit
+	default submit action should supersede input onclick submit() and change the input type from date to submit
+	default submit action should supersede input onclick submit() and change the input type from datetime-local to submit
+	default submit action should supersede input onclick submit() and change the input type from email to submit
+	default submit action should supersede input onclick submit() and change the input type from file to submit
+	default submit action should supersede input onclick submit() and change the input type from image to submit
+	default submit action should supersede input onclick submit() and change the input type from month to submit
+	default submit action should supersede input onclick submit() and change the input type from number to submit
+	default submit action should supersede input onclick submit() and change the input type from password to submit
+	default submit action should supersede input onclick submit() and change the input type from radio to submit
+	default submit action should supersede input onclick submit() and change the input type from range to submit
+	default submit action should supersede input onclick submit() and change the input type from reset to submit
+	default submit action should supersede input onclick submit() and change the input type from search to submit
+	default submit action should supersede input onclick submit() and change the input type from tel to submit
+	default submit action should supersede input onclick submit() and change the input type from text to submit
+	default submit action should supersede input onclick submit() and change the input type from time to submit
+	default submit action should supersede input onclick submit() and change the input type from url to submit
+	default submit action should supersede input onclick submit() and change the input type from week to submit
+html/semantics/forms/form-submission-0/form-double-submit-multiple-targets.html
+	Verifies that one form used to target multiple frames in succession navigates all of them.
+html/semantics/forms/form-submission-0/form-double-submit-preventdefault-click.html
+	PreventDefaulting button onclick should allow submit() to succeed
+	PreventDefaulting form onclick should allow submit() to succeed
+	PreventDefaulting input onclick should allow submit() to succeed
+html/semantics/forms/form-submission-0/form-double-submit-preventdefault.html
+	PreventDefaulting form onsubmit should allow submit() to succeed
+	PreventDefaulting form onsubmit should allow submit() to succeed and the second submit() which is invalid should not supersede first one
+html/semantics/forms/form-submission-0/form-double-submit-requestsubmit.html
+	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: false
+	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: true
+	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: false
+	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: true
+	test runTest with submitterType: button, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
+	test runTest with submitterType: button, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
+	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: false
+	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: true
+	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: false
+	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: true
+	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
+	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
+	test runTest2 with submitterType: button, callRequestSubmit: false, callSubmit: false, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: button, callRequestSubmit: false, callSubmit: false, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: button, callRequestSubmit: false, callSubmit: true, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: button, callRequestSubmit: false, callSubmit: true, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: button, callRequestSubmit: false, callSubmit: true, preventDefault: true, passSubmitter: false
+	test runTest2 with submitterType: button, callRequestSubmit: false, callSubmit: true, preventDefault: true, passSubmitter: true
+	test runTest2 with submitterType: button, callRequestSubmit: true, callSubmit: false, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: button, callRequestSubmit: true, callSubmit: false, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: button, callRequestSubmit: true, callSubmit: true, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: button, callRequestSubmit: true, callSubmit: true, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: button, callRequestSubmit: true, callSubmit: true, preventDefault: true, passSubmitter: false
+	test runTest2 with submitterType: button, callRequestSubmit: true, callSubmit: true, preventDefault: true, passSubmitter: true
+	test runTest2 with submitterType: input, callRequestSubmit: false, callSubmit: false, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: input, callRequestSubmit: false, callSubmit: false, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: input, callRequestSubmit: false, callSubmit: true, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: input, callRequestSubmit: false, callSubmit: true, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: input, callRequestSubmit: false, callSubmit: true, preventDefault: true, passSubmitter: false
+	test runTest2 with submitterType: input, callRequestSubmit: false, callSubmit: true, preventDefault: true, passSubmitter: true
+	test runTest2 with submitterType: input, callRequestSubmit: true, callSubmit: false, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: input, callRequestSubmit: true, callSubmit: false, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: input, callRequestSubmit: true, callSubmit: true, preventDefault: false, passSubmitter: false
+	test runTest2 with submitterType: input, callRequestSubmit: true, callSubmit: true, preventDefault: false, passSubmitter: true
+	test runTest2 with submitterType: input, callRequestSubmit: true, callSubmit: true, preventDefault: true, passSubmitter: false
+	test runTest2 with submitterType: input, callRequestSubmit: true, callSubmit: true, preventDefault: true, passSubmitter: true
+html/semantics/forms/form-submission-0/form-double-submit-to-different-origin-frame.html
+	default submit action should supersede onclick submit() for cross-origin iframes
+html/semantics/forms/form-submission-0/form-double-submit.html
+	default submit action should supersede onclick submit()
 html/semantics/forms/form-submission-0/form-submission-algorithm.html
+	Cannot navigate (after constructing the entry list)
+	If constructing entry list flag of form is true, then return
 	If firing submission events flag of form is true, then return
 	If form's firing submission events is true, then return; 'invalid' event
+	If form's firing submission events is true, then return; 'submit' event
+	Submission URL should always have a non-null query part
+	firing an event named submit; clicking a submit button
+	firing an event named submit; clicking an image button
+	firing an event named submit; form.requestSubmit()
+	firing an event named submit; form.requestSubmit(null)
+	firing an event named submit; form.requestSubmit(submitter)
+html/semantics/forms/form-submission-0/form-submit-action.html
+	button - fallback to form action
+	button - form owner is different from parent form
+	button - formaction specified, expecting to navigate to formaction
+	button - missing form action
+	button - no formaction, expect to navigate to document URL (base URL in this case)
+	input - fallback to form action
+	input - form owner is different from parent form
+	input - formaction specified, expecting to navigate to formaction
+	input - missing form action
+	input - no formaction, expect to navigate to document URL (base URL in this case)
+html/semantics/forms/form-submission-0/form-submit-iframe-then-location-navigate.html
+	Verifies that location navigations take precedence when following form submissions.
+html/semantics/forms/form-submission-0/getactionurl.html
+	Verifies that a form element's target can be a data url.
 html/semantics/forms/form-submission-0/historical.window.html
 	invalid event is only supported for form controls
 html/semantics/forms/form-submission-0/implicit-submission.optional.html
 	Submit event with a submit button
 	Submit event with disabled submit button
 	Submit event with no submit button
+html/semantics/forms/form-submission-0/jsurl-form-submit.tentative.html
+	Verifies that form submissions scheduled inside javascript: urls take precedence over the javascript: url's return value.
+html/semantics/forms/form-submission-0/jsurl-navigation-then-form-submit.html
+	Verifies that form submissions cancel javascript navigations to prevent duplicate load events.
+html/semantics/forms/form-submission-0/multipart-formdata.window.html
+	multipart/form-data: 0x00 in filename (formdata event)
+	multipart/form-data: 0x00 in filename (normal form)
+	multipart/form-data: 0x00 in name (formdata event)
+	multipart/form-data: 0x00 in name (normal form)
+	multipart/form-data: 0x00 in value (formdata event)
+	multipart/form-data: 0x00 in value (normal form)
+	multipart/form-data: Basic File test (formdata event)
+	multipart/form-data: Basic File test (normal form)
+	multipart/form-data: Basic test (formdata event)
+	multipart/form-data: Basic test (normal form)
+	multipart/form-data: \\n in filename (formdata event)
+	multipart/form-data: \\n in filename (normal form)
+	multipart/form-data: \\n in name (formdata event)
+	multipart/form-data: \\n in name (normal form)
+	multipart/form-data: \\n in value (formdata event)
+	multipart/form-data: \\n in value (normal form)
+	multipart/form-data: \\n\\r in filename (formdata event)
+	multipart/form-data: \\n\\r in filename (normal form)
+	multipart/form-data: \\n\\r in name (formdata event)
+	multipart/form-data: \\n\\r in name (normal form)
+	multipart/form-data: \\n\\r in value (formdata event)
+	multipart/form-data: \\n\\r in value (normal form)
+	multipart/form-data: \\r in filename (formdata event)
+	multipart/form-data: \\r in filename (normal form)
+	multipart/form-data: \\r in name (formdata event)
+	multipart/form-data: \\r in name (normal form)
+	multipart/form-data: \\r in value (formdata event)
+	multipart/form-data: \\r in value (normal form)
+	multipart/form-data: \\r\\n in filename (formdata event)
+	multipart/form-data: \\r\\n in filename (normal form)
+	multipart/form-data: \\r\\n in name (formdata event)
+	multipart/form-data: \\r\\n in name (normal form)
+	multipart/form-data: \\r\\n in value (formdata event)
+	multipart/form-data: \\r\\n in value (normal form)
+	multipart/form-data: backslash in filename (formdata event)
+	multipart/form-data: backslash in filename (normal form)
+	multipart/form-data: backslash in name (formdata event)
+	multipart/form-data: backslash in name (normal form)
+	multipart/form-data: backslash in value (formdata event)
+	multipart/form-data: backslash in value (normal form)
+	multipart/form-data: character not in encoding in filename (formdata event)
+	multipart/form-data: character not in encoding in filename (normal form)
+	multipart/form-data: characters not in encoding in name and value (formdata event)
+	multipart/form-data: characters not in encoding in name and value (normal form)
+	multipart/form-data: double quote in filename (formdata event)
+	multipart/form-data: double quote in filename (normal form)
+	multipart/form-data: double quote in name (formdata event)
+	multipart/form-data: double quote in name (normal form)
+	multipart/form-data: double quote in value (formdata event)
+	multipart/form-data: double quote in value (normal form)
+	multipart/form-data: lone surrogate in name and value (formdata event)
+	multipart/form-data: lone surrogate in name and value (normal form)
+	multipart/form-data: non-ASCII in filename (formdata event)
+	multipart/form-data: non-ASCII in filename (normal form)
+	multipart/form-data: non-ASCII in name and value (formdata event)
+	multipart/form-data: non-ASCII in name and value (normal form)
+	multipart/form-data: single quote in filename (formdata event)
+	multipart/form-data: single quote in filename (normal form)
+	multipart/form-data: single quote in name (formdata event)
+	multipart/form-data: single quote in name (normal form)
+	multipart/form-data: single quote in value (formdata event)
+	multipart/form-data: single quote in value (normal form)
 html/semantics/forms/form-submission-0/newline-normalization.html
+	Constructing the entry list shouldn't perform newline normalization: \\n in the filename
 	Constructing the entry list shouldn't perform newline normalization: \\n in the name
 	Constructing the entry list shouldn't perform newline normalization: \\n in the value
+	Constructing the entry list shouldn't perform newline normalization: \\n\\r in the filename
 	Constructing the entry list shouldn't perform newline normalization: \\n\\r in the name
 	Constructing the entry list shouldn't perform newline normalization: \\n\\r in the value
+	Constructing the entry list shouldn't perform newline normalization: \\r in the filename
 	Constructing the entry list shouldn't perform newline normalization: \\r in the name
 	Constructing the entry list shouldn't perform newline normalization: \\r in the value
+	Constructing the entry list shouldn't perform newline normalization: \\r\\n in the filename
 	Constructing the entry list shouldn't perform newline normalization: \\r\\n in the name
 	Constructing the entry list shouldn't perform newline normalization: \\r\\n in the value
+html/semantics/forms/form-submission-0/reparent-form-during-planned-navigation-task.html
+	reparent-form-during-planned-navigation-task
+html/semantics/forms/form-submission-0/request-submit-activation.html
+	Test activation of submitter for requestSubmit
+	Test activation of submitter for requestSubmit 2
 html/semantics/forms/form-submission-0/submission-checks.window.html
 	<form> in a navigated document cannot navigate
 	<form> not connected to a document after submit event cannot navigate
 	<form> not connected to a document cannot navigate
+html/semantics/forms/form-submission-0/submit-button-clicked-in-data-document.html
+	A form is still submittable after its submit button was clicked while the form was in a data document
+html/semantics/forms/form-submission-0/submit-entity-body.html
+	form submission from button should navigate to url with multipart/form-data
+	form submission from button should navigate to url with text/plain
+	form submission from button should navigate to url with x-www-form-urlencoded
+	form submission from form should navigate to url with multipart/form-data
+	form submission from form should navigate to url with text/plain
+	form submission from form should navigate to url with x-www-form-urlencoded
+	form submission from image input should contain entries for its clicked coordinate
+	form submission from image input should only contain entries for the submitter's clicked coordinate when multiple image inputs are present
+	form submission from input should navigate to url with multipart/form-data
+	form submission from input should navigate to url with text/plain
+	form submission from input should navigate to url with x-www-form-urlencoded
+	form submission from submit button should contain submit button value
+	form submission from submit input should contain submit button value
+html/semantics/forms/form-submission-0/text-plain.window.html
+	text/plain: 0x00 in filename (formdata event)
+	text/plain: 0x00 in filename (normal form)
+	text/plain: 0x00 in name (formdata event)
+	text/plain: 0x00 in name (normal form)
+	text/plain: 0x00 in value (formdata event)
+	text/plain: 0x00 in value (normal form)
+	text/plain: Basic File test (formdata event)
+	text/plain: Basic File test (normal form)
+	text/plain: Basic test (formdata event)
+	text/plain: Basic test (normal form)
+	text/plain: \\n in filename (formdata event)
+	text/plain: \\n in filename (normal form)
+	text/plain: \\n in name (formdata event)
+	text/plain: \\n in name (normal form)
+	text/plain: \\n in value (formdata event)
+	text/plain: \\n in value (normal form)
+	text/plain: \\n\\r in filename (formdata event)
+	text/plain: \\n\\r in filename (normal form)
+	text/plain: \\n\\r in name (formdata event)
+	text/plain: \\n\\r in name (normal form)
+	text/plain: \\n\\r in value (formdata event)
+	text/plain: \\n\\r in value (normal form)
+	text/plain: \\r in filename (formdata event)
+	text/plain: \\r in filename (normal form)
+	text/plain: \\r in name (formdata event)
+	text/plain: \\r in name (normal form)
+	text/plain: \\r in value (formdata event)
+	text/plain: \\r in value (normal form)
+	text/plain: \\r\\n in filename (formdata event)
+	text/plain: \\r\\n in filename (normal form)
+	text/plain: \\r\\n in name (formdata event)
+	text/plain: \\r\\n in name (normal form)
+	text/plain: \\r\\n in value (formdata event)
+	text/plain: \\r\\n in value (normal form)
+	text/plain: backslash in filename (formdata event)
+	text/plain: backslash in filename (normal form)
+	text/plain: backslash in name (formdata event)
+	text/plain: backslash in name (normal form)
+	text/plain: backslash in value (formdata event)
+	text/plain: backslash in value (normal form)
+	text/plain: character not in encoding in filename (formdata event)
+	text/plain: character not in encoding in filename (normal form)
+	text/plain: characters not in encoding in name and value (formdata event)
+	text/plain: characters not in encoding in name and value (normal form)
+	text/plain: double quote in filename (formdata event)
+	text/plain: double quote in filename (normal form)
+	text/plain: double quote in name (formdata event)
+	text/plain: double quote in name (normal form)
+	text/plain: double quote in value (formdata event)
+	text/plain: double quote in value (normal form)
+	text/plain: lone surrogate in name and value (formdata event)
+	text/plain: lone surrogate in name and value (normal form)
+	text/plain: non-ASCII in filename (formdata event)
+	text/plain: non-ASCII in filename (normal form)
+	text/plain: non-ASCII in name and value (formdata event)
+	text/plain: non-ASCII in name and value (normal form)
+	text/plain: single quote in filename (formdata event)
+	text/plain: single quote in filename (normal form)
+	text/plain: single quote in name (formdata event)
+	text/plain: single quote in name (normal form)
+	text/plain: single quote in value (formdata event)
+	text/plain: single quote in value (normal form)
+html/semantics/forms/form-submission-0/url-encoded.html
+	nokeygen.simple
+	text.simple
+	textarea.simple
+html/semantics/forms/form-submission-0/urlencoded2.window.html
+	application/x-www-form-urlencoded: 0x00 in filename (formdata event)
+	application/x-www-form-urlencoded: 0x00 in filename (normal form)
+	application/x-www-form-urlencoded: 0x00 in name (formdata event)
+	application/x-www-form-urlencoded: 0x00 in name (normal form)
+	application/x-www-form-urlencoded: 0x00 in value (formdata event)
+	application/x-www-form-urlencoded: 0x00 in value (normal form)
+	application/x-www-form-urlencoded: Basic File test (formdata event)
+	application/x-www-form-urlencoded: Basic File test (normal form)
+	application/x-www-form-urlencoded: Basic test (formdata event)
+	application/x-www-form-urlencoded: Basic test (normal form)
+	application/x-www-form-urlencoded: \\n in filename (formdata event)
+	application/x-www-form-urlencoded: \\n in filename (normal form)
+	application/x-www-form-urlencoded: \\n in name (formdata event)
+	application/x-www-form-urlencoded: \\n in name (normal form)
+	application/x-www-form-urlencoded: \\n in value (formdata event)
+	application/x-www-form-urlencoded: \\n in value (normal form)
+	application/x-www-form-urlencoded: \\n\\r in filename (formdata event)
+	application/x-www-form-urlencoded: \\n\\r in filename (normal form)
+	application/x-www-form-urlencoded: \\n\\r in name (formdata event)
+	application/x-www-form-urlencoded: \\n\\r in name (normal form)
+	application/x-www-form-urlencoded: \\n\\r in value (formdata event)
+	application/x-www-form-urlencoded: \\n\\r in value (normal form)
+	application/x-www-form-urlencoded: \\r in filename (formdata event)
+	application/x-www-form-urlencoded: \\r in filename (normal form)
+	application/x-www-form-urlencoded: \\r in name (formdata event)
+	application/x-www-form-urlencoded: \\r in name (normal form)
+	application/x-www-form-urlencoded: \\r in value (formdata event)
+	application/x-www-form-urlencoded: \\r in value (normal form)
+	application/x-www-form-urlencoded: \\r\\n in filename (formdata event)
+	application/x-www-form-urlencoded: \\r\\n in filename (normal form)
+	application/x-www-form-urlencoded: \\r\\n in name (formdata event)
+	application/x-www-form-urlencoded: \\r\\n in name (normal form)
+	application/x-www-form-urlencoded: \\r\\n in value (formdata event)
+	application/x-www-form-urlencoded: \\r\\n in value (normal form)
+	application/x-www-form-urlencoded: backslash in filename (formdata event)
+	application/x-www-form-urlencoded: backslash in filename (normal form)
+	application/x-www-form-urlencoded: backslash in name (formdata event)
+	application/x-www-form-urlencoded: backslash in name (normal form)
+	application/x-www-form-urlencoded: backslash in value (formdata event)
+	application/x-www-form-urlencoded: backslash in value (normal form)
+	application/x-www-form-urlencoded: character not in encoding in filename (formdata event)
+	application/x-www-form-urlencoded: character not in encoding in filename (normal form)
+	application/x-www-form-urlencoded: characters not in encoding in name and value (formdata event)
+	application/x-www-form-urlencoded: characters not in encoding in name and value (normal form)
+	application/x-www-form-urlencoded: double quote in filename (formdata event)
+	application/x-www-form-urlencoded: double quote in filename (normal form)
+	application/x-www-form-urlencoded: double quote in name (formdata event)
+	application/x-www-form-urlencoded: double quote in name (normal form)
+	application/x-www-form-urlencoded: double quote in value (formdata event)
+	application/x-www-form-urlencoded: double quote in value (normal form)
+	application/x-www-form-urlencoded: lone surrogate in name and value (formdata event)
+	application/x-www-form-urlencoded: lone surrogate in name and value (normal form)
+	application/x-www-form-urlencoded: non-ASCII in filename (formdata event)
+	application/x-www-form-urlencoded: non-ASCII in filename (normal form)
+	application/x-www-form-urlencoded: non-ASCII in name and value (formdata event)
+	application/x-www-form-urlencoded: non-ASCII in name and value (normal form)
+	application/x-www-form-urlencoded: single quote in filename (formdata event)
+	application/x-www-form-urlencoded: single quote in filename (normal form)
+	application/x-www-form-urlencoded: single quote in name (formdata event)
+	application/x-www-form-urlencoded: single quote in name (normal form)
+	application/x-www-form-urlencoded: single quote in value (formdata event)
+	application/x-www-form-urlencoded: single quote in value (normal form)
+html/semantics/forms/form-submission-target/form-target-iframe.html
+	Form targetted at iframe
 html/semantics/forms/historical-search-event.html
 	search event should not be supported
 html/semantics/forms/historical.html
+	<input name=isindex> should not be supported
 	<input type=datetime> should not be supported
 	form.item should not be supported
 	form.namedItem should not be supported
@@ -1163,13 +1546,23 @@ html/semantics/forms/input-change-event-properties.html
 	<textarea></textarea> typing
 html/semantics/forms/resetting-a-form/reset-event.html
 	Test aspects of the reset event
+html/semantics/forms/resetting-a-form/reset-form-2.html
+	integration test on reset for a created-from-script form
 html/semantics/forms/resetting-a-form/reset-form.html
 	Resetting <input> by calling the reset() method
 	Resetting <input> by clicking the button in reset status
 	Resetting <input> by clicking the input in reset status
+	Resetting <output> by calling the reset() method
+	Resetting <output> by clicking the button in reset status
+	Resetting <output> by clicking the input in reset status
+	Resetting <select> by calling the reset() method
+	Resetting <select> by clicking the button in reset status
+	Resetting <select> by clicking the input in reset status
 	Resetting <textarea> by calling the reset() method
 	Resetting <textarea> by clicking the button in reset status
 	Resetting <textarea> by clicking the input in reset status
+html/semantics/forms/setCustomValidity-normalize-newlines.html
+	setCustomValidity should normalize newlines from the given error message
 html/semantics/forms/textfieldselection/defaultSelection.html
 	Default selectionStart and selectionEnd for [object HTMLInputElement]
 	Default selectionStart and selectionEnd for [object HTMLTextAreaElement]
@@ -1978,6 +2371,8 @@ html/semantics/forms/textfieldselection/textfieldselection-setSelectionRange.htm
 	textarea typeof(input.setSelectionRange)'
 html/semantics/forms/the-button-element/button-activate-keyup-prevented.html
 	Button activation submits on keyup, but not if keydown is defaultPrevented
+html/semantics/forms/the-button-element/button-activate.html
+	button activation behaviour submits form
 html/semantics/forms/the-button-element/button-checkvalidity.html
 	Forms
 html/semantics/forms/the-button-element/button-click-resets-with-commandfor.html
@@ -2020,6 +2415,15 @@ html/semantics/forms/the-button-element/button-menu-historical.html
 	button.type reflects properly
 html/semantics/forms/the-button-element/button-setcustomvalidity.html
 	button setCustomValidity is correct
+html/semantics/forms/the-button-element/button-submit-children.html
+	This test will pass if a form navigation successfully occurs when clicking a child element of a <button type=submit> element with a onclick event handler which prevents the default form submission and manually calls form.submit() instead.
+	clicking a submit button, which calls form.submit and has a parent calling e.prevenDefault() should still submit the form
+html/semantics/forms/the-button-element/button-submit-remove-children-jssubmit.html
+	This test will pass if a form navigation successfully occurs when clicking a child element of a <button type=submit> element with a onclick event handler which removes the button's child and then calls form.submit().
+html/semantics/forms/the-button-element/button-submit-remove-children.html
+	This test will pass if a form navigation successfully occurs when clicking a child element of a <button type=submit> element with a onclick event handler which removes the button's child.
+html/semantics/forms/the-button-element/button-submit-remove-jssubmit.html
+	This test will pass if a form navigation successfully occurs when clicking a <button type=submit> element with a onclick event handler which removes the button and then calls form.submit().
 html/semantics/forms/the-button-element/button-type-enumerated-ascii-case-insensitive.html
 	keyword reset
 	keyword submit
@@ -2050,6 +2454,7 @@ html/semantics/forms/the-button-element/button-willvalidate.html
 	Forms
 html/semantics/forms/the-datalist-element/datalistoptions.html
 	If an element has a datalist element ancestor, it is barred from constraint validation
+	options label/value
 html/semantics/forms/the-fieldset-element/HTMLFieldSetElement.html
 	The controls must root at the fieldset element
 	The elements must return an HTMLCollection object
@@ -2072,6 +2477,8 @@ html/semantics/forms/the-fieldset-element/fieldset-intrinsic-size.html
 	max-content content-box
 	min-content border-box
 	min-content content-box
+html/semantics/forms/the-fieldset-element/fieldset-setcustomvalidity.html
+	fieldset setCustomValidity is correct
 html/semantics/forms/the-fieldset-element/fieldset-validationmessage.html
 	Forms
 html/semantics/forms/the-fieldset-element/fieldset-validity.html
@@ -2086,8 +2493,84 @@ html/semantics/forms/the-form-element/form-action-reflection.html
 	A missing action content attribute should cause the IDL attribute to return the document's URL (= the document's base URL in this case)
 	An action URL should be resolved relative to the document's base URL (= the document's URL in this case)
 	An empty-string action content attribute should cause the IDL attribute to return the document's URL (= the document's base URL in this case)
+html/semantics/forms/the-form-element/form-action-submission-with-base-url.html
+	A missing action should submit the form to its containing document's URL (not its base URL)
+	An action URL should be resolved relative to the document's base URL (not document URL)
+	An empty-string action should submit the form to its containing document's URL (not its base URL)
+html/semantics/forms/the-form-element/form-action-submission.html
+	A missing action should submit the form to the document's URL (= document's base URL in this case)
+	An action URL should be resolved relative to the document's base URL (= document's URL in this case)
+	An empty-string action should submit the form to the document's URL (= document's base URL in this case)
 html/semantics/forms/the-form-element/form-action.html
 	Forms
+html/semantics/forms/the-form-element/form-autocomplete.html
+	Serialize combinations of section, mode, contact, and field
+	Serialize combinations of section, mode, contact, field, and credential
+	Test 'wearing the autofill anchor mantle' with off/on
+	Test maximum number of tokens
+	Test whitespace-only attribute value
+	Unknown field
+	additional-name is an allowed autocomplete field name
+	address-level1 is an allowed autocomplete field name
+	address-level2 is an allowed autocomplete field name
+	address-level3 is an allowed autocomplete field name
+	address-level4 is an allowed autocomplete field name
+	address-line1 is an allowed autocomplete field name
+	address-line2 is an allowed autocomplete field name
+	address-line3 is an allowed autocomplete field name
+	bday is an allowed autocomplete field name
+	bday-day is an allowed autocomplete field name
+	bday-month is an allowed autocomplete field name
+	bday-year is an allowed autocomplete field name
+	cc-additional-name is an allowed autocomplete field name
+	cc-csc is an allowed autocomplete field name
+	cc-exp is an allowed autocomplete field name
+	cc-exp-month is an allowed autocomplete field name
+	cc-exp-year is an allowed autocomplete field name
+	cc-family-name is an allowed autocomplete field name
+	cc-given-name is an allowed autocomplete field name
+	cc-name is an allowed autocomplete field name
+	cc-number is an allowed autocomplete field name
+	cc-type is an allowed autocomplete field name
+	country is an allowed autocomplete field name
+	country-name is an allowed autocomplete field name
+	current-password is an allowed autocomplete field name
+	email is an allowed autocomplete field name
+	family-name is an allowed autocomplete field name
+	form autocomplete attribute invalid
+	form autocomplete attribute missing
+	form autocomplete attribute off
+	form autocomplete attribute on
+	given-name is an allowed autocomplete field name
+	honorific-prefix is an allowed autocomplete field name
+	honorific-suffix is an allowed autocomplete field name
+	impp is an allowed autocomplete field name
+	language is an allowed autocomplete field name
+	name is an allowed autocomplete field name
+	new-password is an allowed autocomplete field name
+	nickname is an allowed autocomplete field name
+	off is an allowed autocomplete field name
+	on is an allowed autocomplete field name
+	one-time-code is an allowed autocomplete field name
+	organization is an allowed autocomplete field name
+	organization-title is an allowed autocomplete field name
+	photo is an allowed autocomplete field name
+	postal-code is an allowed autocomplete field name
+	sex is an allowed autocomplete field name
+	street-address is an allowed autocomplete field name
+	tel is an allowed autocomplete field name
+	tel-area-code is an allowed autocomplete field name
+	tel-country-code is an allowed autocomplete field name
+	tel-extension is an allowed autocomplete field name
+	tel-local is an allowed autocomplete field name
+	tel-local-prefix is an allowed autocomplete field name
+	tel-local-suffix is an allowed autocomplete field name
+	tel-national is an allowed autocomplete field name
+	transaction-amount is an allowed autocomplete field name
+	transaction-currency is an allowed autocomplete field name
+	url is an allowed autocomplete field name
+	username is an allowed autocomplete field name
+	webauthn is an allowed autocomplete field name
 html/semantics/forms/the-form-element/form-checkvalidity.html
 	Forms
 html/semantics/forms/the-form-element/form-elements-filter.html
@@ -2103,12 +2586,16 @@ html/semantics/forms/the-form-element/form-elements-matches.html
 html/semantics/forms/the-form-element/form-elements-nameditem-01.html
 	RadioNodeList should exist
 	elements collection should include fieldsets
+	elements collection should return elements or RadioNodeLists
 html/semantics/forms/the-form-element/form-elements-nameditem-02.html
 	form.elements should work correctly in the face of table syntax errors
 html/semantics/forms/the-form-element/form-elements-sameobject.html
 	[SameObject] should apply to 'elements' attr on <form>
 html/semantics/forms/the-form-element/form-indexed-element-shadow.html
 	form.elements: indexed access reflects DOM order, not flat tree
+html/semantics/forms/the-form-element/form-indexed-element.html
+	Trying to delete an indexed property name should never work
+	form.elements should be accessed correctly by index
 html/semantics/forms/the-form-element/form-length.html
 	Forms
 html/semantics/forms/the-form-element/form-nameditem.html
@@ -2123,16 +2610,22 @@ html/semantics/forms/the-form-element/form-nameditem.html
 	Named elements should override builtins
 	Named items outside the form should not be returned (no children)
 	Named items outside the form should not be returned (one child)
+	Past names map should work correctly
+	The form attribute should be taken into account for named getters (multiple elements)
 	The form attribute should be taken into account for named getters (single element)
 	Trying to set a non-configurable expando that shadows a named property that gets added later
 	Trying to set an expando that shadows a named property that gets added later
+	Trying to set an expando that would shadow an already-existing named property
 html/semantics/forms/the-form-element/form-requestsubmit.html
 	Passing a submit button not owned by the context object should throw
 	Passing an element which is not a submit button should throw
 	The constructed FormData object should not contain an entry for the submit button that was used to submit the form.
+	The value of the submitter should be appended, and form* attributes of the submitter should be handled.
 	Using requestSubmit on a disabled button (via disabled attribute) should trigger submit but not be visible in FormData
 	requestSubmit() doesn't run form submission reentrantly
 	requestSubmit() doesn't run interactive validation reentrantly
+	requestSubmit() for a disconnected form should not submit the form
+	requestSubmit() should accept button[type=submit], input[type=submit], and input[type=image]
 	requestSubmit() should trigger interactive form validation
 html/semantics/forms/the-input-element/anchor-active-contenteditable.html
 	Anchor elements should not stay :active when contentEditable is enabled.
@@ -2169,6 +2662,8 @@ html/semantics/forms/the-input-element/checkbox-click-events.html
 	clicking and preventDefaulting a checkbox causes the checkbox to be checked during the click handler but reverted
 html/semantics/forms/the-input-element/checkbox.html
 	canceled activation steps on unchecked checkbox
+	canceled activation steps on unchecked checkbox (indeterminate=true in onclick)
+	click on mutable checkbox fires a click event, then an input event, then a change event
 	click on non-mutable checkbox doesn't fire the input or change event
 	pre-activation steps on checked checkbox
 	pre-activation steps on unchecked checkbox
@@ -2189,6 +2684,98 @@ html/semantics/forms/the-input-element/click-user-gesture.html
 	input[type=time] click() does not throw when user activation is active
 	input[type=week] click() consumes user activation
 	input[type=week] click() does not throw when user activation is active
+html/semantics/forms/the-input-element/clone.html
+	Checkbox must retain checked state.
+	Checkbox must retain unchecked state.
+	Color picker must retain changed value.
+	Date field must retain changed value.
+	Datetime (local) field must retain changed value.
+	Email field must retain changed value.
+	Hidden field must retain changed value.
+	Month field must retain changed value.
+	Number field must retain changed value.
+	Password field must retain changed value.
+	Phone number field must retain changed value.
+	Radiobutton must retain checked state.
+	Radiobutton must retain unchecked state.
+	Range control must retain changed value.
+	Search field must retain changed value.
+	Text field must retain changed value.
+	Time field must retain changed value.
+	URL field must retain changed value.
+	Week field must retain changed value.
+html/semantics/forms/the-input-element/cloning-steps.html
+	input element's dirty value flag should be cloned, so setAttribute doesn't affect the cloned input's value
+	input element's value should be cloned
+	input[type=button] element's checkedness should be cloned
+	input[type=button] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=button] element's indeterminateness should be cloned
+	input[type=checkbox] element's checkedness should be cloned
+	input[type=checkbox] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=checkbox] element's indeterminateness should be cloned
+	input[type=color] element's checkedness should be cloned
+	input[type=color] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=color] element's indeterminateness should be cloned
+	input[type=date] element's checkedness should be cloned
+	input[type=date] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=date] element's indeterminateness should be cloned
+	input[type=datetime-local] element's checkedness should be cloned
+	input[type=datetime-local] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=datetime-local] element's indeterminateness should be cloned
+	input[type=email] element's checkedness should be cloned
+	input[type=email] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=email] element's indeterminateness should be cloned
+	input[type=file] element's checkedness should be cloned
+	input[type=file] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=file] element's indeterminateness should be cloned
+	input[type=hidden] element's checkedness should be cloned
+	input[type=hidden] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=hidden] element's indeterminateness should be cloned
+	input[type=image] element's checkedness should be cloned
+	input[type=image] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=image] element's indeterminateness should be cloned
+	input[type=month] element's checkedness should be cloned
+	input[type=month] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=month] element's indeterminateness should be cloned
+	input[type=number] element's checkedness should be cloned
+	input[type=number] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=number] element's indeterminateness should be cloned
+	input[type=password] element's checkedness should be cloned
+	input[type=password] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=password] element's indeterminateness should be cloned
+	input[type=radio] element's checkedness should be cloned
+	input[type=radio] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=radio] element's indeterminateness should be cloned
+	input[type=range] element's checkedness should be cloned
+	input[type=range] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=range] element's indeterminateness should be cloned
+	input[type=reset] element's checkedness should be cloned
+	input[type=reset] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=reset] element's indeterminateness should be cloned
+	input[type=search] element's checkedness should be cloned
+	input[type=search] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=search] element's indeterminateness should be cloned
+	input[type=submit] element's checkedness should be cloned
+	input[type=submit] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=submit] element's indeterminateness should be cloned
+	input[type=tel] element's checkedness should be cloned
+	input[type=tel] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=tel] element's indeterminateness should be cloned
+	input[type=text] element's checkedness should be cloned
+	input[type=text] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=text] element's indeterminateness should be cloned
+	input[type=time] element's checkedness should be cloned
+	input[type=time] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=time] element's indeterminateness should be cloned
+	input[type=url] element's checkedness should be cloned
+	input[type=url] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=url] element's indeterminateness should be cloned
+	input[type=week] element's checkedness should be cloned
+	input[type=week] element's dirty checkedness should be cloned, so setAttribute doesn't affect the cloned input's checkedness
+	input[type=week] element's indeterminateness should be cloned
+html/semantics/forms/the-input-element/color-attributes.window.html
+	<input type=color>: alpha attribute
+	<input type=color>: colorspace attribute
 html/semantics/forms/the-input-element/color.html
 	Empty value should return #000000
 	Invalid color: PILE OF POO (U+1F4A9)
@@ -2201,25 +2788,218 @@ html/semantics/forms/the-input-element/color.html
 	Invalid simple color: no starting # sign
 	Invalid simple color: non ASCII hex digits
 	Missing value should return #000000
+	System colors are parsed
+	Valid color: color(display-p3 .5 0 0)
 	Valid color: currentColor
+	Valid color: hsl(150deg 100 53.5)
+	Valid color: keyword bisque
+	Valid color: keyword crimson
+	Valid color: leading space
+	Valid color: leading+trailing spaces
+	Valid color: rgb(1,1,1)
+	Valid color: rgb(1,1,1,1)
+	Valid color: trailing space
 	Valid simple color (containing LATIN CAPITAL LETTERS): should return #ffffff (converted to ASCII lowercase)
+	Valid simple color: 4 characters long
 	Valid simple color: should return #ffffff
 	Zero-padding
 html/semantics/forms/the-input-element/color.window.html
+	Adding alpha reparses the original value attribute for a non-dirty value
+	Display P3 colors can be out-of-bounds
+	Setting alpha by setAttribute should update the value
+	Setting colorspace by setAttribute should update the value
+	Testing ' #ffffff ' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing ' #ffffff ' with color space 'display-p3' and  without alpha (value)
+	Testing ' #ffffff ' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing ' #ffffff ' with color space 'display-p3' and with alpha (value)
+	Testing ' #ffffff ' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing ' #ffffff ' with color space 'limited-srgb' and  without alpha (value)
+	Testing ' #ffffff ' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing ' #ffffff ' with color space 'limited-srgb' and with alpha (value)
+	Testing ' #ffffff' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing ' #ffffff' with color space 'display-p3' and  without alpha (value)
+	Testing ' #ffffff' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing ' #ffffff' with color space 'display-p3' and with alpha (value)
+	Testing ' #ffffff' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing ' #ffffff' with color space 'limited-srgb' and  without alpha (value)
+	Testing ' #ffffff' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing ' #ffffff' with color space 'limited-srgb' and with alpha (value)
+	Testing '#0F0F0F' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#0F0F0F' with color space 'display-p3' and  without alpha (value)
+	Testing '#0F0F0F' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#0F0F0F' with color space 'display-p3' and with alpha (value)
 	Testing '#0F0F0F' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#0F0F0F' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#0F0F0F' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#0F0F0F' with color space 'limited-srgb' and with alpha (value)
+	Testing '#FFFFFF' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#FFFFFF' with color space 'display-p3' and  without alpha (value)
+	Testing '#FFFFFF' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#FFFFFF' with color space 'display-p3' and with alpha (value)
 	Testing '#FFFFFF' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#FFFFFF' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#FFFFFF' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#FFFFFF' with color space 'limited-srgb' and with alpha (value)
+	Testing '#FFFFFὊ9' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#FFFFFὊ9' with color space 'display-p3' and  without alpha (value)
+	Testing '#FFFFFὊ9' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#FFFFFὊ9' with color space 'display-p3' and with alpha (value)
 	Testing '#FFFFFὊ9' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#FFFFFὊ9' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#FFFFFὊ9' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#FFFFFὊ9' with color space 'limited-srgb' and with alpha (value)
+	Testing '#fff' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#fff' with color space 'display-p3' and  without alpha (value)
+	Testing '#fff' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#fff' with color space 'display-p3' and with alpha (value)
+	Testing '#fff' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#fff' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#fff' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#fff' with color space 'limited-srgb' and with alpha (value)
+	Testing '#ffffff ' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'display-p3' and  without alpha (value)
+	Testing '#ffffff ' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'display-p3' and with alpha (value)
 	Testing '#ffffff ' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#ffffff ' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'limited-srgb' and with alpha (value)
+	Testing '#ffffff ' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'display-p3' and  without alpha (value)
+	Testing '#ffffff ' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'display-p3' and with alpha (value)
+	Testing '#ffffff ' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#ffffff ' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#ffffff ' with color space 'limited-srgb' and with alpha (value)
+	Testing '#ffffff' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#ffffff' with color space 'display-p3' and  without alpha (value)
+	Testing '#ffffff' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#ffffff' with color space 'display-p3' and with alpha (value)
 	Testing '#ffffff' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#ffffff' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#ffffff' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#ffffff' with color space 'limited-srgb' and with alpha (value)
+	Testing '#ffffff08' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#ffffff08' with color space 'display-p3' and  without alpha (value)
+	Testing '#ffffff08' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#ffffff08' with color space 'display-p3' and with alpha (value)
+	Testing '#ffffff08' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#ffffff08' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#ffffff08' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#ffffff08' with color space 'limited-srgb' and with alpha (value)
+	Testing '#ffffff;' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#ffffff;' with color space 'display-p3' and  without alpha (value)
+	Testing '#ffffff;' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#ffffff;' with color space 'display-p3' and with alpha (value)
 	Testing '#ffffff;' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#ffffff;' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#ffffff;' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#ffffff;' with color space 'limited-srgb' and with alpha (value)
+	Testing '#gggggg' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing '#gggggg' with color space 'display-p3' and  without alpha (value)
+	Testing '#gggggg' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing '#gggggg' with color space 'display-p3' and with alpha (value)
 	Testing '#gggggg' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing '#gggggg' with color space 'limited-srgb' and  without alpha (value)
+	Testing '#gggggg' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing '#gggggg' with color space 'limited-srgb' and with alpha (value)
+	Testing 'bisque' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'bisque' with color space 'display-p3' and  without alpha (value)
+	Testing 'bisque' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'bisque' with color space 'display-p3' and with alpha (value)
+	Testing 'bisque' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'bisque' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'bisque' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'bisque' with color space 'limited-srgb' and with alpha (value)
+	Testing 'crimson' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'crimson' with color space 'display-p3' and  without alpha (value)
+	Testing 'crimson' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'crimson' with color space 'display-p3' and with alpha (value)
+	Testing 'crimson' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'crimson' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'crimson' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'crimson' with color space 'limited-srgb' and with alpha (value)
+	Testing 'currentColor' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'currentColor' with color space 'display-p3' and  without alpha (value)
+	Testing 'currentColor' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'currentColor' with color space 'display-p3' and with alpha (value)
 	Testing 'currentColor' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'currentColor' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'currentColor' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'currentColor' with color space 'limited-srgb' and with alpha (value)
+	Testing 'fffffff' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'fffffff' with color space 'display-p3' and  without alpha (value)
+	Testing 'fffffff' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'fffffff' with color space 'display-p3' and with alpha (value)
 	Testing 'fffffff' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'fffffff' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'fffffff' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'fffffff' with color space 'limited-srgb' and with alpha (value)
+	Testing 'foobar' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'foobar' with color space 'display-p3' and  without alpha (value)
+	Testing 'foobar' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'foobar' with color space 'display-p3' and with alpha (value)
 	Testing 'foobar' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'foobar' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'foobar' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'foobar' with color space 'limited-srgb' and with alpha (value)
+	Testing 'inherit' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'inherit' with color space 'display-p3' and  without alpha (value)
+	Testing 'inherit' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'inherit' with color space 'display-p3' and with alpha (value)
 	Testing 'inherit' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'inherit' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'inherit' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'inherit' with color space 'limited-srgb' and with alpha (value)
+	Testing 'rgb(1,1,1)' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1)' with color space 'display-p3' and  without alpha (value)
+	Testing 'rgb(1,1,1)' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1)' with color space 'display-p3' and with alpha (value)
+	Testing 'rgb(1,1,1)' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1)' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'rgb(1,1,1)' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1)' with color space 'limited-srgb' and with alpha (value)
+	Testing 'rgb(1,1,1,0.5)' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,0.5)' with color space 'display-p3' and  without alpha (value)
+	Testing 'rgb(1,1,1,0.5)' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,0.5)' with color space 'display-p3' and with alpha (value)
+	Testing 'rgb(1,1,1,0.5)' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,0.5)' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'rgb(1,1,1,0.5)' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,0.5)' with color space 'limited-srgb' and with alpha (value)
+	Testing 'rgb(1,1,1,1)' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,1)' with color space 'display-p3' and  without alpha (value)
+	Testing 'rgb(1,1,1,1)' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,1)' with color space 'display-p3' and with alpha (value)
+	Testing 'rgb(1,1,1,1)' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,1)' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'rgb(1,1,1,1)' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'rgb(1,1,1,1)' with color space 'limited-srgb' and with alpha (value)
+	Testing 'transparent' with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing 'transparent' with color space 'display-p3' and  without alpha (value)
+	Testing 'transparent' with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing 'transparent' with color space 'display-p3' and with alpha (value)
 	Testing 'transparent' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing 'transparent' with color space 'limited-srgb' and  without alpha (value)
+	Testing 'transparent' with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing 'transparent' with color space 'limited-srgb' and with alpha (value)
+	Testing no value with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing no value with color space 'display-p3' and  without alpha (value)
+	Testing no value with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing no value with color space 'display-p3' and with alpha (value)
 	Testing no value with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing no value with color space 'limited-srgb' and  without alpha (value)
+	Testing no value with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing no value with color space 'limited-srgb' and with alpha (value)
+	Testing the empty string with color space 'display-p3' and  without alpha (setAttribute("value"))
+	Testing the empty string with color space 'display-p3' and  without alpha (value)
+	Testing the empty string with color space 'display-p3' and with alpha (setAttribute("value"))
+	Testing the empty string with color space 'display-p3' and with alpha (value)
 	Testing the empty string with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+	Testing the empty string with color space 'limited-srgb' and  without alpha (value)
+	Testing the empty string with color space 'limited-srgb' and with alpha (setAttribute("value"))
+	Testing the empty string with color space 'limited-srgb' and with alpha (value)
 html/semantics/forms/the-input-element/date-readonly-keyboard.html
 	Readonly date input should not change value via keyboard interaction
 html/semantics/forms/the-input-element/date.html
@@ -2229,9 +3009,20 @@ html/semantics/forms/the-input-element/date.html
 	The value attribute, if specified and not empty, must have a value that is a valid date string.
 	User agents must not allow the user to set the value to a non-empty string that is not a valid date string.
 	date type support on input element
+html/semantics/forms/the-input-element/datetime-local-trailing-zeros.html
+	Verifies that trailing zeros in the milliseconds portion of the date strings are removed.
+html/semantics/forms/the-input-element/datetime-local-valueasdate.html
+	valueAsDate does not apply to datetime-local inputs
 html/semantics/forms/the-input-element/datetime-local.html
+	Value < min attribute
+	Value <= max attribute
+	Value > max attribute
+	Value >= min attribute
 	datetime-local input value set to 2014-01-0 11:11 without min/max
+	datetime-local input value set to 2014-01-01 00:00:00.000 without min/max
 	datetime-local input value set to 2014-01-01 11:1 without min/max
+	datetime-local input value set to 2014-01-01 11:11 without min/max
+	datetime-local input value set to 2014-01-01 11:11:11.111 without min/max
 	datetime-local input value set to 2014-01-01T11:11:11.111 without min/max
 	empty value
 	invalid datetime-local input value 1
@@ -2279,9 +3070,17 @@ html/semantics/forms/the-input-element/datetime.html
 	datetime-local type support on input element
 html/semantics/forms/the-input-element/defaultValue-clobbering.html
 	Visible value and validity should not be affected when assigning to the defaultValue property for type=email.
+html/semantics/forms/the-input-element/email-value-idn.html
+	IDN domain in dynamically-set email value attribute is converted to ASCII
+	IDN domain in parser-created email value attribute is converted to ASCII
+	IDN domain is converted when type changes to email
+	IDN domains in multiple email value attribute are converted to ASCII
 html/semantics/forms/the-input-element/email.html
 	Email address validity
+	When the multiple attribute is removed, the user agent must run the value sanitization algorithm
+	When the multiple attribute is set, the user agent must run the value sanitization algorithm
 	multiple_email has the multiple attribute
+	run the value sanitization algorithm after setting a new value
 	single_email doesn't have the multiple attribute
 	valid value is a set of valid email addresses separated by a single ','
 	value should be sanitized: strip line breaks
@@ -2413,6 +3212,8 @@ html/semantics/forms/the-input-element/focus-dynamic-type-change.html
 	time -> text
 	url -> text
 	week -> text
+html/semantics/forms/the-input-element/hidden-charset-case-sensitive.html
+	keyword _charset_
 html/semantics/forms/the-input-element/hidden.html
 	Setting value changes the current value for hidden
 	Value returns the current value for hidden
@@ -2421,7 +3222,10 @@ html/semantics/forms/the-input-element/hidden.html
 	list attribute must return null for hidden
 	stepDown does not apply for hidden
 	stepUp does not apply for hidden
+	valueAsDate attribute must return null for hidden
 	valueAsNumber attribute must return NaN for hidden
+html/semantics/forms/the-input-element/image-click-form-data.html
+	Image submit button should not add extra form data if 'value' attribute is present with non-empty value
 html/semantics/forms/the-input-element/input-checkvalidity.html
 	Forms
 html/semantics/forms/the-input-element/input-disabled-fieldset-dynamic.html
@@ -2432,7 +3236,9 @@ html/semantics/forms/the-input-element/input-labels.html
 	Forms
 html/semantics/forms/the-input-element/input-list.html
 	getting .list of input must return null if it has no list attribute
+	getting .list of input must return null if the list attribute is a non-datalist's id
 	getting .list of input must return null if the list attribute is no element's id
+	getting .list of input must return null if the list attribute is used in a non-datalist earlier than a datalist
 	getting .list of input must return the datalist with that id
 	getting .list of input must return the datalist with that id even if a later non-datalist also has the id
 html/semantics/forms/the-input-element/input-seconds-leading-zeroes.html
@@ -2519,12 +3325,35 @@ html/semantics/forms/the-input-element/input-stepup.html
 	Step delta from stepUp on input type=week with step=bogus
 	stepUp should clamp to the input maximum
 	stepUp should do nothing if the input minimum is larger than the input maximum
+html/semantics/forms/the-input-element/input-submit-remove-jssubmit.html
+	This test will pass if a form navigation successfully occurs when clicking a <input type=submit> element with a onclick event handler which removes the input and then calls form.submit().
 html/semantics/forms/the-input-element/input-type-button.html
 	default behavior
 	empty value attribute
 	immutable element has no activation behavior.
 	label value
 	mutable element's activation behavior is to do nothing.
+html/semantics/forms/the-input-element/input-type-change-submit.html
+	default submit action when the input type is changed from button to submit
+	default submit action when the input type is changed from checkbox to submit
+	default submit action when the input type is changed from color to submit
+	default submit action when the input type is changed from date to submit
+	default submit action when the input type is changed from datetime-local to submit
+	default submit action when the input type is changed from email to submit
+	default submit action when the input type is changed from file to submit
+	default submit action when the input type is changed from image to submit
+	default submit action when the input type is changed from month to submit
+	default submit action when the input type is changed from number to submit
+	default submit action when the input type is changed from password to submit
+	default submit action when the input type is changed from radio to submit
+	default submit action when the input type is changed from range to submit
+	default submit action when the input type is changed from reset to submit
+	default submit action when the input type is changed from search to submit
+	default submit action when the input type is changed from tel to submit
+	default submit action when the input type is changed from text to submit
+	default submit action when the input type is changed from time to submit
+	default submit action when the input type is changed from url to submit
+	default submit action when the input type is changed from week to submit
 html/semantics/forms/the-input-element/input-type-change-value.html
 	With focus
 	Without focus
@@ -2535,6 +3364,7 @@ html/semantics/forms/the-input-element/input-type-checkbox.html
 	default checkbox has no checkedness state
 	default/on: on getting, if the element has a value attribute, it must return that attribute's value; otherwise, it must return the string 'on'
 	on getting, if the element has a value attribute, it must return that attribute's value
+	on setting, a checkbox's indeterminate state must be set to the new value and returns the last value it was set to
 html/semantics/forms/the-input-element/input-untrusted-key-event.html
 	Dispatching untrusted keypress events to input button should not cause submission, click, change, input, or focus events
 	Dispatching untrusted keypress events to input checkbox should not cause submission, click, change, input, or focus events
@@ -2586,14 +3416,64 @@ html/semantics/forms/the-input-element/input-validity.html
 	Forms
 html/semantics/forms/the-input-element/input-value-invalidstateerr.html
 	Forms
+html/semantics/forms/the-input-element/input-valueasdate-invalidstateerr.html
+	Forms
+html/semantics/forms/the-input-element/input-valueasdate-stepping.html
+	date should step correctly
+	month should step correctly
+	time should step correctly
+	week should step correctly
+html/semantics/forms/the-input-element/input-valueasdate-typeerror.html
+	valueAsDate setter with non-Date object (input type date)
+	valueAsDate setter with non-Date object (input type month)
+	valueAsDate setter with non-Date object (input type time)
+	valueAsDate setter with non-Date object (input type week)
 html/semantics/forms/the-input-element/input-valueasdate.html
+	valueAsDate getter on type date (with value: "")
+	valueAsDate getter on type date (with value: "0000-12-10")
+	valueAsDate getter on type date (with value: "2016-02-29")
+	valueAsDate getter on type date (with value: "2019-00-12")
+	valueAsDate getter on type date (with value: "2019-02-29")
+	valueAsDate getter on type date (with value: "2019-12-00")
+	valueAsDate getter on type date (with value: "2019-12-10")
+	valueAsDate getter on type date (with value: "2019-13-10")
+	valueAsDate getter on type month (with value: "")
+	valueAsDate getter on type month (with value: "0000-12")
+	valueAsDate getter on type month (with value: "2019-00")
+	valueAsDate getter on type month (with value: "2019-12")
+	valueAsDate getter on type time (with value: "")
+	valueAsDate getter on type time (with value: "00:00")
+	valueAsDate getter on type time (with value: "00:60")
+	valueAsDate getter on type time (with value: "12:00")
+	valueAsDate getter on type time (with value: "23:59")
+	valueAsDate getter on type time (with value: "24:00")
+	valueAsDate getter on type week (with value: "")
+	valueAsDate getter on type week (with value: "0000-W50")
+	valueAsDate getter on type week (with value: "2019-W00")
+	valueAsDate getter on type week (with value: "2019-W50")
+	valueAsDate getter on type week (with value: "2019-W60")
 	valueAsDate setter on type date (new Date("2016-02-29T00:00:00.000Z"))
+	valueAsDate setter on type date (new Date("2019-12-10T00:00:00.000Z"))
 	valueAsDate setter on type month (new Date("2019-12-01T00:00:00.000Z"))
+	valueAsDate setter on type time (new Date("1970-01-01T00:00:00.000Z"))
+	valueAsDate setter on type time (new Date("1970-01-01T12:00:00.000Z"))
 	valueAsDate setter on type time (new Date("1970-01-01T23:59:00.000Z"))
 	valueAsDate setter on type week (new Date("2019-12-09T00:00:00.000Z"))
+html/semantics/forms/the-input-element/input-valueasnumber-invalidstateerr.html
+	Forms
 html/semantics/forms/the-input-element/input-valueasnumber-stepping.html
+	date should step correctly
+	datetime-local should step correctly
+	month should step correctly
 	number should step correctly
 	range should step correctly
+	time should step correctly
+	week should step correctly
+html/semantics/forms/the-input-element/input-valueasnumber-typeerror.html
+	valueAsNumber = -Infinity (input type does apply)
+	valueAsNumber = -Infinity (input type does not apply)
+	valueAsNumber = Infinity (input type does apply)
+	valueAsNumber = Infinity (input type does not apply)
 html/semantics/forms/the-input-element/input-valueasnumber.html
 	valueAsNumber getter on type date (actual value: , expected valueAsNumber: NaN)
 	valueAsNumber getter on type date (actual value: 0000-12-10, expected valueAsNumber: NaN)
@@ -2617,8 +3497,11 @@ html/semantics/forms/the-input-element/input-valueasnumber.html
 	valueAsNumber getter on type number (actual value: 123.456, expected valueAsNumber: 123.456)
 	valueAsNumber getter on type number (actual value: 1e, expected valueAsNumber: NaN)
 	valueAsNumber getter on type number (actual value: 1e3, expected valueAsNumber: 1000)
+	valueAsNumber getter on type range (actual value: , expected valueAsNumber: 50)
+	valueAsNumber getter on type range (actual value: -10, expected valueAsNumber: 0)
 	valueAsNumber getter on type range (actual value: 0, expected valueAsNumber: 0)
 	valueAsNumber getter on type range (actual value: 100, expected valueAsNumber: 100)
+	valueAsNumber getter on type range (actual value: 110, expected valueAsNumber: 100)
 	valueAsNumber getter on type range (actual value: 50, expected valueAsNumber: 50)
 	valueAsNumber getter on type time (actual value: , expected valueAsNumber: NaN)
 	valueAsNumber getter on type time (actual value: 00:00, expected valueAsNumber: 0)
@@ -2632,7 +3515,15 @@ html/semantics/forms/the-input-element/input-valueasnumber.html
 	valueAsNumber getter on type week (actual value: 2019-W00, expected valueAsNumber: NaN)
 	valueAsNumber getter on type week (actual value: 2019-W50, expected valueAsNumber: 1575849600000)
 	valueAsNumber getter on type week (actual value: 2019-W60, expected valueAsNumber: NaN)
+	valueAsNumber setter on type date (actual valueAsNumber: 0, expected value: 1970-01-01)
+	valueAsNumber setter on type date (actual valueAsNumber: 1456704000000, expected value: 2016-02-29)
+	valueAsNumber setter on type date (actual valueAsNumber: 1575936000000, expected value: 2019-12-10)
+	valueAsNumber setter on type datetime-local (actual valueAsNumber: -86400000, expected value: 1969-12-31T00:00)
+	valueAsNumber setter on type datetime-local (actual valueAsNumber: 1575936000000, expected value: 2019-12-10T00:00)
+	valueAsNumber setter on type datetime-local (actual valueAsNumber: 1575979200000, expected value: 2019-12-10T12:00)
 	valueAsNumber setter on type datetime-local (actual valueAsNumber: 2.734333707189448e+26, expected value: )
+	valueAsNumber setter on type month (actual valueAsNumber: -1, expected value: 1969-12)
+	valueAsNumber setter on type month (actual valueAsNumber: 599, expected value: 2019-12)
 	valueAsNumber setter on type number (actual valueAsNumber: -123, expected value: -123)
 	valueAsNumber setter on type number (actual valueAsNumber: 1000, expected value: 1000)
 	valueAsNumber setter on type number (actual valueAsNumber: 123, expected value: 123)
@@ -2640,6 +3531,14 @@ html/semantics/forms/the-input-element/input-valueasnumber.html
 	valueAsNumber setter on type range (actual valueAsNumber: 0, expected value: 0)
 	valueAsNumber setter on type range (actual valueAsNumber: 100, expected value: 100)
 	valueAsNumber setter on type range (actual valueAsNumber: 50, expected value: 50)
+	valueAsNumber setter on type time (actual valueAsNumber: -3600000, expected value: 23:00)
+	valueAsNumber setter on type time (actual valueAsNumber: 0, expected value: 00:00)
+	valueAsNumber setter on type time (actual valueAsNumber: 2.734333707189448e+26, expected value: 10:54:10.944)
+	valueAsNumber setter on type time (actual valueAsNumber: 43200000, expected value: 12:00)
+	valueAsNumber setter on type time (actual valueAsNumber: 86340000, expected value: 23:59)
+	valueAsNumber setter on type week (actual valueAsNumber: -20217600000, expected value: 1969-W20)
+	valueAsNumber setter on type week (actual valueAsNumber: 0, expected value: 1970-W01)
+	valueAsNumber setter on type week (actual valueAsNumber: 1575849600000, expected value: 2019-W50)
 html/semantics/forms/the-input-element/input-whitespace.html
 	whitespace should not be eaten after parent style recalculation
 html/semantics/forms/the-input-element/input-width.html
@@ -2666,6 +3565,7 @@ html/semantics/forms/the-input-element/month.html
 	Month value can be empty string.
 	User agents must not allow the user to set the value to a non-empty string that is not a valid month string.
 	Value should be two parts: If the value of the element is not a valid month string, then set it to the empty string instead.>
+	When step attribute is given invalid value, it must ignore the invalid value and use defaul value instead.
 	When value attribute has two digits year value, the value,which is invalid, must return empty string.
 	When value is set with invalid value, the value must return empty string.
 	Year should be > 0: If the value of the element is not a valid year string, then set it to the empty string instead.>
@@ -2732,8 +3632,11 @@ html/semantics/forms/the-input-element/pattern_attribute.html
 	basic <input pattern> support
 html/semantics/forms/the-input-element/radio-disconnected-group-owner.html
 	Appending input radio input into a disconnect tree don't update the other radio inputs in the same radio group.
+	Disconnected document fragments can serve as radio group containers.
+	Disconnected radio buttons can serve as radio group containers.
 	Disconnected radio buttons should be contained by their tree root.
 	Non-HTML elements in disconnected trees can serve as radio group containers.
+	Shadow roots in disconnected trees can serve as radio group containers.
 html/semantics/forms/the-input-element/radio-double-activate-pseudo.html
 	<input type=radio> shouldn't have the :active pseudo element after pressing the spacebar twice.
 html/semantics/forms/the-input-element/radio-focus-navigation-checked.html
@@ -2750,36 +3653,55 @@ html/semantics/forms/the-input-element/radio-groupname-case.html
 html/semantics/forms/the-input-element/radio-input-cancel.html
 	radio input cancel behavior reverts previous selected radio input state
 	radio input cancel behavior reverts state
+html/semantics/forms/the-input-element/radio-morphed.html
+	Setting type attribute must unset checkedness of other elements
 html/semantics/forms/the-input-element/radio-multiple-selected.html
 	Form should be valid since one of the radio elements is checked
 html/semantics/forms/the-input-element/radio.html
+	Radio buttons in an orphan tree should make a group
 	Radio buttons in different groups (because they are not in the same tree) do not affect each other's checkedness
+	Radio buttons in different groups (because they have different form owners or no form owner) do not affect each other's checkedness
 	Radio buttons in different groups (because they have different name attribute values, or no name attribute) do not affect each other's checkedness
 	canceled activation steps on unchecked radio
 	changing the name of a radio input element and setting its checkedness to true makes all the other elements' checkedness in the same radio button group be set to false
+	click on mutable radio fires click event, then input event, then change event
 	click on non-mutable radio doesn't fire the change event
 	click on non-mutable radio doesn't fire the input event
 	moving radio input element out of or into a form should still work as expected
 	only one control of a radio button group can have its checkedness set to true
 	radio inputs with non-ASCII name attributes belong to the same radio button group
 html/semantics/forms/the-input-element/range-2.html
+	range input value equals 100
+	range input value equals 2
+	range input value equals 50
+	range input value set to ''
 	range input value set to an integer
 html/semantics/forms/the-input-element/range.html
+	Converting an illegal string to the default value
 	Illegal value of max attribute
 	Illegal value of min attribute
 	Illegal value of step attribute
+	Input should be reset to the default value when value attribute has whitespace
 	Multiply value by ten raised to the exponentth power with `E`
 	Multiply value by ten raised to the exponentth power with `e`
 	Performing stepDown()
 	Performing stepDown() beyond the value of the min attribute
 	Performing stepUp()
 	Performing stepUp() beyond the value of the max attribute
+	Solving the step mismatch
+	Step scale factor behavior when min attribute has integer value but max attribute is non-integer 
+	The default step scale factor is 1, unless min attribute has non-integer value
 	default value of max attribute in input type=range
 	default value of min attribute in input type=range
+	default value when both min and max attributes are given, while min > max
+	default value when min and max attributes are given (= min plus half the difference between min and max)
+	default value with step control when both min and max attributes are given
 	max attribute support on input element
 	min attribute support on input element
 	range overflow styles
 	range type support on input element
+	the value is set to max when a larger value than max attribute is given
+	the value is set to min when a smaller value than min attribute is given
 html/semantics/forms/the-input-element/required_attribute.html
 	required attribute support on input element
 html/semantics/forms/the-input-element/reset.html
@@ -2787,6 +3709,7 @@ html/semantics/forms/the-input-element/reset.html
 	reset button associated with a form using the form attribute resets all the form's controls
 	reset button only resets the form owner
 	reset button resets controls associated with a form using the form attribute
+	reset button resets controls associated with their form using the form element pointer
 	the element is barred from constraint validation
 html/semantics/forms/the-input-element/search_input.html
 	placeholder attribute support on input element
@@ -2867,22 +3790,32 @@ html/semantics/forms/the-input-element/show-picker-cross-origin-iframe.html
 	Test showPicker() called from cross-origin iframe
 	Test showPicker() called from cross-origin iframe 2
 html/semantics/forms/the-input-element/show-picker-disabled-readonly.html
+	input[type=button] showPicker() doesn't throw when readonly
 	input[type=button] showPicker() throws when disabled
+	input[type=checkbox] showPicker() doesn't throw when readonly
 	input[type=checkbox] showPicker() throws when disabled
+	input[type=color] showPicker() doesn't throw when readonly
 	input[type=color] showPicker() throws when disabled
 	input[type=date] showPicker() throws when disabled
 	input[type=datetime-local] showPicker() throws when disabled
 	input[type=email] showPicker() throws when disabled
+	input[type=file] showPicker() doesn't throw when readonly
 	input[type=file] showPicker() throws when disabled
+	input[type=hidden] showPicker() doesn't throw when readonly
 	input[type=hidden] showPicker() throws when disabled
+	input[type=image] showPicker() doesn't throw when readonly
 	input[type=image] showPicker() throws when disabled
 	input[type=month] showPicker() throws when disabled
 	input[type=number] showPicker() throws when disabled
 	input[type=password] showPicker() throws when disabled
+	input[type=radio] showPicker() doesn't throw when readonly
 	input[type=radio] showPicker() throws when disabled
+	input[type=range] showPicker() doesn't throw when readonly
 	input[type=range] showPicker() throws when disabled
+	input[type=reset] showPicker() doesn't throw when readonly
 	input[type=reset] showPicker() throws when disabled
 	input[type=search] showPicker() throws when disabled
+	input[type=submit] showPicker() doesn't throw when readonly
 	input[type=submit] showPicker() throws when disabled
 	input[type=tel] showPicker() throws when disabled
 	input[type=text] showPicker() throws when disabled
@@ -2984,6 +3917,8 @@ html/semantics/forms/the-input-element/text.html
 	stepDown does not apply for text
 	stepUp does not apply for search
 	stepUp does not apply for text
+	valueAsDate attribute must return null for search
+	valueAsDate attribute must return null for text
 	valueAsNumber attribute must return NaN for search
 	valueAsNumber attribute must return NaN for text
 html/semantics/forms/the-input-element/time-2.html
@@ -3009,6 +3944,7 @@ html/semantics/forms/the-input-element/time-datalist-crash.html
 html/semantics/forms/the-input-element/time-focus-dynamic-value-change.html
 	Time input handles focus correctly when value changes
 html/semantics/forms/the-input-element/time.html
+	 empty value of stepUp
 	max  attribute on default value check
 	max attribute support on input element
 	min  attribute on default value check
@@ -3016,10 +3952,28 @@ html/semantics/forms/the-input-element/time.html
 	set value on not time format value
 	step attribute on default value check
 	step attribute support on input element
+	stepDown argument 2 times
 	stepDown function support on input Element
+	stepDown on step value 24 hour 
+	stepDown on step value hour 
+	stepDown on step value minus
+	stepDown on step value second 
+	stepDown on step value with fractional seconds
+	stepDown on step value zero 
+	stepDown step value empty default step value
 	stepDown stop so lower than the minimum value
+	stepUp argument 2 times
 	stepUp function support on input Element
+	stepUp on step value 24 hour
+	stepUp on step value hour  
+	stepUp on step value minus
+	stepUp on step value second 
+	stepUp on step value with fractional seconds
+	stepUp on step value zero 
+	stepUp step value empty on default step value 
 	stepUp stop because it exceeds the maximum value
+	stop at border on stepDown
+	stop at border on stepUp
 	time element of default time value
 	type attribute support on input element
 html/semantics/forms/the-input-element/type-change-file-to-text-crash.html
@@ -3045,12 +3999,26 @@ html/semantics/forms/the-input-element/type-change-state-weekmonth.html
 	change state from hidden to week
 	change state from image to month
 	change state from image to week
+	change state from month to button
+	change state from month to checkbox
 	change state from month to color
 	change state from month to date
 	change state from month to datetime-local
+	change state from month to email
 	change state from month to file
+	change state from month to hidden
+	change state from month to image
 	change state from month to number
+	change state from month to password
+	change state from month to radio
+	change state from month to range
+	change state from month to reset
+	change state from month to search
+	change state from month to submit
+	change state from month to tel
+	change state from month to text
 	change state from month to time
+	change state from month to url
 	change state from month to week
 	change state from number to month
 	change state from number to week
@@ -3074,13 +4042,27 @@ html/semantics/forms/the-input-element/type-change-state-weekmonth.html
 	change state from time to week
 	change state from url to month
 	change state from url to week
+	change state from week to button
+	change state from week to checkbox
 	change state from week to color
 	change state from week to date
 	change state from week to datetime-local
+	change state from week to email
 	change state from week to file
+	change state from week to hidden
+	change state from week to image
 	change state from week to month
 	change state from week to number
+	change state from week to password
+	change state from week to radio
+	change state from week to range
+	change state from week to reset
+	change state from week to search
+	change state from week to submit
+	change state from week to tel
+	change state from week to text
 	change state from week to time
+	change state from week to url
 html/semantics/forms/the-input-element/type-change-state.html
 	change state from button to checkbox
 	change state from button to color
@@ -3093,6 +4075,7 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from button to number
 	change state from button to password
 	change state from button to radio
+	change state from button to range
 	change state from button to reset
 	change state from button to search
 	change state from button to submit
@@ -3111,6 +4094,7 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from checkbox to number
 	change state from checkbox to password
 	change state from checkbox to radio
+	change state from checkbox to range
 	change state from checkbox to reset
 	change state from checkbox to search
 	change state from checkbox to submit
@@ -3118,26 +4102,80 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from checkbox to text
 	change state from checkbox to time
 	change state from checkbox to url
+	change state from color to button
+	change state from color to checkbox
 	change state from color to date
 	change state from color to datetime-local
+	change state from color to email
 	change state from color to file
+	change state from color to hidden
+	change state from color to image
 	change state from color to number
+	change state from color to password
+	change state from color to radio
+	change state from color to range
+	change state from color to reset
+	change state from color to search
+	change state from color to submit
+	change state from color to tel
+	change state from color to text
 	change state from color to time
+	change state from color to url
+	change state from date to button
+	change state from date to checkbox
 	change state from date to color
 	change state from date to datetime-local
+	change state from date to email
 	change state from date to file
+	change state from date to hidden
+	change state from date to image
 	change state from date to number
+	change state from date to password
+	change state from date to radio
+	change state from date to range
+	change state from date to reset
+	change state from date to search
+	change state from date to submit
+	change state from date to tel
+	change state from date to text
 	change state from date to time
+	change state from date to url
+	change state from datetime-local to button
+	change state from datetime-local to checkbox
 	change state from datetime-local to color
 	change state from datetime-local to date
+	change state from datetime-local to email
 	change state from datetime-local to file
+	change state from datetime-local to hidden
+	change state from datetime-local to image
 	change state from datetime-local to number
+	change state from datetime-local to password
+	change state from datetime-local to radio
+	change state from datetime-local to range
+	change state from datetime-local to reset
+	change state from datetime-local to search
+	change state from datetime-local to submit
+	change state from datetime-local to tel
+	change state from datetime-local to text
 	change state from datetime-local to time
+	change state from datetime-local to url
+	change state from email to button
+	change state from email to checkbox
 	change state from email to color
 	change state from email to date
 	change state from email to datetime-local
 	change state from email to file
+	change state from email to hidden
+	change state from email to image
 	change state from email to number
+	change state from email to password
+	change state from email to radio
+	change state from email to range
+	change state from email to reset
+	change state from email to search
+	change state from email to submit
+	change state from email to tel
+	change state from email to text
 	change state from email to time
 	change state from email to url
 	change state from file to button
@@ -3170,6 +4208,7 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from hidden to number
 	change state from hidden to password
 	change state from hidden to radio
+	change state from hidden to range
 	change state from hidden to reset
 	change state from hidden to search
 	change state from hidden to submit
@@ -3188,6 +4227,7 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from image to number
 	change state from image to password
 	change state from image to radio
+	change state from image to range
 	change state from image to reset
 	change state from image to search
 	change state from image to submit
@@ -3195,18 +4235,40 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from image to text
 	change state from image to time
 	change state from image to url
+	change state from number to button
+	change state from number to checkbox
 	change state from number to color
 	change state from number to date
 	change state from number to datetime-local
+	change state from number to email
 	change state from number to file
+	change state from number to hidden
+	change state from number to image
+	change state from number to password
+	change state from number to radio
+	change state from number to range
+	change state from number to reset
+	change state from number to search
+	change state from number to submit
+	change state from number to tel
+	change state from number to text
 	change state from number to time
+	change state from number to url
+	change state from password to button
+	change state from password to checkbox
 	change state from password to color
 	change state from password to date
 	change state from password to datetime-local
 	change state from password to email
 	change state from password to file
+	change state from password to hidden
+	change state from password to image
 	change state from password to number
+	change state from password to radio
+	change state from password to range
+	change state from password to reset
 	change state from password to search
+	change state from password to submit
 	change state from password to tel
 	change state from password to text
 	change state from password to time
@@ -3222,6 +4284,7 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from radio to image
 	change state from radio to number
 	change state from radio to password
+	change state from radio to range
 	change state from radio to reset
 	change state from radio to search
 	change state from radio to submit
@@ -3260,19 +4323,28 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from reset to number
 	change state from reset to password
 	change state from reset to radio
+	change state from reset to range
 	change state from reset to search
 	change state from reset to submit
 	change state from reset to tel
 	change state from reset to text
 	change state from reset to time
 	change state from reset to url
+	change state from search to button
+	change state from search to checkbox
 	change state from search to color
 	change state from search to date
 	change state from search to datetime-local
 	change state from search to email
 	change state from search to file
+	change state from search to hidden
+	change state from search to image
 	change state from search to number
 	change state from search to password
+	change state from search to radio
+	change state from search to range
+	change state from search to reset
+	change state from search to submit
 	change state from search to tel
 	change state from search to text
 	change state from search to time
@@ -3289,45 +4361,88 @@ html/semantics/forms/the-input-element/type-change-state.html
 	change state from submit to number
 	change state from submit to password
 	change state from submit to radio
+	change state from submit to range
 	change state from submit to reset
 	change state from submit to search
 	change state from submit to tel
 	change state from submit to text
 	change state from submit to time
 	change state from submit to url
+	change state from tel to button
+	change state from tel to checkbox
 	change state from tel to color
 	change state from tel to date
 	change state from tel to datetime-local
 	change state from tel to email
 	change state from tel to file
+	change state from tel to hidden
+	change state from tel to image
 	change state from tel to number
 	change state from tel to password
+	change state from tel to radio
+	change state from tel to range
+	change state from tel to reset
 	change state from tel to search
+	change state from tel to submit
 	change state from tel to text
 	change state from tel to time
 	change state from tel to url
+	change state from text to button
+	change state from text to checkbox
 	change state from text to color
 	change state from text to date
 	change state from text to datetime-local
 	change state from text to email
 	change state from text to file
+	change state from text to hidden
+	change state from text to image
 	change state from text to number
 	change state from text to password
+	change state from text to radio
+	change state from text to range
+	change state from text to reset
 	change state from text to search
+	change state from text to submit
 	change state from text to tel
 	change state from text to time
 	change state from text to url
+	change state from time to button
+	change state from time to checkbox
 	change state from time to color
 	change state from time to date
 	change state from time to datetime-local
+	change state from time to email
 	change state from time to file
+	change state from time to hidden
+	change state from time to image
 	change state from time to number
+	change state from time to password
+	change state from time to radio
+	change state from time to range
+	change state from time to reset
+	change state from time to search
+	change state from time to submit
+	change state from time to tel
+	change state from time to text
+	change state from time to url
+	change state from url to button
+	change state from url to checkbox
 	change state from url to color
 	change state from url to date
 	change state from url to datetime-local
 	change state from url to email
 	change state from url to file
+	change state from url to hidden
+	change state from url to image
 	change state from url to number
+	change state from url to password
+	change state from url to radio
+	change state from url to range
+	change state from url to reset
+	change state from url to search
+	change state from url to submit
+	change state from url to tel
+	change state from url to text
 	change state from url to time
 html/semantics/forms/the-input-element/url.html
 	The value must not be set with "LF" (U+000A) or "CR" (U+000D)
@@ -3363,6 +4478,8 @@ html/semantics/forms/the-input-element/valueMode.html
 	value IDL attribute of input type password without value attribute
 	value IDL attribute of input type radio with value attribute
 	value IDL attribute of input type radio without value attribute
+	value IDL attribute of input type range with value attribute
+	value IDL attribute of input type range without value attribute
 	value IDL attribute of input type reset with value attribute
 	value IDL attribute of input type reset without value attribute
 	value IDL attribute of input type search with value attribute
@@ -3494,8 +4611,12 @@ html/semantics/forms/the-label-element/clicking-noninteractive-unlabelable-conte
 	noninteractive unlabelable content <video></video> as second child under <label>
 	noninteractive unlabelable content <video></video> deeply nested under <label>
 html/semantics/forms/the-label-element/forward-focus-to-associated-element.html
+	focusing a hidden label with tabindex should forward focus to the labelable element
+	focusing a label with empty tabindex should forward focus to the labelable element
+	focusing a label with for attribute should forward focus to the associated element
 	focusing a label with negative tabindex should not forward focus to the labelable element
 	focusing a label with tabindex should not forward focus to the labelable element
+	focusing a label without for attribute should fowrad focus to the first labelable child
 html/semantics/forms/the-label-element/label-attributes.sub.html
 	A div element which contains labelable element is removed.
 	A form control has an implicit label.
@@ -3511,6 +4632,7 @@ html/semantics/forms/the-label-element/label-attributes.sub.html
 	A labelable element is moved to iframe.
 	A labelable element is moved to inside of nested associated labels.
 	A labelable element is moved to outside of nested associated labels.
+	A labelable element not in a document can label element in the same tree.
 	A labelable element which is a descendant of non-labelable element is moved to outside of associated label.
 	A non-control follows by a control with same ID.
 	The 'for' attribute is an empty string.
@@ -3533,11 +4655,13 @@ html/semantics/forms/the-label-element/labelable-elements.html
 	Check if the keygen element is not a labelable element
 	Check if the label element can access 'labels'
 	Check if the label element is not a labelable element
+	Check if the meter element can access 'labels'
 	Check if the meter element is a labelable element
 	Check if the object element can access 'labels'
 	Check if the object element is not a labelable element
 	Check if the output element can access 'labels'
 	Check if the output element is a labelable element
+	Check if the progress element can access 'labels'
 	Check if the progress element is a labelable element
 	Check if the select element can access 'labels'
 	Check if the select element is a labelable element
@@ -3552,7 +4676,18 @@ html/semantics/forms/the-label-element/proxy-modifier-click-to-associated-elemen
 	label with for attribute should proxy click events to the associated element on click
 	label with for attribute should proxy click events to the associated element on meta click
 	label with for attribute should proxy click events to the associated element on shift click
+html/semantics/forms/the-legend-element/HTMLLegendElement.html
+	Interface HTMLLegendElement
+	The legend.form must be same value as fieldset.form
+	The legend.form return null when it has no fieldset parent
+html/semantics/forms/the-legend-element/legend-form.html
+	Check if legend.form return null when legend has no fieldset element as its parent
+	Check if legend.form returns its parent when it's inside a fieldset
 html/semantics/forms/the-meter-element/meter-leading-plus-sign.html
+	'+-5' for max should use default value 1
+	bare '+' for max should use default value 1
+	bare '-' for max should use default value 1
+	bare '.' for max should use default value 1
 	high with leading '+' should parse as 8
 	low with leading '+' should parse as 2
 	max with leading '+' should parse as 10
@@ -3562,16 +4697,62 @@ html/semantics/forms/the-meter-element/meter-leading-plus-sign.html
 	value '+3.14' should parse as 3.14
 	value with leading '+' should parse as 5
 html/semantics/forms/the-meter-element/meter.html
+	Default values
+	If a string is given to max and value is larger than the default value of min (i.e. 1.0), the actual value must be 1.0
+	If a string is given to min and value is smaller than the default value of min (i.e. 0), the actual value must be 0
+	If a value larger than or equal to 0 is given to max and min is not specified, max must be the same value as the default value of min (i.e. 0)
 	If a value larger than or equal to 0 is given to max and min is not specified, min must be the same value as its default value (i.e. 0)
+	If a value larger than or equal to 0 is given to max and min is not specified, the actual value must be the same value as the default value of min (i.e. 0)
+	If a value larger than or equal to 1.0 is given to min and max is not specified, max must be the same value as min
+	If a value larger than or equal to 1.0 is given to min and max is not specified, the actual value must be the same value as min
+	If a value smaller than 0 is given to max and min is not specified, max must be be the same value as the default value of min (i.e. 0)
 	If a value smaller than 0 is given to max and min is not specified, min must be be the same value as its default value (i.e. 0)
+	If a value smaller than 0 is given to max and min is not specified, the actual value must be be the same value as the default value of min (i.e. 0)
 	If a value smaller than 1.0 is given to min and max is not specified, max must be the same value as its default value (i.e. 1.0)
+	If a value smaller than 1.0 is given to min, max is not specified, and value is larger than the default value of max (i.e. 1.0), the actual value must be 1.0
+	If a value smaller than low is given to high, it must be set to the same value as low
+	If max is not specified and value is larger than the default value of max (i.e. 1.0), the actual value must be 1.0
+	If max is not specified, high must not be larger than default value of max (i.e. 1.0)
+	If min is not specified and value is smaller than the default value of min (i.e. 0), the actual value must be 0
+	If min is not specified, low must not be smaller than default value of min (i.e. 0)
+	Invalid floating-point number values
 	Setting values to min, max, low, high and optimum
+	default low and high values equal 0 and 1.0 respectively, if both low and high are not specified
+	default low and high values equal min and max, respectively
+	default optimum value is the midpoint between min and max
 	default value of max is 1.0
 	default value of min is 0
+	giving a string to high must not affect the actual value
+	giving a string to low must not affect the actual value
+	high < low
+	high > max
+	high must equal max when a string is given to high
+	high must not be larger than max
+	high must not be smaller than min
+	low < min
+	low > max
+	low must not be larger than max
+	low must not be smaller than min
+	max < min
+	max must be 1.0 when a string is given
+	min must be 0 when a string is given
+	optimum (larger than max) must not affect max and the actual value
+	optimum (smaller than min) must not affect min and the actual value
+	optimum < min
+	optimum > max
+	optimum smaller than max
+	optimum smaller than min
+	value < min
+	value > max
+	value must be 0 when a string is given
+	value must not be larger than max
+	value must not be smaller than min
 html/semantics/forms/the-optgroup-element/optgroup-removal.window.html
 	<select> needs to be updated when <optgroup> is removed
 html/semantics/forms/the-option-element/option-element-constructor.html
 	Option constructor creates HTMLOptionElement with specified text and value
+	Option constructor handles selectedness correctly when specified with defaultSelected only
+	Option constructor handles selectedness correctly, even when incongruous with defaultSelected
 	Option constructor treats falsy selected and defaultSelected correctly
 	Option constructor treats truthy selected and defaultSelected correctly
 	Option constructor treats undefined text and value correctly
@@ -3588,12 +4769,19 @@ html/semantics/forms/the-option-element/option-index.html
 html/semantics/forms/the-option-element/option-label.html
 	No children, empty label
 	No children, label
+	No children, namespaced label
 	No children, no label
 	Single child, empty label
 	Single child, label
+	Single child, namespaced label
+	Single child, no label
 	Two children, empty label
 	Two children, label
+	Two children, namespaced label
+	Two children, no label
 html/semantics/forms/the-option-element/option-selected.html
+	dirty, not selected
+	dirty, selected
 	not dirty
 html/semantics/forms/the-option-element/option-text-backslash.html
 	Test for the backslash sign in option.text
@@ -3603,9 +4791,12 @@ html/semantics/forms/the-option-element/option-text-label.html
 html/semantics/forms/the-option-element/option-text-recurse.html
 	option.text should ignore PI children
 	option.text should ignore comment children
+	option.text should not recurse into HTML script elements
+	option.text should not recurse into SVG script elements
 	option.text should recurse
 	option.text should recurse into MathML script elements
 	option.text should recurse into null script elements
+	option.text should work if a child of the option ends with a script
 	option.text should work if the option is in a MathML script element
 	option.text should work if the option is in an HTML script element
 	option.text should work if the option is in an SVG script element
@@ -3664,19 +4855,35 @@ html/semantics/forms/the-option-element/option-text-spaces.html
 	option.text should strip trailing space characters ("\\t")
 html/semantics/forms/the-option-element/option-value.html
 	No children, empty value
+	No children, namespaced value
 	No children, no value
 	No children, value
 	Single child, empty value
+	Single child, namespaced value
+	Single child, no value
 	Single child, value
 	Two children, empty value
+	Two children, namespaced value
+	Two children, no value
 	Two children, value
+html/semantics/forms/the-output-element/mutations.window.html
+	Descendant mutations and output.value and .defaultValue
+	output and output.form.reset()
+html/semantics/forms/the-output-element/output-setcustomvalidity.html
+	output setCustomValidity is correct
+html/semantics/forms/the-output-element/output-validity.html
+	:valid and :invalid pseudo-class on output element
+html/semantics/forms/the-output-element/output.html
+	output value and defaultValue
 html/semantics/forms/the-progress-element/progress-2.html
 	progress position equals -1
+	progress position equals 0
 	progress value equals .5
 	progress value equals 0
 html/semantics/forms/the-progress-element/progress-max-setting.html
 	Setting max to non-positive value should be ignored
 html/semantics/forms/the-progress-element/progress.html
+	Determinate progress bar should have fractional position
 	Indeterminate progress bar should have position -1
 	Indeterminate progress bar should have value 0
 	Max must be 1 by default
@@ -3684,6 +4891,14 @@ html/semantics/forms/the-progress-element/progress.html
 	Max must be 1 if max value is invalid
 	Max must be 1 if the parsed max value is less than or equal to zero
 	Revoming the value attribute makes an intermediate progress bar, which should have position -1
+	Value must be 0 if the parsed value is less than or equal to zero
+	Value must be 0 if value is invalid
+	Value must equal max if the parsed value is larger than max
+html/semantics/forms/the-progress-element/progress.window.html
+	If value < max, then current value = value
+	If value > max, then current value = max
+html/semantics/forms/the-select-element/common-HTMLOptionsCollection-add.html
+	if before and node are the same element nothing should be done
 html/semantics/forms/the-select-element/common-HTMLOptionsCollection-namedItem.html
 	if multiple items have a *name* or *id* value matching the parameter, return the first object and stop
 	if multiple items have a *name* or id value matching the parameter, return the first object and stop
@@ -3697,7 +4912,10 @@ html/semantics/forms/the-select-element/common-HTMLOptionsCollection.html
 	On getting, the length attribute must return the number of nodes represented by the collection.
 	Setting a length equal to existing length changes nothing
 	Setting a length lower than the old length trims nodes from the end
+	Setting element to null by index removed the element
 html/semantics/forms/the-select-element/customizable-select/nested-options.html
+	Nested <options> not should be listed in <select> IDLs.
+	Showing the popup with nested <option>s should not crash.
 	The HTML parser should disallow nested options in select datalist.
 html/semantics/forms/the-select-element/customizable-select/option-color-inheritance.html
 	option elements should inherit color from their parent select element.
@@ -3708,7 +4926,10 @@ html/semantics/forms/the-select-element/customizable-select/option-disabled-optg
 	nested options
 	select in optgroup
 html/semantics/forms/the-select-element/customizable-select/option-list-wrapped-optgroup.html
+	nested optgroups inside wrapper still excluded from option list
 	option inside optgroup inside wrapper div is in the option list
+html/semantics/forms/the-select-element/customizable-select/option-list.html
+	select's option list should not include descendants of options, hrs, or nested optgroups.
 html/semantics/forms/the-select-element/customizable-select/select-anchor-regression.html
 	This test passes if it does not crash.
 html/semantics/forms/the-select-element/customizable-select/select-button-behaviors.html
@@ -3752,25 +4973,50 @@ html/semantics/forms/the-select-element/customizable-select/select-size-change.h
 html/semantics/forms/the-select-element/customizable-select/select-tabindex-order.html
 	Check that tabindex applies to <select>
 html/semantics/forms/the-select-element/customizable-select/select-value-selectedOption.html
+	Test that HTMLOption.selected updates select.value and select.selectedOptions
+	Test that HTMLOption.value updates select.value
+	Test that HTMLselect with no options has empty string for value and null for selectedOption
 	Test that value and selectedOption are correctly updated
 	Test that value and selectedOption are updated when options are removed
 	Test value and selectedOption when value is null
 	Test value and selectedOption when value is undefined
+	Test value and selectedOption with HTMLOptionElement element option parts
+	Test value with non-HTMLOptionElement elements labeled as parts
 html/semantics/forms/the-select-element/customizable-select/selectedcontent-insertion-removal.html
 	Selectedcontent element removal steps.
 html/semantics/forms/the-select-element/filterable-select/filterable-select-filtered-pseudo.tentative.html
 	nested dropdown: Case folding
 	nested listbox: Case folding
 	nested listbox: Filterable select option:filtered behavior
+html/semantics/forms/the-select-element/inserted-or-removed.html
+	If an OPTION says it is selected, it should be selected after it is inserted.
+	The last selected OPTION should win; Inserted by DOM API
+	The last selected OPTION should win; Inserted by innerHTML
+	The last selected OPTION should win; Inserted by jQuery append()
+	The last selected OPTION should win; Inserted by parser
+html/semantics/forms/the-select-element/option-selectedness-script-mutation.html
+	multi-select keeps multiple selected options when selected attribute changes from script
+	multi-select responds to option.selected without selected attribute reflection
+	single-select responds to removing selected attribute from script
+	single-select responds to setting option.selected from script
+	single-select responds to setting selected attribute from script
+html/semantics/forms/the-select-element/select-add-optgroup.html
+	select.add() with an index should work when the target is inside an optgroup.
 html/semantics/forms/the-select-element/select-add.html
 	test that HTMLSelectElement.add method can add option element
 	test that HierarchyRequestError exception must be thrown when element is an ancestor of the element into which it is to be inserted
+html/semantics/forms/the-select-element/select-ask-for-reset.html
+	ask for reset on node insert, non multiple.
+	ask for reset on node remove, non multiple.
+	change selectedness of option, non multiple.
 html/semantics/forms/the-select-element/select-clear-reappend.tentative.html
 	select.value should stay the same after clearing and re-appending options.
 html/semantics/forms/the-select-element/select-click-does-not-open-picker.html
 	Synthetic click events do not open select picker
 html/semantics/forms/the-select-element/select-multiple.html
 	Removing multiple attribute reduces the number of selected OPTIONs to 1
+	multiple selected options exist, both set from markup
+	multiple selected options exist, one set from script
 html/semantics/forms/the-select-element/select-named-getter.html
 	Option with id
 	Option with name
@@ -3780,21 +5026,45 @@ html/semantics/forms/the-select-element/select-option-display-inherit.tentative.
 html/semantics/forms/the-select-element/select-remove.html
 	Element#remove() should work on select elements.
 	remove() should work on select elements.
+	select.options.remove(n) should work
 	select.remove(n) should work
 html/semantics/forms/the-select-element/select-required-attribute.tentative.html
 	Test required attribute
+html/semantics/forms/the-select-element/select-selectedOptions-nesting.window.html
+	<select> containing <hr><option selected>
+	<select> containing <option><option selected>
+	<select> containing <select><option selected>
+	<select><div><optgroup><div> containing <hr><option selected>
+	<select><div><optgroup><div> containing <optgroup><option selected>
+	<select><div><optgroup><div> containing <option><option selected>
+	<select><div><optgroup><div> containing <select><option selected>
+	<select><optgroup> containing <hr><option selected>
+	<select><optgroup> containing <optgroup><option selected>
+	<select><optgroup> containing <option><option selected>
+	<select><optgroup> containing <select><option selected>
 html/semantics/forms/the-select-element/select-selectedOptions.html
+	.selectedOptions should always return the same value - [SameObject]
+	.selectedOptions should return `HTMLCollection` instance
+	.selectedOptions should return the same object after selection changes - [SameObject]
+	.selectedOptions using the 'multiple' attribute with no selected options
+	.selectedOptions using the 'multiple' attribute with two selected options
 	.selectedOptions with no selected option
 	.selectedOptions with one selected option
+	.selectedOptions without the 'multiple' attribute but more than one selected option should return the last one
 html/semantics/forms/the-select-element/select-setcustomvalidity.html
 	select setCustomValidity is correct
 html/semantics/forms/the-select-element/select-tab-navigation.tentative.html
 	Check that <select> occupies just one slot in tab navigation.
 html/semantics/forms/the-select-element/select-validity.html
+	Placeholder label options within a select
+	Placeholder label-like options within optgroup
 	Remove and add back the placeholder label option
+	Validation on selects with display size set as more than one
+	Validation on selects with multiple set
 	Validation on selects with non-empty disabled option
 html/semantics/forms/the-select-element/select-validity.tentative.html
 	Check form not submitted for invalid select
+	Validation for placeholder option
 html/semantics/forms/the-select-element/select-value-option.tentative.html
 	select.value should reflect option.value
 html/semantics/forms/the-select-element/select-value.html
@@ -3804,11 +5074,34 @@ html/semantics/forms/the-select-element/select-value.html
 	options
 html/semantics/forms/the-select-element/select-willvalidate-readonly-attribute.html
 	Select element with "readonly" attribute shouldn't be barred from constraint validation
+html/semantics/forms/the-select-element/selected-index.html
+	get default
+	get disabled
+	get display:none
+	get empty
+	get unselected
+	reset to display:none
+	set (HTMLOptionsCollection)
+	set (HTMLSelectElement)
+	set and reset (HTMLOptionsCollection)
+	set and reset (HTMLSelectElement)
+	set empty (HTMLOptionsCollection)
+	set empty (HTMLSelectElement)
+	set selectedIndex=-1
 html/semantics/forms/the-select-element/show-picker-cross-origin-iframe.html
 	Test showPicker() called from cross-origin iframe
 	Test showPicker() called from cross-origin iframe 2
+html/semantics/forms/the-select-element/show-picker-disabled.html
+	select showPicker() throws when disabled
+html/semantics/forms/the-select-element/show-picker-multiple.html
+	select showPicker() does not throw when called on a <select multiple>
+html/semantics/forms/the-select-element/show-picker-size.html
+	select showPicker() does not throw when called on a <select size="4">
 html/semantics/forms/the-textarea-element/change-to-empty-value.html
 	Change event when clearing a textarea
+html/semantics/forms/the-textarea-element/cloning-steps.html
+	textarea element's dirty value flag should be cloned, so setAttribute doesn't affect the cloned textarea's value
+	textarea element's value should be cloned
 html/semantics/forms/the-textarea-element/selection-after-whitespace-change.html
 	Changing white-space should not change selection
 html/semantics/forms/the-textarea-element/textarea-maxlength.html
@@ -3848,8 +5141,12 @@ html/semantics/forms/the-textarea-element/value-defaultValue-textContent.html
 	tests for U+0000 NULL
 	tests for the value setter
 	value normalizes CRLF even spread over multiple text nodes
+html/semantics/forms/the-textarea-element/wrap-enumerated-ascii-case-insensitive.html
+	keywords
 html/semantics/forms/the-textarea-element/wrapping-transformation.window.html
+	Textarea hard-wrapping should honor the col count unconditionally,
 	Textarea wrapping transformation: Newlines should be normalized to LF.
+	Textarea wrapping transformation: Wrapping happens with LF newlines.
 	Textarea wrapping transformation: wrapping round-trips: One\ntwo\nthree\nintermingled\n\nlines\nand so
 	Textarea wrapping transformation: wrapping round-trips: Some text that is too long for the specified character width.
 	Textarea wrapping transformation: wrapping round-trips: Some text that is too long for the\n\n\nspecified character width.

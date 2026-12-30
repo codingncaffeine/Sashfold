@@ -254,6 +254,8 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/active.window.
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-origin.sub.window.html
 	document.open should throw an InvalidStateError with XML document even if it is cross-origin
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-xml.window.html
+	document.open should throw an InvalidStateError with XML document even when the ignore-opens-during-unload counter is greater than 0 (during pagehide event)
+	document.open should throw an InvalidStateError with XML document even when the ignore-opens-during-unload counter is greater than 0 (during unload event)
 	document.open should throw an InvalidStateError with XML document even when there is an active parser executing script
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-synchronous-script.window.html
 	document.open bailout should not have any side effects (active parser whose script nesting level is greater than 0)
@@ -289,6 +291,10 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/form-control-s
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/history-state.window.html
 	history.state is kept by document.open()
 	history.state is kept by document.open() (with historical replace parameter set)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/ignore-opens-during-unload.window.html
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during pagehide event (open(parent) while unloading child only)
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during unload event (open(parent) while unloading child only)
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during visibilitychange event (open(parent) while unloading child only)
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.window.html
 	BarProp maintains its prototype and properties through open()
 	BarProp maintains object identity through open()

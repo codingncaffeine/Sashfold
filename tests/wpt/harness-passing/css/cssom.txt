@@ -1712,6 +1712,7 @@ css/cssom/getComputedStyle-pseudo-with-argument.html
 	This pseudo-element should not parse: :view-transition-new(name)
 	This pseudo-element should not parse: :view-transition-old(name)
 css/cssom/getComputedStyle-pseudo.html
+	::file-selector-button resolves to the file input button element
 	CSSStyleDeclaration is immutable
 	Dynamically change to display: contents on pseudo-elements
 	Item-based blockification of pseudo-elements
@@ -1738,6 +1739,7 @@ css/cssom/getComputedStyle-resolved-colors.html
 	The resolved value for 'border-right-color' is the used value
 	The resolved value for 'border-top-color' is the used value
 	The resolved value for 'box-shadow' is the used value
+	The resolved value for 'caret-color' is the used value
 	The resolved value for 'color' is the used value
 	The resolved value for 'outline-color' is the used value
 css/cssom/getComputedStyle-resolved-min-max-clamping.html

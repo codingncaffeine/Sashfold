@@ -37,6 +37,8 @@ html/browsers/windows/document-domain-removed-iframe.html
 	No removal, no document.domain
 	Removal, document.domain
 	Removal, no document.domain
+html/browsers/windows/embedded-opener-a-form.html
+	opener and embedded documents; using a and form
 html/browsers/windows/nested-browsing-contexts/frameElement-siblings.sub.html
 	it must give a "SecurityError" DOMException if the pages are different-origin domain
 	it must return the iframe element if the pages are same-origin domain

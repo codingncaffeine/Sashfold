@@ -52,10 +52,19 @@ html/infrastructure/common-dom-interfaces/collections/htmlformcontrolscollection
 html/infrastructure/common-dom-interfaces/collections/htmloptionscollection.html
 	Add non-option to collection
 	HTMLOptionsCollection [index] method return the item with index
+	HTMLOptionsCollection [name] method return the item with name
+	HTMLOptionsCollection.add method insert HTMLOptionElement Option element
 	HTMLOptionsCollection.item(index) method return the item with index
 	HTMLOptionsCollection.item(name) method return the item with index 0
+	HTMLOptionsCollection.remove method remove Option element by index
+	Insert <optgroup><optgroup><option>6</option></optgroup></optgroup> into <select>
+	Insert <optgroup><option>6</option></optgroup> into <select>
+	Insert <p><option>6</option></p> into <select>
+	Insert <select><option>6</option></select> into <select>
 	Original length
+	Setting length to longer value
 	Setting length to original value has no effect
+	Setting length to shorter value
 	namedItem doesn't match anything
 	namedItem id attribute
 	namedItem id attribute multiple attributes one element
@@ -66,6 +75,7 @@ html/infrastructure/common-dom-interfaces/collections/htmloptionscollection.html
 	namedItem name attribute
 	namedItem name attribute multiple attributes one element
 html/infrastructure/common-dom-interfaces/collections/radionodelist.html
+	Check the RadioNodeList.value on getting
 	The RadioNodeList.value must be the first checked radio button's value
 	The value attribute should be empty if no element is checked
 html/infrastructure/conformance-requirements/extensibility/foreign.html
@@ -520,6 +530,8 @@ html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.ht
 	primitive string, lone low surrogate
 	primitive true
 	primitive undefined
+html/infrastructure/terminology/plugins/text-plain.html
+	A user agent must not consider the type text/plain as having a registered plugin.
 html/infrastructure/urls/base-url/base-url-javascript-nav.https.window.html
 	javascript: url nav base url test
 html/infrastructure/urls/base-url/document-base-url-changes-about-srcdoc-2.https.html

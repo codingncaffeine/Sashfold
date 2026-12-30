@@ -374,6 +374,7 @@ dom/events/Event-subclasses-constructors.html
 	Event constructor (argument with non-default values)
 	Event constructor (empty argument)
 	Event constructor (no argument)
+	Event constructor (null argument)
 	Event constructor (undefined argument)
 	FocusEvent constructor (argument with non-default values)
 	MouseEvent constructor (argument with non-default values)
@@ -381,6 +382,7 @@ dom/events/Event-subclasses-constructors.html
 	SubclassedEvent constructor (argument with non-default values)
 	SubclassedEvent constructor (empty argument)
 	SubclassedEvent constructor (no argument)
+	SubclassedEvent constructor (null argument)
 	SubclassedEvent constructor (undefined argument)
 	UIEvent constructor (argument with non-default values)
 dom/events/Event-timestamp-cross-realm-getter.html
