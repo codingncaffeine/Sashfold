@@ -116,7 +116,7 @@ Realm::Internals* window_realm_of(Realm::Internals& current, js::Value const& va
         window = value.as_object();
     if (window == nullptr)
         return nullptr;
-    Realm::Internals* page = &current;
+    Realm::Internals* page = &current.main_world();
     while (page->parent_realm != nullptr)
         page = page->parent_realm;
     std::vector<Realm::Internals*> pending { page };
@@ -125,6 +125,10 @@ Realm::Internals* window_realm_of(Realm::Internals& current, js::Value const& va
         pending.pop_back();
         if (at->realm_record->intrinsics.global == window)
             return at;
+        for (std::unique_ptr<Realm> const& world : at->worlds) {
+            if (world->internals().realm_record->intrinsics.global == window)
+                return &world->internals();
+        }
         for (ChildFrame const& listed : at->child_frames)
             pending.push_back(&listed.realm->internals());
     }

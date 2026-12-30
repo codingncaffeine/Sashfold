@@ -1,0 +1,45 @@
+# The worlds an extension's user scripts run in: which of them may compile a
+# string, what one that may send no messages has, how many a document has
+# room for, and the order the scripts of one call run in. The fixture is
+# tests/fixtures/extensions/toolbox.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/toolbox
+assert-text Installed Toolbox 1.0.
+open extension-surface.html
+advance 50
+new-tab
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+assert-title Toolbox popup
+
+# An extension of the third manifest version compiles no strings in the
+# pages its scripts are put into.
+page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.url.includes("extension-surface")).id).then(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => { try { return "compiled " + eval("1 + 1"); } catch (error) { return error.name; } } })).then(results => console.log("content script: " + results[0].result + " (end)"))
+assert-console content script: EvalError (end)
+
+# Neither does a user script, but in a world whose policy lets it. One that
+# may send no messages has a chrome object with nothing in it.
+page-script chrome.userScripts.configureWorld({ worldId: "free", csp: "script-src 'unsafe-eval'" }).then(() => chrome.userScripts.register(["plain", "free"].map(id => ({ id, matches: ["file:///*extension-surface*"], worldId: id === "free" ? "free" : undefined, js: [{ code: "{ let said; try { said = 'compiled ' + eval('1 + 1'); } catch (error) { said = error.name; } document.documentElement.dataset." + id + " = said + ' ' + typeof chrome + ' ' + typeof chrome.runtime; }" }] })))).then(() => console.log("two registered (end)"), error => console.log(error.message))
+assert-console two registered (end)
+select-tab 0
+open extension-surface.html
+advance 50
+page-script console.log("plain: " + document.documentElement.dataset.plain + " (end)")
+assert-console plain: EvalError object undefined (end)
+page-script console.log("free: " + document.documentElement.dataset.free + " (end)")
+assert-console free: compiled 2 object undefined (end)
+
+# Twelve scripts, each asking for a world of its own: the first ten have
+# one, and the last two share the default one. They were given last to
+# first, and run in the order of their names.
+select-tab 1
+page-script chrome.userScripts.unregister().then(() => chrome.userScripts.register(Array.from({ length: 12 }, (_, i) => String.fromCharCode(108 - i)).map(id => ({ id, matches: ["file:///*extension-surface*"], worldId: "world " + id, js: [{ code: "globalThis.runs = (globalThis.runs || 0) + 1; document.documentElement.dataset.runs = (document.documentElement.dataset.runs || '') + '" + id + "' + runs;" }] })))).then(() => console.log("twelve registered (end)"), error => console.log(error.message))
+assert-console twelve registered (end)
+select-tab 0
+open extension-surface.html
+advance 50
+page-script console.log("order: " + (document.documentElement.dataset.runs || "").replace(/[0-9]/g, "") + " (end)")
+assert-console order: abcdefghijkl (end)
+page-script console.log("runs: " + (document.documentElement.dataset.runs || "").replace(/[a-z]/g, "") + " (end)")
+assert-console runs: 111111111112 (end)

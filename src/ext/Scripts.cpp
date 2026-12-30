@@ -92,7 +92,7 @@ std::string told(RegisteredScript const& script)
 // `update` is set: only the properties the call names change.
 std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded const& loaded, bool update, RegisteredScript& given)
 {
-    std::string const named = "Script with ID '" + given.id + "'";
+    std::string const named = (kind == Kind::User ? "User script with ID '" : "Script with ID '") + given.id + "'";
     auto const patterns = [&](std::string_view key, std::vector<MatchPattern>& into) -> std::optional<std::string> {
         JsonValue const* const list = from.get(key);
         if (!list || list->is_null())
@@ -109,7 +109,7 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
                 wrong = "Invalid scheme.";
             }
             if (!pattern)
-                return named + " has invalid value for " + std::string(key) + "[" + std::to_string(i) + "]: "
+                return "Script with ID '" + given.id + "' has invalid value for " + std::string(key) + "[" + std::to_string(i) + "]: "
                     + wrong;
             read.push_back(std::move(*pattern));
         }
@@ -146,6 +146,8 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
             } else if (one.is_object() && kind != Kind::Content) {
                 JsonValue const* const code = one.get("code");
                 JsonValue const* const file = one.get("file");
+                if (kind == Kind::User && (code && code->is_string()) == (file && file->is_string()))
+                    return named + " must specify exactly one of 'code' or 'file' as a js source.";
                 if (code && code->is_string()) {
                     part.code = true;
                     part.text = code->as_string();
@@ -201,8 +203,13 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
             how.world = world->as_string() == "MAIN" ? ScriptWorld::Main : ScriptWorld::Isolated;
         }
     }
-    if (JsonValue const* const world = from.get("worldId"); world && world->is_string())
+    if (JsonValue const* const world = from.get("worldId"); world && world->is_string()) {
+        if (std::optional<std::string> wrong = kind == Kind::User ? world_id_refused(!given.own_world, &world->as_string()) : std::nullopt)
+            return wrong;
         given.world_id = world->as_string();
+    } else if (kind == Kind::User && !given.own_world && !given.world_id.empty()) {
+        return world_id_refused(true, &given.world_id);
+    }
     if (kind == Kind::Content)
         flag("persistAcrossSessions", given.persist);
     if (!update || from.get("matches") || from.get("includeGlobs")) {
@@ -210,7 +217,7 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
             return named + " must specify 'matches'.";
     }
     if (given.js.empty() && (kind == Kind::User || given.css.empty()))
-        return kind == Kind::User ? "User script with ID '" + given.id + "' must specify at least one js source."
+        return kind == Kind::User ? named + " must specify at least one js source."
                                   : named + " must specify at least one js or css file.";
     return std::nullopt;
 }
@@ -231,23 +238,37 @@ std::optional<std::set<std::string>> wanted_ids(JsonValue const& args)
 
 }
 
+std::optional<std::string> world_id_refused(bool main_world, std::string const* named)
+{
+    if (!named)
+        return std::nullopt;
+    if (main_world)
+        return "World ID can only be specified for USER_SCRIPT worlds.";
+    if (named->starts_with("_"))
+        return "World IDs beginning with '_' are reserved.";
+    if (named->size() > 256)
+        return "World IDs must be at most 256 characters.";
+    return std::nullopt;
+}
+
 bool RegisteredScript::applies_to(net::Url const& url, bool top_frame) const
 {
-    if (!script.matches.empty())
-        return script.applies_to(url, top_frame);
-    // A user script chosen by globs alone: any page of the web one fits.
-    if (script.include_globs.empty() || (!top_frame && !script.all_frames))
-        return false;
-    if (url.scheme != "http" && url.scheme != "https")
+    if (!user)
+        return !script.matches.empty() && script.applies_to(url, top_frame);
+    // A user script is for the pages its patterns name and for those its
+    // globs do, where a content script is for the pages that both name.
+    if (!top_frame && !script.all_frames)
         return false;
     std::string const spelled = url.serialize(true);
+    auto const matches = [&](MatchPattern const& pattern) { return pattern.matches(url); };
     auto const fits = [&](std::string const& glob) { return glob_matches(glob, spelled); };
-    for (MatchPattern const& pattern : script.exclude_matches) {
-        if (pattern.matches(url))
-            return false;
-    }
-    return std::any_of(script.include_globs.begin(), script.include_globs.end(), fits)
-        && std::none_of(script.exclude_globs.begin(), script.exclude_globs.end(), fits);
+    if (std::any_of(script.exclude_matches.begin(), script.exclude_matches.end(), matches)
+        || std::any_of(script.exclude_globs.begin(), script.exclude_globs.end(), fits))
+        return false;
+    if (std::any_of(script.matches.begin(), script.matches.end(), matches))
+        return true;
+    return (url.scheme == "http" || url.scheme == "https")
+        && std::any_of(script.include_globs.begin(), script.include_globs.end(), fits);
 }
 
 Scripts::Scripts(Store& store)
@@ -332,7 +353,7 @@ void Scripts::save(Extension const& extension) const
     std::string worlds = "{";
     for (auto const& [name, world] : extension.worlds) {
         worlds += (worlds.size() > 1 ? "," : "") + json_quoted(name) + ":{\"messaging\":" + (world.messaging ? "true" : "false")
-            + ",\"csp\":" + json_quoted(world.csp) + "}";
+            + (world.csp ? ",\"csp\":" + json_quoted(*world.csp) : std::string()) + "}";
     }
     std::error_code error;
     std::filesystem::create_directories(std::filesystem::path(extension.file).parent_path(), error);
@@ -362,6 +383,16 @@ bool Scripts::user_messaging(std::string_view extension, std::string_view world_
     // A world with no configuration of its own has the default world's.
     auto const fallback = mine.worlds.find(std::string_view());
     return fallback != mine.worlds.end() && fallback->second.messaging;
+}
+
+std::optional<std::string> Scripts::user_policy(std::string_view extension, std::string_view world_id)
+{
+    std::lock_guard const lock(m_mutex);
+    Extension& mine = entry(extension);
+    auto found = mine.worlds.find(world_id);
+    if (found == mine.worlds.end())
+        found = mine.worlds.find(std::string_view());
+    return found == mine.worlds.end() ? std::nullopt : found->second.csp;
 }
 
 void Scripts::end_session(std::string_view extension)
@@ -452,6 +483,10 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
                 return failed(*error);
             read.push_back(std::move(script));
         }
+        // Those of one call run in the order of their names, after those of
+        // the calls before it.
+        if (!update)
+            std::stable_sort(read.begin(), read.end(), [](RegisteredScript const& one, RegisteredScript const& other) { return one.id < other.id; });
         for (RegisteredScript& script : read) {
             auto const existing = find(script.id);
             if (existing != mine.scripts.end())
@@ -474,7 +509,10 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
         return answer;
     }
     if (verb == "unregisterContentScripts" || verb == "unregister") {
-        std::optional<std::set<std::string>> const wanted = wanted_ids(args);
+        std::optional<std::set<std::string>> wanted = wanted_ids(args);
+        // An empty list names no user script, and every other script.
+        if (wanted && wanted->empty() && kind != Kind::User)
+            wanted.reset();
         if (wanted) {
             for (std::string const& id : *wanted) {
                 if (id.starts_with("_"))
@@ -491,26 +529,33 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
     }
     if (kind == Kind::User && verb == "configureWorld") {
         JsonValue const* const properties = args.get("properties");
-        World world;
-        std::string name;
-        if (properties && properties->is_object()) {
-            if (JsonValue const* const messaging = properties->get("messaging"); messaging && messaging->is_bool())
-                world.messaging = messaging->as_bool();
-            if (JsonValue const* const csp = properties->get("csp"); csp && csp->is_string())
-                world.csp = csp->as_string();
-            if (JsonValue const* const id = properties->get("worldId"); id && id->is_string())
-                name = id->as_string();
+        auto const property = [&](std::string_view key) { return properties && properties->is_object() ? properties->get(key) : nullptr; };
+        JsonValue const* const id = property("worldId");
+        std::string const name = id && id->is_string() ? id->as_string() : std::string();
+        if (std::optional<std::string> wrong = world_id_refused(false, &name))
+            return failed(*wrong);
+        if (mine.worlds.size() >= 100)
+            return failed("You may only configure up to 100 individual user script worlds.");
+        // What the call does not name stays as it was.
+        auto const existing = mine.worlds.find(name);
+        World const before = existing == mine.worlds.end() ? World {} : existing->second;
+        World world = before;
+        if (JsonValue const* const messaging = property("messaging"); messaging && messaging->is_bool())
+            world.messaging = messaging->as_bool();
+        if (JsonValue const* const csp = property("csp"); csp && csp->is_string())
+            world.csp = csp->as_string();
+        if (world.messaging != before.messaging || world.csp != before.csp) {
+            mine.worlds[name] = std::move(world);
+            save(mine);
         }
-        mine.worlds[name] = std::move(world);
-        save(mine);
         return answer;
     }
     if (kind == Kind::User && verb == "getWorldConfigurations") {
         answer.json = "[";
         for (auto const& [name, world] : mine.worlds) {
             answer.json += std::string(answer.json.size() > 1 ? "," : "") + "{\"messaging\":" + (world.messaging ? "true" : "false");
-            if (!world.csp.empty())
-                answer.json += ",\"csp\":" + json_quoted(world.csp);
+            if (world.csp)
+                answer.json += ",\"csp\":" + json_quoted(*world.csp);
             if (!name.empty())
                 answer.json += ",\"worldId\":" + json_quoted(name);
             answer.json += "}";
@@ -520,7 +565,10 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
     }
     if (kind == Kind::User && verb == "resetWorldConfiguration") {
         JsonValue const* const id = args.get("worldId");
-        mine.worlds.erase(id && id->is_string() ? id->as_string() : std::string());
+        std::string const name = id && id->is_string() ? id->as_string() : std::string();
+        if (std::optional<std::string> wrong = world_id_refused(false, &name))
+            return failed(*wrong);
+        mine.worlds.erase(name);
         save(mine);
         return answer;
     }

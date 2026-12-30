@@ -764,7 +764,7 @@ struct Browser::Impl {
         // extension's scripts have.)
         struct ContentWorld {
             std::string extension;
-            std::shared_ptr<ExtensionMember> member;
+            std::shared_ptr<ExtensionMember> member; // null for one that may send and hear no messages
             bindings::Realm* world = nullptr;
             bindings::Realm* frame = nullptr; // the frame whose document it is over; null: the page's own
         };
@@ -4898,8 +4898,10 @@ struct Browser::Impl {
             std::vector<std::uint64_t> ids;
             if (tab.extension_member)
                 ids.push_back(tab.extension_member->id);
-            for (Tab::ContentWorld const& one : tab.content_worlds)
-                ids.push_back(one.member->id);
+            for (Tab::ContentWorld const& one : tab.content_worlds) {
+                if (one.member)
+                    ids.push_back(one.member->id);
+            }
             std::optional<std::pair<std::uint64_t, std::string>> const event = extensions->bus().take_first(ids, last);
             if (!event)
                 break;
@@ -4909,7 +4911,7 @@ struct Browser::Impl {
                 continue;
             }
             auto const world = std::find_if(tab.content_worlds.begin(), tab.content_worlds.end(),
-                [&](Tab::ContentWorld const& one) { return one.member->id == event->first; });
+                [&](Tab::ContentWorld const& one) { return one.member && one.member->id == event->first; });
             if (world != tab.content_worlds.end()) {
                 std::shared_ptr<ExtensionMember> const member = world->member;
                 world->world->extension_event(event->second);
@@ -6780,12 +6782,15 @@ struct Browser::Impl {
         injection.main_world = text("world") == "MAIN";
         if (text("world") == "USER_SCRIPT")
             injection.user_world = text("worldId");
+        if (JsonValue const* const id = member("worldId"); id && id->is_string()) {
+            if (std::optional<std::string> wrong = ext::world_id_refused(injection.main_world, &id->as_string()))
+                return failed(std::move(*wrong));
+        }
         injection.match_blank = flag("matchAboutBlank");
         injection.all_frames = flag("allFrames");
         injection.at_start = flag("atStart");
         bool const user = flag("user");
 
-        std::vector<std::string> named;
         auto const add_code = [&](std::string const& code) {
             if (sheet)
                 injection.sheets.push_back({ "code:" + installed.id + ":" + code, code, {}, user, chrome });
@@ -6808,8 +6813,6 @@ struct Browser::Impl {
                 return "Could not load file '" + *plain + "' for content script, content scripts can only be loaded from supported "
                     + (sheet ? "CSS files such as .css files." : "JavaScript files such as .js files.");
             }
-            if (chrome && plain && std::find(named.begin(), named.end(), *plain) != named.end())
-                return "Duplicate file specified: '" + file + "'.";
             if (chrome && plain && injection.sheets_off) { // known by its name: it is not read
                 injection.sheets.push_back({ "file:" + installed.base_address() + *plain, {}, {}, user, chrome });
                 return {};
@@ -6819,7 +6822,6 @@ struct Browser::Impl {
                 return chrome ? "Could not load file: '" + file + "'." : "Unable to load script: " + installed.base_address() + path;
             if (chrome && to_utf8(decode_utf8(*source)) != *source)
                 return "Could not load file '" + file + (injection.tabs_api ? "' for content script. It isn't UTF-8 encoded." : "'. It isn't UTF-8 encoded.");
-            named.push_back(*plain);
             std::string const source_at = installed.base_address() + *plain;
             if (sheet) {
                 injection.sheets.push_back({ "file:" + source_at, extension.messages.localize(*source), chrome ? std::string() : source_at, user, chrome });
@@ -6829,6 +6831,14 @@ struct Browser::Impl {
             return {};
         };
         if (JsonValue const* const sources = member("sources"); sources && sources->is_array()) {
+            // (Chrome looks at their names before it reads any.)
+            std::set<std::string> names;
+            for (JsonValue const& one : sources->as_array()) {
+                JsonValue const* const file = chrome && one.is_object() ? one.get("file") : nullptr;
+                std::optional<std::string> const plain = file && file->is_string() ? ext::normalize_package_path(file->as_string(), true) : std::nullopt;
+                if (plain && file_kind_fits(*plain, sheet) && !names.insert(*plain).second)
+                    return failed("Duplicate file specified: '" + file->as_string() + "'.");
+            }
             for (JsonValue const& one : sources->as_array()) {
                 JsonValue const* const code = one.is_object() ? one.get("code") : nullptr;
                 JsonValue const* const file = one.is_object() ? one.get("file") : nullptr;
@@ -7616,7 +7626,7 @@ struct Browser::Impl {
             if (tab.extension_member && tab.extension_member->store->bus().waiting(tab.extension_member->id))
                 return true;
             return std::any_of(tab.content_worlds.begin(), tab.content_worlds.end(),
-                [](Tab::ContentWorld const& content) { return content.member->store->bus().waiting(content.member->id); });
+                [](Tab::ContentWorld const& content) { return content.member && content.member->store->bus().waiting(content.member->id); });
         });
     }
 
@@ -7676,6 +7686,9 @@ struct Browser::Impl {
         joining.frame = holder ? frame_number(tab, *holder) : 0;
         joining.offscreen = tab.offscreen;
         joining.url = page_url.serialize();
+        // (A frame's document is named once it is there: Bus::name_document.)
+        if (!holder && !context.service_worker)
+            joining.document = tab.document_id;
         joining.private_tab = context.private_tab;
         std::shared_ptr<ExtensionMember> const member
             = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
@@ -7713,7 +7726,17 @@ struct Browser::Impl {
     bindings::Realm& content_world(Tab& tab, ext::Installed const& installed, std::shared_ptr<ext::Loaded const> const& loaded,
         bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr, std::optional<std::string> const& user_world = std::nullopt)
     {
-        std::string const named = user_world ? installed.id + "/user/" + *user_world : installed.id;
+        // A document has room for ten of an extension's user script worlds:
+        // what is for another runs in the default one.
+        std::string const users = installed.id + "/user/";
+        std::string named = user_world ? users + *user_world : installed.id;
+        if (user_world && !user_world->empty()) {
+            auto const of_users = [&](Tab::ContentWorld const& content) { return content.frame == inner && content.extension.starts_with(users); };
+            bool const there = std::any_of(tab.content_worlds.begin(), tab.content_worlds.end(),
+                [&](Tab::ContentWorld const& content) { return of_users(content) && content.extension == named; });
+            if (!there && std::count_if(tab.content_worlds.begin(), tab.content_worlds.end(), of_users) >= 10)
+                return content_world(tab, installed, loaded, inner, holder, std::string());
+        }
         for (Tab::ContentWorld const& content : tab.content_worlds) {
             if (content.extension == named && content.frame == inner)
                 return *content.world;
@@ -7727,11 +7750,16 @@ struct Browser::Impl {
         joining.tab = tab_id(tab);
         joining.frame = inner && holder ? frame_number(tab, *holder) : 0;
         joining.url = inner ? inner->url().serialize() : tab.content_url.serialize();
+        joining.origin = over.origin_text();
+        auto const seen = tab.frames_seen.find(joining.frame);
+        joining.document = joining.frame == 0 || seen == tab.frames_seen.end() ? tab.document_id : seen->second.document_id;
         joining.private_tab = is_private(tab.container);
         joining.user_script = user_world.has_value();
-        std::shared_ptr<ExtensionMember> const member
-            = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
+        // One that may not send messages is sent none, and is no one's to ask.
         bool const speaks = !user_world || extensions->scripts().user_messaging(installed.id, *user_world);
+        std::shared_ptr<ExtensionMember> const member = speaks
+            ? std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()))
+            : nullptr;
         bindings::ExtensionContext context;
         context.user_script = user_world.has_value();
         context.id = installed.id;
@@ -7749,6 +7777,35 @@ struct Browser::Impl {
             hooks.before_scripts = nullptr;
             hooks.content_loaded = nullptr;
             hooks.policy = nullptr; // the page's policy is over the page's scripts
+            // The same extension's world over a frame that a script of this
+            // one reaches, by the page's tree.
+            hooks.world_over = [this, document = tab.document.get(), id = installed.id, user_world](bindings::Realm& reached) -> bindings::Realm* {
+                Tab* const owner = tab_of(document);
+                std::optional<ext::Installed> const known = extensions->find(id);
+                if (!owner || !owner->realm || !known)
+                    return nullptr;
+                std::shared_ptr<ext::Loaded const> const package = extensions->open(id);
+                if (!package)
+                    return nullptr;
+                if (&reached == owner->realm.get())
+                    return &content_world(*owner, *known, package, nullptr, nullptr, user_world);
+                for (auto const& [number, shown] : owner->frames_seen) {
+                    if (shown.realm == &reached)
+                        return &content_world(*owner, *known, package, &reached, shown.holder, user_world);
+                }
+                return nullptr;
+            };
+            hooks.page_judges_inline_scripts = installed.flavor == ext::Flavor::Firefox;
+            // The extension's own is over these: since version 3 of the
+            // manifest none compiles strings, but in a user script world
+            // that the extension lets.
+            std::optional<std::string> policy = user_world ? extensions->scripts().user_policy(installed.id, *user_world) : std::nullopt;
+            if (!policy && loaded->manifest.manifest_version >= 3)
+                policy = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'";
+            if (policy) {
+                hooks.world_policy = std::make_shared<net::ContentSecurityPolicy>(net::parse_url(installed.base_address()).value_or(net::Url {}));
+                hooks.world_policy->add_header(*policy, false);
+            }
             if (!speaks) {
                 hooks.extension = nullptr;
                 hooks.extension_message = nullptr;
@@ -7767,6 +7824,9 @@ struct Browser::Impl {
             return hooks;
         });
         tab.content_worlds.push_back({ named, member, &world, inner });
+        // (A world that may not send messages has `chrome` all the same.)
+        if (!speaks)
+            world.run("Object.defineProperty(globalThis, 'chrome', { value: {}, writable: true, configurable: true });", installed.base_address());
         return world;
     }
 
@@ -13900,6 +13960,7 @@ struct Browser::Impl {
             // word from a frame it would not know; and then that it has loaded.
             if (point == bindings::FramePoint::Start) {
                 if (auto const own = owner->frame_members.find(&inner.document()); own != owner->frame_members.end()) {
+                    extensions->bus().name_document(own->second->id, seen.document_id, inner.origin_text());
                     owner->content_worlds.push_back({ "a frame of its own", own->second, &inner, &inner });
                     owner->frame_members.erase(own);
                 }

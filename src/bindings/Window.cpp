@@ -309,7 +309,7 @@ Native navigate_location(js::Interpreter& interpreter, net::Url const& url, bool
     Realm::Internals& in = internals_of(interpreter);
     // It takes the place of a form's navigation still waiting, as in every
     // engine.
-    std::erase_if(in.agent.planned_submissions, [&in](auto const& planned) { return planned.first.second == &in; });
+    std::erase_if(in.agent.planned_submissions, [&in](auto const& planned) { return planned.first.second == &in.main_world(); });
     if (!in.navigate_from_location(url, navigating_realm(interpreter), reload))
         return in.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
     return js::Value::undefined();
@@ -1059,16 +1059,17 @@ void install_window(Realm::Internals& in)
             Realm::Internals& internals = internals_of(interp);
             if (internals.ended || internals.discarded)
                 return js::Value::null();
-            return js::Value::object(internals.parent_realm ? internals.parent_realm->window_proxy() : internals.window_proxy());
+            return js::Value::object(internals.parent_realm ? internals.parent_realm->in_world_of(internals).window_proxy() : internals.window_proxy());
         },
         replaceable("parent"));
     define_getter(in, *global, "top", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals* at = &internals_of(interp);
+        Realm::Internals& internals = internals_of(interp);
+        Realm::Internals* at = &internals;
         if (at->ended || at->discarded)
             return js::Value::null();
         while (at->parent_realm != nullptr)
             at = at->parent_realm;
-        return js::Value::object(at->window_proxy());
+        return js::Value::object(at->in_world_of(internals).window_proxy());
     });
     define_getter(in, *global, "document", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
@@ -1133,7 +1134,7 @@ void install_window(Realm::Internals& in)
         if (!parent_internals || !internals.frame_element
             || !same_origin(document_origin(internals), document_origin(*parent_internals)))
             return js::Value::null();
-        return js::Value::object(parent_internals->wrap(*internals.frame_element));
+        return js::Value::object(parent_internals->in_world_of(internals).wrap(*internals.frame_element));
     });
     define_getter(in, *global, "origin", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         // The document's origin, which an srcdoc or about:blank document
@@ -1358,7 +1359,7 @@ void install_window(Realm::Internals& in)
         if (chosen) {
             if (!chosen->navigate_from_location(*url, internals, false))
                 return internals.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
-            return noopener ? js::Value::null() : js::Value::object(chosen->window_proxy());
+            return noopener ? js::Value::null() : js::Value::object(chosen->in_world_of(internals).window_proxy());
         }
         if ((internals.sandbox_flags & sandboxing::auxiliary_navigation) != 0) {
             internals.console("info", "window.open blocked: this document's sandbox allows no popups");
@@ -1587,10 +1588,28 @@ void install_window(Realm::Internals& in)
 
     // History.
     js::Object* history_proto = define_interface(in, "History", nullptr);
-    define_getter(in, *history_proto, "length", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return js::Value::number(internals_of(interp).history_length); });
+    define_getter(in, *history_proto, "length", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return js::Value::number(internals_of(interp).main_world().history_length); });
     define_getter(in, *history_proto, "state", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        js::Value const state = internals_of(interp).history_state;
-        return state.is_undefined() ? js::Value::null() : state;
+        Realm::Internals& internals = internals_of(interp);
+        Realm::Internals& document_realm = internals.main_world();
+        js::Value const state = document_realm.history_state;
+        if (state.is_undefined())
+            return js::Value::null();
+        if (&internals == &document_realm || !state.is_object())
+            return state;
+        // A script world has a copy of its own, one object for as long as the
+        // state is the same.
+        if (internals.history_state_copied != state.as_object()) {
+            js::Interpreter::Roots const roots(interp);
+            interp.root(state);
+            std::shared_ptr<SerializedMessage const> const serialized = structured_serialize(document_realm, state, {});
+            std::optional<Deserialized> const copy = serialized ? structured_deserialize(internals, *serialized) : std::nullopt;
+            if (!copy)
+                return std::nullopt;
+            internals.history_state = copy->value;
+            internals.history_state_copied = state.as_object();
+        }
+        return internals.history_state;
     });
     define_getter(
         in, *history_proto, "scrollRestoration", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return internals_of(interp).string("auto"); },
@@ -1624,10 +1643,7 @@ void install_window(Realm::Internals& in)
                 return std::nullopt;
             internals.history_state = state->value;
             if (new_url) {
-                internals.url = *new_url;
-                // The address is the document's: its script worlds have it too.
-                for (std::unique_ptr<Realm> const& world : internals.worlds)
-                    world->internals().url = *new_url;
+                internals.take_address(*new_url);
             }
             if (push)
                 ++internals.history_length;

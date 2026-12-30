@@ -22,12 +22,10 @@ namespace sashfold::bindings {
 
 OriginSnapshot snapshot_of(Realm::Internals const& in)
 {
-    // A script world is of no origin a window can share: what it reaches of
-    // any other realm's window, its own document's included, is what a
-    // document of another origin reaches.
-    if (in.world_of)
-        return OriginSnapshot { "null", in.origin_url.scheme, std::nullopt };
-    return OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get(), in.opaque_origin_id };
+    // A script world shares its origin with itself alone, in the page's other
+    // documents: what it reaches of any other realm's window, its own
+    // document's included, is what a document of another origin reaches.
+    return OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get(), in.opaque_origin_id, in.world_name };
 }
 
 // Same origin-domain (HTML §7.1.1): two tuple origins whose documents both
@@ -36,6 +34,8 @@ OriginSnapshot snapshot_of(Realm::Internals const& in)
 // the one it was made for and those that inherited it (srcdoc, about:blank).
 bool same_origin_domain(OriginSnapshot const& a, OriginSnapshot const& b)
 {
+    if (a.world != b.world)
+        return false;
     if (a.serialized == "null" || b.serialized == "null")
         return a.serialized == b.serialized && a.opaque_id != 0 && a.opaque_id == b.opaque_id;
     if (a.domain || b.domain)
@@ -194,7 +194,6 @@ bool is_platform_object_same_origin(js::Interpreter& interpreter, js::RealmRecor
     std::optional<OriginSnapshot> const theirs = origin_of(window_realm);
     if (!mine || !theirs)
         return true; // no host behind one of them: no origins to keep apart
-    // (A script world's is "null" with no identity: the same as nothing's.)
     return same_origin_domain(*mine, *theirs);
 }
 
@@ -207,8 +206,9 @@ std::optional<js::Value> throw_security_error(js::Interpreter& interpreter)
         "Blocked a frame with origin \"" + internals.origin_url.serialize_origin() + "\" from accessing a cross-origin frame.");
 }
 
-std::vector<ChildFrame const*> child_navigables(Realm::Internals const& in)
+std::vector<ChildFrame const*> child_navigables(Realm::Internals const& asked)
 {
+    Realm::Internals const& in = asked.main_world();
     std::vector<ChildFrame const*> children;
     if (in.ended || in.discarded || in.child_frames.empty())
         return children;
@@ -232,14 +232,14 @@ std::vector<ChildFrame const*> child_navigables(Realm::Internals const& in)
 // of the name whatever its origin, and Firefox and Safari name a frame of
 // another origin by the name it gave itself (cross-origin-named-access.sub.html
 // on wpt.fyi), so a frame is named here whatever its origin.
-js::Object* named_child(Realm::Internals const& window, std::string_view name)
+js::Object* named_child(Realm::Internals& window, std::string_view name)
 {
     if (name.empty())
         return nullptr;
     for (ChildFrame const* const child : child_navigables(window)) {
-        std::string const* const target_name = window.child_target_name(*child);
+        std::string const* const target_name = window.main_world().child_target_name(*child);
         if (target_name && *target_name == name)
-            return child->realm->internals().window_proxy();
+            return child->realm->internals().in_world_of(window).window_proxy();
     }
     return nullptr;
 }
@@ -439,7 +439,7 @@ std::optional<js::PropertyDescriptor> WindowProxyObject::child_window(js::Proper
     std::vector<ChildFrame const*> const children = child_navigables(internals());
     if (key.as_index() >= children.size())
         return std::nullopt;
-    return js::PropertyDescriptor::data(js::Value::object(children[key.as_index()]->realm->internals().window_proxy()), js::Enumerable | js::Configurable);
+    return js::PropertyDescriptor::data(js::Value::object(children[key.as_index()]->realm->internals().in_world_of(internals()).window_proxy()), js::Enumerable | js::Configurable);
 }
 
 // [[GetPrototypeOf]] (HTML §7.2.3.3.1): the window's, or null to another origin.

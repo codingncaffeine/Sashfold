@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +54,10 @@ struct RegisteredScript {
     bool applies_to(net::Url const& url, bool top_frame) const;
 };
 
+// What is wrong with the name of a user script world; nothing for one that
+// may be used. `named` is null where a call gave none.
+std::optional<std::string> world_id_refused(bool main_world, std::string const* named);
+
 class Scripts {
 public:
     explicit Scripts(Store& store);
@@ -62,6 +67,9 @@ public:
     std::vector<RegisteredScript> of(std::string_view extension);
     // Whether the extension let that user script world send it messages.
     bool user_messaging(std::string_view extension, std::string_view world_id);
+    // The policy it gave that world, over the strings its scripts compile;
+    // nothing for one that has the extension's own.
+    std::optional<std::string> user_policy(std::string_view extension, std::string_view world_id);
 
     // "scripting.registerContentScripts" and its three companions,
     // "userScripts.*" and "contentScripts.*".
@@ -77,7 +85,7 @@ public:
 private:
     struct World {
         bool messaging = false;
-        std::string csp;
+        std::optional<std::string> csp;
     };
     struct Extension {
         bool read = false;

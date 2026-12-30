@@ -2,6 +2,8 @@
 #include "bindings/NodeSupport.h"
 #include "core/Unicode.h"
 #include "dom/Forms.h"
+#include "html/Serializer.h"
+#include "ui/SourceSet.h"
 
 #include <algorithm>
 #include <string>
@@ -257,11 +259,76 @@ std::size_t text_without(dom::Node& parent, std::vector<dom::Node*> const& left_
 
 }
 
+namespace {
+
+// What an extension's script puts into a page is not the page's doing, and
+// the page's policy is not over it (both browsers): the addresses its
+// elements name and the text of its style sheets are noted on the policy as
+// let through. Its scripts' too, which the extension's own policy is over
+// where it has one (Internals::prepare_script).
+void note_given(Realm::Internals& in, dom::Element const& element)
+{
+    net::ContentSecurityPolicy& policy = *in.main_world().hooks.policy;
+    auto const address = [&](std::string_view attribute) {
+        dom::Attr const* const written = element.find_attribute(attribute);
+        if (std::optional<net::Url> const url = written ? net::parse_url(written->value, &in.main_world().base_url()) : std::nullopt)
+            policy.exempt(*url);
+    };
+    address("src");
+    if (element.is_html("link") || !element.is_html())
+        address("href");
+    if (element.is_html("object"))
+        address("data");
+    if (element.is_html("video"))
+        address("poster");
+    if (dom::Attr const* const several = element.find_attribute("srcset")) {
+        for (ui::ImageCandidate const& candidate : ui::parse_srcset(several->value, &in.main_world().base_url()))
+            policy.exempt(candidate.url);
+    }
+    if (element.local_name() == "style")
+        policy.exempt_inline(net::InlineKind::Style, html::text_content(element));
+    if (element.local_name() == "script" && !in.hooks.page_judges_inline_scripts)
+        policy.exempt_inline(net::InlineKind::Script, html::text_content(element));
+}
+
+bool gives(Realm::Internals& in, dom::Node const& node)
+{
+    return &in.main_world() != &in && in.main_world().hooks.policy != nullptr && &node.document() == in.document;
+}
+
+void note_given_tree(Realm::Internals& in, dom::Node const& node)
+{
+    if (node.is_element()) {
+        note_given(in, static_cast<dom::Element const&>(node));
+        if (dom::ShadowRoot const* const shadow = static_cast<dom::Element const&>(node).shadow_root())
+            note_given_tree(in, *shadow);
+    }
+    for (dom::Node const* const child : node.children())
+        note_given_tree(in, *child);
+}
+
+// The style or script element a text is in.
+dom::Element const* text_holder(dom::Node const* parent)
+{
+    if (!parent || !parent->is_element())
+        return nullptr;
+    auto const& element = static_cast<dom::Element const&>(*parent);
+    return element.local_name() == "style" || element.local_name() == "script" ? &element : nullptr;
+}
+
+}
+
 void mutation_children_changed(Realm::Internals& in, dom::Node& parent, std::vector<dom::Node*> const& added,
     std::vector<dom::Node*> const& removed, dom::Node* previous, dom::Node* next)
 {
     if (added.empty() && removed.empty())
         return;
+    if (gives(in, parent) && parent.is_connected()) {
+        for (dom::Node const* const node : added)
+            note_given_tree(in, *node);
+        if (dom::Element const* const holder = text_holder(&parent))
+            note_given(in, *holder);
+    }
     // A textarea's text is its value until the reader edits it.
     if (parent.is_element() && static_cast<dom::Element&>(parent).is_html("textarea")) {
         // Children taken away and others put in at once (textContent, the
@@ -277,6 +344,16 @@ void mutation_children_changed(Realm::Internals& in, dom::Node& parent, std::vec
 void mutation_attribute_changed(Realm::Internals& in, dom::Element& element, std::string_view namespace_uri,
     std::string_view local_name, std::optional<std::string> const& old_value)
 {
+    if (gives(in, element)) {
+        note_given(in, element);
+        // Its style attribute is as one element.style wrote.
+        if (namespace_uri.empty() && local_name == "style") {
+            for (dom::Attr& attribute : element.attributes()) {
+                if (attribute.namespace_uri.empty() && attribute.local_name == "style")
+                    attribute.from_cssom = true;
+            }
+        }
+    }
     // An input's value attribute or type changes its value: the selection
     // is held within it, and a type that newly takes a selection starts it
     // at the start (§4.10.5, the type attribute's steps).
@@ -293,6 +370,8 @@ void mutation_attribute_changed(Realm::Internals& in, dom::Element& element, std
 
 void mutation_character_data_changed(Realm::Internals& in, dom::Node& node, std::optional<std::string> const& old_value)
 {
+    if (dom::Element const* const holder = text_holder(node.parent()); holder && gives(in, node) && node.is_connected())
+        note_given(in, *holder);
     if (dom::Node* const parent = node.parent(); parent && parent->is_element() && static_cast<dom::Element*>(parent)->is_html("textarea"))
         clamp_text_selection(in, *static_cast<dom::Element*>(parent));
     queue_record(in, node, "characterData", {}, {}, nullptr, nullptr, {}, {}, old_value);

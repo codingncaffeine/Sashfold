@@ -738,12 +738,14 @@ int main(int argc, char** argv)
             std::vector<RegisteredScript> now = store.scripts().of(page.extension);
             CHECK_EQ(now.size(), std::size_t { 2 });
             if (now.size() == 2) {
-                CHECK(now[0].applies_to(at("https://www.example/a"), true));
-                CHECK(!now[0].applies_to(at("https://www.example/a"), false)); // a frame, and it did not ask for frames
-                CHECK(!now[0].applies_to(at("https://other.test/"), true));
-                CHECK(now[0].script.run_at == RunAt::DocumentIdle);
-                CHECK(now[1].applies_to(at("https://other.test/"), false));
-                CHECK(now[1].script.run_at == RunAt::DocumentStart && !now[1].persist && now[1].js.empty() && now[1].css.size() == 1);
+                // Those of one call are in the order of their names.
+                CHECK(now[0].id == "brief" && now[1].id == "kept");
+                CHECK(now[1].applies_to(at("https://www.example/a"), true));
+                CHECK(!now[1].applies_to(at("https://www.example/a"), false)); // a frame, and it did not ask for frames
+                CHECK(!now[1].applies_to(at("https://other.test/"), true));
+                CHECK(now[1].script.run_at == RunAt::DocumentIdle);
+                CHECK(now[0].applies_to(at("https://other.test/"), false));
+                CHECK(now[0].script.run_at == RunAt::DocumentStart && !now[0].persist && now[0].js.empty() && now[0].css.size() == 1);
             }
             // What a call gets wrong is said, and nothing of that call is kept.
             CHECK_EQ(call("scripting.registerContentScripts", R"({"scripts":[{"id":"fine","matches":["https://a.example/*"],"js":["late.js"]},{"id":"_x","matches":["https://a.example/*"],"js":["late.js"]}]})").error,
@@ -760,8 +762,8 @@ int main(int argc, char** argv)
             // An update changes what it names, and leaves the rest.
             CHECK(call("scripting.updateContentScripts", R"({"scripts":[{"id":"kept","runAt":"document_start","world":"MAIN"}]})").error.empty());
             now = store.scripts().of(page.extension);
-            CHECK(!now.empty() && now[0].script.run_at == RunAt::DocumentStart && now[0].script.world == ScriptWorld::Main
-                && now[0].applies_to(at("https://www.example/a"), true) && now[0].js.size() == 1);
+            CHECK(now.size() == 2 && now[1].script.run_at == RunAt::DocumentStart && now[1].script.world == ScriptWorld::Main
+                && now[1].applies_to(at("https://www.example/a"), true) && now[1].js.size() == 1);
             CHECK_EQ(call("scripting.getRegisteredContentScripts", R"({"filter":{"ids":["kept"]}})").json,
                 std::string(R"([{"id":"kept","matches":["https://*.example/*"],"js":["late.js"],"allFrames":false,"runAt":"document_start","matchOriginAsFallback":false,"world":"MAIN","persistAcrossSessions":true}])"));
             // User scripts are a list of their own, with worlds of their own.
@@ -776,11 +778,35 @@ int main(int argc, char** argv)
             now = store.scripts().of(page.extension);
             CHECK_EQ(now.size(), std::size_t { 4 });
             if (now.size() == 4) {
-                CHECK(now[2].user && now[2].own_world && now[2].world_id == "w" && now[2].js[0].code && !now[2].js[1].code);
-                CHECK(now[3].user && !now[3].own_world && now[3].script.world == ScriptWorld::Main);
-                CHECK(now[3].applies_to(at("https://glob.example/page"), true)); // by its glob alone
-                CHECK(!now[3].applies_to(at("https://www.example/page"), true));
+                CHECK(now[3].user && now[3].own_world && now[3].world_id == "w" && now[3].js[0].code && !now[3].js[1].code);
+                CHECK(now[2].user && !now[2].own_world && now[2].script.world == ScriptWorld::Main);
+                CHECK(now[2].applies_to(at("https://glob.example/page"), true)); // by its glob alone
+                CHECK(!now[2].applies_to(at("https://www.example/page"), true));
             }
+            // A user script is for the pages its patterns name and for those
+            // its globs do; what it excludes is left out of both.
+            CHECK(call("userScripts.update", R"({"scripts":[{"id":"u","includeGlobs":["*://glob.example/*"],"excludeGlobs":["*private*"]}]})").error.empty());
+            now = store.scripts().of(page.extension);
+            if (now.size() == 4) {
+                CHECK(now[3].applies_to(at("https://www.example/page"), true));
+                CHECK(now[3].applies_to(at("https://glob.example/page"), true));
+                CHECK(!now[3].applies_to(at("https://elsewhere.test/page"), true));
+                CHECK(!now[3].applies_to(at("https://www.example/private"), true));
+                CHECK(!now[3].applies_to(at("https://glob.example/private"), true));
+            }
+            // What a user script gets wrong is said in words of its own.
+            auto const refused = [&](std::string const& script) { return call("userScripts.register", "{\"scripts\":[" + script + "]}").error; };
+            CHECK_EQ(refused(R"({"id":"s","matches":["https://a.example/*"],"js":[{"code":"1","file":"late.js"}]})"),
+                std::string("User script with ID 's' must specify exactly one of 'code' or 'file' as a js source."));
+            CHECK_EQ(refused(R"({"id":"s","js":[{"code":"1"}]})"), std::string("User script with ID 's' must specify 'matches'."));
+            CHECK_EQ(refused(R"({"id":"s","matches":["https://a.example/*"],"js":[{"code":"1"}],"worldId":"_w"})"), std::string("World IDs beginning with '_' are reserved."));
+            CHECK_EQ(refused(R"({"id":"s","matches":["https://a.example/*"],"js":[{"code":"1"}],"worldId":")" + std::string(257, 'w') + "\"}"),
+                std::string("World IDs must be at most 256 characters."));
+            CHECK_EQ(refused(R"({"id":"s","matches":["https://a.example/*"],"js":[{"code":"1"}],"world":"MAIN","worldId":"w"})"),
+                std::string("World ID can only be specified for USER_SCRIPT worlds."));
+            // An empty list of names is none of the user scripts.
+            CHECK(call("userScripts.unregister", R"({"filter":{"ids":[]}})").error.empty());
+            CHECK_EQ(store.scripts().of(page.extension).size(), std::size_t { 4 });
             // A world sends its extension messages only once that is turned
             // on: for all of them, or for the one that is named.
             CHECK(!store.scripts().user_messaging(page.extension, "w"));
@@ -791,6 +817,14 @@ int main(int argc, char** argv)
             CHECK(store.scripts().user_messaging(page.extension, ""));
             CHECK_EQ(call("userScripts.getWorldConfigurations", "{}").json,
                 std::string(R"([{"messaging":true},{"messaging":false,"csp":"script-src 'self'","worldId":"w"}])"));
+            // A call changes what it names and leaves the rest, and a world
+            // with no policy of its own has the default one's.
+            CHECK(call("userScripts.configureWorld", R"({"properties":{"csp":"script-src 'unsafe-eval'"}})").error.empty());
+            CHECK(store.scripts().user_messaging(page.extension, ""));
+            CHECK_EQ(store.scripts().user_policy(page.extension, "").value_or("none"), std::string("script-src 'unsafe-eval'"));
+            CHECK_EQ(store.scripts().user_policy(page.extension, "w").value_or("none"), std::string("script-src 'self'"));
+            CHECK_EQ(store.scripts().user_policy(page.extension, "other").value_or("none"), std::string("script-src 'unsafe-eval'"));
+            CHECK_EQ(call("userScripts.configureWorld", R"({"properties":{"worldId":"_w"}})").error, std::string("World IDs beginning with '_' are reserved."));
             // Without the permission there is no such call; a context of an
             // extension that asks for none of this is told so.
             Context plain;
@@ -808,12 +842,15 @@ int main(int argc, char** argv)
             CHECK_EQ(later.size(), std::size_t { 3 });
             if (later.size() == 3) {
                 CHECK(later[0].id == "kept" && later[0].script.run_at == RunAt::DocumentStart && later[0].script.world == ScriptWorld::Main);
-                CHECK(later[1].id == "u" && later[1].user && later[1].world_id == "w" && later[1].js.size() == 2 && later[1].js[0].code);
-                CHECK(later[2].id == "g" && later[2].script.include_globs.size() == 1);
+                CHECK(later[2].id == "u" && later[2].user && later[2].world_id == "w" && later[2].js.size() == 2 && later[2].js[0].code);
+                CHECK(later[1].id == "g" && later[1].script.include_globs.size() == 1);
             }
             CHECK(!next.scripts().user_messaging(page.extension, "w") && next.scripts().user_messaging(page.extension, "other"));
             store.scripts().end_session(page.extension);
             CHECK_EQ(store.scripts().of(page.extension).size(), std::size_t { 3 });
+            // An empty list of names is every one of the other scripts.
+            CHECK(call("scripting.unregisterContentScripts", R"({"filter":{"ids":[]}})").error.empty());
+            CHECK_EQ(store.scripts().of(page.extension).size(), std::size_t { 2 });
 
             // --- Entries for the menu a right-click opens -----------------------
             {
@@ -1096,6 +1133,61 @@ int main(int argc, char** argv)
                 heard = bus.take(listener);
                 CHECK(heard.size() == 1 && heard[0] == "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(third_port) + "}");
                 CHECK_EQ(bus.take(caller).size(), std::size_t { 1 }); // the one that never said either way hears it too
+                // Two take a port, and one of them hangs up: that is its end.
+                std::uint64_t const sharer = bus.join(page, nullptr);
+                ApiAnswer const shared_answer = answer_call(store, sharer, "runtime.connect", R"({"name":"shared"})");
+                std::string const shared = "{\"port\":" + std::to_string(static_cast<std::uint64_t>(JsonValue::parse(shared_answer.json)->get("port")->as_number()));
+                answer_call(store, listener, "port.accept", shared + "}");
+                answer_call(store, caller, "port.accept", shared + "}");
+                answer_call(store, listener, "port.disconnect", shared + "}");
+                heard = bus.take(sharer);
+                CHECK(heard.size() == 1 && heard[0].starts_with("{\"type\":\"port.disconnect\""));
+                answer_call(store, caller, "port.post", shared + R"(,"message":"1"})");
+                CHECK(bus.take(sharer).empty());
+                bus.leave(sharer);
+                bus.take(listener);
+                bus.take(caller);
+
+                // --- Who sends, and which document a message is for ----------------
+                {
+                    Context inside;
+                    inside.extension = page.extension;
+                    inside.kind = ContextKind::Content;
+                    inside.tab = 31;
+                    inside.url = "https://example.org/frame";
+                    inside.frame = 2;
+                    inside.document = "D2";
+                    inside.origin = "null"; // a sandboxed frame's
+                    std::string const seen = sender_json(inside, "{\"id\":31}");
+                    CHECK_EQ(seen, "{\"id\":\"" + page.extension
+                            + R"(","url":"https://example.org/frame","origin":"null","tab":{"id":31},"frameId":2,"documentId":"D2","documentLifecycle":"active"})");
+                    std::string const in_firefox = sender_json(inside, "{\"id\":31}", false);
+                    CHECK(in_firefox.find("documentLifecycle") == std::string::npos && in_firefox.find("\"documentId\":\"D2\"") != std::string::npos
+                        && in_firefox.find("\"envType\":\"content_child\"") != std::string::npos);
+                    // A page in no tab: Chrome says nothing of its document.
+                    Context hidden = page;
+                    hidden.tab = 0;
+                    hidden.document = "D9";
+                    CHECK(sender_json(hidden).find("D9") == std::string::npos && sender_json(hidden, {}, false).find("D9") != std::string::npos);
+
+                    std::uint64_t const second_frame = bus.join(inside, nullptr);
+                    inside.frame = 3;
+                    inside.document = "D3";
+                    std::uint64_t const third_frame = bus.join(inside, nullptr);
+                    auto const sent_to = [&](std::string_view where) {
+                        answer_call(store, caller, "tabs.sendMessage", "{\"tab\":31," + std::string(where) + R"(,"message":"1"})");
+                        std::string reached = bus.take(second_frame).empty() ? "" : "2";
+                        return reached + (bus.take(third_frame).empty() ? "" : "3");
+                    };
+                    CHECK_EQ(sent_to(R"("frame":-1,"document":"")"), std::string("23"));
+                    CHECK_EQ(sent_to(R"("frame":3,"document":"")"), std::string("3"));
+                    CHECK_EQ(sent_to(R"("frame":-1,"document":"D2")"), std::string("2"));
+                    CHECK_EQ(sent_to(R"("frame":3,"document":"D2")"), std::string()); // no frame is both
+                    CHECK_EQ(sent_to(R"("frame":-1,"document":"D7")"), std::string());
+                    bus.leave(second_frame);
+                    bus.leave(third_frame);
+                    bus.take(caller);
+                }
                 CHECK(!bus.waiting());
                 // What a background is to hear first waits for it.
                 bus.greet(sample_id, R"({"type":"event","name":"runtime.onStartup","args":[]})");

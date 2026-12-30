@@ -188,7 +188,7 @@ ApiAnswer messaging_call(Store& store, Bus& bus, Context const& caller, std::str
     bool chrome = true;
     if (std::optional<Installed> const own = store.find(external ? text_of(args, "extension") : caller.extension))
         chrome = own->flavor == Flavor::Chrome;
-    std::string const sender = sender_json(caller, bus.tab_told(caller.tab, chrome));
+    std::string const sender = sender_json(caller, bus.tab_told(caller.tab, chrome), chrome);
     if (method == "runtime.sendMessage") {
         answer.pending = bus.send_message(caller.id, theirs, text_of(args, "message"), sender, external);
         if (answer.pending == 0)
@@ -213,15 +213,17 @@ ApiAnswer messaging_call(Store& store, Bus& bus, Context const& caller, std::str
     } else if (method == "tabs.sendMessage" || method == "tabs.connect") {
         // To the extension's scripts in that tab's page, and the page
         // itself where it is the extension's: every frame's, or the one
-        // frame's that is named.
+        // frame's or document's that is named.
         std::uint64_t const tab = number_of(args, "tab");
         JsonValue const* const named = args.get("frame");
         std::optional<std::uint64_t> const frame = named && named->is_number() && named->as_number() >= 0
             ? std::optional<std::uint64_t>(static_cast<std::uint64_t>(named->as_number()))
             : std::nullopt;
+        std::string const document = text_of(args, "document");
         std::vector<std::uint64_t> to;
         for (Context const& other : bus.contexts(caller.extension)) {
-            if (other.kind != ContextKind::Background && other.id != caller.id && other.tab == tab && tab != 0 && (!frame || other.frame == *frame))
+            if (other.kind != ContextKind::Background && other.id != caller.id && other.tab == tab && tab != 0 && (!frame || other.frame == *frame)
+                && (document.empty() || other.document == document))
                 to.push_back(other.id);
         }
         if (method == "tabs.sendMessage") {
@@ -751,20 +753,33 @@ bool is_shell_method(std::string_view method)
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }
 
-std::string sender_json(Context const& context, std::string const& tab)
+std::string sender_json(Context const& context, std::string const& tab, bool chrome)
 {
     std::string out = "{\"id\":" + json_string(context.extension);
     if (!context.url.empty()) {
         out += ",\"url\":" + json_string(context.url);
-        if (std::optional<net::Url> const url = net::parse_url(context.url))
+        if (!context.origin.empty())
+            out += ",\"origin\":" + json_string(context.origin);
+        else if (std::optional<net::Url> const url = net::parse_url(context.url))
             out += ",\"origin\":" + json_string(url->serialize_origin());
     }
-    if (context.kind != ContextKind::Background && context.tab != 0) {
+    bool const in_tab = context.kind != ContextKind::Background && context.tab != 0;
+    if (in_tab) {
         // As the shell last described it; one it has not yet, by what the
         // context says of it.
         out += ",\"tab\":" + (!tab.empty() ? tab : "{\"id\":" + std::to_string(context.tab) + ",\"url\":" + json_string(context.url)
             + ",\"incognito\":" + (context.private_tab ? "true" : "false") + "}");
         out += ",\"frameId\":" + std::to_string(context.frame);
+    }
+    // (Chrome tells of a document with its tab alone.)
+    if (!context.document.empty() && (in_tab || !chrome)) {
+        out += ",\"documentId\":" + json_string(context.document);
+        if (chrome)
+            out += ",\"documentLifecycle\":\"active\"";
+    }
+    if (!chrome) {
+        out += ",\"contextId\":" + json_string(std::to_string(context.id)) + ",\"envType\":"
+            + (context.kind == ContextKind::Content ? "\"content_child\"" : "\"addon_child\"");
     }
     // (A user script's message is told by the event that is for those.)
     if (context.user_script)

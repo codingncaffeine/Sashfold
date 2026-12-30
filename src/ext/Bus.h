@@ -52,6 +52,8 @@ struct Context {
     std::uint64_t tab = 0; // the tab it is in; 0 for none
     std::uint64_t frame = 0; // 0: the tab's top document
     std::string url;
+    std::string origin; // its document's, where that is not its address's
+    std::string document; // its document's name to extensions; empty for a worker
     bool private_tab = false;
     bool user_script = false; // a world user scripts run in, not the extension's own scripts
     bool offscreen = false; // a document made through the offscreen API
@@ -94,6 +96,9 @@ public:
     std::vector<Context> contexts(std::string_view extension) const;
     // Changes what is known of a context that stays: its page went elsewhere.
     void moved(std::uint64_t id, std::string url);
+    // The document of one that joined before its document was there: a
+    // page of an extension's in a frame.
+    void name_document(std::uint64_t id, std::string document, std::string origin);
 
     // --- The tabs a sender is in ---------------------------------------------------
     // What the shell says of a tab, as the API describes one, for Chrome's

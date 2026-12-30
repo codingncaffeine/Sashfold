@@ -548,7 +548,7 @@ void install_message_channel(Realm::Internals& in)
         bool const to_itself = &sender == &target;
         Origin const sender_document_origin = document_origin(sender);
         auto flight = std::make_shared<MessageInFlight>(interp.heap(), message);
-        auto source = std::make_shared<js::Persistent>(interp.heap(), js::Value::object(sender.window_proxy()));
+        auto source = std::make_shared<js::Persistent>(interp.heap(), js::Value::object(sender.in_world_of(target).window_proxy()));
         target.post_task([&target, flight, source, required, sender_origin, sender_document_origin, to_itself, to_own_origin] {
             if (required) {
                 // An opaque origin matches the window itself and, where the

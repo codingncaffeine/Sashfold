@@ -231,6 +231,15 @@ std::optional<Context> Bus::context(std::uint64_t id) const
     return member != m_members.end() ? std::optional<Context>(member->second.context) : std::nullopt;
 }
 
+void Bus::name_document(std::uint64_t id, std::string document, std::string origin)
+{
+    std::lock_guard lock(m_mutex);
+    if (auto const member = m_members.find(id); member != m_members.end()) {
+        member->second.context.document = std::move(document);
+        member->second.context.origin = std::move(origin);
+    }
+}
+
 std::vector<Context> Bus::contexts(std::string_view extension) const
 {
     std::lock_guard lock(m_mutex);
@@ -449,13 +458,10 @@ void Bus::port_disconnect(std::uint64_t port, std::uint64_t from)
         if (from == state.opener) {
             drop_from_port(port, from, wakes);
         } else if (state.taken.contains(from)) {
-            // One of the other end hangs up: gone from the port, and with
-            // it the port when it was the last.
-            state.taken.erase(from);
-            if (state.taken.empty() && state.asked.empty()) {
-                leave_event(state.opener, "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(port) + "}", wakes);
-                m_ports.erase(found);
-            }
+            // Any one of the other end that hangs up closes the port,
+            // whoever else has taken it; only the opener is told (Chrome).
+            leave_event(state.opener, "{\"type\":\"port.disconnect\",\"port\":" + std::to_string(port) + "}", wakes);
+            m_ports.erase(found);
         }
     }
     call_all(wakes);

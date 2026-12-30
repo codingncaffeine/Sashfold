@@ -876,6 +876,12 @@ add_test(NAME shell_extension_listeners
 add_test(NAME shell_extension_frames
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-frames.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_additions
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-additions.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_user_script_worlds
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/user-script-worlds.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_extension_surface
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-surface.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

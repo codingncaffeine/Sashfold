@@ -652,7 +652,7 @@ std::optional<std::string> ContentSecurityPolicy::request_refusal(ResourceKind k
     std::string_view nonce, bool parser_inserted)
 {
     std::string_view const effective = effective_directive_for(kind);
-    if (effective.empty())
+    if (effective.empty() || is_exempt(url))
         return std::nullopt;
     std::optional<std::string> refusal;
     for (Policy const& policy : m_policies) {
@@ -693,7 +693,7 @@ std::optional<std::string> ContentSecurityPolicy::request_refusal(ResourceKind k
 bool ContentSecurityPolicy::allows_quietly(ResourceKind kind, Url const& url, std::string_view nonce) const
 {
     std::string_view const effective = effective_directive_for(kind);
-    if (effective.empty())
+    if (effective.empty() || is_exempt(url))
         return true;
     for (Policy const& policy : m_policies) {
         if (policy.report_only)
@@ -834,7 +834,12 @@ RequestGuard ContentSecurityPolicy::guard(ResourceKind kind, std::string nonce, 
         };
     }
     if (!m_policies.empty()) {
-        guard.refusal = [this, kind, nonce = std::move(nonce), parser_inserted](Url const& url, bool redirected) {
+        guard.refusal = [this, kind, nonce = std::move(nonce), parser_inserted, exempt = std::make_shared<bool>(false)](
+                            Url const& url, bool redirected) -> std::optional<std::string> {
+            if (!redirected)
+                *exempt = is_exempt(url);
+            if (*exempt)
+                return std::nullopt;
             return request_refusal(kind, url, redirected, nonce, parser_inserted);
         };
     }
@@ -922,8 +927,44 @@ bool ContentSecurityPolicy::inline_matches(Directive const& directive, InlineKin
     return false;
 }
 
+namespace {
+
+// An exempt address as the set holds it: without its fragment, and a long
+// one (a picture in a data: URL) by its hash.
+std::string exempt_address(Url const& url)
+{
+    std::string address = url.serialize(true);
+    return address.size() > 512 ? "long " + ContentSecurityPolicy::sha256_source(address) : address;
+}
+
+// An exempt text, beside the addresses.
+std::string exempt_text(InlineKind kind, std::string_view source)
+{
+    return std::to_string(static_cast<int>(kind)) + " " + ContentSecurityPolicy::sha256_source(source);
+}
+
+}
+
+void ContentSecurityPolicy::exempt(Url const& url)
+{
+    m_exempt.insert(exempt_address(url));
+}
+
+bool ContentSecurityPolicy::is_exempt(Url const& url) const
+{
+    return !m_exempt.empty() && m_exempt.contains(exempt_address(url));
+}
+
+void ContentSecurityPolicy::exempt_inline(InlineKind kind, std::string_view source)
+{
+    m_exempt.insert(exempt_text(kind, source));
+}
+
 std::optional<std::string> ContentSecurityPolicy::inline_refusal(InlineKind kind, std::string_view nonce, std::string_view source)
 {
+    bool const block = kind == InlineKind::Script || kind == InlineKind::Style; // (attributes are never among them)
+    if (block && !m_exempt.empty() && !m_policies.empty() && m_exempt.contains(exempt_text(kind, source)))
+        return std::nullopt;
     std::string_view const effective = effective_directive_for(kind);
     std::optional<std::string> refusal;
     for (Policy const& policy : m_policies) {

@@ -1073,6 +1073,16 @@ function orUndefined(value)
     return value === null ? undefined : value;
 }
 
+// The one frame, or document, a message to a tab is for; -1 and empty: all.
+function frameNamed(options)
+{
+    return options !== null && typeof options === "object" && typeof options.frameId === "number" ? options.frameId : -1;
+}
+function documentNamed(options)
+{
+    return options !== null && typeof options === "object" && typeof options.documentId === "string" ? options.documentId : "";
+}
+
 // (tabId, properties) with the tab left out: (undefined, properties).
 function tabAndProperties(first, second)
 {
@@ -1109,13 +1119,11 @@ const tabs = {
     duplicate: method(function (tabId) { return ask("tabs.duplicate", { tab: tabId }); }),
     // To the extension's scripts in that tab's page.
     sendMessage: messageMethod(function (tabId, message, options) {
-        const frame = options !== null && typeof options === "object" && typeof options.frameId === "number" ? options.frameId : -1;
-        return ask("tabs.sendMessage", { tab: tabId, frame, message: crossing(message) }, true);
+        return ask("tabs.sendMessage", { tab: tabId, frame: frameNamed(options), document: documentNamed(options), message: crossing(message) }, true);
     }),
     connect(tabId, info) {
         const name = info !== null && typeof info === "object" && typeof info.name === "string" ? info.name : "";
-        const frame = info !== null && typeof info === "object" && typeof info.frameId === "number" ? info.frameId : -1;
-        const answer = JSONParse(bridge.call("tabs.connect", JSONStringify({ tab: tabId, frame, name })));
+        const answer = JSONParse(bridge.call("tabs.connect", JSONStringify({ tab: tabId, frame: frameNamed(info), document: documentNamed(info), name })));
         if (typeof answer.error === "string")
             throw new Error_(answer.error);
         return makePort(answer.result.port, name);
@@ -2171,15 +2179,15 @@ if (asksFor("userScripts") && manifest().manifest_version === 3) {
         execute: askingMethod(function (injected) {
             const asked = injectionTarget(injected);
             if (!ArrayIsArray(injected.js) || injected.js.length === 0)
-                throw new Error_("At least one user script source must be specified.");
+                throw new Error_("User script must specify at least one js source.");
             asked.kind = "script";
             asked.sources = injected.js.map(function (source) {
                 if (given(source.code) === given(source.file))
-                    throw new Error_("Exactly one of 'code' or 'file' must be specified.");
+                    throw new Error_("User script must specify exactly one of 'code' or 'file' as a js source.");
                 return given(source.code) ? { code: String_(source.code) } : { file: String_(source.file) };
             });
             asked.world = injected.world === "MAIN" ? "MAIN" : "USER_SCRIPT";
-            asked.worldId = given(injected.worldId) ? String_(injected.worldId) : "";
+            asked.worldId = given(injected.worldId) ? String_(injected.worldId) : null;
             asked.atStart = injected.injectImmediately === true;
             return inject(asked).then(injectionResults);
         }),

@@ -133,6 +133,11 @@ public:
     // as if this one had: each message reported once, the refusals counted.
     void adopt_reports(std::vector<std::string> const& messages, std::size_t refusals);
 
+    // What an extension's script gave the document, which this policy is not
+    // over: an address, wherever it redirects to, and an inline text.
+    void exempt(Url const& url);
+    void exempt_inline(InlineKind kind, std::string_view source);
+
     // The guard for a request of `kind`, made for an element carrying
     // `nonce` (empty for none) that the parser inserted or a script did
     // ('strict-dynamic' lets the latter through).
@@ -196,6 +201,7 @@ public:
 private:
     void add_policy(Policy policy);
     void report(std::string_view message);
+    bool is_exempt(Url const& url) const;
     // The directive of a policy that governs `effective` after the
     // fallback chain, or null when none does.
     static Directive const* governing(Policy const& policy, std::string_view effective);
@@ -208,6 +214,7 @@ private:
     std::vector<Policy> m_policies;
     std::unordered_set<std::string> m_reported;
     std::unordered_set<std::string> m_meta_seen;
+    std::unordered_set<std::string> m_exempt; // by exempt_address and exempt_text
     std::size_t m_refusals = 0;
     bool m_upgrade_insecure = false;
     EmbedderPolicy m_embedder = EmbedderPolicy::UnsafeNone;

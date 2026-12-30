@@ -1240,7 +1240,7 @@ bool Realm::Internals::inline_refused(net::InlineKind kind, std::string_view non
 std::optional<std::string> Realm::Internals::compile_strings_refusal()
 {
     if (!hooks.policy)
-        return std::nullopt;
+        return hooks.world_policy ? hooks.world_policy->eval_refusal() : std::nullopt;
     adopt_meta_policies();
     return hooks.policy->eval_refusal();
 }
@@ -1248,7 +1248,7 @@ std::optional<std::string> Realm::Internals::compile_strings_refusal()
 std::optional<std::string> Realm::Internals::compile_wasm_refusal()
 {
     if (!hooks.policy)
-        return std::nullopt;
+        return hooks.world_policy ? hooks.world_policy->wasm_refusal() : std::nullopt;
     adopt_meta_policies();
     return hooks.policy->wasm_refusal();
 }
@@ -1678,7 +1678,7 @@ void Realm::Internals::run_inserted_scripts()
     }
 }
 
-void Realm::Internals::prepare_script(dom::Element& script, bool from_parser)
+void Realm::Internals::prepare_script(dom::Element& script, bool from_parser, Internals* world)
 {
     // §4.12.1.1, the parts a classic script needs.
     if (started_scripts.contains(&script))
@@ -1720,6 +1720,25 @@ void Realm::Internals::prepare_script(dom::Element& script, bool from_parser)
     if (type == "importmap") {
         register_import_map(script);
         return;
+    }
+    // One an extension's script put here: the policy of its world is over
+    // it, whatever the page's own says.
+    if (world != nullptr && world->hooks.world_policy && (type == "module" || is_javascript_type(type))) {
+        net::ContentSecurityPolicy& own = *world->hooks.world_policy;
+        dom::Attr const* const src = script_source(script);
+        std::optional<net::Url> const named = src ? net::parse_url(src->value, &base_url()) : std::nullopt;
+        std::optional<std::string> refusal;
+        if (named)
+            refusal = own.request_refusal(net::ResourceKind::Script, *named, false);
+        else if (!src && !world->hooks.page_judges_inline_scripts)
+            refusal = own.inline_refusal(net::InlineKind::Script, {}, html::text_content(script));
+        if (refusal) {
+            ++stats.scripts_refused;
+            console("error", "A script an extension added was refused by the extension's own Content Security Policy.");
+            if (src)
+                post_task([this, &script] { realm.dispatch_event(&script, "error"); });
+            return;
+        }
     }
     if (type == "module") {
         // A module a script inserted is never run inside the insertion:
@@ -2858,6 +2877,64 @@ Realm::Realm(World, Internals& main, std::string name, HostHooks hooks)
     in.time_origin = main.time_origin;
     js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
     install_interfaces(in);
+    // The window this world has of a frame stays one object through every
+    // document the frame shows, as the page's own does.
+    if (in.parent_realm == nullptr || in.frame_element == nullptr)
+        return;
+    auto const navigable = in.parent_realm->navigables.find(in.frame_element);
+    if (navigable == in.parent_realm->navigables.end())
+        return;
+    auto& proxies = navigable->second.world_proxies;
+    auto const known = std::find_if(proxies.begin(), proxies.end(), [&in](auto const& one) { return one.first == in.world_name; });
+    if (known == proxies.end()) {
+        proxies.emplace_back(in.world_name, static_cast<WindowProxyObject*>(in.realm_record->global_this));
+        return;
+    }
+    known->second->stand_for(*in.realm_record);
+    in.interpreter.set_global_this(*in.realm_record, known->second);
+}
+
+Realm::Internals& Realm::Internals::in_world_of(Internals& asking)
+{
+    Internals& main = main_world();
+    if (asking.world_of == nullptr || main.ended || main.discarded)
+        return main;
+    if (&asking.main_world() == &main)
+        return asking;
+    if (Realm* const there = main.realm.existing_world(asking.world_name))
+        return there->internals();
+    if (asking.hooks.world_over) {
+        if (Realm* const made = asking.hooks.world_over(main.realm))
+            return made->internals();
+    }
+    return main.realm
+        .world(asking.world_name,
+            [&main] {
+                HostHooks theirs = main.hooks;
+                theirs.before_scripts = nullptr;
+                theirs.content_loaded = nullptr;
+                theirs.policy = nullptr;
+                theirs.extension = nullptr;
+                theirs.extension_message = nullptr;
+                theirs.extension_call = nullptr;
+                return theirs;
+            })
+        .internals();
+}
+
+void Realm::Internals::take_address(net::Url const& address)
+{
+    Internals& main = main_world();
+    main.url = address;
+    for (std::unique_ptr<Realm> const& world : main.worlds)
+        world->internals().url = address;
+}
+
+bool Realm::Internals::javascript_url_refused(net::Url const& target)
+{
+    if (!hooks.policy && hooks.world_policy)
+        return hooks.world_policy->inline_refusal(net::InlineKind::Script, {}, target.serialize()).has_value();
+    return inline_refused(net::InlineKind::Script, {}, target.serialize());
 }
 
 Realm& Realm::world(std::string_view name, std::function<HostHooks()> const& make)
@@ -2920,6 +2997,8 @@ void erase_loop_work(Realm::Internals& in)
     std::erase_if(in.agent.animation_frame_callbacks, [&in](Agent::AnimationFrameCallback const& callback) { return callback.owner == &in; });
     std::erase_if(in.agent.tasks, [&in](Task const& task) { return task.owner == &in; });
     drop_mutation_observers_of(in);
+    for (std::unique_ptr<Realm> const& world : in.worlds)
+        erase_loop_work(world->internals());
     for (ChildFrame const& listed : in.child_frames)
         erase_loop_work(listed.realm->internals());
 }
@@ -2932,6 +3011,8 @@ void discard_windows(Realm::Internals& in)
 {
     in.discarded = true;
     release_web_locks(in);
+    for (std::unique_ptr<Realm> const& world : in.worlds)
+        discard_windows(world->internals());
     for (ChildFrame const& listed : in.child_frames)
         discard_windows(listed.realm->internals());
 }
@@ -3008,7 +3089,7 @@ Realm::~Realm()
         // What a script still holds of this window is judged by the origin
         // it had, not by the stand-in's.
         if (!in.agent.ending && !in.ended)
-            in.agent.ended_origins[in.realm_record] = OriginSnapshot { in.origin_url.serialize_origin(), in.origin_url.scheme, in.domain.get(), in.opaque_origin_id };
+            in.agent.ended_origins[in.realm_record] = snapshot_of(in);
         in.realm_record->host_defined = in.agent.ending || in.ended ? nullptr : stand_in_of(in.agent);
         in.interpreter.release_realm(in.realm_record);
     }
@@ -3214,11 +3295,11 @@ void Realm::run_script(dom::Element& script)
     in.active_parser = previous;
 }
 
-void Realm::run_inserted_script(dom::Element& script)
+void Realm::Internals::run_inserted_script(dom::Element& script, Internals& inserter)
 {
-    Internals::HostEntry const host(m_internals->agent);
-    js::Interpreter::RealmScope const inside(m_internals->interpreter, m_internals->realm_record);
-    m_internals->prepare_script(script, false);
+    HostEntry const host(agent);
+    js::Interpreter::RealmScope const inside(interpreter, realm_record);
+    prepare_script(script, false, &inserter == this ? nullptr : &inserter);
 }
 
 void Realm::install_automation(AutomationCommand command)
@@ -3713,6 +3794,20 @@ void Realm::Internals::tell_frame(Realm& frame, dom::Element const& container, F
         top = top->parent_realm;
     if (top->hooks.frame_point)
         top->hooks.frame_point(frame, container, point);
+    if (point != FramePoint::Start || realm.frame_realm(container) != &frame)
+        return;
+    // A window of the frame that one of this document's worlds holds goes on
+    // to the frame's new document with the page's own.
+    auto const navigable = navigables.find(&container);
+    if (navigable == navigables.end())
+        return;
+    std::vector<std::string> names;
+    for (auto const& [name, proxy] : navigable->second.world_proxies)
+        names.push_back(name);
+    for (std::string const& name : names) {
+        if (Realm* const holding = realm.existing_world(name))
+            frame.internals().in_world_of(holding->internals());
+    }
 }
 
 namespace {
@@ -4053,6 +4148,8 @@ std::string* Realm::Internals::navigable_target_name()
 {
     if (ended || discarded)
         return nullptr;
+    if (world_of != nullptr)
+        return world_of->navigable_target_name();
     if (parent_realm == nullptr)
         return &top_level_target_name;
     auto const found = parent_realm->navigables.find(frame_element);
@@ -4140,7 +4237,9 @@ void Realm::Internals::close_frame(dom::Element const& iframe, bool keep_window_
 
 Realm::Internals* Realm::Internals::realm_of(dom::Document const& target)
 {
-    Internals* page = this;
+    // (A document is its own realm's, whichever world asks; one that a
+    // world's script made is that world's.)
+    Internals* page = &main_world();
     while (page->parent_realm != nullptr)
         page = page->parent_realm;
     std::vector<Internals*> pending { page };
@@ -4149,6 +4248,12 @@ Realm::Internals* Realm::Internals::realm_of(dom::Document const& target)
         pending.pop_back();
         if (at->document == &target)
             return at;
+        for (std::unique_ptr<Realm> const& world : at->worlds) {
+            for (std::unique_ptr<dom::Document> const& extra : world->internals().extra_documents) {
+                if (extra.get() == &target)
+                    return &world->internals();
+            }
+        }
         for (std::unique_ptr<dom::Document> const& extra : at->extra_documents) {
             if (extra.get() == &target)
                 return at;
@@ -4210,7 +4315,7 @@ void Realm::Internals::adopt_into(dom::Document& target, dom::Node& node)
     // called on it work in the realm of the document it is in.
     js::Heap::NoCollect const guard(interpreter.heap());
     for (dom::Node* const moved : nodes) {
-        if (!moved->wrapper && made_in != nullptr && made_in != home)
+        if (!moved->wrapper && made_in != nullptr && &made_in->main_world() != &home->main_world())
             made_in->wrap(*moved);
         if (moved->wrapper)
             static_cast<NodeWrapper*>(moved->wrapper)->rehome(*home->realm_record);
@@ -4308,12 +4413,9 @@ void Realm::Internals::frames_removed(dom::Node& subtree)
             continue;
         if (Internals* const owner = realm_of(node->document())) {
             // Whichever world of the document took it out, and whichever put
-            // it in: the frame goes where it is held.
+            // it in: the frame is the document's.
             Internals& window = owner->main_world();
-            auto const& gone = *static_cast<dom::Element*>(node);
-            window.close_frame(gone);
-            for (std::size_t i = 0; i < window.worlds.size(); ++i)
-                window.worlds[i]->internals().close_frame(gone);
+            window.close_frame(*static_cast<dom::Element*>(node));
         }
     }
 }
@@ -4871,8 +4973,9 @@ namespace {
 // another frame only without the sandboxed navigation flag; the top only
 // without the sandboxed top-level navigation flag (no user activation is
 // tracked, so the flag without it is the one asked).
-bool allowed_by_sandboxing(Realm::Internals const& source, Realm::Internals const& target)
+bool allowed_by_sandboxing(Realm::Internals const& asking, Realm::Internals const& target)
 {
+    Realm::Internals const& source = asking.main_world();
     if (&source == &target)
         return true;
     if (target.parent_realm == nullptr)
@@ -4889,6 +4992,10 @@ bool allowed_by_sandboxing(Realm::Internals const& source, Realm::Internals cons
 bool Realm::Internals::navigate_from_location(net::Url const& target_url, Internals& source, bool reload,
     std::shared_ptr<net::PostedForm const> const& post)
 {
+    // A document is navigated as one, whichever of its worlds' windows it is
+    // asked of.
+    if (world_of != nullptr)
+        return world_of->navigate_from_location(target_url, source, reload, post);
     // A reload asks no sandbox: Location's reload() reloads the navigable of
     // the Location's own document, which is not a navigation by `source`.
     if (!reload && !allowed_by_sandboxing(source, *this))
@@ -4901,7 +5008,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
         trace("navigate to a fragment: " + target_url.serialize());
         bool const changed = target_url.fragment != url.fragment;
         std::string old_url = url.serialize();
-        url = target_url;
+        take_address(target_url);
         if (parent_realm == nullptr && hooks.navigated_to_fragment)
             hooks.navigated_to_fragment(target_url);
         else if (parent_realm != nullptr)
@@ -4933,7 +5040,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     if (parent_realm == nullptr && target_url.scheme == "javascript") {
         if (source.origin_url.serialize_origin() != origin_url.serialize_origin()
             || document_origin(source).opaque_id != document_origin(*this).opaque_id
-            || source.inline_refused(net::InlineKind::Script, {}, target_url.serialize()))
+            || source.javascript_url_refused(target_url))
             return true;
         post_task([this, target_url] {
             if (std::optional<std::string> const made = evaluate_javascript_url(target_url); made && !page_unloading())
@@ -4949,14 +5056,14 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     }
     // A page with no host to navigate it keeps the URL alone.
     if (parent_realm == nullptr || frame_element == nullptr) {
-        url = target_url;
+        take_address(target_url);
         return true;
     }
     // A frame's navigation is its iframe's, in a task after the script; the
     // document of a frame that has closed navigates nothing.
     if (parent_realm->realm.frame_realm(*frame_element) != &realm)
         return true;
-    if (target_url.scheme == "javascript" && source.inline_refused(net::InlineKind::Script, {}, target_url.serialize()))
+    if (target_url.scheme == "javascript" && source.javascript_url_refused(target_url))
         return true;
     FrameNavigation navigation;
     // A reload of an srcdoc document reads the srcdoc again.
@@ -4966,7 +5073,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     navigation.post = post;
     navigation.initiator_origin = source.origin_url;
     navigation.initiator_opaque_origin = document_origin(source).opaque_id;
-    navigation.initiator_is_frame = &source == this;
+    navigation.initiator_is_frame = &source.main_world() == this;
     trace("navigate: " + target_url.serialize());
     parent_realm->schedule_frame_navigation(*frame_element, std::move(navigation));
     return true;
@@ -5120,7 +5227,7 @@ bool Realm::Internals::may_show_dialogs() const
     Internals const* top = this;
     while (top->parent_realm != nullptr)
         top = top->parent_realm;
-    return top == this || same_origin_domain(snapshot_of(*this), snapshot_of(*top));
+    return top == this || same_origin_domain(snapshot_of(main_world()), snapshot_of(*top));
 }
 
 HostHooks::DialogAnswer Realm::Internals::ask_reader(HostHooks::DialogKind kind, std::string const& message, std::string const& text)
@@ -5878,6 +5985,7 @@ void Realm::trace_roots(js::Tracer& tracer)
         tracer.visit(handler.function);
     tracer.visit(in.current_event);
     tracer.visit(in.history_state);
+    tracer.visit(in.history_state_copied);
     tracer.visit(in.location);
     tracer.visit(in.streams);
     tracer.visit(in.stream_primordials);
@@ -5888,8 +5996,11 @@ void Realm::trace_roots(js::Tracer& tracer)
     tracer.visit(in.session_storage_object);
     for (auto const& [name, prototype] : in.prototypes)
         tracer.visit(prototype);
-    for (auto const& [iframe, navigable] : in.navigables)
+    for (auto const& [iframe, navigable] : in.navigables) {
         tracer.visit(navigable.window_proxy);
+        for (auto const& [name, proxy] : navigable.world_proxies)
+            tracer.visit(proxy);
+    }
     for (auto const& [name, value] : in.window_values)
         tracer.visit(value);
     for (auto const& [url, source] : in.media_source_urls)

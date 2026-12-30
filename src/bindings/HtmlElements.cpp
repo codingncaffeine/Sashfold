@@ -371,7 +371,7 @@ namespace {
 
 Realm::Internals& top_internals(Realm::Internals& in)
 {
-    Realm::Internals* at = &in;
+    Realm::Internals* at = &in.main_world();
     while (at->parent_realm)
         at = at->parent_realm;
     return *at;
@@ -406,7 +406,7 @@ namespace {
 // any depth below; null when the document is no frame's under it.
 dom::Element const* container_holding(Realm::Internals& in, dom::Document const& document)
 {
-    for (ChildFrame& child : in.child_frames) {
+    for (ChildFrame& child : in.main_world().child_frames) {
         if (!child.realm)
             continue;
         Realm::Internals& inner = child.realm->internals();
@@ -3743,13 +3743,13 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             js::Object& container = proto_of(name);
             element_getter(in, container, "contentWindow", [](Realm::Internals& internals, dom::Element& e) -> Native {
                 Realm* const frame = content_realm(internals, e);
-                return frame ? js::Value::object(frame->internals().window_proxy()) : js::Value::null();
+                return frame ? js::Value::object(frame->internals().in_world_of(internals).window_proxy()) : js::Value::null();
             });
             element_getter(in, container, "contentDocument", [](Realm::Internals& internals, dom::Element& e) -> Native {
                 Realm* const frame = content_realm(internals, e);
-                if (!frame || !is_platform_object_same_origin(internals.interpreter, *frame->internals().realm_record))
+                if (!frame || !is_platform_object_same_origin(internals.interpreter, *frame->internals().in_world_of(internals).realm_record))
                     return js::Value::null();
-                return js::Value::object(frame->wrap(frame->document()));
+                return js::Value::object(frame->internals().in_world_of(internals).wrap(frame->document()));
             });
         }
         // getSVGDocument() (§4.8.5, §4.8.6, §4.8.7): the content document, when
@@ -3758,11 +3758,11 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         for (std::string_view const name : { "HTMLIFrameElement", "HTMLEmbedElement", "HTMLObjectElement" }) {
             element_method(in, proto_of(name), "getSVGDocument", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
                 Realm* const frame = content_realm(internals, e);
-                if (!frame || !is_platform_object_same_origin(internals.interpreter, *frame->internals().realm_record))
+                if (!frame || !is_platform_object_same_origin(internals.interpreter, *frame->internals().in_world_of(internals).realm_record))
                     return js::Value::null();
                 if (frame->internals().document_content_type != "image/svg+xml")
                     return js::Value::null();
-                return js::Value::object(frame->wrap(frame->document()));
+                return js::Value::object(frame->internals().in_world_of(internals).wrap(frame->document()));
             });
         }
         // getContext, toDataURL and toBlob are the 2D context's (Canvas.cpp).

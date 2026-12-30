@@ -1,0 +1,38 @@
+# What a script adds to a page whose policy lets nothing be loaded, styled
+# or run. The page's own additions are refused. An extension's are not the
+# page's doing: they are let through, but for the scripts of one of the
+# third manifest version, which its own policy is over. The fixtures are
+# tests/fixtures/extensions/toolbox (version 3) and sender (version 2).
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/toolbox
+assert-text Installed Toolbox 1.0.
+install-extension ../fixtures/extensions/sender
+assert-text Installed Sender 1.0.
+open extension-additions.html
+assert-title Additions
+
+# The page's own.
+page-script const heard = (element, place) => new Promise(done => { element.onload = () => done('loaded'); element.onerror = () => done('refused'); place.append(element); setTimeout(() => done('nothing'), 400); }); const add = (name, set) => { const made = document.createElement(name); set(made); return made; }; const body = document.body; (async () => { const said = []; said.push('picture ' + await heard(add('img', made => { made.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#page'.replace('AAAAAAAP', 'AAAAAAAP'); }), body)); body.append(add('style', made => { made.textContent = '#colored { color: rgb(1, 1, 1) }'; })); said.push('sheet ' + getComputedStyle(colored).color); attributed.setAttribute('style', 'color: rgb(1, 1, 1)'); said.push('attribute ' + getComputedStyle(attributed).color); body.append(add('script', made => { made.textContent = 'document.documentElement.dataset.page = 1'; })); said.push('inline ' + (document.documentElement.dataset.page || 'refused')); said.push('script ' + await heard(add('script', made => { made.src = 'extension-additions.js?page'; }), body)); body.append(add('div', made => { made.innerHTML = '<iframe id=page src="extension-surface.html?page"></iframe>'; })); return said.join(', '); })().then(said => console.log(said + " (end)"))
+wait 700
+assert-console picture refused, sheet rgb(0, 0, 0), attribute rgb(0, 0, 0), inline refused, script refused (end)
+
+# An extension's of the third version.
+press-extension 0
+in-panel page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.title === 'Additions').id).then(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => { const heard = (element, place) => new Promise(done => { element.onload = () => done('loaded'); element.onerror = () => done('refused'); place.append(element); setTimeout(() => done('nothing'), 400); }); const add = (name, set) => { const made = document.createElement(name); set(made); return made; }; const body = document.body; return (async () => { const said = []; said.push('picture ' + await heard(add('img', made => { made.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#three'.replace('AAAAAAAP', 'AAAAAAEP'); }), body)); body.append(add('style', made => { made.textContent = '#colored { color: rgb(3, 3, 3) }'; })); said.push('sheet ' + getComputedStyle(colored).color); attributed.setAttribute('style', 'color: rgb(3, 3, 3)'); said.push('attribute ' + getComputedStyle(attributed).color); body.append(add('script', made => { made.textContent = 'document.documentElement.dataset.three = 1'; })); said.push('inline ' + (document.documentElement.dataset.three || 'refused')); said.push('script ' + await heard(add('script', made => { made.src = 'extension-additions.js?three'; }), body)); body.append(add('div', made => { made.innerHTML = '<iframe id=three src="extension-surface.html?three"></iframe>'; })); return said.join(', '); })(); } })).then(results => console.log(results[0].result + " (end)"), error => console.log(error.message))
+wait 700
+in-panel assert-console picture loaded, sheet rgb(3, 3, 3), attribute rgb(3, 3, 3), inline refused, script refused (end)
+
+# And of the second.
+press-extension 0
+press-extension 1
+in-panel page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.title === 'Additions').id).then(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => { const heard = (element, place) => new Promise(done => { element.onload = () => done('loaded'); element.onerror = () => done('refused'); place.append(element); setTimeout(() => done('nothing'), 400); }); const add = (name, set) => { const made = document.createElement(name); set(made); return made; }; const body = document.body; return (async () => { const said = []; said.push('picture ' + await heard(add('img', made => { made.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#two'.replace('AAAAAAAP', 'AAAAAAIP'); }), body)); body.append(add('style', made => { made.textContent = '#colored { color: rgb(2, 2, 2) }'; })); said.push('sheet ' + getComputedStyle(colored).color); attributed.setAttribute('style', 'color: rgb(2, 2, 2)'); said.push('attribute ' + getComputedStyle(attributed).color); body.append(add('script', made => { made.textContent = 'document.documentElement.dataset.two = 1'; })); said.push('inline ' + (document.documentElement.dataset.two || 'refused')); said.push('script ' + await heard(add('script', made => { made.src = 'extension-additions.js?two'; }), body)); body.append(add('div', made => { made.innerHTML = '<iframe id=two src="extension-surface.html?two"></iframe>'; })); return said.join(', '); })(); } })).then(results => console.log(results[0].result + " (end)"), error => console.log(error.message))
+wait 700
+in-panel assert-console picture loaded, sheet rgb(2, 2, 2), attribute rgb(2, 2, 2), inline 1, script loaded (end)
+
+# The frames: the page's own shows nothing of what it names, the two the
+# extensions added show it, with the frame inside each.
+in-panel page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.title === 'Additions').id).then(tabId => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => document.title + (location.search || "") })).then(results => console.log("frames: " + results.map(one => one.result).filter(Boolean).sort().join(", ") + " (end)"), error => console.log(error.message))
+wait 300
+in-panel assert-console frames: Additions, Surface frame, Surface frame, Surface?three, Surface?two (end)

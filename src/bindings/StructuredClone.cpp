@@ -134,7 +134,7 @@ std::nullopt_t data_clone_error(Realm::Internals& in, std::string const& message
 // Every realm of the agent `in` runs in, from its page down.
 std::vector<Realm::Internals*> agent_realms(Realm::Internals& in)
 {
-    Realm::Internals* page = &in;
+    Realm::Internals* page = &in.main_world();
     while (page->parent_realm != nullptr)
         page = page->parent_realm;
     std::vector<Realm::Internals*> found;
@@ -143,6 +143,8 @@ std::vector<Realm::Internals*> agent_realms(Realm::Internals& in)
         Realm::Internals* const at = pending.back();
         pending.pop_back();
         found.push_back(at);
+        for (std::unique_ptr<Realm> const& world : at->worlds)
+            found.push_back(&world->internals());
         for (ChildFrame const& listed : at->child_frames)
             pending.push_back(&listed.realm->internals());
     }

@@ -43,6 +43,26 @@ struct Page {
             console += speaker + ":" + std::string(words) + "|";
         };
         hooks.now = [this] { return clock; };
+        hooks.frame_document = [](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy*,
+                                   std::vector<bindings::FrameAncestor> const&, std::optional<net::Url> const& target) -> std::optional<bindings::FrameDocument> {
+            if (target) {
+                bindings::FrameDocument answer;
+                answer.content_type = "text/html";
+                answer.url = *target;
+                answer.origin = base;
+                return answer;
+            }
+            dom::Attr const* const srcdoc = iframe.find_attribute("srcdoc");
+            if (!srcdoc)
+                return std::nullopt;
+            bindings::FrameDocument answer;
+            answer.bytes.assign(srcdoc->value.begin(), srcdoc->value.end());
+            answer.content_type = "text/html";
+            answer.url = *net::parse_url("about:srcdoc");
+            answer.origin = base;
+            answer.srcdoc = true;
+            return answer;
+        };
         return hooks;
     }
 
@@ -135,6 +155,84 @@ void test_a_frame_goes_whichever_world_takes_it_out()
     page.in_page("document.getElementById('ours').remove()");
     page.in_world("ext", "console.log(inside.closed)");
     CHECK_EQ(page.said(), std::string("ext:false|ext:true|"));
+}
+
+void test_a_frame_has_a_window_for_each_world()
+{
+    // A frame's window, and its document, are the asking world's own: what
+    // the page put on them is not there, and the tree under them is one.
+    Page page("<!doctype html><body><iframe id=f name=inner srcdoc=\"<body><p id=p>words</p></body>\"></iframe></body>");
+    page.turn();
+    page.in_page("const f = document.getElementById('f'); f.contentWindow.mark = 'page'; f.contentDocument.mark = 'page'; f.contentWindow.Node.prototype.contains = null;");
+    page.in_world("ext", "const f = document.getElementById('f'); const w = f.contentWindow; const d = f.contentDocument; "
+                         "console.log(w !== null, w === f.contentWindow, w === window[0], w === frames.inner, window.length); "
+                         "console.log(String(w.mark), String(d.mark), d === w.document, d.defaultView === w, typeof w.Node.prototype.contains); "
+                         "console.log(w.parent === window, w.top === window, w.frameElement === f, d.getElementById('p').textContent)");
+    CHECK_EQ(page.said(), std::string("ext:true true true true 1|ext:undefined undefined true true function|ext:true true true words|"));
+    // And neither world's reaches the other: what one puts there is its own.
+    page.in_world("ext", "w.mine = 1; d.getElementById('p').textContent = 'changed'");
+    page.in_page("console.log(String(f.contentWindow.mine), f.contentDocument.getElementById('p').textContent, f.contentWindow.parent === window)");
+    CHECK_EQ(page.said(), std::string("page:undefined changed true|"));
+    // The window a world holds goes on with the frame to its next document.
+    page.in_page("f.srcdoc = '<body><p id=p>second</p></body>'");
+    page.turn();
+    page.turn();
+    page.in_world("ext", "console.log(w === f.contentWindow, w.document.getElementById('p').textContent, String(w.mine), w.closed)");
+    CHECK_EQ(page.said(), std::string("ext:true second undefined false|"));
+    page.in_page("f.remove()");
+    page.in_world("ext", "console.log(w.closed, f.contentWindow, f.contentDocument, window.length)");
+    CHECK_EQ(page.said(), std::string("ext:true null null 0|"));
+}
+
+void test_a_worlds_frame_is_the_pages()
+{
+    // A frame a world's script puts in is the document's, as any other: the
+    // page finds itself above it and not the world.
+    Page page("<!doctype html><body></body>");
+    page.in_world("ext", "const made = document.createElement('iframe'); made.id = 'made'; document.body.append(made); made.contentWindow.mark = 'ext'; "
+                         "console.log(window.length, made.contentWindow.parent === window)");
+    page.in_page("const f = document.getElementById('made'); window.own = 'page'; "
+                 "console.log(window.length, f.contentWindow === window[0], f.contentWindow.parent === window, f.contentWindow.parent.own, String(f.contentWindow.mark))");
+    CHECK_EQ(page.said(), std::string("ext:1 true|page:1 true true page undefined|"));
+}
+
+void test_messages_between_frames_name_each_worlds_window()
+{
+    Page page("<!doctype html><body><iframe id=f srcdoc=\"<script>addEventListener('message', e => { window.seen = e.source === parent; e.source.postMessage('answer', '*'); })</script>\"></iframe></body>");
+    page.turn();
+    page.in_page("addEventListener('message', e => console.log(e.data, e.source === document.getElementById('f').contentWindow))");
+    page.in_world("ext", "const f = document.getElementById('f'); addEventListener('message', e => console.log(e.data, e.source === f.contentWindow)); "
+                         "f.contentWindow.postMessage('asked', '*')");
+    page.turn();
+    page.turn();
+    page.in_page("console.log(document.getElementById('f').contentWindow.seen)");
+    CHECK_EQ(page.said(), std::string("page:answer true|ext:answer true|page:true|"));
+}
+
+void test_the_address_and_history_are_the_documents()
+{
+    Page page("<!doctype html><body><iframe id=f srcdoc=\"<body></body>\"></iframe></body>");
+    page.turn();
+    page.in_page("addEventListener('hashchange', () => console.log('hash', location.hash))");
+    page.in_world("ext", "addEventListener('hashchange', () => console.log('hash', location.hash)); location.hash = 'one'");
+    page.turn();
+    CHECK_EQ(page.said(), std::string("page:hash #one|ext:hash #one|"));
+    page.in_page("location.hash = 'two'");
+    page.turn();
+    CHECK_EQ(page.said(), std::string("page:hash #two|ext:hash #two|"));
+    page.in_world("ext", "history.pushState({ a: 1 }, '', '?pushed'); console.log(location.search, history.length, history.state.a, history.state === history.state)");
+    page.in_page("console.log(location.search, history.length, history.state.a, history.state instanceof Object)");
+    CHECK_EQ(page.said(), std::string("ext:?pushed 2 1 true|page:?pushed 2 1 true|"));
+    page.in_page("history.replaceState('words', '')");
+    page.in_world("ext", "console.log(history.state)");
+    CHECK_EQ(page.said(), std::string("ext:words|"));
+    // Only a document of the page's is navigated by a world's script inside
+    // it: the frame goes, for the page too.
+    page.in_world("ext", "document.getElementById('f').contentWindow.location = 'about:blank?gone'");
+    page.turn();
+    page.turn();
+    page.in_page("console.log(document.getElementById('f').contentWindow.location.href)");
+    CHECK_EQ(page.said(), std::string("page:about:blank?gone|"));
 }
 
 void test_events_cross_worlds()
@@ -334,6 +432,10 @@ int main()
     test_globals_and_wrappers_are_apart();
     test_the_tree_is_one();
     test_a_frame_goes_whichever_world_takes_it_out();
+    test_a_frame_has_a_window_for_each_world();
+    test_a_worlds_frame_is_the_pages();
+    test_messages_between_frames_name_each_worlds_window();
+    test_the_address_and_history_are_the_documents();
     test_events_cross_worlds();
     test_the_window_hears_too();
     test_observers_and_timers_run();

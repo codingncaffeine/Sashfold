@@ -303,7 +303,7 @@ void insert_one(Realm::Internals& in, dom::Node& parent, dom::Node& node, dom::N
         // element an extension's world inserts runs in the page, with the
         // page's globals and none of the world's.
         for (dom::Element* script : scripts)
-            in.main_world().realm.run_inserted_script(*script);
+            in.main_world().run_inserted_script(*script, in);
         in.frames_inserted(node);
         custom_elements_inserted(in, node);
         note_autofocus_candidates(in, node);

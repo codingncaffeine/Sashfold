@@ -323,6 +323,19 @@ struct HostHooks {
     // none. The realm adopts the policies its <meta> elements carry into
     // it as they appear.
     net::ContentSecurityPolicy* policy = nullptr;
+    // For an extension's world over a page, where the page's own policy
+    // does not hold: the one over the strings its scripts compile and the
+    // script elements they put into the page. Null for a world that may
+    // compile and add any.
+    std::shared_ptr<net::ContentSecurityPolicy> world_policy = {};
+    // Whether the page's policy is over the inline scripts such a world adds
+    // to the page all the same, as in Firefox.
+    bool page_judges_inline_scripts = false;
+    // For such a world too: the same extension's world over another document
+    // of the page's, one of its frames, which a script of this one has
+    // reached. Null where the host keeps no worlds of its own: the frame's
+    // is then made with the frame's hooks alone.
+    std::function<Realm*(Realm& frame)> world_over = {};
     // The clock timers run on, in milliseconds. Wall time by default; the
     // replay and the tests give a virtual one so a timer fires when the
     // script says, deterministically.
@@ -874,9 +887,6 @@ public:
     void custom_element_inserted(dom::Element& element) override;
     // And a video, audio or source element it inserted.
     void media_inserted(dom::Element& element) override;
-    // Runs a <script> element inserted by a script (§4.12.1.1 step 1 of the
-    // insertion steps): the same preparation, no parser.
-    void run_inserted_script(dom::Element& script);
     // Runs global code in this realm; an uncaught exception goes to the
     // console and is counted. `name` is for messages.
     js::Outcome run(std::string_view utf8_source, std::string name);

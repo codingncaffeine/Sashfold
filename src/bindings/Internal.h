@@ -801,6 +801,9 @@ struct OriginSnapshot {
     // Which opaque origin it is; 0 for a tuple origin, and for an opaque one
     // that no other document has been given.
     std::uint64_t opaque_id = 0;
+    // The script world the window is of, empty for a page's own: windows of
+    // two worlds are never of one origin, whatever their documents'.
+    std::string world = {};
 };
 
 struct ChildFrame;
@@ -964,7 +967,7 @@ std::optional<js::Value> throw_security_error(js::Interpreter&);
 std::vector<ChildFrame const*> child_navigables(Realm::Internals const&);
 // The WindowProxy of the first of those frames, in tree order, whose target
 // name is this one, which must not be empty (HTML §7.2.2.3); null for none.
-js::Object* named_child(Realm::Internals const&, std::string_view name);
+js::Object* named_child(Realm::Internals&, std::string_view name);
 // A Location member behind the object it is called on, as that object's
 // window runs it, with the security check unless another origin may call it.
 js::NativeFunction::Callback location_member(js::NativeFunction::Callback, bool shown_to_other_origins);
@@ -1289,6 +1292,17 @@ struct Realm::Internals {
     std::vector<std::unique_ptr<Realm>> worlds;
     NodeWrapper::WorldTable world_wrappers;
     Internals& main_world() { return world_of ? *world_of : *this; }
+    Internals const& main_world() const { return world_of ? *world_of : *this; }
+    // This document as the scripts of `asking` reach it from another one: its
+    // own realm for a page's, and for a world's the world of that name over
+    // this document, made here the first time one of them asks. A frame has
+    // a window for each world, and a script only ever holds its own world's.
+    Internals& in_world_of(Internals& asking);
+    // The document's address, which is one for all its worlds.
+    void take_address(net::Url const& address);
+    // Whether `source`, asking to navigate to a javascript: URL, may not: by
+    // its page's policy, or by its world's own where it has one.
+    bool javascript_url_refused(net::Url const& target);
     // The document's mutation counts are one for all its worlds: what a
     // world's script changed counts for the page (the host restyles, lays
     // out and draws by these counts), and what the page changed counts for
@@ -1408,6 +1422,8 @@ struct Realm::Internals {
     struct ChildNavigable {
         WindowProxyObject* window_proxy = nullptr;
         std::string target_name;
+        // The same for each script world that has reached the frame.
+        std::vector<std::pair<std::string, WindowProxyObject*>> world_proxies = {};
     };
     std::unordered_map<dom::Element const*, ChildNavigable> navigables;
     // The window's members another origin may reach, as they were installed
@@ -1900,6 +1916,7 @@ struct Realm::Internals {
     js::Object* session_storage_object = nullptr;
     js::Object* history_state_holder = nullptr;
     js::Value history_state;
+    js::Object* history_state_copied = nullptr; // in a script world: the document's own state that history_state is a copy of
     int history_length = 1;
     double time_origin = 0;
     // The realm's side of IndexedDB (IndexedDb.cpp): its origin's storage,
@@ -1981,7 +1998,12 @@ struct Realm::Internals {
     HandlerMap* handlers_of(js::Object* target);
 
     // The scripts.
-    void prepare_script(dom::Element& script, bool from_parser);
+    // `world` is the extension's world whose script put it here, or null.
+    void prepare_script(dom::Element& script, bool from_parser, Internals* world = nullptr);
+    // Runs a <script> element inserted by a script (§4.12.1.1 step 1 of the
+    // insertion steps): the same preparation, no parser. `inserter` is the
+    // world of that script: this one, or an extension's over the document.
+    void run_inserted_script(dom::Element& script, Internals& inserter);
     void execute_script(dom::Element& script, std::string const& source, std::string const& name);
     // Module scripts: the map's hooks, the fetch of one module, an
     // element's graph prepared, run, and its evaluation watched.

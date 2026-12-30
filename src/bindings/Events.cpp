@@ -1093,6 +1093,13 @@ js::Value Realm::Internals::to_world(js::Value const& value)
         if (&world->internals() != this && world->internals().is_window(object))
             return js::Value::object(window_proxy());
     }
+    // Another document's window (a message's source): the one this world has
+    // of that document.
+    if (WindowProxyObject* const proxy = as_window_proxy(value); proxy != nullptr && proxy->record().host_defined != nullptr) {
+        Internals& theirs = proxy->internals();
+        if (&theirs.main_world() != &document_realm && theirs.world_name != world_name)
+            return js::Value::object(theirs.in_world_of(*this).window_proxy());
+    }
     return value;
 }
 
