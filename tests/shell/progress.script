@@ -87,6 +87,12 @@ open progress.html
 assert-pixel 14 98 #efefef
 assert-pixel 110 98 #0075ff
 assert-pixel 205 98 #efefef
+# (The page around the view is painted ahead here too.)
+assert-pixel 410 198 #0075ff
+assert-pixel 410 198 #0075ff
+assert-pixel 410 198 #0075ff
+assert-pixel 410 198 #0075ff
+assert-pixel 410 198 #0075ff
 assert-pixel 410 198 #0075ff
 mark
 advance 1000
