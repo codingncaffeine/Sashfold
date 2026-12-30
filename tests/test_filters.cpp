@@ -111,6 +111,17 @@ void test_options()
     CHECK(blocked(objects, "http://object.example/a.swf", "http://site.example/", ResourceKind::Object)
         && !blocked(objects, "http://object.example/a", "http://site.example/", ResourceKind::Other));
     CHECK(blocked(objects, "http://any.example/a.html", "http://site.example/", ResourceKind::Object));
+    // ping (beacon is another name for it) names what sendBeacon() sends, apart
+    // from other and from fetch(); a rule with no type option covers it too.
+    FilterList const pings = FilterList::parse("||ping.example^$ping\n||beacon.example^$beacon\n||other.example^$other\n||noping.example^$~ping\n||any.example^\n", "pings");
+    CHECK(blocked(pings, "http://ping.example/a", "http://site.example/", ResourceKind::Ping)
+        && !blocked(pings, "http://ping.example/a", "http://site.example/", ResourceKind::Other)
+        && !blocked(pings, "http://ping.example/a", "http://site.example/", ResourceKind::Xhr));
+    CHECK(blocked(pings, "http://beacon.example/a", "http://site.example/", ResourceKind::Ping));
+    CHECK(!blocked(pings, "http://other.example/a", "http://site.example/", ResourceKind::Ping));
+    CHECK(!blocked(pings, "http://noping.example/a", "http://site.example/", ResourceKind::Ping)
+        && blocked(pings, "http://noping.example/a", "http://site.example/", ResourceKind::Xhr));
+    CHECK(blocked(pings, "http://any.example/a", "http://site.example/", ResourceKind::Ping));
     // Party, by registrable domain.
     CHECK(blocked(list, "http://third.example/a", "http://site.example/"));
     CHECK(!blocked(list, "http://third.example/a", "http://www.third.example/"));

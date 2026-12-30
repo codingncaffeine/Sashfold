@@ -1393,6 +1393,8 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
     ready.request.credentials = credentials;
     ready.request.follow_redirects = page_request.redirect == FetchRedirect::Follow;
     ready.request.destination = page_request.destination;
+    ready.request.no_cors = page_request.mode == FetchMode::NoCors;
+    ready.request.beacon = page_request.beacon;
     ready.origin = origin;
     ready.same_origin = same_origin;
     ready.opaque_origin = (in.sandbox_flags & sandboxing::origin) != 0;
@@ -1685,9 +1687,22 @@ ResponseObject* response_from(Realm::Internals& in, FetchOutcome const& outcome)
     return response;
 }
 
+// Room made for the body of a request that is to outlive the page (Fetch
+// §4.6, "HTTP-network-or-cache fetch"): false when what the document has on
+// its way with it would be more than 64 KiB. Given back as the answer comes.
+bool take_keepalive_room(Realm::Internals& in, std::size_t bytes)
+{
+    constexpr std::size_t limit = 64 * 1024;
+    if (bytes > limit || in.keepalive_bytes > limit - bytes)
+        return false;
+    in.keepalive_bytes += bytes;
+    return true;
+}
+
 // fetch(input, init): the request made now, the fetch run on the next
 // task, the promise settled from there — or rejected at once when the
-// signal is already aborted.
+// signal is already aborted. One with keepalive is sent now: the page may be
+// on its way out, with no next task to come.
 Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
 {
     Realm::Internals& internals = internals_of(interp);
@@ -1709,7 +1724,7 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
     auto held_request = std::make_shared<js::Persistent>(interp.heap(), js::Value::object(&request));
     auto resolve = std::make_shared<js::Persistent>(interp.heap(), capability->resolve);
     auto reject = std::make_shared<js::Persistent>(interp.heap(), capability->reject);
-    internals.post_task([&internals, held_request, resolve, reject] {
+    auto send = [&internals, held_request, resolve, reject] {
         Realm::Internals::Entry const entry(internals);
         js::Interpreter& interp_inner = internals.interpreter;
         js::Interpreter::Roots const task_roots(interp_inner);
@@ -1733,9 +1748,16 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
         page_request.mode = fetch_mode_of(pending.mode);
         page_request.credentials = fetch_credentials_of(pending.credentials);
         page_request.redirect = pending.redirect == "error" ? FetchRedirect::Error : pending.redirect == "manual" ? FetchRedirect::Manual : FetchRedirect::Follow;
+        std::size_t const keepalive_bytes = pending.keepalive && pending.body ? pending.body->size() : 0;
+        if (!take_keepalive_room(internals, keepalive_bytes)) {
+            internals.console("warn", "fetch " + pending.url.serialize() + ": over 64 KiB on its way with keepalive");
+            settle(reject->value(), js::Value::object(interp_inner.new_error(js::ErrorType::TypeError, "Failed to fetch")));
+            return;
+        }
         // The answer comes in a task of its own, the network's wait off
         // this thread (or here and now where nothing can wake the loop).
-        perform_fetch_later(internals, page_request, [&internals, held_request, resolve, reject](FetchOutcome outcome) {
+        perform_fetch_later(internals, page_request, [&internals, held_request, resolve, reject, keepalive_bytes](FetchOutcome outcome) {
+            internals.keepalive_bytes -= keepalive_bytes;
             Realm::Internals::Entry const answer_entry(internals);
             js::Interpreter& interp_answer = internals.interpreter;
             js::Interpreter::Roots const answer_roots(interp_answer);
@@ -1759,7 +1781,11 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
             ResponseObject* response = response_from(internals, outcome);
             settle_answer(resolve->value(), js::Value::object(response));
         });
-    });
+    };
+    if (request.keepalive)
+        send();
+    else
+        internals.post_task(std::move(send));
     return capability->promise;
 }
 
@@ -2439,6 +2465,53 @@ void install_wasm_streaming(js::Interpreter& interpreter, js::Object& webassembl
     js::define_method(interpreter, webassembly, "instantiateStreaming", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         return wasm_streaming(interp, js::argument(args, 0), js::argument(args, 1), js::argument(args, 2), true);
     }, attributes);
+}
+
+// navigator.sendBeacon(url, data) (Beacon §3.1): a POST that is sent now,
+// outlives the page, and whose answer nobody reads. True when it is on its
+// way, false when its body does not fit in what a document may have on its
+// way at a time.
+Native send_beacon(js::Interpreter& interp, js::Value const&, Args args)
+{
+    Realm::Internals& in = internals_of(interp);
+    js::Interpreter::Roots const roots(interp);
+    std::string const failed = "Failed to execute 'sendBeacon' on 'Navigator': ";
+    if (args.empty())
+        return interp.throw_type_error(failed + "1 argument required, but only 0 present.");
+    std::optional<std::string> const text = in.to_utf8(args[0]);
+    if (!text)
+        return std::nullopt;
+    std::optional<std::optional<BodyInit>> body = extract_body(interp, js::argument(args, 1));
+    if (!body)
+        return std::nullopt;
+    std::optional<net::Url> const url = net::parse_url(*text, &in.base_url());
+    if (!url)
+        return interp.throw_type_error(failed + "The URL argument is ill-formed or unsupported.");
+    if (url->scheme != "http" && url->scheme != "https")
+        return interp.throw_type_error(failed + "Beacons are only supported over HTTP(S).");
+    PageRequest request;
+    request.url = *url;
+    request.method = "POST";
+    request.mode = FetchMode::NoCors;
+    request.credentials = FetchCredentials::Include;
+    request.beacon = true;
+    std::size_t bytes = 0;
+    if (*body) {
+        if ((*body)->stream != nullptr)
+            return interp.throw_type_error(failed + "A ReadableStream cannot be sent.");
+        bytes = (*body)->bytes.size();
+        if (!take_keepalive_room(in, bytes))
+            return js::Value::boolean(false);
+        // A type a form could not have sent has to be allowed by the server.
+        if (!(*body)->type.empty()) {
+            if (!is_cors_safelisted_request_header("content-type", (*body)->type))
+                request.mode = FetchMode::Cors;
+            request.headers.push_back({ "content-type", (*body)->type });
+        }
+        request.body = std::move((*body)->bytes);
+    }
+    perform_fetch_later(in, request, [&in, bytes](FetchOutcome const&) { in.keepalive_bytes -= bytes; });
+    return js::Value::boolean(true);
 }
 
 void install_fetch(Realm::Internals& in)

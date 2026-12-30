@@ -55,6 +55,10 @@ struct ResourceRequest {
     // What the response is for — "script" for a module script; empty for
     // fetch() and XMLHttpRequest — so the content-blocking rules can judge.
     std::string destination;
+    // Sent without asking to read the answer of another origin (Fetch's mode
+    // "no-cors"), and by navigator.sendBeacon().
+    bool no_cors = false;
+    bool beacon = false;
 };
 
 class ConnectionPool;

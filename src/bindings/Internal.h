@@ -1839,6 +1839,10 @@ struct Realm::Internals {
     // objects; the loader's thread carries only the number and the bytes.
     std::unordered_map<std::uint64_t, std::function<void(FetchOutcome)>> fetches_in_flight;
     std::uint64_t next_fetch_in_flight = 1;
+    // The bodies of the requests on their way that are to outlive the page
+    // (sendBeacon(), fetch() with keepalive): Fetch lets a document have
+    // 64 KiB of them at a time.
+    std::size_t keepalive_bytes = 0;
 
     double now() const;
     void console(std::string_view level, std::string_view message) const;
@@ -2091,6 +2095,7 @@ bool is_readable_stream(Realm::Internals&, js::Value const&);
 void install_window(Realm::Internals&); // Window.cpp
 void install_binary(Realm::Internals&); // Binary.cpp: TextEncoder, TextDecoder, Blob, File
 void install_fetch(Realm::Internals&); // Fetch.cpp: Headers, Request, Response, FormData, fetch
+Native send_beacon(js::Interpreter&, js::Value const& this_value, Args); // Fetch.cpp: navigator.sendBeacon
 void install_wasm_streaming(js::Interpreter&, js::Object& webassembly); // Fetch.cpp: WebAssembly.compileStreaming and instantiateStreaming
 void install_xhr(Realm::Internals&); // Xhr.cpp: XMLHttpRequest
 void install_tasks(Realm::Internals&); // Tasks.cpp: AbortController, AbortSignal, MessageChannel, MessagePort, postMessage

@@ -3089,10 +3089,12 @@ void test_frames_inherit_an_opaque_origin()
                 return std::nullopt;
             // What a fetched frame does: it keeps a secret, tries every way
             // to its neighbors, and says what it reached.
-            std::string const text = "<script>var secret = 'kept'; var inner = document.createElement('iframe'); document.documentElement.append(inner);"
-                                     "function tries(f) { try { return String(f()); } catch (e) { return e.name; } }"
+            std::string const text = "<script>var secret = 'kept'; function tries(f) { try { return String(f()); } catch (e) { return e.name; } }"
+                                     // (Asked before either has been told apart from anything else.)
+                                     "var failed = tries(function () { return parent.frames[5].document; });"
+                                     "var inner = document.createElement('iframe'); document.documentElement.append(inner);"
                                      "parent.postMessage([tries(function () { return parent.secret; }), tries(function () { return parent.frames[0].secret; }),"
-                                     " tries(function () { return frameElement; }), tries(function () { return inner.contentWindow.frameElement === inner; })].join(), '*');</script>";
+                                     " tries(function () { return frameElement; }), tries(function () { return inner.contentWindow.frameElement === inner; }), failed].join(), '*');</script>";
             answer.bytes.assign(text.begin(), text.end());
             answer.url = *url;
             answer.origin = *url;
@@ -3111,9 +3113,9 @@ function reached(id) { var frame = document.getElementById(id); return [tries(fu
 <iframe id=url src="javascript:'<script>var secret = 1 + parent.secret;<' + '/script>'"></iframe>
 <iframe id=allowed sandbox="allow-scripts allow-same-origin" srcdoc="<script>var secret = 'allowed';</script>"></iframe>
 <iframe id=sandboxed sandbox="allow-scripts" srcdoc="<script>var secret = 'sandboxed'; parent.postMessage('own sandboxed', '/');</script>"></iframe>
+<iframe id=failed src="file:///dir/missing.html"></iframe>
 <iframe id=data src="data:text/html,frame"></iframe>
-<iframe id=file src="file:///dir/other.html"></iframe>
-<iframe id=failed src="file:///dir/missing.html"></iframe>)HTML",
+<iframe id=file src="file:///dir/other.html"></iframe>)HTML",
             address, hooks);
         page->load();
         page->realm->run_pending();
@@ -3128,7 +3130,7 @@ function reached(id) { var frame = document.getElementById(id); return [tries(fu
         CHECK_EQ(page->string("reached('failed')"), "SecurityError,false");
         // The two fetched frames reach neither the page nor the page's own
         // frames, and each reaches the frame it made itself.
-        CHECK_EQ(page->string("said.join('|')"), "SecurityError,SecurityError,null,true|SecurityError,SecurityError,null,true");
+        CHECK_EQ(page->string("said.join('|')"), "SecurityError,SecurityError,null,true,SecurityError|SecurityError,SecurityError,null,true,SecurityError");
         // A message to the sender's own origin arrives from the frame that
         // has it and from no other.
         CHECK_EQ(page->string("own.join('|')"), "own true the page");
@@ -3144,6 +3146,56 @@ function reached(id) { var frame = document.getElementById(id); return [tries(fu
         page->realm->run_pending();
         CHECK_EQ(page->string("reached('data')"), "moved,true");
     }
+}
+
+// navigator.sendBeacon(): a POST with the page's cookies, of each kind of
+// body with the type it implies, sent as it is called, so that one from
+// pagehide or unload is sent too; as is a fetch() with keepalive.
+void test_beacons()
+{
+    auto page = std::make_unique<Page>(R"HTML(<!DOCTYPE html><script>
+function tries(f) { try { return String(f()); } catch (e) { return e.name; } }
+addEventListener('pagehide', function () { navigator.sendBeacon('/hidden', 'bye'); fetch('/plain'); fetch('/kept', { method: 'POST', body: 'kept', keepalive: true }); });
+addEventListener('unload', function () { navigator.sendBeacon('/gone'); });
+</script>)HTML");
+    page->load();
+    auto const sent = [&page](std::string const& script) {
+        page->requests.clear();
+        std::string answer = page->string("tries(function () { return " + script + "; })");
+        for (std::string const& request : page->requests)
+            answer += " | " + request;
+        return answer;
+    };
+    CHECK_EQ(sent("navigator.sendBeacon('/b')"), "true | POST https://example.test/b");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', null)"), "true | POST https://example.test/b");
+    CHECK_EQ(sent("navigator.sendBeacon('https://other.test/b', 'text')"), "true | POST https://other.test/b text");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', new URLSearchParams({ a: 1, b: 'c d' }))"), "true | POST https://example.test/b a=1&b=c+d");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', new Uint8Array([104, 105]))"), "true | POST https://example.test/b hi");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', new Uint8Array([104, 105]).buffer)"), "true | POST https://example.test/b hi");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', new Blob(['{}'], { type: 'application/json' }))"), "true | POST https://example.test/b {}");
+    // Another site is asked first about a type a form could not send.
+    CHECK_EQ(sent("navigator.sendBeacon('https://other.test/b', new Blob(['{}'], { type: 'application/json' }))"), "true | OPTIONS https://other.test/b (no credentials)");
+    CHECK_EQ(sent("navigator.sendBeacon('https://other.test/b', new Blob(['x'], { type: 'text/plain' }))"), "true | POST https://other.test/b x");
+    // What cannot be sent.
+    CHECK_EQ(sent("navigator.sendBeacon()"), "TypeError");
+    CHECK_EQ(sent("navigator.sendBeacon('https://')"), "TypeError");
+    CHECK_EQ(sent("navigator.sendBeacon('data:text/plain,x')"), "TypeError");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', new ReadableStream())"), "TypeError");
+    CHECK_EQ(sent("navigator.sendBeacon('/b', 'x'.repeat(65537))"), "false");
+    // (The room is given back once each is answered.)
+    CHECK_EQ(sent("navigator.sendBeacon('/b', new Uint8Array(65536)) + ' ' + navigator.sendBeacon('/b', 'x')").substr(0, 9), "true true");
+    // The limit is the same for fetch() with keepalive.
+    page->eval("var told = []; fetch('/big', { method: 'POST', body: 'x'.repeat(65537), keepalive: true }).catch(function (e) { told.push(e.name); });");
+    page->realm->run_pending();
+    CHECK_EQ(page->string("told.join()"), "TypeError");
+    // As the page goes: the fetch without keepalive waits for a turn of the
+    // page's that never comes.
+    page->requests.clear();
+    page->realm->unload();
+    std::string left;
+    for (std::string const& request : page->requests)
+        left += request + "|";
+    CHECK_EQ(left, "POST https://example.test/hidden bye|POST https://example.test/kept kept|POST https://example.test/gone|");
 }
 
 // The Origin interface (HTML §7.1.1): an origin as an object. `new Origin()`
@@ -8369,6 +8421,7 @@ int main()
     test_a_window_of_another_origin_shows_little();
     test_document_domain_relaxes_the_same_origin_rule();
     test_frames_inherit_an_opaque_origin();
+    test_beacons();
     test_the_origin_interface();
     test_attributes_in_namespaces();
     test_a_frame_navigates();

@@ -516,6 +516,17 @@ int main(int argc, char** argv)
         heard = listening.take();
         if (heard.size() == 6)
             CHECK(text_in(heard[2].details, "requestHeaders").find("{\"name\":\"X-Listener\",\"value\":\"was here\"}") != std::string::npos); // as it was sent
+        // A beacon is a request of its own kind, and says it does not mean to read the answer.
+        net::ResourceRequest beacon;
+        beacon.method = "POST";
+        beacon.beacon = beacon.no_cors = true;
+        net::FetchResult const beaconed = loader.load_resource(server.url("/plain?beacon"), page, page.serialize(), beacon, net::RequestGuard {}, "");
+        CHECK(body_of(beaconed).find("post /plain?beacon") != std::string::npos);
+        CHECK(body_of(beaconed).find("sec-fetch-mode: no-cors") != std::string::npos);
+        heard = listening.take();
+        CHECK(!heard.empty());
+        if (!heard.empty())
+            CHECK_EQ(text_in(heard[0].details, "type"), std::string("ping"));
         // --- A sign-in's end ------------------------------------------------------------
         // The page a sign-in was opened in is sent by the service to the
         // extension's own address: the request for it is refused where it

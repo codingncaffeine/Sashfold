@@ -232,6 +232,7 @@ std::string_view effective_directive_for(ResourceKind kind)
     case ResourceKind::Worker:
         return "worker-src";
     case ResourceKind::Xhr:
+    case ResourceKind::Ping:
     case ResourceKind::Other:
         return "connect-src";
     case ResourceKind::Document:
@@ -276,6 +277,7 @@ std::string_view thing_named(ResourceKind kind)
     case ResourceKind::Worker:
         return "worker";
     case ResourceKind::Xhr:
+    case ResourceKind::Ping:
     case ResourceKind::Other:
     case ResourceKind::Document:
         return "resource";

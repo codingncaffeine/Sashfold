@@ -40,6 +40,7 @@ enum class ResourceKind : std::uint16_t {
     // A worker's script, as a page's policy judges it (worker-src). The lists
     // have no word for one: a loader asks them about a script.
     Worker = 1 << 10,
+    Ping = 1 << 11, // navigator.sendBeacon()
 };
 
 struct FilterRequest {

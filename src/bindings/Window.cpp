@@ -1715,7 +1715,7 @@ void install_window(Realm::Internals& in)
         }));
     });
     define_operation(interpreter, *navigator_proto, "javaEnabled", 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
-    define_operation(interpreter, *navigator_proto, "sendBeacon", 1, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
+    define_operation(interpreter, *navigator_proto, "sendBeacon", 1, send_beacon);
     define_operation(interpreter, *navigator_proto, "vibrate", 1, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
     define_operation(interpreter, *navigator_proto, "registerProtocolHandler", 2, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
     install_navigator_objects(in, *navigator_proto);

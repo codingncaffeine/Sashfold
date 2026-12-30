@@ -741,6 +741,7 @@ ShellLoader::Census::Kind& ShellLoader::Census::of(net::ResourceKind kind)
     case net::ResourceKind::Font:
         return font;
     case net::ResourceKind::Xhr:
+    case net::ResourceKind::Ping:
         return xhr;
     case net::ResourceKind::Media:
     case net::ResourceKind::Other:
@@ -816,6 +817,8 @@ ext::RequestType request_type_of(net::ResourceKind kind)
         return ext::RequestType::Media;
     case net::ResourceKind::Object:
         return ext::RequestType::Object;
+    case net::ResourceKind::Ping:
+        return ext::RequestType::Ping;
     case net::ResourceKind::Other:
         break;
     }
@@ -1180,6 +1183,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
         : request.destination == "image"                            ? net::ResourceKind::Image
         : request.destination == "audio" || request.destination == "video" ? net::ResourceKind::Media
         : request.destination == "font"                             ? net::ResourceKind::Font
+        : request.beacon                                            ? net::ResourceKind::Ping
                                                                     : net::ResourceKind::Xhr;
     net::Url const url = requested_url(requested, &first_party, kind, guard);
     if (std::optional<net::FetchResult> pdf = serve_pdf_resource(url, first_party, request.method, request.body))
@@ -1244,7 +1248,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     options.headers = request.headers;
     if (std::none_of(options.headers.begin(), options.headers.end(), [](net::Header const& header) { return ascii_ci_equals(header.name, "accept"); }))
         options.headers.push_back({ "Accept", default_accept(kind) });
-    add_fetch_metadata(options.headers, request.destination == "script" ? "script" : "empty", "cors", fetch_site(&client_of(guard, first_party), url), false);
+    add_fetch_metadata(options.headers, request.destination == "script" ? "script" : "empty", request.no_cors ? "no-cors" : "cors", fetch_site(&client_of(guard, first_party), url), false);
     options.body = request.body;
     options.follow_redirects = request.follow_redirects;
     options.hop_refusal = hop_refusal(&first_party, kind, guard);
