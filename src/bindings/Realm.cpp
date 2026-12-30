@@ -3306,6 +3306,7 @@ void Realm::install_automation(AutomationCommand command)
 {
     Internals& in = *m_internals;
     js::Interpreter& interpreter = in.interpreter;
+    js::Interpreter::RealmScope const inside(interpreter, in.realm_record);
     js::Heap::NoCollect const guard(interpreter.heap());
     js::DefinedMethod const defined = define_operation(interpreter, *interpreter.global(), "__sashfold_automation", 1,
         [command = std::move(command)](js::Interpreter& interp, js::Value const&, Args args) -> Native {

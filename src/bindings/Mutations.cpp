@@ -291,9 +291,10 @@ void note_given(Realm::Internals& in, dom::Element const& element)
         policy.exempt_inline(net::InlineKind::Script, html::text_content(element));
 }
 
+// (A world the page's policy is over as well gives nothing of its own.)
 bool gives(Realm::Internals& in, dom::Node const& node)
 {
-    return &in.main_world() != &in && in.main_world().hooks.policy != nullptr && &node.document() == in.document;
+    return &in.main_world() != &in && in.hooks.policy == nullptr && in.main_world().hooks.policy != nullptr && &node.document() == in.document;
 }
 
 void note_given_tree(Realm::Internals& in, dom::Node const& node)

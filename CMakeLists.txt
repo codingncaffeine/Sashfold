@@ -720,6 +720,12 @@ target_link_libraries(sashfold100 PRIVATE sashfold_core sashfold_warnings)
 add_executable(js_probe tools/js-probe.cpp)
 target_link_libraries(js_probe PRIVATE sashfold_core sashfold_warnings)
 
+# page_runner loads a browser engine's own page tests, which drive themselves
+# through window.testRunner, and prints what each came to
+# (tools/page-runner.cpp). A build tool, never shipped.
+add_executable(page_runner tools/page-runner.cpp)
+target_link_libraries(page_runner PRIVATE sashfold_core sashfold_warnings)
+
 # realm_cost says what the script world costs to make — an engine, a page's
 # realm, a frame, a parsed script — in time, memory and cells, with what was
 # described against what was made at once (tools/realm-cost.cpp). A build
