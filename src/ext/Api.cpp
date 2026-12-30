@@ -847,6 +847,12 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             return failed("The extension is no longer installed.");
         return cookies_call(store, *caller, *loaded, method.substr(8), *args);
     }
+    if (method == "dns.resolve") {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        if (!loaded || !loaded->manifest.has_permission("dns"))
+            return failed("The extension's manifest does not ask for dns.");
+        return store.names().resolve(*caller, *args);
+    }
     if (method.starts_with("webRequest."))
         return store.requests().listeners_call(*caller, method.substr(11), *args);
     if (Scripts::answers(method)) {

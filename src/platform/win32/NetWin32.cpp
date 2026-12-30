@@ -10,6 +10,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include "platform/ResolveName.h"
+
 namespace sashfold::platform {
 
 namespace {
@@ -107,6 +109,11 @@ std::optional<TcpSocket> TcpSocket::connect(std::string const& host, std::uint16
     BOOL const no_delay = TRUE;
     ::setsockopt(handle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char const*>(&no_delay), sizeof no_delay);
     return TcpSocket(static_cast<std::uintptr_t>(handle));
+}
+
+std::optional<HostAddresses> addresses_of(std::string const& host)
+{
+    return ensure_winsock() ? resolve_name(host) : std::nullopt;
 }
 
 bool TcpSocket::look_up(std::string const& host)

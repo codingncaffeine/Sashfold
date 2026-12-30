@@ -4,6 +4,6 @@
   "version": "1.0",
   "description": "A fixture that rewrites what sites answer with, piece by piece, on its way to the page.",
   "background": { "scripts": ["background.js"] },
-  "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+  "permissions": ["webRequest", "webRequestBlocking", "dns", "<all_urls>"],
   "browser_specific_settings": { "gecko": { "id": "rewriter@fixtures.test" } }
 }

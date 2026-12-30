@@ -6,6 +6,7 @@
 #include "ext/Manifest.h"
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
+#include "ext/Names.h"
 #include "core/Json.h"
 #include "core/Timeline.h"
 #include "ext/Api.h"
@@ -18,10 +19,12 @@
 #include "Test.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 
 using namespace sashfold;
 using namespace sashfold::ext;
@@ -722,6 +725,37 @@ int main(int argc, char** argv)
             CHECK(held.unlimited_known());
             CHECK(held.set("local", large, gone, refusal));
             CHECK(!held.set("session", large, gone, refusal)); // the other areas keep their limits
+        }
+        // --- The addresses of a host ----------------------------------------------
+        {
+            Bus bus;
+            Context asker;
+            asker.extension = "asker";
+            asker.id = bus.join(asker, nullptr);
+            Names names(bus);
+            names.set_look([](std::string const& host) -> std::optional<platform::HostAddresses> {
+                if (host != "xn--bcher-kva.example")
+                    return std::nullopt;
+                return platform::HostAddresses { "real.tracker.example", { "192.0.2.7", "2001:db8::7" } };
+            });
+            auto const ask = [&](std::string const& text) {
+                ApiAnswer const answer = names.resolve(asker, *JsonValue::parse(text));
+                if (answer.pending == 0)
+                    return answer.error;
+                std::vector<std::string> events;
+                for (int i = 0; i < 2000 && events.empty(); ++i) {
+                    events = bus.take(asker.id);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(events.empty() ? 2 : 0));
+                }
+                std::string const said = events.empty() ? std::string("(nothing)") : events.front();
+                std::string const start = "{\"type\":\"reply\",\"id\":" + std::to_string(answer.pending) + ",";
+                return said.starts_with(start) ? said.substr(start.size()) : said;
+            };
+            CHECK_EQ(ask(R"({"hostname":"bücher.example","flags":["canonical_name"]})"),
+                std::string(R"("result":{"addresses":["192.0.2.7","2001:db8::7"],"canonicalName":"real.tracker.example","isTRR":false}})"));
+            CHECK_EQ(ask(R"({"hostname":"bücher.example","flags":["disable_ipv6"]})"), std::string(R"("result":{"addresses":["192.0.2.7"],"isTRR":false}})"));
+            CHECK_EQ(ask(R"({"hostname":"nowhere.example","flags":[]})"), std::string(R"("error":"NS_ERROR_UNKNOWN_HOST"})"));
+            CHECK_EQ(ask(R"({"hostname":""})"), std::string("NS_ERROR_UNKNOWN_HOST"));
         }
         // --- Scripts registered while an extension runs --------------------------
         {

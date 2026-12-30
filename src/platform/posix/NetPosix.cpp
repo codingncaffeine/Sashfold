@@ -16,6 +16,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "platform/ResolveName.h"
+
 namespace sashfold::platform {
 
 namespace {
@@ -157,6 +159,8 @@ std::optional<TcpSocket> TcpSocket::connect(std::string const& host, std::uint16
     ::setsockopt(handle, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof no_delay);
     return TcpSocket(static_cast<std::uintptr_t>(handle));
 }
+
+std::optional<HostAddresses> addresses_of(std::string const& host) { return resolve_name(host); }
 
 bool TcpSocket::look_up(std::string const& host)
 {

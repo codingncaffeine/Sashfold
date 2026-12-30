@@ -141,6 +141,7 @@ Store::Store()
     , m_scripts(std::make_unique<Scripts>(*this))
     , m_menus(std::make_unique<Menus>(*this))
     , m_native(std::make_unique<NativePorts>(*this))
+    , m_names(std::make_unique<Names>(m_bus))
 {
 }
 

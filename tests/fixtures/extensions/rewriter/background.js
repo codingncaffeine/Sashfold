@@ -91,6 +91,17 @@ const rewrites = {
     "/to"(requestId) { appends(requestId, "+to"); },
     "/empty"(requestId) { appends(requestId, "something"); },
     "/unknown"() { appends("999999", "unknown"); },
+    // Its own machine's address, and one whose name is the proxy's to look up.
+    "/names"(requestId) {
+        const filter = browser.webRequest.filterResponseData(requestId);
+        filter.onstop = async () => {
+            const own = await browser.dns.resolve("localhost", ["canonical_name"]);
+            const other = await browser.dns.resolve("site.test").catch(error => error.message);
+            const loopback = own.addresses.length > 0 && own.addresses.every(address => address === "::1" || address.startsWith("127."));
+            say(filter, [loopback, typeof own.canonicalName, own.isTRR, other].join(" "));
+            filter.close();
+        };
+    },
     "/log"(requestId) {
         const filter = browser.webRequest.filterResponseData(requestId);
         filter.onstop = () => { say(filter, log.join("; ")); filter.close(); };

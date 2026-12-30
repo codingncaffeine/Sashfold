@@ -22,6 +22,7 @@
 #include "ext/Manifest.h"
 #include "ext/Menus.h"
 #include "ext/Messages.h"
+#include "ext/Names.h"
 #include "ext/NativeHosts.h"
 #include "ext/Package.h"
 #include "ext/Permissions.h"
@@ -193,6 +194,8 @@ public:
     Scripts& scripts() { return *m_scripts; }
     // The entries extensions add to the right-click menu (ext/Menus.h).
     Menus& menus() { return *m_menus; }
+    // The addresses of hosts by their names (ext/Names.h).
+    Names& names() { return *m_names; }
     // The programs on the computer that extensions talk to (ext/NativeHosts.h).
     NativePorts& native_ports() { return *m_native; }
     // The cookie jars the cookies API reads and writes — the reader's own,
@@ -255,6 +258,7 @@ private:
     std::unique_ptr<Scripts> m_scripts;
     std::unique_ptr<Menus> m_menus;
     std::unique_ptr<NativePorts> m_native;
+    std::unique_ptr<Names> m_names;
     std::function<net::CookieJar*(bool private_tabs, std::string_view container)> m_cookie_jars;
     std::vector<ContainerRef> m_containers;
 };

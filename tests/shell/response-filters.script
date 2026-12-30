@@ -25,3 +25,9 @@ assert-text told=told (end)
 page-script fetch("/log").then(r => r.text()).then(t => { console.log("log: " + t + " (end)"); })
 wait 300
 assert-console log: around uninitialized transferringdata true finishedtransferringdata closed went threw threw; slow suspended; from failed: Channel redirected; unknown failed: Invalid request ID; told failed: Invalid request ID (end)
+
+# What an extension asks of names: a name that goes by way of the proxy is
+# not looked up.
+page-script fetch("/names").then(r => r.text()).then(t => { console.log("names: " + t + " (end)"); })
+wait 300
+assert-console names: true string false NS_ERROR_UNKNOWN_HOST (end)

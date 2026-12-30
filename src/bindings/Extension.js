@@ -1070,6 +1070,9 @@ const runtime = {
     onSuspendCanceled: namedEvent("runtime.onSuspendCanceled"),
     onUpdateAvailable: namedEvent("runtime.onUpdateAvailable"),
 };
+// (Never raised: no extension is found slow here.)
+if (gecko)
+    runtime.onPerformanceWarning = makeEvent().event;
 ObjectDefineProperty(runtime, "lastError", {
     get() {
         lastErrorRead = true;
@@ -1966,6 +1969,12 @@ if (waiting_namespaces.webRequest !== undefined) {
     });
 }
 if (waiting_namespaces.declarativeNetRequest !== undefined) {
+    if (!gecko) {
+        waiting_namespaces.declarativeNetRequest.RuleConditionKeys = names("urlFilter", "regexFilter", "isUrlFilterCaseSensitive", "initiatorDomains",
+            "excludedInitiatorDomains", "requestDomains", "excludedRequestDomains", "topDomains", "excludedTopDomains", "domains", "excludedDomains",
+            "resourceTypes", "excludedResourceTypes", "requestMethods", "excludedRequestMethods", "domainType", "tabIds", "excludedTabIds",
+            "responseHeaders", "excludedResponseHeaders");
+    }
     ObjectAssign(waiting_namespaces.declarativeNetRequest, {
         RuleActionType: names("block", "redirect", "allow", "upgradeScheme", "modifyHeaders", "allowAllRequests"),
         ResourceType: names(...requestKinds),
@@ -2281,6 +2290,19 @@ if (asksFor("browsingData")) {
 }
 
 // --- contextualIdentities ---------------------------------------------------------
+// The addresses of a host by its name, which only Firefox tells of.
+if (gecko && asksFor("dns")) {
+    const flagNames = ["allow_name_collisions", "bypass_cache", "canonical_name", "disable_ipv4", "disable_ipv6", "disable_trr", "offline",
+        "priority_low", "priority_medium", "speculate"];
+    waiting_namespaces.dns = {
+        resolve: method(function (hostname, flags) {
+            const plain = flags === undefined || flags === null;
+            if (typeof hostname !== "string" || (!plain && !(ArrayIsArray(flags) && flags.every(function (flag) { return flagNames.indexOf(flag) >= 0; }))))
+                throw new Error_("Incorrect argument types for dns.resolve.");
+            return ask("dns.resolve", { hostname, flags: plain ? [] : flags });
+        }),
+    };
+}
 if (gecko && asksFor("contextualIdentities")) {
     // Firefox's containers: the reader's own, made, renamed, recolored and
     // taken away here as in the settings (the shell keeps them). One is

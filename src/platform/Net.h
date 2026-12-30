@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sashfold::platform {
 
@@ -18,6 +19,15 @@ struct ConnectTiming {
     double resolve_ms = 0;
     double connect_ms = 0;
 };
+
+// What the system's resolver says of a name: its addresses as numbers, each
+// once, in the resolver's order, and the name they are really kept under.
+// Asked afresh each time; nothing when the name has none.
+struct HostAddresses {
+    std::string canonical_name;
+    std::vector<std::string> addresses;
+};
+std::optional<HostAddresses> addresses_of(std::string const& host);
 
 class TcpSocket {
 public:
