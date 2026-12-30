@@ -1,4 +1,4 @@
-# WPT reference and crash tests passing (19094 of 24864) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT reference and crash tests passing (19107 of 24864) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -12326,6 +12326,7 @@ css/css-multicol/multicol-dynamic-add-001.html
 css/css-multicol/multicol-dynamic-add-002.html
 css/css-multicol/multicol-dynamic-add-003.html
 css/css-multicol/multicol-dynamic-add-004.html
+css/css-multicol/multicol-dynamic-change-inside-break-inside-avoid-001.html
 css/css-multicol/multicol-fill-000.xht
 css/css-multicol/multicol-fill-001.xht
 css/css-multicol/multicol-fill-auto-001.xht
@@ -18183,6 +18184,7 @@ css/selectors/dir-selector-auto-direction-change-001.html
 css/selectors/dir-selector-change-001.html
 css/selectors/dir-selector-change-002.html
 css/selectors/dir-selector-change-003.html
+css/selectors/dir-selector-change-004.html
 css/selectors/dir-selector-ltr-001.html
 css/selectors/dir-selector-ltr-002.html
 css/selectors/dir-selector-ltr-003.html
@@ -18393,8 +18395,12 @@ css/selectors/visited-part-crash.html
 html/canvas/element/2d.putImageData.html
 html/canvas/element/2d.text-outside-of-the-flat-tree.html
 html/canvas/element/compositing/2d.composite.full.mode.alpha.html
+html/canvas/element/compositing/2d.composite.grid.no_filter.no_shadow.drawImage.html
 html/canvas/element/compositing/2d.composite.grid.no_filter.no_shadow.fillRect.html
+html/canvas/element/compositing/2d.composite.grid.no_filter.no_shadow.pattern.html
+html/canvas/element/compositing/2d.composite.grid.no_filter.shadow.drawImage.html
 html/canvas/element/compositing/2d.composite.grid.no_filter.shadow.fillRect.html
+html/canvas/element/compositing/2d.composite.grid.no_filter.shadow.pattern.html
 html/canvas/element/layers/2d.layer.blur-from-outside-canvas.no-clipping.ctx-filter.html
 html/canvas/element/layers/2d.layer.blur-from-outside-canvas.no-clipping.layer-filter.tentative.html
 html/canvas/element/layers/2d.layer.blur-from-outside-canvas.with-clipping.ctx-filter.html
@@ -18454,6 +18460,8 @@ html/canvas/element/manual/filters/tentative/canvas-filter-object-turbulence.htm
 html/canvas/element/manual/filters/tentative/idl-conversions/canvas-filter-boolean-conversion.html
 html/canvas/element/manual/filters/tentative/idl-conversions/canvas-filter-long-conversion.html
 html/canvas/element/manual/imagebitmap/imageBitmap-from-imageData-no-image-rotation.html
+html/canvas/element/manual/imagebitmap/imageBitmapRendering-transferFromImageBitmap-flipped.html
+html/canvas/element/manual/imagebitmap/imageBitmapRendering-transferFromImageBitmap.html
 html/canvas/element/manual/layers/unclosed-layers.html
 html/canvas/element/manual/layers/unclosed-nested-layers.html
 html/canvas/element/manual/line-styles/canvas_linestyles_linecap_001.htm
@@ -18683,9 +18691,14 @@ html/rendering/widgets/button-layout/input-type-button-newline-2.html
 html/rendering/widgets/button-layout/input-type-button-newline.html
 html/rendering/widgets/button-layout/scrollable-button-centering.html
 html/rendering/widgets/button-layout/scrollbars.html
+html/rendering/widgets/field-sizing-input-number-relayout.html
+html/rendering/widgets/field-sizing-input-text-relayout.html
 html/rendering/widgets/field-sizing-placeholder-stretch.html
+html/rendering/widgets/field-sizing-textarea-relayout.html
 html/rendering/widgets/input-checkbox-appearance-none-dynamic-crash.html
 html/rendering/widgets/input-checkbox-disabled-checked.html
+html/rendering/widgets/input-checkbox-switch-indeterminate.tentative.html
+html/rendering/widgets/input-checkbox-switch-rtl.tentative.html
 html/rendering/widgets/input-checkbox-switch.tentative.html
 html/rendering/widgets/input-checkbox-zero-size.html
 html/rendering/widgets/input-date-baseline-min-height.html
