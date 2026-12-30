@@ -120,7 +120,11 @@ std::vector<Stroke> const& strokes_of(Icon icon)
         line(4, 7, 4, 13.5), line(4, 13.5, 12, 13.5), line(12, 13.5, 12, 7),
         line(7, 13.5, 7, 10), line(7, 10, 9, 10), line(9, 10, 9, 13.5),
     };
+    static std::vector<Stroke> const pause = { line(5.75, 4, 5.75, 12), line(10.25, 4, 10.25, 12) };
+    static std::vector<Stroke> const play = { line(5.5, 3.5, 5.5, 12.5), line(5.5, 12.5, 12.5, 8), line(12.5, 8, 5.5, 3.5) };
     switch (icon) {
+    case Icon::Pause: return pause;
+    case Icon::Play: return play;
     case Icon::Home: return home;
     case Icon::Download: return download;
     case Icon::Search: return search;

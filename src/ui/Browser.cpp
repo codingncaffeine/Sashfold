@@ -68,6 +68,7 @@
 #include "ui/DownloadList.h"
 #include "ui/DownloadManager.h"
 #include "ui/DownloadsPage.h"
+#include "ui/DownloadsPanel.h"
 #include "ui/History.h"
 #include "ui/HistoryPage.h"
 #include "ui/Icons.h"
@@ -2638,7 +2639,20 @@ struct Browser::Impl {
         bool committed = true; // whether the page has had its change event
     };
     std::optional<OpenPicker> open_picker;
-    bool menus_open() const { return !menus.empty() || open_picker.has_value(); }
+    // The downloads button's panel (ui/DownloadsPanel.h). Opened by the
+    // reader it holds the keys, as a menu does; opened by itself, for a
+    // download that began, it holds nothing and goes away after a while.
+    std::unique_ptr<DownloadsPanel> downloads_panel;
+    bool downloads_panel_taken = false; // the reader opened it, or pressed something in it
+    bool downloads_panel_held = false; // the button went down in it
+    double downloads_panel_until = 0; // when one that opened by itself goes away
+    double downloads_panel_drawn_at = 0;
+    std::uint64_t downloads_panel_changes = 0; // the list as its rows show it
+    std::uint64_t downloads_panel_progress = 0;
+    std::uint64_t downloads_announced = 0; // the additions it has opened for
+    std::uint64_t downloads_opened_at = 0; // the changes that files to open when done were looked for in
+    std::set<std::uint64_t> open_when_done;
+    bool menus_open() const { return !menus.empty() || open_picker.has_value() || (downloads_panel && downloads_panel_taken); }
     std::u32string typed_ahead;
     double typed_ahead_at = 0;
     bool main_menu_open = false; // the open menu is the toolbar button's, which stays lit
@@ -2696,6 +2710,8 @@ struct Browser::Impl {
     // asked for, whose end it says once; and when the list's open pages
     // were last drawn for the bytes that had arrived.
     std::shared_ptr<DownloadManager> download_manager = std::make_shared<DownloadManager>(download_list);
+    int downloads_at_once = 0; // as the manager was last told, which begins as the settings do
+    int download_retries = 3;
     std::uint64_t download_asked = 0;
     std::uint64_t downloads_progress_refreshed = 0;
     std::chrono::steady_clock::time_point downloads_progress_at {};
@@ -14315,6 +14331,11 @@ struct Browser::Impl {
             history_store->expire(unix_now());
         }
         use_downloads_directory();
+        // (Only what has changed: a script sets the retries itself.)
+        if (std::exchange(downloads_at_once, now.downloads_at_once) != now.downloads_at_once)
+            download_manager->set_at_once(now.downloads_at_once);
+        if (std::exchange(download_retries, now.download_retries) != now.download_retries)
+            download_manager->set_retry_count(now.download_retries);
         use_languages();
         use_proxy();
         if (std::string const wanted = theme_file_wanted(now); !wanted.empty() && wanted != theme_file_now)
@@ -17911,6 +17932,14 @@ struct Browser::Impl {
                 } else {
                     content.notice = on->file_name + " cannot be gone on with.";
                 }
+            } else if (std::optional<DownloadEntry> const next = found(request.now)) {
+                content.notice = download_manager->resume(next->id, true) ? "Downloading " + next->file_name + "." : next->file_name + " is not waiting.";
+            } else if (request.pause_all || request.resume_all || request.retry_failed) {
+                std::size_t const count = request.pause_all ? download_manager->pause_all()
+                    : request.resume_all                    ? download_manager->resume_all()
+                                                            : download_manager->retry_failed();
+                content.notice = std::string(request.pause_all ? "Paused " : request.resume_all ? "Going on with " : "Trying again: ")
+                    + std::to_string(count) + (count == 1 ? " download." : " downloads.");
             } else if (std::optional<DownloadEntry> const given_up = found(request.cancel)) {
                 lasting = true;
                 content.notice = download_manager->cancel(given_up->id) ? "Canceled " + given_up->file_name + ". What had arrived of it was deleted."
@@ -17973,11 +18002,11 @@ struct Browser::Impl {
             ask_shell([](Impl& shell, std::size_t tab) {
                 if (tab != shell.active)
                     return;
-                shell.downloads_seen = shell.download_list->additions();
+                shell.downloads_looked_at();
                 shell.dirty.mark();
             });
         else if (tab_index == active)
-            downloads_seen = download_list->additions();
+            downloads_looked_at();
         if (tab_index < tabs.size()) {
             tabs[tab_index].downloads_drawn = list_read_at;
             // A download this page asked for that had ended before the page
@@ -18096,44 +18125,212 @@ struct Browser::Impl {
     }
 
     // The list of downloads come to the front is its news seen.
+    void downloads_looked_at()
+    {
+        downloads_seen = download_list->additions();
+        if (!downloads_panel_taken)
+            close_downloads_panel(); // the whole list is there, and the panel lies over its buttons
+    }
+
     void see_downloads_in_front()
     {
         HistoryEntry const* const entry = active < tabs.size() ? tabs[active].current() : nullptr;
         if (engine_self || !entry || entry->url.scheme != "about" || entry->url.serialize_path() != "downloads")
             return;
-        downloads_seen = download_list->additions();
+        downloads_looked_at();
     }
 
-    // The toolbar's downloads button: the files downloaded last, each
-    // opened by a press, and the way to the whole list. Looking at it is
-    // having seen the news.
-    void open_downloads_menu()
+    // --- The downloads button's panel
+
+    static constexpr double downloads_panel_stays_ms = 6000; // one that opened by itself, after the last news
+    static constexpr double downloads_panel_after_ms = 1500; // and after the pointer has left it
+    static constexpr double downloads_panel_step_ms = 100; // between two drawings of what has arrived
+
+    // Opened by the reader, which is having seen the news, or by itself for
+    // a download that began.
+    void open_downloads_panel(bool by_reader)
     {
-        ChromeLayout const c = layout_chrome();
-        downloads_seen = download_list->additions();
-        std::vector<MenuItem> items;
-        std::vector<DownloadEntry> const latest = download_list->entries();
-        for (std::size_t i = 0; i < latest.size() && i < 5; ++i) {
-            DownloadEntry const& one = latest[i];
-            std::string label = one.file_name;
-            if (label.size() > 48) {
-                std::size_t cut = 45;
-                while (cut > 0 && (static_cast<unsigned char>(label[cut]) & 0xC0) == 0x80)
-                    --cut; // not inside a character
-                label = label.substr(0, cut) + "\xe2\x80\xa6";
-            }
-            bool const saved = one.error.empty() && !one.path.empty();
-            items.push_back(menu_item(std::move(label), saved ? download_size_words(one.bytes) : std::string("failed"), [this, one] {
-                std::string const said = open_download(one, platform::OpenAs::File);
-                if (Tab* const tab = active_tab())
-                    say_status(*tab, said);
-            }, saved));
-        }
-        if (!items.empty())
-            items.push_back({});
-        items.push_back(menu_item("Show all downloads", "Ctrl+J", [this] { open_own_page("about:downloads"); }));
-        open_menu(std::move(items), c.downloads_button.right(), c.downloads_button.bottom() + theme.border_width, true);
+        close_menus();
+        downloads_panel = std::make_unique<DownloadsPanel>();
+        downloads_panel_taken = by_reader;
+        downloads_panel_until = script_now() + downloads_panel_stays_ms;
+        if (by_reader)
+            downloads_seen = download_list->additions();
+        // (Whether the files are still there is found out on a thread of the
+        // manager's; the rows are drawn again when that is known.)
+        download_manager->look_for_files(downloads_panel_rows);
+        refresh_downloads_panel();
         dirty.mark();
+    }
+
+    void close_downloads_panel()
+    {
+        if (!downloads_panel)
+            return;
+        downloads_panel.reset();
+        downloads_panel_taken = false;
+        dirty.mark();
+    }
+
+    // Its rows as the list stands. True when they changed.
+    bool refresh_downloads_panel()
+    {
+        if (!downloads_panel)
+            return false;
+        // (Read before the list is: what changes meanwhile is drawn next time.)
+        downloads_panel_changes = download_list->changes();
+        downloads_panel_progress = download_list->progress();
+        downloads_panel_drawn_at = script_now();
+        std::int64_t const now = unix_now();
+        std::vector<DownloadsPanelRow> rows;
+        for (DownloadEntry& entry : downloads_for_panel(download_list->entries())) {
+            DownloadsPanelRow row;
+            row.opens_when_done = open_when_done.contains(entry.id);
+            row.download.there = !entry.missing;
+            row.download.speed = entry.state == DownloadState::Downloading ? download_manager->speed(entry.id) : 0;
+            row.download.when = download_when(entry.time, now);
+            row.download.entry = std::move(entry);
+            rows.push_back(std::move(row));
+        }
+        return downloads_panel->show(std::move(rows));
+    }
+
+    // The panel, placed under its button; none (and closed) once the button
+    // has gone with the last of the list.
+    bool downloads_panel_placed()
+    {
+        if (!downloads_panel)
+            return false;
+        ChromeLayout const c = layout_chrome();
+        if (c.downloads_button.is_empty()) {
+            close_downloads_panel();
+            return false;
+        }
+        int const wide = static_cast<int>(std::lround(static_cast<float>(DownloadsPanel::width) * scale));
+        int const edge = static_cast<int>(std::lround(8 * scale));
+        Rect const under { c.downloads_button.right() - wide, c.downloads_button.y, wide, c.downloads_button.height };
+        downloads_panel->place(under, Rect { edge, 0, std::max(1, width - 2 * edge), height }, chooser_look());
+        return true;
+    }
+    bool over_downloads_panel(int x, int y) { return downloads_panel_placed() && downloads_panel->bounds().contains(x, y); }
+
+    // After a press or a key in it: what was asked is done.
+    void downloads_panel_acted()
+    {
+        using Act = DownloadsPanel::Act;
+        dirty.mark();
+        if (std::optional<DownloadsPanel::Asked> const asked = downloads_panel->take_asked()) {
+            std::optional<DownloadEntry> const one = asked->id != 0 ? download_list->find(asked->id) : std::nullopt;
+            auto const say = [this](std::string words) {
+                if (Tab* const tab = active_tab())
+                    say_status(*tab, std::move(words));
+            };
+            switch (asked->act) {
+            case Act::ShowAll:
+                close_downloads_panel();
+                open_own_page("about:downloads");
+                return;
+            case Act::PauseAll: download_manager->pause_all(); break;
+            case Act::ResumeAll: download_manager->resume_all(); break;
+            case Act::Open:
+            case Act::Folder:
+                close_downloads_panel();
+                if (one)
+                    say(open_download(*one, asked->act == Act::Open ? platform::OpenAs::File : platform::OpenAs::InFolder));
+                return;
+            case Act::Later:
+                if (!open_when_done.erase(asked->id))
+                    open_when_done.insert(asked->id);
+                break;
+            case Act::Pause: download_manager->pause(asked->id); break;
+            case Act::Resume: download_manager->resume(asked->id); break;
+            case Act::Now: download_manager->resume(asked->id, true); break;
+            case Act::Cancel: download_manager->cancel(asked->id); break;
+            case Act::Remove: download_manager->remove(asked->id); break;
+            case Act::Again:
+                if (std::optional<net::Url> const where = one ? net::parse_url(one->url) : std::nullopt)
+                    download_manager->start(*where, one->referrer, one->container);
+                break;
+            }
+            refresh_downloads_panel();
+            // (The reader is in it: it need not open again for what it began.)
+            downloads_announced = download_list->additions();
+            return;
+        }
+        if (downloads_panel->done())
+            close_downloads_panel();
+    }
+
+    // Files the reader asked to have opened when they are whole.
+    void open_what_is_done()
+    {
+        std::uint64_t const changes = download_list->changes();
+        if (open_when_done.empty() || std::exchange(downloads_opened_at, changes) == changes)
+            return;
+        for (auto it = open_when_done.begin(); it != open_when_done.end();) {
+            std::optional<DownloadEntry> const one = download_list->find(*it);
+            if (one && one->state != DownloadState::Done && one->state != DownloadState::Canceled) {
+                ++it;
+                continue;
+            }
+            it = open_when_done.erase(it);
+            if (one && one->state == DownloadState::Done) {
+                if (Tab* const tab = active_tab())
+                    say_status(*tab, open_download(*one, platform::OpenAs::File));
+            }
+        }
+    }
+
+    bool advance_downloads_panel()
+    {
+        if (engine_self)
+            return false;
+        open_what_is_done();
+        double const now = script_now();
+        if (std::uint64_t const added = download_list->additions(); std::exchange(downloads_announced, added) != added) {
+            downloads_panel_until = now + downloads_panel_stays_ms;
+            // Not over something the reader is in the middle of, and not
+            // where the page in front is the list itself.
+            Tab const* const front = active_tab();
+            if (!downloads_panel && settings().downloads_panel && window_visible && !menus_open() && !palette_open && !builtin_chooser && !open_chooser
+                && !panel && !carry && front && !shows_downloads(*front)) {
+                open_downloads_panel(false);
+                return true;
+            }
+        }
+        if (!downloads_panel)
+            return false;
+        bool drawn = false;
+        bool const changed = download_list->changes() != downloads_panel_changes;
+        if (changed || (now - downloads_panel_drawn_at >= downloads_panel_step_ms
+                && (download_list->progress() != downloads_panel_progress || now - downloads_panel_drawn_at >= 1000))) {
+            if (changed)
+                downloads_panel_until = std::max(downloads_panel_until, now + downloads_panel_stays_ms);
+            drawn = refresh_downloads_panel();
+        }
+        if (downloads_panel->move_unknown(busy_place()))
+            drawn = true;
+        if (!downloads_panel_taken && now >= downloads_panel_until && !over_downloads_panel(mouse_x, mouse_y)) {
+            close_downloads_panel();
+            return true;
+        }
+        if (drawn)
+            dirty.mark();
+        return drawn;
+    }
+
+    std::optional<double> next_downloads_panel_ms()
+    {
+        if (!downloads_panel || !window_visible)
+            return std::nullopt;
+        std::optional<double> due;
+        if (download_list->downloading() > 0)
+            due = downloads_panel->has_unknown() && !css::page_preferences().reduced_motion ? busy_step_ms : 250.0;
+        if (!downloads_panel_taken) {
+            double const left = std::max(over_downloads_panel(mouse_x, mouse_y) ? 250.0 : 0.0, downloads_panel_until - script_now());
+            due = std::min(due.value_or(left), left);
+        }
+        return due;
     }
 
     // The list latest first, by name, joined by " | "; one that failed in
@@ -18144,6 +18341,7 @@ struct Browser::Impl {
         for (DownloadEntry const& one : download_list->entries())
             out += (out.empty() ? "" : " | ")
                 + (one.state == DownloadState::Downloading ? one.file_name + " [downloading]"
+                        : one.state == DownloadState::Waiting ? one.file_name + " [waiting]"
                         : one.state == DownloadState::Paused ? one.file_name + " [paused]"
                         : one.state == DownloadState::Canceled ? one.file_name + " [canceled]"
                         : one.error.empty() ? one.file_name
@@ -20149,7 +20347,8 @@ struct Browser::Impl {
         bool const timer_ran = advance_focus_timer();
         bool const problem_ran = advance_field_problem();
         bool const bars_ran = advance_busy_bars();
-        return bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
+        bool const downloads_ran = advance_downloads_panel();
+        return downloads_ran || bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -20176,6 +20375,8 @@ struct Browser::Impl {
         if (std::optional<double> const ends = next_field_problem_ms(); ends && (!due || *ends < *due))
             due = ends;
         if (std::optional<double> const step = next_busy_bar_ms(); step && (!due || *step < *due))
+            due = step;
+        if (std::optional<double> const step = next_downloads_panel_ms(); step && (!due || *step < *due))
             due = step;
         return due;
     }
@@ -20423,6 +20624,7 @@ struct Browser::Impl {
     void open_menu(std::vector<MenuItem> items, int x, int y, bool right_aligned = false)
     {
         close_menus();
+        close_downloads_panel();
         tidy_menu(items);
         if (items.empty())
             return;
@@ -21877,6 +22079,21 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (page_buttons == 0 && !selecting && downloads_panel_placed()) {
+            if (downloads_panel->bounds().contains(x, y)) {
+                mouse_x = x;
+                mouse_y = y;
+                hover = Hover::None;
+                hover_link.reset();
+                if (downloads_panel->hover(x, y))
+                    dirty.mark();
+                return;
+            }
+            if (downloads_panel->leave()) {
+                downloads_panel_until = std::max(downloads_panel_until, script_now() + downloads_panel_after_ms);
+                dirty.mark();
+            }
+        }
         if (picker_placed()) {
             mouse_x = x;
             mouse_y = y;
@@ -22075,6 +22292,8 @@ struct Browser::Impl {
     void mouse_up(int button)
     {
         dialog_sheet.mouse_up(); // (a selection dragged in a page's prompt)
+        if (std::exchange(downloads_panel_held, false))
+            return;
         if (std::exchange(picker_held, false)) {
             if (open_picker)
                 open_picker->picker->release();
@@ -27640,6 +27859,8 @@ struct Browser::Impl {
     }
     std::optional<PickerTold> front_picker()
     {
+        if (downloads_panel_placed())
+            return downloads_panel->told();
         if (!pages_in_engines)
             return engine_self ? std::nullopt : own_picker();
         Tab const* const front = active_tab();
@@ -28028,6 +28249,24 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (downloads_panel_placed()) {
+            if (downloads_panel->bounds().contains(x, y)) {
+                downloads_panel_held = true;
+                if (button == 1) {
+                    downloads_panel_taken = true;
+                    downloads_seen = download_list->additions();
+                    downloads_panel->press(x, y);
+                    downloads_panel_acted();
+                }
+                return;
+            }
+            // Off it the press closes it. Where the reader had it open, and
+            // on its own button, that is all the press does.
+            bool const done = downloads_panel_taken || layout_chrome().downloads_button.contains(x, y);
+            close_downloads_panel();
+            if (done)
+                return;
+        }
         if (picker_placed()) {
             // Off the picker the press closes it, and does nothing more.
             if (!open_picker->picker->bounds().contains(x, y)) {
@@ -28225,7 +28464,7 @@ struct Browser::Impl {
             case Hover::SiteButton: open_site_menu(); break;
             case Hover::Reader: toggle_reader(); break;
             case Hover::Star: bookmark_page(); break;
-            case Hover::Downloads: open_downloads_menu(); break;
+            case Hover::Downloads: open_downloads_panel(true); break;
             case Hover::ExtensionButton: press_extension_button(hover_index); break;
             case Hover::Bookmark: {
                 // A bookmark opens when the button comes up on it, and is
@@ -28758,6 +28997,15 @@ struct Browser::Impl {
             builtin_chooser->key(key);
             dirty.mark();
             return;
+        }
+        if (downloads_panel_taken && downloads_panel_placed()) {
+            // (A chord is a command of the window's, which goes on.)
+            if (!key.ctrl && !key.alt) {
+                downloads_panel->key(key);
+                downloads_panel_acted();
+                return;
+            }
+            close_downloads_panel();
         }
         if (picker_placed()) {
             if ((key.key == Key::F4 || key.key == Key::Up) && (key.key == Key::F4 || key.alt)) {
@@ -29457,6 +29705,8 @@ struct Browser::Impl {
             }
         }
         clear_preedit();
+        if (downloads_panel_taken && downloads_panel_placed())
+            return;
         if (picker_placed()) {
             open_picker->picker->text(code_point);
             picker_acted();
@@ -31919,6 +32169,8 @@ struct Browser::Impl {
         paint_dock(c);
         paint_panel(c);
         paint_menus(c);
+        if (downloads_panel_placed())
+            downloads_panel->paint(frame);
         if (picker_placed())
             open_picker->picker->paint(frame);
         paint_carry();
@@ -32773,6 +33025,8 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         m_impl->dirty.mark();
         return;
     }
+    if (m_impl->over_downloads_panel(x, y))
+        return;
     if (m_impl->picker_placed()) {
         if (m_impl->open_picker->picker->bounds().contains(x, y) && m_impl->open_picker->picker->wheel(x, y, notches))
             m_impl->picker_acted();
@@ -32817,6 +33071,8 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
 void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers modifiers)
 {
     static_cast<void>(dx); // the page scrolls vertically only, as the wheel does
+    if (m_impl->over_downloads_panel(x, y))
+        return;
     m_impl->update_hover(x, y);
     if (!m_impl->menus.empty())
         return;
@@ -33231,6 +33487,15 @@ std::string Browser::field_message() const
 }
 
 std::optional<PickerTold> Browser::picker_told() const { return m_impl->front_picker(); }
+std::string Browser::downloads_panel_state() const
+{
+    return !m_impl->downloads_panel_placed() ? "shut" : m_impl->downloads_panel_taken ? "open" : "by itself";
+}
+std::string Browser::downloads_panel_text() const
+{
+    m_impl->refresh_downloads_panel();
+    return m_impl->downloads_panel ? m_impl->downloads_panel->rows_text() : std::string();
+}
 
 DialogSheet const* Browser::dialog_sheet() { return m_impl->front_dialog() ? &m_impl->dialog_sheet : nullptr; }
 void Browser::press_dialog(std::string_view control)
@@ -33886,6 +34151,8 @@ platform::Cursor Browser::cursor() const
         default: break;
         }
     }
+    if (m_impl->over_downloads_panel(m_impl->mouse_x, m_impl->mouse_y))
+        return Cursor::Arrow;
     if (m_impl->carrying()) {
         Impl::BookmarkCarry const& held = *m_impl->carry;
         if (held.over == Impl::BookmarkCarry::Over::Nothing)

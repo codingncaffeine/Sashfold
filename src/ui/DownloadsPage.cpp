@@ -80,7 +80,13 @@ DownloadsRequest downloads_request_of(std::optional<std::string> const& url_quer
             request.resume = number_of(value);
         else if (name == "cancel")
             request.cancel = number_of(value);
-        else if (name == "clear")
+        else if (name == "now")
+            request.now = number_of(value);
+        else if (name == "all") {
+            request.pause_all = value == "pause";
+            request.resume_all = value == "resume";
+            request.retry_failed = value == "retry";
+        } else if (name == "clear")
             request.clear = true;
     }
     return request;
@@ -133,7 +139,25 @@ std::string downloads_page(DownloadsPageContent const& content)
             + std::to_string(content.rows.size()) + (content.rows.size() == 1 ? " download" : " downloads")
             + " found</span><a href=\"about:downloads\">Clear the search</a></span></div>\n";
     } else if (!content.rows.empty()) {
-        body += "<div class=\"head\"><h2>" + std::string(tray_icon) + " Downloads</h2><span class=\"tools\"><a href=\"about:downloads?clear=1\">"
+        // What can be done with several at once, where there are several.
+        std::size_t coming = 0;
+        std::size_t held = 0;
+        std::size_t failed = 0;
+        for (DownloadRow const& row : content.rows) {
+            DownloadEntry const& entry = row.entry;
+            coming += entry.state == DownloadState::Downloading || entry.state == DownloadState::Waiting ? 1 : 0;
+            held += entry.state == DownloadState::Paused ? 1 : 0;
+            failed += entry.state == DownloadState::Failed && !entry.url.empty() ? 1 : 0;
+        }
+        std::string several;
+        if (coming >= 2)
+            several += "<a href=\"about:downloads?all=pause\">Pause all</a>";
+        if (held >= 2)
+            several += "<a href=\"about:downloads?all=resume\">Resume all</a>";
+        if (failed >= 2)
+            several += "<a href=\"about:downloads?all=retry\">Retry all that failed</a>";
+        body += "<div class=\"head\"><h2>" + std::string(tray_icon) + " Downloads</h2><span class=\"tools\">" + several
+            + "<a href=\"about:downloads?clear=1\">"
                 "Clear the list</a></span></div>\n";
     }
     if (content.rows.empty()) {
@@ -148,11 +172,12 @@ std::string downloads_page(DownloadsPageContent const& content)
         if (entry.state != DownloadState::Done) {
             // One that is not whole: on its way, held up, failed or given up.
             bool const coming = entry.state == DownloadState::Downloading;
+            bool const waiting = entry.state == DownloadState::Waiting;
             std::string const amount = entry.total != 0
                 ? download_size_words(entry.bytes) + " of " + download_size_words(entry.total)
                 : download_size_words(entry.bytes);
             int const percent = entry.total != 0 ? static_cast<int>(std::min<std::uint64_t>(100, entry.bytes * 100 / entry.total)) : 0;
-            body += "<div class=\"item\">" + std::string(file_icon) + "<div class=\"what\"><span class=\"name" + std::string(coming ? "" : " gone")
+            body += "<div class=\"item\">" + std::string(file_icon) + "<div class=\"what\"><span class=\"name" + std::string(coming || waiting ? "" : " gone")
                 + "\">" + escaped(entry.file_name) + "</span><div class=\"sub\">" + escaped(entry.url) + "</div><div class=\"sub path\">";
             if (coming) {
                 body += escaped(amount);
@@ -167,6 +192,8 @@ std::string downloads_page(DownloadsPageContent const& content)
                 }
                 if (!entry.error.empty())
                     body += " \xC2\xB7 <span class=\"sure\">" + escaped(entry.error) + "</span>";
+            } else if (waiting) {
+                body += "Waiting for its turn" + (entry.bytes != 0 ? " \xC2\xB7 " + escaped(amount) : std::string());
             } else if (entry.state == DownloadState::Paused) {
                 body += "Paused \xC2\xB7 " + escaped(amount);
             } else if (entry.state == DownloadState::Canceled) {
@@ -177,12 +204,15 @@ std::string downloads_page(DownloadsPageContent const& content)
                     body += " \xC2\xB7 " + escaped(amount) + " kept";
             }
             body += "</div>";
-            if (entry.state == DownloadState::Downloading || entry.state == DownloadState::Paused) {
-                body += "<div class=\"bar\"><div class=\"" + std::string(entry.total != 0 ? "done" : "done unknown") + "\" style=\"width: "
-                    + std::to_string(entry.total != 0 ? percent : 100) + "%\"></div></div>";
+            if (entry.unfinished()) {
+                body += "<div class=\"bar\"><div class=\"" + std::string(entry.total == 0 ? "done unknown" : coming ? "done" : "done held") + "\" style=\"width: "
+                    + std::to_string(entry.total != 0 ? percent : coming ? 100 : 0) + "%\"></div></div>";
             }
             body += "</div><div class=\"do\">";
-            if (coming) {
+            if (waiting) {
+                body += "<a href=\"" + escaped(asking(view, "now=" + id)) + "\">Start now</a>";
+            }
+            if (coming || waiting) {
                 body += "<a href=\"" + escaped(asking(view, "pause=" + id)) + "\">Pause</a><a class=\"danger\" href=\""
                     + escaped(asking(view, "cancel=" + id)) + "\">Cancel</a>";
             } else {
@@ -227,6 +257,7 @@ std::string downloads_page(DownloadsPageContent const& content)
 .bar { height: 6px; margin-top: 8px; max-width: 420px; border-radius: 3px; background: #e3e7ee; overflow: hidden }
 .bar .done { height: 6px; border-radius: 3px; background: #3b6fd4 }
 .bar .done.unknown { background: #b9c6e2 }
+.bar .done.held { background: #8a919e }
 </style>)";
     return internal_page("Downloads", body, std::string(manager_page_style()) + std::string(more_style));
 }

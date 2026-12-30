@@ -23,13 +23,16 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 // What the reader, or the manager's end, asked of a download on its way.
-enum class Stop { None, Pause, Cancel, Shutdown };
+enum class Stop { None, Pause, Wait, Cancel, Shutdown };
+
+constexpr int longest_wait_ms = 60000; // between two tries
 
 // How one asking for a download's bytes ended.
 enum class Outcome {
     None, // not asked yet
     Done, // the file is whole
     Paused,
+    Waiting, // its turn has not come
     Canceled,
     Shutdown, // the manager is going: left as it is
     Lost, // the connection, or the server for a moment: worth another try
@@ -150,6 +153,12 @@ struct DownloadManager::State : std::enable_shared_from_this<State> {
     std::function<void()> wake;
     int retries = 3;
     int first_wait_ms = 1000;
+    int at_once = 0;
+    int looking = 0; // threads that look for files
+    int handing_on = 0; // downloads that have ended and are giving the next its turn: not idle yet
+    // Held while it is decided whose turn it is, so that two that end at the
+    // same moment do not begin the same one, or one too many.
+    std::mutex turns;
     std::map<std::uint64_t, std::shared_ptr<Active>> active;
     struct Worker {
         std::thread thread;
@@ -206,6 +215,13 @@ struct DownloadManager::State : std::enable_shared_from_this<State> {
             idle.notify_all();
             return;
         }
+        std::shared_ptr<State> const self = shared_from_this();
+        run([self, one, lost, last, error = std::move(error)] { self->work(one, lost, last, error); });
+    }
+
+    // A thread of the manager's. (The lock is the caller's.)
+    void run(std::function<void()> task)
+    {
         // The threads that are done are let go of.
         for (auto it = workers.begin(); it != workers.end();) {
             if (it->finished->load()) {
@@ -216,19 +232,27 @@ struct DownloadManager::State : std::enable_shared_from_this<State> {
             }
         }
         auto finished = std::make_shared<std::atomic<bool>>(false);
-        std::shared_ptr<State> const self = shared_from_this();
-        workers.push_back(Worker { std::thread([self, one, lost, last, error = std::move(error), finished] {
-                                       self->work(one, lost, last, error);
+        workers.push_back(Worker { std::thread([task = std::move(task), finished] {
+                                       task();
                                        finished->store(true);
                                    }),
             finished });
+    }
+
+    // Whether another may begin now, or go on (`mine` counts itself).
+    bool has_room(bool mine = false) const
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        return at_once == 0 || active.size() < static_cast<std::size_t>(at_once) + (mine ? 1 : 0);
     }
 
     std::pair<Outcome, std::string> ask(std::shared_ptr<Active> const& one);
     void work(std::shared_ptr<Active> const& one, int lost, Outcome last, std::string error);
     void conclude(std::shared_ptr<Active> const& one, Outcome outcome, std::string const& error);
     void retire(std::shared_ptr<Active> const& one);
-    bool resume(std::uint64_t id);
+    bool resume(std::uint64_t id, bool now);
+    bool begin(std::uint64_t id);
+    void next_turns();
 };
 
 namespace {
@@ -376,6 +400,11 @@ public:
             if (type && entry.content_type.empty())
                 entry.content_type = *type;
         });
+        // One too many, and one that can be gone on with later: it waits.
+        if (m_navigation && serves_ranges && !validator.empty() && !m_state->has_room(true)) {
+            m_active->stop.store(Stop::Wait);
+            m_state->list->update(m_active->id, [](DownloadEntry& entry) { entry.state = DownloadState::Waiting; });
+        }
         m_accepted = true;
         unlist.keep = true;
         if (m_navigation && m_taken)
@@ -425,6 +454,8 @@ public:
             m_outcome = Outcome::Done;
         else if (stop == Stop::Pause)
             m_outcome = Outcome::Paused;
+        else if (stop == Stop::Wait)
+            m_outcome = Outcome::Waiting;
         else if (stop == Stop::Shutdown)
             m_outcome = Outcome::Shutdown;
         else if (m_disk_failed || !written) {
@@ -607,7 +638,7 @@ void DownloadManager::State::work(std::shared_ptr<Active> const& one, int lost, 
             break;
         }
         for (int i = 1; i < lost; ++i)
-            wait_ms *= 3;
+            wait_ms = std::min(wait_ms * 3, longest_wait_ms);
         // The list says why it waits, and the wait ends early for a word
         // from the reader.
         list->update(one->id, [&](DownloadEntry& entry) { entry.error = error + " Trying again."; });
@@ -701,6 +732,12 @@ void DownloadManager::State::conclude(std::shared_ptr<Active> const& one, Outcom
             entry.bytes = received;
         });
         break;
+    case Outcome::Waiting:
+        list->update(one->id, [&](DownloadEntry& entry) {
+            entry.state = DownloadState::Waiting;
+            entry.bytes = received;
+        });
+        break;
     case Outcome::Canceled:
         delete_file(partial);
         list->update(one->id, [](DownloadEntry& entry) {
@@ -735,15 +772,47 @@ void DownloadManager::State::retire(std::shared_ptr<Active> const& one)
         auto const found = active.find(one->id);
         if (found != active.end() && found->second == one)
             active.erase(found);
-        idle.notify_all();
+        ++handing_on;
     }
     if (again)
-        resume(one->id);
+        resume(one->id, false);
+    next_turns();
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        --handing_on;
+        idle.notify_all();
+    }
     changed();
 }
 
-bool DownloadManager::State::resume(std::uint64_t id)
+// Those that wait begin, the oldest first, for as long as there is room.
+void DownloadManager::State::next_turns()
 {
+    std::lock_guard<std::mutex> const turn(turns);
+    std::vector<DownloadEntry> const listed = list->entries();
+    for (auto it = listed.rbegin(); it != listed.rend() && has_room(); ++it) {
+        if (it->state == DownloadState::Waiting)
+            begin(it->id);
+    }
+}
+
+// One that is listed and not on its way is asked for.
+bool DownloadManager::State::begin(std::uint64_t id)
+{
+    std::shared_ptr<Active> const one = enlist(id);
+    if (!one)
+        return false;
+    list->update(id, [](DownloadEntry& entry) {
+        entry.state = DownloadState::Downloading;
+        entry.error.clear();
+    });
+    launch(one, 0, Outcome::None, {});
+    return true;
+}
+
+bool DownloadManager::State::resume(std::uint64_t id, bool now)
+{
+    std::lock_guard<std::mutex> const turn(turns);
     std::optional<DownloadEntry> const listed = list->find(id);
     if (!listed || listed->state == DownloadState::Done)
         return false;
@@ -758,14 +827,14 @@ bool DownloadManager::State::resume(std::uint64_t id)
             return true;
         }
     }
-    std::shared_ptr<Active> const one = enlist(id);
-    if (!one)
+    if (!now && !has_room()) {
+        list->update(id, [](DownloadEntry& entry) {
+            entry.state = DownloadState::Waiting;
+            entry.error.clear();
+        });
+    } else if (!begin(id)) {
         return false;
-    list->update(id, [](DownloadEntry& entry) {
-        entry.state = DownloadState::Downloading;
-        entry.error.clear();
-    });
-    launch(one, 0, Outcome::None, {});
+    }
     changed();
     return true;
 }
@@ -826,6 +895,22 @@ void DownloadManager::set_retries(int count, int first_wait_ms)
     m_state->first_wait_ms = std::max(0, first_wait_ms);
 }
 
+void DownloadManager::set_retry_count(int count)
+{
+    std::lock_guard<std::mutex> const lock(m_state->mutex);
+    m_state->retries = std::max(0, count);
+}
+
+void DownloadManager::set_at_once(int count)
+{
+    {
+        std::lock_guard<std::mutex> const lock(m_state->mutex);
+        m_state->at_once = std::max(0, count);
+    }
+    m_state->next_turns();
+    m_state->changed();
+}
+
 std::uint64_t DownloadManager::start(net::Url const& url, std::string referrer, std::string container, std::string name)
 {
     if (m_state->folder().empty())
@@ -833,17 +918,20 @@ std::uint64_t DownloadManager::start(net::Url const& url, std::string referrer, 
     DownloadEntry entry;
     entry.file_name = name.empty() ? download_file_name(nullptr, url) : std::move(name);
     entry.url = url.serialize();
-    entry.state = DownloadState::Downloading;
     entry.time = m_state->now();
     entry.referrer = std::move(referrer);
     entry.container = std::move(container);
-    std::uint64_t const id = m_state->list->add(std::move(entry));
-    std::shared_ptr<Active> const one = m_state->enlist(id);
-    if (!one) {
-        m_state->list->remove(id);
-        return 0;
+    std::uint64_t id = 0;
+    {
+        std::lock_guard<std::mutex> const turn(m_state->turns);
+        bool const room = m_state->has_room();
+        entry.state = room ? DownloadState::Downloading : DownloadState::Waiting;
+        id = m_state->list->add(std::move(entry));
+        if (room && !m_state->begin(id)) {
+            m_state->list->remove(id);
+            return 0;
+        }
     }
-    m_state->launch(one, 0, Outcome::None, {});
     m_state->changed();
     return id;
 }
@@ -858,10 +946,17 @@ bool DownloadManager::pause(std::uint64_t id)
     {
         std::lock_guard<std::mutex> const lock(m_state->mutex);
         auto const found = m_state->active.find(id);
-        if (found == m_state->active.end() || found->second->stop.load() != Stop::None)
+        if (found == m_state->active.end()) {
+            // (One that waits its turn is not on its way to be stopped.)
+            std::optional<DownloadEntry> const listed = m_state->list->find(id);
+            if (!listed || listed->state != DownloadState::Waiting)
+                return false;
+        } else if (Stop const stop = found->second->stop.load(); stop != Stop::None && stop != Stop::Wait) {
             return false;
-        found->second->stop.store(Stop::Pause);
-        found->second->again.store(false);
+        } else {
+            found->second->stop.store(Stop::Pause);
+            found->second->again.store(false);
+        }
     }
     // Said at once: the bytes on their way stop at the next piece.
     m_state->list->update(id, [](DownloadEntry& entry) {
@@ -872,9 +967,67 @@ bool DownloadManager::pause(std::uint64_t id)
     return true;
 }
 
-bool DownloadManager::resume(std::uint64_t id)
+bool DownloadManager::resume(std::uint64_t id, bool now)
 {
-    return m_state->resume(id);
+    return m_state->resume(id, now);
+}
+
+std::size_t DownloadManager::pause_all()
+{
+    // (Those that wait first: one held up on its way would give them its turn.)
+    std::vector<DownloadEntry> const listed = m_state->list->entries();
+    std::size_t count = 0;
+    for (DownloadState const state : { DownloadState::Waiting, DownloadState::Downloading }) {
+        for (DownloadEntry const& entry : listed)
+            count += entry.state == state && pause(entry.id) ? 1 : 0;
+    }
+    return count;
+}
+
+std::size_t DownloadManager::resume_all()
+{
+    std::vector<DownloadEntry> const listed = m_state->list->entries();
+    std::size_t count = 0;
+    for (auto it = listed.rbegin(); it != listed.rend(); ++it)
+        count += it->state == DownloadState::Paused && resume(it->id) ? 1 : 0;
+    return count;
+}
+
+std::size_t DownloadManager::retry_failed()
+{
+    std::vector<DownloadEntry> const listed = m_state->list->entries();
+    std::size_t count = 0;
+    for (auto it = listed.rbegin(); it != listed.rend(); ++it)
+        count += it->state == DownloadState::Failed && !it->url.empty() && resume(it->id) ? 1 : 0;
+    return count;
+}
+
+void DownloadManager::look_for_files(std::size_t how_many)
+{
+    std::vector<DownloadEntry> looked_for;
+    for (DownloadEntry& entry : m_state->list->entries()) {
+        if (entry.state == DownloadState::Done && !entry.path.empty() && looked_for.size() < how_many)
+            looked_for.push_back(std::move(entry));
+    }
+    std::lock_guard<std::mutex> const lock(m_state->mutex);
+    // (One look at a time: a folder that does not answer holds up one thread.)
+    if (looked_for.empty() || m_state->closing || m_state->looking > 0)
+        return;
+    ++m_state->looking;
+    m_state->run([self = m_state, looked_for = std::move(looked_for)] {
+        for (DownloadEntry const& entry : looked_for) {
+            std::error_code error;
+            bool const missing = !std::filesystem::exists(entry.path, error);
+            if (missing != entry.missing)
+                self->list->update(entry.id, [missing](DownloadEntry& now) { now.missing = missing; });
+        }
+        {
+            std::lock_guard<std::mutex> const done(self->mutex);
+            --self->looking;
+            self->idle.notify_all();
+        }
+        self->changed();
+    });
 }
 
 bool DownloadManager::cancel(std::uint64_t id)
@@ -984,7 +1137,7 @@ double DownloadManager::speed(std::uint64_t id) const
 bool DownloadManager::busy() const
 {
     std::lock_guard<std::mutex> const lock(m_state->mutex);
-    return !m_state->active.empty();
+    return !m_state->active.empty() || m_state->handing_on > 0 || m_state->looking > 0;
 }
 
 bool DownloadManager::stopping() const
@@ -996,7 +1149,7 @@ bool DownloadManager::stopping() const
 void DownloadManager::wait_idle() const
 {
     std::unique_lock<std::mutex> lock(m_state->mutex);
-    m_state->idle.wait(lock, [this] { return m_state->active.empty(); });
+    m_state->idle.wait(lock, [this] { return m_state->active.empty() && m_state->handing_on == 0 && m_state->looking == 0; });
 }
 
 }

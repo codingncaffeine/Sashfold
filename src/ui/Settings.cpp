@@ -17,13 +17,15 @@ namespace {
 
 constexpr std::array<int, 17> zoom_levels { 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 };
 constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
+constexpr std::array<int, 6> at_once_choices { 0, 1, 2, 3, 5, 10 };
+constexpr std::array<int, 5> retry_choices { 0, 1, 3, 5, 10 };
 
 // The keys, in the order the file is written in: what a start opens first,
 // then what the reader sees, searches with and is protected by.
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 77> keys {
+constexpr std::array<std::string_view, 80> keys {
     "startup",
     "home-page",
     "home-button",
@@ -32,6 +34,9 @@ constexpr std::array<std::string_view, 77> keys {
     "ctrl-tab-recent",
     "downloads-folder",
     "ask-where-to-save",
+    "downloads-panel",
+    "downloads-at-once",
+    "download-retries",
     "open-pdfs",
     "default-zoom",
     "page-colors",
@@ -182,11 +187,12 @@ struct Switch {
     std::string_view key;
     bool Settings::* member;
 };
-constexpr std::array<Switch, 28> switches { {
+constexpr std::array<Switch, 29> switches { {
     { "home-button", &Settings::home_button },
     { "open-tabs-in-front", &Settings::open_tabs_in_front },
     { "ctrl-tab-recent", &Settings::ctrl_tab_recent },
     { "ask-where-to-save", &Settings::ask_where_to_save },
+    { "downloads-panel", &Settings::downloads_panel },
     { "open-pdfs", &Settings::open_pdfs },
     { "https-only", &Settings::https_only },
     { "keep-certificate-exceptions", &Settings::keep_certificate_exceptions },
@@ -249,7 +255,7 @@ std::optional<int> whole_number(std::string_view text)
 bool is_number_key(std::string_view key)
 {
     return key == "default-zoom" || key == "history-days" || key == "font-size" || key == "font-size-minimum" || key == "new-tab-dim"
-        || key == "new-tab-blur";
+        || key == "new-tab-blur" || key == "downloads-at-once" || key == "download-retries";
 }
 
 // The settings that are one word of a few.
@@ -313,6 +319,8 @@ bool has_control_or_space(std::string_view text, bool spaces_too)
 
 std::span<int const> zoom_choices() { return zoom_levels; }
 std::span<int const> history_day_choices() { return day_choices; }
+std::span<int const> downloads_at_once_choices() { return at_once_choices; }
+std::span<int const> download_retry_choices() { return retry_choices; }
 std::span<int const> font_size_choices() { return font_sizes; }
 std::span<int const> minimum_font_size_choices() { return minimum_font_sizes; }
 
@@ -472,6 +480,17 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
             return false;
         }
         settings.default_zoom = *percent;
+        return true;
+    }
+    if (key == "downloads-at-once" || key == "download-retries") {
+        bool const at_once = key == "downloads-at-once";
+        std::span<int const> const offered = at_once ? downloads_at_once_choices() : download_retry_choices();
+        std::optional<int> const count = whole_number(value);
+        if (!count || std::find(offered.begin(), offered.end(), *count) == offered.end()) {
+            why_not = at_once ? "The number of downloads at once can be one of those listed." : "A download can be retried as often as one of the numbers listed.";
+            return false;
+        }
+        (at_once ? settings.downloads_at_once : settings.download_retries) = *count;
         return true;
     }
     if (key == "history-days") {
@@ -744,6 +763,10 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return settings.downloads_folder;
     if (key == "default-zoom")
         return std::to_string(settings.default_zoom);
+    if (key == "downloads-at-once")
+        return std::to_string(settings.downloads_at_once);
+    if (key == "download-retries")
+        return std::to_string(settings.download_retries);
     if (key == "history-days")
         return std::to_string(settings.history_days);
     if (key == "font-size")

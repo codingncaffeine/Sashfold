@@ -265,7 +265,8 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
                 field.text = part.value;
                 field.value_text = part.value;
             } else {
-                add(key + part.name, box, Role::Button, part.name, part.box, press_at(part.box), states);
+                NodeData& button = add(key + (part.key.empty() ? part.name : part.key), box, Role::Button, part.name, part.box, press_at(part.box), states);
+                button.value_text = part.value;
             }
         }
     }

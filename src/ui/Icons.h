@@ -39,6 +39,8 @@ enum class Icon {
     Window, // a window with its bar along the top: a tab that is open, to go to
     Download, // an arrow down into a tray: what has been downloaded
     Home, // a house: its roof, its walls and its door
+    Pause, // two upright bars: a download held up
+    Play, // a triangle pointing right: gone on with
 };
 
 // The icon `size` device px square, centered in `box`, in `color`.

@@ -382,6 +382,7 @@ add_library(sashfold_core STATIC
   src/ui/Downloads.cpp
   src/ui/AddonsPage.cpp
   src/ui/DownloadsPage.cpp
+  src/ui/DownloadsPanel.cpp
   src/ui/Forms.cpp
   src/ui/History.cpp
   src/ui/HistoryPage.cpp

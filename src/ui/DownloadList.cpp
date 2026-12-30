@@ -192,6 +192,7 @@ std::string DownloadList::json() const
         if (entry.state != DownloadState::Done) {
             out += std::string(", \"state\": ")
                 + (entry.state == DownloadState::Downloading ? "\"downloading\""
+                        : entry.state == DownloadState::Waiting ? "\"waiting\""
                         : entry.state == DownloadState::Paused ? "\"paused\""
                         : entry.state == DownloadState::Canceled ? "\"canceled\""
                                                                  : "\"failed\"");
@@ -253,6 +254,8 @@ bool DownloadList::restore(std::string_view json)
             entry.state = state == "paused" ? DownloadState::Paused : state == "canceled" ? DownloadState::Canceled : DownloadState::Failed;
             if (state == "downloading" && entry.error.empty())
                 entry.error = "It was still on its way when the browser was closed.";
+            if (state == "waiting" && entry.error.empty())
+                entry.error = "It was still waiting its turn when the browser was closed.";
             entry.total = static_cast<std::uint64_t>(number_of(value, "total"));
             entry.partial = text_of(value, "partial");
             entry.destination = text_of(value, "destination");

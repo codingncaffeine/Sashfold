@@ -241,6 +241,23 @@ void general_rows(Page& page, SettingsPageContent const& content)
                                     "question without choosing gives the download up."
                                   : "There is no file chooser on this desktop to ask with: files go to the folder above.",
         "download save as location prompt");
+    page.add_switch("downloads-panel", settings.downloads_panel, "Show downloads when one begins",
+        "The list under the downloads button opens by itself for a few seconds. Off, it opens only when you press the button.",
+        "download panel popup progress");
+    {
+        std::vector<std::pair<std::string, std::string>> counts;
+        for (int const count : downloads_at_once_choices())
+            counts.emplace_back(std::to_string(count), count == 0 ? std::string("No limit") : std::to_string(count));
+        page.add("Downloads at once", "The others wait for their turn and start by themselves.",
+            page.choices(counts, std::to_string(settings.downloads_at_once), "set=downloads-at-once&to=") + page.reset("downloads-at-once"),
+            "download limit queue parallel simultaneous");
+        std::vector<std::pair<std::string, std::string>> tries;
+        for (int const count : download_retry_choices())
+            tries.emplace_back(std::to_string(count), count == 0 ? std::string("Never") : count == 1 ? std::string("Once") : std::to_string(count) + " times");
+        page.add("Retry a lost download", "A download that loses its connection is tried again after a wait, which gets longer each time.",
+            page.choices(tries, std::to_string(settings.download_retries), "set=download-retries&to=") + page.reset("download-retries"),
+            "download retry resume connection");
+    }
     page.add_switch("open-pdfs", settings.open_pdfs, "Open PDFs in Sashfold", "Off, a PDF is saved like any other file.", "pdf viewer download");
 
     page.group("general", "Zoom");

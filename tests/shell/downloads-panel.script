@@ -1,0 +1,145 @@
+# The panel of the toolbar's downloads button: it opens by itself when a
+# download begins and goes away after a while; a row says how a file stands
+# and has the buttons for what can be done with it; the settings say how many
+# come at once and whether it opens by itself.
+# (Speeds are the wall clock's, so no row of a file on its way is read whole.)
+resize 1200 820
+downloads-folder
+open downloads-links.html
+assert-downloads-panel shut
+
+# A download begins: the panel is there, and holds nothing of the reader's.
+# Six seconds after the last news it is gone.
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+advance 100
+assert-downloads downloads-ledger.bin [downloading]
+assert-downloads-panel by itself
+assert-told button: Pause downloads-ledger.bin
+assert-told button: Cancel downloads-ledger.bin
+assert-told button: Show all downloads
+advance 5000
+assert-downloads-panel by itself
+advance 2000
+assert-downloads-panel shut
+
+# The button opens it, and closes it; so does Escape, and a press elsewhere,
+# which does nothing more: the link under it is not followed.
+press-downloads
+assert-downloads-panel open
+press-downloads
+assert-downloads-panel shut
+press-downloads
+key escape
+assert-downloads-panel shut
+press-downloads
+advance 20000
+assert-downloads-panel open
+click-text ledgerlink
+assert-downloads-panel shut
+assert-title Links
+assert-downloads downloads-ledger.bin [downloading]
+
+# Held up and gone on with from where it stopped, by its buttons.
+press-downloads
+press-told button: Pause downloads-ledger.bin
+assert-downloads-panel open
+assert-downloads-rows downloads-ledger.bin: Paused · 1.0 KB of 2.5 KB
+assert-told button: Resume downloads-ledger.bin = Paused · 1.0 KB of 2.5 KB (focused)
+press-told button: Resume downloads-ledger.bin
+assert-downloads downloads-ledger.bin [downloading]
+
+# The row itself: the file is opened when it is whole.
+press-told button: downloads-ledger.bin
+assert-opened
+downloads-release
+assert-downloads downloads-ledger.bin
+assert-opened open downloads-ledger.bin
+assert-downloads-rows downloads-ledger.bin: 2.5 KB · Today, 9:41 AM
+
+# A whole one is opened, or shown in its folder, and the panel goes.
+press-told button: downloads-ledger.bin
+assert-opened open downloads-ledger.bin
+assert-downloads-panel shut
+press-downloads
+press-told button: Show in its folder: downloads-ledger.bin
+assert-opened show downloads-ledger.bin
+assert-downloads-panel shut
+
+# One that lost its connection says why, and is tried again from there.
+downloads-hold 1000
+download-retries 0
+downloads-lose 1
+right-click-text ledgerlink
+menu Download link
+assert-downloads (downloads-ledger (1).bin) | downloads-ledger.bin
+assert-downloads-rows downloads-ledger (1).bin: The connection was lost. | downloads-ledger.bin: 2.5 KB · Today, 9:41 AM
+downloads-release
+press-told button: Retry downloads-ledger (1).bin
+assert-downloads downloads-ledger (1).bin | downloads-ledger.bin
+
+# By the keyboard alone: down to the second row, along to its last button.
+key down
+key tab
+key tab
+assert-told button: Remove from the list: downloads-ledger.bin (focused)
+key enter
+assert-downloads downloads-ledger (1).bin
+key delete
+assert-downloads-button none
+assert-downloads-panel shut
+
+# One at a time: the others wait, and begin by themselves in their order;
+# one can be begun out of its turn. Several are held up and gone on with at
+# once.
+navigate about:settings
+navigate about:settings?set=downloads-at-once&to=1
+assert-profile-file settings.json "downloads-at-once": 1
+open downloads-links.html
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+click 100 700
+right-click-text ledgerlink
+menu Download link
+right-click-text ledgerlink
+menu Download link
+assert-downloads downloads-ledger.bin [waiting] | downloads-ledger.bin [waiting] | downloads-ledger (2).bin [downloading]
+press-told button: Pause all
+assert-downloads downloads-ledger.bin [paused] | downloads-ledger.bin [paused] | downloads-ledger (2).bin [paused]
+press-told button: Resume all
+assert-downloads downloads-ledger.bin [waiting] | downloads-ledger.bin [waiting] | downloads-ledger (2).bin [downloading]
+downloads-release
+assert-downloads downloads-ledger (4).bin | downloads-ledger (3).bin | downloads-ledger (2).bin
+
+# Turned off, it opens only when the button is pressed.
+key escape
+navigate about:settings
+navigate about:settings?set=downloads-panel&to=off
+assert-profile-file settings.json "downloads-panel": false
+open downloads-links.html
+right-click-text ledgerlink
+menu Download link
+assert-downloads downloads-ledger (5).bin | downloads-ledger (4).bin | downloads-ledger (3).bin | downloads-ledger (2).bin
+assert-downloads-panel shut
+press-downloads
+assert-downloads-panel open
+press-told button: Show all downloads
+assert-downloads-panel shut
+assert-title Downloads
+
+# The page of the whole list needs no panel over it: one that opened by
+# itself goes when the page comes to the front, and none opens there.
+navigate about:settings
+navigate about:settings?set=downloads-panel&to=on
+open downloads-links.html
+right-click-text ledgerlink
+menu Download link
+advance 100
+assert-downloads-panel by itself
+navigate about:downloads
+advance 100
+assert-title Downloads
+assert-downloads-panel shut
+assert-downloads-button plain

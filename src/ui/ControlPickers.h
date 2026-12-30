@@ -25,6 +25,7 @@ struct PickerPart {
     enum class Kind : std::uint8_t { Button, Slider, Field, Choice } kind = Kind::Button;
     std::string group; // what a choice is one of
     std::string name;
+    std::string key; // what tells it from others of its name; empty: the name does
     std::string value;
     Rect box;
     std::optional<double> now; // a slider's place, from 0 to `most`

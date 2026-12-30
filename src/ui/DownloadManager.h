@@ -12,6 +12,9 @@
 //   cancel    what had arrived is deleted; the entry stays, to be tried again
 //   retry     resume, for one that failed or was canceled
 //
+// Where the reader wants only so many on their way at once, the others wait
+// their turn and begin by themselves, the oldest first.
+//
 // A download that loses its connection is tried again by itself a few
 // times, each after a longer wait, before it is listed as failed. What the
 // list shows of each is in ui/DownloadList.h, which this writes to.
@@ -64,6 +67,11 @@ public:
     // itself, and the wait before the first of those tries; each later one
     // waits three times as long.
     void set_retries(int count, int first_wait_ms);
+    void set_retry_count(int count);
+    // How many may be on their way at once; 0: as many as are asked for. One
+    // that a navigation turned out to be is already coming when that is
+    // known: it waits only if it can be gone on with from the middle.
+    void set_at_once(int count);
 
     // A download begun on the reader's asking — a link saved, a picture, a
     // file downloaded again — under the name its response gives it, else
@@ -85,11 +93,21 @@ public:
     bool set_destination(std::uint64_t id, std::string path);
 
     bool pause(std::uint64_t id);
-    bool resume(std::uint64_t id);
+    // One that waits its turn is not kept waiting by it: `now`.
+    bool resume(std::uint64_t id, bool now = false);
     bool cancel(std::uint64_t id);
     // Off the list, stopped first when it is on its way; what had arrived
     // of one that is not whole is deleted, a file that is whole is left.
     bool remove(std::uint64_t id);
+
+    // Every one on its way or waiting is held up; every one held up goes on;
+    // every one that failed is tried again. How many there were.
+    std::size_t pause_all();
+    std::size_t resume_all();
+    std::size_t retry_failed();
+    // The files of those listed last that are whole are looked for where they
+    // were saved, on a thread of the manager's: DownloadEntry::missing.
+    void look_for_files(std::size_t how_many);
 
     // Bytes a second over the last few seconds; 0 for one that is not on
     // its way.

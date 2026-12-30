@@ -31,11 +31,15 @@ struct DownloadsRequest {
     std::optional<std::uint64_t> pause; // one on its way, held up
     std::optional<std::uint64_t> resume; // one held up, failed or canceled, gone on with
     std::optional<std::uint64_t> cancel; // one that is not whole, given up
+    std::optional<std::uint64_t> now; // one that waits its turn, begun at once
+    bool pause_all = false;
+    bool resume_all = false;
+    bool retry_failed = false;
     bool clear = false; // the whole list
 
     // Whether it does anything: such an address is not one to come back
     // to, and the entry keeps the view's.
-    bool acts() const { return open || show || again || remove || pause || resume || cancel || clear; }
+    bool acts() const { return open || show || again || remove || pause || resume || cancel || now || pause_all || resume_all || retry_failed || clear; }
 };
 
 DownloadsRequest downloads_request_of(std::optional<std::string> const& url_query);

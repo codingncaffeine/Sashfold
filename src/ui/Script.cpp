@@ -1343,6 +1343,14 @@ struct Runner {
             if (button.is_empty())
                 return fail("press-downloads: the toolbar has no downloads button");
             click(button.x + button.width / 2, button.y + button.height / 2, 1);
+        } else if (command == "assert-downloads-panel") {
+            // `assert-downloads-panel shut|open|by itself`: whether the
+            // downloads button's panel is there, and who opened it.
+            expect_equal("assert-downloads-panel", browser.downloads_panel_state(), argument);
+        } else if (command == "assert-downloads-rows") {
+            // `assert-downloads-rows <rows>`: what the panel says, each row
+            // "name: status", joined by " | ".
+            expect_equal("assert-downloads-rows", browser.downloads_panel_text(), argument);
         } else if (command == "press-chrome") {
             // `press-chrome home|site`: a press on the toolbar's Home
             // button, or on the dot at the address bar's left end, where

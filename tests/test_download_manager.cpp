@@ -3,6 +3,8 @@
 #include "ui/DownloadList.h"
 #include "ui/DownloadManager.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +14,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 // The download manager: a file written as it arrives and named when it is
@@ -564,6 +567,135 @@ int main()
             CHECK_EQ(after[0].error, std::string("It was still on its way when the browser was closed."));
             CHECK(after[0].ranges);
         }
+    }
+
+    // One at a time: the others wait, and begin in the order they were asked
+    // for; never two at once.
+    {
+        Bench b("turns");
+        std::atomic<std::size_t> most { 0 };
+        b.server.between = [&](std::size_t) {
+            std::size_t const now = b.list->downloading();
+            for (std::size_t was = most.load(); was < now && !most.compare_exchange_weak(was, now);) { }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        b.manager->set_at_once(1);
+        for (int i = 1; i <= 5; ++i)
+            CHECK_EQ(b.manager->start(b.url("/files/" + std::to_string(i) + ".bin"), "", ""), static_cast<std::uint64_t>(i));
+        CHECK(b.entry(5).state == DownloadState::Waiting);
+        b.manager->wait_idle();
+        CHECK_EQ(most.load(), std::size_t { 1 });
+        CHECK_EQ(b.server.requests(), std::size_t { 5 });
+        for (std::size_t i = 0; i < 5; ++i) {
+            CHECK(b.entry(i + 1).state == DownloadState::Done);
+            CHECK_EQ(b.server.request(i).url.serialize_path(), "/files/" + std::to_string(i + 1) + ".bin");
+        }
+    }
+
+    // While one is held on its way: one that waits is begun out of its turn,
+    // given up without being asked for, or held up; all are held up and gone
+    // on with together; and more room is taken at once.
+    {
+        Bench b("room");
+        std::atomic<bool> hold { true };
+        b.server.between = [&](std::size_t) {
+            for (int i = 0; i < 5000 && hold.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        auto const until = [](std::function<bool()> const& met) {
+            for (int i = 0; i < 5000 && !met(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return met();
+        };
+        b.manager->set_at_once(1);
+        for (int i = 1; i <= 4; ++i)
+            b.manager->start(b.url("/files/" + std::to_string(i) + ".bin"), "", "");
+        CHECK(b.manager->resume(3, true));
+        CHECK(b.entry(3).state == DownloadState::Downloading);
+        CHECK(b.manager->cancel(2));
+        CHECK(b.entry(2).state == DownloadState::Canceled);
+        CHECK(b.manager->pause(4));
+        CHECK(b.entry(4).state == DownloadState::Paused);
+        CHECK(b.manager->resume(4));
+        CHECK(b.entry(4).state == DownloadState::Waiting);
+        CHECK(until([&] { return b.server.requests() == 2; }));
+        CHECK_EQ(b.manager->pause_all(), std::size_t { 3 });
+        hold = false;
+        b.manager->wait_idle();
+        for (std::uint64_t const id : { 1, 3, 4 })
+            CHECK(b.entry(id).state == DownloadState::Paused);
+        CHECK_EQ(b.server.requests(), std::size_t { 2 }); // none was given the turn of one held up
+        hold = true;
+        CHECK_EQ(b.manager->resume_all(), std::size_t { 3 });
+        CHECK_EQ(b.list->downloading(), std::size_t { 1 });
+        b.manager->set_at_once(0);
+        CHECK_EQ(b.list->downloading(), std::size_t { 3 });
+        hold = false;
+        b.manager->wait_idle();
+        for (std::uint64_t const id : { 1, 3, 4 }) {
+            CHECK(b.entry(id).state == DownloadState::Done);
+            CHECK(read_all(b.entry(id).path) == b.server.content);
+        }
+    }
+
+    // A navigation that turned out to be a download is already coming. Over
+    // the limit it waits when it can be gone on with from the middle, and
+    // comes to its end when it cannot.
+    for (bool const ranges : { true, false }) {
+        Bench b(ranges ? "navigation-waits" : "navigation-goes-on");
+        std::atomic<bool> hold { true };
+        b.server.between = [&](std::size_t) {
+            for (int i = 0; i < 5000 && hold.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        b.manager->set_at_once(1);
+        b.manager->start(b.url("/files/first.bin"), "", "");
+        for (int i = 0; i < 5000 && b.server.requests() == 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        b.server.ranges = ranges;
+        std::uint64_t taken = 0;
+        DownloadManager::Request request;
+        request.url = b.url("/files/second.bin");
+        std::shared_ptr<net::BodySink> const sink = b.manager->navigation_sink("", "", [&](std::uint64_t id) { taken = id; });
+        if (!ranges)
+            hold = false;
+        b.server(request, sink);
+        CHECK_EQ(taken, std::uint64_t { 2 });
+        CHECK(b.entry(2).state == (ranges ? DownloadState::Waiting : DownloadState::Done));
+        hold = false;
+        b.manager->wait_idle();
+        CHECK(b.entry(1).state == DownloadState::Done);
+        CHECK(b.entry(2).state == DownloadState::Done);
+        CHECK(read_all(b.entry(2).path) == b.server.content);
+        CHECK_EQ(b.server.requests(), std::size_t { ranges ? 3u : 2u });
+    }
+
+    // Every one that failed is tried again; and a file that is gone from
+    // where it was saved is found to be, and found again.
+    {
+        Bench b("failed-and-gone");
+        b.manager->set_retry_count(0);
+        b.server.lost_after = { 1000, 2000 };
+        b.manager->start(b.url("/files/1.bin"), "", "");
+        b.manager->wait_idle();
+        b.manager->start(b.url("/files/2.bin"), "", "");
+        b.manager->wait_idle();
+        CHECK(b.entry(1).state == DownloadState::Failed && b.entry(2).state == DownloadState::Failed);
+        CHECK_EQ(b.server.requests(), std::size_t { 2 }); // tried once each
+        CHECK_EQ(b.manager->retry_failed(), std::size_t { 2 });
+        b.manager->wait_idle();
+        CHECK(b.entry(1).state == DownloadState::Done && b.entry(2).state == DownloadState::Done);
+
+        fs::path const saved = b.entry(1).path;
+        fs::rename(saved, b.folder / "elsewhere");
+        b.manager->look_for_files(6);
+        b.manager->wait_idle();
+        CHECK(b.entry(1).missing);
+        CHECK(!b.entry(2).missing);
+        fs::rename(b.folder / "elsewhere", saved);
+        b.manager->look_for_files(6);
+        b.manager->wait_idle();
+        CHECK(!b.entry(1).missing);
     }
 
     // With nowhere to download to, nothing is begun.

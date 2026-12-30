@@ -972,6 +972,10 @@ public:
     // The picker a control of that page has open (a color's, a date's), as a
     // reader of the screen is told of it; none when none is open.
     std::optional<PickerTold> picker_told() const;
+    // The panel of the downloads button: "shut", "open" where the reader has
+    // it, "by itself" where a download opened it; and its rows in words.
+    std::string downloads_panel_state() const;
+    std::string downloads_panel_text() const;
     void press_dialog(std::string_view control);
     void select_tab(std::size_t index);
     // The tab closed last comes back where it stood, with its history; a

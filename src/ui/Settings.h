@@ -58,6 +58,9 @@ struct Settings {
     bool ctrl_tab_recent = false; // Ctrl+Tab goes through the tabs by when each was last looked at
     std::string downloads_folder; // empty: the desktop's own downloads folder
     bool ask_where_to_save = false; // each file's place and name are asked for
+    bool downloads_panel = true; // the toolbar's list of downloads opens by itself when one begins
+    int downloads_at_once = 0; // one of downloads_at_once_choices(); 0: as many as are asked for
+    int download_retries = 3; // how often one whose connection was lost is tried again, one of download_retry_choices()
     bool open_pdfs = true; // a PDF is shown in the window; off: it is saved like any file
     int default_zoom = 100; // percent, one of zoom_choices()
     Colors page_colors = Colors::Auto;
@@ -180,6 +183,8 @@ struct Settings {
 // the order they are offered.
 std::span<int const> zoom_choices();
 std::span<int const> history_day_choices();
+std::span<int const> downloads_at_once_choices();
+std::span<int const> download_retry_choices();
 std::span<int const> font_size_choices();
 std::span<int const> minimum_font_size_choices();
 // The proxy settings the network is given (net/Proxy.h) for these settings,

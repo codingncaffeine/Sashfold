@@ -250,6 +250,16 @@ int main()
             CHECK(read[0].state == DownloadState::Failed);
         }
         CHECK_EQ(back.downloading(), std::size_t { 0 });
+        // One that was waiting its turn is read back to be tried again too.
+        DownloadList queue;
+        DownloadEntry next;
+        next.file_name = "next.bin";
+        next.state = DownloadState::Waiting;
+        queue.add(next);
+        CHECK(back.restore(queue.json()));
+        CHECK(back.size() == 1 && back.entries()[0].state == DownloadState::Failed);
+        CHECK(back.size() == 1 && back.entries()[0].error == "It was still waiting its turn when the browser was closed.");
+        CHECK(back.restore(json));
 
         CHECK_EQ(list.clear(0, std::numeric_limits<std::int64_t>::max()), std::size_t { 2 });
         CHECK_EQ(names_of(list.entries()), std::string("held.zip big.iso"));

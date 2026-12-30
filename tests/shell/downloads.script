@@ -33,13 +33,14 @@ open downloads-ledger.bin
 assert-title Reading
 assert-downloads downloads-ledger.bin | downloads-report.bin
 
-# The button's menu: the latest files first, each with its size, then the
-# way to the whole list; looking at it is having seen the news. Choosing a
-# file asks the desktop to open it.
+# The button's panel: the latest files first, each with its size and when it
+# arrived; looking at it is having seen the news. A press on a file asks the
+# desktop to open it.
+press-downloads
 press-downloads
 assert-downloads-button plain
-assert-menu downloads-ledger.bin | downloads-report.bin | - | Show all downloads
-menu downloads-report.bin
+assert-downloads-rows downloads-ledger.bin: 2.5 KB · Today, 9:42 AM | downloads-report.bin: 18 bytes · Today, 9:41 AM
+press-told button: downloads-report.bin
 assert-opened open downloads-report.bin
 assert-status Asked your desktop to open downloads-report.bin.
 assert-opened

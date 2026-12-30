@@ -28,6 +28,7 @@ namespace sashfold::ui {
 enum class DownloadState : std::uint8_t {
     Done, // the file is whole and where `path` says
     Downloading,
+    Waiting, // its turn has not come: as many are on their way as the reader wants at once
     Paused, // by the reader; what has arrived is kept
     Failed, // `error` says why; what had arrived is kept when it can be gone on from
     Canceled, // by the reader; nothing of it is kept
@@ -56,8 +57,11 @@ struct DownloadEntry {
     std::string validator;
     std::string referrer;
     std::string container;
+    // The file was whole and is not where it was saved any more, when it was
+    // last looked for (DownloadManager::look_for_files). Not kept.
+    bool missing = false;
 
-    bool unfinished() const { return state == DownloadState::Downloading || state == DownloadState::Paused; }
+    bool unfinished() const { return state == DownloadState::Downloading || state == DownloadState::Waiting || state == DownloadState::Paused; }
 };
 
 class DownloadList {
