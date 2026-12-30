@@ -330,13 +330,14 @@ center { text-align: -webkit-center }
 caption, th { text-align: center }
 hr { color: gray; border-style: inset; border-width: 1px; margin-block: 0.5em; margin-inline: auto; overflow: hidden }
 mark { background-color: Mark; color: MarkText }
-input, textarea, select, button { font-size: 13.333px; line-height: normal; font-family: sans-serif }
+input, textarea, select, button { font-size: 13.333px; line-height: normal; font-family: sans-serif; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0; text-shadow: none }
+input, textarea, select { text-align: start }
 input[type=hidden] { display: none }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px }
 button, select, input[type=button i], input[type=submit i], input[type=reset i], input[type=file i], input[type=checkbox i], input[type=radio i], input[type=search i] { box-sizing: border-box }
 input, textarea, select { color: FieldText }
-button, input[type=button i], input[type=submit i], input[type=reset i] { color: ButtonText }
-button { display: inline-block; text-align: center; padding: 1px 6px; border: 2px outset ButtonBorder; background-color: ButtonFace; appearance: auto; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0 }
+button, input[type=button i], input[type=submit i], input[type=reset i] { color: ButtonText; text-align: center }
+button { display: inline-block; padding: 1px 6px; border: 2px outset ButtonBorder; background-color: ButtonFace; appearance: auto }
 textarea { white-space: pre-wrap }
 [dir=ltr i] { direction: ltr }
 [dir=rtl i] { direction: rtl }

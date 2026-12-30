@@ -2129,5 +2129,29 @@ int main()
         CHECK(g.column_gap_normal);
     }
 
+    // A field's words do not take after those around it (HTML, "Form
+    // controls" of the rendering section): they begin at its start, without
+    // the spacing, the case, the indent and the shadow of the page's own. A
+    // button's are in its middle; and a page that says otherwise is heard.
+    {
+        auto const document = html::parse_document(
+            "<!DOCTYPE html><style>.own { text-align: right; letter-spacing: 3px }</style><div style='text-align: center; "
+            "letter-spacing: 2px; word-spacing: 2px; text-transform: uppercase; text-indent: 9px; text-shadow: 1px 1px red'>"
+            "<input id=i><textarea id=t></textarea><select id=s></select><button id=b></button><input type=submit id=u>"
+            "<input id=o class=own><span id=p></span></div>");
+        css::StyleMap const styles = css::resolve_styles(*document);
+        for (std::string_view const id : { "i", "t", "s", "b", "u" }) {
+            ComputedStyle const& c = styles.at(find_by_id(*document, id));
+            CHECK(c.text_align == (id == "b" || id == "u" ? css::TextAlign::Center : css::TextAlign::Start));
+            CHECK(close(c.letter_spacing, 0) && close(c.word_spacing, 0) && close(c.text_indent.value, 0));
+            CHECK(c.text_transform == css::TextTransform::None);
+            CHECK(!c.text_shadow || c.text_shadow->empty());
+        }
+        ComputedStyle const& own = styles.at(find_by_id(*document, "o"));
+        CHECK(own.text_align == css::TextAlign::Right && close(own.letter_spacing, 3));
+        ComputedStyle const& plain = styles.at(find_by_id(*document, "p"));
+        CHECK(plain.text_align == css::TextAlign::Center && close(plain.letter_spacing, 2) && plain.text_shadow);
+    }
+
     return sashfold::test::report("style-resolver");
 }
