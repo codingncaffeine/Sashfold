@@ -48,6 +48,16 @@
 # prediction, MISMATCH with a wrong one, and say so when a plant lands nowhere.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
+# A planted tree is a whole build beside whatever else the machine is doing:
+# a quarter of the processors, fewer when half the free memory would not
+# hold that many compilers, at a low priority; and should memory run out all
+# the same, what this script started goes first.
+jobs=$(( $( (nproc --all || sysctl -n hw.ncpu || echo 8) 2>/dev/null | head -1) / 4 ))
+free_mb=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null)
+if [ -n "${free_mb:-}" ] && [ "$jobs" -gt $((free_mb / 2 / 1000)) ]; then jobs=$((free_mb / 2 / 1000)); fi
+[ "$jobs" -ge 1 ] || jobs=1
+{ echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null
+renice -n 10 -p $$ > /dev/null 2>&1
 build="build-controls"
 self_test=0
 files=()
@@ -116,7 +126,7 @@ run_control() {
     if [ "$count" != "1" ]; then echo "CONTROL $name: the plant did not land once (its text is found $count times) in $file"; return 1; fi
     if cmp -s "$root/$file" "$keep/$file"; then echo "CONTROL $name: the source is unchanged"; return 1; fi
     # shellcheck disable=SC2086
-    if ! cmake --build "$root/$build" --target sashfold sashfold_test_sans $target > "$logs/$name.build.log" 2>&1; then
+    if ! cmake --build "$root/$build" --parallel "$jobs" --target sashfold sashfold_test_sans $target > "$logs/$name.build.log" 2>&1; then
         echo "CONTROL $name: the planted tree did not BUILD ($logs/$name.build.log)"; return 1
     fi
     # Run from the logs folder, with the script and what its arguments name
@@ -196,7 +206,7 @@ for file in "${touched[@]:-}"; do
 done
 [ $clean -eq 1 ] && forget
 # shellcheck disable=SC2046
-cmake --build "$root/$build" --target sashfold $(printf '%s\n' "${targets[@]}" | sort -u) > "$logs/restore.build.log" 2>&1 \
+cmake --build "$root/$build" --parallel "$jobs" --target sashfold $(printf '%s\n' "${targets[@]}" | sort -u) > "$logs/restore.build.log" 2>&1 \
     || { echo "the restored tree did not build"; clean=0; }
 if [ $self_test -eq 1 ]; then
     [ $ok -eq 1 ] && [ $clean -eq 1 ] && echo "RUNNER SELF-TEST: ok (a match, a mismatch, a plant that landed nowhere and one whose text is there more than once each told apart; source restored)" && exit 0
