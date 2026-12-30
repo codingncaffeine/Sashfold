@@ -2188,6 +2188,40 @@ function sideCall(name)
         return ask("sidePanel." + name, { details: details === null || details === undefined ? {} : details });
     });
 }
+if (manifest().omnibox !== undefined && manifest().omnibox !== null) {
+    // The address bar, once the extension's keyword is typed in it. The
+    // listeners of a change are each given the function that sends rows.
+    const rows = function (given) {
+        if (!ArrayIsArray(given) || !given.every(function (row) {
+                return row !== null && typeof row === "object" && typeof row.content === "string" && row.content !== ""
+                    && typeof row.description === "string" && row.description !== "";
+            }))
+            throw new Error_("Error in invocation of omnibox.sendSuggestions: each suggestion needs a content and a description.");
+        return given.map(function (row) { return { content: row.content, description: row.description, deletable: row.deletable === true }; });
+    };
+    const changed = makeEvent();
+    named.set("omnibox.onInputChanged", ObjectAssign({}, changed, {
+        fire(text, id) {
+            return changed.fire(text, function (given) {
+                callBack(ask("omnibox.sendSuggestions", { id, rows: rows(given) }), function () {});
+            });
+        },
+    }));
+    waiting_namespaces.omnibox = {
+        DescriptionStyleType: names("url", "match", "dim"),
+        OnInputEnteredDisposition: names("currentTab", "newForegroundTab", "newBackgroundTab"),
+        setDefaultSuggestion: method(function (suggestion) {
+            if (suggestion === null || typeof suggestion !== "object" || typeof suggestion.description !== "string")
+                throw new Error_("Error in invocation of omnibox.setDefaultSuggestion: the suggestion needs a description.");
+            return ask("omnibox.setDefaultSuggestion", { description: suggestion.description }).then(function () {});
+        }),
+        onInputStarted: namedEvent("omnibox.onInputStarted"),
+        onInputChanged: changed.event,
+        onInputEntered: namedEvent("omnibox.onInputEntered"),
+        onInputCancelled: namedEvent("omnibox.onInputCancelled"),
+        onDeleteSuggestion: namedEvent("omnibox.onDeleteSuggestion"),
+    };
+}
 if (asksFor("sidePanel")) {
     waiting_namespaces.sidePanel = {
         setOptions: sideCall("setOptions"),

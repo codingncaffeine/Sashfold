@@ -174,9 +174,12 @@ void Browser::Impl::suggest(bool may_complete)
     std::string const typed = trim(address);
     if (!address_focus || typed.empty() || engine_self) {
         suggesting = false;
+        leave_keyword();
         dirty.mark();
         return;
     }
+    if (suggest_from_extension())
+        return;
     // What the reader has the bar offer, and whether it writes ahead.
     Settings const set = settings();
     std::vector<HistorySuggestion> const visited
@@ -308,17 +311,23 @@ void Browser::Impl::move_suggestion(int delta)
     std::size_t const count = suggestions.size();
     suggestion_chosen = (suggestion_chosen + count + static_cast<std::size_t>(delta < 0 ? count - 1 : 1)) % count;
     Suggestion const& row = suggestions[suggestion_chosen];
-    address = suggestion_chosen == 0 ? address_typed : row.kind == Suggestion::Kind::Search ? row.title : row.url;
+    address = suggestion_chosen == 0 ? address_typed : row.kind == Suggestion::Kind::Search ? row.title
+        : row.kind == Suggestion::Kind::Extension                              ? row.detail
+                                                                               : row.url;
     caret = address.size();
     address_anchor = caret;
     dirty.mark();
 }
 
-void Browser::Impl::accept_suggestion(std::size_t index)
+void Browser::Impl::accept_suggestion(std::size_t index, std::string_view disposition)
 {
     if (index >= suggestions.size())
         return;
     Suggestion const row = suggestions[index];
+    if (row.kind == Suggestion::Kind::Extension) {
+        enter_keyword(row, disposition);
+        return;
+    }
     close_suggestions();
     blur_address();
     switch (row.kind) {
@@ -339,7 +348,7 @@ std::string Browser::Impl::suggestions_text() const
         return out;
     for (std::size_t i = 0; i < suggestions.size(); ++i) {
         Suggestion const& row = suggestions[i];
-        static constexpr char const* kinds[] = { "go", "search", "tab", "bookmark", "history" };
+        static constexpr char const* kinds[] = { "go", "search", "tab", "bookmark", "history", "extension" };
         std::string words = std::string(kinds[static_cast<int>(row.kind)]) + ": " + row.title;
         if (!row.detail.empty())
             words += " \xE2\x80\x94 " + row.detail;

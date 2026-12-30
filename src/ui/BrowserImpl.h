@@ -1855,16 +1855,34 @@ struct Browser::Impl {
     // what the reader wrote, kept while a completion or a chosen row stands
     // in the field in its place.
     struct Suggestion {
-        enum class Kind { Go, Search, Tab, Bookmark, History } kind = Kind::Go;
-        std::string url; // where it leads; a search's own address
+        enum class Kind { Go, Search, Tab, Bookmark, History, Extension } kind = Kind::Go;
+        std::string url; // where it leads; a search's own address; what an extension is told
         std::string title; // what the row says first
         std::string detail; // and after it, dimmer
         std::size_t tab = 0; // Tab: which one
+        bool deletable = false; // Extension: it is told when the row is taken away
     };
     std::vector<Suggestion> suggestions;
     std::size_t suggestion_chosen = 0;
     bool suggesting = false;
     std::string address_typed;
+    // The extension the address bar is for just now, its keyword having
+    // been typed there, and what it offers (BrowserOmnibox.cpp).
+    struct KeywordRow {
+        std::string content; // what it is told when the row is taken
+        std::string description;
+        bool deletable = false;
+    };
+    struct KeywordUse {
+        std::string extension; // empty: the bar is nobody's
+        std::string keyword; // as the reader wrote it
+        std::string typed; // what it was last told of
+        std::uint64_t asked = 0; // by which number
+        std::vector<KeywordRow> rows;
+    };
+    KeywordUse keyword_use;
+    std::uint64_t keyword_questions = 0;
+    std::map<std::string, std::string> keyword_defaults; // extension → its words for the first row
     std::set<std::string> preconnected; // the hosts a completion has opened a connection to
     bool preconnects = true; // off for a script, which reaches for no network of its own accord
     // What the reader has set (ui/Settings.h): one store, the shell's and
@@ -4645,7 +4663,17 @@ struct Browser::Impl {
     // search's words — and the first row puts back what was typed.
     void move_suggestion(int delta);
 
-    void accept_suggestion(std::size_t index);
+    // `disposition`: where an extension is told to show what its row leads to.
+    void accept_suggestion(std::size_t index, std::string_view disposition = "currentTab");
+
+    // The bar while it is an extension's. The first: whether it is, the
+    // rows made and the extension told of what is written.
+    bool suggest_from_extension();
+    void tell_keyword(std::string const& extension, std::string_view event, std::string const& args_json);
+    void leave_keyword();
+    void enter_keyword(Suggestion const& row, std::string_view disposition);
+    void delete_keyword_row(std::size_t index);
+    ext::ApiAnswer keyword_call(ext::Installed const& installed, ext::Loaded const& loaded, std::string_view method, JsonValue const& args);
 
     // The rows as they are shown (for scripts): each "title — detail", the
     // chosen one in [brackets], joined by " | "; empty while the list is shut.

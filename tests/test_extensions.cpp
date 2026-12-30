@@ -7,6 +7,7 @@
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
 #include "ext/Names.h"
+#include "ext/Omnibox.h"
 #include "core/Json.h"
 #include "core/Timeline.h"
 #include "ext/Api.h"
@@ -726,6 +727,16 @@ int main(int argc, char** argv)
             CHECK(held.set("local", large, gone, refusal));
             CHECK(!held.set("session", large, gone, refusal)); // the other areas keep their limits
         }
+        // --- The address bar's words ----------------------------------------------
+        CHECK_EQ(after_keyword("Look for it", "look").value_or("-"), std::string("for it"));
+        CHECK_EQ(after_keyword("look ", "look").value_or("-"), std::string());
+        CHECK_EQ(after_keyword("look  a", "look").value_or("-"), std::string(" a"));
+        CHECK(!after_keyword("look", "look") && !after_keyword("looks a", "look") && !after_keyword(" a", ""));
+        CHECK_EQ(plain_description("a <match>b <dim>c</dim></match><br/> &lt;&#100;&#x65;&gt;").value_or("-"), std::string("a b c <de>"));
+        for (char const* const bad : { "<match>a", "a</match>", "<a><b></a></b>", "a & b", "&nope;", "&#0;", "&#;", "a < b", "<>a</>" })
+            CHECK(!plain_description(bad));
+        CHECK_EQ(default_description("Find %s, %s", "x"), std::string("Find x, %s"));
+        CHECK_EQ(default_description("Find %s", ""), std::string("Find <input>"));
         // --- The addresses of a host ----------------------------------------------
         {
             Bus bus;

@@ -1049,6 +1049,8 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
 
     if (method.starts_with("action."))
         return extension_button_call(*installed, *extension, method, *args);
+    if (method.starts_with("omnibox."))
+        return keyword_call(*installed, *extension, method, *args);
     if (method.starts_with("sidePanel."))
         return side_panel_call(*installed, *extension, method, *args);
     if (method.starts_with("identity."))

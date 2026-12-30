@@ -897,6 +897,9 @@ add_test(NAME shell_extension_permissions
 add_test(NAME shell_javascript_links
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/javascript-links.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_keyword
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-keyword.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_extension_nested
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-nested.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

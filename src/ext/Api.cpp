@@ -748,7 +748,7 @@ bool is_shell_method(std::string_view method)
     if (Scripts::answers(method))
         return false; // the scripts an extension registers: the store's
     if (method.starts_with("downloads.") || method.starts_with("offscreen.") || method.starts_with("notifications.")
-        || method.starts_with("sidePanel.") || method.starts_with("identity.") || method == "permissions.request" || method == "permissions.remove")
+        || method.starts_with("sidePanel.") || method.starts_with("omnibox.") || method.starts_with("identity.") || method == "permissions.request" || method == "permissions.remove")
         return true; // the downloads are the shell's, the pages shown nowhere, the desktop's notices and what the reader is asked
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }

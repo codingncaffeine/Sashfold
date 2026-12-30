@@ -1,0 +1,81 @@
+# The address bar for an extension: its keyword and a space, and what
+# follows is told to it; its rows stand under the bar, and the one taken is
+# told to it too. The fixture is tests/fixtures/extensions/keyworded.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/keyworded
+assert-text Installed Keyworded 1.0.
+open extension-additions.html
+
+# The keyword alone is a word like any other; the space makes it the
+# extension's, whose name stands in the first row.
+key ctrl+l
+type look
+assert-offers [search: look — Search the web]
+type " "
+settle
+assert-offers [extension: Keyworded — look ]
+type a
+wait 200
+assert-offers [extension: Keyworded — look a] | extension: One <a> & more — look a/one | extension: Two — look a/two
+# Down the list and up again: the field shows each, and nothing new is told.
+key Down
+assert-address look a/one
+key Up
+assert-address look a
+# One that may be taken away.
+key Up
+assert-address look a/two
+key shift+Delete
+wait 100
+assert-address look a
+assert-offers [extension: Keyworded — look a] | extension: One <a> & more — look a/one
+# A description that is not well-formed is refused: what was there stays.
+type ?
+wait 200
+assert-offers [extension: Keyworded — look a?] | extension: One <a> & more — look a/one
+key Backspace
+wait 200
+key Down
+key Enter
+wait 300
+assert-focus page
+press-extension 0
+in-panel page-script chrome.runtime.sendMessage({}).then(heard => console.log(heard + " (end)"))
+wait 200
+in-panel assert-console started; changed "a"; deleted Two; changed "a?"; changed "a"; entered "a/one" currentTab on Additions (end)
+
+# Words of its own for the first row, with what is typed in them; a second
+# tab asked for; the keyword taken back, and the bar left.
+in-panel page-script chrome.runtime.sendMessage({ first: "Look for <match>%s</match>" }).then(said => console.log(said + " (end)"))
+wait 200
+in-panel assert-console set (end)
+in-panel page-script chrome.runtime.sendMessage({ first: "Look for <match>%s" }).then(said => console.log(said + " (end)"))
+wait 200
+in-panel assert-console Invalid XML (end)
+press-extension 0
+key ctrl+l
+type "LOOK "
+settle
+assert-offers [extension: Look for <input> — LOOK ]
+type b c
+wait 200
+assert-offers [extension: Look for b c — LOOK b c] | extension: One <b c> & more — LOOK b c/one | extension: Two — LOOK b c/two
+key alt+Enter
+wait 300
+key ctrl+l
+type "look "
+key Backspace
+type " "
+key Escape
+key Escape
+key ctrl+l
+type "look "
+key Escape
+key Escape
+wait 200
+press-extension 0
+in-panel page-script chrome.runtime.sendMessage({}).then(heard => console.log(heard + " (end)"))
+wait 200
+in-panel assert-console started; changed "b"; changed "b "; changed "b c"; entered "b c" newForegroundTab on Additions; started; cancelled; started; cancelled; started; cancelled (end)

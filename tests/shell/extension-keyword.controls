@@ -1,0 +1,27 @@
+# Planted-fault controls for tests/shell/extension-keyword.script: rows for what is no longer written are not shown, leaving the bar ends the extension's turn, a row taken lets the extension onto the page, and a description is read with its marks.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-keyword.script
+
+# Rows that answer what stood there earlier are shown all the same.
+control late
+file src/ui/BrowserOmnibox.cpp
+fails 37
+plant s~ \|\| asked->as_number\(\) != static_cast<double>\(keyword_use\.asked\)~~
+
+# The bar is left, and the extension is not told.
+control left
+file src/ui/BrowserOmnibox.cpp
+fails 81
+plant s~    tell_keyword\(extension, "onInputCancelled", \{\}\);\n~~
+
+# A row taken does not let the extension onto the page.
+control grant
+file src/ui/BrowserOmnibox.cpp
+fails 47
+plant s~        button_presses\[\{ extension, tab->id \}\] = page_identity\(tab->current\(\)->url\);~        (void)tab;~
+
+# The marks of a description are shown as they were written.
+control marks
+file src/ui/BrowserOmnibox.cpp
+fails 21 33 37 56 61 64
+plant s~chrome \? ext::plain_description\(words\(in, "description"\)\) : words~chrome ? std::optional<std::string>(words(in, "description")) : words~

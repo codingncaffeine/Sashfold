@@ -2501,6 +2501,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             Icon const icon = offered.kind == Suggestion::Kind::Search ? Icon::Search
                 : offered.kind == Suggestion::Kind::Tab                ? Icon::Window
                 : offered.kind == Suggestion::Kind::Bookmark           ? Icon::StarFilled
+                : offered.kind == Suggestion::Kind::Extension          ? Icon::Window
                                                                        : Icon::Page;
             int const size = t.tab_icon_size;
             Rect const icon_box { row.x + 2 * t.padding, row.y + (row.height - size) / 2, size, size };

@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Keyworded",
+  "version": "1.0",
+  "description": "A fixture that answers in the address bar after its keyword.",
+  "omnibox": {
+    "keyword": "look"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_title": "Keyworded",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

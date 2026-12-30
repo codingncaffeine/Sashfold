@@ -378,6 +378,7 @@ add_library(sashfold_core STATIC
   src/ui/BookmarksPage.cpp
   src/ui/Browser.cpp
   src/ui/BrowserAddress.cpp
+  src/ui/BrowserOmnibox.cpp
   src/ui/BrowserBookmarks.cpp
   src/ui/BrowserClipboard.cpp
   src/ui/BrowserControls.cpp
@@ -451,6 +452,7 @@ add_library(sashfold_core STATIC
   src/ext/Menus.cpp
   src/ext/Names.cpp
   src/ext/NativeHosts.cpp
+  src/ext/Omnibox.cpp
   src/ext/Requests.cpp
   src/ext/Scripts.cpp
   src/ext/Resources.cpp

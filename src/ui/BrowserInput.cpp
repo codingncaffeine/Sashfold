@@ -666,7 +666,9 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
                 press_in_address(x, modifiers.shift);
             break;
         case Hover::ZoomChip: step_zoom(0); break;
-        case Hover::Suggestion: accept_suggestion(hover_index); break;
+        case Hover::Suggestion:
+            accept_suggestion(hover_index, !modifiers.ctrl ? "currentTab" : modifiers.shift ? "newForegroundTab" : "newBackgroundTab");
+            break;
         case Hover::FindBox:
             blur_address();
             focus_find(true);
@@ -1475,7 +1477,7 @@ void Browser::Impl::edit_address(KeyEvent const& key)
     switch (key.key) {
     case Key::Enter: {
         if (suggesting && !suggestions.empty()) {
-            accept_suggestion(suggestion_chosen);
+            accept_suggestion(suggestion_chosen, key.alt ? "newForegroundTab" : "currentTab");
             break;
         }
         std::string const typed = address;
@@ -1489,6 +1491,7 @@ void Browser::Impl::edit_address(KeyEvent const& key)
             address = address_typed;
             caret = address.size();
             address_anchor = caret;
+            leave_keyword();
             close_suggestions();
             break;
         }
@@ -1517,6 +1520,10 @@ void Browser::Impl::edit_address(KeyEvent const& key)
             caret = address.size();
             address_anchor = caret;
             suggest(false);
+            break;
+        }
+        if (key.shift && suggesting && suggestion_chosen < suggestions.size() && suggestions[suggestion_chosen].deletable) {
+            delete_keyword_row(suggestion_chosen);
             break;
         }
         if (from != to)

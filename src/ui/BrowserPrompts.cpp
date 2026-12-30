@@ -473,6 +473,7 @@ void Browser::Impl::blur_address()
     address_focus = false;
     address_anchor = caret;
     address_dragging = false;
+    leave_keyword();
     close_suggestions();
     dirty.mark();
 }
