@@ -378,6 +378,8 @@ add_test(NAME shell_top_layer
 add_test(NAME shell_clicks
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/clicks.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_pickers_told
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/pickers-told.script)
 add_test(NAME shell_field_message
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/field-message.script)
 # A video's frames painted alone; it stops, passing, without a video decoder.

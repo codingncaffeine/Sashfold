@@ -123,8 +123,6 @@ public:
         read(m_value);
     }
 
-    std::string name() const override { return "Color"; }
-
     void press(int x, int y) override
     {
         for (std::size_t i = 0; i < m_chips.size(); ++i) {
@@ -176,6 +174,50 @@ public:
     }
 
 protected:
+    std::string name() const override { return "Color"; }
+
+    std::vector<PickerPart> parts() const override
+    {
+        auto const percent = [](double share) { return std::to_string(std::lround(share * 100)) + "%"; };
+        auto const slider = [this](char const* name, std::string value, Rect const& box, double now, double most, Stop stop) {
+            PickerPart part;
+            part.kind = PickerPart::Kind::Slider;
+            part.name = name;
+            part.value = std::move(value);
+            part.box = box;
+            part.now = std::round(now);
+            part.most = most;
+            part.focused = m_focus == stop;
+            return part;
+        };
+        std::vector<PickerPart> out;
+        // (Two ways to go in one square: the place told is the saturation's,
+        // and the words tell both.)
+        out.push_back(slider("Saturation and brightness", "saturation " + percent(m_hsv.saturation) + ", brightness " + percent(m_hsv.value), m_square,
+            m_hsv.saturation * 100, 100, Stop::Square));
+        out.push_back(slider("Hue", std::to_string(std::lround(m_hsv.hue)) + " degrees", m_hues, m_hsv.hue, 360, Stop::Hue));
+        if (m_has_alpha)
+            out.push_back(slider("Opacity", percent(m_alpha), m_clear, m_alpha * 100, 100, Stop::Alpha));
+        PickerPart field;
+        field.kind = PickerPart::Kind::Field;
+        field.name = "Color value";
+        for (char32_t const c : m_typed)
+            append_utf8(field.value, c);
+        field.box = m_field;
+        field.focused = m_focus == Stop::Field;
+        out.push_back(std::move(field));
+        for (std::size_t i = 0; i < m_chips.size(); ++i) {
+            PickerPart chip;
+            chip.kind = PickerPart::Kind::Choice;
+            chip.group = "Colors";
+            chip.name = m_suggestions[i];
+            chip.box = m_chips[i];
+            chip.focused = m_focus == Stop::Chips && m_at == i;
+            out.push_back(std::move(chip));
+        }
+        return out;
+    }
+
     std::pair<int, int> size() const override
     {
         int const rows = static_cast<int>((m_suggestions.size() + 9) / 10);
@@ -471,11 +513,6 @@ public:
         m_focus = has_calendar() ? 0 : 1;
     }
 
-    std::string name() const override
-    {
-        return m_type == "month" ? "Month" : m_type == "week" ? "Week" : m_type == "time" ? "Time" : m_type == "date" ? "Date" : "Date and time";
-    }
-
     void press(int x, int y) override
     {
         if (m_earlier.contains(x, y) || m_later.contains(x, y)) {
@@ -537,6 +574,76 @@ public:
     }
 
 protected:
+    std::string name() const override
+    {
+        return m_type == "month" ? "Month" : m_type == "week" ? "Week" : m_type == "time" ? "Time" : m_type == "date" ? "Date" : "Date and time";
+    }
+
+    std::vector<PickerPart> parts() const override
+    {
+        std::vector<PickerPart> out;
+        auto const button = [&out](std::string name, Rect const& box) {
+            PickerPart part;
+            part.name = std::move(name);
+            part.box = box;
+            out.push_back(std::move(part));
+        };
+        if (has_calendar()) {
+            Day const shown = day_at(m_day);
+            bool const months = m_type == "month";
+            bool const weeks = m_type == "week";
+            button(months ? "Previous year" : "Previous month", m_earlier);
+            button(months ? "Next year" : "Next month", m_later);
+            for (std::size_t i = 0; i < m_cells.size(); i += weeks ? 7 : 1) {
+                Cell const& cell = m_cells[i];
+                Day const day = day_at(cell.day);
+                std::string const month(month_long[static_cast<std::size_t>(day.month - 1)]);
+                PickerPart part;
+                part.kind = PickerPart::Kind::Choice;
+                part.group = months ? std::to_string(shown.year)
+                                    : std::string(month_long[static_cast<std::size_t>(shown.month - 1)]) + " " + std::to_string(shown.year);
+                part.box = cell.box;
+                if (weeks) {
+                    part.box.width *= 7;
+                    std::string const written = dom::forms::date_like_text("week", static_cast<double>(cell.day) * day_ms).value_or(""); // 2026-W53
+                    std::size_t const at = written.find("-W");
+                    if (at == std::string::npos)
+                        continue;
+                    std::string const number = written.substr(at + 2);
+                    part.name = "Week " + (number.starts_with('0') ? number.substr(1) : number) + ", " + written.substr(0, at);
+                } else if (months) {
+                    part.name = month + " " + std::to_string(day.year);
+                } else {
+                    part.name = std::string(js::intl_data::weekday_long[static_cast<std::size_t>(weekday_of(cell.day))]) + ", " + month + " "
+                        + std::to_string(day.day) + ", " + std::to_string(day.year);
+                }
+                bool const here = weeks ? cell.day == monday_of(m_day) : cell.day == m_day;
+                part.focused = here && m_focus == 0;
+                part.chosen = here && m_chosen;
+                part.disabled = !allowed(cell.day);
+                out.push_back(std::move(part));
+            }
+        }
+        for (std::size_t c = 0; c < m_columns.size(); ++c) {
+            Column const& column = m_columns[c];
+            for (auto const& [box, number] : column.rows) {
+                PickerPart part;
+                part.kind = PickerPart::Kind::Choice;
+                part.group = column.part == Part::Hour ? "Hour" : column.part == Part::Minute ? "Minute" : column.part == Part::Second ? "Second" : "AM or PM";
+                part.name = part_text(column.part, number);
+                part.box = box;
+                bool const here = number == part_now(column.part);
+                part.focused = here && m_focus == static_cast<int>(c) + 1;
+                part.chosen = here && m_chosen;
+                out.push_back(std::move(part));
+            }
+        }
+        button("Clear", m_clear);
+        if (has_calendar())
+            button(m_type == "week" ? "This week" : m_type == "month" ? "This month" : "Today", m_now);
+        return out;
+    }
+
     static constexpr int cell_wide = 32;
     static constexpr int cell_tall = 28;
     static constexpr int column_wide = 44;
@@ -662,14 +769,7 @@ protected:
                 bool const keyed = m_focus == static_cast<int>(c) + 1;
                 if (here)
                     target.fill_round_rect(box, px(6), keyed ? m_look.accent : m_look.highlight);
-                char text[8];
-                if (column.part == Part::Half)
-                    std::snprintf(text, sizeof text, "%s", number == 0 ? "AM" : "PM");
-                else if (column.part == Part::Hour)
-                    std::snprintf(text, sizeof text, "%d", number == 0 ? 12 : number);
-                else
-                    std::snprintf(text, sizeof text, "%02d", number);
-                draw_centered(target, decode_utf8(text), box, !here ? m_look.text : keyed ? on_accent : m_look.highlight_text);
+                draw_centered(target, decode_utf8(part_text(column.part, number)), box, !here ? m_look.text : keyed ? on_accent : m_look.highlight_text);
             }
         }
         draw_centered(target, U"Clear", m_clear, m_look.accent);
@@ -743,6 +843,15 @@ private:
         Rect box;
         std::vector<std::pair<Rect, int>> rows;
     };
+
+    static std::string part_text(Part part, int number)
+    {
+        if (part == Part::Half)
+            return number == 0 ? "AM" : "PM";
+        if (part == Part::Hour)
+            return std::to_string(number == 0 ? 12 : number);
+        return (number < 10 ? "0" : "") + std::to_string(number);
+    }
 
     static std::int64_t monday_of(std::int64_t day) { return day - (weekday_of(day) + 6) % 7; }
 

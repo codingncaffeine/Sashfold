@@ -780,6 +780,7 @@ struct Browser::Impl {
         platform::Cursor page_cursor = platform::Cursor::Arrow;
         std::optional<Rect> page_text_input;
         std::optional<FieldMessage> page_field_message; // what is told beside a field of the page's
+        std::optional<PickerTold> page_picker; // the picker a control of the page's has open
         Profile page_profile;
         Browser::EngineAccount page_account;
         bool page_loading = false;
@@ -1134,6 +1135,7 @@ struct Browser::Impl {
         platform::Cursor cursor = platform::Cursor::Arrow;
         std::optional<Rect> text_input_area;
         std::optional<FieldMessage> field_message;
+        std::optional<PickerTold> picker;
         Profile profile;
         Browser::EngineAccount account;
         bool loading = false;
@@ -6539,6 +6541,7 @@ struct Browser::Impl {
         said.modal = said.menu_open || hints_active;
         said.guards_leaving = tab.realm && tab.realm->guards_leaving();
         said.field_message = own_field_message();
+        said.picker = own_picker();
         said.find_status = find_status(tab);
         said.window_request = window_request;
         window_request = Browser::WindowRequest::None;
@@ -6656,6 +6659,7 @@ struct Browser::Impl {
             tab.page_field_message = std::move(said.field_message);
             changed = true;
         }
+        tab.page_picker = std::move(said.picker);
         tab.page_modal = said.modal;
         tab.page_menu_open = said.menu_open;
         if (tab.panel && (tab.panel_wants_width != said.wanted_width || tab.panel_wants_height != said.wanted_height)) {
@@ -7117,6 +7121,11 @@ struct Browser::Impl {
             Rect const& field = said.field_message->field;
             words += '\n' + said.field_message->text + ' ' + std::to_string(field.x) + ',' + std::to_string(field.y) + ','
                 + std::to_string(field.width) + ',' + std::to_string(field.height);
+        }
+        if (said.picker) {
+            words += '\n' + said.picker->name + ' ' + std::to_string(said.picker->box.x) + ',' + std::to_string(said.picker->box.y);
+            for (PickerPart const& part : said.picker->parts)
+                words += '\n' + part.name + '=' + part.value + (part.focused ? '*' : ' ') + (part.chosen ? '+' : ' ');
         }
         return words;
     }
@@ -27505,6 +27514,31 @@ struct Browser::Impl {
         return message;
     }
 
+    // The open picker of a control of this page's, and the one in the page
+    // in front, as above.
+    std::optional<PickerTold> own_picker()
+    {
+        return picker_placed() ? std::optional(open_picker->picker->told()) : std::nullopt;
+    }
+    std::optional<PickerTold> front_picker()
+    {
+        if (!pages_in_engines)
+            return engine_self ? std::nullopt : own_picker();
+        Tab const* const front = active_tab();
+        std::optional<PickerTold> told = front ? front->page_picker : std::nullopt;
+        if (told) {
+            Rect const content = layout_chrome().content;
+            auto const move = [&content](Rect& box) {
+                box.x += content.x;
+                box.y += content.y;
+            };
+            move(told->box);
+            for (PickerPart& part : told->parts)
+                move(part.box);
+        }
+        return told;
+    }
+
     // An element's box in the window: a control's, or what any other
     // element was laid out as.
     std::optional<Rect> element_rect(Tab& tab, dom::Element const& element) const
@@ -32212,6 +32246,7 @@ bool Browser::choose_menu_item(std::string const& label)
     return m_impl->choose_menu_item(label);
 }
 void Browser::open_main_menu() { m_impl->open_main_menu(); }
+bool Browser::main_menu_open() const { return m_impl->main_menu_open; }
 bool Browser::palette_open() const { return m_impl->palette_open; }
 std::string Browser::palette_selection() const { return m_impl->palette_selection(); }
 void Browser::set_theme_presets(std::vector<ThemePreset> presets)
@@ -33076,6 +33111,8 @@ std::string Browser::field_message() const
     std::optional<FieldMessage> const message = m_impl->front_field_message();
     return message && !field_message_box(*message, m_impl->layout_chrome().content, m_impl->chooser_look()).is_empty() ? message->text : std::string();
 }
+
+std::optional<PickerTold> Browser::picker_told() const { return m_impl->front_picker(); }
 
 DialogSheet const* Browser::dialog_sheet() { return m_impl->front_dialog() ? &m_impl->dialog_sheet : nullptr; }
 void Browser::press_dialog(std::string_view control)

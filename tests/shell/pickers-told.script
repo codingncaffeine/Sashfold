@@ -1,0 +1,59 @@
+# What a reader of the screen is told of the pickers that a page's controls
+# open, and of the message beside a field that a form refused: the parts are
+# there by name with the focus where the keys are, and pressing one from such
+# a tool does what a click on it does.
+resize 700 700
+open pickers-told.html
+assert-not-told dialog:
+
+focus-element day
+key alt+Down
+assert-told dialog: Date
+assert-told listbox: January 2026
+assert-told option: Wednesday, January 14, 2026 (focused, selected)
+assert-told option: Sunday, January 4, 2026 (disabled)
+key Right
+assert-told option: Thursday, January 15, 2026 (focused, selected)
+assert-told option: Wednesday, January 14, 2026
+press-told button: Next month
+assert-told listbox: February 2026
+assert-told option: Sunday, February 15, 2026 (focused)
+press-told option: Tuesday, February 17, 2026
+assert-value day 2026-02-17
+assert-not-told dialog:
+
+focus-element week
+key alt+Down
+assert-told option: Week 3, 2026 (focused, selected)
+key Escape
+assert-not-told option:
+
+focus-element hour
+key alt+Down
+assert-told dialog: Time
+assert-told option: 9 (focused, selected)
+key Tab
+key Down
+assert-told listbox: Minute
+assert-told option: AM (selected)
+press-told option: PM
+assert-told option: PM (focused, selected)
+key Escape
+
+focus-element color
+key Space
+assert-told dialog: Color
+assert-told slider: Saturation and brightness = saturation 100%, brightness 100% (focused)
+key Tab
+assert-told slider: Hue = 0 degrees (focused)
+key Right
+assert-told slider: Hue = 1 degrees (focused)
+assert-told slider: Opacity = 100%
+press-told option: #000000
+assert-told textbox: Color value = #000000
+key Escape
+
+click-text Send
+assert-told alert: Please fill out this field.
+type x
+assert-not-told alert:

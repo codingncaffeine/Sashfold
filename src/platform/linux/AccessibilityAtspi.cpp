@@ -1250,8 +1250,9 @@ void AtspiBridge::emit_chrome_events(std::shared_ptr<Snapshot const> const& befo
 {
     constexpr char const* object_events = "org.a11y.atspi.Event.Object";
     // The chrome says its own events (focus, states, text); its children
-    // are found changed by comparing the two snapshots, node by node.
-    for (a11y::Event const& event : events) {
+    // are found changed by comparing the two snapshots, node by node. What
+    // happened to a node that has just come is told once it is known.
+    auto const say = [&](a11y::Event const& event) {
         using Type = a11y::Event::Type;
         NodeData const* const node = m_window.chrome->find(event.node);
         NodeData const* const old = before->find(event.node);
@@ -1293,9 +1294,18 @@ void AtspiBridge::emit_chrome_events(std::shared_ptr<Snapshot const> const& befo
         case Type::SelectionChanged:
             emit(event.node, object_events, "SelectionChanged", "", 0, 0, dbus::Value::variant(dbus::Value::int32(0)));
             break;
+        case Type::ValueChanged:
+            if (node && offers_value(*node))
+                emit(event.node, object_events, "PropertyChange", "accessible-value", 0, 0,
+                    dbus::Value::variant(dbus::Value::float64(node->value_now.value_or(0))));
+            break;
         default:
             break;
         }
+    };
+    for (a11y::Event const& event : events) {
+        if (before->find(event.node))
+            say(event);
     }
     // Children: every chrome node present in both whose children differ.
     for (auto const& [id, node] : m_window.chrome->nodes) {
@@ -1312,6 +1322,10 @@ void AtspiBridge::emit_chrome_events(std::shared_ptr<Snapshot const> const& befo
                 emit(id, object_events, "ChildrenChanged", "add", static_cast<std::int32_t>(i), 0, dbus::Value::variant(reference_value(node->children[i])));
             }
         }
+    }
+    for (a11y::Event const& event : events) {
+        if (!before->find(event.node))
+            say(event);
     }
 }
 

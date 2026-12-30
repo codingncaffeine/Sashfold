@@ -610,6 +610,7 @@ struct Profile {
     double last_paint_ms = 0; // the most recent frame alone
 };
 
+struct PickerTold;
 class DialogSheet; // ui/DialogSheet.h
 class PageDialogs; // ui/PageDialogs.h
 
@@ -968,6 +969,9 @@ public:
     // What is told beside a field that a form refused, in the page in
     // front; empty when nothing is.
     std::string field_message() const;
+    // The picker a control of that page has open (a color's, a date's), as a
+    // reader of the screen is told of it; none when none is open.
+    std::optional<PickerTold> picker_told() const;
     void press_dialog(std::string_view control);
     void select_tab(std::size_t index);
     // The tab closed last comes back where it stood, with its history; a
@@ -1229,6 +1233,7 @@ public:
     // menu first: runs it, or opens its submenu. False when there is none.
     bool choose_menu_item(std::string const& label);
     void open_main_menu();
+    bool main_menu_open() const; // and not another menu, or a page's picker
 
     // --- Storage ------------------------------------------------------------
     // Every page's localStorage — an area per container and origin, kept

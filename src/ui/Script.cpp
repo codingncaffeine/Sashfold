@@ -2276,6 +2276,49 @@ struct Runner {
             // `assert-field-message <text>`: what is told beside the field a
             // form refused (nothing: no message is shown).
             expect_equal("assert-field-message", browser.field_message(), argument);
+        } else if (command == "assert-told" || command == "assert-not-told" || command == "press-told") {
+            // `assert-told <role>: <name>[ = <value>][ (<states>)]`: what a
+            // reader of the screen finds in the window outside the page,
+            // whole lines as printed when it is not there;
+            // `assert-not-told <text>`: no line has it in it;
+            // `press-told <role>: <name>` does what such a tool would.
+            ChromeAccessibility chrome;
+            platform::WindowState const window = chrome.build(browser, true);
+            std::vector<std::string> lines;
+            std::optional<a11y::NodeId> found;
+            for (auto const& [id, node] : window.chrome->nodes) {
+                std::string told = std::string(a11y::role_name(node->role)) + ": " + node->name;
+                if (command == "press-told" && told == argument)
+                    found = id;
+                if (!node->value_text.empty())
+                    told += " = " + node->value_text;
+                std::string states;
+                for (a11y::State const state : { a11y::State::Focused, a11y::State::Selected, a11y::State::Disabled }) {
+                    if ((node->states & a11y::state_bit(state)) != 0)
+                        states += (states.empty() ? "" : ", ") + std::string(a11y::state_name(state));
+                }
+                if (!states.empty())
+                    told += " (" + states + ")";
+                lines.push_back(std::move(told));
+            }
+            if (command == "press-told") {
+                if (!found)
+                    return fail("press-told: nothing is told as \"" + argument + "\"");
+                platform::WindowAction action;
+                action.node = *found;
+                action.action = "press";
+                chrome.perform(browser, action);
+                settle();
+                return;
+            }
+            bool const wanted = command == "assert-told";
+            bool const there = std::ranges::any_of(lines, [&](std::string const& one) { return wanted ? one == argument : one.find(argument) != std::string::npos; });
+            if (there != wanted) {
+                std::string all;
+                for (std::string const& one : lines)
+                    all += "\n    " + one;
+                return fail(command + ": \"" + argument + (wanted ? "\" is not told; what is:" : "\" is told:") + all);
+            }
         } else if (command == "assert-dialog") {
             // `assert-dialog <title> | <message> | <its controls, the one
             // with the focus in brackets> [| <the field>]` (nothing: no

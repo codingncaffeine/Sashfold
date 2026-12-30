@@ -2,6 +2,7 @@
 
 #include "core/Unicode.h"
 #include "ui/Browser.h"
+#include "ui/ControlPickers.h"
 #include "ui/DialogSheet.h"
 
 #include <algorithm>
@@ -205,7 +206,7 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
     {
         NodeData& menu = add("menu-button", toolbar, Role::Button, "Main menu", c.menu_button,
             [](Browser& b, platform::WindowAction const&) { b.open_main_menu(); },
-            bit(State::HasPopup) | bit(State::Expandable) | (browser.menu_open() ? bit(State::Expanded) : 0));
+            bit(State::HasPopup) | bit(State::Expandable) | (browser.main_menu_open() ? bit(State::Expanded) : 0));
         menu.has_popup = "menu";
     }
 
@@ -217,6 +218,55 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
             add("page-dialog-" + name, box, role, to_utf8(sheet->control_label(name)), rect,
                 [name](Browser& b, platform::WindowAction const&) { b.press_dialog(name); },
                 name == "silence" && sheet->silences() ? bit(State::Checked) : 0);
+        }
+    }
+
+    // What is wrong with a field that a form refused.
+    if (std::string const message = browser.field_message(); !message.empty())
+        add("field-message", frame, Role::Alert, message, c.content).live = "assertive";
+
+    // The picker a control has open: its parts, the choices in their lists.
+    if (std::optional<PickerTold> const picker = browser.picker_told()) {
+        NodeId const box = add("picker:" + picker->name, frame, Role::Dialog, picker->name, picker->box).id;
+        std::string group;
+        NodeId list = 0;
+        int lists = 0;
+        std::size_t place = 0;
+        for (PickerPart const& part : picker->parts) {
+            a11y::States const states = (part.focused ? bit(State::Focused) : 0) | (part.chosen ? bit(State::Selected) : 0)
+                | (part.disabled ? bit(State::Disabled) : 0);
+            std::string const key = "picker:" + picker->name + ":";
+            if (part.kind == PickerPart::Kind::Choice) {
+                if (list == 0 || part.group != group) {
+                    group = part.group;
+                    list = add(key + "list" + std::to_string(++lists), box, Role::ListBox, group, picker->box).id;
+                    place = 0;
+                }
+                NodeData& choice = add(key + std::to_string(lists) + ":" + part.name, list, Role::Option, part.name, part.box,
+                    part.disabled ? std::function<void(Browser&, platform::WindowAction const&)>() : press_at(part.box),
+                    states | bit(State::Focusable) | bit(State::Selectable), "select");
+                choice.pos_in_set = static_cast<int>(++place);
+                choice.set_size = static_cast<int>(std::ranges::count(picker->parts, group, &PickerPart::group));
+            } else if (part.kind == PickerPart::Kind::Slider) {
+                NodeData& slider = add(key + part.name, box, Role::Slider, part.name, part.box, {}, states | bit(State::Focusable));
+                slider.value_now = part.now;
+                slider.value_min = 0;
+                slider.value_max = part.most;
+                slider.value_text = part.value;
+            } else if (part.kind == PickerPart::Kind::Field) {
+                NodeData& field = add(key + part.name, box, Role::TextBox, part.name, part.box,
+                    [rect = part.box](Browser& b, platform::WindowAction const& action) {
+                        // A press chooses all that is in it.
+                        click(b, rect);
+                        if (action.action == "set-text")
+                            b.commit_text(action.text);
+                    },
+                    states | bit(State::Focusable) | bit(State::Editable), "focus");
+                field.text = part.value;
+                field.value_text = part.value;
+            } else {
+                add(key + part.name, box, Role::Button, part.name, part.box, press_at(part.box), states);
+            }
         }
     }
 
@@ -342,14 +392,26 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
     platform::WindowState state;
     signature = (window_active ? "active;" : "inactive;") + std::to_string(c.content.x) + "," + std::to_string(c.content.y) + ";";
     for (auto const& [id, node] : snapshot->nodes) {
-        signature += std::to_string(id) + node->name + node->text + std::to_string(node->states) + std::to_string(node->children.size())
+        signature += std::to_string(id) + node->name + node->text + node->value_text + std::to_string(node->states) + std::to_string(node->children.size())
             + std::to_string(node->bounds ? node->bounds->x + node->bounds->y * 7 + node->bounds->width * 13 : 0)
             + (node->caret ? std::to_string(*node->caret) : std::string()) + ";";
         if (!m_last)
             continue;
         NodeData const* const old = m_last->find(id);
-        if (!old)
+        if (!old) {
+            // What comes with the focus already on it takes it from
+            // wherever it was.
+            if ((node->states & bit(State::Focused)) != 0) {
+                a11y::Event event { a11y::Event::Type::StateChanged, id };
+                event.state = State::Focused;
+                event.on = true;
+                state.events.push_back(event);
+                state.events.push_back({ a11y::Event::Type::Focus, id });
+            }
             continue;
+        }
+        if (old->value_now != node->value_now || (node->value_now && old->value_text != node->value_text))
+            state.events.push_back({ a11y::Event::Type::ValueChanged, id });
         if (old->name != node->name)
             state.events.push_back({ a11y::Event::Type::NameChanged, id });
         for (State const s : { State::Focused, State::Selected, State::Checked, State::Expanded, State::Disabled }) {

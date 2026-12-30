@@ -20,6 +20,29 @@
 
 namespace sashfold::ui {
 
+// One thing in a picker, as a reader of the screen is told of it.
+struct PickerPart {
+    enum class Kind : std::uint8_t { Button, Slider, Field, Choice } kind = Kind::Button;
+    std::string group; // what a choice is one of
+    std::string name;
+    std::string value;
+    Rect box;
+    std::optional<double> now; // a slider's place, from 0 to `most`
+    double most = 0;
+    bool focused = false;
+    bool chosen = false;
+    bool disabled = false;
+
+    bool operator==(PickerPart const&) const = default;
+};
+struct PickerTold {
+    std::string name;
+    Rect box;
+    std::vector<PickerPart> parts;
+
+    bool operator==(PickerTold const&) const = default;
+};
+
 class ControlPicker {
 public:
     virtual ~ControlPicker() = default;
@@ -43,9 +66,8 @@ public:
     std::string const& value() const { return m_value; }
     // The reader is done: with the value as it is, or having let it go.
     bool done() const { return m_done; }
-    // What a reader of the screen is told it is, and the value it is on.
-    virtual std::string name() const = 0;
-    virtual std::string said() const { return m_value; }
+    // What a reader of the screen is told: what it is, and what is in it.
+    PickerTold told() const { return { name(), m_box, parts() }; }
 
 protected:
     explicit ControlPicker(std::string value)
@@ -58,6 +80,8 @@ protected:
     virtual void lay_out() = 0;
     virtual void paint_inside(Bitmap& target) const = 0;
     virtual void press_key(platform::KeyEvent const& key) = 0;
+    virtual std::string name() const = 0;
+    virtual std::vector<PickerPart> parts() const = 0;
 
     int px(float css) const;
     float text_size() const { return m_look.font_size * m_look.scale; }
