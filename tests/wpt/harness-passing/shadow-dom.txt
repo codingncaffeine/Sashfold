@@ -11248,7 +11248,6 @@ shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html
 	input.form has reflection behavior IsNull when pointing to progress with reference target with imperative setup
 	input.form has reflection behavior IsNull when pointing to select with reference target with imperative setup
 	input.form has reflection behavior IsNull when pointing to textarea with reference target with imperative setup
-	input.list has reflection behavior ReflectsHostReadOnly when pointing to datalist with reference target with imperative setup
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target with imperative setup
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target with imperative setup
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target with imperative setup
@@ -13187,7 +13186,6 @@ shadow-dom/reference-target/tentative/property-reflection.html
 	input.form has reflection behavior IsNull when pointing to progress with reference target
 	input.form has reflection behavior IsNull when pointing to select with reference target
 	input.form has reflection behavior IsNull when pointing to textarea with reference target
-	input.list has reflection behavior ReflectsHostReadOnly when pointing to datalist with reference target
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to button with reference target
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to datalist with reference target
 	label.ariaActiveDescendantElement has reflection behavior ReflectsHost when pointing to div with reference target

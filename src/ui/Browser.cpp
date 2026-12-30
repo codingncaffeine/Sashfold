@@ -3,6 +3,7 @@
 #include "gpu/raster/DrawnPicture.h"
 #include "ui/ChromeText.h"
 #include "ui/BuiltinChooser.h"
+#include "ui/ControlPickers.h"
 #include "ui/FieldEdit.h"
 #include "ui/SpellService.h"
 #include "ui/Forms.h"
@@ -2606,6 +2607,17 @@ struct Browser::Impl {
     // The select whose list the open menu is; and what was typed at a list
     // a moment ago, which the next letter goes on from.
     dom::Element const* select_list = nullptr;
+    // What a color well or a date's field has open to choose from, and the
+    // value it last gave its control. It is a menu in every other way: it
+    // holds the pointer and the keys, and a press off it closes it.
+    struct OpenPicker {
+        dom::Element const* control = nullptr;
+        std::unique_ptr<ControlPicker> picker;
+        std::string given;
+        bool committed = true; // whether the page has had its change event
+    };
+    std::optional<OpenPicker> open_picker;
+    bool menus_open() const { return !menus.empty() || open_picker.has_value(); }
     std::u32string typed_ahead;
     double typed_ahead_at = 0;
     bool main_menu_open = false; // the open menu is the toolbar button's, which stays lit
@@ -6507,7 +6519,7 @@ struct Browser::Impl {
         said.navigating = tab.navigating.has_value()
             || std::any_of(pending.begin(), pending.end(), [](Pending const& load) { return load.tab == 0; });
         said.fullscreen = page_fullscreen();
-        said.menu_open = !menus.empty();
+        said.menu_open = menus_open();
         said.modal = said.menu_open || hints_active;
         said.guards_leaving = tab.realm && tab.realm->guards_leaving();
         said.find_status = find_status(tab);
@@ -8226,6 +8238,9 @@ struct Browser::Impl {
         hints_active = false;
         hints.clear();
         menus.clear();
+        open_picker.reset();
+        slider_drag.reset();
+        spin_hold.reset();
         select_list = nullptr;
         main_menu_open = false;
         site_menu_open = false;
@@ -11082,8 +11097,8 @@ struct Browser::Impl {
                     dirty.mark();
                     break;
                 }
-                if (kind == layout::ControlKind::File) {
-                    choose_files(tab, element);
+                if (kind == layout::ControlKind::File || kind == layout::ControlKind::Color || kind == layout::ControlKind::Date) {
+                    show_picker(tab, element);
                     break;
                 }
                 if (layout::is_text_kind(kind)) {
@@ -11115,12 +11130,7 @@ struct Browser::Impl {
                     }
                 }
             } else if (layout::is_control(element)) {
-                layout::ControlState& state = state_of(tab, element);
-                state.value = action.value;
-                restyle_value(tab, element);
-                relayout(tab);
-                dirty.mark();
-                fire_input_and_change(tab, element);
+                set_by_reader(tab, element, action.value, true);
             }
             break;
         case Kind::ScrollIntoView:
@@ -12379,6 +12389,7 @@ struct Browser::Impl {
                 // realm's to move).
                 layout::ControlState& state = state_of(*owner, element);
                 state.value = std::move(value);
+                state.date.reset();
                 state.undo.clear();
                 state.redo.clear();
                 state.coalescing.clear();
@@ -12404,9 +12415,9 @@ struct Browser::Impl {
                 dirty.mark();
             }
         };
-        hooks.choose_files = [this, document](dom::Element& element) {
+        hooks.show_picker = [this, document](dom::Element& element) {
             if (Tab* const owner = tab_of(document))
-                choose_files(*owner, element);
+                show_picker(*owner, element);
         };
         hooks.control_selection = [this, document](dom::Element const& element) -> std::optional<dom::forms::TextSelection> {
             Tab* const owner = tab_of(document);
@@ -18458,6 +18469,7 @@ struct Browser::Impl {
             hover_media_controls(*tab, hover == Hover::Content ? page_point(x, y) : std::nullopt);
         std::optional<PageHit> const hit = hover == Hover::Content ? page_hit(x, y) : std::nullopt;
         bindings::Realm* const realm = hit ? hit->realm : nullptr;
+        point_at_search(*tab, hit ? hit->element : nullptr);
         // SASHFOLD_POINTER_TRACE=1: which element the page is told the
         // pointer is over, each time that changes — the instrument for a
         // page that does not react to the pointer.
@@ -18479,6 +18491,30 @@ struct Browser::Impl {
         pointer_realm = realm;
         if (realm != nullptr)
             realm->pointer_moved(hit->element, hit->init, moved);
+    }
+
+    // The cross of a search box shows while the pointer is over the box.
+    void point_at_search(Tab& tab, dom::Element const* element)
+    {
+        dom::Element const* const search
+            = element && element->is_html("input") && dom::forms::input_type(*element) == "search" ? element : nullptr;
+        dom::Element const* const before = tab.controls.search_under_pointer;
+        if (search == before)
+            return;
+        tab.controls.search_under_pointer = search;
+        std::vector<dom::Element const*> changed;
+        for (dom::Element const* const box : { before, search }) {
+            if (!box || !holds_control(tab, box))
+                continue;
+            changed.push_back(box);
+            if (dom::Element const* const container = frame_holding_in(tab.frames, box->document()))
+                mark_stale(tab.frames, container);
+        }
+        if (changed.empty())
+            return;
+        tab.layout_cache->drop(changed);
+        relayout(tab);
+        dirty.mark();
     }
 
     // Whether a realm the pointer or a press was told of is still a
@@ -19932,12 +19968,13 @@ struct Browser::Impl {
         bool const pictures_ran = advance_page_pictures();
         bool const theme_ran = advance_theme_pictures();
         bool const caret_ran = advance_caret();
+        bool const spin_ran = advance_spin();
         bool const glided = advance_glide();
         bool const planes_ran = advance_planes();
         bool const loading_ran = advance_loading();
         bool const carry_ran = advance_carry();
         bool const timer_ran = advance_focus_timer();
-        return timer_ran || pictures_ran || theme_ran || caret_ran || glided || planes_ran || loading_ran || carry_ran;
+        return timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -19951,6 +19988,8 @@ struct Browser::Impl {
             due = due ? std::min(*due, 8.0) : 8.0; // the planes', while the page may be kept
         if (std::optional<double> const flip = next_caret_flip_ms(); flip && (!due || *flip < *due))
             due = flip;
+        if (std::optional<double> const step = next_spin_ms(); step && (!due || *step < *due))
+            due = step;
         if (std::optional<double> const turn = next_loading_ms(); turn && (!due || *turn < *due))
             due = turn;
         if (std::optional<double> const opens = next_carry_ms(); opens && (!due || *opens < *due))
@@ -20220,6 +20259,7 @@ struct Browser::Impl {
 
     void close_menus()
     {
+        close_picker();
         if (menus.empty())
             return;
         menus.clear();
@@ -21662,6 +21702,17 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (picker_placed()) {
+            mouse_x = x;
+            mouse_y = y;
+            if (picker_held) {
+                open_picker->picker->drag(x, y);
+                picker_acted();
+            } else if (open_picker->picker->hover(x, y)) {
+                dirty.mark();
+            }
+            return;
+        }
         // Over an extension's popup, or dragging from it, the pointer is
         // its page's; it is told when the pointer leaves.
         if (Tab* const its = panel_tab()) {
@@ -21798,6 +21849,10 @@ struct Browser::Impl {
                 drag_in_list_box(*tab, y);
             return;
         }
+        if (slider_drag) {
+            if (Tab* const tab = active_tab(); tab && tab->document)
+                drag_slider(*tab, x, y);
+        }
         if (drag_candidate) {
             int const threshold = static_cast<int>(std::lround(4 * scale));
             if (std::abs(x - drag_candidate->x) >= threshold || std::abs(y - drag_candidate->y) >= threshold) {
@@ -21845,6 +21900,11 @@ struct Browser::Impl {
     void mouse_up(int button)
     {
         dialog_sheet.mouse_up(); // (a selection dragged in a page's prompt)
+        if (std::exchange(picker_held, false)) {
+            if (open_picker)
+                open_picker->picker->release();
+            return;
+        }
         // A drag of the side panel's edge ends; its cross closes it when the
         // button comes up still on it; a button that went down on its page
         // comes up on it.
@@ -21948,6 +22008,12 @@ struct Browser::Impl {
             if (Tab* const tab = active_tab(); tab && tab->document)
                 end_text_control_drag(*tab);
             field_drag.reset();
+        }
+        spin_hold.reset();
+        if (button == 1 && slider_drag) {
+            if (Tab* const tab = active_tab(); tab && tab->document)
+                end_slider_drag(*tab);
+            slider_drag.reset();
         }
         if (button == 1 && list_drag) {
             if (Tab* const tab = active_tab(); tab && tab->document)
@@ -25936,6 +26002,7 @@ struct Browser::Impl {
     struct PreActivation {
         dom::Element const* control = nullptr;
         bool was_checked = false;
+        bool was_indeterminate = false;
         dom::Element const* was_on = nullptr; // radio: the group's checked button before
         bool changed = false;
     };
@@ -25944,13 +26011,15 @@ struct Browser::Impl {
     {
         using layout::ControlKind;
         ControlKind const kind = layout::control_kind(control);
-        if ((kind != ControlKind::Checkbox && kind != ControlKind::Radio) || control.has_attribute("disabled"))
+        if ((kind != ControlKind::Checkbox && kind != ControlKind::Radio) || dom::forms::actually_disabled(control))
             return std::nullopt;
         PreActivation pre;
         pre.control = &control;
         pre.was_checked = layout::control_checked(control, &tab.controls);
         if (kind == ControlKind::Checkbox) {
             state_of(tab, control).checked = !pre.was_checked;
+            pre.was_indeterminate = control.document().indeterminate.contains(&control);
+            const_cast<dom::Document&>(control.document()).indeterminate.erase(&control);
             restyle_control(control);
             pre.changed = true;
         } else {
@@ -25967,6 +26036,8 @@ struct Browser::Impl {
             return;
         if (layout::control_kind(*pre.control) == layout::ControlKind::Checkbox) {
             state_of(tab, *pre.control).checked = pre.was_checked;
+            if (pre.was_indeterminate)
+                const_cast<dom::Document&>(pre.control->document()).indeterminate.insert(pre.control);
             restyle_control(*pre.control);
         } else if (pre.was_on) {
             check_radio(tab, *pre.was_on);
@@ -26032,7 +26103,8 @@ struct Browser::Impl {
             submit(*tab, control);
             break;
         case ControlKind::File:
-            choose_files(*tab, control);
+        case ControlKind::Color:
+            show_picker(*tab, control);
             break;
         default:
             break;
@@ -26642,6 +26714,10 @@ struct Browser::Impl {
                 submit(*tab, control);
                 return true;
             }
+            if ((key.key == Key::Up || key.key == Key::Down) && !key.alt && !key.ctrl && dom::forms::input_type(control) == "number") {
+                spin(*tab, control, key.key == Key::Up);
+                return true;
+            }
             field_key(*tab, control, key);
             return true; // a focused field keeps every key from the page
         } else {
@@ -26700,12 +26776,17 @@ struct Browser::Impl {
                 changed = false;
                 break;
             case ControlKind::File:
+            case ControlKind::Color:
                 if (key.key == Key::Space || key.key == Key::Enter) {
-                    choose_files(*tab, control);
+                    show_picker(*tab, control);
                     return true;
                 }
                 changed = false;
                 break;
+            case ControlKind::Range:
+                return slider_key(*tab, control, key);
+            case ControlKind::Date:
+                return date_key(*tab, control, key);
             case ControlKind::Select:
                 return select_key(*tab, control, key);
             default:
@@ -26793,6 +26874,17 @@ struct Browser::Impl {
 
     // --- List boxes: a select that shows several rows, or takes several choices
 
+    // The rows of a select, without the options its page's styles hide.
+    static std::vector<layout::SelectRow> rows_of(Tab& tab, dom::Element const& select)
+    {
+        std::vector<FrameStep> const chain = frames_to(tab, frame_holding_in(tab.frames, select.document()));
+        css::StyleMap const& styles = chain.empty() ? tab.styles : chain.back().view->styles;
+        return layout::select_rows(select, &tab.controls, [&styles](dom::Element const& row) {
+            auto const own = styles.find(&row);
+            return own == styles.end() || own->second.display != css::Display::None;
+        });
+    }
+
     // The option at a height of the window in a list box: the nearest row's
     // that has one.
     dom::Element const* option_at(Tab& tab, dom::Element const& select, int y) const
@@ -26801,7 +26893,7 @@ struct Browser::Impl {
         if (!box)
             return nullptr;
         float const at = static_cast<float>(y - layout_chrome().content.y + tab.scroll_y) - origin.second;
-        std::vector<layout::SelectRow> const rows = layout::select_rows(select, &tab.controls);
+        std::vector<layout::SelectRow> const rows = rows_of(tab, select);
         dom::Element const* nearest = nullptr;
         float distance = 0;
         for (layout::Fragment::ControlBox::TextLine const& line : box->control->lines) {
@@ -26844,7 +26936,7 @@ struct Browser::Impl {
         auto const [box, origin] = control_fragment(tab, select);
         if (!box)
             return;
-        std::vector<layout::SelectRow> const rows = layout::select_rows(select, &tab.controls);
+        std::vector<layout::SelectRow> const rows = rows_of(tab, select);
         std::size_t row = 0;
         while (row < rows.size() && rows[row].option != &option)
             ++row;
@@ -27042,9 +27134,590 @@ struct Browser::Impl {
             else
                 open_select_list(tab, *control);
             return true;
+        case layout::ControlKind::Range:
+            focus_control(tab, control, false);
+            press_slider(tab, *control, x, y);
+            return true;
+        case layout::ControlKind::Date:
+            press_date(tab, *control, x, y);
+            return true;
         default:
             return false;
         }
+    }
+
+    // --- What a reader does to a control's value without typing it --------------------
+
+    // A value the reader chose: the page hears input, and change once it is
+    // settled on. True when it was another than the control had.
+    bool set_by_reader(Tab& tab, dom::Element const& control, std::string const& value, bool settled)
+    {
+        std::string const type = dom::forms::input_type(control);
+        std::string const made = dom::forms::sanitize_value(control, type, value);
+        if (made == dom::forms::sanitize_value(control, type, layout::control_value(control, &tab.controls)))
+            return false;
+        state_of(tab, control).value = made;
+        restyle_value(tab, control);
+        relayout(tab);
+        dirty.mark();
+        tell_of_value(tab, control, true, settled);
+        return true;
+    }
+
+    void tell_of_value(Tab& tab, dom::Element const& control, bool input, bool change)
+    {
+        bindings::Realm* const realm = realm_for(tab, control);
+        if (!realm)
+            return;
+        auto* const target = const_cast<dom::Element*>(&control);
+        script_started = std::chrono::steady_clock::now();
+        if (input)
+            realm->dispatch_event(target, "input", bindings::Realm::EventInit { true, false, true });
+        if (change)
+            realm->dispatch_event(target, "change", bindings::Realm::EventInit { true, false, false });
+        ensure_fresh(tab);
+    }
+
+    // --- Sliders
+
+    struct SliderDrag {
+        dom::Element const* control = nullptr;
+        float grabbed = 0; // from the thumb's middle to where it was taken hold of
+        std::string before; // the value when the button went down
+    };
+    std::optional<SliderDrag> slider_drag;
+
+    // Where a point of the window is along a slider and where its thumb's
+    // middle is, and the lane between its ends: all in the page's px.
+    struct SliderPlace {
+        float at = 0;
+        float thumb = 0;
+        float first = 0; // the thumb's middle with the slider at its low end
+        float last = 0;
+        bool on_thumb = false;
+    };
+    std::optional<SliderPlace> slider_place(Tab& tab, dom::Element const& slider, int x, int y) const
+    {
+        using Role = layout::Fragment::ControlBox::PartRole;
+        auto const [box, origin] = control_fragment(tab, slider);
+        if (!box || !box->control->part(Role::Thumb))
+            return std::nullopt;
+        layout::Fragment::ControlBox const& control = *box->control;
+        layout::Fragment::ControlBox::Span const& thumb = control.part(Role::Thumb)->box;
+        ChromeLayout const c = layout_chrome();
+        float const px = static_cast<float>(x - c.content.x) - origin.first;
+        float const py = static_cast<float>(y - c.content.y + tab.scroll_y) - origin.second;
+        SliderPlace out;
+        out.at = control.upright ? py : px;
+        out.thumb = control.upright ? (thumb.top + thumb.bottom) / 2 : (thumb.x0 + thumb.x1) / 2;
+        out.first = control.backwards ? control.lane.second : control.lane.first;
+        out.last = control.backwards ? control.lane.first : control.lane.second;
+        out.on_thumb = px >= thumb.x0 && px < thumb.x1 && py >= thumb.top && py < thumb.bottom;
+        return out;
+    }
+
+    void move_slider(Tab& tab, dom::Element const& slider, SliderPlace const& place, float middle)
+    {
+        dom::forms::NumberRange const range = dom::forms::range_of(slider);
+        double const length = static_cast<double>(place.last) - static_cast<double>(place.first);
+        if (length == 0 || range.max <= range.min)
+            return;
+        double const share = std::clamp((static_cast<double>(middle) - static_cast<double>(place.first)) / length, 0.0, 1.0);
+        double number = range.min + share * (range.max - range.min);
+        // A value its data list names draws the thumb to it.
+        for (double const named : dom::forms::suggested_numbers(slider)) {
+            if (named >= range.min && named <= range.max
+                && std::abs((named - number) / (range.max - range.min) * length) < 5.0 * static_cast<double>(scale)) {
+                number = named;
+                break;
+            }
+        }
+        set_by_reader(tab, slider, dom::forms::number_text(dom::forms::value_in_range(range, number)), false);
+    }
+
+    void press_slider(Tab& tab, dom::Element const& slider, int x, int y)
+    {
+        ensure_fresh(tab);
+        std::optional<SliderPlace> const place = slider_place(tab, slider, x, y);
+        if (!place)
+            return;
+        slider_drag = SliderDrag { &slider, place->on_thumb ? place->at - place->thumb : 0,
+            dom::forms::sanitize_value(slider, "range", layout::control_value(slider, &tab.controls)) };
+        // On the thumb it is only taken hold of; anywhere else it comes there.
+        if (!place->on_thumb)
+            move_slider(tab, slider, *place, place->at);
+    }
+
+    void drag_slider(Tab& tab, int x, int y)
+    {
+        dom::Element const* const slider = slider_drag->control;
+        if (!holds_control(tab, slider) || dom::forms::actually_disabled(*slider)) {
+            slider_drag.reset();
+            return;
+        }
+        if (std::optional<SliderPlace> const place = slider_place(tab, *slider, x, y))
+            move_slider(tab, *slider, *place, place->at - slider_drag->grabbed);
+    }
+
+    void end_slider_drag(Tab& tab)
+    {
+        SliderDrag const drag = *slider_drag;
+        slider_drag.reset();
+        if (holds_control(tab, drag.control)
+            && dom::forms::sanitize_value(*drag.control, "range", layout::control_value(*drag.control, &tab.controls)) != drag.before)
+            tell_of_value(tab, *drag.control, false, true);
+    }
+
+    // Whether an element is still in the page or in one of its frames.
+    bool holds_control(Tab& tab, dom::Element const* control) const
+    {
+        return control && tab.document && holds_element(*tab.document, control);
+    }
+
+    bool slider_key(Tab& tab, dom::Element const& slider, KeyEvent const& key)
+    {
+        if (key.ctrl || key.alt || dom::forms::actually_disabled(slider))
+            return false;
+        dom::forms::NumberRange const range = dom::forms::range_of(slider);
+        css::ComputedStyle const* const style = style_in_tab(tab, slider);
+        bool const upright = style && style->writing_mode != css::WritingMode::HorizontalTb;
+        bool const rtl = style && style->direction == css::Direction::Rtl;
+        double const now = dom::forms::value_as_number("range", dom::forms::sanitize_value(slider, "range", layout::control_value(slider, &tab.controls)));
+        double const step = range.step.value_or((range.max - range.min) / 100);
+        double const page = std::max(step, (range.max - range.min) / 10);
+        double to = now;
+        switch (key.key) {
+        case Key::Left: to = now + (rtl && !upright ? step : -step); break;
+        case Key::Right: to = now + (rtl && !upright ? -step : step); break;
+        // In upright text the low end is at the top, unless it reads up.
+        case Key::Up: to = now + (upright && !rtl ? -step : step); break;
+        case Key::Down: to = now + (upright && !rtl ? step : -step); break;
+        case Key::PageUp: to = now + page; break;
+        case Key::PageDown: to = now - page; break;
+        case Key::Home: to = range.min; break;
+        case Key::End: to = range.max; break;
+        default: return false;
+        }
+        set_by_reader(tab, slider, dom::forms::number_text(dom::forms::value_in_range(range, to)), true);
+        return true;
+    }
+
+    // --- The small button at a field's end
+
+    struct SpinHold {
+        dom::Element const* control = nullptr;
+        bool up = true;
+        double next = 0; // when it steps again (script_now)
+    };
+    std::optional<SpinHold> spin_hold;
+
+    // One step of a number field up or down. (With step="any" the reader's
+    // steps are of one.)
+    bool spin(Tab& tab, dom::Element const& control, bool up)
+    {
+        if (dom::forms::actually_disabled(control) || control.has_attribute("readonly"))
+            return false;
+        std::string const value = layout::control_value(control, &tab.controls);
+        dom::forms::Stepped const made = dom::forms::stepped_value(control, value, up ? 1 : -1);
+        std::string next = made.value;
+        if (made.outcome == dom::forms::Stepped::Outcome::NoStep) {
+            double number = dom::forms::value_as_number("number", value);
+            number = (std::isnan(number) ? 0 : number) + (up ? 1 : -1);
+            number = std::max(number, dom::forms::number_attribute(control, "min").value_or(number));
+            number = std::min(number, dom::forms::number_attribute(control, "max").value_or(number));
+            next = dom::forms::number_text(number);
+        } else if (made.outcome != dom::forms::Stepped::Outcome::Moved) {
+            return false;
+        }
+        commit_text_change(tab);
+        bool const changed = set_by_reader(tab, control, next, true);
+        if (changed && holds_control(tab, &control))
+            select_all_in_control(tab);
+        return changed;
+    }
+
+    // A press on the button at a field's end: a number's arrows, the cross
+    // that empties a search. True when it was on one.
+    bool press_side_button(Tab& tab, int x, int y)
+    {
+        using Side = layout::Fragment::ControlBox::SideButton;
+        dom::Element const* const control = control_at(x, y);
+        if (!control || layout::control_kind(*control) != layout::ControlKind::Text || !on_side_button(tab, *control, x, y))
+            return false;
+        Side const side = control_fragment(tab, *control).first->control->side;
+        focus_control(tab, control, false);
+        relayout(tab);
+        if (!holds_control(tab, control))
+            return true;
+        if (side == Side::Clear) {
+            field_edit(tab, *control, "deleteContent", 0, field_text(tab, *control).size(), {});
+            commit_text_change(tab);
+            if (bindings::Realm* const realm = holds_control(tab, control) ? realm_for(tab, *control) : nullptr) {
+                realm->dispatch_event(const_cast<dom::Element*>(control), "search", bindings::Realm::EventInit { true, false, false });
+                ensure_fresh(tab);
+            }
+            return true;
+        }
+        if (side == Side::Spin) {
+            std::optional<Rect> const at = control_rect(tab, *control);
+            bool const up = at && y < at->y + at->height / 2;
+            spin_hold = SpinHold { control, up, script_now() + 400 };
+            spin(tab, *control, up);
+        }
+        return true;
+    }
+
+    bool on_side_button(Tab& tab, dom::Element const& control, int x, int y) const
+    {
+        using Side = layout::Fragment::ControlBox::SideButton;
+        auto const [box, origin] = control_fragment(tab, control);
+        if (!box || box->control->side == Side::None)
+            return false;
+        bool const rtl = box->style && box->style->direction == css::Direction::Rtl;
+        layout::Fragment::ControlBox::Span const at = layout::side_button_box(*box->control, rtl, scale);
+        ChromeLayout const c = layout_chrome();
+        float const px = static_cast<float>(x - c.content.x) - origin.first;
+        float const py = static_cast<float>(y - c.content.y + tab.scroll_y) - origin.second;
+        return px >= at.x0 && px < at.x1 && py >= at.top && py < at.bottom;
+    }
+
+    // An arrow held down goes on stepping.
+    std::optional<double> next_spin_ms() const
+    {
+        return spin_hold ? std::optional<double>(std::max(0.0, spin_hold->next - script_now())) : std::nullopt;
+    }
+    bool advance_spin()
+    {
+        if (!spin_hold || script_now() < spin_hold->next)
+            return false;
+        Tab* const tab = active_tab();
+        dom::Element const* const control = spin_hold->control;
+        if (!tab || !holds_control(*tab, control) || !spin(*tab, *control, spin_hold->up))
+            spin_hold.reset();
+        if (spin_hold)
+            spin_hold->next = script_now() + 60;
+        return true;
+    }
+
+    // --- Dates and times, part by part
+
+    // A date field's parts as the reader leaves them: kept, and the value
+    // they make given to the control.
+    void set_date_parts(Tab& tab, dom::Element const& control, layout::DateEdit edit)
+    {
+        std::string const type = dom::forms::input_type(control);
+        std::string const value = layout::date_value_of(type, layout::date_shows_seconds(control, &tab.controls), edit.parts);
+        state_of(tab, control).date = std::move(edit);
+        if (!set_by_reader(tab, control, value, true)) {
+            relayout(tab);
+            dirty.mark();
+        }
+    }
+
+    bool date_key(Tab& tab, dom::Element const& control, KeyEvent const& key)
+    {
+        if (dom::forms::actually_disabled(control) || key.ctrl)
+            return false;
+        bool const fixed = control.has_attribute("readonly");
+        std::string const type = dom::forms::input_type(control);
+        std::vector<layout::DatePart> const shown = layout::date_parts_shown(type, layout::date_shows_seconds(control, &tab.controls));
+        layout::DateEdit edit = layout::date_edit(control, &tab.controls);
+        edit.at = std::min(edit.at, shown.size() - 1);
+        auto const go = [&](std::size_t to) {
+            edit.at = to;
+            edit.typed.clear();
+            state_of(tab, control).date = edit;
+            relayout(tab);
+            dirty.mark();
+            return true;
+        };
+        if (key.key == Key::F4 || key.key == Key::Space || (key.alt && key.key == Key::Down)) {
+            if (!fixed)
+                show_picker(tab, control);
+            return true;
+        }
+        if (key.alt)
+            return false;
+        layout::DatePart const part = shown[edit.at];
+        switch (key.key) {
+        case Key::Left: return go(edit.at > 0 ? edit.at - 1 : 0);
+        case Key::Right: return go(std::min(edit.at + 1, shown.size() - 1));
+        case Key::Home: return go(0);
+        case Key::End: return go(shown.size() - 1);
+        case Key::Tab:
+            // Tab goes through the parts and then on from the field.
+            if (key.shift ? edit.at == 0 : edit.at + 1 == shown.size()) {
+                if (state_of(tab, control).date)
+                    state_of(tab, control).date->typed.clear();
+                return false;
+            }
+            return go(key.shift ? edit.at - 1 : edit.at + 1);
+        case Key::Enter: submit(tab, control); return true;
+        case Key::Up:
+        case Key::Down: {
+            if (fixed)
+                return true;
+            auto const [least, most] = layout::date_part_range(part);
+            int& number = edit.parts[part];
+            if (number < 0)
+                number = layout::date_parts_of(type, date_now(type))[part];
+            else if (key.key == Key::Up)
+                number = number >= most ? least : number + 1;
+            else
+                number = number <= least ? most : number - 1;
+            edit.typed.clear();
+            set_date_parts(tab, control, std::move(edit));
+            return true;
+        }
+        case Key::Backspace:
+        case Key::Delete:
+            if (fixed)
+                return true;
+            edit.parts[part] = -1;
+            edit.typed.clear();
+            set_date_parts(tab, control, std::move(edit));
+            return true;
+        default: return false;
+        }
+    }
+
+    // The value a date field has for this moment.
+    std::string date_now(std::string const& type) const
+    {
+        double const now = local_now_ms();
+        double const day = std::floor(now / 86400000.0) * 86400000.0;
+        if (type == "month") {
+            WallTime const at = local_time(unix_now());
+            return dom::forms::date_like_text(type, (at.year - 1970) * 12 + at.month - 1).value_or("");
+        }
+        return dom::forms::date_like_text(type, type == "time" ? now - day : type == "date" || type == "week" ? day : now).value_or("");
+    }
+
+    // The reader's own time now as a datetime-local's number, on a whole minute.
+    double local_now_ms() const
+    {
+        WallTime const at = local_time(unix_now());
+        char text[32];
+        std::snprintf(text, sizeof text, "%04d-%02d-%02dT%02d:%02d", at.year, at.month, at.day, at.hour, at.minute);
+        return dom::forms::value_as_number("datetime-local", text);
+    }
+
+    // A figure typed in the part of a date that has the keys: the part's
+    // next digit, and on to the next part once no other could follow.
+    void type_in_date(Tab& tab, dom::Element const& control, char32_t code_point)
+    {
+        if (dom::forms::actually_disabled(control) || control.has_attribute("readonly"))
+            return;
+        std::string const type = dom::forms::input_type(control);
+        std::vector<layout::DatePart> const shown = layout::date_parts_shown(type, layout::date_shows_seconds(control, &tab.controls));
+        layout::DateEdit edit = layout::date_edit(control, &tab.controls);
+        edit.at = std::min(edit.at, shown.size() - 1);
+        layout::DatePart const part = shown[edit.at];
+        auto const on = [&] {
+            edit.typed.clear();
+            edit.at = std::min(edit.at + 1, shown.size() - 1);
+        };
+        if (part == layout::DatePart::Half) {
+            char32_t const letter = to_lowercase(code_point);
+            if (letter != U'a' && letter != U'p')
+                return;
+            edit.parts[part] = letter == U'p' ? 1 : 0;
+        } else if (code_point >= U'0' && code_point <= U'9') {
+            auto const [least, most] = layout::date_part_range(part);
+            std::size_t const figures = part == layout::DatePart::Year ? 4 : 2;
+            edit.typed += static_cast<char>(code_point);
+            int const number = std::atoi(edit.typed.c_str());
+            // (An hour typed on a clock of twenty-four is taken for what it is.)
+            if (part == layout::DatePart::Hour && number > 12 && number < 24) {
+                edit.parts[part] = number - 12;
+                edit.parts[layout::DatePart::Half] = 1;
+            } else if (part == layout::DatePart::Hour && number == 0 && edit.typed.size() == figures) {
+                edit.parts[part] = 12;
+                edit.parts[layout::DatePart::Half] = 0;
+            } else if (number < least) {
+                // A leading zero says nothing yet.
+                if (edit.typed.size() >= figures)
+                    edit.typed.clear();
+                state_of(tab, control).date = std::move(edit);
+                return;
+            } else {
+                edit.parts[part] = std::min(number, most);
+            }
+            if (edit.typed.size() >= figures || (part != layout::DatePart::Year && part != layout::DatePart::Hour && number * 10 > most)
+                || (part == layout::DatePart::Hour && number > 2))
+                on();
+        } else if (std::u32string_view(U"/-.:, ").find(code_point) != std::u32string_view::npos && !edit.typed.empty()) {
+            on();
+        } else if (type == "month" && part == layout::DatePart::Month) {
+            // A month by its first letter, the next that has it each time.
+            char32_t const letter = to_lowercase(code_point);
+            int const from = std::max(0, edit.parts[part]);
+            for (int i = 1; i <= 12; ++i) {
+                int const month = (from + i - 1) % 12 + 1;
+                layout::DateParts named;
+                named[layout::DatePart::Month] = month;
+                std::string const words = layout::date_pieces("month", false, named).front().text;
+                if (to_lowercase(static_cast<char32_t>(words[0])) == letter) {
+                    edit.parts[part] = month;
+                    break;
+                }
+            }
+        } else {
+            return;
+        }
+        set_date_parts(tab, control, std::move(edit));
+    }
+
+    void press_date(Tab& tab, dom::Element const& control, int x, int y)
+    {
+        focus_control(tab, &control, false);
+        relayout(tab);
+        ensure_fresh(tab);
+        if (!holds_control(tab, &control))
+            return;
+        // A page that styles the calendar's button away to nothing, laid
+        // over the whole field, has the whole field open the calendar.
+        css::ComputedStyle const* const style = style_in_tab(tab, control);
+        bool const anywhere = style && style->control_fill && style->control_fill->position == css::Position::Absolute && style->control_fill->display != css::Display::None;
+        if (anywhere || on_side_button(tab, control, x, y)) {
+            show_picker(tab, control);
+            return;
+        }
+        // The part pressed on, or the nearest before it, takes the keys.
+        std::optional<std::size_t> const under = field_index_at(tab, control, x, y);
+        if (!under)
+            return;
+        layout::DateEdit edit = layout::date_edit(control, &tab.controls);
+        std::size_t offset = 0;
+        std::size_t part = 0;
+        for (layout::DatePiece const& piece : layout::date_pieces(dom::forms::input_type(control), layout::date_shows_seconds(control, &tab.controls), edit.parts)) {
+            if (piece.part) {
+                if (offset <= *under)
+                    edit.at = part;
+                ++part;
+            }
+            offset += piece.text.size();
+        }
+        edit.typed.clear();
+        state_of(tab, control).date = std::move(edit);
+        relayout(tab);
+        dirty.mark();
+    }
+
+    // --- Pickers
+
+    bool picker_held = false; // the button went down in the open picker
+
+    // What a control has to choose from, opened: by its button, its keys, a
+    // script's showPicker(), or a script's click() on one that has nothing else.
+    void show_picker(Tab& tab, dom::Element const& control)
+    {
+        if (dom::forms::actually_disabled(control))
+            return;
+        layout::ControlKind const kind = layout::control_kind(control);
+        if (kind == layout::ControlKind::File) {
+            choose_files(tab, control);
+            return;
+        }
+        if (kind != layout::ControlKind::Select && kind != layout::ControlKind::Color && kind != layout::ControlKind::Date)
+            return;
+        if (tab.controls.focused != &control)
+            focus_control(tab, &control, false);
+        ensure_fresh(tab);
+        if (!holds_control(tab, &control) || !control_rect(tab, control))
+            return;
+        if (kind == layout::ControlKind::Select) {
+            if (!dom::forms::is_list_box(control))
+                open_select_list(tab, control);
+            return;
+        }
+        std::string const type = dom::forms::input_type(control);
+        if (kind == layout::ControlKind::Date && control.has_attribute("readonly"))
+            return;
+        close_menus();
+        OpenPicker made;
+        made.control = &control;
+        made.given = dom::forms::sanitize_value(control, type, layout::control_value(control, &tab.controls));
+        if (kind == layout::ControlKind::Color) {
+            std::vector<std::string> colors;
+            for (std::string const& value : dom::forms::suggested_values(control)) {
+                if (css::parse_color_text(value))
+                    colors.push_back(value);
+            }
+            made.picker = make_color_picker(made.given, control.has_attribute("alpha"), made.given.starts_with("color(display-p3"), std::move(colors));
+        } else {
+            DatePickerLimits limits;
+            auto const limit = [&](char const* name) -> std::optional<double> {
+                dom::Attr const* const attribute = control.find_attribute(name);
+                double const number = attribute ? dom::forms::value_as_number(type, attribute->value) : std::nan("");
+                return std::isnan(number) ? std::nullopt : std::optional<double>(number);
+            };
+            limits.min = limit("min");
+            limits.max = limit("max");
+            limits.step = layout::date_shows_seconds(control, &tab.controls) ? 1000
+                                                                            : dom::forms::number_attribute(control, "step").value_or(60) * 1000;
+            made.picker = make_date_picker(type, made.given, limits, local_now_ms());
+        }
+        open_picker = std::move(made);
+        picker_placed();
+        refresh_hover();
+        dirty.mark();
+    }
+
+    // The open picker, placed by its control as it is now; none (and closed)
+    // once the control has gone or the focus has left it.
+    bool picker_placed()
+    {
+        if (!open_picker)
+            return false;
+        Tab* const tab = active_tab();
+        std::optional<Rect> const at = tab && holds_control(*tab, open_picker->control) && tab->controls.focused == open_picker->control
+            ? control_rect(*tab, *open_picker->control)
+            : std::nullopt;
+        if (!at) {
+            open_picker.reset();
+            picker_held = false;
+            dirty.mark();
+            return false;
+        }
+        open_picker->picker->place(*at, layout_chrome().content, chooser_look());
+        return true;
+    }
+
+    // After a press, a drag or a key in it: the control has the value it is
+    // on, and it closes when the reader is done.
+    void picker_acted()
+    {
+        dirty.mark();
+        Tab* const tab = active_tab();
+        if (!open_picker || !tab)
+            return;
+        dom::Element const& control = *open_picker->control;
+        bool const done = open_picker->picker->done();
+        if (std::string const value = open_picker->picker->value(); value != open_picker->given) {
+            open_picker->given = value;
+            // A color's change event waits until the picker closes: it goes
+            // through many on the way to one.
+            bool const settled = layout::control_kind(control) != layout::ControlKind::Color;
+            open_picker->committed = settled;
+            state_of(*tab, control).date.reset();
+            set_by_reader(*tab, control, value, settled);
+        }
+        if (done)
+            close_picker();
+    }
+
+    void close_picker()
+    {
+        if (!open_picker)
+            return;
+        OpenPicker const closed = std::move(*open_picker);
+        open_picker.reset();
+        picker_held = false;
+        dirty.mark();
+        Tab* const tab = active_tab();
+        if (!closed.committed && tab && holds_control(*tab, closed.control))
+            tell_of_value(*tab, *closed.control, false, true);
     }
 
     // The list of a drop-down select, open under it.
@@ -27053,7 +27726,7 @@ struct Browser::Impl {
         std::optional<Rect> const at = control_rect(tab, select);
         if (!at)
             return;
-        std::vector<layout::SelectRow> const rows = layout::select_rows(select, &tab.controls);
+        std::vector<layout::SelectRow> const rows = rows_of(tab, select);
         std::vector<MenuItem> items;
         std::optional<std::size_t> selected;
         for (layout::SelectRow const& row : rows) {
@@ -27152,10 +27825,10 @@ struct Browser::Impl {
     }
 
     // The options of a select the keyboard can come to, in order.
-    static std::vector<dom::Element const*> open_options(Tab const& tab, dom::Element const& select)
+    static std::vector<dom::Element const*> open_options(Tab& tab, dom::Element const& select)
     {
         std::vector<dom::Element const*> out;
-        for (layout::SelectRow const& row : layout::select_rows(select, &tab.controls)) {
+        for (layout::SelectRow const& row : rows_of(tab, select)) {
             if (row.option && !row.disabled)
                 out.push_back(row.option);
         }
@@ -27221,6 +27894,32 @@ struct Browser::Impl {
 
     // A typed character into the focused text control, in place of its
     // selection (insertText, with beforeinput and input).
+    // Whether a text could be a number once more is typed: a sign, figures
+    // with a point among them, and an exponent with a sign and figures.
+    static bool begins_a_number(std::u32string_view text)
+    {
+        std::size_t at = 0;
+        auto const sign = [&] {
+            if (at < text.size() && (text[at] == U'-' || text[at] == U'+'))
+                ++at;
+        };
+        auto const figures = [&] {
+            while (at < text.size() && text[at] >= U'0' && text[at] <= U'9')
+                ++at;
+        };
+        sign();
+        figures();
+        if (at < text.size() && text[at] == U'.')
+            ++at;
+        figures();
+        if (at < text.size() && (text[at] == U'e' || text[at] == U'E')) {
+            ++at;
+            sign();
+            figures();
+        }
+        return at == text.size();
+    }
+
     void type_into_control(char32_t code_point)
     {
         Tab* const tab = tab_with_focused_control();
@@ -27230,6 +27929,19 @@ struct Browser::Impl {
         if (layout::is_control(control) && layout::control_kind(control) == layout::ControlKind::Select) {
             type_at_select(*tab, control, code_point);
             return;
+        }
+        if (layout::is_control(control) && layout::control_kind(control) == layout::ControlKind::Date) {
+            type_in_date(*tab, control, code_point);
+            return;
+        }
+        // A number field takes only what a number is written with, where it
+        // may stand in one.
+        if (control.is_html("input") && dom::forms::input_type(control) == "number") {
+            std::u32string text = field_text(*tab, control);
+            dom::forms::TextSelection const at = field_selection(*tab, control);
+            text.replace(at.start, at.end - at.start, 1, code_point);
+            if (!begins_a_number(text))
+                return;
         }
         if (!layout::is_control(control) || !layout::is_text_kind(layout::control_kind(control)) || control.has_attribute("disabled")
             || control.has_attribute("readonly"))
@@ -27243,6 +27955,19 @@ struct Browser::Impl {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->mouse_down(x, y, button, modifiers);
             dirty.mark();
+            return;
+        }
+        if (picker_placed()) {
+            // Off the picker the press closes it, and does nothing more.
+            if (!open_picker->picker->bounds().contains(x, y)) {
+                close_picker();
+                return;
+            }
+            if (button == 1) {
+                picker_held = true;
+                open_picker->picker->press(x, y);
+                picker_acted();
+            }
             return;
         }
         // An extension's popup takes a press on it. A press anywhere else
@@ -27612,6 +28337,8 @@ struct Browser::Impl {
                     if (target && press_in_editing_host(*tab, *target, x, y, modifiers.shift))
                         break;
                 }
+                if (Tab* const tab = active_tab(); tab && tab->document && press_side_button(*tab, x, y))
+                    break;
                 // A press in a text field: the caret there, a word or the
                 // line with a second or third, a selection with a drag.
                 if (Tab* const tab = active_tab(); tab && tab->document && press_in_text_control(*tab, x, y, modifiers.shift))
@@ -27622,8 +28349,15 @@ struct Browser::Impl {
                 // What a press does on its own: the focus leaves a control
                 // pressed outside of, and a drag on plain text starts a
                 // selection. A control's activation and a link's following
-                // wait for the click, at the release.
-                if (!control_at(x, y)) {
+                // wait for the click, at the release — but a button or a box
+                // has the focus from the press on it (a label's press leaves
+                // the focus where it is until its click).
+                if (dom::Element const* const control = control_at(x, y)) {
+                    Tab* const tab = active_tab();
+                    std::optional<Rect> const at = tab && tab->document ? control_rect(*tab, *control) : std::nullopt;
+                    if (at ? at->contains(x, y) : layout::lays_out_contents(*control))
+                        press_focus(x, y);
+                } else {
                     press_focus(x, y);
                     if (!hover_link) {
                         if (Tab* const tab = active_tab())
@@ -27951,6 +28685,15 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
+        if (picker_placed()) {
+            if ((key.key == Key::F4 || key.key == Key::Up) && (key.key == Key::F4 || key.alt)) {
+                close_picker();
+                return;
+            }
+            open_picker->picker->key(key);
+            picker_acted();
+            return;
+        }
         if (!address_focus && !find_focus && !palette_open && menus.empty() && front_dialog()) {
             DialogSheetAction action;
             if (dialog_sheet.key(key, action)) {
@@ -28231,7 +28974,21 @@ struct Browser::Impl {
             }
             if (!pages_in_engines) {
                 if (Tab* const tab = active_tab()) {
+                    // Through the parts of a date first, and into the next
+                    // one at its near end.
+                    dom::Element const* const from = tab->controls.focused;
+                    if (from && layout::is_control(*from) && layout::control_kind(*from) == layout::ControlKind::Date && date_key(*tab, *from, key))
+                        return;
                     sequential_focus(*tab, key.shift);
+                    dom::Element const* const to = tab->controls.focused;
+                    if (to && to != from && layout::is_control(*to) && layout::control_kind(*to) == layout::ControlKind::Date) {
+                        layout::DateEdit edit = layout::date_edit(*to, &tab->controls);
+                        edit.at = key.shift ? layout::date_parts_shown(dom::forms::input_type(*to), layout::date_shows_seconds(*to, &tab->controls)).size() - 1 : 0;
+                        edit.typed.clear();
+                        state_of(*tab, *to).date = std::move(edit);
+                        relayout(*tab);
+                        dirty.mark();
+                    }
                     return;
                 }
                 focus_chrome_edge(key.shift);
@@ -28610,6 +29367,11 @@ struct Browser::Impl {
             }
         }
         clear_preedit();
+        if (picker_placed()) {
+            open_picker->picker->text(code_point);
+            picker_acted();
+            return;
+        }
         if (!menus.empty()) {
             menu_letter(code_point);
             return;
@@ -31064,6 +31826,8 @@ struct Browser::Impl {
         paint_dock(c);
         paint_panel(c);
         paint_menus(c);
+        if (picker_placed())
+            open_picker->picker->paint(frame);
         paint_carry();
         // The window's own file chooser, over everything (it is modal).
         if (builtin_chooser) {
@@ -31486,7 +32250,7 @@ void Browser::open_palette(std::string const& query) { m_impl->open_palette(quer
 bool Browser::menu_open() const
 {
     Impl::FrontPage const page = m_impl->front_page();
-    return !m_impl->menus.empty() || (page && page->menu_open());
+    return m_impl->menus_open() || (page && page->menu_open());
 }
 
 std::string Browser::menu_text() const
@@ -31913,6 +32677,11 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         m_impl->builtin_chooser->layout(m_impl->layout_chrome().content, m_impl->chooser_look());
         m_impl->builtin_chooser->wheel(x, y, notches);
         m_impl->dirty.mark();
+        return;
+    }
+    if (m_impl->picker_placed()) {
+        if (m_impl->open_picker->picker->bounds().contains(x, y) && m_impl->open_picker->picker->wheel(x, y, notches))
+            m_impl->picker_acted();
         return;
     }
     m_impl->update_hover(x, y);

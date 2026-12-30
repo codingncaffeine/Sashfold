@@ -1,0 +1,159 @@
+# Controls worked with the mouse and with the keyboard: what each becomes and
+# what the page is told.
+resize 900 700
+open controls.html
+
+# A slider goes to the press, follows the pointer, and settles at the release.
+press 118 97
+assert-text log:slide.input=50;
+release 1
+assert-text log:slide.input=50; slide.change=50;
+click 290 98
+drag 121 97 171 97
+assert-text slide.input=75; slide.change=75;
+# Held by its edge the thumb does not jump, and a press that moves nothing
+# says nothing.
+click 290 98
+click 171 97
+assert-no-text slide.
+
+# By the keyboard: a step, a tenth, the ends.
+key right
+assert-text log:slide.input=76; slide.change=76;
+key pagedown
+assert-text slide.change=66;
+key end
+assert-text slide.change=100;
+key home
+assert-text slide.change=0;
+
+# A step the slider has: the thumb goes only where it may stand.
+click 290 98
+click 150 127
+assert-text log:steps.input=5; steps.change=5;
+
+# A number's arrows, and the keys, stop at its ends.
+click 290 98
+click 101 153
+assert-text log:count.input=10; count.change=10;
+key up
+key up
+key up
+assert-text count.change=12;
+assert-no-text count.change=13;
+click 101 163
+assert-text count.change=11; 
+type x5
+assert-text count.input=5;
+assert-no-text count.input=x
+
+# The cross empties a search and says so.
+click 290 98
+click 159 188
+assert-text log:find.input=; find.change=; find.search=;
+
+# A box that was neither is on after a click, and no longer neither.
+click 290 98
+click 18 354
+assert-text log:both.input=true/false; both.change=true/false;
+
+# A color: the well opens its picker; the arrows move in it, a color typed is
+# taken, and the page hears of the change when it closes.
+click 290 98
+click 30 219
+key left
+key left
+assert-text log:shade.input=
+assert-no-text shade.change
+key tab
+key tab
+type 00ff80
+assert-text shade.input=#00ff80;
+key enter
+assert-text shade.change=#00ff80;
+# Escape puts back the color it had when it opened.
+click 30 219
+key up
+key left
+key escape
+assert-value shade #00ff80
+
+# A date typed part by part: nothing until it is whole.
+click 290 98
+click 20 253
+type 022
+assert-value day 
+type 9
+type 2023
+assert-value day 
+key left
+key down
+assert-value day 2023-02-28
+key right
+key up
+assert-value day 2024-02-28
+key left
+key up
+assert-value day 2024-02-29
+key backspace
+assert-value day 
+type 1
+key alt+down
+key escape
+
+# The calendar: opened by its button, moved in, and taken with Enter.
+click 199 253
+key home
+key down
+key enter
+assert-value day 2024-02-08
+click 199 253
+click 40 430
+assert-value day 2024-02-18
+# Off the calendar a press closes it and does nothing else.
+click 199 253
+click 290 98
+assert-text day.change=2024-02-18;
+click 290 98
+assert-text log:
+assert-no-text day.
+
+# A time: an hour of twenty-four is taken for what it is, and p is for PM.
+click 20 288
+type 1530
+assert-value hour 15:30
+type a
+assert-value hour 03:30
+key left
+key up
+assert-value hour 03:31
+key f4
+key down
+key enter
+assert-value hour 04:31
+
+# A month, by its letters and by the year; Tab goes through the parts and on.
+click 20 323
+type m
+assert-value month 2024-03
+type m
+assert-value month 2024-05
+key tab
+type 2025
+assert-value month 2025-05
+key tab
+key space
+assert-text both.input=false/false;
+
+# A field that is only to be read keeps what it has.
+click 20 383
+type 1
+key up
+key backspace
+assert-value fixed 2024-02-29
+
+# A number takes what may stand in one, where it may.
+click 30 157
+key ctrl+a
+type 1e+1.-e2
+assert-value count 1e+12

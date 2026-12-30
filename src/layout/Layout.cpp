@@ -3,6 +3,7 @@
 #include "core/Exif.h"
 #include "css/AnchorStyle.h"
 #include "css/Animation.h"
+#include "css/ColorInput.h"
 #include "css/ShapeOutside.h"
 #include "layout/FloatOutline.h"
 #include "paint/Effects.h"
@@ -111,14 +112,22 @@ void shift_own(FragmentData& fragment, float dx, float dy)
             *fragment.control->focus_x += dx;
         fragment.control->caret_top += dy;
         fragment.control->caret_bottom += dy;
-        for (auto* spans : { &fragment.control->selected, &fragment.control->misspelled }) {
-            for (Fragment::ControlBox::Span& span : *spans) {
-                span.x0 += dx;
-                span.x1 += dx;
-                span.top += dy;
-                span.bottom += dy;
-            }
+        auto const shift_span = [&](Fragment::ControlBox::Span& span) {
+            span.x0 += dx;
+            span.x1 += dx;
+            span.top += dy;
+            span.bottom += dy;
+        };
+        for (auto* spans : { &fragment.control->selected, &fragment.control->misspelled, &fragment.control->rules, &fragment.control->ticks }) {
+            for (Fragment::ControlBox::Span& span : *spans)
+                shift_span(span);
         }
+        for (Fragment::ControlBox::Part& part : fragment.control->parts)
+            shift_span(part.box);
+        for (Fragment::ControlBox::Ground& ground : fragment.control->grounds)
+            shift_span(ground.box);
+        fragment.control->lane.first += fragment.control->upright ? dy : dx;
+        fragment.control->lane.second += fragment.control->upright ? dy : dx;
         if (fragment.control->preedit_span) {
             fragment.control->preedit_span->first += dx;
             fragment.control->preedit_span->second += dx;
@@ -148,6 +157,12 @@ using css::WhiteSpace;
 // the engines that count in 1/64 px. Widths here are floats, and a width
 // that went through a sum and a difference comes back a hair off.
 constexpr float fit_slack = 1.0f / 64.0f;
+
+// The room the button at a field's end takes, in CSS px.
+float side_button_width(Fragment::ControlBox::SideButton button)
+{
+    return button == Fragment::ControlBox::SideButton::Spin ? 15.0f : 18.0f;
+}
 
 float resolve(LengthPercent const& length, float percent_base)
 {
@@ -239,7 +254,7 @@ bool establishes_bfc(dom::Element const& element, ComputedStyle const& style)
 // out: every control but a <button>, which is a box like any other.
 bool drawn_whole(dom::Element const& element)
 {
-    return is_control(element) && !lays_out_contents(element);
+    return is_widget(element) && !lays_out_contents(element);
 }
 
 // An inline-level box that is one atomic box on its line. A <button> is one
@@ -6120,7 +6135,27 @@ struct Layouter {
             fragment.control->misspelled.clear();
             fragment.control->lines.clear();
             fragment.control->focus_x.reset();
-            turn_box(*fragment.control);
+            Fragment::ControlBox& control = *fragment.control;
+            auto const turn_span = [&](Fragment::ControlBox::Span& span) {
+                float const x = page_x(t, span.top, span.bottom - span.top);
+                float const y = page_y(t, span.x0, span.x1 - span.x0);
+                span = { x, x + span.bottom - span.top, y, y + span.x1 - span.x0 };
+            };
+            for (Fragment::ControlBox::Part& part : control.parts)
+                turn_span(part.box);
+            for (Fragment::ControlBox::Ground& ground : control.grounds)
+                turn_span(ground.box);
+            for (auto* spans : { &control.rules, &control.ticks }) {
+                for (Fragment::ControlBox::Span& span : *spans)
+                    turn_span(span);
+            }
+            bool const flipped = control.upright ? t.flip_block : t.flip_inline;
+            float const length = control.lane.second - control.lane.first;
+            control.lane.first = control.upright ? page_x(t, control.lane.first, length) : page_y(t, control.lane.first, length);
+            control.lane.second = control.lane.first + length;
+            control.backwards = control.backwards != flipped;
+            control.upright = !control.upright;
+            turn_box(control);
         }
         // A baseline is a coordinate on the block axis, and the two frames'
         // block axes are at right angles: what is a baseline in here is not
@@ -6692,6 +6727,7 @@ struct Layouter {
         bool placeholder = false; // `shown` is the field's placeholder, not a value
         bool edited = false; // the reader is typing in it: it shows no ellipsis
         bool show_selection = false; // focused, editable text: the selection is drawn
+        std::optional<std::pair<std::size_t, std::size_t>> date_part; // the part of a date the keys go to
         // The author's padding, inside the border box like the control's own
         // edges: what the text stands in from.
         float pad_left = 0;
@@ -6701,6 +6737,7 @@ struct Layouter {
         std::size_t preedit_from = 0; // an input method's composing text within `shown`
         std::size_t preedit_length = 0;
         float button_width = 0; // a file input's button
+        float button_gap = 0; // and the space after it
         std::u32string status; // and what it says was chosen
     };
 
@@ -6710,7 +6747,8 @@ struct Layouter {
         ControlSpec spec;
         ControlKind const kind = control_kind(element);
         spec.box.kind = kind;
-        spec.box.disabled = element.has_attribute("disabled");
+        spec.box.disabled = dom::forms::actually_disabled(element);
+        spec.box.indeterminate = kind == ControlKind::Checkbox && element.document().indeterminate.contains(&element);
         spec.box.focused = controls && controls->focused == &element;
         spec.edited = spec.box.focused || element.document().holds_focus(element);
         spec.box.checked = control_checked(element, controls);
@@ -6742,6 +6780,25 @@ struct Layouter {
                 text.assign(text.size(), U'•');
             break;
         }
+        case ControlKind::Date: {
+            // As wide as its parts with nothing filled in, or as it is now.
+            std::string const type = dom::forms::input_type(element);
+            bool const seconds = date_shows_seconds(element, controls);
+            DateEdit const edit = date_edit(element, controls);
+            std::u32string blank;
+            std::size_t shown = 0;
+            for (DatePiece const& piece : date_pieces(type, seconds, {}))
+                blank += decode_utf8(piece.text);
+            std::size_t offset = 0;
+            for (DatePiece const& piece : date_pieces(type, seconds, edit.parts)) {
+                std::size_t const length = decode_utf8(piece.text).size();
+                if (piece.part && shown++ == edit.at)
+                    spec.date_part = std::pair { offset, offset + length };
+                offset += length;
+            }
+            intrinsic.width = std::max(measure(style, blank), measure(style, text)) + edges + 8 * scale + side_button_width(Fragment::ControlBox::SideButton::Calendar) * scale;
+            break;
+        }
         case ControlKind::TextArea: {
             int const cols = std::max(1, attribute_int(element, "cols", 20));
             int const rows = std::max(1, attribute_int(element, "rows", 2));
@@ -6758,12 +6815,18 @@ struct Layouter {
             // Chrome's look: a "Choose File" button, then what was chosen —
             // "No file chosen", the file's name, or how many — in room for
             // the first of those (a longer name is cut with an ellipsis).
-            spec.button_width = measure(style, text) + 18 * scale;
+            {
+                ComputedStyle const& button = style.control_fill ? *style.control_fill : style;
+                spec.button_width = std::max(style.control_fill && !button.width.is_auto() ? resolve(button.width, containing_width) : 0.0f,
+                    measure(button, text) + sides_of(button).across());
+                spec.button_gap = std::max(0.0f, resolve(style.direction == css::Direction::Rtl ? button.margin_left : button.margin_right, containing_width));
+                intrinsic.height = std::max(intrinsic.height, line_height_of(button) + sides_of(button).down());
+            }
             std::size_t const count = state ? state->files.size() : 0;
             spec.status = count == 0 ? (element.has_attribute("multiple") ? U"No files chosen" : U"No file chosen")
                 : count == 1        ? decode_utf8(state->files.front().name)
                                     : decode_utf8(std::to_string(count) + " files");
-            intrinsic.width = spec.button_width + 6 * scale
+            intrinsic.width = spec.button_width + spec.button_gap
                 + measure(style, element.has_attribute("multiple") ? U"No files chosen" : U"No file chosen") + 4 * scale;
             spec.centered = true;
             break;
@@ -6775,12 +6838,15 @@ struct Layouter {
         case ControlKind::Select: {
             // As wide as its widest row: an option under a group's label
             // stands in a little, in its list and so in its room.
-            spec.rows = select_rows(element, controls);
+            spec.rows = select_rows(element, controls, [this](dom::Element const& row) {
+                ComputedStyle const* const own = style_of(row);
+                return !own || own->display != css::Display::None;
+            });
             spec.box.list = dom::forms::is_list_box(element);
             float widest = 0;
             for (SelectRow const& row : spec.rows) {
                 if (spec.box.list || row.option)
-                    widest = std::max(widest, measure(style, decode_utf8(row.label)) + (spec.box.list && row.grouped ? list_indent(style) : 0.0f));
+                    widest = std::max(widest, measure(spec.box.list ? row_style(row, style) : style, decode_utf8(row.label)) + (spec.box.list && row.grouped ? list_indent(style) : 0.0f));
             }
             // Room for the arrow, or for the bar that scrolls the rows.
             intrinsic.width = widest + (spec.box.list ? 14 : 20) * scale + edges;
@@ -6788,11 +6854,24 @@ struct Layouter {
                 intrinsic.height = static_cast<float>(dom::forms::select_display_size(element)) * line + edges;
             break;
         }
-        case ControlKind::Range:
-            intrinsic = ReplacedSize { 129 * scale, 16 * scale };
+        case ControlKind::Range: {
+            spec.box.upright = stands_in_frame(style);
+            float across = 16 * scale;
+            if (style.appearance == css::Appearance::None) {
+                // As thick as the track and the thumb the page made.
+                Gauged const made = slider_parts(style, 0);
+                across = std::max(made.track, made.thumb_across);
+            }
+            intrinsic = spec.box.upright ? ReplacedSize { across, 129 * scale } : ReplacedSize { 129 * scale, across };
             break;
+        }
         case ControlKind::Color:
+            // (The built-in sheet gives its size.)
             intrinsic = ReplacedSize { 50 * scale, 27 * scale };
+            break;
+        case ControlKind::Progress:
+        case ControlKind::Meter:
+            intrinsic = ReplacedSize { (kind == ControlKind::Meter ? 5 : 10) * style.font_size, style.font_size };
             break;
         case ControlKind::Hidden:
             break;
@@ -6801,7 +6880,8 @@ struct Layouter {
         // it does any box: the built-in edges stand for the padding and the
         // border a browser's own sheet gives one, and an author's padding is
         // more than those. A checkbox and a radio button have none.
-        bool const padded = kind != ControlKind::Checkbox && kind != ControlKind::Radio && kind != ControlKind::Hidden && kind != ControlKind::Range;
+        // (Nor have those whose edges are all in the built-in sheet.)
+        bool const padded = kind != ControlKind::Checkbox && kind != ControlKind::Radio && kind != ControlKind::Hidden && !made_of_parts(kind);
         if (padded) {
             spec.pad_left = std::max(0.0f, resolve(style.padding_left, containing_width));
             spec.pad_right = std::max(0.0f, resolve(style.padding_right, containing_width));
@@ -6823,6 +6903,16 @@ struct Layouter {
                 spec.size.height += spec.pad_top + spec.pad_bottom;
         }
 
+        if (kind == ControlKind::Text || kind == ControlKind::Date) {
+            // The button at the field's end takes room from its text.
+            spec.box.side = side_button(element, style, state ? state->value : std::nullopt);
+            spec.box.side_shown = spec.box.side != Fragment::ControlBox::SideButton::Clear || spec.box.focused
+                || (controls && controls->search_under_pointer == &element);
+            if (spec.box.side != Fragment::ControlBox::SideButton::None) {
+                float const room = side_button_width(spec.box.side) * scale;
+                (style.direction == css::Direction::Rtl ? spec.pad_left : spec.pad_right) += room;
+            }
+        }
         spec.show_selection = spec.box.focused && is_text_kind(kind) && !spec.placeholder;
         spec.full = std::move(text);
         spec.state = state;
@@ -6833,6 +6923,11 @@ struct Layouter {
             spec.full_caret = selection.focus();
             spec.full_anchor = selection.anchor();
             spec.first_hint = state ? state->first_shown : 0;
+        }
+        if (kind == ControlKind::Date) {
+            spec.show_selection = spec.box.focused && !spec.box.disabled && spec.date_part.has_value();
+            spec.full_anchor = spec.date_part ? spec.date_part->first : 0;
+            spec.full_caret = spec.date_part ? spec.date_part->second : 0;
         }
         // An input method's composing text sits at the caret: part of what
         // is shown, none of the value, and the caret moves past it.
@@ -6867,7 +6962,7 @@ struct Layouter {
             auto const width = [&](std::size_t from, std::size_t to) {
                 return measure(style, text.substr(from, to - from)) + composing;
             };
-            if (spec.box.focused && !spec.centered && !spec.placeholder) {
+            if (spec.box.focused && !spec.centered && !spec.placeholder && kind != ControlKind::Date) {
                 // A field being typed into is scrolled as little as keeps its
                 // caret in view, from where it was (as every engine scrolls
                 // one): the fewest first characters left out that let the
@@ -7069,8 +7164,255 @@ struct Layouter {
         }
     }
 
+    // Controls drawn as boxes of their own pieces, whose edges the built-in
+    // sheet has as it has any box's.
+    static bool made_of_parts(ControlKind kind)
+    {
+        return kind == ControlKind::Range || kind == ControlKind::Color || kind == ControlKind::Progress || kind == ControlKind::Meter;
+    }
+
+    // A piece's border and padding, side by side.
+    struct Sides {
+        float left = 0;
+        float right = 0;
+        float top = 0;
+        float bottom = 0;
+        float across() const { return left + right; }
+        float down() const { return top + bottom; }
+    };
+    static Sides sides_of(ComputedStyle const& style)
+    {
+        auto const side = [](css::BorderSide const& border, LengthPercent const& padding) {
+            return (css::border_style_draws(border.style) ? border.width : 0.0f) + std::max(0.0f, resolve(padding, 0));
+        };
+        return { side(style.border_left, style.padding_left), side(style.border_right, style.padding_right),
+            side(style.border_top, style.padding_top), side(style.border_bottom, style.padding_bottom) };
+    }
+
+    // A piece's size along one axis: what its style says, its edges in it or
+    // added to it, else the size given.
+    static float part_length(ComputedStyle const& style, LengthPercent const& length, float room, float edges, float otherwise)
+    {
+        if (length.is_auto())
+            return otherwise;
+        float const said = std::max(0.0f, resolve(length, room));
+        return style.box_sizing == css::BoxSizing::BorderBox ? std::max(said, edges) : said + edges;
+    }
+
+    // A slider's track and thumb as the page sized them, across the way the
+    // thumb moves (`track`, `thumb_across`) and along it.
+    struct Gauged {
+        float track = 0;
+        float thumb_across = 0;
+        float thumb_along = 0;
+        float thumb_offset = 0; // the thumb's margin before it, across
+    };
+    // Whether a slider or a bar runs along the y axis of the frame it is laid
+    // out in: one in vertical text stands upright on the page, and so lies
+    // along the frame that text is laid out in, until that is turned.
+    bool stands_in_frame(ComputedStyle const& style) const
+    {
+        bool const upright = style.writing_mode != css::WritingMode::HorizontalTb;
+        return upright != css::is_vertical(frame_mode);
+    }
+
+    Gauged slider_parts(ComputedStyle const& style, float room) const
+    {
+        float const scale = device_scale > 0 ? device_scale : 1.0f;
+        bool const upright = style.writing_mode != css::WritingMode::HorizontalTb;
+        Gauged made;
+        made.thumb_across = made.thumb_along = 16 * scale;
+        if (style.control_fill && style.control_fill->appearance == css::Appearance::None) {
+            ComputedStyle const& thumb = *style.control_fill;
+            Sides const edges = sides_of(thumb);
+            float const wide = part_length(thumb, thumb.width, room, edges.across(), edges.across());
+            float const tall = part_length(thumb, thumb.height, room, edges.down(), edges.down());
+            made.thumb_along = upright ? tall : wide;
+            made.thumb_across = upright ? wide : tall;
+            made.thumb_offset = resolve(upright ? thumb.margin_left : thumb.margin_top, room);
+        }
+        // A track nothing sizes is as thick as the thumb in it.
+        made.track = std::max(0.0f, made.thumb_across + made.thumb_offset);
+        if (style.control_track) {
+            ComputedStyle const& track = *style.control_track;
+            Sides const edges = sides_of(track);
+            float const around = upright ? edges.across() : edges.down();
+            made.track = part_length(track, upright ? track.width : track.height, room, around, made.track + around);
+        }
+        return made;
+    }
+
+    // The pieces of a slider, a progress bar, a meter or a color well, placed
+    // in its box.
+    void fill_parts(Box const& box, Fragment::ControlBox& control, ControlSpec const& spec, ComputedStyle const& style) const
+    {
+        using Role = Fragment::ControlBox::PartRole;
+        using Span = Fragment::ControlBox::Span;
+        float const scale = device_scale > 0 ? device_scale : 1.0f;
+        dom::Element const& element = *box.element;
+        Sides const edges = sides_of(style);
+        Span const inside { box.x + edges.left, std::max(box.x + edges.left, box.x + box.width - edges.right),
+            box.y + edges.top, std::max(box.y + edges.top, box.y + box.height - edges.bottom) };
+        bool const rtl = style.direction == css::Direction::Rtl;
+        bool const native = drawn_natively(control.kind, style);
+        auto const inset = [turned = css::is_vertical(frame_mode)](Span const& from, Sides by) {
+            // (A piece's own edges are the page's.)
+            if (turned)
+                by = Sides { by.top, by.bottom, by.left, by.right };
+            return Span { from.x0 + by.left, std::max(from.x0 + by.left, from.x1 - by.right), from.top + by.top, std::max(from.top + by.top, from.bottom - by.bottom) };
+        };
+        if (control.kind == ControlKind::Color) {
+            control.swatch = css::color_well_color(
+                dom::forms::sanitize_value(element, "color", control_value(element, controls)));
+            Span const well = style.control_track ? inset(inside, sides_of(*style.control_track)) : inside;
+            control.parts.push_back({ Role::Swatch, well, style.control_fill });
+            return;
+        }
+        if (control.kind == ControlKind::Progress || control.kind == ControlKind::Meter) {
+            dom::forms::Gauge const gauge = control.kind == ControlKind::Progress ? dom::forms::progress_gauge(element) : dom::forms::meter_gauge(element);
+            control.position = static_cast<float>(std::clamp(gauge.position(), 0.0, 1.0));
+            control.determinate = gauge.determinate;
+            control.region = static_cast<std::uint8_t>(gauge.region());
+            control.upright = stands_in_frame(style);
+            control.backwards = rtl;
+            control.parts.push_back({ Role::Track, inside, native ? nullptr : style.control_track });
+            Span value = native || !style.control_track ? inside : inset(inside, sides_of(*style.control_track));
+            if (control.determinate) {
+                if (control.upright) {
+                    float const length = (value.bottom - value.top) * control.position;
+                    (control.backwards ? value.top : value.bottom) = control.backwards ? value.bottom - length : value.top + length;
+                } else {
+                    float const length = (value.x1 - value.x0) * control.position;
+                    (control.backwards ? value.x0 : value.x1) = control.backwards ? value.x1 - length : value.x0 + length;
+                }
+                control.parts.push_back({ Role::Fill, value, native ? nullptr : style.control_fill });
+            }
+            return;
+        }
+        // A slider: its thumb goes from one end of the track to the other,
+        // whole within it.
+        dom::forms::NumberRange const range = dom::forms::range_of(element);
+        double const value = dom::forms::value_as_number("range", dom::forms::sanitize_value(element, "range", control_value(element, controls)));
+        auto const along = [&](double number) {
+            return range.max > range.min ? static_cast<float>(std::clamp((number - range.min) / (range.max - range.min), 0.0, 1.0)) : 0.0f;
+        };
+        control.position = std::isnan(value) ? 0.5f : along(value);
+        // (An upright one, in vertical text, runs down from its start.)
+        control.backwards = rtl;
+        float const breadth = control.upright ? inside.x1 - inside.x0 : inside.bottom - inside.top;
+        Gauged const made = slider_parts(style, breadth);
+        Span track = inside;
+        float const slack = (breadth - made.track) / 2;
+        if (control.upright) {
+            track.x0 = inside.x0 + slack;
+            track.x1 = track.x0 + made.track;
+        } else {
+            track.top = inside.top + slack;
+            track.bottom = track.top + made.track;
+        }
+        Span const lane = style.control_track ? inset(track, sides_of(*style.control_track)) : track;
+        float const travel = std::max(0.0f, (control.upright ? lane.bottom - lane.top : lane.x1 - lane.x0) - made.thumb_along);
+        auto const start_at = [&](float share) { return (control.backwards ? 1 - share : share) * travel; };
+        // The thumb stands on the track's near edge, moved by its margin; one
+        // the engine draws is centered on it.
+        bool const own_thumb = style.control_fill && style.control_fill->appearance == css::Appearance::None;
+        float const across = own_thumb ? made.thumb_offset : ((control.upright ? lane.x1 - lane.x0 : lane.bottom - lane.top) - made.thumb_across) / 2;
+        float const lane_start = (control.upright ? lane.top : lane.x0) + made.thumb_along / 2;
+        control.lane = { lane_start, lane_start + travel };
+        Span thumb;
+        if (control.upright) {
+            thumb.top = lane.top + start_at(control.position);
+            thumb.bottom = thumb.top + made.thumb_along;
+            thumb.x0 = lane.x0 + across;
+            thumb.x1 = thumb.x0 + made.thumb_across;
+        } else {
+            thumb.x0 = lane.x0 + start_at(control.position);
+            thumb.x1 = thumb.x0 + made.thumb_along;
+            thumb.top = lane.top + across;
+            thumb.bottom = thumb.top + made.thumb_across;
+        }
+        bool const own_track = style.control_track
+            && (!native || style.control_track->author_decorated);
+        if (native && !own_track) {
+            // A groove as long as the control, filled up to the thumb.
+            float const half = 3 * scale;
+            Span groove = inside;
+            Span filled;
+            if (control.upright) {
+                float const middle = (thumb.x0 + thumb.x1) / 2;
+                groove.x0 = middle - half;
+                groove.x1 = middle + half;
+                filled = groove;
+                (control.backwards ? filled.top : filled.bottom) = (thumb.top + thumb.bottom) / 2;
+            } else {
+                float const middle = (thumb.top + thumb.bottom) / 2;
+                groove.top = middle - half;
+                groove.bottom = middle + half;
+                filled = groove;
+                (control.backwards ? filled.x0 : filled.x1) = (thumb.x0 + thumb.x1) / 2;
+            }
+            control.parts.push_back({ Role::Track, groove, nullptr });
+            control.parts.push_back({ Role::Fill, filled, nullptr });
+            for (double const number : dom::forms::suggested_numbers(element)) {
+                if (number < range.min || number > range.max)
+                    continue;
+                float const at = start_at(along(number)) + made.thumb_along / 2;
+                control.ticks.push_back(control.upright
+                        ? Span { thumb.x1 + scale, thumb.x1 + 5 * scale, lane.top + at, lane.top + at + scale }
+                        : Span { lane.x0 + at, lane.x0 + at + scale, thumb.bottom + scale, thumb.bottom + 5 * scale });
+            }
+        } else if (style.control_track) {
+            control.parts.push_back({ Role::Track, track, style.control_track });
+        }
+        control.parts.push_back({ Role::Thumb, thumb, own_thumb ? style.control_fill : nullptr });
+        (void)spec;
+    }
+
+    using SideButton = Fragment::ControlBox::SideButton;
+
+    // The button a field ends with, unless the page did away with it: by the
+    // field's own appearance, or by styling the button out of sight.
+    static SideButton side_button(dom::Element const& element, ComputedStyle const& style, std::optional<std::string> const& typed)
+    {
+        std::string const type = dom::forms::input_type(element);
+        SideButton button = SideButton::None;
+        if (type == "number")
+            button = SideButton::Spin;
+        else if (type == "search")
+            button = SideButton::Clear;
+        else if (dom::forms::date_like(type))
+            button = type == "time" ? SideButton::Clock : SideButton::Calendar;
+        // (The cross that empties a search box stays in one the page gave a
+        // look of its own, as in the other engines.)
+        if (button == SideButton::None
+            || (button != SideButton::Clear && (style.appearance == css::Appearance::Textfield || style.appearance == css::Appearance::None)))
+            return SideButton::None;
+        if (style.control_fill
+            && (style.control_fill->appearance == css::Appearance::None || style.control_fill->display == css::Display::None
+                || style.control_fill->visibility != css::Visibility::Visible || style.control_fill->opacity <= 0))
+            return SideButton::None;
+        if (element.has_attribute("readonly") || dom::forms::actually_disabled(element))
+            return SideButton::None;
+        if (button == SideButton::Clear && (typed ? typed->empty() : attribute_text(element, "value").empty()))
+            return SideButton::None;
+        return button;
+    }
+
+    static std::string attribute_text(dom::Element const& element, std::string_view name)
+    {
+        dom::Attr const* const attribute = element.find_attribute(name);
+        return attribute ? attribute->value : std::string();
+    }
+
     // How far an option under a group's label stands in.
     float list_indent(ComputedStyle const& style) const { return 2 * measure(style, U"0"); }
+
+    // What a row's words are drawn in: the option's own style, or its group's.
+    ComputedStyle const& row_style(SelectRow const& row, ComputedStyle const& select) const
+    {
+        ComputedStyle const* const own = row.element ? style_of(*row.element) : nullptr;
+        return own ? *own : select;
+    }
 
     // The rows of a list box: as many as fit from the first one shown, each
     // cut to the box's width, the chosen ones marked as a selection is.
@@ -7096,13 +7438,19 @@ struct Layouter {
         bool const scrolls = count > shown;
         float const left = box.x + 3 * scale + spec.pad_left;
         float const right = box.x + box.width - 3 * scale - spec.pad_right - (scrolls ? 9 * scale : 0.0f);
-        text::FontStack const* const stack = &fonts_for(style);
         for (std::size_t i = first; i < count && i < first + shown; ++i) {
             SelectRow const& row = spec.rows[i];
             float const row_top = top + static_cast<float>(i - first) * line;
             control.lines.push_back({ i, i, row_top, row_top + line, {} });
-            if (row.selected)
-                control.selected.push_back({ box.x + scale, right + 2 * scale, row_top, row_top + line });
+            ComputedStyle const& own = row_style(row, style);
+            Fragment::ControlBox::Span const across { box.x + scale, right + 2 * scale, row_top, row_top + line };
+            Color const ground = own.background_color_current ? own.color : own.background_color;
+            if (&own != &style && ground.a != 0)
+                control.grounds.push_back({ across, ground });
+            // A background the page gives a row stands for the mark of one
+            // chosen, but for in the box the reader is in.
+            if (row.selected && (control.focused || &own == &style || !own.author_background))
+                control.selected.push_back(across);
             if (row.line) {
                 control.rules.push_back({ left, right, row_top + line / 2, row_top + line / 2 + scale });
                 continue;
@@ -7110,12 +7458,12 @@ struct Layouter {
             std::u32string text = decode_utf8(row.label);
             float const x = left + scale + (row.grouped ? list_indent(style) : 0.0f);
             // (A box narrower than its rows shows as much of each as fits.)
-            while (!text.empty() && x + measure(style, text) > right + 1)
+            while (!text.empty() && x + measure(own, text) > right + 1)
                 text.pop_back();
             if (text.empty())
                 continue;
-            float const width = measure(style, text);
-            box.runs.push_back(TextRun { x, row_top + ascent, std::move(text), &style, box.element, stack, width });
+            float const width = measure(own, text);
+            box.runs.push_back(TextRun { x, row_top + ascent, std::move(text), &own, box.element, &fonts_for(own), width });
             // A row that cannot be chosen is dimmed, as a placeholder is.
             box.runs.back().placeholder = row.disabled || !row.option;
         }
@@ -7136,7 +7484,7 @@ struct Layouter {
         // page wrote has its CSS border there instead.
         bool const own_frame = style.author_border
             && (spec.box.kind == ControlKind::Text || spec.box.kind == ControlKind::Password
-                || spec.box.kind == ControlKind::TextArea);
+                || spec.box.kind == ControlKind::TextArea || spec.box.kind == ControlKind::Date);
         float const inset_left = own_frame ? style.border_left.width : 4.0f;
         float const inset_top = own_frame ? style.border_top.width : 3.0f;
         float const inset_bottom = own_frame ? style.border_bottom.width : 2.0f;
@@ -7168,6 +7516,11 @@ struct Layouter {
         };
         if (spec.box.list) {
             fill_list_box(box, control, spec, style);
+            box.control = std::move(control);
+            return;
+        }
+        if (made_of_parts(spec.box.kind)) {
+            fill_parts(box, control, spec, style);
             box.control = std::move(control);
             return;
         }
@@ -7274,11 +7627,17 @@ struct Layouter {
             // The caption centered in the button; what was chosen after it,
             // cut with an ellipsis to the room left.
             float const button = std::min(spec.button_width, box.width);
-            float const caption_x = box.x + (button - measure(style, spec.shown)) / 2.0f;
+            ComputedStyle const& own = style.control_fill ? *style.control_fill : style;
+            Sides const edges = sides_of(own);
+            float const caption_x = box.x + edges.left + (button - edges.across() - measure(own, spec.shown)) / 2.0f;
             float const baseline = box.y + spec.pad_top + (box.height - spec.pad_top - spec.pad_bottom - line) / 2.0f + ascent;
             if (!spec.shown.empty())
-                box.runs.push_back(TextRun { caption_x, baseline, spec.shown, &style, box.element, stack, measure(style, spec.shown) });
-            float const status_x = box.x + button + 6.0f * (device_scale > 0 ? device_scale : 1.0f);
+                box.runs.push_back(TextRun { caption_x, box.y + (box.height - line_height_of(own)) / 2 + ascent_in_line(own), spec.shown, &own, box.element, &fonts_for(own), measure(own, spec.shown) });
+            float const tall = own.height.is_auto() ? box.height : std::min(box.height, part_length(own, own.height, box.height, edges.down(), box.height));
+            control.parts.push_back({ Fragment::ControlBox::PartRole::Button,
+                { box.x, box.x + button, box.y + (box.height - tall) / 2, box.y + (box.height + tall) / 2 },
+                own.author_decorated || own.appearance == css::Appearance::None ? style.control_fill : nullptr });
+            float const status_x = box.x + button + spec.button_gap;
             float const room = box.x + box.width - status_x;
             std::u32string status = spec.status;
             if (!status.empty() && measure(style, status) > room) {
@@ -7341,7 +7700,7 @@ struct Layouter {
                     add_misspelled(control, spec, 0, spec.shown.size(), stops_of(spec.shown, text_x), baseline);
                 control.lines.push_back({ 0, spec.shown.size(), line_top, line_top + line, {} });
             }
-            if (spec.box.focused && is_text_kind(spec.box.kind)) {
+            if (spec.box.focused && (is_text_kind(spec.box.kind) || spec.box.kind == ControlKind::Date)) {
                 std::vector<float> stops = stops_of(spec.shown, text_x);
                 std::size_t const from = spec.shown_from;
                 std::size_t const composing = spec.preedit_length;
@@ -10059,7 +10418,7 @@ struct Layouter {
                 placed.image_height = edges.margin_top + spec.size.height + edges.margin_bottom;
                 placed.is_image = true;
                 if (spec.box.kind != ControlKind::Checkbox && spec.box.kind != ControlKind::Radio && !spec.box.list
-                    && spec.box.kind != ControlKind::Range && spec.box.kind != ControlKind::Color
+                    && !made_of_parts(spec.box.kind)
                     && spec.box.kind != ControlKind::TextArea && spec.box.kind != ControlKind::Hidden) {
                     // Where fill_control draws the text: its line centered
                     // in the room the padding leaves.
@@ -10396,7 +10755,7 @@ struct Layouter {
         return !options.own_context && !establishes_bfc(element, style) && physical(&style)->writing_mode == frame_mode
             && style.border_top.width == 0
             && resolve(style.padding_top, containing_width) == 0 && !is_root(element)
-            && !shows_replaced(element) && !is_control(element) && !is_grid_item(element);
+            && !shows_replaced(element) && !is_widget(element) && !is_grid_item(element);
     }
 
     // The same for the bottom edge, which also needs an auto height.
@@ -10406,7 +10765,7 @@ struct Layouter {
         return !options.own_context && !options.content_height && !establishes_bfc(element, style)
             && physical(&style)->writing_mode == frame_mode && style.border_bottom.width == 0 && resolve(style.padding_bottom, containing_width) == 0
             && style.height.is_auto() && !is_root(element) && !shows_replaced(element)
-            && !is_control(element) && !is_grid_item(element);
+            && !is_widget(element) && !is_grid_item(element);
     }
 
     // The content width a block child will be given, before float bands.
@@ -10568,7 +10927,7 @@ struct Layouter {
     // block-level descendant, or a block-level generated box of its own.
     bool splits_around_blocks(dom::Element const& element, ComputedStyle const& style) const
     {
-        if (is_block_level(style) || is_control(element) || shows_replaced(element) || is_atomic_inline(style)
+        if (is_block_level(style) || is_widget(element) || shows_replaced(element) || is_atomic_inline(style)
             || element.is_html("br"))
             return false;
         auto const block_in_flow = [](css::GeneratedBox const* box) {
@@ -11394,7 +11753,7 @@ struct Layouter {
         // box is. A picture's size is the page's to tell: when it comes or
         // changes, the window drops its element and the boxes around it
         // from what is kept, these widths with them.)
-        bool found_volatile = (is_control(element) && !lays_out_contents(element))
+        bool found_volatile = (is_widget(element) && !lays_out_contents(element))
             || (shows_replaced(element) && !element.is_html("img"));
         if (!found_volatile) {
             if (ComputedStyle const* const s = style_of(element))
@@ -16874,18 +17233,25 @@ struct Layouter {
             if (s.min_width.kind == LengthPercent::Kind::Px)
                 contribution.minimum
                     = as_content_size(s, s.min_width.value, inner_edges) + edges;
-            else if (css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y))
-                contribution.minimum = edges;
+            else if ((css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y)) && !item.element->is_html("input"))
+                contribution.minimum = edges; // (An input is no scroll container, whatever its overflow says.)
         }
         return contribution;
     }
 
     // Whether an item keeps its own size under a normal alignment: a
-    // picture, an embedded box or a control does (a <button> too: HTML
-    // §15.5.2 has it align as a replaced element would); a block stretches.
+    // picture or an embedded box does. A block stretches, and so does a
+    // control, which is no replaced element (css-grid-2 §6.2).
+    bool stands_under_normal(GridItem const& item) const
+    {
+        return item.element && !item.generated && shows_replaced(*item.element);
+    }
+
+    // Whether an item has a size of its own that a stretch replaces: a
+    // picture's, or a control's.
     bool keeps_own_size(GridItem const& item) const
     {
-        return item.element && !item.generated && (shows_replaced(*item.element) || is_control(*item.element));
+        return item.element && !item.generated && (shows_replaced(*item.element) || is_widget(*item.element));
     }
 
     // Settles an item's content width and where its margin box starts
@@ -17008,12 +17374,12 @@ struct Layouter {
             own_word ? s.justify_self_word.last : false, rtl, s.direction == css::Direction::Rtl);
         SelfPlace const start = rtl ? SelfPlace::High : SelfPlace::Low;
         bool const own_size = keeps_own_size(item);
-        // An item that keeps its own size (a picture, a control) stands at
-        // the start under normal alignment, and stretches when stretch is
+        // An item that keeps its own size (a picture) stands at the
+        // start under normal alignment, and stretches when stretch is
         // written (css-align-3 §6.1); an item with a width of its own has
         // nothing to stretch and stands at the start of its area instead.
         if (place == SelfPlace::Normal)
-            place = own_size ? start : SelfPlace::Stretch;
+            place = stands_under_normal(item) ? start : SelfPlace::Stretch;
         if (place == SelfPlace::Baseline)
             place = start;
         if (place == SelfPlace::LastBaseline)
@@ -17097,7 +17463,7 @@ struct Layouter {
             contribution.automatic_minimum = s.min_height.kind != LengthPercent::Kind::Px;
             if (s.min_height.kind == LengthPercent::Kind::Px)
                 minimum = s.min_height.value + edges;
-            else if (css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y))
+            else if ((css::scrolls(s.overflow_x) || css::scrolls(s.overflow_y)) && !item.element->is_html("input"))
                 minimum = edges;
         }
         contribution.minimum = minimum;
@@ -17192,8 +17558,8 @@ struct Layouter {
         bool const own_size = keeps_own_size(item);
         if (align == css::AlignItems::Normal || align == css::AlignItems::Auto)
             align = stacking && stacking_up ? css::AlignItems::FlexEnd
-                : own_size || stacking      ? css::AlignItems::FlexStart
-                                            : css::AlignItems::Stretch;
+                : stands_under_normal(item) || stacking ? css::AlignItems::FlexStart
+                                                        : css::AlignItems::Stretch;
         if (align == css::AlignItems::Baseline)
             align = css::AlignItems::FlexStart;
         std::optional<float> content_height;
@@ -19175,7 +19541,7 @@ struct Layouter {
                 // (A table's rows take the height it has written, and a box
                 // with a ratio is no shorter than its width makes it.)
                 else if (!anonymous && !item.generated && definite_basis && s.height.kind == LengthPercent::Kind::Px
-                    && s.aspect_ratio.ratio <= 0 && s.display != Display::Table && !is_replaced(*item.element) && !is_control(*item.element))
+                    && s.aspect_ratio.ratio <= 0 && s.display != Display::Table && !is_replaced(*item.element) && !is_widget(*item.element))
                     item.minimum = std::min(content_height,
                         measure_item_height(item.element, s, item.inline_items, item.generated, item.cross, content_width, list_depth, true));
                 else
@@ -21628,6 +21994,14 @@ void settle_containers(css::StyleSet& set, LayoutResult const& page, std::functi
             return;
         again();
     }
+}
+
+Fragment::ControlBox::Span side_button_box(Fragment::ControlBox const& control, bool rtl, float scale)
+{
+    float const wide = side_button_width(control.side) * scale;
+    float const edge = 2 * scale;
+    float const left = rtl ? control.x + edge : control.x + control.width - edge - wide;
+    return { left, left + wide, control.y + edge, control.y + control.height - edge };
 }
 
 }

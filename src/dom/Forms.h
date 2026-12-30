@@ -81,6 +81,10 @@ bool parse_number(std::string_view text, double& out);
 // min, max and step attributes, a meter's and a progress bar's are read by.
 std::optional<double> leading_number(std::string_view text);
 std::optional<double> number_attribute(Element const& element, std::string_view name);
+// The numbers an input's data list suggests (its list attribute), in order.
+std::vector<double> suggested_numbers(Element const& input);
+// The values its data list suggests, as they are written there.
+std::vector<std::string> suggested_values(Element const& input);
 // The best representation of a number as a floating-point number: the one
 // ECMAScript writes.
 std::string number_text(double value);

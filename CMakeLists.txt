@@ -215,6 +215,7 @@ add_library(sashfold_core STATIC
   src/layout/FloatOutline.cpp
   src/layout/ScrollSnap.cpp
   src/layout/Controls.cpp
+  src/layout/DateField.cpp
   src/layout/GridAlgorithm.cpp
   src/layout/Layout.cpp
   src/layout/MediaControls.cpp
@@ -369,6 +370,7 @@ add_library(sashfold_core STATIC
   src/ui/BookmarksPage.cpp
   src/ui/Browser.cpp
   src/ui/BuiltinChooser.cpp
+  src/ui/ControlPickers.cpp
   src/ui/ChromeAccessibility.cpp
   src/ui/FieldEdit.cpp
   src/ui/SpellService.cpp

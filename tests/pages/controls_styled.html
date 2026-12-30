@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<!-- Controls whose rows, bars and accents the page styles, and controls filling the cells of a grid. -->
+<style>body{margin:12px;font:14px sans-serif}.g{display:grid;width:260px;border:1px solid;margin:8px 0}.g2{display:grid;grid-template-columns:90px 1fr 40px;width:400px;border:1px solid;row-gap:4px}</style>
+<select size=6><option>Plain<option style="background:#cfc" selected>Green<option style="color:#c00;font-weight:bold">Red and bold<option style="display:none">Not shown<optgroup label=Group style="color:#06c"><option>Inside</optgroup><option>Last</select>
+<select size=3 multiple><option selected>Chosen<option>Not</select>
+<select><option style="font-size:40px">As wide as its words</select>
+<p><progress value=.5></progress> <progress value=.5 style="border:1px solid red"></progress> <meter value=.5 style="background:#eee"></meter>
+<p><input type=search value=pears> <input type=search value=pears style="border:1px solid red;border-radius:9px">
+<p><input type=checkbox checked style="accent-color:rgba(0,0,255,.5)"> <input type=radio checked style="accent-color:rgba(255,0,0,.3)"> <input type=checkbox checked style="width:40px;height:20px"> <input type=radio checked style="width:20px;height:40px">
+<div class=g><input value=Text><button>Button</button><select><option>Choice</select><textarea rows=1></textarea><input type=range><input type=checkbox></div>
+<div class=g2><label>Name</label><input><input type=radio><label>Notes</label><textarea></textarea><input type=checkbox checked></div>

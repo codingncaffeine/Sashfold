@@ -841,6 +841,10 @@ bool settle_pseudo_elements(ComplexSelector& selector)
             selector.pseudo_element = ComplexSelector::PseudoElement::Placeholder;
         else if (last[i].name == "marker")
             selector.pseudo_element = ComplexSelector::PseudoElement::Marker;
+        else if (ControlPart const piece = control_part_named(last[i].name); piece != ControlPart::None) {
+            selector.pseudo_element = ComplexSelector::PseudoElement::ControlPart;
+            selector.control_part = piece;
+        }
         else if (last[i].name == "slotted" && last[i].argument && i + 1 == last.size()) {
             selector.pseudo_element = ComplexSelector::PseudoElement::Slotted;
             selector.slotted = last[i].argument;
@@ -2045,6 +2049,63 @@ bool matches(SelectorList const& list, dom::Element const& element, Specificity*
     if (any && matched)
         *matched = best;
     return any;
+}
+
+ControlPart control_part_named(std::string_view name)
+{
+    static constexpr std::pair<std::string_view, ControlPart> names[] = {
+        { "-webkit-slider-runnable-track", ControlPart::SliderTrack },
+        { "-webkit-slider-thumb", ControlPart::SliderThumb },
+        { "-webkit-progress-bar", ControlPart::ProgressBar },
+        { "-webkit-progress-value", ControlPart::ProgressValue },
+        { "-webkit-meter-bar", ControlPart::MeterBar },
+        { "-webkit-meter-optimum-value", ControlPart::MeterOptimum },
+        { "-webkit-meter-suboptimum-value", ControlPart::MeterSuboptimum },
+        { "-webkit-meter-even-less-good-value", ControlPart::MeterEvenLess },
+        { "-webkit-color-swatch-wrapper", ControlPart::SwatchWrapper },
+        { "-webkit-color-swatch", ControlPart::Swatch },
+        { "-webkit-inner-spin-button", ControlPart::SpinButton },
+        { "-webkit-search-cancel-button", ControlPart::SearchCancel },
+        { "-webkit-calendar-picker-indicator", ControlPart::PickerIndicator },
+        { "file-selector-button", ControlPart::FileButton },
+        { "-webkit-file-upload-button", ControlPart::FileButton },
+    };
+    for (auto const& [known, part] : names) {
+        if (known == name)
+            return part;
+    }
+    return ControlPart::None;
+}
+
+bool is_control_track(ControlPart part)
+{
+    return part == ControlPart::SliderTrack || part == ControlPart::ProgressBar || part == ControlPart::MeterBar
+        || part == ControlPart::SwatchWrapper;
+}
+
+bool has_control_part(dom::Element const& element, ControlPart part)
+{
+    using dom::forms::Gauge;
+    auto const input = [&](std::string_view type) { return element.is_html("input") && dom::forms::input_type(element) == type; };
+    auto const meter = [&](Gauge::Region region) { return element.is_html("meter") && dom::forms::meter_gauge(element).region() == region; };
+    switch (part) {
+    case ControlPart::None: return false;
+    case ControlPart::SliderTrack:
+    case ControlPart::SliderThumb: return input("range");
+    case ControlPart::ProgressBar:
+    case ControlPart::ProgressValue: return element.is_html("progress");
+    case ControlPart::MeterBar: return element.is_html("meter");
+    case ControlPart::MeterOptimum: return meter(Gauge::Region::Optimum);
+    case ControlPart::MeterSuboptimum: return meter(Gauge::Region::Suboptimum);
+    case ControlPart::MeterEvenLess: return meter(Gauge::Region::EvenLess);
+    case ControlPart::SwatchWrapper:
+    case ControlPart::Swatch: return input("color");
+    case ControlPart::SpinButton: return input("number");
+    case ControlPart::SearchCancel: return input("search");
+    case ControlPart::PickerIndicator: return element.is_html("input") && dom::forms::date_like(dom::forms::input_type(element));
+    case ControlPart::FileButton: return input("file");
+    }
+    return false;
 }
 
 bool takes_text(dom::Element const& element)

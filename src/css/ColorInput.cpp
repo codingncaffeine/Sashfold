@@ -49,4 +49,9 @@ std::string color_well_value(std::string_view text, bool alpha, bool display_p3)
     return out + ")";
 }
 
+Color color_well_color(std::string_view value)
+{
+    return to_display_color(parse_color_text_wide(value).value_or(ColorF {}));
+}
+
 }

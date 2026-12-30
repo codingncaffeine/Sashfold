@@ -3722,6 +3722,14 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     }
     if (name == "mix-blend-mode")
         return std::string(css::blend_mode_keywords[static_cast<std::size_t>(style.mix_blend)]);
+    if (name == "accent-color")
+        return style.accent_color.kind == css::ChosenColor::Kind::Auto ? "auto" : color_text(style.accent_color.value_or({}, style.color));
+    if (name == "caret-color") {
+        std::string text = color_text(style.caret_color.value_or(style.color, style.color));
+        if (style.caret_text_color.kind != css::ChosenColor::Kind::Auto)
+            text += " " + color_text(style.caret_text_color.value_or({}, style.color));
+        return text;
+    }
     if (name == "-webkit-text-fill-color")
         return color_text(style.text_ink());
     if (name == "-webkit-text-stroke-color")
@@ -3957,7 +3965,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
 // shipping engines list theirs in: what its length counts and item() names,
 // before the custom properties in force.
 constexpr std::string_view computed_longhands[] = {
-    "align-content", "align-items", "align-self", "alignment-baseline", "anchor-name", "anchor-scope", "animation-composition", "animation-delay", "animation-direction",
+    "accent-color", "align-content", "align-items", "align-self", "alignment-baseline", "anchor-name", "anchor-scope", "animation-composition", "animation-delay", "animation-direction",
     "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
     "animation-play-state", "animation-range-end", "animation-range-start", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
     "backdrop-filter", "backface-visibility", "background-attachment", "background-blend-mode", "background-clip", "background-color", "background-image",
@@ -3970,8 +3978,8 @@ constexpr std::string_view computed_longhands[] = {
     "border-inline-start-style", "border-inline-start-width", "border-left-color", "border-left-style",
     "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing", "border-start-end-radius", "border-start-start-radius",
     "border-top-color", "border-top-left-radius", "border-top-right-radius", "border-top-style", "border-top-width",
-    "bottom", "box-decoration-break", "box-shadow", "box-sizing", "break-after", "break-before", "break-inside",
-    "caption-side", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "color-scheme", "column-count", "column-fill", "column-gap",
+    "bottom", "box-decoration-break", "box-shadow", "box-sizing", "break-after", "break-before", "break-inside", "caption-side",
+    "caret-color", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "color-scheme", "column-count", "column-fill", "column-gap",
     "column-rule-color", "column-rule-style", "column-rule-width", "column-span", "column-width",
     "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
     "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility", "continue",

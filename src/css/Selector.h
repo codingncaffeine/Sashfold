@@ -41,6 +41,26 @@ struct Specificity {
     }
 };
 
+// The pieces of a control that a page may style by the pseudo-elements the
+// engines agree on (css-forms-1 is still to name them for all).
+enum class ControlPart : std::uint8_t {
+    None,
+    SliderTrack,
+    SliderThumb,
+    ProgressBar,
+    ProgressValue,
+    MeterBar,
+    MeterOptimum,
+    MeterSuboptimum,
+    MeterEvenLess,
+    SwatchWrapper,
+    Swatch,
+    SpinButton,
+    SearchCancel,
+    PickerIndicator,
+    FileButton,
+};
+
 struct ComplexSelector;
 
 struct SelectorList {
@@ -189,6 +209,8 @@ struct ComplexSelector {
         // names (`::part(tab):hover`).
         Slotted,
         Part,
+        // A piece of a control the page may style (`control_part`).
+        ControlPart,
     };
 
     // compounds.size() == combinators.size() + 1; combinators[i] joins
@@ -200,6 +222,7 @@ struct ComplexSelector {
     std::shared_ptr<SelectorList const> slotted;
     std::vector<std::string> parts;
     std::vector<SimpleSelector> part_states;
+    ControlPart control_part = ControlPart::None;
 };
 
 // Parses a rule prelude as a selector list. nullopt when any selector in the
@@ -306,6 +329,16 @@ bool contains_has(SimpleSelector const& simple);
 // names (:hover, :checked, :disabled...): what an invalidation asks of an
 // element whose state may have turned.
 bool element_in_state(SimpleSelector::PseudoKind kind, dom::Element const& element);
+
+// The piece of a control a pseudo-element's name (without its colons) is for;
+// None for any other name.
+ControlPart control_part_named(std::string_view name);
+// Whether an element is a control that has such a piece now: a meter's value
+// goes by three names, one for each of how good it is.
+bool has_control_part(dom::Element const& element, ControlPart part);
+// Whether the piece is what the control's moving part or button is drawn on
+// (a slider's track), rather than that part.
+bool is_control_track(ControlPart part);
 
 // A field a reader types text into: a textarea, or an input of a type that
 // takes a placeholder.

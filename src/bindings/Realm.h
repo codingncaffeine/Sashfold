@@ -413,12 +413,13 @@ struct HostHooks {
     // A file input's chosen files as the host keeps them, with a number that
     // moves each time they change (what keeps input.files the same object
     // until then), and setting them (input.value = "" lets them go).
-    // choose_files opens the desktop's chooser for the input — a script's
-    // click() in a user activation, showPicker() — its answer coming later
-    // as input and change.
+    // show_picker opens what a control has to choose from: the desktop's
+    // chooser for a file input, a select's list, a color well's colors, a
+    // date's calendar — for a script's click() in a user activation and for
+    // showPicker(). The answer comes later, as input and change.
     std::function<std::optional<std::pair<std::vector<dom::forms::ChosenFile>, std::uint64_t>>(dom::Element const&)> control_files;
     std::function<void(dom::Element const&, std::vector<dom::forms::ChosenFile>)> set_control_files;
-    std::function<void(dom::Element&)> choose_files;
+    std::function<void(dom::Element&)> show_picker;
     std::function<std::optional<dom::forms::TextSelection>(dom::Element const&)> control_selection;
     std::function<void(dom::Element const&, dom::forms::TextSelection const&)> set_control_selection;
     std::function<std::optional<bool>(dom::Element const&)> control_checked;

@@ -248,6 +248,20 @@ std::vector<dom::Element const*> select_options(dom::Element const& select)
     return out;
 }
 
+static dom::Element const* element_with_id(dom::Node const& root, std::string_view id)
+{
+    for (dom::Node const* const child : root.children()) {
+        if (child->is_element()) {
+            auto const& candidate = static_cast<dom::Element const&>(*child);
+            if (dom::Attr const* const own = candidate.find_attribute("id"); own && own->value == id)
+                return &candidate;
+        }
+        if (dom::Element const* const found = element_with_id(*child, id))
+            return found;
+    }
+    return nullptr;
+}
+
 std::string child_text(dom::Element const& element)
 {
     std::string out;
@@ -279,19 +293,7 @@ dom::Element const* form_owner(dom::Element const& element)
     if (dom::Attr const* const named = element.find_attribute("form"); named && element.is_connected()) {
         if (named->value.empty())
             return nullptr;
-        auto const find = [&](auto const& self, dom::Node const& node) -> dom::Element const* {
-            for (dom::Node const* const child : node.children()) {
-                if (child->is_element()) {
-                    auto const& candidate = static_cast<dom::Element const&>(*child);
-                    if (dom::Attr const* const id = candidate.find_attribute("id"); id && id->value == named->value)
-                        return &candidate;
-                }
-                if (dom::Element const* const found = self(self, *child))
-                    return found;
-            }
-            return nullptr;
-        };
-        dom::Element const* const found = find(find, element.root());
+        dom::Element const* const found = element_with_id(element.root(), named->value);
         return found && found->is_html("form") ? found : nullptr;
     }
     for (dom::Element const* ancestor = element_parent(element); ancestor; ancestor = element_parent(*ancestor)) {
@@ -566,6 +568,40 @@ std::optional<double> number_attribute(dom::Element const& element, std::string_
     return attribute ? leading_number(attribute->value) : std::nullopt;
 }
 
+std::vector<std::string> suggested_values(dom::Element const& input)
+{
+    std::vector<std::string> out;
+    dom::Attr const* const list = input.find_attribute("list");
+    if (!list || list->value.empty())
+        return out;
+    dom::Element const* const found = element_with_id(input.root(), list->value);
+    if (!found || !found->is_html("datalist"))
+        return out;
+    auto const walk = [&](auto const& self, dom::Node const& node) -> void {
+        for (dom::Node const* const child : node.children()) {
+            if (!child->is_element())
+                continue;
+            auto const& element = static_cast<dom::Element const&>(*child);
+            if (element.is_html("option") && !element.has_attribute("disabled"))
+                out.push_back(option_value(element));
+            self(self, element);
+        }
+    };
+    walk(walk, *found);
+    return out;
+}
+
+std::vector<double> suggested_numbers(dom::Element const& input)
+{
+    std::vector<double> out;
+    for (std::string const& value : suggested_values(input)) {
+        double number = 0;
+        if (parse_number(value, number))
+            out.push_back(number);
+    }
+    return out;
+}
+
 std::string number_text(double value)
 {
     if (value == 0 || !std::isfinite(value))
@@ -638,7 +674,8 @@ bool validation_candidate(dom::Element const& element)
         std::string const type = input_type(element);
         if (type == "hidden" || type == "reset" || type == "button")
             return false;
-        if (takes_readonly(type) && element.has_attribute("readonly"))
+        // (readonly bars one of any type, the types it does nothing for too.)
+        if (element.has_attribute("readonly"))
             return false;
         return !actually_disabled(element);
     }

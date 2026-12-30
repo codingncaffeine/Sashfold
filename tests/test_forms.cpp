@@ -442,5 +442,40 @@ b</textarea></body></html>)HTML";
         }
     }
 
+    // A date or time field's parts: shown in their order, a value once each
+    // is there and only when there is such a day, and what no part shows kept.
+    {
+        using namespace layout;
+        auto const text = [](std::string const& type, bool seconds, DateParts const& parts) {
+            std::string out;
+            for (DatePiece const& piece : date_pieces(type, seconds, parts))
+                out += piece.text;
+            return out;
+        };
+        CHECK_EQ(text("date", false, {}), std::string("mm/dd/yyyy"));
+        CHECK_EQ(text("datetime-local", true, {}), std::string("mm/dd/yyyy, --:--:-- --"));
+        CHECK_EQ(text("month", false, {}), std::string("--------- ----"));
+        CHECK_EQ(text("week", false, date_parts_of("week", "2026-W53")), std::string("Week 53, 2026"));
+        CHECK_EQ(text("time", false, date_parts_of("time", "00:05")), std::string("12:05 AM"));
+        CHECK_EQ(text("time", false, date_parts_of("time", "12:05")), std::string("12:05 PM"));
+        CHECK_EQ(text("date", false, date_parts_of("date", "12026-01-02")), std::string("01/02/12026"));
+        CHECK(date_parts_empty(date_parts_of("date", "2026-02-30")));
+        for (auto const& [type, value] : std::vector<std::pair<std::string, std::string>> { { "date", "2024-02-29" }, { "month", "0001-12" },
+                 { "week", "2020-W53" }, { "time", "00:00" }, { "time", "12:59:07" }, { "time", "23:59:59.250" }, { "datetime-local", "12026-12-31T11:59" } })
+            CHECK_EQ(date_value_of(type, false, date_parts_of(type, value)), value);
+        DateParts parts = date_parts_of("date", "2024-02-29");
+        parts[DatePart::Year] = 2023; // no such day
+        CHECK_EQ(date_value_of("date", false, parts), std::string());
+        parts[DatePart::Day] = -1;
+        CHECK_EQ(date_value_of("date", false, parts), std::string());
+        CHECK_EQ(text("date", false, parts), std::string("02/dd/2023"));
+
+        auto const document = parse(R"(<input id=a type=time step=900 value=10:15><input id=b type=time step=30 value=10:15><input id=c type=time value=10:15:20>)");
+        CHECK(!date_shows_seconds(*by_id(*document, "a"), nullptr));
+        CHECK(date_shows_seconds(*by_id(*document, "b"), nullptr));
+        CHECK(date_shows_seconds(*by_id(*document, "c"), nullptr));
+        CHECK_EQ(control_caption(*by_id(*document, "c"), nullptr), std::string("10:15:20 AM"));
+    }
+
     return sashfold::test::report("forms");
 }

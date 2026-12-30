@@ -336,6 +336,23 @@ input[type=hidden] { display: none }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px }
 button, select, input[type=button i], input[type=submit i], input[type=reset i], input[type=file i], input[type=checkbox i], input[type=radio i], input[type=search i] { box-sizing: border-box }
 input, textarea, select { color: FieldText }
+input, textarea, select, progress, meter { appearance: auto }
+input[type=range i] { box-sizing: border-box; margin: 2px }
+input[type=range i]::-webkit-slider-runnable-track { box-sizing: border-box }
+input[type=range i]::-webkit-slider-thumb { box-sizing: border-box; appearance: auto }
+input[type=color i] { box-sizing: border-box; inline-size: 50px; block-size: 27px; padding: 1px 2px; border: 1px solid ButtonBorder; background-color: ButtonFace }
+input[type=color i]::-webkit-color-swatch-wrapper { box-sizing: border-box; padding: 4px 2px }
+input[type=color i]::-webkit-color-swatch { box-sizing: border-box; border: 1px solid #777 }
+input[type=file i]::file-selector-button { box-sizing: border-box; appearance: auto; padding: 1px 8px; border: 1px solid ButtonBorder; margin-inline-end: 6px }
+input::-webkit-inner-spin-button, input::-webkit-search-cancel-button, input::-webkit-calendar-picker-indicator { appearance: auto }
+progress, meter { display: inline-block; box-sizing: border-box; inline-size: 10em; block-size: 1em; vertical-align: -0.2em }
+meter { inline-size: 5em }
+progress::-webkit-progress-bar { box-sizing: border-box; background-color: gray }
+progress::-webkit-progress-value { box-sizing: border-box; background-color: green }
+meter::-webkit-meter-bar { box-sizing: border-box; background-color: #e5e5e5 }
+meter::-webkit-meter-optimum-value { box-sizing: border-box; background-color: #107c10 }
+meter::-webkit-meter-suboptimum-value { box-sizing: border-box; background-color: #ffb900 }
+meter::-webkit-meter-even-less-good-value { box-sizing: border-box; background-color: #d83b01 }
 button, input[type=button i], input[type=submit i], input[type=reset i] { color: ButtonText; text-align: center }
 button { display: inline-block; padding: 1px 6px; border: 2px outset ButtonBorder; background-color: ButtonFace; appearance: auto }
 textarea { white-space: pre-wrap }
@@ -6891,7 +6908,7 @@ struct Resolver {
     // ::before, its ::after, its ::first-letter and its ::placeholder — since
     // one selector walk serves all five. Per target and rule: the element (stamp) it last
     // matched and its best matching selector for that element.
-    static constexpr int target_count = 7;
+    static constexpr int target_count = 9;
     // The marks are kept per rule set: the document's, and one for each
     // kind of shadow tree met (RuleSet::scope_rules).
     struct Scratch {
@@ -7516,6 +7533,8 @@ struct Resolver {
             return 5;
         case ComplexSelector::PseudoElement::Marker:
             return 6;
+        case ComplexSelector::PseudoElement::ControlPart:
+            return is_control_track(selector.control_part) ? 7 : 8;
         }
         return 0;
     }
@@ -7699,6 +7718,8 @@ struct Resolver {
                     continue;
                 }
                 std::size_t const target = target_of(selector);
+                if (target >= 7 && !has_control_part(element, selector.control_part))
+                    continue;
                 if (rule.containers && !containers_hold(*rule.containers, element, target != 0))
                     continue;
                 if (marks.stamp[target][candidate.rule] != stamp) {
@@ -7988,6 +8009,10 @@ struct Resolver {
         // textarea.
         if (!matched_rules[4].empty() && (element.is_html("input") || element.is_html("textarea")))
             style.placeholder = std::make_shared<ComputedStyle const>(cascade(4, element, style, false));
+        if (!matched_rules[7].empty())
+            style.control_track = std::make_shared<ComputedStyle const>(cascade(7, element, style, false));
+        if (!matched_rules[8].empty())
+            style.control_fill = std::make_shared<ComputedStyle const>(cascade(8, element, style, false));
         if (first_style_owners) {
             if (style.first_letter || style.first_line)
                 first_style_owners->insert(&element);
@@ -8293,7 +8318,8 @@ struct Resolver {
         &ComputedStyle::direction, &ComputedStyle::writing_mode, &ComputedStyle::text_orientation, &ComputedStyle::text_align,
         &ComputedStyle::text_align_blocks, &ComputedStyle::text_align_last, &ComputedStyle::text_justify, &ComputedStyle::letter_spacing,
         &ComputedStyle::word_spacing, &ComputedStyle::text_indent, &ComputedStyle::white_space, &ComputedStyle::text_wrap_style, &ComputedStyle::text_box_edge, &ComputedStyle::line_fit_edge,
-        &ComputedStyle::dominant_baseline, &ComputedStyle::text_fill_color,
+        &ComputedStyle::dominant_baseline, &ComputedStyle::accent_color, &ComputedStyle::caret_color,
+        &ComputedStyle::caret_text_color, &ComputedStyle::text_fill_color,
         &ComputedStyle::text_stroke_color, &ComputedStyle::text_stroke_width, &ComputedStyle::word_break,
         &ComputedStyle::hyphens, &ComputedStyle::hyphenate_character, &ComputedStyle::line_break,
         &ComputedStyle::overflow_wrap, &ComputedStyle::font_kerning, &ComputedStyle::font_synthesis_weight,
@@ -8686,6 +8712,13 @@ struct Resolver {
                 0 },
             { "mix-blend-mode", false, [](S& to, S const& from) { to.mix_blend = from.mix_blend; }, 0 },
             { "background-blend-mode", false, [](S& to, S const& from) { to.background_blends = from.background_blends; }, 0 },
+            { "accent-color", true, [](S& to, S const& from) { to.accent_color = from.accent_color; }, 0 },
+            { "caret-color", true,
+                [](S& to, S const& from) {
+                    to.caret_color = from.caret_color;
+                    to.caret_text_color = from.caret_text_color;
+                },
+                0 },
             { "-webkit-text-fill-color", true, [](S& to, S const& from) { to.text_fill_color = from.text_fill_color; }, 0 },
             { "-webkit-text-stroke-color", true, [](S& to, S const& from) { to.text_stroke_color = from.text_stroke_color; }, 0 },
             { "-webkit-text-stroke-width", true, [](S& to, S const& from) { to.text_stroke_width = from.text_stroke_width; }, 0 },
@@ -10556,8 +10589,10 @@ struct Resolver {
         // The same for the other controls; an animation's or a transition's
         // values are not the page's own look (HTML's widgets: the author level).
         bool const control = target == 0 && (element.is_html("button") || element.is_html("input") || element.is_html("select")
-            || element.is_html("textarea"));
-        if (control) {
+            || element.is_html("textarea") || element.is_html("progress") || element.is_html("meter")
+            || element.is_html("option") || element.is_html("optgroup"));
+        // (A piece of a control too: the page's thumb, track or button.)
+        if (control || target >= 7) {
             for (MatchedDeclaration const& entry : matched) {
                 if (entry.rank == static_cast<int>(CascadeRank::UserAgentNormal)
                     || entry.rank == static_cast<int>(CascadeRank::UserAgentImportant)
@@ -12393,6 +12428,31 @@ struct Resolver {
                 modes.push_back(*mode);
             }
             style.background_blends = std::make_shared<std::vector<BlendMode> const>(std::move(modes));
+            return;
+        }
+        if (name == "accent-color" || name == "caret-color") {
+            // auto | <color> (css-ui-4 §5), and for the caret a second of the
+            // same: the color of a letter the caret covers.
+            if (values.empty() || values.size() > (name == "caret-color" ? 2u : 1u))
+                return;
+            std::array<ChosenColor, 2> chosen;
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                if (is_ident(values[i], "auto"))
+                    continue;
+                if (is_ident(values[i], "currentcolor")) {
+                    chosen[i].kind = ChosenColor::Kind::Current;
+                } else if (std::optional<Color> const parsed = parse_color_component(*values[i], style.color)) {
+                    chosen[i] = { ChosenColor::Kind::Own, *parsed };
+                } else {
+                    return;
+                }
+            }
+            if (name == "accent-color") {
+                style.accent_color = chosen[0];
+            } else {
+                style.caret_color = chosen[0];
+                style.caret_text_color = chosen[1];
+            }
             return;
         }
         if (name == "-webkit-text-fill-color" || name.starts_with("-webkit-text-stroke")) {
@@ -17645,6 +17705,7 @@ struct Updater {
             "opacity", "transforms", "filter", "backdrop_filter", "clip_path", "mask", "box_shadow", "outline",
             "background_color", "background_color_current", "background_repeats", "background_positions",
             "background_sizes", "background_origins", "background_clips", "background_blends", "background_attachments", "mix_blend",
+            "accent_color", "caret_color", "caret_text_color",
             "text_fill_color", "text_stroke_color", "text_stroke_width", "border_image", "fill", "stroke", "fill_opacity",
             "stroke_opacity", "stroke_width", "fill_rule", "stroke_linecap", "stroke_linejoin", "stroke_miterlimit",
             "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "clip_rule", "color_interpolation",
@@ -17826,6 +17887,8 @@ struct Updater {
             style.first_letter = old->first_letter;
             style.first_line = old->first_line;
             style.placeholder = old->placeholder;
+            style.control_track = old->control_track;
+            style.control_fill = old->control_fill;
         }
         resolver.map.insert_or_assign(&element, std::move(style));
         ComputedStyle const& for_children = kept_style(element);
@@ -18286,7 +18349,7 @@ ComputedStyle const& perturbed_style_baseline()
                  "text-decoration-style: wavy; text-decoration-thickness: 2px; text-overflow: ellipsis; "
                  "text-underline-offset: 3px; text-underline-position: under; user-select: none; "
                  "will-change: transform; content-visibility: hidden; contain-intrinsic-size: 15px 16px; "
-                 "mix-blend-mode: multiply; background-blend-mode: multiply; -webkit-text-fill-color: rgb(1, 2, 3); "
+                 "mix-blend-mode: multiply; background-blend-mode: multiply; -webkit-text-fill-color: rgb(1, 2, 3); accent-color: rgb(4, 5, 6); caret-color: rgb(7, 8, 9) rgb(10, 11, 12); "
                  "-webkit-text-stroke: 3px rgb(1, 2, 3); text-wrap-style: stable; "
                  "border-image: linear-gradient(red, blue) 7 / 8px / 9px space; column-count: 2; column-width: 7px; column-rule: 2px solid rgb(1, 2, 3); "
                  "column-span: all; column-fill: auto; break-before: column; break-after: column; "
@@ -18833,6 +18896,8 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
         target = 5;
     else if (pseudo == "marker")
         target = 6;
+    else if (ControlPart const part = control_part_named(pseudo); has_control_part(element, part))
+        target = is_control_track(part) ? 7 : 8;
     if (target == 0)
         return Resolver::inherited_from(own->second);
     Resolver resolver(*set.m_rules);

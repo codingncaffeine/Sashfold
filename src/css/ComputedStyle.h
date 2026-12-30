@@ -1588,6 +1588,19 @@ struct CornerRadius {
     }
 };
 
+// A color a property may also leave to the engine (`auto`), or to the
+// element's own color, whatever that is where it is inherited to.
+struct ChosenColor {
+    enum class Kind : std::uint8_t { Auto, Current, Own };
+    Kind kind = Kind::Auto;
+    Color color;
+    Color value_or(Color automatic, Color current) const
+    {
+        return kind == Kind::Own ? color : kind == Kind::Current ? current : automatic;
+    }
+    bool operator==(ChosenColor const&) const = default;
+};
+
 struct ComputedStyle {
     // Box model.
     Display display = Display::Inline;
@@ -2120,6 +2133,11 @@ struct ComputedStyle {
     // -webkit-text-fill-color, -webkit-text-stroke-color and -width (the
     // Compatibility Standard §4.3): what the glyphs are filled with and
     // outlined in, currentColor when none is given. All inherited.
+    // accent-color and caret-color (css-ui-4 §5, §6.1), inherited; the second
+    // caret color is for the letter under a caret that covers one.
+    ChosenColor accent_color;
+    ChosenColor caret_color;
+    ChosenColor caret_text_color;
     std::optional<Color> text_fill_color;
     std::optional<Color> text_stroke_color;
     float text_stroke_width = 0;
@@ -2249,6 +2267,12 @@ struct ComputedStyle {
     // while it holds none, cascaded from the field. Null when nothing
     // addresses it.
     std::shared_ptr<ComputedStyle const> placeholder;
+    // The same for the pieces of a control that have pseudo-elements of
+    // their own (ControlPart in Selector.h): what its moving part goes over
+    // (a slider's track, a progress bar's whole bar), and that part or button
+    // (the thumb, the value, a file input's button).
+    std::shared_ptr<ComputedStyle const> control_track;
+    std::shared_ptr<ComputedStyle const> control_fill;
     // The custom properties in force (--name → its component values, as
     // written, var() references already substituted): inherited, shared
     // with the parent until an element declares one of its own.

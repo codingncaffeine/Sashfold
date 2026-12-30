@@ -18361,7 +18361,6 @@ html/canvas/element/text/direction-rtl.html
 html/rendering/bidi-rendering/slot-no-isolate-001.html
 html/rendering/bindings/the-button-element/button-type-menu-historical.html
 html/rendering/bindings/the-input-element-as-a-text-entry-widget/unrecognized-type-should-fallback-as-text-type.html
-html/rendering/bindings/the-select-element-0/listbox-option-display-contents.html
 html/rendering/bindings/the-select-element-0/option-label.html
 html/rendering/bindings/the-textarea-element-0/cols-default.html
 html/rendering/bindings/the-textarea-element-0/rows-default.html
@@ -18533,7 +18532,6 @@ html/rendering/widgets/button-layout/scrollbars.html
 html/rendering/widgets/field-sizing-placeholder-stretch.html
 html/rendering/widgets/input-checkbox-appearance-none-dynamic-crash.html
 html/rendering/widgets/input-checkbox-disabled-checked.html
-html/rendering/widgets/input-checkbox-switch-indeterminate.tentative.html
 html/rendering/widgets/input-checkbox-switch.tentative.html
 html/rendering/widgets/input-checkbox-zero-size.html
 html/rendering/widgets/input-date-baseline-min-height.html

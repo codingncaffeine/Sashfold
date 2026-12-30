@@ -524,6 +524,17 @@ std::vector<AnimatableProperty> const& property_table()
                 s.background_color_current = false;
             } },
         COLOR("stop-color", false, stop_color),
+        // (auto is no color to go between.)
+        AnimatableProperty { "accent-color", true, V::Kind::Color, Any, false,
+            [](S const& s) { return s.accent_color.kind == ChosenColor::Kind::Auto ? std::nullopt : color(s.accent_color.value_or({}, s.color)); },
+            [](V const& v, S& s, unsigned&) { s.accent_color = { ChosenColor::Kind::Own, to_color(v) }; } },
+        AnimatableProperty { "caret-color", true, V::Kind::Color, Any, false,
+            [](S const& s) {
+                return s.caret_color.kind == ChosenColor::Kind::Auto || s.caret_text_color.kind != ChosenColor::Kind::Auto
+                    ? std::nullopt
+                    : color(s.caret_color.value_or({}, s.color));
+            },
+            [](V const& v, S& s, unsigned&) { s.caret_color = { ChosenColor::Kind::Own, to_color(v) }; } },
         BORDER_COLOR("border-top-color", border_top, 1u),
         BORDER_COLOR("border-right-color", border_right, 2u),
         BORDER_COLOR("border-bottom-color", border_bottom, 4u),

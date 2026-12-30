@@ -251,6 +251,11 @@ void set_control_checked_of(Realm::Internals& in, dom::Element const& element, b
 void control_attribute_changed(Realm::Internals& in, dom::Element& element, std::string_view name, std::optional<std::string> const& old_value)
 {
     using dom::forms::ValueMode;
+    // How far a bar goes, and whether a meter's is good, is in its style.
+    if (element.is_html("meter") || element.is_html("progress")) {
+        element.mark_style_self();
+        return;
+    }
     if (name == "type" && element.is_html("input")) {
         std::string const type = dom::forms::input_type(element);
         std::string const before = dom::forms::input_type_of(old_value ? *old_value : std::string());
@@ -2007,7 +2012,7 @@ void reset_form(Realm::Internals& in, dom::Element& form)
     }
 }
 
-enum class Activation : std::uint8_t { None, Checkbox, Radio, Submit, Reset, Hyperlink, Label, Summary, File, PopoverTarget };
+enum class Activation : std::uint8_t { None, Checkbox, Radio, Submit, Reset, Hyperlink, Label, Summary, Picker, PopoverTarget };
 
 // What a click sets off at an element (the activation behaviours of HTML's
 // elements): a disabled control's nothing.
@@ -2027,8 +2032,8 @@ Activation activation_of(dom::Element const& element)
             return Activation::Submit;
         if (type == "reset")
             return Activation::Reset;
-        if (type == "file")
-            return Activation::File;
+        if (type == "file" || type == "color")
+            return Activation::Picker;
         if (type == "button" && element.has_attribute("popovertarget"))
             return Activation::PopoverTarget;
         return Activation::None;
@@ -2400,12 +2405,12 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         if (dom::Element* const form = form_owner_of(in, *subject); form != nullptr && subject->is_connected())
             reset_form(in, *form);
         break;
-    case Activation::File:
+    case Activation::Picker:
         // §4.10.5.1.18: the chooser, when the page has the reader's
         // activation (a script's click() in a click handler, the usual way a
         // styled button opens it); its answer comes as input and change.
-        if (subject->is_connected() && in.hooks.choose_files && (!in.hooks.user_activation || in.hooks.user_activation()))
-            in.hooks.choose_files(*subject);
+        if (subject->is_connected() && in.hooks.show_picker && (!in.hooks.user_activation || in.hooks.user_activation()))
+            in.hooks.show_picker(*subject);
         break;
     case Activation::Hyperlink: {
         dom::Attr const* const href = subject->find_attribute("href");
@@ -3168,15 +3173,19 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 return js::Value::undefined();
             });
         install_text_selection(in, proto);
-        // showPicker() (§4.10.5.4): a file input's chooser, in a user
-        // activation only.
+        // A color well's own attributes (§4.10.5.1.15).
+        reflect_boolean(in, proto, "alpha", "alpha");
+        reflect_enum(in, proto, "colorSpace", "colorspace", { { { "limited-srgb", {} }, { "display-p3", {} } }, "limited-srgb", "limited-srgb" });
+        // showPicker() (§4.10.5.4): what the control has to choose from — a
+        // file input's chooser, a color well's colors, a date's calendar —
+        // in a user activation only.
         element_method(in, proto, "showPicker", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
-            if (dom::forms::actually_disabled(e) || e.has_attribute("readonly"))
+            if (dom::forms::actually_disabled(e) || (e.has_attribute("readonly") && dom::forms::takes_readonly(dom::forms::input_type(e))))
                 return internals.throw_dom_exception("InvalidStateError", "The control is disabled or read-only.");
             if (internals.hooks.user_activation && !internals.hooks.user_activation())
                 return internals.throw_dom_exception("NotAllowedError", "showPicker() needs the reader's activation.");
-            if (dom::forms::input_type(e) == "file" && internals.hooks.choose_files)
-                internals.hooks.choose_files(e);
+            if (internals.hooks.show_picker)
+                internals.hooks.show_picker(e);
             return js::Value::undefined();
         });
         // stepUp(n) and stepDown(n) (§4.10.5.4): the value moved by n of the
@@ -3225,16 +3234,23 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
     {
         js::Object& proto = proto_of("HTMLSelectElement");
         install_form_control_common(in, proto);
+        // showPicker() (§4.10.7): its list opened, in a user activation only.
+        element_method(in, proto, "showPicker", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+            if (dom::forms::actually_disabled(e))
+                return internals.throw_dom_exception("InvalidStateError", "The control is disabled.");
+            if (internals.hooks.user_activation && !internals.hooks.user_activation())
+                return internals.throw_dom_exception("NotAllowedError", "showPicker() needs the reader's activation.");
+            if (internals.hooks.show_picker)
+                internals.hooks.show_picker(e);
+            return js::Value::undefined();
+        });
         install_value_accessor(in, proto);
         element_getter(in, proto, "type", [](Realm::Internals& internals, dom::Element& e) -> Native {
             return internals.string(e.has_attribute("multiple") ? "select-multiple" : "select-one");
         });
-        element_accessor(
-            in, proto, "options",
-            [](Realm::Internals& internals, dom::Element& e) -> Native {
-                return same_live_collection(internals, e, "options", "HTMLOptionsCollection", collect_options, true, Naming::Options);
-            },
-            [](Realm::Internals&, dom::Element&, js::Value const&) -> Native { return js::Value::undefined(); });
+        element_getter(in, proto, "options", [](Realm::Internals& internals, dom::Element& e) -> Native {
+            return same_live_collection(internals, e, "options", "HTMLOptionsCollection", collect_options, true, Naming::Options);
+        });
         element_accessor(
             in, proto, "length", [](Realm::Internals&, dom::Element& e) -> Native { return js::Value::number(static_cast<double>(options_of(e).size())); },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native { return set_options_length(internals, e, value); });

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Controls</title>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+input, progress, meter { position: absolute; margin: 0; }
+#log { position: absolute; left: 10px; top: 400px; white-space: pre; }
+</style>
+<input type="range" id="slide" name="slide" style="left:10px;top:10px;width:216px;height:20px" value="0">
+<input type="range" id="steps" name="steps" style="left:10px;top:40px;width:216px;height:20px" min="0" max="10" step="5" value="0">
+<input type="number" id="count" name="count" style="left:10px;top:70px;width:100px;height:24px" min="0" max="12" value="9">
+<input type="search" id="find" name="find" style="left:10px;top:100px;width:160px;height:24px" value="apples">
+<input type="color" id="shade" name="shade" style="left:10px;top:130px;width:50px;height:27px" value="#336699">
+<input type="date" id="day" name="day" style="left:10px;top:165px;width:200px;height:26px">
+<input type="time" id="hour" name="hour" style="left:10px;top:200px;width:200px;height:26px" value="14:05">
+<input type="month" id="month" name="month" style="left:10px;top:235px;width:200px;height:26px" value="2024-02">
+<input type="checkbox" id="both" name="both" style="left:10px;top:270px;width:16px;height:16px">
+<input type="date" id="fixed" name="fixed" style="left:10px;top:295px;width:200px;height:26px" value="2024-02-29" readonly>
+<button id="clear" name="clear" style="position:absolute;left:250px;top:10px;width:80px;height:24px">Clear</button>
+<div id="log" name="log">log:</div>
+<script>
+const log = document.getElementById("log");
+both.indeterminate = true;
+let told = [];
+const show = () => { log.textContent = "log:" + told.join(" "); };
+for (const control of document.querySelectorAll("input")) {
+  for (const kind of ["input", "change", "search"])
+    control.addEventListener(kind, () => { told.push(control.id + "." + kind + "=" + (control.type === "checkbox" ? control.checked + "/" + control.indeterminate : control.value) + ";"); show(); });
+}
+clear.onclick = () => { told = []; show(); };
+</script>

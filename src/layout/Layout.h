@@ -177,6 +177,12 @@ struct FragmentData {
         };
         std::vector<Span> selected;
         std::vector<Span> rules; // the lines between a list box's rows
+        // What the page puts behind a list box's rows.
+        struct Ground {
+            Span box;
+            Color color;
+        };
+        std::vector<Ground> grounds;
         // Where the selection's focus is, page x, while the control has the
         // focus — what an input method is told even when text is selected
         // and no caret is drawn.
@@ -215,6 +221,40 @@ struct FragmentData {
         std::size_t rows_shown = 0;
         std::size_t first_row = 0;
         bool list = false;
+        // The pieces of a control the page may style by pseudo-elements,
+        // in the order they are drawn: one with a style is drawn as a box of
+        // that style, and one without as the engine draws it.
+        enum class PartRole : std::uint8_t { Track, Fill, Thumb, Swatch, Button };
+        struct Part {
+            PartRole role = PartRole::Track;
+            Span box;
+            std::shared_ptr<css::ComputedStyle const> style;
+        };
+        std::vector<Part> parts;
+        Part const* part(PartRole role) const
+        {
+            for (Part const& one : parts) {
+                if (one.role == role)
+                    return &one;
+            }
+            return nullptr;
+        }
+        // A slider that stands upright, and one whose low end is at the
+        // right or the bottom; where its thumb is between the ends.
+        bool upright = false;
+        bool backwards = false;
+        float position = 0;
+        std::pair<float, float> lane { 0, 0 }; // where the thumb's middle goes, along the slider
+        bool determinate = true; // a progress bar that says how far it is
+        bool indeterminate = false; // a checkbox that is neither on nor off
+        std::uint8_t region = 0; // dom::forms::Gauge::Region
+        Color swatch; // a color well's
+        // The small button at the end of a field: a number's two arrows,
+        // what empties a search, what opens a date's calendar.
+        enum class SideButton : std::uint8_t { None, Spin, Clear, Calendar, Clock };
+        SideButton side = SideButton::None;
+        bool side_shown = false; // whether it is drawn, and not just its room kept
+        std::vector<Span> ticks; // under a slider, one for each value its list names
     };
     std::optional<ControlBox> control;
 
@@ -757,4 +797,8 @@ std::vector<std::string> check_fragments(LayoutResult const& result);
 
 // Moves a fragment and everything it holds by (dx, dy).
 void shift_fragment(Fragment& fragment, float dx, float dy);
+// Where the button at a field's end is (ControlBox::side): inside its frame,
+// at the end its text runs towards.
+FragmentData::ControlBox::Span side_button_box(FragmentData::ControlBox const& control, bool rtl, float scale);
+
 }

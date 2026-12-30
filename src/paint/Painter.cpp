@@ -2720,21 +2720,147 @@ void paint_control(Context& context, Fragment const& fragment)
     auto const inset = [](Rect const& r, int by) {
         return Rect { r.x + by, r.y + by, r.width - 2 * by, r.height - 2 * by };
     };
+    // What is on, or filled, is in the page's accent-color or the engine's,
+    // and what stands on that in black or white, whichever shows. One that
+    // can be seen through lies on the canvas's color (css-ui-4 §6.1).
+    Color const accent = [&] {
+        if (control.disabled)
+            return border;
+        Color const given = style.accent_color.value_or(dark ? Color::rgb(153, 200, 255) : Color::rgb(0, 117, 255), style.color);
+        int const canvas = dark ? 18 : 255;
+        auto const over = [&](std::uint8_t channel) {
+            return static_cast<std::uint8_t>((channel * given.a + canvas * (255 - given.a) + 127) / 255);
+        };
+        return Color::rgb(over(given.r), over(given.g), over(given.b));
+    }();
+    double const luminance = (0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b) / 255.0;
+    Color const on_accent = luminance > 0.55 ? Color::rgb(0x1a, 0x1a, 0x1a) : Color::rgb(0xff, 0xff, 0xff);
+    // `appearance: none` leaves a control nothing but its own box.
+    bool const native = style.appearance != css::Appearance::None;
+    using Role = Fragment::ControlBox::PartRole;
+    using Span = Fragment::ControlBox::Span;
+    auto const placed = [&](Span const& span) {
+        return snap(span.x0 + context.dx, span.top + context.dy, span.x1 - span.x0, span.bottom - span.top);
+    };
+    // A piece the page styles: a box of that style.
+    auto const paint_piece = [&](Fragment::ControlBox::Part const& part, std::optional<Color> ground = std::nullopt) {
+        if (part.style->visibility != css::Visibility::Visible || part.style->display == css::Display::None || part.style->opacity <= 0)
+            return;
+        ComputedStyle own = *part.style;
+        if (ground) {
+            own.background_color = *ground;
+            own.background_color_current = false;
+        }
+        Fragment piece;
+        piece.element = fragment.element;
+        piece.style = &own;
+        piece.x = part.box.x0;
+        piece.y = part.box.top;
+        piece.width = part.box.x1 - part.box.x0;
+        piece.height = part.box.bottom - part.box.top;
+        if (piece.width > 0 && piece.height > 0)
+            paint_background_and_borders(context, piece, false);
+    };
+    auto const strokes = [&](std::vector<svg::Polyline> const& lines, float width, Color color) {
+        svg::StrokeStyle stroke;
+        stroke.width = width;
+        stroke.cap = svg::LineCap::Round;
+        stroke.join = svg::LineJoin::Round;
+        std::optional<Rect> const clip = context.target.clip();
+        context.target.shapes(svg::stroke(lines, stroke), clip ? intersect(rect, *clip) : rect, color);
+    };
+    // A box or a button to check is the largest square its room has, in the
+    // middle of it.
+    Rect mark_at = rect;
+    if (control.kind == ControlKind::Checkbox || control.kind == ControlKind::Radio) {
+        int const side = std::min(rect.width, rect.height);
+        mark_at = Rect { rect.x + (rect.width - side) / 2, rect.y + (rect.height - side) / 2, side, side };
+    }
     switch (control.kind) {
-    case ControlKind::Checkbox:
-        context.target.fill_round_rect(rect, px(2), border);
-        context.target.fill_round_rect(inset(rect, px(1)), px(2), control.disabled ? gray : white);
-        if (control.checked)
-            context.target.fill_rect(inset(rect, px(3)), ink);
-        break;
-    case ControlKind::Radio: {
-        int const radius = rect.width / 2;
-        context.target.fill_round_rect(rect, radius, border);
-        context.target.fill_round_rect(inset(rect, px(1)), radius - px(1), control.disabled ? gray : white);
-        if (control.checked)
-            context.target.fill_round_rect(inset(rect, px(4)), radius - px(4), ink);
+    case ControlKind::Checkbox: {
+        if (!native)
+            break;
+        bool const on = control.checked || control.indeterminate;
+        context.target.fill_round_rect(mark_at, px(2), on ? accent : border);
+        if (!on) {
+            context.target.fill_round_rect(inset(mark_at, px(1)), px(2), control.disabled ? gray : white);
+            break;
+        }
+        // The tick, or the bar of one neither on nor off, on a grid of 13.
+        float const ux = static_cast<float>(mark_at.width) / 13;
+        float const uy = static_cast<float>(mark_at.height) / 13;
+        auto const at = [&](float cx, float cy) { return svg::Point { static_cast<float>(mark_at.x) + cx * ux, static_cast<float>(mark_at.y) + cy * uy }; };
+        if (control.indeterminate)
+            strokes({ svg::Polyline { { at(3.5f, 6.5f), at(9.5f, 6.5f) }, false } }, 1.8f * std::min(ux, uy), on_accent);
+        else
+            strokes({ svg::Polyline { { at(3, 6.8f), at(5.4f, 9.2f), at(10, 4) }, false } }, 1.8f * std::min(ux, uy), on_accent);
         break;
     }
+    case ControlKind::Radio: {
+        if (!native)
+            break;
+        int const radius = mark_at.width / 2;
+        context.target.fill_round_rect(mark_at, radius, control.checked ? accent : border);
+        context.target.fill_round_rect(inset(mark_at, px(1)), radius - px(1), control.disabled ? gray : white);
+        if (control.checked)
+            context.target.fill_round_rect(inset(mark_at, px(3)), radius - px(3), accent);
+        break;
+    }
+    case ControlKind::Range:
+    case ControlKind::Progress:
+    case ControlKind::Meter:
+        for (Fragment::ControlBox::Part const& part : control.parts) {
+            if (part.style) {
+                paint_piece(part);
+                continue;
+            }
+            Rect const at = placed(part.box);
+            if (at.width <= 0 || at.height <= 0)
+                continue;
+            int const thin = std::min(at.width, at.height);
+            if (part.role == Role::Thumb) {
+                context.target.fill_round_rect(at, thin / 2, accent);
+            } else if (part.role == Role::Track) {
+                int const round = std::min(thin / 2, px(4));
+                context.target.fill_round_rect(at, round, dark ? Color::rgb(0x85, 0x85, 0x85) : Color::rgb(0xb2, 0xb2, 0xb2));
+                context.target.fill_round_rect(inset(at, line), std::max(0, round - line), dark ? Color::rgb(0x3b, 0x3b, 0x3b) : Color::rgb(0xef, 0xef, 0xef));
+                if (!control.determinate) {
+                    // Under way, but nobody knows how far: a piece in the middle.
+                    Rect some = at;
+                    (control.upright ? some.height : some.width) = std::max(1, (control.upright ? at.height : at.width) * 2 / 5);
+                    (control.upright ? some.y : some.x) += (control.upright ? at.height : at.width) * 3 / 10;
+                    context.target.fill_round_rect(some, round, accent);
+                }
+            } else {
+                Color color = accent;
+                if (control.kind == ControlKind::Meter)
+                    color = control.region == 0 ? Color::rgb(0x10, 0x7c, 0x10) : control.region == 1 ? Color::rgb(0xff, 0xb9, 0x00) : Color::rgb(0xd8, 0x3b, 0x01);
+                // Its corners are the whole bar's, however short it is.
+                int const round = control.kind == ControlKind::Range ? thin / 2 : std::min({ rect.height / 2, rect.width / 2, px(4) });
+                context.target.fill_round_rect(at, std::min(round, thin / 2), color);
+            }
+        }
+        for (Span const& tick : control.ticks)
+            context.target.fill_rect(placed(tick), border);
+        break;
+    case ControlKind::Color:
+        for (Fragment::ControlBox::Part const& part : control.parts) {
+            // A color one can see through has squares behind it.
+            Rect const at = placed(part.box);
+            if (control.swatch.a != 255) {
+                int const step = px(4);
+                for (int y0 = 0; y0 < at.height; y0 += step) {
+                    for (int x0 = 0; x0 < at.width; x0 += step)
+                        context.target.fill_rect(Rect { at.x + x0, at.y + y0, std::min(step, at.width - x0), std::min(step, at.height - y0) },
+                            ((x0 + y0) / step) % 2 == 0 ? Color::rgb(0xff, 0xff, 0xff) : Color::rgb(0xcc, 0xcc, 0xcc));
+                }
+            }
+            if (part.style)
+                paint_piece(part, control.swatch);
+            else
+                context.target.fill_rect(at, control.swatch);
+        }
+        break;
     default: {
         bool const button = control.kind == ControlKind::Submit || control.kind == ControlKind::Button
             || control.kind == ControlKind::File;
@@ -2746,9 +2872,14 @@ void paint_control(Context& context, Fragment const& fragment)
         // drawn under that border and within its corners.
         bool const field = !control.contents
             && (control.kind == ControlKind::Text || control.kind == ControlKind::Password
-                || control.kind == ControlKind::TextArea);
+                || control.kind == ControlKind::TextArea || control.kind == ControlKind::Date);
         // A file input's face is its button alone; what was chosen beside it
         // is text on the page.
+        Fragment::ControlBox::Part const* const button_part = control.part(Role::Button);
+        if (button_part && button_part->style) {
+            paint_piece(*button_part);
+            break;
+        }
         Rect const face = control.kind == ControlKind::File && control.button_width > 0
             ? Rect { rect.x, rect.y, std::max(1, static_cast<int>(std::lround(control.button_width))), rect.height }
             : rect;
@@ -2760,7 +2891,7 @@ void paint_control(Context& context, Fragment const& fragment)
         }
         if (field ? !style.author_border : !author_look)
             frame(face, border);
-        if (control.kind == ControlKind::Select && !control.list) {
+        if (control.kind == ControlKind::Select && !control.list && native) {
             // A small triangle pointing down, near the right edge: four
             // rows of 7, 5, 3 and 1 CSS px, each row `line` device px tall.
             // On a face of the page's own it is the color of the words, as
@@ -2776,6 +2907,34 @@ void paint_control(Context& context, Fragment const& fragment)
         break;
     }
     }
+    if (control.side != Fragment::ControlBox::SideButton::None && control.side_shown) {
+        Rect const at = placed(layout::side_button_box(control, style.direction == css::Direction::Rtl, scale));
+        Color const mark = dark ? Color::rgb(0xd0, 0xd0, 0xd0) : Color::rgb(0x5c, 0x5c, 0x5c);
+        float const cx = static_cast<float>(at.x) + static_cast<float>(at.width) / 2;
+        float const cy = static_cast<float>(at.y) + static_cast<float>(at.height) / 2;
+        auto const by = [&](float dx, float dy) { return svg::Point { cx + dx * scale, cy + dy * scale }; };
+        if (control.side == Fragment::ControlBox::SideButton::Spin) {
+            strokes({ svg::Polyline { { by(-3, -2.5f), by(0, -5.5f), by(3, -2.5f) }, false }, svg::Polyline { { by(-3, 2.5f), by(0, 5.5f), by(3, 2.5f) }, false } },
+                1.4f * scale, mark);
+        } else if (control.side == Fragment::ControlBox::SideButton::Clear) {
+            strokes({ svg::Polyline { { by(-3.2f, -3.2f), by(3.2f, 3.2f) }, false }, svg::Polyline { { by(-3.2f, 3.2f), by(3.2f, -3.2f) }, false } },
+                1.5f * scale, mark);
+        } else if (control.side == Fragment::ControlBox::SideButton::Calendar) {
+            strokes({ svg::Polyline { { by(-5.5f, -4), by(5.5f, -4), by(5.5f, 5.5f), by(-5.5f, 5.5f) }, true },
+                        svg::Polyline { { by(-5.5f, -1), by(5.5f, -1) }, false }, svg::Polyline { { by(-2.5f, -6), by(-2.5f, -3) }, false },
+                        svg::Polyline { { by(2.5f, -6), by(2.5f, -3) }, false } },
+                1.2f * scale, mark);
+        } else if (control.side == Fragment::ControlBox::SideButton::Clock) {
+            svg::Polyline ring { {}, true };
+            for (int i = 0; i < 24; ++i) {
+                float const turn = static_cast<float>(i) * 0.2617994f;
+                ring.points.push_back(by(5.8f * std::cos(turn), 5.8f * std::sin(turn)));
+            }
+            strokes({ ring, svg::Polyline { { by(0, -3.6f), by(0, 0), by(2.6f, 1.6f) }, false } }, 1.2f * scale, mark);
+        }
+    }
+    for (Fragment::ControlBox::Ground const& ground : control.grounds)
+        context.target.fill_rect(placed(ground.box), ground.color);
     // A selected value: the selection's color behind the text, which is
     // drawn after this.
     for (Fragment::ControlBox::Span const& span : control.selected)
@@ -2809,6 +2968,7 @@ void paint_control(Context& context, Fragment const& fragment)
             context.target.fill_rect(Rect { wave_x, wave_y, 1, line }, red);
         }
     }
+    Color const caret_ink = style.caret_color.value_or(ink, style.color);
     // The focus ring is the control's outline now (`:focus-visible
     // { outline: auto }` in the built-in sheet), drawn with every outline.
     if (control.caret_x && g_carets_shown) {
@@ -2817,11 +2977,11 @@ void paint_control(Context& context, Fragment const& fragment)
         if (control.kind == ControlKind::TextArea && control.caret_bottom > control.caret_top)
             context.target.fill_rect(snap(*control.caret_x + context.dx, control.caret_top + context.dy, line,
                                          control.caret_bottom - control.caret_top),
-                ink);
+                caret_ink);
         else
             context.target.fill_rect(snap(*control.caret_x + context.dx, y + control.pad_top + px(4), line,
                                          control.height - control.pad_top - control.pad_bottom - 2 * px(4)),
-                ink);
+                caret_ink);
     }
     if (control.preedit_span && control.preedit_span->second > control.preedit_span->first) {
         // The composing text is underlined, as every editor shows it.
@@ -6752,15 +6912,31 @@ struct Signer {
             h = mix(h, control.focus_x ? bits(*control.focus_x) | 1ull << 40 : 0);
             if (control.preedit_span)
                 h = mix(h, bits(control.preedit_span->first) << 32 | bits(control.preedit_span->second));
-            for (auto const* spans : { &control.selected, &control.misspelled, &control.rules }) {
+            for (auto const* spans : { &control.selected, &control.misspelled, &control.rules, &control.ticks }) {
                 h = mix(h, spans->size());
                 for (Fragment::ControlBox::Span const& span : *spans)
                     h = mix(h, bits(span.x0) ^ bits(span.x1) << 16 ^ bits(span.top) << 32 ^ bits(span.bottom) << 48);
+            }
+            h = mix(h, control.grounds.size());
+            for (Fragment::ControlBox::Ground const& ground : control.grounds) {
+                h = mix(h, bits(ground.box.x0) ^ bits(ground.box.x1) << 16 ^ bits(ground.box.top) << 32 ^ bits(ground.box.bottom) << 48);
+                h = mix(h, static_cast<std::uint64_t>(ground.color.r) << 24 | static_cast<std::uint64_t>(ground.color.g) << 16
+                        | static_cast<std::uint64_t>(ground.color.b) << 8 | ground.color.a);
             }
             h = mix(h, bits(control.caret_top) << 32 | bits(control.caret_bottom));
             h = mix(h, bits(control.pad_top) << 32 | bits(control.pad_bottom));
             h = mix(h, bits(control.button_width) << 32 | control.line_count << 16 | control.rows_shown);
             h = mix(h, control.first_row << 1 | (control.list ? 1u : 0u));
+            h = mix(h, bits(control.position) << 32 | static_cast<std::uint64_t>(control.side) << 16 | static_cast<std::uint64_t>(control.region) << 8
+                    | (control.upright ? 1u : 0u) | (control.backwards ? 2u : 0u) | (control.determinate ? 4u : 0u) | (control.indeterminate ? 8u : 0u)
+                    | (control.side_shown ? 16u : 0u));
+            h = mix(h, static_cast<std::uint64_t>(control.swatch.r) << 24 | static_cast<std::uint64_t>(control.swatch.g) << 16
+                    | static_cast<std::uint64_t>(control.swatch.b) << 8 | control.swatch.a);
+            for (Fragment::ControlBox::Part const& part : control.parts) {
+                h = mix(h, pointer(part.style.get()) ^ static_cast<std::uint64_t>(part.role));
+                h = mix(h, bits(part.box.x0 - ox) << 32 | bits(part.box.x1 - ox));
+                h = mix(h, bits(part.box.top - oy) << 32 | bits(part.box.bottom - oy));
+            }
             for (Fragment::ControlBox::TextLine const& line : control.lines) {
                 h = mix(h, line.from << 32 | line.to);
                 h = mix(h, bits(line.top) << 32 | bits(line.bottom));

@@ -341,6 +341,8 @@ bool same(GeneratedContent const& a, GeneratedContent const& b)
     return same(a.before, b.before) && same(a.after, b.after) && same(a.marker, b.marker);
 }
 
+bool same(ChosenColor const& a, ChosenColor const& b) { return a == b; }
+
 bool same(ComputedStyle const& a, ComputedStyle const& b) { return !first_style_difference(a, b); }
 
 template<typename T>
@@ -562,6 +564,9 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("text_box_trim", a.text_box_trim, b.text_box_trim);
     field("text_box_edge", a.text_box_edge, b.text_box_edge);
     field("line_fit_edge", a.line_fit_edge, b.line_fit_edge);
+    field("accent_color", a.accent_color, b.accent_color);
+    field("caret_color", a.caret_color, b.caret_color);
+    field("caret_text_color", a.caret_text_color, b.caret_text_color);
     field("text_fill_color", a.text_fill_color, b.text_fill_color);
     field("text_stroke_color", a.text_stroke_color, b.text_stroke_color);
     field("text_stroke_width", a.text_stroke_width, b.text_stroke_width);
@@ -611,6 +616,8 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("counter_set", a.counter_set, b.counter_set);
     field("first_letter", a.first_letter, b.first_letter);
     field("placeholder", a.placeholder, b.placeholder);
+    field("control_track", a.control_track, b.control_track);
+    field("control_fill", a.control_fill, b.control_fill);
     field("custom", a.custom, b.custom);
     field("animation", a.animation, b.animation);
     field("transition", a.transition, b.transition);

@@ -7,15 +7,21 @@
 // submission reads the same answers.
 
 #include "dom/Forms.h"
+#include "layout/DateField.h"
 #include "layout/MediaControls.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace sashfold::css {
+struct ComputedStyle;
+}
 
 namespace sashfold::dom {
 class Document;
@@ -37,6 +43,9 @@ enum class ControlKind : std::uint8_t {
     File,
     Range, // a slider
     Color, // a well showing its color
+    Date, // a date, month, week, time or date and time, typed part by part
+    Progress, // <progress>
+    Meter, // <meter>
 };
 
 ControlKind control_kind(dom::Element const& element);
@@ -44,11 +53,18 @@ ControlKind control_kind(dom::Element const& element);
 // input (but hidden), button, select, textarea: the elements that act as
 // controls.
 bool is_control(dom::Element const& element);
+// What layout draws as a control: one a reader works, or a progress bar or
+// a meter, which only shows something.
+bool is_widget(dom::Element const& element);
 
 // A <button>: a control to activate, focus and submit, whose box is an
 // ordinary inline-block that lays out and paints its children, as every
 // engine's does. The other controls are drawn whole, from what they hold.
 bool lays_out_contents(dom::Element const& element);
+
+// Whether the engine draws a control's look: not under `appearance: none`,
+// and not a bar whose border or background is the page's own (css-ui-4 §7.3).
+bool drawn_natively(ControlKind kind, css::ComputedStyle const& style);
 
 // Kinds that take typed text.
 bool is_text_kind(ControlKind kind);
@@ -86,6 +102,9 @@ struct ControlState {
     // change (input.files stays the same object until it does).
     std::vector<dom::forms::ChosenFile> files;
     std::uint64_t files_version = 0;
+    // A date or time field's parts as the reader has them, some perhaps
+    // still to be filled in; one set by script lets them go.
+    std::optional<DateEdit> date;
 
     dom::forms::TextSelection selection_in(std::size_t length) const
     {
@@ -96,6 +115,8 @@ struct ControlState {
 struct ControlStates {
     std::unordered_map<dom::Element const*, ControlState> states;
     dom::Element const* focused = nullptr;
+    // The search box the pointer is over: its cross shows then.
+    dom::Element const* search_under_pointer = nullptr;
     // An input method's composing text at a control's caret: shown there,
     // underlined, and not yet part of the value (UTF-8); the control it
     // belongs to, which is the focused one when it was set.
@@ -126,6 +147,11 @@ bool control_checked(dom::Element const& element, ControlStates const* states);
 // select. A <button> has none: its children are what it shows.
 std::string control_caption(dom::Element const& element, ControlStates const* states);
 
+// A date or time field as it is shown: its parts, and whether seconds are
+// among them (its step or its value has some).
+DateEdit date_edit(dom::Element const& element, ControlStates const* states);
+bool date_shows_seconds(dom::Element const& element, ControlStates const* states);
+
 // What was chosen in a select since its markup was read, as the states have
 // it (dom::forms::selected_options).
 dom::forms::LiveChoice live_choice(ControlStates const* states);
@@ -133,16 +159,18 @@ std::vector<dom::Element const*> selected_options(dom::Element const& select, Co
 
 // A select's list as its drop-down or its box shows it: the options, the
 // labels of the groups above theirs, and the lines between (an <hr>). A
-// hidden option or group is not in it.
+// hidden option or group is not in it, nor one `shown` says is not.
 struct SelectRow {
     std::string label;
+    dom::Element const* element = nullptr; // the option, or the group a label is of
     dom::Element const* option = nullptr; // null for a group's label and for a line
     bool line = false;
     bool disabled = false;
     bool grouped = false; // an option under a group's label
     bool selected = false;
 };
-std::vector<SelectRow> select_rows(dom::Element const& select, ControlStates const* states);
+std::vector<SelectRow> select_rows(dom::Element const& select, ControlStates const* states,
+    std::function<bool(dom::Element const&)> const& shown = {});
 
 // The descendant text of an element, whitespace collapsed and trimmed.
 std::string element_text(dom::Element const& element);
