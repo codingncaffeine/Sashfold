@@ -1,5 +1,7 @@
 #include "ext/Bus.h"
 
+#include "core/Timeline.h"
+
 #include <cstdio>
 #include <utility>
 
@@ -55,17 +57,33 @@ std::string json_quoted(std::string_view text)
     return out;
 }
 
+std::string timeline_name(Context const& context)
+{
+    char const* const kind = context.kind == ContextKind::Background ? "background"
+        : context.kind == ContextKind::Page                          ? (context.offscreen ? "offscreen" : "page")
+        : context.user_script                                        ? "user-script"
+                                                                     : "content";
+    std::string out = "#" + std::to_string(context.id) + " " + context.extension.substr(0, 12) + " " + kind;
+    if (context.tab != 0)
+        out += " tab " + std::to_string(context.tab) + " frame " + std::to_string(context.frame);
+    if (!context.document.empty())
+        out += " doc " + context.document.substr(0, 8);
+    return out;
+}
+
 std::uint64_t Bus::join(Context context, std::function<void()> wake)
 {
     std::lock_guard lock(m_mutex);
     context.id = m_next++;
     context.joined = std::chrono::steady_clock::now();
     std::uint64_t const id = context.id;
-    std::deque<std::pair<std::uint64_t, std::string>> inbox;
+    if (timeline_on())
+        timeline(timeline_name(context), "joins at " + timeline_text(context.url, 200));
+    std::deque<Member::Left> inbox;
     if (context.kind == ContextKind::Background) {
         if (auto const greeting = m_greetings.find(context.extension); greeting != m_greetings.end()) {
             for (std::string& event : greeting->second)
-                inbox.emplace_back(++m_event, std::move(event));
+                inbox.push_back({ ++m_event, std::move(event), context.joined });
             m_greetings.erase(greeting);
         }
     }
@@ -73,12 +91,31 @@ std::uint64_t Bus::join(Context context, std::function<void()> wake)
     return id;
 }
 
+void Bus::put_in(Member& member, std::string event)
+{
+    member.inbox.push_back({ ++m_event, std::move(event), std::chrono::steady_clock::now() });
+}
+
+std::string Bus::take_out(Member& member)
+{
+    Member::Left first = std::move(member.inbox.front());
+    member.inbox.pop_front();
+    if (timeline_on()) {
+        auto const waited = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - first.at).count();
+        timeline(timeline_name(member.context), "hears " + timeline_text(first.event) + " after " + std::to_string(waited) + " ms");
+    }
+    return std::move(first.event);
+}
+
 void Bus::leave_event(std::uint64_t to, std::string event, std::vector<std::function<void()>>& wakes)
 {
     auto const member = m_members.find(to);
-    if (member == m_members.end())
+    if (member == m_members.end()) {
+        if (timeline_on())
+            timeline("#" + std::to_string(to), "is gone and never hears " + timeline_text(event));
         return;
-    member->second.inbox.emplace_back(++m_event, std::move(event));
+    }
+    put_in(member->second, std::move(event));
     wakes.push_back(member->second.wake);
 }
 
@@ -132,8 +169,16 @@ void Bus::leave(std::uint64_t id)
     std::vector<std::function<void()>> wakes;
     {
         std::lock_guard lock(m_mutex);
-        if (m_members.erase(id) == 0)
+        auto const leaving = m_members.find(id);
+        if (leaving == m_members.end())
             return;
+        if (timeline_on()) {
+            std::string const name = timeline_name(leaving->second.context);
+            for (Member::Left const& left : leaving->second.inbox)
+                timeline(name, "never heard " + timeline_text(left.event));
+            timeline(name, "leaves");
+        }
+        m_members.erase(leaving);
         std::vector<std::uint64_t> requests;
         for (auto const& [number, state] : m_requests)
             requests.push_back(number);
@@ -166,8 +211,8 @@ std::vector<std::string> Bus::take(std::uint64_t id)
     if (member == m_members.end())
         return {};
     std::vector<std::string> events;
-    for (auto& [number, event] : std::exchange(member->second.inbox, {}))
-        events.push_back(std::move(event));
+    while (!member->second.inbox.empty())
+        events.push_back(take_out(member->second));
     return events;
 }
 
@@ -183,16 +228,14 @@ std::optional<std::pair<std::uint64_t, std::string>> Bus::take_first(std::vector
     auto first = m_members.end();
     for (std::uint64_t const id : ids) {
         auto const member = m_members.find(id);
-        if (member == m_members.end() || member->second.inbox.empty() || member->second.inbox.front().first > last)
+        if (member == m_members.end() || member->second.inbox.empty() || member->second.inbox.front().number > last)
             continue;
-        if (first == m_members.end() || member->second.inbox.front().first < first->second.inbox.front().first)
+        if (first == m_members.end() || member->second.inbox.front().number < first->second.inbox.front().number)
             first = member;
     }
     if (first == m_members.end())
         return std::nullopt;
-    std::pair<std::uint64_t, std::string> taken { first->first, std::move(first->second.inbox.front().second) };
-    first->second.inbox.pop_front();
-    return taken;
+    return std::pair<std::uint64_t, std::string> { first->first, take_out(first->second) };
 }
 
 bool Bus::waiting() const
@@ -221,6 +264,8 @@ bool Bus::empty() const
 void Bus::greet(std::string_view extension, std::string event)
 {
     std::lock_guard lock(m_mutex);
+    if (timeline_on())
+        timeline(std::string(extension.substr(0, 12)), "kept for its background's next start: " + timeline_text(event));
     m_greetings[std::string(extension)].push_back(std::move(event));
 }
 
@@ -283,7 +328,7 @@ void Bus::post_all(std::string_view extension, std::string const& event, std::fu
         for (auto& [id, member] : m_members) {
             if (member.context.extension != extension || (wanted && !wanted(member.context)))
                 continue;
-            member.inbox.emplace_back(++m_event, event);
+            put_in(member, event);
             wakes.push_back(member.wake);
         }
     }

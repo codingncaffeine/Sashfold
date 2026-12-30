@@ -140,7 +140,12 @@ private:
     struct Member {
         Context context;
         std::function<void()> wake;
-        std::deque<std::pair<std::uint64_t, std::string>> inbox; // each event by its number, which grows
+        struct Left {
+            std::uint64_t number = 0; // which grows from each event to the next
+            std::string event;
+            std::chrono::steady_clock::time_point at {};
+        };
+        std::deque<Left> inbox;
     };
     struct Request {
         std::uint64_t from = 0;
@@ -156,6 +161,8 @@ private:
 
     // (All with the lock held; the wakes to call are gathered and called
     // once it is let go.)
+    void put_in(Member& member, std::string event);
+    std::string take_out(Member& member); // the first of its inbox
     void leave_event(std::uint64_t to, std::string event, std::vector<std::function<void()>>& wakes);
     void finish_request(std::uint64_t request, Request& state, bool closed, std::vector<std::function<void()>>& wakes);
     void drop_from_port(std::uint64_t port, std::uint64_t who, std::vector<std::function<void()>>& wakes);
@@ -169,6 +176,9 @@ private:
     std::uint64_t m_next = 1;
     std::uint64_t m_event = 0; // the last one left for anybody
 };
+
+// The part of an extension a line of the timeline is about (core/Timeline.h).
+std::string timeline_name(Context const& context);
 
 // A text as a JSON string, for the events and answers put together by hand.
 std::string json_quoted(std::string_view text);

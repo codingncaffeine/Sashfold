@@ -1,5 +1,7 @@
 #include "ui/BrowserImpl.h"
 
+#include "core/Timeline.h"
+
 namespace sashfold::ui {
 
 std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url const& url, bool media_document)
@@ -792,6 +794,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             if (owner->console.size() >= 500)
                 owner->console.erase(owner->console.begin());
             owner->console.push_back(line);
+            if (timeline_on() && (owner->side || !owner->content_worlds.empty() || level == "error"))
+                timeline((owner->side ? "side tab " : "tab ") + std::to_string(tab_id(*owner)), "console " + timeline_text(line));
         }
         if (level == "error")
             std::fprintf(stderr, "[page] %s\n", line.c_str());

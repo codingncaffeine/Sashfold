@@ -464,6 +464,8 @@ function act(event)
         return;
     case "event": {
         const raised = named.get(event.name);
+        if (bridge.trace > 0 && (raised === undefined || raised.count() === 0))
+            bridge.note("has no listener for " + event.name, true);
         if (raised !== undefined)
             raised.fire(...(ArrayIsArray(event.args) ? event.args : []));
         return;
@@ -2357,7 +2359,8 @@ if (bridge.serviceWorker) {
     }, { once: true });
 }
 
-// For whoever is finding out what an extension needs (SASHFOLD_EXT_TRACE):
+// For whoever is finding out what an extension needs (SASHFOLD_EXT_TRACE,
+// SASHFOLD_EXT_TIMELINE):
 // the API seen through a watcher that tells of each name read and not
 // there, once, with the kind of script that read it.
 const shown = bridge.trace > 0 ? watched(api, "chrome", new Set_()) : api;

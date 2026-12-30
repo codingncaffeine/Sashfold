@@ -165,6 +165,7 @@ add_library(sashfold_core STATIC
   src/core/Normalize.cpp
   src/core/Png.cpp
   src/core/RoundRect.cpp
+  src/core/Timeline.cpp
   src/core/Unicode.cpp
   src/core/Zip.cpp
   src/crypto/Aes.cpp

@@ -1,6 +1,31 @@
 #include "ui/BrowserImpl.h"
 
+#include "core/Timeline.h"
+
 namespace sashfold::ui {
+
+namespace {
+
+// A call of the API and its answer, as the timeline has them. One answered
+// later is answered by the reply of that number, which its caller hears.
+void note_call(ext::Store const& store, std::uint64_t caller, std::string_view method, std::string_view arguments, ext::ApiAnswer const& answer)
+{
+    if (!timeline_on())
+        return;
+    std::optional<ext::Context> const context = store.bus().context(caller);
+    timeline(context ? ext::timeline_name(*context) : "#" + std::to_string(caller),
+        "call " + std::string(method) + " " + timeline_text(arguments) + " -> "
+            + (!answer.error.empty()       ? "ERROR " + answer.error
+                    : answer.pending != 0 ? "answered later, as " + std::to_string(answer.pending)
+                                          : timeline_text(answer.json)));
+}
+
+std::string timeline_place(std::uint64_t tab, std::uint64_t frame, std::string_view document)
+{
+    return "tab " + std::to_string(tab) + " frame " + std::to_string(frame) + " doc " + std::string(document.substr(0, 8));
+}
+
+}
 
 std::span<Browser::Impl::IdentityColor const> Browser::Impl::identity_colors()
 {
@@ -2024,6 +2049,12 @@ void Browser::Impl::run_injection(Tab& tab, Injection const& injection)
                     put_host_sheet(*part.realm, sheet, !chrome);
             }
         }
+        if (timeline_on()) {
+            for (PagePart const& part : chosen) {
+                timeline(timeline_place(injection.tab, part.frame, part.document),
+                    std::to_string(injection.sheets.size()) + (injection.sheets_off ? " style sheets taken off by " : " style sheets put in by ") + injection.extension.substr(0, 12));
+            }
+        }
         injection.answer->result("null");
         return;
     }
@@ -2057,6 +2088,13 @@ void Browser::Impl::run_injection(Tab& tab, Injection const& injection)
         bindings::Realm& where = injection.main_world
             ? *part.realm
             : content_world(*owner, *installed, loaded, part.frame == 0 ? nullptr : part.realm, part.holder, injection.user_world);
+        if (timeline_on()) {
+            std::string names;
+            for (bindings::Realm::InjectedScript const& script : injection.scripts)
+                names += " " + timeline_text(script.name, 200);
+            timeline(timeline_place(injection.tab, part.frame, part.document),
+                injection.extension.substr(0, 12) + " runs" + names + (injection.main_world ? " in the page's own world" : ""));
+        }
         where.run_injected(injection.scripts, !chrome, !(chrome && injection.tabs_api),
             [this, document, number = run->number, in_frame = part.frame](std::string const& result, std::string const& error) {
                 if (Tab* const shown = tab_of(document))
@@ -2586,12 +2624,14 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
             // The shell's to answer, on its own thread and in its
             // own turn; the answer comes back as a reply.
             std::uint64_t const reply = member->store->bus().new_id();
+            note_call(*member->store, member->id, method, arguments, { "null", {}, reply });
             ask_of_shell([caller = member->id, reply, method = std::string(method), arguments = std::string(arguments)](Impl& shell, std::size_t) {
                 shell.answer_extension_call(caller, reply, method, arguments);
             });
             return bindings::ExtensionAnswer { "null", {}, reply };
         }
         ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+        note_call(*member->store, member->id, method, arguments, answer);
         return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
     };
     return member;
@@ -2629,6 +2669,10 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
     joining.document = joining.frame == 0 || seen == tab.frames_seen.end() ? tab.document_id : seen->second.document_id;
     joining.private_tab = is_private(tab.container);
     joining.user_script = user_world.has_value();
+    if (timeline_on()) {
+        timeline(timeline_place(joining.tab, joining.frame, joining.document),
+            "a world is made for " + named.substr(0, 12) + (user_world ? " (user scripts, \"" + *user_world + "\")" : "") + " over " + timeline_text(joining.url, 200));
+    }
     // One that may not send messages is sent none, and is no one's to ask.
     bool const speaks = !user_world || extensions->scripts().user_messaging(installed.id, *user_world);
     std::shared_ptr<ExtensionMember> const member = speaks
@@ -2693,6 +2737,7 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
         hooks.extension_call = [member](std::string_view method, std::string_view arguments) {
             // (A script in a page has no call that is the shell's.)
             ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+            note_call(*member->store, member->id, method, arguments, answer);
             return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
         };
         return hooks;
@@ -2708,6 +2753,15 @@ dom::Document::HostSheet Browser::Impl::extension_sheet(ext::Installed const& in
 {
     bool const chrome = installed.flavor == ext::Flavor::Chrome;
     return { std::move(key), std::move(text), chrome || path.empty() ? std::string() : installed.base_address() + path, user, chrome };
+}
+
+void Browser::Impl::note_content_script(Tab& tab, dom::Element const* holder, ext::RunAt when, std::string const& name, bool main_world)
+{
+    std::uint64_t const in_frame = holder ? frame_number(tab, *holder) : 0;
+    auto const seen = tab.frames_seen.find(in_frame);
+    timeline(timeline_place(tab_id(tab), in_frame, in_frame == 0 || seen == tab.frames_seen.end() ? tab.document_id : seen->second.document_id),
+        std::string("content script at document_") + (when == ext::RunAt::DocumentStart ? "start: " : when == ext::RunAt::DocumentEnd ? "end: " : "idle: ")
+            + timeline_text(name, 200) + (main_world ? " in the page's own world" : ""));
 }
 
 void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Realm* inner, dom::Element const* holder)
@@ -2756,6 +2810,8 @@ void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Rea
                     continue;
                 bindings::Realm& main = inner ? *inner : *tab.realm;
                 bindings::Realm& where = script.world == ext::ScriptWorld::Main ? main : content_world(tab, installed, loaded, inner, holder);
+                if (timeline_on())
+                    note_content_script(tab, holder, when, installed.base_address() + path, script.world == ext::ScriptWorld::Main);
                 where.run(*source, installed.base_address() + path);
             }
         }
@@ -2795,7 +2851,10 @@ void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Rea
                     continue;
                 bindings::Realm& main = inner ? *inner : *tab.realm;
                 bindings::Realm& where = script.world == ext::ScriptWorld::Main ? main : content_world(tab, installed, loaded, inner, holder, user_world);
-                where.run(*source, installed.base_address() + (part.code ? "registered/" + registered.id + ".js" : part.text));
+                std::string const name = installed.base_address() + (part.code ? "registered/" + registered.id + ".js" : part.text);
+                if (timeline_on())
+                    note_content_script(tab, holder, when, name, script.world == ext::ScriptWorld::Main);
+                where.run(*source, name);
             }
         }
     }
@@ -2871,6 +2930,8 @@ std::string Browser::Impl::navigation_error(net::Url const& url, std::string con
 void Browser::Impl::tell_navigation(Tab& tab, std::string_view name, net::Url const& url, NavigationSpot const& spot,
     std::function<std::string(bool chrome)> const& more)
 {
+    if (timeline_on())
+        timeline((tab.side ? "side " : "") + timeline_place(tab_id(tab), spot.frame, spot.document), std::string(name) + " " + timeline_text(url.serialize(), 200));
     if (tab.side || extensions->bus().empty())
         return;
     // Neither the pages of the browser's own nor, but to Firefox's

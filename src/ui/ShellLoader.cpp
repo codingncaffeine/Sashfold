@@ -8,6 +8,7 @@
 #include "ui/UpdatePackage.h"
 
 #include "core/Ascii.h"
+#include "core/Timeline.h"
 #include "core/TraceClock.h"
 #include "net/Connections.h"
 #include "net/Http.h"
@@ -1029,6 +1030,8 @@ std::optional<std::string> ShellLoader::extension_say(ExtensionWatch& watch, net
             watch.request = watch.pass->id;
         if (verdict.kind == ext::RequestVerdict::Kind::Block) {
             std::string const why = "blocked by an extension: " + verdict.by;
+            if (timeline_on())
+                timeline("tab " + std::to_string(info.tab) + " frame " + std::to_string(info.frame), "request refused by " + verdict.by + ": " + timeline_text(url.serialize(), 200));
             if (net_tracing())
                 std::cerr << "net: " << trace_stamp() << "refused " << url.serialize().substr(0, 200) << ": " << why << "\n";
             return why;
@@ -1046,6 +1049,9 @@ std::optional<std::string> ShellLoader::extension_say(ExtensionWatch& watch, net
         if (net_tracing())
             std::cerr << "net: " << trace_stamp() << "sent on by an extension (" << verdict.by << "): " << url.serialize().substr(0, 200) << " -> "
                       << verdict.redirect->serialize().substr(0, 200) << "\n";
+        if (timeline_on())
+            timeline("tab " + std::to_string(info.tab) + " frame " + std::to_string(info.frame),
+                "request sent elsewhere by " + verdict.by + ": " + timeline_text(url.serialize(), 200) + " -> " + timeline_text(verdict.redirect->serialize(), 200));
         url = std::move(*verdict.redirect);
         watch.sent_on = true;
         if (++watch.turns > 20) {

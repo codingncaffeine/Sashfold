@@ -1,6 +1,7 @@
 #include "bindings/ExtensionSource.h"
 #include "bindings/Internal.h"
 #include "core/Base64.h"
+#include "core/Timeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -175,13 +176,20 @@ void install_extension_api(Realm::Internals& in)
     })));
     // With SASHFOLD_EXT_TRACE set, the script tells of every name of the
     // API that was read and is not there, once each: note(text) says it on
-    // the error stream.
-    put("trace", js::Value::number(extension_trace()));
+    // the error stream, and on the timeline when one is kept; with `true`
+    // after the text, on the timeline alone.
+    put("trace", js::Value::number(timeline_on() ? std::max(extension_trace(), 1) : extension_trace()));
     put("note", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         std::optional<std::string> const text = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!text)
             return std::nullopt;
-        std::cerr << "ext: " << *text << "\n";
+        if (timeline_on()) {
+            Realm::Internals& internals = internals_of(interp);
+            std::optional<ExtensionContext> const whose = internals.hooks.extension ? internals.hooks.extension() : std::nullopt;
+            timeline(whose ? whose->id.substr(0, 12) + (whose->content ? " content" : whose->background ? " background" : " page") : "extension", *text);
+        }
+        if (extension_trace() > 0 && !interp.to_boolean(js::argument(args, 1)))
+            std::cerr << "ext: " << *text << "\n";
         return js::Value::undefined();
     })));
     // shadowRoot(element): the element's shadow tree whether it was made

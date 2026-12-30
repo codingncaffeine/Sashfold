@@ -3211,6 +3211,9 @@ struct Browser::Impl {
     // too; after them in Firefox, with a file's its own.
     static dom::Document::HostSheet extension_sheet(ext::Installed const& installed, std::string key, std::string text, std::string const& path, bool user);
 
+    // A content script about to run, as the timeline has it (core/Timeline.h).
+    void note_content_script(Tab& tab, dom::Element const* holder, ext::RunAt when, std::string const& name, bool main_world);
+
     // The scripts extensions have for this page that run at this point of
     // its loading, each in its extension's world (or, for one that asks,
     // among the page's own); and at the first point, their style sheets.

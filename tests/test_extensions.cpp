@@ -7,6 +7,7 @@
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
 #include "core/Json.h"
+#include "core/Timeline.h"
 #include "ext/Api.h"
 #include "ext/Package.h"
 #include "ext/Permissions.h"
@@ -1015,6 +1016,51 @@ int main(int argc, char** argv)
             CHECK(!answer_call(store, caller, "storage.get", "not json").error.empty());
             CHECK(!answer_call(store, 987654, "storage.get", R"({"area":"local"})").error.empty());
             CHECK(answer_call(store, caller, "runtime.getPlatformInfo", "{}").json.find("\"os\"") != std::string::npos);
+            // --- The timeline of what goes on between them --------------------
+            {
+                std::string const path = profile + "-timeline.txt";
+                Bus& bus = store.bus();
+                bus.take(caller);
+                bus.take(listener);
+                timeline_to(path);
+                CHECK(timeline_on());
+                Context brief;
+                brief.extension = sample_id;
+                brief.kind = ContextKind::Content;
+                brief.tab = 3;
+                brief.frame = 2;
+                brief.document = "0123456789ABCDEF0123456789ABCDEF";
+                brief.url = "https://example.org/a";
+                std::uint64_t const visitor = bus.join(brief, nullptr);
+                std::string const name = "#" + std::to_string(visitor) + " " + sample_id.substr(0, 12) + " content tab 3 frame 2 doc 01234567 | ";
+                bus.post(visitor, R"({"type":"event","name":"first"})");
+                bus.post(visitor, R"({"type":"event","name":"second"})");
+                CHECK(bus.take_first({ visitor }, bus.last_event()).has_value());
+                bus.leave(visitor);
+                bus.post(visitor, R"({"type":"event","name":"third"})");
+                timeline("tab 3", "a line\nof two, and " + timeline_text(std::string(20, 'x'), 5));
+                timeline_to({});
+                CHECK(!timeline_on());
+                bus.post(listener, R"({"type":"event","name":"unwritten"})");
+                bus.take(listener);
+                std::vector<std::uint8_t> const bytes = file_bytes(path);
+                std::string const text(bytes.begin(), bytes.end());
+                std::filesystem::remove(path);
+                // In the order it happened: each line with the clock, who it is
+                // about, and what.
+                std::size_t at = 0;
+                for (std::string const& line : { name + "joins at https://example.org/a\n", name + R"(hears {"type":"event","name":"first"} after )",
+                         name + R"(never heard {"type":"event","name":"second"})", name + "leaves\n",
+                         "#" + std::to_string(visitor) + R"( | is gone and never hears {"type":"event","name":"third"})",
+                         std::string("tab 3 | a line of two, and xxxxx... (20 bytes)\n") }) {
+                    std::size_t const found = text.find(line, at);
+                    CHECK(found != std::string::npos);
+                    if (found != std::string::npos)
+                        at = found + line.size();
+                }
+                CHECK(text.starts_with("["));
+                CHECK(text.find("unwritten") == std::string::npos);
+            }
             // --- Messages between its parts -----------------------------------
             {
                 Bus& bus = store.bus();
