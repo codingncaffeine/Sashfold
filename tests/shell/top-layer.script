@@ -1,0 +1,72 @@
+# What opens over the page, in the window: a button's popover, a modal dialog
+# with its backdrop, how Escape and a press beside them close them, and what a
+# press under them does. Then the pointer held by an element of the page, and
+# a drag that leaves the page. Content starts 76 px down.
+resize 600 420
+open top-layer.html
+
+# A button opens the popover it names, whose autofocus takes the focus; the
+# button closes it again.
+click 60 111
+assert-text menu:open
+assert-golden goldens/top-layer-popover.png 0 76 600 344
+click 60 111
+assert-text menu:open menu:closed
+# Escape closes it.
+click 60 111
+key escape
+assert-text menu:open menu:closed menu:open menu:closed
+# A press beside it closes it, and does what it is on as well; one inside
+# leaves it open.
+click 60 111
+click 260 151
+assert-text menu:open item
+click 60 191
+assert-text item under menu:closed
+
+# A command opens a modal dialog: nothing under it answers.
+click 60 151
+assert-text ask:open
+assert-golden goldens/top-layer-modal.png 0 76 600 344
+# Its form closes it with the button's value.
+click 200 170
+assert-text ask:open ask:closed close:yes
+# A press on the backdrop closes one that lets it, and is no press on what is
+# under it.
+click 60 151
+click 60 191
+assert-text close:yes ask:open ask:closed close:yes
+click 60 191
+assert-text close:yes under
+click 60 151
+key escape
+assert-text under ask:open ask:closed close:yes
+
+# An element that captured the pointer has it wherever it goes, off the page
+# too, until the button comes up.
+press 30 326
+move 60 350
+assert-text got at30
+move 90 20
+assert-text got at30 at60
+release
+assert-text got at30 at60 lost
+move 120 326
+assert-text got at30 at60 lost
+# One that did not hears nothing; the document hears of the drag and its end.
+press 400 360
+move 400 66
+assert-text lost above-10
+release
+assert-text lost above-10 up-10
+
+# Details with no summary show one of the browser's, which opens them.
+assert-text Details
+assert-no-text Told when it is open
+click 430 286
+assert-text Told when it is open
+assert-text bare:open
+click 430 306
+assert-no-text bare:closed
+click 430 286
+assert-text bare:open bare:closed

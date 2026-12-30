@@ -373,6 +373,8 @@ add_test(NAME shell_selects
 add_test(NAME shell_controls
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/controls.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_top_layer
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/top-layer.script)
 # A video's frames painted alone; it stops, passing, without a video decoder.
 add_test(NAME shell_video
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/video.script)

@@ -2764,12 +2764,14 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)
 	ToggleEvent interface object name
 	ToggleEvent interface: attribute newState
 	ToggleEvent interface: attribute oldState
+	ToggleEvent interface: attribute source
 	ToggleEvent interface: existence and properties of interface object
 	ToggleEvent interface: existence and properties of interface prototype object
 	ToggleEvent interface: existence and properties of interface prototype object's "constructor" property
 	ToggleEvent interface: existence and properties of interface prototype object's @@unscopables property
 	ToggleEvent interface: new ToggleEvent("beforetoggle") must inherit property "newState" with the proper type
 	ToggleEvent interface: new ToggleEvent("beforetoggle") must inherit property "oldState" with the proper type
+	ToggleEvent interface: new ToggleEvent("beforetoggle") must inherit property "source" with the proper type
 	ToggleEvent must be primary interface of new ToggleEvent("beforetoggle")
 	UserActivation interface object length
 	UserActivation interface object name
@@ -3352,6 +3354,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLButtonElement includes PopoverTargetAttributes: member names are unique
 	HTMLButtonElement interface object length
 	HTMLButtonElement interface object name
+	HTMLButtonElement interface: attribute command
+	HTMLButtonElement interface: attribute commandForElement
 	HTMLButtonElement interface: attribute disabled
 	HTMLButtonElement interface: attribute form
 	HTMLButtonElement interface: attribute formAction
@@ -3361,6 +3365,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLButtonElement interface: attribute formTarget
 	HTMLButtonElement interface: attribute labels
 	HTMLButtonElement interface: attribute name
+	HTMLButtonElement interface: attribute popoverTargetAction
+	HTMLButtonElement interface: attribute popoverTargetElement
 	HTMLButtonElement interface: attribute type
 	HTMLButtonElement interface: attribute validationMessage
 	HTMLButtonElement interface: attribute validity
@@ -3368,6 +3374,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLButtonElement interface: attribute willValidate
 	HTMLButtonElement interface: calling setCustomValidity(DOMString) on document.createElement("button") with too few arguments must throw TypeError
 	HTMLButtonElement interface: document.createElement("button") must inherit property "checkValidity()" with the proper type
+	HTMLButtonElement interface: document.createElement("button") must inherit property "command" with the proper type
+	HTMLButtonElement interface: document.createElement("button") must inherit property "commandForElement" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "disabled" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "form" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "formAction" with the proper type
@@ -3377,6 +3385,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLButtonElement interface: document.createElement("button") must inherit property "formTarget" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "labels" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "name" with the proper type
+	HTMLButtonElement interface: document.createElement("button") must inherit property "popoverTargetAction" with the proper type
+	HTMLButtonElement interface: document.createElement("button") must inherit property "popoverTargetElement" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "reportValidity()" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "setCustomValidity(DOMString)" with the proper type
 	HTMLButtonElement interface: document.createElement("button") must inherit property "type" with the proper type
@@ -3448,6 +3458,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLDetailsElement must be primary interface of document.createElement("details")
 	HTMLDialogElement interface object length
 	HTMLDialogElement interface object name
+	HTMLDialogElement interface: attribute closedBy
 	HTMLDialogElement interface: attribute open
 	HTMLDialogElement interface: attribute returnValue
 	HTMLDialogElement interface: existence and properties of interface object
@@ -3455,6 +3466,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLDialogElement interface: existence and properties of interface prototype object's "constructor" property
 	HTMLDialogElement interface: existence and properties of interface prototype object's @@unscopables property
 	HTMLDialogElement interface: operation close(optional DOMString)
+	HTMLDialogElement interface: operation requestClose(optional DOMString)
 	HTMLDialogElement interface: operation show()
 	HTMLDialogElement interface: operation showModal()
 	HTMLDirectoryElement interface object length
@@ -4080,6 +4092,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: attribute name
 	HTMLInputElement interface: attribute pattern
 	HTMLInputElement interface: attribute placeholder
+	HTMLInputElement interface: attribute popoverTargetAction
+	HTMLInputElement interface: attribute popoverTargetElement
 	HTMLInputElement interface: attribute readOnly
 	HTMLInputElement interface: attribute required
 	HTMLInputElement interface: attribute selectionDirection
@@ -4266,6 +4280,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("button") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("button") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("button") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("button") must inherit property "required" with the proper type
@@ -4323,6 +4339,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("checkbox") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("checkbox") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("checkbox") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("checkbox") must inherit property "required" with the proper type
@@ -4380,6 +4398,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("color") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("color") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("color") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("color") must inherit property "required" with the proper type
@@ -4437,6 +4457,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("date") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("date") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("date") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("date") must inherit property "required" with the proper type
@@ -4494,6 +4516,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("datetime-local") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("datetime-local") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("datetime-local") must inherit property "required" with the proper type
@@ -4551,6 +4575,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("email") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("email") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("email") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("email") must inherit property "required" with the proper type
@@ -4608,6 +4634,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("file") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("file") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("file") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("file") must inherit property "required" with the proper type
@@ -4665,6 +4693,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("hidden") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("hidden") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("hidden") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("hidden") must inherit property "required" with the proper type
@@ -4722,6 +4752,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("image") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("image") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("image") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("image") must inherit property "required" with the proper type
@@ -4779,6 +4811,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("month") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("month") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("month") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("month") must inherit property "required" with the proper type
@@ -4836,6 +4870,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("number") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("number") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("number") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("number") must inherit property "required" with the proper type
@@ -4893,6 +4929,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("password") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("password") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("password") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("password") must inherit property "required" with the proper type
@@ -4950,6 +4988,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("radio") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("radio") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("radio") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("radio") must inherit property "required" with the proper type
@@ -5007,6 +5047,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("range") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("range") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("range") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("range") must inherit property "required" with the proper type
@@ -5064,6 +5106,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("reset") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("reset") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("reset") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("reset") must inherit property "required" with the proper type
@@ -5121,6 +5165,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("search") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("search") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("search") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("search") must inherit property "required" with the proper type
@@ -5178,6 +5224,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("submit") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("submit") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("submit") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("submit") must inherit property "required" with the proper type
@@ -5235,6 +5283,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("tel") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("tel") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("tel") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("tel") must inherit property "required" with the proper type
@@ -5292,6 +5342,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("text") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("text") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("text") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("text") must inherit property "required" with the proper type
@@ -5349,6 +5401,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("time") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("time") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("time") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("time") must inherit property "required" with the proper type
@@ -5406,6 +5460,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("url") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("url") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("url") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("url") must inherit property "required" with the proper type
@@ -5463,6 +5519,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: createInput("week") must inherit property "name" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: createInput("week") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: createInput("week") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: createInput("week") must inherit property "required" with the proper type
@@ -5520,6 +5578,8 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLInputElement interface: document.createElement("input") must inherit property "name" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "pattern" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "placeholder" with the proper type
+	HTMLInputElement interface: document.createElement("input") must inherit property "popoverTargetAction" with the proper type
+	HTMLInputElement interface: document.createElement("input") must inherit property "popoverTargetElement" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "readOnly" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "reportValidity()" with the proper type
 	HTMLInputElement interface: document.createElement("input") must inherit property "required" with the proper type

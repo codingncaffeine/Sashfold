@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Top layer</title>
+<style>
+body { margin: 0; font: 16px/20px "Sashfold Mono" }
+body > * { position: absolute; margin: 0; padding: 0; border: 0 }
+button { width: 120px; height: 30px; font: inherit }
+#menu, #sheet { width: 160px; height: 80px; background: #dfe; left: 200px; top: 60px }
+#ask { width: 200px; height: 100px; background: #fed; left: 180px; top: 80px }
+#ask::backdrop { background: rgba(0, 0, 80, 0.4) }
+#track { left: 20px; top: 240px; width: 300px; height: 20px; background: #ccd }
+#knob { position: absolute; left: 0; width: 20px; height: 20px; background: #44a }
+#said { left: 20px; top: 280px; white-space: nowrap }
+#bare { left: 400px; top: 200px; width: 260px }
+</style></head><body>
+<button style="left: 20px; top: 20px" popovertarget="menu">Menu</button>
+<button style="left: 20px; top: 60px" command="show-modal" commandfor="ask">Ask</button>
+<button style="left: 20px; top: 100px" onclick="say('under')">Under</button>
+<div id="menu" popover><button autofocus onclick="say('item')">Item</button></div>
+<dialog id="ask" closedby="any"><form method="dialog"><button value="yes">Yes</button></form></dialog>
+<div id="track"><div id="knob"></div></div>
+<details id="bare">Told when it is open</details>
+<div id="said">-</div>
+<script>
+var log = [];
+function say(what) { log.push(what); said.textContent = log.slice(-4).join(" "); }
+menu.addEventListener("toggle", event => say("menu:" + event.newState));
+ask.addEventListener("toggle", event => say("ask:" + event.newState));
+ask.addEventListener("close", () => say("close:" + ask.returnValue));
+bare.addEventListener("toggle", event => say("bare:" + event.newState));
+var start = 0, moves = 0;
+knob.addEventListener("pointerdown", event => { start = event.clientX; moves = 0; knob.setPointerCapture(event.pointerId); });
+knob.addEventListener("gotpointercapture", () => say("got"));
+knob.addEventListener("pointermove", event => { if (knob.hasPointerCapture(1)) { knob.style.left = event.clientX - start + "px"; say("at" + (event.clientX - start)); } });
+knob.addEventListener("lostpointercapture", () => say("lost"));
+// Where a drag no element captured is heard once it has left the page.
+document.addEventListener("mousemove", event => { if (event.buttons && event.clientY < 0 && !knob.hasPointerCapture(1)) say("above" + event.clientY); });
+document.addEventListener("mouseup", event => { if (event.clientY < 0 && event.target != knob) say("up" + event.clientY); });
+</script>
+</body></html>

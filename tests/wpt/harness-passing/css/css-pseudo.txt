@@ -286,6 +286,10 @@ css/css-pseudo/marker-hit-testing.html
 	inside image ::marker's content
 	inside marker ::marker
 	inside marker ::marker's content
+	inside nested image ::marker
+	inside nested image ::marker's content
+	inside nested string ::marker
+	inside nested string ::marker's content
 	inside string ::marker
 	inside string ::marker's content
 css/css-pseudo/marker-intrinsic-contribution-001.html

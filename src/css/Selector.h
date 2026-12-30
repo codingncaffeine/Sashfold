@@ -147,6 +147,10 @@ struct SimpleSelector {
         Open,
         Defined,
         PopoverOpen,
+        Modal,
+        // The browser's own sheet's alone: details with no summary child, which
+        // show one the browser writes (HTML §15.5.5).
+        BareDetails,
         Lang, // :lang(), its list in `languages`
         Dir, // :dir(), `languages` holds the one direction
         State, // :state(), `languages` holds the custom state's name
@@ -201,6 +205,8 @@ struct ComplexSelector {
         Placeholder,
         // css-lists-3 §3.1: a list item's marker box.
         Marker,
+        // css-position-4 §3.4: the box behind an element of the top layer.
+        Backdrop,
         // css-scoping-1 §3.3 and css-shadow-parts-1: the rest of the
         // selector matches a slot, or a shadow host, and the rule styles
         // the elements assigned to that slot which match `slotted`, or the

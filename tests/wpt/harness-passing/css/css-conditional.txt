@@ -990,6 +990,7 @@ css/css-conditional/container-queries/svg-root-size-container.html
 	div in foreignObject querying SVG root size container
 css/css-conditional/container-queries/top-layer-dialog-container.html
 	#dialog initially sized by #containing-block
+	#dialog sized by viewport
 css/css-conditional/container-queries/top-layer-dialog.html
 	#container changed to 200px
 	#container initially wider than 200px

@@ -1,4 +1,4 @@
-# WPT reference and crash tests passing (19080 of 24864) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT reference and crash tests passing (19094 of 24864) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -1677,6 +1677,7 @@ css/CSS2/fonts/shand-font-002.xht
 css/CSS2/fonts/shand-font-003.xht
 css/CSS2/generated-content/after-content-display-001.xht
 css/CSS2/generated-content/after-content-display-002.xht
+css/CSS2/generated-content/after-content-display-003.xht
 css/CSS2/generated-content/after-content-display-005.xht
 css/CSS2/generated-content/after-content-display-006.xht
 css/CSS2/generated-content/after-content-display-007.xht
@@ -1697,6 +1698,7 @@ css/CSS2/generated-content/before-after-positioned-002.html
 css/CSS2/generated-content/before-after-positioned-003.html
 css/CSS2/generated-content/before-content-display-001.xht
 css/CSS2/generated-content/before-content-display-002.xht
+css/CSS2/generated-content/before-content-display-003.xht
 css/CSS2/generated-content/before-content-display-005.xht
 css/CSS2/generated-content/before-content-display-006.xht
 css/CSS2/generated-content/before-content-display-007.xht
@@ -3981,6 +3983,7 @@ css/CSS2/positioning/right-offset-002.xht
 css/CSS2/positioning/right-offset-003.xht
 css/CSS2/positioning/right-offset-004.xht
 css/CSS2/positioning/right-offset-percentage-001.xht
+css/CSS2/positioning/toogle-abspos-on-relpos-inline-child.html
 css/CSS2/positioning/top-004.xht
 css/CSS2/positioning/top-005.xht
 css/CSS2/positioning/top-006.xht
@@ -5762,6 +5765,10 @@ css/css-anchor-position/anchor-position-multicol-004.html
 css/css-anchor-position/anchor-position-multicol-011.html
 css/css-anchor-position/anchor-position-multicol-012.html
 css/css-anchor-position/anchor-position-non-anchored-fallback.html
+css/css-anchor-position/anchor-position-top-layer-001.html
+css/css-anchor-position/anchor-position-top-layer-002.html
+css/css-anchor-position/anchor-position-top-layer-003.html
+css/css-anchor-position/anchor-position-top-layer-004.html
 css/css-anchor-position/anchor-scroll-composited-scrolling-001-crash.html
 css/css-anchor-position/anchor-scroll-composited-scrolling-002-crash.html
 css/css-anchor-position/anchor-scroll-composited-scrolling-003-crash.html
@@ -11480,6 +11487,7 @@ css/css-inline/dominant-baseline/dominant-baseline-mixed-writing-modes-001.html?
 css/css-inline/dominant-baseline/dominant-baseline-mixed-writing-modes-001.html?class=text-top
 css/css-inline/dominant-baseline/dominant-baseline-mixed-writing-modes-002.html
 css/css-inline/empty-span-height.html
+css/css-inline/empty-span-scroll.html
 css/css-inline/empty-span-size-002.html
 css/css-inline/empty-text-node-001.html
 css/css-inline/firefox-bug-1901624-crash.html
@@ -11737,6 +11745,7 @@ css/css-lists/li-without-ul-counter-crash.html
 css/css-lists/list-and-block-in-inline.html
 css/css-lists/list-and-flex-001.html
 css/css-lists/list-and-grid-001.html
+css/css-lists/list-item-definition.html
 css/css-lists/list-item-dynamic-padding.html
 css/css-lists/list-marker-alignment.html
 css/css-lists/list-marker-containing-control-char-crash.html
@@ -11765,6 +11774,8 @@ css/css-lists/marker-content-incremental-layout-crash.html
 css/css-lists/marker-dynamic-content-change.html
 css/css-lists/marker-quotes.html
 css/css-lists/marker-webkit-text-fill-color.html
+css/css-lists/nested-marker-dynamic.html
+css/css-lists/nested-marker.html
 css/css-lists/ol-change-display-type.html
 css/css-lists/outside-marker-covered-by-relpos-block-link.html
 css/css-lists/outside-marker-in-multicol-relpos-content.html
@@ -13124,6 +13135,8 @@ css/css-position/fixed-z-index-blend.html
 css/css-position/hypothetical-box-scroll-parent.html
 css/css-position/hypothetical-box-scroll-viewport.html
 css/css-position/invalidate-opacity-negative-z-index.html
+css/css-position/nested-inline-abspos-child-with-siblings.html
+css/css-position/nested-inline-abspos-child.html
 css/css-position/nested-positions-crash.html
 css/css-position/overlay/author-overlay-top-layer-removal.html
 css/css-position/overlay/overlay-button-appearance.html
@@ -13183,6 +13196,7 @@ css/css-position/position-relative-table-caption.html
 css/css-position/position-relative-table-td-left.html
 css/css-position/position-relative-table-td-top.html
 css/css-position/position-static-001.html
+css/css-position/replaced-object-backdrop.html
 css/css-position/static-position/inline-level-absolute-in-block-level-context-001.html
 css/css-position/static-position/inline-level-absolute-in-block-level-context-002.html
 css/css-position/static-position/inline-level-absolute-in-block-level-context-003.html

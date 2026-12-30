@@ -788,7 +788,7 @@ struct Builder {
         }
         set(State::Horizontal, orientation == "horizontal");
         set(State::Vertical, orientation == "vertical");
-        set(State::Modal, (role == Role::Dialog || role == Role::AlertDialog) && semantics.aria_bool(element, "aria-modal").value_or(false));
+        set(State::Modal, (role == Role::Dialog || role == Role::AlertDialog) && (element.modal() || semantics.aria_bool(element, "aria-modal").value_or(false)));
         set(State::Busy, semantics.aria_bool(element, "aria-busy").value_or(false));
         if (role == Role::Link) {
             set(State::Linked);
@@ -1397,7 +1397,7 @@ void Tree::update()
     NodeId modal = 0;
     for (auto const& [id, data] : in.next) {
         if ((data.role == Role::Dialog || data.role == Role::AlertDialog) && data.kind == NodeData::Kind::Element
-            && m_semantics.aria_bool(static_cast<Element const&>(*data.dom), "aria-modal").value_or(false)) {
+            && (m_document->blocking() == data.dom || m_semantics.aria_bool(static_cast<Element const&>(*data.dom), "aria-modal").value_or(false))) {
             modal = id;
             break;
         }

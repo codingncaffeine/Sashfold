@@ -93,6 +93,7 @@ add_library(sashfold_core STATIC
   src/bindings/Fullscreen.cpp
   src/bindings/Geometry.cpp
   src/bindings/HtmlElements.cpp
+  src/bindings/TopLayer.cpp
   src/bindings/ImportMaps.cpp
   src/bindings/IndexedDb.cpp
   src/bindings/Animations.cpp

@@ -284,9 +284,11 @@ fieldset, figcaption, figure, footer, form, header, hgroup, hr, legend, listing,
 main, menu, nav, ol, p, plaintext, pre, search, section, summary, ul, xmp,
 h1, h2, h3, h4, h5, h6, dir { display: block }
 [hidden] { display: none }
-[inert] { interactivity: inert }
+[inert] { interactivity: inert !important }
 details > summary:first-of-type { display: list-item; counter-increment: list-item 0; list-style: inside disclosure-closed }
 details[open] > summary:first-of-type { list-style-type: disclosure-open }
+details:-sashfold-bare-details::before { display: list-item; counter-increment: list-item 0; list-style: inside disclosure-closed; content: "Details" }
+details[open]:-sashfold-bare-details::before { list-style-type: disclosure-open }
 table { display: table; border-collapse: separate; border-spacing: 2px; border-color: gray }
 caption { display: table-caption }
 tbody { display: table-row-group; vertical-align: middle }
@@ -367,8 +369,14 @@ audio, canvas, embed, iframe, img, object, video, input[type=image i] { overflow
 svg:not(:root) { overflow: hidden; overflow-clip-margin: content-box }
 frameset, frame { display: block }
 noframes { display: none }
-dialog { color: CanvasText; background-color: Canvas }
+dialog { position: absolute; inset-inline-start: 0; inset-inline-end: 0; width: fit-content; height: fit-content;
+  margin: auto; border: solid; padding: 1em; color: CanvasText; background-color: Canvas }
 dialog:not([open]) { display: none }
+dialog:modal { position: fixed; overflow: auto; inset-block: 0; max-width: calc(100% - 6px - 2em);
+  max-height: calc(100% - 6px - 2em); visibility: visible }
+::backdrop { display: block; position: fixed; inset: 0 }
+dialog:modal::backdrop { background-color: rgba(0, 0, 0, 0.1) }
+[popover]:popover-open::backdrop { pointer-events: none !important; background-color: transparent }
 [popover]:not(:popover-open):not(dialog[open]) { display: none }
 dialog:popover-open { display: block }
 [popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid;
@@ -5536,6 +5544,7 @@ struct RuleSet {
         case K::Open: return "[open";
         case K::Defined: return ":defined";
         case K::PopoverOpen: return ":popover-open";
+        case K::Modal: return ":modal";
         case K::Lang: return "[lang";
         case K::Dir: return "[dir";
         default: return {};
@@ -5561,6 +5570,7 @@ struct RuleSet {
         { ":in-range", SimpleSelector::PseudoKind::InRange },
         { ":defined", SimpleSelector::PseudoKind::Defined },
         { ":popover-open", SimpleSelector::PseudoKind::PopoverOpen },
+        { ":modal", SimpleSelector::PseudoKind::Modal },
     };
 
     // A simple selector's feature, when it tests one an element can change.
@@ -6277,6 +6287,8 @@ struct RuleSet {
                 case SimpleSelector::PseudoKind::Open:
                 case SimpleSelector::PseudoKind::Defined:
                 case SimpleSelector::PseudoKind::PopoverOpen:
+                case SimpleSelector::PseudoKind::Modal:
+                case SimpleSelector::PseudoKind::BareDetails:
                 case SimpleSelector::PseudoKind::None:
                 case SimpleSelector::PseudoKind::Root:
                 case SimpleSelector::PseudoKind::AnyLink:
@@ -6908,7 +6920,7 @@ struct Resolver {
     // ::before, its ::after, its ::first-letter and its ::placeholder — since
     // one selector walk serves all five. Per target and rule: the element (stamp) it last
     // matched and its best matching selector for that element.
-    static constexpr int target_count = 9;
+    static constexpr int target_count = 10;
     // The marks are kept per rule set: the document's, and one for each
     // kind of shadow tree met (RuleSet::scope_rules).
     struct Scratch {
@@ -7535,6 +7547,8 @@ struct Resolver {
             return 6;
         case ComplexSelector::PseudoElement::ControlPart:
             return is_control_track(selector.control_part) ? 7 : 8;
+        case ComplexSelector::PseudoElement::Backdrop:
+            return 9;
         }
         return 0;
     }
@@ -7718,7 +7732,9 @@ struct Resolver {
                     continue;
                 }
                 std::size_t const target = target_of(selector);
-                if (target >= 7 && !has_control_part(element, selector.control_part))
+                if ((target == 7 || target == 8) && !has_control_part(element, selector.control_part))
+                    continue;
+                if (target == 9 && !element.in_top_layer())
                     continue;
                 if (rule.containers && !containers_hold(*rule.containers, element, target != 0))
                     continue;
@@ -7984,7 +8000,12 @@ struct Resolver {
             bool const has_after = after && generates_box(*after);
             // ::marker, for a list item rules style it.
             bool const has_marker = style.display == Display::ListItem && !matched_rules[6].empty();
-            if (has_before || has_after || has_marker) {
+            // ::backdrop needs no content: it is there with its element.
+            std::optional<ComputedStyle> backdrop;
+            if (!matched_rules[9].empty())
+                backdrop = cascade(9, element, style, false);
+            bool const has_backdrop = backdrop && backdrop->display != Display::None && backdrop->display != Display::Contents;
+            if (has_before || has_after || has_marker || has_backdrop) {
                 auto boxes = std::make_shared<GeneratedContent>();
                 if (has_before)
                     boxes->before = GeneratedBox { std::move(*before), {}, {} };
@@ -7992,6 +8013,8 @@ struct Resolver {
                     boxes->after = GeneratedBox { std::move(*after), {}, {} };
                 if (has_marker)
                     boxes->marker = GeneratedBox { cascade(6, element, style, false), {}, {} };
+                if (has_backdrop)
+                    boxes->backdrop = GeneratedBox { std::move(*backdrop), {}, {} };
                 generated = boxes.get();
                 style.generated = std::move(boxes);
             }
@@ -9799,7 +9822,7 @@ struct Resolver {
         GeneratedContent const* const generated = found->second.generated.get();
         if (!generated)
             return nullptr;
-        std::optional<GeneratedBox> const& box = target == 1 ? generated->before : generated->after;
+        std::optional<GeneratedBox> const& box = target == 1 ? generated->before : target == 9 ? generated->backdrop : generated->after;
         return box ? &box->style : nullptr;
     }
 
@@ -10311,7 +10334,7 @@ struct Resolver {
         bool with_style_attribute)
     {
         ComputedStyle base = cascade_with(target, element, parent, with_style_attribute, nullptr);
-        if (target > 2)
+        if (target > 2 && target != 9)
             return base;
         // SMIL animations of the element's properties (SVG Animations
         // §2.11): over its base style, as declarations after its style
@@ -10333,6 +10356,7 @@ struct Resolver {
         DocumentAnimations* animations = DocumentAnimations::find(element.document());
         PseudoElement const pseudo = target == 1 ? PseudoElement::Before
             : target == 2                       ? PseudoElement::After
+            : target == 9                       ? PseudoElement::Backdrop
                                                 : PseudoElement::None;
         // The style change event for the box's CSS animations, before what
         // they come to is sampled (css-animations-1 §3).
@@ -10624,6 +10648,8 @@ struct Resolver {
             why = Unshared::NotAsked;
         else if (!element.parent() || element.parent()->type() == dom::NodeType::Document)
             why = Unshared::Root;
+        else if (target == 0 && element.in_top_layer())
+            why = Unshared::NotAsked; // which modal dialog blocks the page is not in the rules
         else if (declared_language(element))
             why = Unshared::Language;
         bool const may_share = why == Unshared::Shared;
@@ -10889,6 +10915,14 @@ struct Resolver {
         std::vector<ComputedStyle const*> const& rolled, std::vector<std::size_t>& late, RolledBack const& rolled_back)
     {
         ComputedStyle style = inherited_from(parent);
+        // A modal dialog leaves its document inert, and is not itself
+        // whatever it is in (HTML §6.3.1).
+        if (dom::Element const* const blocking = element.document().blocking(); blocking && target == 0) {
+            if (blocking == &element)
+                style.inert = false;
+            else if (element.parent() && element.parent()->type() == dom::NodeType::Document)
+                style.inert = true;
+        }
         inherited_weight = parent.font_weight;
         styling = &element;
         styling_pseudo = target != 0;
@@ -11333,6 +11367,10 @@ struct Resolver {
         // its parent's starts a flow of its own, as an inline-block.
         if (target == 0 && !root && style.display == Display::Inline && style.writing_mode != parent.writing_mode)
             style.display = Display::InlineBlock;
+        // css-position-4 §3.1: in the top layer a box is absolutely positioned
+        // whatever it says, and so is the box behind it.
+        if ((target == 0 || target == 9) && element.in_top_layer() && !style.out_of_flow())
+            style.position = Position::Absolute;
         // CSS 2.1 §9.7: an absolutely positioned box does not float, and
         // an inline-level one becomes the block-level kind of itself; its
         // static position stays where the inline box would have begun.
@@ -17618,7 +17656,7 @@ struct Updater {
             // them: itself, and the siblings after it, as a new child's are;
             // everything in it only where :empty is read above the subject.
             dom::ShadowRoot const* const hosted = element.shadow_root();
-            bool const emptiness = uses.empty && changed(marks.children);
+            bool const emptiness = (uses.empty || element.is_html("details")) && changed(marks.children);
             bool const arrived = kept == resolver.map.end() || changed(marks.subtree) || (emptiness && reads_emptiness_inside(element))
                 || (hosted != nullptr && changed(hosted->style_marks().subtree));
             Redo redo = Redo::None;
@@ -18896,6 +18934,8 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
         target = 5;
     else if (pseudo == "marker")
         target = 6;
+    else if (pseudo == "backdrop" && element.in_top_layer())
+        target = 9;
     else if (ControlPart const part = control_part_named(pseudo); has_control_part(element, part))
         target = is_control_track(part) ? 7 : 8;
     if (target == 0)

@@ -51,8 +51,10 @@ void trace_tree(dom::Node const& node, js::Tracer& tracer);
 void EventTargetObject::trace(js::Tracer& tracer)
 {
     Object::trace(tracer);
-    for (ListenerEntry const& entry : listeners)
+    for (ListenerEntry const& entry : listeners) {
         tracer.visit(entry.listener.callback);
+        tracer.visit(entry.listener.signal);
+    }
     for (auto const& [type, handler] : handlers)
         tracer.visit(handler.function);
 }
@@ -441,6 +443,10 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
         element.document().parser_form_owners.erase(&element); // it names its form itself now, or none
     if (local_name == "type" || local_name == "selected" || local_name == "checked")
         control_attribute_changed(in, element, local_name, old_value);
+    if (local_name == "open" && element.is_html("dialog"))
+        dialog_open_written(in, element, old_value.has_value());
+    if (local_name == "popovertarget" || local_name == "commandfor")
+        element_reference_written(element, local_name);
     if (local_name == "popover")
         popover_attribute_written(in, element, old_value);
     switch (container_kind(element)) {
@@ -3308,6 +3314,8 @@ void Realm::document_parsed()
     // when a page's realm opens a frame's document from inside its own.
     js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
     in.active_parser = nullptr;
+    // What was parsed after the last script stands in no measurement yet.
+    note_mutation();
     in.ready_state = "interactive";
     in.navigation_timing.dom_interactive = in.now() - in.time_origin;
     dispatch_event(in.document, "readystatechange");
@@ -4237,9 +4245,9 @@ void Realm::Internals::indicate_fragment()
 
 void Realm::Internals::frames_removed(dom::Node& subtree)
 {
-    // A popover leaving its document is hidden, without events (HTML
-    // §6.12, the removing steps).
-    popovers_removed(subtree);
+    // A popover or a dialog leaving its document is hidden, without events
+    // (HTML §6.12 and §4.11.4, the removing steps).
+    top_layer_removed(subtree);
     std::vector<dom::Node*> nodes;
     walk_subtree(subtree, nodes);
     for (dom::Node* const node : nodes) {
@@ -5103,8 +5111,11 @@ bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, Mouse
     // The enter and leave pairs neither bubble nor cancel (UI Events
     // §5.3.3); every other mouse event does both.
     bool const boundary_pair = type == "mouseenter" || type == "mouseleave" || type == "pointerenter" || type == "pointerleave";
-    EventObject* event = in.new_event(init.pointer ? "PointerEvent" : "MouseEvent", type, !boundary_pair, !boundary_pair);
+    bool const of_capture = type == "gotpointercapture" || type == "lostpointercapture";
+    EventObject* event = in.new_event(init.pointer ? "PointerEvent" : "MouseEvent", type, !boundary_pair, !boundary_pair && !of_capture);
     in.interpreter.root(js::Value::object(event));
+    if (type == "click")
+        in.click_point = init.trusted && init.detail > 0 ? std::optional(std::pair { init.client_x, init.client_y }) : std::nullopt;
     // Where an image button is clicked goes with the form it submits.
     if (type == "click" && target.is_element() && static_cast<dom::Element&>(target).is_html("input")) {
         auto const& button = static_cast<dom::Element const&>(target);
@@ -5134,8 +5145,10 @@ bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, Mouse
     event->meta_key = init.meta;
     event->related_target = init.related_target != nullptr ? js::Value::object(in.wrap(*init.related_target)) : js::Value::undefined();
     // A button pressed is an activation-triggering input event (HTML §6.4.1).
-    if (type == "mousedown" || type == "pointerdown")
+    if (type == "mousedown" || type == "pointerdown") {
         in.has_been_active = true;
+        in.document->note_activation();
+    }
     return in.dispatch(*event, in.wrap(target));
 }
 
@@ -5199,9 +5212,42 @@ int button_bit(int button)
 
 }
 
+dom::Element* Realm::document_root() const
+{
+    for (dom::Node* const child : m_internals->document->children()) {
+        if (child->is_element())
+            return static_cast<dom::Element*>(child);
+    }
+    return nullptr;
+}
+
+void Realm::settle_pointer_capture(MouseInit const& given)
+{
+    // "Process pending pointer capture" (Pointer Events §4.1.3.2).
+    Internals& in = *m_internals;
+    if (in.pointer_capture_asked != nullptr && !in.pointer_capture_asked->is_connected())
+        in.pointer_capture_asked = nullptr;
+    dom::Element* const held = in.pointer_capture;
+    dom::Element* const asked = in.pointer_capture_asked;
+    if (held == asked)
+        return;
+    in.pointer_capture = asked;
+    MouseInit init = given;
+    init.buttons = in.buttons_down;
+    init.detail = 0;
+    init.pointer = true;
+    if (held != nullptr)
+        dispatch_mouse_event(held->is_connected() ? static_cast<dom::Node&>(*held) : static_cast<dom::Node&>(*in.document), "lostpointercapture", init);
+    if (asked != nullptr)
+        dispatch_mouse_event(*asked, "gotpointercapture", init);
+}
+
 void Realm::pointer_moved(dom::Element* target, MouseInit const& given, bool moved)
 {
     Internals& in = *m_internals;
+    settle_pointer_capture(given);
+    if (in.pointer_capture != nullptr)
+        target = in.pointer_capture;
     dom::Element* const old = in.pointer_target;
     MouseInit init = given;
     init.buttons = in.buttons_down;
@@ -5270,6 +5316,7 @@ bool Realm::pointer_pressed(dom::Element& target, MouseInit const& given)
     init.buttons = in.buttons_down;
     init.detail = same_series ? in.click_count + 1 : 1;
     init.pointer = true;
+    light_dismiss_pressed(in, target, static_cast<float>(given.client_x), static_cast<float>(given.client_y));
     in.mouse_suppressed = !dispatch_mouse_event(target, "pointerdown", init);
     if (in.mouse_suppressed)
         return true;
@@ -5290,7 +5337,9 @@ void Realm::pointer_cancelled(MouseInit const& given)
     MouseInit init = given;
     init.buttons = 0;
     init.pointer = true;
-    dispatch_mouse_event(*pressed, "pointercancel", init);
+    dispatch_mouse_event(in.pointer_capture != nullptr ? *in.pointer_capture : *pressed, "pointercancel", init);
+    in.pointer_capture_asked = nullptr;
+    settle_pointer_capture(given);
 }
 
 PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& given, bool activate)
@@ -5299,19 +5348,32 @@ PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& gi
     in.buttons_down &= ~button_bit(given.button);
     if (given.button == 0)
         in.document->set_active(nullptr);
+    settle_pointer_capture(given);
+    dom::Element* const captured = in.pointer_capture;
+    if (captured != nullptr)
+        target = captured;
     dom::Element* const pressed = in.pressed_target;
-    in.pressed_target = nullptr;
     PointerRelease result;
     dom::Element* const at = target != nullptr ? target : pressed;
     if (at == nullptr) {
         in.mouse_suppressed = false;
+        in.pressed_target = nullptr;
+        in.pointer_capture_asked = nullptr;
+        settle_pointer_capture(given);
         return result;
     }
     MouseInit init = given;
     init.buttons = in.buttons_down;
     init.detail = in.click_count;
     init.pointer = true;
+    if (target != nullptr)
+        light_dismiss_released(in, *target, static_cast<float>(given.client_x), static_cast<float>(given.client_y));
+    in.pressed_target = nullptr;
     dispatch_mouse_event(*at, "pointerup", init);
+    if (in.buttons_down == 0) {
+        in.pointer_capture_asked = nullptr;
+        settle_pointer_capture(given);
+    }
     if (!in.mouse_suppressed) {
         init.pointer = false;
         dispatch_mouse_event(*at, "mouseup", init);
@@ -5321,7 +5383,7 @@ PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& gi
     // nearest ancestor the two elements share (UI Events §5.3.3), the
     // release's own when the pressed one is gone from the tree.
     dom::Element* click_at = at;
-    if (pressed != nullptr && target != nullptr && pressed != target) {
+    if (pressed != nullptr && target != nullptr && pressed != target && captured == nullptr) {
         std::vector<dom::Element*> const down = element_chain(pressed);
         std::vector<dom::Element*> const up = element_chain(target);
         std::size_t const shared = shared_tail(down, up);
@@ -5374,12 +5436,25 @@ bool Realm::dispatch_key_event(dom::Node* target, std::string_view type, KeyInit
     event->repeat = init.repeat;
     // A key pressed, other than Escape, is an activation-triggering input
     // event (HTML §6.4.1).
-    if (type == "keydown" && init.key != "Escape")
+    if (type == "keydown" && init.key != "Escape") {
         in.has_been_active = true;
+        in.close_refused = false;
+        in.document->note_activation();
+    }
     if (type == "keydown")
         in.keyboard_modality = true;
     js::Object* target_object = target ? in.wrap(*target) : in.wrap(*in.document);
     return in.dispatch(*event, target_object);
+}
+
+bool Realm::close_requested()
+{
+    Internals& in = *m_internals;
+    if (!in.document)
+        return false;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    return bindings::close_requested(in);
 }
 
 bool Realm::dispatch_input_event(dom::Node& target, std::string_view type, InputInit const& init)
@@ -5677,8 +5752,10 @@ void Realm::trace_roots(js::Tracer& tracer)
     // A script world keeps every wrapper it has made, for as long as it is.
     for (auto const& [node, wrapper] : in.world_wrappers)
         tracer.visit(wrapper);
-    for (ListenerEntry const& entry : in.window_listeners)
+    for (ListenerEntry const& entry : in.window_listeners) {
         tracer.visit(entry.listener.callback);
+        tracer.visit(entry.listener.signal);
+    }
     for (auto const& [type, handler] : in.window_handlers)
         tracer.visit(handler.function);
     tracer.visit(in.current_event);

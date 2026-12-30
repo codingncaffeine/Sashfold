@@ -186,6 +186,7 @@ svg-aam
 # activation. shadow-dom/focus is in shadow-dom above already.
 html/interaction/focus
 html/semantics/interactive-elements
+html/semantics/popovers
 uievents
 # Added 2026-11-20 with Web Authentication (credential-management is above
 # already): the runner's test_driver virtual authenticators

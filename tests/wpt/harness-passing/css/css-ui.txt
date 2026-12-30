@@ -1429,6 +1429,8 @@ css/css-ui/caret-shape-parsing.html
 	e.style['caret-shape'] = "underline" should not set the property value
 	e.style['caret-shape'] = "vertical" should not set the property value
 css/css-ui/inert-attribute-overriding.html
+	Expect <button inert="" style="all: initial">all: initial</button> to be inert
+	Expect <button inert="" style="interactivity: auto">interactivity: auto</button> to be inert
 	Expect <button inert="">just inert</button> to be inert
 	Expect <button>normal button</button> to be non-inert
 css/css-ui/inheritance.html
@@ -1465,6 +1467,7 @@ css/css-ui/interactivity-inert-focus.html
 	Focus outer input
 	Try focus inert input
 css/css-ui/interactivity-inert-html-attribute-ua.html
+	Author interactivity:auto does not override UA [inert] { interactivity: inert } on the element itself
 	Author interactivity:auto on a descendant can override inherited UA [inert] { interactivity: inert }
 	[inert] { interactivity: inert }
 	[inert] { interactivity: inert } inherited
@@ -1473,6 +1476,7 @@ css/css-ui/interactivity-inert-modal-dialog-ua.html
 	UA [inert] rule overriding inherited dialog:modal 'interactivity:auto' rule
 	UA [inert] rule wins over UA dialog:modal inert rule
 	UA dialog:modal interactivity rule
+	UA dialog:modal rule overriding inherited [inert] 'interactivity:inert' rule
 css/css-ui/outline-017.html
 	outline-color is animated as a color
 	outline-offset is animated as a length
@@ -1847,6 +1851,8 @@ css/css-ui/tentative/webkit-user-modify-03.html
 css/css-ui/user-select-button.html
 	the button text should be selectable from outside when the parent is user-select: text.
 	the button text should be selectable from outside.
+	the button text should not be selectable from inside when the parent is user-select: none.
+	the button text should not be selectable from outside when the parent is user-select: none.
 css/css-ui/user-select-inheritance.html
 	user-select:all should not be inherited.
 	user-select:auto should not be inherited.

@@ -89,6 +89,9 @@ js::Object* make_static_range(Realm::Internals&, dom::Node& start, std::uint32_t
 int compare_points(dom::Node const& a, std::uint32_t a_offset, dom::Node const& b, std::uint32_t b_offset);
 std::uint32_t boundary_length(dom::Node const&);
 std::string text_in_range(dom::Range const&);
+// The text a reader selected with it: what of it is shown and may be
+// selected, which is what a selection says it is and what is copied.
+std::string selected_text(Realm::Internals&, dom::Range const&);
 Native delete_range_contents(Realm::Internals&, dom::Range&);
 Native insert_at_range(Realm::Internals&, dom::Range&, dom::Node&);
 // extractContents(): a fragment of what was in the range, the nodes it cut

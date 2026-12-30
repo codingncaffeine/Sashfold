@@ -2600,6 +2600,15 @@ std::string content_text(css::Content const& content, dom::Element const& elemen
     return text;
 }
 
+// Whether an inline element's width and height are its own: a picture's, a
+// frame's or a control's, which are not text.
+bool sized_inline(dom::Element const& element)
+{
+    static constexpr std::string_view sized[] = { "audio", "button", "canvas", "embed", "iframe", "img", "input", "meter", "object",
+        "progress", "select", "textarea", "video" };
+    return std::find(std::begin(sized), std::end(sized), element.local_name()) != std::end(sized);
+}
+
 // `resolved` false: the computed value alone, never what layout made of it.
 // `pseudo` names the element's pseudo-element the style is of ("before"),
 // whose own box is what layout made of it; empty for the element's.
@@ -2610,6 +2619,9 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     // A vendor-prefixed alias answers as its standard property.
     if (std::optional<std::string_view> const standard = property_alias_of(name))
         return computed_property(in, element, style, std::string(*standard), resolved, pseudo);
+    // The browser's own (css-position-4 §3.3): whether it is in the top layer.
+    if (name == "overlay")
+        return element.in_top_layer() && pseudo.empty() ? "auto" : "none";
     std::optional<LayoutBox> box;
     auto const box_of = [&]() -> std::optional<LayoutBox> {
         if (!box && resolved) {
@@ -2678,8 +2690,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "width" || name == "height") {
         // The used value, which is what the property sizes: the content box,
         // or the border box under box-sizing: border-box. The style's own
-        // lengths are the engine's px; the box is CSS px.
-        if (std::optional<LayoutBox> const b = box_of()) {
+        // lengths are the engine's px; the box is CSS px. An inline box has
+        // no use for either, and reads as it was written.
+        bool const sizes = style.display != Display::Inline || !pseudo.empty() || !element.is_html() || sized_inline(element);
+        if (std::optional<LayoutBox> const b = sizes ? box_of() : std::nullopt) {
             bool const wide = name == "width";
             float used = wide ? b->width : b->height;
             if (style.box_sizing != BoxSizing::BorderBox) {
@@ -4001,7 +4015,7 @@ constexpr std::string_view computed_longhands[] = {
     "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-block",
     "overflow-clip-margin-block-end", "overflow-clip-margin-block-start", "overflow-clip-margin-bottom", "overflow-clip-margin-inline-end",
     "overflow-clip-margin-inline-start", "overflow-clip-margin-left", "overflow-clip-margin-right", "overflow-clip-margin-top",
-    "overflow-inline", "overflow-wrap", "overflow-x", "overflow-y",
+    "overflow-inline", "overflow-wrap", "overflow-x", "overflow-y", "overlay",
     "overscroll-behavior-block", "overscroll-behavior-inline", "overscroll-behavior-x", "overscroll-behavior-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
     "padding-left", "padding-right", "padding-top", "paint-order", "perspective", "perspective-origin", "pointer-events",
@@ -4026,7 +4040,8 @@ std::vector<std::string_view> const& all_longhands()
     static std::vector<std::string_view> const names = [] {
         std::vector<std::string_view> list;
         for (std::string_view const name : computed_longhands) {
-            if (name != "direction" && name != "unicode-bidi")
+            // (overlay is the browser's own: no declaration sets it.)
+            if (name != "direction" && name != "unicode-bidi" && name != "overlay")
                 list.push_back(name);
         }
         return list;
@@ -4135,6 +4150,8 @@ css::ComputedStyle const* declared_style(Realm::Internals& in, StyleDeclarationO
             held = own->generated->before->style;
         else if (style.pseudo == "after" && own->generated->after)
             held = own->generated->after->style;
+        else if (style.pseudo == "backdrop" && own->generated->backdrop)
+            held = own->generated->backdrop->style;
         if (held)
             return &*held;
     }

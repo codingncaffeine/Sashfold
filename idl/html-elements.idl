@@ -138,6 +138,7 @@ interface HTMLButtonElement : HTMLElement {
   [Reflect=formmethod, Enum=("get", "post", "dialog"), Missing="", Invalid="get"] attribute DOMString formMethod;
   [Reflect=formtarget] attribute DOMString formTarget;
   [Reflect=formnovalidate] attribute boolean formNoValidate;
+  [Reflect=popovertargetaction, Enum=("toggle", "show", "hide"), Missing="toggle", Invalid="toggle"] attribute DOMString popoverTargetAction;
 };
 
 [Tags=(canvas)]
@@ -163,7 +164,6 @@ interface HTMLDetailsElement : HTMLElement {
 [Tags=(dialog)]
 interface HTMLDialogElement : HTMLElement {
   [Reflect] attribute boolean open;
-  [Reflect] attribute DOMString returnValue;
 };
 
 // Obsolete (HTML §16.3.2): the <dir> element.
@@ -337,6 +337,7 @@ interface HTMLInputElement : HTMLElement {
   [Reflect=formmethod, Enum=("get", "post"), Missing="", Invalid="get"] attribute DOMString formMethod;
   [Reflect=formtarget] attribute DOMString formTarget;
   [Reflect=formnovalidate] attribute boolean formNoValidate;
+  [Reflect=popovertargetaction, Enum=("toggle", "show", "hide"), Missing="toggle", Invalid="toggle"] attribute DOMString popoverTargetAction;
   [Reflect] attribute boolean required;
   [Reflect=readonly] attribute boolean readOnly;
   [Reflect] attribute boolean multiple;

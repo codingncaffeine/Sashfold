@@ -127,6 +127,8 @@ html/interaction/focus/focusgroup/tentative/feed-role-inference-item.html
 html/interaction/focus/focusgroup/tentative/feed-role-inference-owner.html
 	Explicit owner role is preserved over implied feed role
 	Native owner semantics are preserved over implied feed role
+html/interaction/focus/focusgroup/tentative/focusgroupstart-scope-owners.html
+	Setup sanity: Tab from invoker enters manual popover
 html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-focusgroup-root.html
 	When the focus is set on the root of a focusgroup element, directional input shouldn't move the focus at all.
 html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-non-item.html
@@ -252,6 +254,12 @@ html/interaction/focus/focusgroup/tentative/top-layer-dynamic-exclusion.html
 	Focusgroup memory falls through when the remembered item enters the top layer
 html/interaction/focus/focusgroup/tentative/top-layer-popover-excluded.html
 	Arrow keys do not navigate from inside a top-layer popover without own focusgroup
+html/interaction/focus/focusgroup/tentative/top-layer-popover-invoker.html
+	Shift+Tab from popover content opened by an invoker returns to the invoker
+	Tab and Shift+Tab on a tabindex=-1 popover invoker do not crash
+	Tab from a commandfor invoker reaches the popover even when it precedes the invoker
+	Tab from a popovertarget invoker reaches the popover even when it precedes the invoker
+	Tab from a showPopover source invoker reaches the popover even when it precedes the invoker
 html/interaction/focus/processing-model/focus-fixup-rule-one-no-dialogs.html
 	#button3
 html/interaction/focus/processing-model/focusVisible.html

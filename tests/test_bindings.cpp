@@ -1500,6 +1500,112 @@ struct LaidOutPage {
     }
 };
 
+// Where boxes with nothing in them are, and what details with no summary of
+// their own show: the browser's, which opens and closes them.
+void test_empty_boxes_and_shown_summaries()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><body style="margin:0; font-size:20px">
+<div>text<a id=named></a> more</div><div style="height:10px"></div><div><span id=alone></span></div>
+<details id=bare>told</details><details id=own><summary>Own</summary>told</details></body>)HTML");
+    Page& page = *laid.page;
+    page.eval("function at(e) { const r = e.getClientRects(); return r.length + ':' + (r.length ? r[0].width + ',' + (r[0].top > 0) + ',' + (r[0].left > 0) : ''); }");
+    CHECK_EQ(page.string("at(named)"), "1:0,true,true");
+    CHECK_EQ(page.string("at(alone)"), "1:0,true,false");
+    CHECK_EQ(page.string("String(alone.offsetTop > named.offsetTop + 10)"), "true");
+    // A summary of its own takes the place of the browser's, and back.
+    CHECK_EQ(page.string("getComputedStyle(bare, '::before').content"), "\"Details\"");
+    CHECK_EQ(page.string("getComputedStyle(own, '::before').content"), "none");
+    CHECK_EQ(page.string("String(bare.offsetHeight > 0 && bare.offsetHeight == own.offsetHeight)"), "true");
+    page.eval("var late = document.createElement('summary'); bare.append(late);");
+    CHECK_EQ(page.string("getComputedStyle(bare, '::before').content + (bare.offsetHeight == own.offsetHeight)"), "nonetrue");
+    page.eval("late.remove();");
+    CHECK_EQ(page.string("getComputedStyle(bare, '::before').content"), "\"Details\"");
+    // A click on its line opens it; one on what it told does not close it.
+    dom::Element& details = static_cast<dom::Element&>(*page.realm->node_of(page.eval("bare").value));
+    auto const click = [&](std::string const& where) {
+        bindings::MouseInit init;
+        init.client_x = 5;
+        init.client_y = static_cast<int>(page.number(where));
+        page.realm->pointer_pressed(details, init);
+        page.realm->pointer_released(&details, init, true);
+    };
+    click("bare.getBoundingClientRect().top + 5");
+    CHECK_EQ(page.string("String(bare.open)"), "true");
+    click("bare.getBoundingClientRect().bottom - 5");
+    CHECK_EQ(page.string("String(bare.open)"), "true");
+    click("bare.getBoundingClientRect().top + 5");
+    CHECK_EQ(page.string("String(bare.open)"), "false");
+    page.eval("bare.click();");
+    CHECK_EQ(page.string("String(bare.open)"), "false");
+    CHECK_EQ(page.console, "");
+}
+
+// What is parsed after the last script that measured is measured too.
+void test_measures_what_was_parsed_last()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><body><div id=first style="height:20px"></div>
+<script>var log = [first.offsetHeight]; document.addEventListener('DOMContentLoaded', function () { log.push(last.offsetHeight); });</script>
+<div id=last style="height:30px"></div></body>)HTML");
+    laid.page->eval("log.push(last.offsetHeight);");
+    CHECK_EQ(laid.page->string("log.join()"), "20,30,30");
+}
+
+// The pointer given to an element: its events go there whatever is under the
+// pointer, the click too, until the button comes up or it is let go.
+void test_pointer_capture()
+{
+    Page page("<!DOCTYPE html><div id=knob></div><div id=other></div>");
+    page.load();
+    page.eval(R"JS(var log = [];
+for (const type of ['pointerdown', 'gotpointercapture', 'pointermove', 'mousemove', 'pointerup', 'lostpointercapture', 'mouseup', 'click'])
+    document.addEventListener(type, event => log.push(type + ' ' + (event.target.id || event.target.nodeName)));
+function error(run) { try { run(); return 'none'; } catch (e) { return e.name; } })JS");
+    dom::Element& knob = static_cast<dom::Element&>(*page.realm->node_of(page.eval("knob").value));
+    dom::Element& other = static_cast<dom::Element&>(*page.realm->node_of(page.eval("other").value));
+    bindings::MouseInit const init;
+    // With no button held there is nothing to capture; an id that is no
+    // pointer's and an element outside the document are errors.
+    page.eval("knob.setPointerCapture(1);");
+    CHECK_EQ(page.string("String(knob.hasPointerCapture(1))"), "false");
+    CHECK_EQ(page.string("error(() => knob.setPointerCapture(7)) + error(() => document.createElement('p').setPointerCapture(1))"), "NotFoundErrorInvalidStateError");
+    page.eval("knob.addEventListener('pointerdown', event => { knob.setPointerCapture(event.pointerId); log.push(knob.hasPointerCapture(1)); }, { once: true });");
+    page.realm->pointer_moved(&knob, init, false);
+    page.realm->pointer_pressed(knob, init);
+    page.realm->pointer_moved(&other, init, true);
+    page.realm->pointer_released(&other, init, true);
+    CHECK_EQ(page.string("log.join()"),
+        "true,pointerdown knob,gotpointercapture knob,pointermove knob,mousemove knob,pointerup knob,lostpointercapture knob,mouseup knob,click knob");
+    // Let go in the middle of the drag, it is under the pointer again.
+    page.eval("log = []; knob.setPointerCapture(1); knob.addEventListener('pointerdown', () => knob.setPointerCapture(1), { once: true });");
+    page.realm->pointer_pressed(knob, init);
+    page.realm->pointer_moved(&other, init, true);
+    page.eval("knob.releasePointerCapture(1);");
+    page.realm->pointer_moved(&other, init, true);
+    page.eval("other.addEventListener('pointermove', () => other.setPointerCapture(1), { once: true });");
+    page.realm->pointer_moved(&other, init, true);
+    page.eval("other.remove();");
+    page.realm->pointer_released(&knob, init, true);
+    CHECK_EQ(page.string("log.filter(said => !said.startsWith('mouse')).join()"),
+        "pointerdown knob,gotpointercapture knob,pointermove knob,lostpointercapture knob,pointermove other,pointermove other,pointerup knob,click knob");
+    CHECK_EQ(page.console, "");
+}
+
+// A listener added with a signal goes when the signal aborts.
+void test_listeners_with_a_signal()
+{
+    Page page("<!DOCTYPE html><p id=p></p>");
+    page.load();
+    page.eval(R"JS(var log = [], stop = new AbortController();
+p.addEventListener('x', () => log.push('a'), { signal: stop.signal });
+p.addEventListener('x', () => { log.push('b'); stop.abort(); });
+p.addEventListener('x', () => log.push('c'), { signal: stop.signal });
+p.dispatchEvent(new Event('x')); p.dispatchEvent(new Event('x'));
+p.addEventListener('x', () => log.push('d'), { signal: stop.signal });
+try { p.addEventListener('x', null, { signal: null }); } catch (e) { log.push(e.name); }
+p.dispatchEvent(new Event('x'));)JS");
+    CHECK_EQ(page.string("log.join()"), "a,b,b,TypeError,b");
+}
+
 // A box that scrolls, as a script reads and moves it: its offsets held
 // within its reach, its scroll size its content's, a scroll event once per
 // turn however often it moved, and scrollIntoView bringing a child up.
@@ -8659,5 +8765,9 @@ int main()
     test_web_audio_offline();
     test_granted_sites_and_linked_sheets();
     test_an_attribute_is_a_node();
+    test_empty_boxes_and_shown_summaries();
+    test_measures_what_was_parsed_last();
+    test_pointer_capture();
+    test_listeners_with_a_signal();
     return test::report("test_bindings");
 }

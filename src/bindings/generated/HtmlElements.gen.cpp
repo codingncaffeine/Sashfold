@@ -282,6 +282,9 @@ void install_reflected_attributes(Realm::Internals& in)
                 "", "get", false });
         reflect_string(in, proto, "formTarget", "formtarget");
         reflect_boolean(in, proto, "formNoValidate", "formnovalidate");
+        reflect_enum(in, proto, "popoverTargetAction", "popovertargetaction",
+            ReflectedEnum { { { "toggle", "" }, { "show", "" }, { "hide", "" } },
+                "toggle", "toggle", false });
     }
     {
         js::Object& proto = *in.prototype("HTMLCanvasElement");
@@ -299,7 +302,6 @@ void install_reflected_attributes(Realm::Internals& in)
     {
         js::Object& proto = *in.prototype("HTMLDialogElement");
         reflect_boolean(in, proto, "open", "open");
-        reflect_string(in, proto, "returnValue", "returnvalue");
     }
     {
         js::Object& proto = *in.prototype("HTMLDirectoryElement");
@@ -460,6 +462,9 @@ void install_reflected_attributes(Realm::Internals& in)
                 "", "get", false });
         reflect_string(in, proto, "formTarget", "formtarget");
         reflect_boolean(in, proto, "formNoValidate", "formnovalidate");
+        reflect_enum(in, proto, "popoverTargetAction", "popovertargetaction",
+            ReflectedEnum { { { "toggle", "" }, { "show", "" }, { "hide", "" } },
+                "toggle", "toggle", false });
         reflect_boolean(in, proto, "required", "required");
         reflect_boolean(in, proto, "readOnly", "readonly");
         reflect_boolean(in, proto, "multiple", "multiple");

@@ -324,6 +324,11 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
             [id](ListenerEntry const& entry) { return entry.listener.id == id; });
         if (it == list->end())
             continue;
+        if (listener_aborted(it->listener)) {
+            note_wheel_listener(in, target, it->type, it->listener.passive, -1);
+            list->erase(it);
+            continue;
+        }
         js::Interpreter::Roots const roots(interpreter);
         js::Value const callback = interpreter.root(it->listener.callback);
         bool const passive = it->listener.passive;
@@ -353,9 +358,10 @@ struct ListenerOptions {
     bool capture = false;
     bool once = false;
     std::optional<bool> passive; // unset: the default passive value
+    js::Value signal; // an AbortSignal, or undefined
 };
 
-std::optional<ListenerOptions> parse_options(js::Interpreter& interpreter, js::Value const& options)
+std::optional<ListenerOptions> parse_options(js::Interpreter& interpreter, js::Value const& options, bool adding)
 {
     ListenerOptions parsed;
     if (options.is_object()) {
@@ -370,6 +376,16 @@ std::optional<ListenerOptions> parse_options(js::Interpreter& interpreter, js::V
             return std::nullopt;
         if (!passive->is_undefined())
             parsed.passive = js::Interpreter::to_boolean(*passive);
+        std::optional<js::Value> const signal = adding ? interpreter.get(options, "signal") : js::Value::undefined();
+        if (!signal)
+            return std::nullopt;
+        if (!signal->is_undefined()) {
+            if (!signal->is_object() || dynamic_cast<AbortSignalObject*>(signal->as_object()) == nullptr) {
+                (void)interpreter.throw_type_error("Failed to execute 'addEventListener' on 'EventTarget': member signal is not of type 'AbortSignal'.");
+                return std::nullopt;
+            }
+            parsed.signal = *signal;
+        }
     } else {
         parsed.capture = js::Interpreter::to_boolean(options);
     }
@@ -417,11 +433,21 @@ Native add_event_listener(js::Interpreter& interpreter, js::Value const& this_va
     if (!type)
         return std::nullopt;
     js::Value const callback = js::argument(args, 1);
-    if (!callback.is_object())
-        return js::Value::undefined(); // null is allowed and does nothing
-    std::optional<ListenerOptions> const options = parse_options(interpreter, js::argument(args, 2));
+    std::optional<ListenerOptions> const options = parse_options(interpreter, js::argument(args, 2), true);
     if (!options)
         return std::nullopt;
+    if (!callback.is_object())
+        return js::Value::undefined(); // null is allowed and does nothing
+    if (options->signal.is_object() && static_cast<AbortSignalObject*>(options->signal.as_object())->aborted)
+        return js::Value::undefined();
+    // Those whose signals have aborted since are gone.
+    list = in.listeners_of(target->object);
+    std::erase_if(*list, [&](ListenerEntry const& entry) {
+        if (!listener_aborted(entry.listener))
+            return false;
+        note_wheel_listener(in, target->object, entry.type, entry.listener.passive, -1);
+        return true;
+    });
     for (ListenerEntry const& entry : *list) {
         if (entry.type == *type && entry.listener.callback == callback && entry.listener.capture == options->capture)
             return js::Value::undefined(); // already registered
@@ -431,6 +457,7 @@ Native add_event_listener(js::Interpreter& interpreter, js::Value const& this_va
     listener.id = in.next_listener_id++;
     listener.capture = options->capture;
     listener.once = options->once;
+    listener.signal = options->signal;
     listener.passive = options->passive.value_or(scroll_blocking_type(*type) && wheel_listener_target(in, target->object).page);
     note_wheel_listener(in, target->object, *type, listener.passive, 1);
     list->push_back(ListenerEntry { *type, listener });
@@ -450,7 +477,7 @@ Native remove_event_listener(js::Interpreter& interpreter, js::Value const& this
     if (!type)
         return std::nullopt;
     js::Value const callback = js::argument(args, 1);
-    std::optional<ListenerOptions> const options = parse_options(interpreter, js::argument(args, 2));
+    std::optional<ListenerOptions> const options = parse_options(interpreter, js::argument(args, 2), false);
     if (!options)
         return std::nullopt;
     auto const it = std::find_if(list->begin(), list->end(), [&](ListenerEntry const& entry) {
@@ -826,6 +853,13 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
                 return std::nullopt;
             event->old_state = std::move(*old_state);
             event->new_state = std::move(*new_state);
+            std::optional<js::Value> const source = init_value(interpreter, init, "source");
+            if (!source)
+                return std::nullopt;
+            dom::Node const* const node = in.realm.node_of(*source);
+            if (!source->is_nullish() && !(node && node->is_element()))
+                return interpreter.throw_type_error("Failed to construct 'ToggleEvent': member source is not of type 'Element'.");
+            event->source_value = source->is_undefined() ? js::Value::null() : *source;
         }
         if (interface == "MessageEvent") {
             std::optional<js::Value> const data = init_value(interpreter, init, "data");
@@ -1341,6 +1375,11 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
 
 // --- Handler accessors ---------------------------------------------------------------------
 
+bool listener_aborted(Listener const& listener)
+{
+    return listener.signal.is_object() && static_cast<AbortSignalObject const*>(listener.signal.as_object())->aborted;
+}
+
 void details_open_written(Realm::Internals& in, dom::Element& element, bool was_open)
 {
     bool const is_open = element.find_attribute("open") != nullptr;
@@ -1349,31 +1388,37 @@ void details_open_written(Realm::Internals& in, dom::Element& element, bool was_
     queue_toggle_event(in, element, was_open, is_open);
 }
 
-void queue_toggle_event(Realm::Internals& in, dom::Element& element, bool was_open, bool is_open)
+void queue_toggle_event(Realm::Internals& in, dom::Element& element, bool was_open, bool is_open, dom::Element const* source, bool of_dialog)
 {
     js::Object* const wrapper = in.wrap(element);
-    std::string const new_state = is_open ? "open" : "closed";
-    if (auto const queued = in.toggle_tasks.find(wrapper); queued != in.toggle_tasks.end()) {
-        queued->second = new_state;
+    Realm::Internals::ToggleTask task { is_open ? "open" : "closed", nullptr };
+    if (source != nullptr)
+        task.source = std::make_shared<js::Persistent>(in.interpreter.heap(), js::Value::object(in.wrap(const_cast<dom::Element&>(*source))));
+    // A dialog's own opening and closing is not its popover's.
+    auto& tasks = of_dialog ? in.dialog_toggle_tasks : in.toggle_tasks;
+    if (auto const queued = tasks.find(wrapper); queued != tasks.end()) {
+        queued->second = std::move(task);
         return;
     }
-    in.toggle_tasks.emplace(wrapper, new_state);
+    tasks.emplace(wrapper, std::move(task));
     auto held = std::make_shared<js::Persistent>(in.interpreter.heap(), js::Value::object(wrapper));
     std::string const old_state = was_open ? "open" : "closed";
-    in.post_task([&in, held, old_state] {
+    in.post_task([&in, held, old_state, of_dialog] {
         js::Object* const target = held->value().as_object();
-        auto const queued = in.toggle_tasks.find(target);
-        if (queued == in.toggle_tasks.end())
+        auto& waiting = of_dialog ? in.dialog_toggle_tasks : in.toggle_tasks;
+        auto const queued = waiting.find(target);
+        if (queued == waiting.end())
             return;
-        std::string const new_state_now = queued->second;
-        in.toggle_tasks.erase(queued);
+        Realm::Internals::ToggleTask const now = std::move(queued->second);
+        waiting.erase(queued);
         Realm::Internals::Entry const entry(in);
         js::Interpreter::Roots const roots(in.interpreter);
         EventObject* event = in.new_event("ToggleEvent", "toggle", false, false);
         in.interpreter.root(js::Value::object(event));
         event->is_trusted = true;
         event->old_state = old_state;
-        event->new_state = new_state_now;
+        event->new_state = now.new_state;
+        event->source_value = now.source ? now.source->value() : js::Value::null();
         in.dispatch(*event, target);
     });
 }
@@ -2645,6 +2690,7 @@ void install_events(Realm::Internals& in)
     event_getter(in, *snap_event, "snapTargetInline", [](Realm::Internals&, EventObject& e) { return e.source_value.is_undefined() ? js::Value::null() : e.source_value; });
     js::Object* toggle_event = define_interface(in, "ToggleEvent", event, event_constructor("ToggleEvent"), 1);
     event_getter(in, *toggle_event, "oldState", [](Realm::Internals& internals, EventObject& e) { return internals.string(e.old_state); });
+    event_getter(in, *toggle_event, "source", [](Realm::Internals&, EventObject& e) { return e.source_value.is_undefined() ? js::Value::null() : e.source_value; });
     event_getter(in, *toggle_event, "newState", [](Realm::Internals& internals, EventObject& e) { return internals.string(e.new_state); });
 
     // css-transitions-1 §6.1 and css-animations-1 §4.1: what a transition or a

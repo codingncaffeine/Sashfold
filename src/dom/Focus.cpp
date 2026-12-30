@@ -42,14 +42,6 @@ bool attribute_ci(Element const& element, std::string_view name, std::string_vie
 }
 
 // The first summary element child of a details element (HTML §4.11.2).
-Element const* first_summary(Element const& details)
-{
-    for (Node const* child : details.children()) {
-        if (child->is_element() && static_cast<Element const*>(child)->is_html("summary"))
-            return static_cast<Element const*>(child);
-    }
-    return nullptr;
-}
 
 // A link: an a or area element with an href (HTML §4.6.1), an SVG a with
 // href or xlink:href.
@@ -81,6 +73,12 @@ bool focusable_by_kind(Element const& element)
         return true;
     if (element.is_html("audio") || element.is_html("video"))
         return element.has_attribute("controls");
+    // An open dialog holds the focus when nothing inside it can.
+    if (element.is_html("dialog"))
+        return element.has_attribute("open") || element.popover_open();
+    // Details with no summary of their own show one that takes the focus.
+    if (element.is_html("details") && first_summary(element) == nullptr)
+        return true;
     return is_editing_host(element);
 }
 
@@ -127,6 +125,53 @@ struct Member {
     std::vector<Member> scope;
 };
 
+// The button an open popover follows in the order (HTML §6.6.3, a popover's
+// scope is its invoker's): the one it was opened from, while that is shown
+// and outside it. Null for one that stands in its own place.
+Element const* follows(Element const& popover, Environment const& env)
+{
+    if (!popover.popover_open())
+        return nullptr;
+    auto const& opened = popover.document().opened_from;
+    auto const from = opened.find(&popover);
+    if (from == opened.end() || !from->second->is_connected() || !is_rendered_for_focus(*from->second, env))
+        return nullptr;
+    // A button inside it, or inside one that follows from inside it, leads
+    // nowhere.
+    std::size_t steps = 0;
+    for (Node const* at = from->second; at; at = flat_parent(*at)) {
+        if (at == &popover || ++steps > 100000)
+            return nullptr;
+        if (at->is_element()) {
+            auto const& around = static_cast<Element const&>(*at);
+            if (auto const next = opened.find(&around); around.popover_open() && next != opened.end())
+                at = next->second;
+            if (at == &popover)
+                return nullptr;
+        }
+    }
+    return from->second;
+}
+
+void collect_scope(Node const& under, Environment const& env, std::vector<Member>& members);
+
+// The popovers opened from a stop, each a scope of its own right after it.
+void collect_opened(Element const& from, long key, Environment const& env, std::vector<Member>& members)
+{
+    if (from.document().opened_from.empty())
+        return;
+    for (Element const* const popover : from.document().showing()) {
+        if (popover == &from || follows(*popover, env) != &from || facts_of(*popover, env).display_none)
+            continue;
+        std::optional<long> const tabindex = tabindex_value(*popover);
+        Member member { popover, key, is_sequentially_focusable(*popover, env), {} };
+        if (is_scope_owner(*popover) && tabindex && *tabindex < 0)
+            continue;
+        collect_scope(*popover, env, member.scope);
+        members.push_back(std::move(member));
+    }
+}
+
 void collect_scope(Node const& under, Environment const& env, std::vector<Member>& members)
 {
     for (Node const* child : flat_children(under)) {
@@ -136,6 +181,8 @@ void collect_scope(Node const& under, Environment const& env, std::vector<Member
         // Nothing under display: none has a box: the whole subtree is out.
         if (facts_of(element, env).display_none)
             continue;
+        if (follows(element, env))
+            continue; // it comes after the button it was opened from
         std::optional<long> const tabindex = tabindex_value(element);
         bool const stop = is_sequentially_focusable(element, env);
         if (is_scope_owner(element)) {
@@ -145,10 +192,12 @@ void collect_scope(Node const& under, Environment const& env, std::vector<Member
             Member member { &element, tabindex.value_or(0), stop, {} };
             collect_scope(element, env, member.scope);
             members.push_back(std::move(member));
+            collect_opened(element, tabindex.value_or(0), env, members);
             continue;
         }
         if (stop)
             members.push_back(Member { &element, tabindex.value_or(0), true, {} });
+        collect_opened(element, tabindex.value_or(0), env, members);
         collect_scope(element, env, members);
     }
 }
@@ -245,6 +294,15 @@ Element const* edge_stop(Document const& document, bool backward, Environment co
     return candidate;
 }
 
+}
+
+Element const* first_summary(Element const& details)
+{
+    for (Node const* child : details.children()) {
+        if (child->is_element() && static_cast<Element const*>(child)->is_html("summary"))
+            return static_cast<Element const*>(child);
+    }
+    return nullptr;
 }
 
 std::optional<long> tabindex_value(Element const& element)
@@ -357,6 +415,8 @@ bool is_sequentially_focusable(Element const& element, Environment const& env)
         return false;
     std::optional<long> const tabindex = tabindex_value(element);
     if (tabindex && *tabindex < 0)
+        return false;
+    if (!tabindex && element.is_html("dialog") && !is_editing_host(element))
         return false;
     return is_focusable_area(element, env);
 }
@@ -483,6 +543,34 @@ Element const* focus_delegate(Element const& host, Environment const& env)
             return found;
     }
     return nullptr;
+}
+
+Element const* first_inside(Element const& subject, Environment const& env, bool autofocus_only)
+{
+    // (An autofocus is looked for in the page's own children alone.)
+    ShadowRoot const* const shadow = autofocus_only ? nullptr : subject.shadow_root();
+    if (shadow && !shadow->delegates_focus)
+        return nullptr;
+    bool const by_tab = subject.is_html("dialog") && !autofocus_only;
+    auto const walk = [&](auto const& self, Node const& node) -> Element const* {
+        for (Node const* child : node.children()) {
+            if (!child->is_element())
+                continue;
+            auto const& element = static_cast<Element const&>(*child);
+            if (!autofocus_only || element.has_attribute("autofocus")) {
+                if (!delegates_focus(element) && (by_tab ? is_sequentially_focusable(element, env) : is_focusable_area(element, env)))
+                    return &element;
+                if (delegates_focus(element)) {
+                    if (Element const* const inner = focus_delegate(element, env))
+                        return inner;
+                }
+            }
+            if (Element const* const inside = self(self, element))
+                return inside;
+        }
+        return nullptr;
+    };
+    return walk(walk, shadow ? static_cast<Node const&>(*shadow) : subject);
 }
 
 Element const* click_focus_target(Node const& node, Environment const& env)

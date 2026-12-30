@@ -487,24 +487,27 @@ Native surround_contents(Realm::Internals& in, dom::Range& range, dom::Node& new
 }
 
 // The stringifier (DOM §5.5): the data of the Text in the range.
-std::string range_text(dom::Range const& range)
+std::string range_text(dom::Range const& range, std::function<bool(dom::Node const&)> const& counts = {})
 {
     if (is_released(range))
         return "";
     dom::Node const& start = *range.start_node;
     dom::Node const& end = *range.end_node;
+    auto const taken = [&counts](dom::Node const& text) { return !counts || counts(text); };
+    if (&start == &end && start.is_text() && !taken(start))
+        return "";
     if (&start == &end && start.is_text())
         return js::utf8_from_utf16(substring_data(start, range.start_offset, range.end_offset - range.start_offset));
     std::u16string text;
-    if (start.is_text())
+    if (start.is_text() && taken(start))
         text += substring_data(start, range.start_offset, node_length(start) - range.start_offset);
     std::vector<dom::Node*> descendants;
     collect_descendants(*common_ancestor(range), descendants);
     for (dom::Node const* node : descendants) {
-        if (node->is_text() && is_contained(*node, range))
+        if (node->is_text() && is_contained(*node, range) && taken(*node))
             text += data_units(*node);
     }
-    if (end.is_text())
+    if (end.is_text() && taken(end))
         text += substring_data(end, 0, range.end_offset);
     return js::utf8_from_utf16(text);
 }
@@ -965,6 +968,31 @@ std::uint32_t boundary_length(dom::Node const& node)
 std::string text_in_range(dom::Range const& range)
 {
     return range_text(range);
+}
+
+std::string selected_text(Realm::Internals& in, dom::Range const& range)
+{
+    if (!in.hooks.computed_style)
+        return range_text(range);
+    // Asked once for each element the text is in.
+    std::unordered_map<dom::Element const*, bool> shown;
+    auto const is_shown = [&](auto const& self, dom::Element const& element) -> bool {
+        if (auto const it = shown.find(&element); it != shown.end())
+            return it->second;
+        css::ComputedStyle const* const style = in.hooks.computed_style(element);
+        dom::Node const* const around = dom::flat_parent(element);
+        bool const yes = style && style->display != css::Display::None && (!around || !around->is_element() || self(self, static_cast<dom::Element const&>(*around)));
+        shown.emplace(&element, yes);
+        return yes;
+    };
+    return range_text(range, [&](dom::Node const& text) {
+        dom::Node const* const around = text.parent();
+        if (!around || !around->is_element())
+            return true;
+        auto const& element = static_cast<dom::Element const&>(*around);
+        css::ComputedStyle const* const style = in.hooks.computed_style(element);
+        return style && style->visibility == css::Visibility::Visible && !style->inert && style->selectable() && is_shown(is_shown, element);
+    });
 }
 
 Native delete_range_contents(Realm::Internals& in, dom::Range& range)

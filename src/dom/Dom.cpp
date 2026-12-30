@@ -310,6 +310,72 @@ void Document::set_one_state(Element const*& held, Element const* element)
     held = element;
 }
 
+void Element::set_popover_open(bool open)
+{
+    if (open == m_popover_open)
+        return;
+    m_popover_open = open;
+    mark_style_self();
+    document().note_state_change();
+    document().note_showing(*this, open);
+}
+
+void Element::set_modal(bool modal)
+{
+    if (modal == m_modal)
+        return;
+    m_modal = modal;
+    mark_style_self();
+    if (modal)
+        document().note_showing(*this, true);
+    // Inertness is the whole document's: from its root down.
+    for (Node* const child : document().children()) {
+        if (child->is_element())
+            static_cast<Element*>(child)->mark_style_self();
+    }
+    for (Element* const element : document().showing()) {
+        if (element->modal())
+            element->mark_style_self();
+    }
+    document().note_state_change();
+}
+
+void Document::note_showing(Element& element, bool open)
+{
+    std::erase(m_showing, &element);
+    if (open && element.is_connected()) {
+        m_showing.push_back(&element);
+        return;
+    }
+    for (std::vector<Element*>& group : close_groups)
+        std::erase(group, &element);
+    std::erase_if(close_groups, [](std::vector<Element*> const& group) { return group.empty(); });
+    opened_from.erase(&element);
+    open_as_hint.erase(&element);
+}
+
+void Document::watch_close(Element& element)
+{
+    if (!element.is_connected())
+        return;
+    for (std::vector<Element*>& group : close_groups)
+        std::erase(group, &element);
+    std::erase_if(close_groups, [](std::vector<Element*> const& group) { return group.empty(); });
+    if (close_groups.empty() || close_groups.size() < close_groups_allowed)
+        close_groups.emplace_back();
+    close_groups.back().push_back(&element);
+    close_group_next = true;
+}
+
+Element const* Document::blocking() const
+{
+    for (auto it = m_showing.rbegin(); it != m_showing.rend(); ++it) {
+        if ((*it)->modal())
+            return *it;
+    }
+    return nullptr;
+}
+
 void Document::set_focused(Element const* element, bool visible)
 {
     note_state_change();
@@ -586,6 +652,9 @@ void Document::adopt(Node& node)
                 internals_aria[element] = std::move(found->second);
                 old.internals_aria.erase(found);
             }
+            old.note_showing(*static_cast<Element*>(current), false);
+            std::erase_if(old.opened_from, [element](auto const& kept) { return kept.second == element; });
+            std::erase_if(old.focus_before, [element](auto const& kept) { return kept.first == element || kept.second == element; });
             // A remembered size is kept by the document the element is in.
             std::erase(old.remembering, element);
             std::erase_if(old.remembered_candidates,

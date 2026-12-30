@@ -345,7 +345,9 @@ double distance_to(float box_start, float box_end, float port_start, float port_
     float const box_size = box_end - box_start;
     float const port_size = port_end - port_start;
     float moved = box_start - port_start;
-    if (how == "center") {
+    if (how == "center-if-needed" && box_start >= port_start && box_end <= port_end) {
+        moved = 0; // (scrollIntoViewIfNeeded: in sight as it is)
+    } else if (how == "center" || how == "center-if-needed") {
         moved = (box_start + box_end) / 2 - (port_start + port_end) / 2;
     } else if (how == "end") {
         moved = box_end - port_end;

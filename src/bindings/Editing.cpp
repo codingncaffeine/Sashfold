@@ -2927,7 +2927,7 @@ std::string Realm::selection_text()
     bool backward = false;
     if (!selection_range(in, range, backward) || collapsed(*range))
         return {};
-    return text_in_range(*range);
+    return selected_text(in, *range);
 }
 
 bool Realm::paste_into_editing_host(ClipboardItems const& items)

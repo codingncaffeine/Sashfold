@@ -712,7 +712,7 @@ bool apply_timing(Realm::Internals& in, TimingInput const& input, css::EffectTim
 // A pseudo-element selector as an effect's target takes one (css-pseudo-4):
 // its kind and its name as the API gives it back, the legacy one-colon
 // spellings and the case of the name normalized. Any pseudo-element the
-// selectors name is taken; only ::before and ::after are boxes here.
+// selectors name is taken; only ::before, ::after and ::backdrop are boxes here.
 struct PseudoTarget {
     css::PseudoElement kind = css::PseudoElement::None;
     std::string name;
@@ -759,6 +759,7 @@ std::optional<PseudoTarget> parse_pseudo(std::string_view text)
     target.kind = name == "before" ? css::PseudoElement::Before
         : name == "after"         ? css::PseudoElement::After
         : name == "marker"        ? css::PseudoElement::Marker
+        : name == "backdrop"      ? css::PseudoElement::Backdrop
                                   : css::PseudoElement::Other;
     return target;
 }
@@ -769,6 +770,7 @@ std::string_view pseudo_text(css::PseudoElement pseudo)
     case css::PseudoElement::Before: return "::before";
     case css::PseudoElement::After: return "::after";
     case css::PseudoElement::Marker: return "::marker";
+    case css::PseudoElement::Backdrop: return "::backdrop";
     case css::PseudoElement::Other:
     case css::PseudoElement::None: break;
     }

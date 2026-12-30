@@ -1245,7 +1245,17 @@ dom::Element const* LayoutOracle::element_at(float x, float y)
         auto const it = m_styles.find(&element);
         return it == m_styles.end() ? nullptr : &it->second;
     });
-    return hit ? hit->element : nullptr;
+    if (hit)
+        return hit->element;
+    // The page behind a modal dialog is out of reach but for its root, which
+    // hears what is pressed there.
+    if (m_document != nullptr && m_document->blocking() != nullptr) {
+        for (dom::Node const* const child : m_document->children()) {
+            if (child->is_element())
+                return static_cast<dom::Element const*>(child);
+        }
+    }
+    return nullptr;
 }
 
 }

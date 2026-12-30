@@ -4,6 +4,7 @@
 // internals the installer files share. Nothing outside src/bindings
 // includes this.
 
+#include "dom/Focus.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
 #include "css/Parser.h"
@@ -50,12 +51,16 @@ struct Listener {
     bool capture = false;
     bool once = false;
     bool passive = false;
+    // The AbortSignal that takes it away again (DOM §2.7): once that has
+    // aborted the listener is gone, and its entry goes when next met.
+    js::Value signal;
 };
 
 struct ListenerEntry {
     std::string type;
     Listener listener;
 };
+bool listener_aborted(Listener const&);
 
 // An event handler (§8.1.8.1): the function an on<type> property holds,
 // or the one compiled from an on<type> content attribute, remembered with
@@ -1531,6 +1536,17 @@ struct Realm::Internals {
     // navigator.userActivation.hasBeenActive answers. The transient kind
     // is the host's to say (hooks.user_activation).
     bool has_been_active = false;
+    // The page stopped a cancel event since the reader last acted on it: it
+    // may not stop the next. And the popover and the dialog the last press
+    // landed in.
+    bool close_refused = false;
+    // A popover is hiding: another may not open from its beforetoggle. The
+    // dialog close() is closing, and the one asked whether it may close.
+    int popovers_hiding = 0;
+    dom::Element* closing_dialog = nullptr;
+    dom::Element* asking_dialog = nullptr;
+    dom::Element* pressed_popover = nullptr;
+    dom::Element* pressed_dialog = nullptr;
     // The pointer over this document (Realm::pointer_moved, pointer_pressed,
     // pointer_released): the element under it, the one the first button
     // went down on, the buttons held, and the last click for the count a
@@ -1539,9 +1555,16 @@ struct Realm::Internals {
     // still in the tree.
     dom::Element* pointer_target = nullptr;
     dom::Element* pressed_target = nullptr;
+    // The element the pointer's events go to while a button is held, whatever
+    // it is over (Pointer Events §10), and the one a script asked for, which
+    // takes its place before the next event.
+    dom::Element* pointer_capture = nullptr;
+    dom::Element* pointer_capture_asked = nullptr;
     int pointer_x = -1; // where the last move was, for movementX/Y
     int pointer_y = -1;
     int buttons_down = 0;
+    // The last click a reader made: where, or nowhere for one from the keyboard.
+    std::optional<std::pair<int, int>> click_point;
     // A pointerdown canceled suppresses the compatibility mouse events
     // (mousedown, mousemove, mouseup) until the button comes up (Pointer
     // Events §5.2.5); the click still fires.
@@ -1557,7 +1580,12 @@ struct Realm::Internals {
     // The details elements whose toggle event task is queued (HTML §4.11.1,
     // the "details toggle task tracker"), by wrapper — which the task keeps
     // alive until it runs — with the state the event will say they are in.
-    std::unordered_map<js::Object*, std::string> toggle_tasks;
+    struct ToggleTask {
+        std::string new_state;
+        std::shared_ptr<js::Persistent> source;
+    };
+    std::unordered_map<js::Object*, ToggleTask> toggle_tasks;
+    std::unordered_map<js::Object*, ToggleTask> dialog_toggle_tasks;
     // What scripts hold for this window, its WindowProxy; and whether an
     // object is this window, the proxy or the global object behind it.
     js::Object* window_proxy() const;
@@ -1772,6 +1800,7 @@ struct Realm::Internals {
     bool autofocus_pending = false;
     bool autofocus_processed = false;
     std::uint64_t autofocus_tree_seen = 0;
+    bool autofocus_seen_whole = false; // looked at once the document was complete
     std::unordered_set<dom::Element const*> autofocus_tried;
     // document.contentType: the MIME type the document arrived as, a frame's
     // from its host's answer, whatever the document is shown as.
@@ -2473,7 +2502,7 @@ BlobObject* file_object_for(Realm::Internals&, dom::forms::ChosenFile const& fil
 // The realm of the frame tree whose document this is; null for none.
 Realm::Internals* realm_of_document(Realm::Internals&, dom::Document const&);
 // A dialog closed, with what it returns when that is given.
-void close_dialog(Realm::Internals&, dom::Element& dialog, std::optional<std::string> const& result);
+void close_dialog(Realm::Internals&, dom::Element& dialog, std::optional<std::string> const& result, dom::Element const* source = nullptr);
 // The constraint validation pieces the controls have (HtmlElements.cpp):
 // willValidate, checkValidity's steps for one element, its labels, and a
 // new ValidityState reading its flags.
@@ -2719,6 +2748,8 @@ std::optional<LayoutBox> client_box(Realm::Internals&, dom::Element const&); // 
 void note_autofocus_candidates(Realm::Internals&, dom::Node const& inserted);
 bool flush_autofocus_candidates(Realm::Internals&);
 dom::Element const* focused_element(Realm::Internals&);
+// What the focus rules (dom::focus) ask of the frame tree this realm is in.
+dom::focus::Environment focus_environment(Realm::Internals&);
 
 // Helpers shared by the installers.
 
@@ -2971,12 +3002,27 @@ void details_open_written(Realm::Internals&, dom::Element&, bool was_open);
 // The toggle event task for an element that opened or closed (a details
 // element, a popover), coalesced: one queued per element, firing with the
 // state it was in before the first change and the one it is in now.
-void queue_toggle_event(Realm::Internals&, dom::Element&, bool was_open, bool is_open);
+void queue_toggle_event(Realm::Internals&, dom::Element&, bool was_open, bool is_open, dom::Element const* source = nullptr, bool of_dialog = false);
 // Popovers (HTML §6.12): told of a popover attribute set, changed or removed
 // (an open popover whose kind changed is hidden), and of a subtree leaving
 // its document (every open popover in it hidden, without events).
 void popover_attribute_written(Realm::Internals&, dom::Element&, std::optional<std::string> const& old_value);
-void popovers_removed(dom::Node& subtree);
+void top_layer_removed(dom::Node& subtree);
+// Popovers and dialogs (TopLayer.cpp): what Escape closes, true when there was
+// something; the press and the release that close by landing outside, the
+// place in CSS px of the window; a dialog's open attribute written; a button's
+// command or popover target; and their methods and attributes.
+bool close_requested(Realm::Internals&);
+void light_dismiss_pressed(Realm::Internals&, dom::Element& target, float x, float y);
+void light_dismiss_released(Realm::Internals&, dom::Element& target, float x, float y);
+void dialog_open_written(Realm::Internals&, dom::Element& dialog, bool was_open);
+void run_invoker(Realm::Internals&, dom::Element& button, dom::Node const& event_target);
+void install_top_layer(Realm::Internals&, js::Object& html_element);
+// The element an attribute that names one stands for (Aria.cpp): the one a
+// script set, else the one its ID finds; and the property that reads and sets it.
+void element_reference_written(dom::Element&, std::string_view attribute); // the attribute's own say again
+dom::Element* referenced_element(dom::Element&, std::string_view attribute);
+void install_element_reference(Realm::Internals&, js::Object& interface, std::string_view property, std::string_view attribute);
 // What the media element says of a MIME type (Media.cpp, the answer
 // behind canPlayType and isTypeSupported): 0 for no, 1 for maybe, 2 for
 // probably.

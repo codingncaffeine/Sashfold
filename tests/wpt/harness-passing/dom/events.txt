@@ -12,9 +12,16 @@ dom/events/AddEventListenerOptions-passive.any.html
 	preventDefault should be ignored if-and-only-if the passive option is true
 	returnValue should be ignored if-and-only-if the passive option is true
 dom/events/AddEventListenerOptions-signal.any.html
+	Aborting from a listener does not call future listeners
 	Aborting from a nested listener should remove it
 	Adding then aborting a listener in another listener does not call it
 	Passing an AbortSignal to addEventListener does not prevent removeEventListener
+	Passing an AbortSignal to addEventListener options should allow removing a listener
+	Passing an AbortSignal to addEventListener works with the capture flag
+	Passing an AbortSignal to addEventListener works with the once flag
+	Passing an AbortSignal to multiple listeners
+	Passing null as the signal should throw
+	Passing null as the signal should throw (listener is also null)
 	Removing a once listener works with a passed signal
 dom/events/Body-FrameSet-Event-Handlers.html
 	Enumerate HTMLBodyElement.onblur
@@ -422,6 +429,7 @@ dom/events/EventListenerOptions-capture.html
 	Capture boolean should be honored correctly
 	Capture option should be honored correctly
 	Equivalence of option values
+	Supports capture option
 dom/events/EventTarget-add-listener-platform-object.html
 	addEventListener with a platform object
 dom/events/EventTarget-add-remove-listener.any.html

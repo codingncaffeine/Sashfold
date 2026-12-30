@@ -345,13 +345,13 @@ public:
     // A popover showing (HTML §6.12, "popover visibility state"): what
     // :popover-open asks. The bindings open and close it, and mark the change.
     bool popover_open() const { return m_popover_open; }
-    void set_popover_open(bool open)
-    {
-        if (open != m_popover_open) {
-            m_popover_open = open;
-            mark_style_self();
-        }
-    }
+    void set_popover_open(bool open);
+    // A dialog showing as a modal one (HTML §4.11.4, "is modal"): what :modal
+    // asks. The page outside the last of them opened is inert.
+    bool modal() const { return m_modal; }
+    void set_modal(bool modal);
+    // In the top layer (css-position-4 §3): over everything the page stacks.
+    bool in_top_layer() const { return m_popover_open || m_modal; }
 
     // The shadow root this element hosts (DOM §4.9, "shadow host"), or
     // null; attach_shadow makes it, once.
@@ -426,6 +426,7 @@ private:
     std::unique_ptr<Slotting> m_slotting;
     bool m_custom_defined = false;
     bool m_popover_open = false;
+    bool m_modal = false;
 };
 
 class Text : public Node {
@@ -654,6 +655,33 @@ public:
     void set_focused(Element const* element, bool visible);
     void set_target(Element const* element) { set_one_state(m_target, element); }
     void set_fullscreen(Element const* element) { set_one_state(m_fullscreen, element); }
+    // The popovers and dialogs open now, in the order they were opened, which
+    // is the order the top layer stacks in; a dialog the markup opened is not
+    // among them. And the last modal one, which leaves the rest of the
+    // document inert, or null.
+    std::vector<Element*> const& showing() const { return m_showing; }
+    void note_showing(Element& element, bool open);
+    Element const* blocking() const;
+    // The groups their close watchers are in (HTML §6.13.1): one press of
+    // Escape closes the last group. A new group is only for what is opened
+    // after the reader acted; everything else joins the last one.
+    std::vector<std::vector<Element*>> close_groups;
+    std::size_t close_groups_allowed = 1;
+    bool close_group_next = true;
+    void watch_close(Element& element);
+    // The reader acted on the page.
+    void note_activation()
+    {
+        if (close_group_next)
+            ++close_groups_allowed;
+        close_group_next = false;
+    }
+    // The button each open popover was opened from, and those auto popovers
+    // open as hints, having been opened inside one.
+    std::unordered_map<Element const*, Element const*> opened_from;
+    std::unordered_set<Element const*> open_as_hint;
+    // What had the focus before each of them took it.
+    std::unordered_map<Element const*, Element const*> focus_before;
     // Told each time this document's focused element changes — a focus
     // moved by the reader, a script, the shell, a frame's container taking
     // the focus chain, the focused element leaving the tree — with the one
@@ -891,6 +919,7 @@ private:
     bool m_focus_visible = false;
     Element const* m_target = nullptr;
     Element const* m_fullscreen = nullptr;
+    std::vector<Element*> m_showing;
     std::uint64_t m_state_version = 0;
     std::uint64_t m_tree_version = 0;
     std::uint64_t m_flat_version = 0;

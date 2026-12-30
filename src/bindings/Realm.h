@@ -904,10 +904,11 @@ public:
     bool keyboard_click(dom::Element& element, KeyInit const& keys);
     // A pointer's click that the page let through, at `target`: when the
     // nearest element with an activation behavior is a details' summary
-    // (HTML §4.11.1), its details opens or closes, as keyboard and script
+    // (HTML §4.11.1), its details opens or closes, and when it is a button
+    // that names a popover or a command it does that, as keyboard and script
     // clicks already do. False, doing nothing, for any other — a link or a
     // control nearer the target takes the click, and the host acts on it.
-    bool activate_summary_at(dom::Element& target);
+    bool activate_at(dom::Element& target);
     // The focused element of the page and its frames, as the realm knows it
     // (the host's, through HostHooks::focused, where it keeps one): an
     // element of this realm's document or of a frame's; null when the
@@ -981,6 +982,10 @@ public:
     // mousemove — and keeps the element for next time.
     // `moved` false: the pointer stood still and the page changed under it
     // — the boundary events fire, the move events do not.
+    dom::Element* document_root() const; // null for a document with no element
+    // The element a script gave the pointer to (Pointer Events §10) takes it,
+    // and the one that had it is told, before the next event of the pointer.
+    void settle_pointer_capture(MouseInit const&);
     void pointer_moved(dom::Element* target, MouseInit const&, bool moved = true);
     // A button pressed over an element: pointerdown, then mousedown unless
     // the pointerdown was canceled. False when the mousedown was canceled:
@@ -999,6 +1004,11 @@ public:
     // click itself (the test runners).
     PointerRelease pointer_released(dom::Element* target, MouseInit const&, bool activate = false);
     bool dispatch_key_event(dom::Node* target, std::string_view type, KeyInit const&);
+    // The reader asked to close what is over the page (Escape, HTML §6.12 and
+    // the close watchers): the popover or dialog opened last, of those Escape
+    // closes, goes, a dialog after a cancel event the page may stop. True
+    // when there was one, whatever the page made of it.
+    bool close_requested();
     bool dispatch_input_event(dom::Node& target, std::string_view type, InputInit const& init = {});
     // The reader changed a text control's selection (the window's caret
     // keys, a drag, a double click): selectionchange at the control, and

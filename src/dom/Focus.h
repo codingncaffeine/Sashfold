@@ -49,6 +49,8 @@ struct Environment {
 
 // The tabindex attribute's value by the rules for parsing integers (HTML
 // §2.3.4.1): nullopt when the attribute is absent or is not an integer.
+// A details' summary (HTML §4.11.1): its first summary child, or null.
+Element const* first_summary(Element const& details);
 std::optional<long> tabindex_value(Element const& element);
 
 // An editing host (HTML §6.8.1): contenteditable in the true or
@@ -105,6 +107,13 @@ Element const* sequential_next(Document const& top, Node const* from, bool backw
 // tree order, a nested delegating host giving its own delegate; an
 // [autofocus] one comes first. Null when there is none.
 Element const* focus_delegate(Element const& host, Environment const& env);
+
+// What a dialog or a popover that opens gives its focus to (§6.6.4 "focus
+// delegate", "autofocus delegate"): the first focusable area inside it in tree
+// order, a delegating shadow host giving its own delegate — for a dialog, one
+// that Tab reaches. With `autofocus_only`, the first that asks for the focus.
+// Null when there is none.
+Element const* first_inside(Element const& subject, Environment const& env, bool autofocus_only);
 
 // What a press on `node` focuses (§6.6.4 "click focusable"): the nearest
 // flat-tree inclusive ancestor that is a focusable area (a delegatesFocus

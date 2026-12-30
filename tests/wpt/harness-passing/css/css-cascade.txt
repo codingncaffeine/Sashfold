@@ -247,6 +247,7 @@ css/css-cascade/all-prop-initial-xml.html
 	overflow-wrap
 	overflow-x
 	overflow-y
+	overlay
 	overscroll-behavior-block
 	overscroll-behavior-inline
 	overscroll-behavior-x

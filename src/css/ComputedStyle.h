@@ -2377,6 +2377,8 @@ struct GeneratedContent {
     // the marker's own style, and its text when `content` gives one — with
     // `normal` the list style writes the marker, with `none` there is none.
     std::optional<GeneratedBox> marker;
+    // ::backdrop, for an element of the top layer: the box behind it.
+    std::optional<GeneratedBox> backdrop;
 };
 
 

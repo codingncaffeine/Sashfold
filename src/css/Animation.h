@@ -38,7 +38,7 @@ enum class PlayState : std::uint8_t { Idle, Running, Paused, Finished };
 enum class ReplaceState : std::uint8_t { Active, Removed, Persisted };
 // Which box of an element an effect animates: the element's own, or one
 // of its generated boxes (the resolver's targets 1 and 2).
-enum class PseudoElement : std::uint8_t { None, Before, After, Marker, Other };
+enum class PseudoElement : std::uint8_t { None, Before, After, Marker, Backdrop, Other };
 
 // A place on a scroll or view timeline (scroll-animations-1 §4.1): a named
 // range of a view timeline, or the whole timeline, and how far into it.

@@ -441,6 +441,8 @@ struct InputDriver::Impl {
             return;
         }
         dom::Element* const target = key_target();
+        if (info.key == "Escape" && ((target && realm_of(*target).close_requested()) || realm.close_requested()))
+            return;
         if (!target)
             return;
         Realm& at = realm_of(*target);
@@ -767,6 +769,9 @@ struct InputDriver::Impl {
         move_focus(in, focusable, options);
         if (!target.is_connected())
             return;
+        // Where nothing takes the focus is where Tab goes on from.
+        if (!focusable)
+            in.focus_start = &target;
         selecting = false;
         Realm& at = realm_of(target);
         // A number field's spin buttons, at its end: the upper half steps
@@ -1130,6 +1135,9 @@ bool InputDriver::step()
     // One entry for the whole tick: a frame a listener takes away, and the
     // elements in it, last until the tick is done.
     Realm::Internals::HostEntry const entry(m_impl->top().agent);
+    // Input comes after a frame has shown the page, which has settled what
+    // has the focus at first.
+    (void)flush_autofocus_candidates(m_impl->top());
     Sequence& sequence = m_impl->waiting.front();
     if (sequence.next < sequence.ticks.size()) {
         // The tick is copied: what it runs may ask for another sequence.

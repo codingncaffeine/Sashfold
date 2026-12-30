@@ -572,7 +572,7 @@ void install_selection(Realm::Internals& in)
             }
         }
         dom::Range const* const range = range_of(s);
-        return internals.string(range ? text_in_range(*range) : std::string());
+        return internals.string(range ? selected_text(internals, *range) : std::string());
     });
     // getComposedRanges(): the range as a StaticRange (no shadow root is
     // passed in, so none is looked into).

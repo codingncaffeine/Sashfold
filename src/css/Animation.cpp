@@ -1268,6 +1268,7 @@ std::string pseudo_name_of(PseudoElement pseudo)
     case PseudoElement::Before: return "::before";
     case PseudoElement::After: return "::after";
     case PseudoElement::Marker: return "::marker";
+    case PseudoElement::Backdrop: return "::backdrop";
     default: return {};
     }
 }

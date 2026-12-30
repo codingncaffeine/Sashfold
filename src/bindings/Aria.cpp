@@ -303,6 +303,29 @@ void install_aria_mixin(Realm::Internals& in, js::Object& element)
     });
 }
 
+void element_reference_written(dom::Element& element, std::string_view attribute)
+{
+    if (!element.document().aria_element_references.empty())
+        forget_explicit(element, attribute);
+}
+
+dom::Element* referenced_element(dom::Element& element, std::string_view attribute)
+{
+    std::optional<std::vector<dom::Element*>> const named = associated(element, attribute);
+    return named && !named->empty() ? named->front() : nullptr;
+}
+
+void install_element_reference(Realm::Internals& in, js::Object& interface, std::string_view property, std::string_view attribute)
+{
+    ElementReference const reference { property, attribute, false };
+    element_accessor(
+        in, interface, property,
+        [reference](Realm::Internals& internals, dom::Element& e) -> Native { return read_reference(internals, e, reference); },
+        [reference](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+            return write_reference(internals, e, value, reference);
+        });
+}
+
 void install_document_aria_notify(Realm::Internals& in, js::Object& document)
 {
     document_method(in, document, "ariaNotify", 1, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {

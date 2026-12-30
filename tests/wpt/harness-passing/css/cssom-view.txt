@@ -209,6 +209,10 @@ css/cssom-view/getBoundingClientRect-content-visibility-hidden.html
 css/cssom-view/getBoundingClientRect-empty-inline-002.html
 	height
 	width
+	x
+	y
+css/cssom-view/getBoundingClientRect-empty-inline.html
+	getBoundingClientRect-empty-inline
 css/cssom-view/getBoundingClientRect-newline.html
 	Range.getBoundingClientRect() should return the first position of the next line when the collapsed range is a newline character
 css/cssom-view/getBoundingClientRect-scroll.html

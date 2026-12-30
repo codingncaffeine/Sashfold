@@ -34154,6 +34154,8 @@ selection/textcontrols/selectionchange.html
 	Setting the same selectionStart value twice on the textarea element
 selection/toString-ff-bug-001.html
 	Can serialize a range which starts at the end of an element
+selection/toString-user-select-none.html
+	Selection.toString() includes selectable children in unselectable container
 selection/type.html
 	Empty selection
 	[document, 0, document, 1]

@@ -266,8 +266,9 @@ int main()
         // 2026-12-22: 3,446 with the names of the SVG DOM's lists and of
         // TimeEvent.
         // 2026-12-29: 3,454 with HTMLOptionsCollection.
+        // 2026-12-30: 3,462 with the names of the popover and command members.
         std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
-        CHECK(heap.cell_count() <= 3460);
+        CHECK(heap.cell_count() <= 3468);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;

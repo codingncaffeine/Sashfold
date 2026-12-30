@@ -1267,8 +1267,10 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     document_method(in, *document, "open", 0, [](Realm::Internals& internals, dom::Document& d, Args) -> Native {
         if (d.xml)
             return internals.throw_dom_exception("InvalidStateError", "An XML document cannot be opened for writing.");
-        if (&d == internals.document && !internals.active_parser && !internals.parser_aborted)
+        if (&d == internals.document && !internals.active_parser && !internals.parser_aborted) {
+            top_layer_removed(d); // what was open goes with the old contents
             open_scripted_parser(internals);
+        }
         return js::Value::object(internals.wrap(d));
     });
     // document.close() (§8.4.2): the end of what a script-opened parser is

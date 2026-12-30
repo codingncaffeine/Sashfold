@@ -2134,13 +2134,40 @@ void install_element(Realm::Internals& in, js::Object& element)
     });
     element_method(in, element, "scrollIntoViewIfNeeded", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
         bool const center = args.empty() || js::Interpreter::to_boolean(args[0]);
-        scroll_into_view(internals, e, center ? "center" : "nearest", "nearest", ScrollMoves::Behavior::Auto, false);
+        scroll_into_view(internals, e, center ? "center-if-needed" : "nearest", center ? "center-if-needed" : "nearest", ScrollMoves::Behavior::Auto, false);
         return js::Value::undefined();
     });
     element_method(in, element, "requestPointerLock", 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
-    for (std::string_view const name : { "releasePointerCapture", "setPointerCapture" })
-        element_method(in, element, name, 1, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
-    element_method(in, element, "hasPointerCapture", 1, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::boolean(false); });
+    // Pointer capture (Pointer Events §10): the one pointer there is, the
+    // mouse, has id 1 and is always active.
+    element_method(in, element, "setPointerCapture", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        std::optional<double> const id = internals.interpreter.to_number(js::argument(args, 0));
+        if (!id)
+            return std::nullopt;
+        if (*id != 1)
+            return internals.throw_dom_exception("NotFoundError", "No active pointer with the given id is found.");
+        if (!e.is_connected())
+            return internals.throw_dom_exception("InvalidStateError", "The element is not in a document.");
+        if (internals.buttons_down != 0)
+            internals.pointer_capture_asked = &e;
+        return js::Value::undefined();
+    });
+    element_method(in, element, "releasePointerCapture", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        std::optional<double> const id = internals.interpreter.to_number(js::argument(args, 0));
+        if (!id)
+            return std::nullopt;
+        if (*id != 1)
+            return internals.throw_dom_exception("NotFoundError", "No active pointer with the given id is found.");
+        if (internals.pointer_capture_asked == &e)
+            internals.pointer_capture_asked = nullptr;
+        return js::Value::undefined();
+    });
+    element_method(in, element, "hasPointerCapture", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        std::optional<double> const id = internals.interpreter.to_number(js::argument(args, 0));
+        if (!id)
+            return std::nullopt;
+        return js::Value::boolean(*id == 1 && internals.pointer_capture_asked == &e);
+    });
     // requestFullscreen(): shown over the whole screen when the shell agrees
     // (Fullscreen.cpp).
     element_promise_method(in, element, "requestFullscreen", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {

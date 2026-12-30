@@ -2315,6 +2315,18 @@ struct Browser::Impl {
     int pointer_sent_y = -1;
     bindings::Realm* pointer_realm = nullptr;
     bindings::Realm* pressed_realm = nullptr;
+    // Where that press was, in the window and in the realm's client
+    // coordinates: a drag that leaves the document is measured from it.
+    int pressed_at_x = 0;
+    int pressed_at_y = 0;
+    std::pair<int, int> pressed_client;
+    bindings::MouseInit drag_point(Tab const& tab, int x, int y) const
+    {
+        bindings::MouseInit init;
+        init.client_x = pressed_client.first + static_cast<int>(std::lround(to_css_px(tab, static_cast<float>(x - pressed_at_x))));
+        init.client_y = pressed_client.second + static_cast<int>(std::lround(to_css_px(tab, static_cast<float>(y - pressed_at_y))));
+        return init;
+    }
     dom::Element const* pointer_traced = nullptr; // the last element the pointer trace named
     platform::Modifiers press_modifiers;
     Hover hover = Hover::None;
@@ -18488,6 +18500,14 @@ struct Browser::Impl {
             hover_media_controls(*tab, hover == Hover::Content ? page_point(x, y) : std::nullopt);
         std::optional<PageHit> const hit = hover == Hover::Content ? page_hit(x, y) : std::nullopt;
         bindings::Realm* const realm = hit ? hit->realm : nullptr;
+        // While a button that went down in a document is held, the pointer
+        // is that document's, wherever it goes: it hears of moves past its
+        // edges at its root, or at the element that captured the pointer.
+        if (pressed_realm != nullptr && pressed_realm != realm && realm_alive(*tab, pressed_realm)) {
+            pointer_realm = pressed_realm;
+            pressed_realm->pointer_moved(pressed_realm->document_root(), drag_point(*tab, x, y), moved);
+            return;
+        }
         point_at_search(*tab, hit ? hit->element : nullptr);
         // SASHFOLD_POINTER_TRACE=1: which element the page is told the
         // pointer is over, each time that changes — the instrument for a
@@ -22078,7 +22098,7 @@ struct Browser::Impl {
             return;
         std::optional<PageHit> const hit = hover == Hover::Content ? page_hit(mouse_x, mouse_y) : std::nullopt;
         bool const same_document = hit && hit->realm == realm;
-        bindings::MouseInit init = same_document ? hit->init : bindings::MouseInit {};
+        bindings::MouseInit init = same_document ? hit->init : drag_point(*tab, mouse_x, mouse_y);
         init.button = button == 1 ? 0 : button == 2 ? 1 : 2;
         init.ctrl = press_modifiers.ctrl;
         init.shift = press_modifiers.shift;
@@ -22093,7 +22113,7 @@ struct Browser::Impl {
                 pre = pre_activate(*tab, *control);
         }
         script_started = std::chrono::steady_clock::now();
-        bindings::PointerRelease const release = realm->pointer_released(same_document ? hit->element : nullptr, init);
+        bindings::PointerRelease const release = realm->pointer_released(same_document ? hit->element : realm->document_root(), init);
         ensure_fresh(*tab);
         dirty.mark();
         if (pre && (!release.proceed || !tab->document)) {
@@ -22102,8 +22122,9 @@ struct Browser::Impl {
         }
         if (button != 1 || !release.proceed || !tab->document || !same_document)
             return;
-        // A details' summary: it opens or closes, and nothing else is done.
-        if (!pre && release.click_target && realm_alive(*tab, realm) && realm->activate_summary_at(*release.click_target)) {
+        // A details' summary opens or closes, and a button that names a popover
+        // or a command does that: nothing else is done.
+        if (!pre && release.click_target && realm_alive(*tab, realm) && realm->activate_at(*release.click_target)) {
             ensure_fresh(*tab);
             dirty.mark();
             return;
@@ -28300,6 +28321,9 @@ struct Browser::Impl {
                             // click, and what it does, when the button
                             // comes up (mouse_up → release_on_page).
                             pressed_realm = realm;
+                            pressed_at_x = x;
+                            pressed_at_y = y;
+                            pressed_client = { init.client_x, init.client_y };
                             press_modifiers = modifiers;
                             bool const proceed = realm->pointer_pressed(element, init);
                             ensure_fresh(*tab);
@@ -28823,6 +28847,20 @@ struct Browser::Impl {
                 }
                 if (media_key(*tab, target, key))
                     return;
+            }
+        }
+        // Escape closes the popover or dialog the page opened last, before it
+        // is anything else's.
+        if (!pages_in_engines && key.key == Key::Escape && !key.ctrl && !key.alt && !address_focus && !find_focus && !palette_open) {
+            if (Tab* const tab = active_tab(); tab && tab->realm && tab->document) {
+                script_started = std::chrono::steady_clock::now();
+                bindings::Realm* const inner = tab->controls.focused ? realm_for(*tab, *tab->controls.focused) : nullptr;
+                if ((inner && inner->close_requested()) || (inner != tab->realm.get() && tab->realm->close_requested())) {
+                    ensure_fresh(*tab);
+                    relayout(*tab);
+                    dirty.mark();
+                    return;
+                }
             }
         }
         // An editing host with the focus takes the keys that edit and move.

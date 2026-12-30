@@ -2001,7 +2001,7 @@ struct Layouter {
     // ancestors contain, transform or clip, and it paints over the page.
     bool in_top_layer(dom::Element const& element) const
     {
-        if (!element.popover_open())
+        if (!element.in_top_layer())
             return false;
         for (dom::Node const* node = element.parent_or_host(); node != nullptr; node = node->parent_or_host()) {
             if (!node->is_element())
@@ -2105,7 +2105,16 @@ struct Layouter {
         if (ComputedStyle const* const own = style_of(element); own && own != &style) {
             css::GeneratedBox const* const before = before_of(own);
             css::GeneratedBox const* const after = after_of(own);
-            entry.generated = before && &before->style == &style ? 1 : after && &after->style == &style ? 2 : 0;
+            css::GeneratedBox const* const backdrop = backdrop_of(own);
+            entry.generated = before && &before->style == &style ? 1
+                : after && &after->style == &style               ? 2
+                : backdrop && &backdrop->style == &style         ? 3
+                                                                 : 0;
+        }
+        // The box behind an element of the top layer goes with it.
+        if (entry.generated == 0 && in_top_layer(element)) {
+            if (css::GeneratedBox const* const backdrop = backdrop_of(&style))
+                record_out_of_flow(element, backdrop->style, static_position, static_rtl);
         }
         return file_out_of_flow(entry);
     }
@@ -2510,7 +2519,7 @@ struct Layouter {
         if (!style.positioned())
             return;
         box.positioned = true;
-        box.z_index = style.z_index.value_or(0);
+        box.z_index = page_layer(style.z_index.value_or(0));
         // A fixed or sticky box is one always (css-position-3 §6.1), as
         // every engine makes it.
         box.stacking_context = box.stacking_context || style.z_index.has_value() || style.effects_stack()
@@ -2594,7 +2603,7 @@ struct Layouter {
             at = up;
         }
         std::reverse(key.begin(), key.end());
-        if (box.generated == 1)
+        if (box.generated == 1 || box.generated == 3)
             key.push_back(-1);
         else if (box.generated == 2)
             key.push_back(std::numeric_limits<long>::max());
@@ -4133,11 +4142,11 @@ struct Layouter {
             fragment.positioned = true;
             fragment.out_of_flow = true;
             fragment.fixed = viewport && s.position == css::Position::Fixed;
-            fragment.z_index = s.z_index.value_or(0);
+            fragment.z_index = page_layer(s.z_index.value_or(0));
             fragment.stacking_context = s.z_index.has_value() || s.effects_stack() || s.position == css::Position::Fixed;
-            if (in_top_layer(*box.element)) {
+            if (in_top_layer(*box.element) && (box.generated == 0 || box.generated == 3)) {
                 // Over everything the page stacks, z-index or not.
-                fragment.z_index = std::numeric_limits<int>::max();
+                fragment.z_index = top_layer(*box.element, box.generated == 3);
                 fragment.stacking_context = true;
             }
             if (s.transformed())
@@ -6539,8 +6548,24 @@ struct Layouter {
                                                                       : nullptr;
     }
 
+    static css::GeneratedBox const* backdrop_of(ComputedStyle const* style)
+    {
+        return style && style->generated && style->generated->backdrop ? &*style->generated->backdrop : nullptr;
+    }
+
+    // Where an element of the top layer paints, or the box behind it: above
+    // every z-index of the page, in the order they were opened.
+    static constexpr int page_z_limit = std::numeric_limits<int>::max() - 65536;
+    static int page_layer(int z_index) { return std::min(z_index, page_z_limit); }
+    static int top_layer(dom::Element const& element, bool backdrop)
+    {
+        std::vector<dom::Element*> const& showing = element.document().showing();
+        auto const at = std::min<std::ptrdiff_t>(std::find(showing.begin(), showing.end(), &element) - showing.begin(), 30000);
+        return page_z_limit + 1 + static_cast<int>(at) * 2 + (backdrop ? 0 : 1);
+    }
+
     // The generated box a (element, style) pair names, when the style is
-    // one of the element's own ::before or ::after styles: the block and
+    // one of the element's own ::before, ::after or ::backdrop styles: the block and
     // float machinery then lays the box out from its text rather than from
     // the element's children.
     css::GeneratedBox const* generated_box_of(dom::Element const& element,
@@ -6553,6 +6578,8 @@ struct Layouter {
             return &*own->generated->before;
         if (own->generated->after && &own->generated->after->style == &style)
             return &*own->generated->after;
+        if (own->generated->backdrop && &own->generated->backdrop->style == &style)
+            return &*own->generated->backdrop;
         return nullptr;
     }
 
@@ -9373,7 +9400,10 @@ struct Layouter {
                 // (A positioned box is kept though it draws nothing: it is
                 // the containing block of what is absolutely positioned in
                 // it, which is placed by where its pieces came to stand.)
-                if (!paints_anything(s) && !inline_box_makes_layer(s) && !holds_absolute_inline(s))
+                // (An element's box with nothing in it is kept as well: it has
+                // no words to be found by, and a script asks where it is.)
+                bool const bare = run.opened_here && run.closed_here && run.from == run.to && run.element && style_of(*run.element) == run.style;
+                if (!bare && !paints_anything(s) && !inline_box_makes_layer(s) && !holds_absolute_inline(s))
                     continue; // nothing to draw, and nothing to hold: no box at all
                 // The room the entries inside the box actually occupy. In
                 // one direction they are contiguous and this is where the
@@ -9631,7 +9661,7 @@ struct Layouter {
                     }
                     ComputedStyle const& s = *run.style;
                     box.positioned = s.positioned();
-                    box.z_index = s.z_index.value_or(0);
+                    box.z_index = page_layer(s.z_index.value_or(0));
                     box.stacking_context
                         = (s.positioned() && s.z_index.has_value()) || s.effects_stack();
                     // The relative shift was applied above, to the fragment
@@ -10669,8 +10699,23 @@ struct Layouter {
             place(std::move(placed));
             line_width += width;
         }
-        if (!line.empty())
+        if (!line.empty()) {
             flush_line(true);
+        } else {
+            // Inline boxes with nothing in them and no line to stand on are
+            // where the line would have started.
+            for (BoxRun const& run : box_runs) {
+                if (!run.opened_here || !run.element || style_of(*run.element) != run.style)
+                    continue;
+                Box bare;
+                bare.element = run.element;
+                bare.style = run.style;
+                bare.x = block_rtl ? content_x + content_width : content_x;
+                bare.y = y;
+                out.children.push_back(std::move(bare));
+            }
+            box_runs.clear();
+        }
         // Widows: fewer lines below the paragraph's last break than it asks
         // for take some from above it, so long as `orphans` stay there.
         if (fragmenting() && lines_made.size() > 1) {
@@ -13421,25 +13466,7 @@ struct Layouter {
             // line before anything else, so the first line begins with it and
             // an empty item still makes a line to hold it.
             if (!inside_marker.empty()) {
-                // The marker's text is the counter style's, its suffix
-                // with it: the space that ends ". " is the space between
-                // marker and content, and a suffix without one puts none.
-                std::size_t const last = inside_marker.find_last_not_of(U' ');
-                std::u32string const written(inside_marker.substr(0, last == std::u32string_view::npos ? 0 : last + 1));
-                bool const spaced = written.size() < inside_marker.size();
-                bool const styled = style.generated && style.generated->marker;
-                if (style.list_style_type.is_sign() && !styled) {
-                    items.push_back(InlineItem { InlineItem::Kind::Word, written, &style, &element });
-                    items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &style, &element });
-                } else {
-                    ComputedStyle const& box = marker_style(style);
-                    items.push_back(InlineItem { InlineItem::Kind::BoxStart, {}, &box, &element });
-                    if (!written.empty())
-                        items.push_back(InlineItem { InlineItem::Kind::Word, written, &box, &element });
-                    if (spaced)
-                        items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &box, &element });
-                    items.push_back(InlineItem { InlineItem::Kind::BoxEnd, {}, &box, &element });
-                }
+                append_inside_marker(inside_marker, style, element, items);
             }
             collect_inline_nodes(children, &element, &style, items, no_generated); // the generated boxes ride along
             if (items.empty())
@@ -13533,6 +13560,7 @@ struct Layouter {
                 // an anonymous block with no line in it; one that a block
                 // breaks in two carries on into that block.)
                 bool opened = false;
+                std::vector<InlineItem const*> open_here;
                 for (InlineItem const& item : pending_inline) {
                     if (item.kind == InlineItem::Kind::Absolute && item.element && item.style)
                         record_line_start(*item.element, *item.style, style,
@@ -13541,6 +13569,21 @@ struct Layouter {
                     opened = opened || item.kind == InlineItem::Kind::BoxStart;
                     if (opened && item.kind == InlineItem::Kind::BoxEnd)
                         trim_start_open = false;
+                    // The box of an element that begins and ends here is
+                    // somewhere all the same.
+                    if (item.kind == InlineItem::Kind::BoxStart)
+                        open_here.push_back(&item);
+                    InlineItem const* const ended = item.kind == InlineItem::Kind::BoxEnd && !open_here.empty() ? open_here.back() : nullptr;
+                    if (ended)
+                        open_here.pop_back();
+                    if (ended && !ended->resumed && item.element && item.style && style_of(*item.element) == item.style) {
+                        Box bare;
+                        bare.element = item.element;
+                        bare.style = item.style;
+                        bare.x = style.direction == css::Direction::Rtl ? content_x + content_width : content_x;
+                        bare.y = cursor + previous_bottom_margin;
+                        fragment.children.push_back(std::move(bare));
+                    }
                 }
                 pending_inline.clear();
                 return;
@@ -14315,6 +14358,31 @@ struct Layouter {
         return cursor - content_y + previous_bottom_margin;
     }
 
+    // A list item's marker written inside its box, in front of its content.
+    void append_inside_marker(std::u32string_view inside_marker, ComputedStyle const& style, dom::Element const& element,
+        std::vector<InlineItem>& items) const
+    {
+        // The marker's text is the counter style's, its suffix
+        // with it: the space that ends ". " is the space between
+        // marker and content, and a suffix without one puts none.
+        std::size_t const last = inside_marker.find_last_not_of(U' ');
+        std::u32string const written(inside_marker.substr(0, last == std::u32string_view::npos ? 0 : last + 1));
+        bool const spaced = written.size() < inside_marker.size();
+        bool const styled = style.generated && style.generated->marker;
+        if (style.list_style_type.is_sign() && !styled) {
+            items.push_back(InlineItem { InlineItem::Kind::Word, written, &style, &element });
+            items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &style, &element });
+        } else {
+            ComputedStyle const& box = marker_style(style);
+            items.push_back(InlineItem { InlineItem::Kind::BoxStart, {}, &box, &element });
+            if (!written.empty())
+                items.push_back(InlineItem { InlineItem::Kind::Word, written, &box, &element });
+            if (spaced)
+                items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &box, &element });
+            items.push_back(InlineItem { InlineItem::Kind::BoxEnd, {}, &box, &element });
+        }
+    }
+
     // A block-level ::before or ::after box: its own edges and width from
     // its style, its text laid out in lines inside, no children of its own.
     // A flex line hands it settled content sizes. `containing_height` is
@@ -14359,6 +14427,11 @@ struct Layouter {
         float const content_width = std::max(0.0f, border_box_width - horizontal_edges);
         float const content_y = fragment.y + style.border_top.width + padding_top;
         std::vector<InlineItem> items;
+        // (One that is a list item has its marker as an element's has.)
+        bool const list_item = style.display == Display::ListItem;
+        bool const marker_inside = list_item && style.list_style_position == css::ListStylePosition::Inside;
+        if (std::u32string const marker = marker_inside ? marker_text(style, style.list_item_value) : std::u32string(); !marker.empty())
+            append_inside_marker(marker, style, element, items);
         std::u32string const text = decode_utf8(box.text);
         if (!text.empty())
             append_text(text, &style, items, &element);
@@ -14387,6 +14460,8 @@ struct Layouter {
         // a clip path, a mask) makes a generated box a stacking context, as
         // it does an element's.
         fragment.stacking_context = fragment.stacking_context || style.effects_stack();
+        if (list_item && !marker_inside)
+            add_list_marker(fragment, style, element, style.list_item_value);
         return fragment;
     }
 
@@ -15582,7 +15657,7 @@ struct Layouter {
         if (style.positioned() || !style.z_index)
             return;
         box.positioned = true;
-        box.z_index = *style.z_index;
+        box.z_index = page_layer(*style.z_index);
         box.stacking_context = true;
     }
 
