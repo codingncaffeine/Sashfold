@@ -1907,6 +1907,14 @@ void Realm::Internals::install_module_hooks()
     // origin, which goes with the page's cookies and no Origin header and so
     // is the very request the fetch above makes, and only where the page's
     // policy lets the address be asked for at all.
+    interpreter.set_import_task([&agent_interpreter = interpreter](js::Value const& callback) {
+        Internals& asking = internals_of(agent_interpreter);
+        auto keep = std::make_shared<js::Persistent>(agent_interpreter.heap(), callback);
+        asking.post_task([&asking, keep] {
+            Entry const entry(asking);
+            asking.interpreter.call(keep->value(), js::Value::undefined(), {});
+        });
+    });
     interpreter.set_module_prefetcher([&agent_interpreter = interpreter](std::string_view key) {
         Internals& asking = internals_of(agent_interpreter);
         if (!asking.hooks.prefetch_script || (asking.sandbox_flags & sandboxing::origin))

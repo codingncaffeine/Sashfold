@@ -381,6 +381,11 @@ public:
     // order. A hint only: what it is told may be refused, or never asked.
     using ModulePrefetcher = std::function<void(std::string_view key)>;
     void set_module_prefetcher(ModulePrefetcher);
+    // Optional: a function to be called in a task of the current realm's.
+    // The module an import() had to fetch runs in one, as it would once the
+    // network had answered; without this hook it runs in a microtask.
+    using ImportTask = std::function<void(Value const& callback)>;
+    void set_import_task(ImportTask task) { m_import_task = std::move(task); }
     ModuleRecord* parse_module(std::u16string_view source, std::string key);
     ModuleRecord* find_module(std::string_view key) const;
     bool load_module(ModuleRecord&);
@@ -956,6 +961,8 @@ private:
     // settling call itself failed; every other failure is a rejection.
     bool load_imported_module(std::string const& referrer_key, std::string const& specifier,
         std::span<ImportAttribute const> attributes, PromiseCapability const& capability);
+    // ContinueDynamicImport's link and evaluation (§13.3.10.3).
+    bool finish_import(ModuleRecord& record, PromiseCapability const& capability);
     // AllImportAttributesSupported (§13.3.10.1): HostGetSupportedImportAttributes
     // answers one key here, `type`, so a request carrying any other key is
     // not supported at all. False with the TypeError pending then.
@@ -1015,6 +1022,7 @@ private:
     ModuleResolver m_module_resolver;
     ModuleFetcher m_module_fetcher;
     ModulePrefetcher m_module_prefetcher;
+    ImportTask m_import_task;
     ModuleMetaHook m_module_meta_hook;
     std::deque<Job> m_jobs; // traced
     // A rejection and the realm it is reported in: the ones of the drain

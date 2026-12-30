@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>Import order</title>
+<script>
+const order = [];
+// A module that has to be fetched runs after this script, and after what
+// the script leaves to be done at once.
+const first = import("./import-order-module.js");
+order.push("script goes on");
+Promise.resolve().then(() => order.push("microtask")).then(() => {}).then(() => {}).then(() => order.push("a later microtask"));
+const later = () => "function there";
+first.then(async loaded => {
+    order.push(loaded.name + " answers");
+    // One that is there already does not run again, and answers in a
+    // microtask: before any task.
+    setTimeout(() => order.push("timer"), 0);
+    const again = import("./import-order-module.js").then(() => order.push("again"));
+    order.push("still going on");
+    await again;
+    await new Promise(done => setTimeout(done, 20));
+    await import("./import-order-not-there.js").catch(error => order.push(error.name));
+    console.log(order.join("; ") + " (end)");
+});
+</script>

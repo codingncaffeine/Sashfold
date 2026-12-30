@@ -894,6 +894,8 @@ add_test(NAME shell_extension_surface
 add_test(NAME shell_extension_permissions
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-permissions.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_import_order
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/import-order.script)
 add_test(NAME shell_javascript_links
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/javascript-links.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

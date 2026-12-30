@@ -3156,7 +3156,8 @@ bool Interpreter::load_imported_module(std::string const& referrer_key, std::str
         return reject_pending();
     }
     ModuleRecord* record = find_module(*key);
-    if (record == nullptr) {
+    bool const fetched = record == nullptr;
+    if (fetched) {
         std::optional<std::u16string> const source = m_module_fetcher(*key, error);
         if (!source) {
             throw_type_error(error.empty() ? "Failed to fetch module '" + *key + "'" : error);
@@ -3168,6 +3169,41 @@ bool Interpreter::load_imported_module(std::string const& referrer_key, std::str
     }
     if (!load_module(*record))
         return reject_pending();
+    // The module never runs inside the call that asks for it: the rest is a
+    // reaction on the promise of its loading. (The map answers for the
+    // record by its key, so the callback has no record to keep alive.)
+    JsString* const name = m_heap->string(*key);
+    root(Value::string(name));
+    ClosureFunction* const rest = new_closure("", 0, { capability.promise, capability.resolve, capability.reject, Value::string(name) },
+        [](Interpreter& in, ClosureFunction& self, Value const&, std::span<Value const>) -> std::optional<Value> {
+            ModuleRecord* const loaded = in.find_module(self.slot(3).as_string()->to_utf8());
+            if (loaded != nullptr && !in.finish_import(*loaded, PromiseCapability { self.slot(0), self.slot(1), self.slot(2) }))
+                return std::nullopt;
+            return Value::undefined();
+        });
+    root(Value::object(rest));
+    if (fetched && m_import_task)
+        m_import_task(Value::object(rest));
+    else
+        enqueue_microtask(Value::object(rest), {});
+    return true;
+}
+
+bool Interpreter::finish_import(ModuleRecord& loaded, PromiseCapability const& capability)
+{
+    ModuleRecord* const record = &loaded;
+    Roots const roots(*this);
+    root(capability.promise);
+    root(capability.resolve);
+    root(capability.reject);
+    auto reject_pending = [&]() -> bool {
+        if (m_terminated)
+            return false;
+        Value const thrown = take_exception();
+        root(thrown);
+        Value const arguments[1] = { thrown };
+        return call(capability.reject, Value::undefined(), arguments).has_value();
+    };
     // Only a module that has never been linked is linked here. Running
     // InitializeEnvironment a second time would give the record a fresh
     // environment and leave the old one holding every value the module

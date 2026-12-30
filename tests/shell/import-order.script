@@ -1,0 +1,5 @@
+# When a module asked for with import() runs: never inside the script that
+# asks, whose functions it may use, and once however often it is asked for.
+open import-order.html
+wait 300
+assert-console script goes on; microtask; a later microtask; module ran, function there; module answers; still going on; again; timer; TypeError (end)

@@ -1136,7 +1136,8 @@ var inserted = document.createElement('script'); inserted.type = 'module'; inser
     // A top-level await in a page module runs through the checkpoint the
     // host takes on the way out, so the page sees its end before
     // DOMContentLoaded; and import() from a classic script resolves against
-    // the document, on the same map.
+    // the document, on the same map; its module, which has to be fetched,
+    // runs in a task of its own.
     auto tla = std::make_unique<Page>(R"HTML(<!DOCTYPE html><body><script>var log = [];</script>
 <script type="module">log.push('a'); await Promise.resolve(); log.push('b'); window.done = true;</script>
 <script>document.addEventListener('DOMContentLoaded', function () { log.push('dcl:' + (window.done === true)); });
@@ -1144,7 +1145,8 @@ import('./m.js').then(function (ns) { log.push('dynamic:' + ns.v + ':' + (ns.v_u
 function import_url() { return 'https://example.test/dir/m.js'; }</script></body>)HTML");
     tla->module("https://example.test/dir/m.js", "export const v = 'v'; export const v_url = import.meta.url;");
     tla->load();
-    CHECK_EQ(tla->string("log.join(' ')"), "dynamic:v:true a b dcl:true");
+    tla->realm->run_pending();
+    CHECK_EQ(tla->string("log.join(' ')"), "a b dcl:true dynamic:v:true");
     CHECK_EQ(tla->console, "");
 }
 
