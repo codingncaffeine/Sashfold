@@ -631,7 +631,7 @@ std::optional<RenderLoad> load_for_render(std::string const& source, std::shared
         load.page.content_type = load.content_type;
     } else if (kind == ui::DocumentKind::Text) {
         load.outcome = "text";
-        load.page.bytes = ui::text_page(address, response.body);
+        load.page.bytes = ui::text_page(response.final_url, response.body, load.content_type);
     } else if (kind == ui::DocumentKind::Image) {
         load.outcome = "image";
         load.page.bytes = ui::image_document_page(address, ui::download_file_name(nullptr, response.final_url));
@@ -1045,13 +1045,14 @@ int render_page(std::string const& path, std::string const& output, int viewport
         hooks.policy = loaded.policy.get();
         if (loaded.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(loaded.policy->opener_policy(), loaded.policy->embedder_policy(), loaded.policy->document_url());
-        hooks.fetch_script = [&loaded](net::Url const& url, net::RequestGuard const& guard) -> std::optional<std::string> {
+        hooks.fetch_script = [&loaded](net::Url const& url, net::RequestGuard const& guard) -> std::optional<bindings::FetchedScript> {
             net::FetchResult result = loaded.loader->load_subresource(url, loaded.url, ui::default_referrer(&loaded.url, url), net::ResourceKind::Script, guard);
             if (!result.response || result.response->status != 200) {
                 std::cerr << "script " << url.serialize() << ": " << describe_failure(result) << "\n";
                 return std::nullopt;
             }
-            return std::string(result.response->body.begin(), result.response->body.end());
+            std::string const* const type = net::find_header(result.response->headers, "content-type");
+            return bindings::FetchedScript(std::string(result.response->body.begin(), result.response->body.end()), type ? *type : std::string());
         };
         hooks.fetch_resource = [&loaded](net::Url const& url, net::ResourceRequest const& request, net::RequestGuard const& guard) {
             return loaded.loader->load_resource(url, loaded.url, ui::default_referrer(&loaded.url, url), request, guard);
@@ -1121,7 +1122,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
     if (realm)
         realm->parse_document(loaded.bytes, loaded.content_type, loaded.policy->sandbox_allows_scripts());
     else
-        xml::parse_document_of_type(*document, loaded.bytes, loaded.content_type);
+        xml::parse_document_of_type(*document, loaded.bytes, loaded.content_type, nullptr, html::encoding_hints_of(loaded.url));
     if (realm) {
         realm->document_parsed();
         // The page's timers run until its virtual time is spent. The count

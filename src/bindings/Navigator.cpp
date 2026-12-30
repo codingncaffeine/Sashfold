@@ -292,6 +292,9 @@ Native convert_artwork(Realm::Internals& in, js::Value const& given)
     std::optional<std::vector<js::Value>> const images = interp.iterable_to_list(given);
     if (!images)
         return std::nullopt;
+    // (Their queries are UTF-8 whatever the page is in.)
+    net::Url base = in.base_url();
+    base.query_encoding = TextEncoding::Utf8;
     std::vector<js::Value> converted;
     for (js::Value const& image : *images) {
         interp.root(image);
@@ -305,7 +308,7 @@ Native convert_artwork(Realm::Internals& in, js::Value const& given)
         std::optional<std::string> const src = in.to_utf8(*src_value);
         if (!src)
             return std::nullopt;
-        std::optional<net::Url> const resolved = net::parse_url(*src, &in.base_url());
+        std::optional<net::Url> const resolved = net::parse_url(*src, &base);
         if (!resolved)
             return interp.throw_type_error("Failed to read the 'src' property from 'MediaImage': '" + *src + "' is not a valid URL.");
         std::string sizes;

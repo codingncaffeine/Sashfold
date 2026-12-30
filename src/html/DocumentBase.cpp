@@ -1,15 +1,27 @@
 #include "html/DocumentBase.h"
 
 #include "dom/Dom.h"
+#include "html/Encoding.h"
 
 #include <optional>
 #include <vector>
 
 namespace sashfold::html {
 
-net::Url::QueryEncoding query_encoding_of(dom::Document const& document)
+TextEncoding query_encoding_of(dom::Document const& document)
 {
-    return document.encoding == "windows-1252" ? net::Url::QueryEncoding::Windows1252 : net::Url::QueryEncoding::Utf8;
+    if (document.encoding == "UTF-8")
+        return TextEncoding::Utf8;
+    return output_encoding(text_encoding_from_label(document.encoding).value_or(TextEncoding::Utf8));
+}
+
+EncodingHints encoding_hints_of(net::Url const& url)
+{
+    EncodingHints hints;
+    hints.web = url.scheme == "http" || url.scheme == "https";
+    if (hints.web && url.host_kind == net::Url::HostKind::Domain)
+        hints.domain = url.host.substr(url.host.rfind('.') + 1);
+    return hints;
 }
 
 net::Url document_base_url(dom::Document const& document, net::Url const& given)

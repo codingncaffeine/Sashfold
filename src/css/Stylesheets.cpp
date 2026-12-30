@@ -119,6 +119,7 @@ struct Collector {
     std::map<std::string, std::optional<std::string>> fetched_texts; // each sheet asked for, and what came
     std::vector<std::string> importing; // the sheets whose imports are being followed
     int anonymous_layers = 0; // the anonymous layers imports have opened so far
+    std::string_view page_encoding {}; // the document's
     dom::Node const* owner = nullptr; // the style or link element whose sheets are being added
 
     // Whether the sheet came with every sheet it imports, or nothing when
@@ -141,7 +142,7 @@ struct Collector {
             std::optional<FetchedSheet> const fetched = fetch(url, nonce);
             std::optional<std::string> text;
             if (fetched)
-                text = fetched->text ? *fetched->text : decode_stylesheet(fetched->bytes, fetched->content_type);
+                text = fetched->text ? *fetched->text : decode_stylesheet(fetched->bytes, fetched->content_type, page_encoding);
             asked = fetched_texts.emplace(key, std::move(text)).first;
         }
         if (!asked->second)
@@ -320,6 +321,7 @@ std::vector<SheetSource> collect_stylesheets(dom::Document const& document, net:
 {
     std::vector<SheetSource> sheets;
     Collector collector { fetch, sheets, media, check, links, {}, {} };
+    collector.page_encoding = document.encoding;
     // `base` is the document's own URL; what it names is resolved against
     // the document base URL, which a base element moves (HTML §2.4.3).
     std::optional<net::Url> const named_against
@@ -370,7 +372,7 @@ std::string scripted_sheets_signature(dom::Document const& document)
     return signature;
 }
 
-std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::string_view content_type)
+std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::string_view content_type, std::string_view page_encoding)
 {
     std::string_view view(reinterpret_cast<char const*>(bytes.data()), bytes.size());
     std::optional<html::Encoding> encoding;
@@ -386,13 +388,18 @@ std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::strin
     }
     if (!encoding) {
         if (std::string const label = charset_parameter(content_type); !label.empty())
-            encoding = html::encoding_from_label(label);
+            encoding = text_encoding_from_label(label);
     }
     if (!encoding && view.starts_with("@charset \"")) {
         std::size_t const end = view.find('"', 10);
         if (end != std::string_view::npos && end < 10 + 128 && view.substr(end, 2) == "\";")
-            encoding = html::encoding_from_label(view.substr(10, end - 10));
+            encoding = text_encoding_from_label(view.substr(10, end - 10));
+        // (A 16-bit one named in bytes that read as ASCII is UTF-8.)
+        if (encoding)
+            encoding = html::output_encoding(*encoding);
     }
+    if (!encoding)
+        encoding = text_encoding_from_label(page_encoding);
     std::u32string decoded = html::decode(view, encoding.value_or(html::Encoding::Utf8));
     if (!decoded.empty() && decoded[0] == 0xFEFF)
         decoded.erase(0, 1);

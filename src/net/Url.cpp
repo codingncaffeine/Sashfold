@@ -1,6 +1,7 @@
 #include "net/Url.h"
 
 #include "core/Ascii.h"
+#include "core/TextEncoding.h"
 #include "core/Unicode.h"
 #include "net/Idna.h"
 
@@ -98,20 +99,6 @@ void percent_encode_utf8(char32_t c, EncodeSet set, std::string& out)
         out += hex[b >> 4];
         out += hex[b & 0xF];
     }
-}
-
-// "Percent-encode after encoding" for a character past ASCII; one the
-// encoding does not have goes as its numeric reference, escaped.
-void percent_encode_windows_1252(char32_t c, std::string& out)
-{
-    static constexpr char hex[] = "0123456789ABCDEF";
-    if (std::optional<unsigned char> const byte = windows_1252_byte(c)) {
-        out += '%';
-        out += hex[*byte >> 4];
-        out += hex[*byte & 0xF];
-        return;
-    }
-    out += "%26%23" + std::to_string(static_cast<std::uint32_t>(c)) + "%3B";
 }
 
 std::string percent_decode(std::string_view input)
@@ -973,12 +960,27 @@ std::optional<Url> parse(std::string_view raw_input, Url const* base, Url const*
                     = url.is_special() ? EncodeSet::SpecialQuery : EncodeSet::Query;
                 std::string encoded;
                 // (An address that is not special, or a socket's, is UTF-8's.)
-                bool const legacy = base && base->query_encoding == Url::QueryEncoding::Windows1252 && url.is_special()
+                bool const legacy = base && base->query_encoding != TextEncoding::Utf8 && url.is_special()
                     && url.scheme != "ws" && url.scheme != "wss";
-                for (char32_t const code_point : buffer) {
-                    if (legacy && code_point >= 0x80)
-                        percent_encode_windows_1252(code_point, encoded);
-                    else
+                if (legacy) {
+                    // The bytes that stand for themselves in a query are left,
+                    // be they a letter's or the second half of another's; a
+                    // character without any is a reference, escaped already.
+                    std::string const bytes = encode_legacy(buffer, base->query_encoding, [](char32_t missing, std::string& out) {
+                        out += "%26%23" + std::to_string(static_cast<std::uint32_t>(missing)) + "%3B";
+                    });
+                    for (char const raw : bytes) {
+                        auto const byte = static_cast<unsigned char>(raw);
+                        if (byte < 0x80) {
+                            percent_encode_utf8(byte, set, encoded);
+                        } else {
+                            encoded += '%';
+                            encoded += "0123456789ABCDEF"[byte >> 4];
+                            encoded += "0123456789ABCDEF"[byte & 0xF];
+                        }
+                    }
+                } else {
+                    for (char32_t const code_point : buffer)
                         percent_encode_utf8(code_point, set, encoded);
                 }
                 *url.query += encoded;

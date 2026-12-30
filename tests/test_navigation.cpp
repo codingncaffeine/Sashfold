@@ -473,7 +473,7 @@ int main()
         std::vector<std::uint8_t> const ttf = text::SashfoldMono::instance().to_truetype();
         std::string const font(ttf.begin(), ttf.end());
         picky["/picky"] = { "text/html",
-            "<!doctype html><title>Picky</title><style>"
+            "<!doctype html><meta charset=utf-8><title>Picky</title><style>"
             "@font-face { font-family: Used; src: url(/used.ttf) }"
             "@font-face { font-family: Used; src: url(/greek.ttf); unicode-range: U+370-3FF }"
             "@font-face { font-family: Unused; src: url(/unused.ttf) }"

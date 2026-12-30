@@ -7,6 +7,8 @@
 // generated mapping table and NFC (Idna.h); the vendored WPT urltestdata
 // suite passes 893/893, ratcheted in CI.
 
+#include "core/EncodingData.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -39,8 +41,7 @@ struct Url {
     // No part of the address: a document's base URL carries what the queries
     // of the addresses resolved against it are encoded in, which is the
     // document's own encoding ("encoding-parse a URL").
-    enum class QueryEncoding : std::uint8_t { Utf8, Windows1252 };
-    QueryEncoding query_encoding = QueryEncoding::Utf8;
+    TextEncoding query_encoding = TextEncoding::Utf8;
 
     bool is_special() const;
     bool includes_credentials() const { return !username.empty() || !password.empty(); }

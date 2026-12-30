@@ -180,6 +180,7 @@ public:
     }
 
     html::Encoding encoding = html::Encoding::Utf8;
+    LegacyDecoder legacy { html::Encoding::Windows1252 }; // for the encodings that are not Unicode's
     std::string name = "utf-8";
     bool fatal = false;
     bool ignore_bom = false;
@@ -207,25 +208,9 @@ public:
         reset_utf8();
         lead_byte.reset();
         lead_surrogate.reset();
+        legacy.reset();
     }
 };
-
-std::string_view encoding_name(html::Encoding encoding)
-{
-    switch (encoding) {
-    case html::Encoding::Utf8:
-        return "utf-8";
-    case html::Encoding::Utf16Le:
-        return "utf-16le";
-    case html::Encoding::Utf16Be:
-        return "utf-16be";
-    case html::Encoding::Windows1252:
-        return "windows-1252";
-    case html::Encoding::XUserDefined:
-        return "x-user-defined";
-    }
-    return "utf-8";
-}
 
 std::optional<TextDecoderObject*> this_decoder(js::Interpreter& interp, js::Value const& this_value)
 {
@@ -370,20 +355,17 @@ Native decode_bytes(js::Interpreter& interp, TextDecoderObject& decoder, std::sp
         }
         break;
     }
-    case html::Encoding::Windows1252: {
-        std::string_view const text(reinterpret_cast<char const*>(bytes.data()), bytes.size());
-        for (char32_t const code_point : html::decode(text, html::Encoding::Windows1252))
+    default: {
+        std::u32string text;
+        std::string_view const view(reinterpret_cast<char const*>(bytes.data()), bytes.size());
+        failed = !decoder.legacy.decode(view, flush, decoder.fatal, text);
+        for (char32_t const code_point : text)
             emit(code_point);
         break;
     }
-    case html::Encoding::XUserDefined:
-        for (std::uint8_t const byte : bytes)
-            emit(byte < 0x80 ? static_cast<char32_t>(byte) : static_cast<char32_t>(0xF780 + byte - 0x80));
-        break;
     }
     if (failed) {
-        decoder.reset();
-        decoder.do_not_flush = false;
+        // (What the decoder was in the middle of stays for a call that streams on.)
         return interp.throw_type_error("The encoded data was not valid for encoding " + decoder.name);
     }
     return js::Value::string(interp.string(out));
@@ -474,13 +456,14 @@ void install_text_coding(Realm::Internals& in)
                     return std::nullopt;
                 ignore_bom = js::Interpreter::to_boolean(*bom_option);
             }
-            std::optional<html::Encoding> const encoding = html::encoding_from_label(label);
-            if (!encoding)
+            std::optional<html::Encoding> const encoding = text_encoding_from_label(label);
+            if (!encoding || *encoding == html::Encoding::Replacement)
                 return interp.throw_range_error("Failed to construct 'TextDecoder': The encoding label provided ('" + label + "') is invalid.");
             js::Heap::NoCollect const no_collect(interp.heap());
             auto* object = interp.heap().allocate<TextDecoderObject>(internals.prototype("TextDecoder"));
             object->encoding = *encoding;
-            object->name = std::string(encoding_name(*encoding));
+            object->legacy = LegacyDecoder(*encoding);
+            object->name = ascii_lower(text_encoding_name(*encoding));
             object->fatal = fatal;
             object->ignore_bom = ignore_bom;
             return js::Value::object(object);

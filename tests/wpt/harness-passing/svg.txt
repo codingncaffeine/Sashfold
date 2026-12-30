@@ -5683,7 +5683,7 @@ svg/types/scripted/SVGGraphicsElement.getBBox-07.html
 	circle with zero radius
 	display:none rect with negative width does not throw and returns zero bbox
 	ellipse with both rx and ry negative
-	ellipse with no attributes (rx/ry auto both → 0)
+	ellipse with no attributes (rx/ry auto both â†’ 0)
 	ellipse with zero rx (not rendered)
 	ellipse with zero rx and ry
 	ellipse with zero ry (not rendered)
@@ -5737,13 +5737,13 @@ svg/types/scripted/SVGGraphicsElement.getBBox-08.html
 	foreignObject with zero height
 	foreignObject with zero width
 	foreignObject with zero width and height
-	group with translate transform — bbox in group's local coords
+	group with translate transform â€” bbox in group's local coords
 	image with no width/height attributes
 	image with zero height
 	image with zero width
 	image with zero width and height
 	rect with negative width and scale(2) (not rendered)
-	rotated group with zero-dim child — bbox is zero
+	rotated group with zero-dim child â€” bbox is zero
 	zero-dim rect inside rotated group (not rendered)
 	zero-dim rect with translate transform
 	zero-radius circle with translate (not rendered)

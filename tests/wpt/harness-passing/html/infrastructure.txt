@@ -136,6 +136,7 @@ html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html
 	EvalError object
 	File basic
 	Growable SharedArrayBuffer
+	ImageBitmap
 	ImageBitmap 1x1 non-transparent non-black
 	ImageBitmap 1x1 transparent black
 	ImageData 1x1 non-transparent non-black
@@ -185,6 +186,7 @@ html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html
 	Object with non-writable property
 	Object with property on prototype
 	ObjectPrototype must lose its exotic-ness when cloned
+	OffscreenCanvas
 	RangeError object
 	ReferenceError object
 	RegExp empty
@@ -373,16 +375,20 @@ html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html
 	Cannot transfer ArrayBuffer detached while the message was serialized
 	Cannot transfer ImageBitmap detached while the message was serialized
 	Cannot transfer MessagePort detached while the message was serialized
+	Cannot transfer OffscreenCanvas detached while the message was serialized
 	Cannot transfer all objects
 	Cannot transfer the same ArrayBuffer twice
 	Cannot transfer the same ImageBitmap twice
 	Cannot transfer the same MessagePort twice
+	Cannot transfer the same OffscreenCanvas twice
 	Serialize should make the ArrayBuffer detached, so it cannot be transferred again
 	Serialize should make the ImageBitmap detached, so it cannot be transferred again
 	Serialize should make the MessagePort detached, so it cannot be transferred again
+	Serialize should make the OffscreenCanvas detached, so it cannot be transferred again
 	Serialize should throw before a detached ArrayBuffer is found
 	Serialize should throw before a detached ImageBitmap is found
 	Serialize should throw before a detached MessagePort is found
+	Serialize should throw before a detached OffscreenCanvas is found
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html
 	A detached ArrayBuffer cannot be transferred
 	A detached platform object cannot be transferred
@@ -434,6 +440,7 @@ html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.ht
 	EvalError object
 	File basic
 	Growable SharedArrayBuffer
+	ImageBitmap
 	ImageBitmap 1x1 non-transparent non-black
 	ImageBitmap 1x1 transparent black
 	ImageData 1x1 non-transparent non-black
@@ -483,6 +490,7 @@ html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.ht
 	Object with non-writable property
 	Object with property on prototype
 	ObjectPrototype must lose its exotic-ness when cloned
+	OffscreenCanvas
 	RangeError object
 	ReferenceError object
 	RegExp empty

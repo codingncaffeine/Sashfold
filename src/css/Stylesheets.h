@@ -158,7 +158,9 @@ std::vector<SheetSource> collect_stylesheets(dom::Document const& document, net:
     SheetFetcher const& fetch, MediaContext const& media = {}, InlineSheetCheck const& check = {},
     std::vector<LinkSheetOutcome>* links = nullptr);
 
-std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::string_view content_type);
+// A sheet's bytes as UTF-8: by its byte order mark, its Content-Type, its
+// @charset, and for want of those in the encoding of the page that asks.
+std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::string_view content_type, std::string_view page_encoding = {});
 
 // A mark of a style element's text for telling whether it changed: equal
 // texts have equal marks, and a text edited in place — the same length, a

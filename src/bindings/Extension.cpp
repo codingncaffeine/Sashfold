@@ -165,12 +165,12 @@ void install_extension_api(Realm::Internals& in)
         std::optional<ExtensionContext> const whose = internals.hooks.extension ? internals.hooks.extension() : std::nullopt;
         std::optional<net::Url> const own = whose ? net::parse_url(whose->base_address) : std::nullopt;
         std::optional<net::Url> const url = net::parse_url(*address);
-        std::optional<std::string> text;
+        std::optional<FetchedScript> text;
         if (own && url && url->scheme == own->scheme && url->host == own->host && internals.hooks.fetch_script)
             text = internals.hooks.fetch_script(*url, net::RequestGuard {});
         if (!text)
             return interp.throw_error(js::ErrorType::Error, "Failed to execute 'importScripts': The script at '" + *address + "' failed to load.");
-        if (!interp.run_script(*text, url->serialize()).ok)
+        if (!interp.run_script(text->bytes, url->serialize()).ok)
             return std::nullopt;
         return js::Value::undefined();
     })));

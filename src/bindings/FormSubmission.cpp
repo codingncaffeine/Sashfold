@@ -110,15 +110,14 @@ html::Encoding form_encoding(dom::Element const& form)
                 label += c;
                 continue;
             }
-            std::optional<html::Encoding> const named = label.empty() ? std::nullopt : html::encoding_from_label(label);
+            std::optional<html::Encoding> const named = label.empty() ? std::nullopt : text_encoding_from_label(label);
             label.clear();
             if (named)
-                return *named == html::Encoding::Windows1252 ? html::Encoding::Windows1252 : html::Encoding::Utf8;
+                return html::output_encoding(*named);
         }
     }
     // (A document in UTF-16 sends UTF-8: "get an output encoding".)
-    std::optional<html::Encoding> const own = html::encoding_from_label(form.document().encoding);
-    return own && *own == html::Encoding::Windows1252 ? html::Encoding::Windows1252 : html::Encoding::Utf8;
+    return html::output_encoding(text_encoding_from_label(form.document().encoding).value_or(html::Encoding::Utf8));
 }
 
 // Every line break as CR LF.
@@ -274,7 +273,7 @@ bool construct_entry_list(Realm::Internals& in, dom::Element& form, dom::Element
             continue;
         }
         if (type == "hidden" && ascii_ci_equals(name, "_charset_"))
-            add(name, encoding == html::Encoding::Windows1252 ? "windows-1252" : "UTF-8");
+            add(name, std::string(text_encoding_name(encoding)));
         else if (control.is_html("textarea"))
             add(name, wrapped_hard(control, control_value_of(in, control)));
         else if (control.is_html("button"))

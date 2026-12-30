@@ -6,6 +6,7 @@
 // holds a base element with an href, and then it is that href, resolved
 // against the document's own URL.
 
+#include "html/Encoding.h"
 #include "net/Url.h"
 
 namespace sashfold::dom {
@@ -23,6 +24,9 @@ net::Url document_base_url(dom::Document const& document, net::Url const& fallba
 
 // What the queries of the document's addresses are encoded in; the base URL
 // carries it (net::Url::query_encoding).
-net::Url::QueryEncoding query_encoding_of(dom::Document const& document);
+TextEncoding query_encoding_of(dom::Document const& document);
+
+// What an address says of the encoding of the page at it.
+EncodingHints encoding_hints_of(net::Url const& url);
 
 }

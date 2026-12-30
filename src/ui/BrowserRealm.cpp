@@ -20,13 +20,14 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // What a worker asks for: a shared one goes on without its page.
     net::RequestOwner worker_asks = asks;
     worker_asks.stop.reset();
-    hooks.fetch_script = [this, page_url, container, asks, document](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
+    hooks.fetch_script = [this, page_url, container, asks, document](net::Url const& target, net::RequestGuard const& guard) -> std::optional<bindings::FetchedScript> {
         net::RequestOwnerScope const asking(with_asking_frame(asks, document));
         net::FetchResult result = loader.load_subresource(target, page_url, referrer_for(&page_url, target),
             net::ResourceKind::Script, guard, container);
         if (!result.response || result.response->status != 200)
             return std::nullopt;
-        return std::string(result.response->body.begin(), result.response->body.end());
+        std::string const* const type = net::find_header(result.response->headers, "content-type");
+        return bindings::FetchedScript(std::string(result.response->body.begin(), result.response->body.end()), type ? *type : std::string());
     };
     hooks.preflights = true;
     hooks.fetch_resource = [this, page_url, container, asks, document](net::Url const& target, net::ResourceRequest const& request,
@@ -922,7 +923,7 @@ void Browser::Impl::refresh_page(Tab& tab)
             if (kept != tab.sheet_texts.end() && kept->second.size == bytes.size() && kept->second.hash == hash)
                 return css::FetchedSheet { {}, type, kept->second.text };
             ++profile.sheet_decodes;
-            auto text = std::make_shared<std::string const>(css::decode_stylesheet(bytes, type));
+            auto text = std::make_shared<std::string const>(css::decode_stylesheet(bytes, type, tab.document ? tab.document->encoding : std::string()));
             tab.sheet_texts[key] = Tab::KeptSheetText { bytes.size(), hash, text };
             return css::FetchedSheet { {}, type, std::move(text) };
         };
@@ -1176,7 +1177,7 @@ void Browser::Impl::render(Tab& tab)
     if (!html) {
         std::string const shown_url = entry->final_url.serialize();
         if (shown_as == DocumentKind::Text)
-            generated = text_page(shown_url, entry->bytes);
+            generated = text_page(entry->final_url, entry->bytes, type);
         else if (shown_as == DocumentKind::Image)
             generated = image_document_page(shown_url, download_file_name(nullptr, entry->final_url));
         else if (shown_as == DocumentKind::Media)

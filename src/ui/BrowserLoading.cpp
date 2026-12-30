@@ -1190,7 +1190,8 @@ bool Browser::Impl::perform(Pending const& queued)
             if (!result.response) {
                 fail_entry(entry, *inner, result.error);
             } else {
-                set_document(entry, source_page(inner->serialize(), result.response->body));
+                std::string const* const type = net::find_header(result.response->headers, "content-type");
+                set_document(entry, source_page(*inner, result.response->body, type ? *type : std::string()));
                 entry.internal = true;
                 entry.status = result.response->status;
                 entry.from_cache = result.response->from_cache;

@@ -1,5 +1,8 @@
 #include "ui/InternalPages.h"
 
+#include "core/Unicode.h"
+#include "html/DocumentBase.h"
+
 #include "ui/UpdateCheck.h"
 
 namespace sashfold::ui {
@@ -185,9 +188,10 @@ std::string internal_page(std::string_view title, std::string_view body, std::st
 
 namespace {
 
-std::string bytes_as_text(std::vector<std::uint8_t> const& bytes)
+std::string bytes_as_text(std::vector<std::uint8_t> const& bytes, html::EncodingHints hints, std::string_view content_type)
 {
-    return std::string(bytes.begin(), bytes.end());
+    hints.charset = html::charset_of(content_type).value_or("");
+    return to_utf8(html::decode_document_bytes({ reinterpret_cast<char const*>(bytes.data()), bytes.size() }, hints));
 }
 
 } // namespace
@@ -386,16 +390,20 @@ namespace {
 
 } // namespace
 
-std::string source_page(std::string_view url, std::vector<std::uint8_t> const& bytes)
+std::string source_page(net::Url const& url, std::vector<std::uint8_t> const& bytes, std::string_view content_type)
 {
-    std::string body = "<p class=url>view-source: " + html_escape(url) + "</p>";
-    body += "<div class=box><pre>" + html_escape(bytes_as_text(bytes)) + "</pre></div>";
-    return wrap("view-source:" + std::string(url), body);
+    std::string const address = url.serialize();
+    std::string body = "<p class=url>view-source: " + html_escape(address) + "</p>";
+    body += "<div class=box><pre>" + html_escape(bytes_as_text(bytes, html::encoding_hints_of(url), content_type)) + "</pre></div>";
+    return wrap("view-source:" + address, body);
 }
 
-std::string text_page(std::string_view title, std::vector<std::uint8_t> const& bytes)
+std::string text_page(net::Url const& url, std::vector<std::uint8_t> const& bytes, std::string_view content_type)
 {
-    return wrap(title, "<pre>" + html_escape(bytes_as_text(bytes)) + "</pre>");
+    // (Text has no way to say it is UTF-8, so it need not.)
+    html::EncodingHints hints = html::encoding_hints_of(url);
+    hints.web = false;
+    return wrap(url.serialize(), "<pre>" + html_escape(bytes_as_text(bytes, hints, content_type)) + "</pre>");
 }
 
 std::string image_document_page(std::string_view url, std::string_view title)

@@ -167,6 +167,8 @@ add_library(sashfold_core STATIC
   src/core/Png.cpp
   src/core/RoundRect.cpp
   src/core/Timeline.cpp
+  src/core/TextEncoding.cpp
+  src/core/EncodingData.cpp
   src/core/Unicode.cpp
   src/core/Zip.cpp
   src/crypto/Aes.cpp
@@ -500,6 +502,7 @@ add_library(sashfold_core STATIC
   src/wasm/Validator.cpp
   src/html/DocumentBase.cpp
   src/html/Encoding.cpp
+  src/html/EncodingGuess.cpp
   src/html/InputStream.cpp
   src/html/PreloadScanner.cpp
   src/html/Serializer.cpp

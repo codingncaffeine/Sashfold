@@ -42,7 +42,7 @@ namespace {
 net::Url utf8_base(Realm::Internals& in)
 {
     net::Url base = in.base_url();
-    base.query_encoding = net::Url::QueryEncoding::Utf8;
+    base.query_encoding = TextEncoding::Utf8;
     return base;
 }
 

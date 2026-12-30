@@ -7,6 +7,7 @@
 // and need nothing the engine cannot already do.
 
 #include "core/Bitmap.h"
+#include "net/Url.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -78,11 +79,12 @@ std::string extension_blocked_page(std::string_view url, std::string_view extens
 std::string about_sashfold_page(std::string_view newer_version = {}, bool update_checks = false, bool update_waits = false,
     bool update_installs = false);
 
-// The raw bytes of a document as escaped, preformatted text.
-std::string source_page(std::string_view url, std::vector<std::uint8_t> const& bytes);
+// The bytes of a document as escaped, preformatted text, in the encoding the
+// document itself is read in: its Content-Type's, its own, or the likeliest.
+std::string source_page(net::Url const& url, std::vector<std::uint8_t> const& bytes, std::string_view content_type);
 
 // Plain text, shown preformatted.
-std::string text_page(std::string_view title, std::vector<std::uint8_t> const& bytes);
+std::string text_page(net::Url const& url, std::vector<std::uint8_t> const& bytes, std::string_view content_type);
 
 // A picture opened on its own (HTML §7.4.5, an image document): the
 // picture at `url`, at most the window's size, centered on a dark ground,

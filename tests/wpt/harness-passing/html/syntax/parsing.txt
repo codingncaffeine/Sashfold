@@ -5368,6 +5368,8 @@ html/syntax/parsing/math-parse03.html
 	p in annotation-xml encoding=foo moves to be child of DIV
 	p in annotation-xml encoding=text/html stays as child of annotation-xml
 	p in annotation-xml moves to be child of DIV
+html/syntax/parsing/meta-inhead-insertion-mode.html
+	Encoding specified in the 'charset' attribute should have precedence over 'content' attribute.
 html/syntax/parsing/misnested-form-in-template.html
 	Testing parsing of misnested <form> tags inside <template>
 html/syntax/parsing/named-character-references.html
@@ -7611,6 +7613,8 @@ html/syntax/parsing/newline-normalization-cr-then-lf.html
 	Text content: \\r\\n collapses to single newline
 html/syntax/parsing/no-doctype-name.html
 	Doctype without root name should have the empty string as the name.
+html/syntax/parsing/quotes-in-meta.html
+	quotes-in-meta
 html/syntax/parsing/template/additions-to-foster-parenting/template-is-a-foster-parent-element.html
 	Template is a foster parent element. Test <table> immediately below <template>
 	Template is a foster parent element. Test <template> element without <table>

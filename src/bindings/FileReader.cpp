@@ -69,30 +69,6 @@ void fire(Realm::Internals& in, FileReaderObject& reader, std::string_view type,
     in.dispatch(*event, &reader);
 }
 
-// The charset parameter of a MIME type, if it has one.
-std::optional<std::string> charset_of(std::string_view type)
-{
-    std::size_t at = 0;
-    while ((at = type.find(';', at)) != std::string_view::npos) {
-        ++at;
-        while (at < type.size() && (type[at] == ' ' || type[at] == '\t'))
-            ++at;
-        std::size_t const equals = type.find('=', at);
-        if (equals == std::string_view::npos)
-            return std::nullopt;
-        std::string name(type.substr(at, equals - at));
-        for (char& c : name)
-            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
-        std::size_t const end = type.find(';', equals);
-        std::string_view value = type.substr(equals + 1, end == std::string_view::npos ? std::string_view::npos : end - equals - 1);
-        if (!value.empty() && value.front() == '"' && value.size() >= 2 && value.back() == '"')
-            value = value.substr(1, value.size() - 2);
-        if (name == "charset")
-            return std::string(value);
-    }
-    return std::nullopt;
-}
-
 std::string base64(std::span<std::uint8_t const> bytes)
 {
     static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -146,10 +122,10 @@ Native package(Realm::Internals& in, ReadAs kind, std::vector<std::uint8_t> cons
         html::Encoding encoding = html::Encoding::Utf8;
         std::optional<html::Encoding> named;
         if (label)
-            named = html::encoding_from_label(*label);
+            named = text_encoding_from_label(*label);
         if (!named) {
-            if (std::optional<std::string> const charset = charset_of(type))
-                named = html::encoding_from_label(*charset);
+            if (std::optional<std::string> const charset = html::charset_of(type))
+                named = text_encoding_from_label(*charset);
         }
         if (named)
             encoding = *named;

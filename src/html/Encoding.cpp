@@ -1,10 +1,9 @@
 #include "html/Encoding.h"
 
 #include "core/Unicode.h"
+#include "html/EncodingGuess.h"
 
 #include <algorithm>
-#include <algorithm>
-#include <array>
 #include <vector>
 
 namespace sashfold::html {
@@ -20,47 +19,6 @@ char to_lower_byte(unsigned char byte)
 {
     return static_cast<char>(byte >= 'A' && byte <= 'Z' ? byte + 0x20 : byte);
 }
-
-struct LabelEntry {
-    std::string_view label;
-    Encoding encoding;
-};
-
-// The Encoding standard's labels for the encodings we implement.
-constexpr std::array<LabelEntry, 32> label_table { {
-    { "ansi_x3.4-1968", Encoding::Windows1252 },
-    { "ascii", Encoding::Windows1252 },
-    { "cp1252", Encoding::Windows1252 },
-    { "cp819", Encoding::Windows1252 },
-    { "csisolatin1", Encoding::Windows1252 },
-    { "csunicode", Encoding::Utf16Le },
-    { "ibm819", Encoding::Windows1252 },
-    { "iso-10646-ucs-2", Encoding::Utf16Le },
-    { "iso-8859-1", Encoding::Windows1252 },
-    { "iso-ir-100", Encoding::Windows1252 },
-    { "iso8859-1", Encoding::Windows1252 },
-    { "iso88591", Encoding::Windows1252 },
-    { "iso_8859-1", Encoding::Windows1252 },
-    { "iso_8859-1:1987", Encoding::Windows1252 },
-    { "l1", Encoding::Windows1252 },
-    { "latin1", Encoding::Windows1252 },
-    { "ucs-2", Encoding::Utf16Le },
-    { "unicode", Encoding::Utf16Le },
-    { "unicode-1-1-utf-8", Encoding::Utf8 },
-    { "unicode11utf8", Encoding::Utf8 },
-    { "unicode20utf8", Encoding::Utf8 },
-    { "unicodefeff", Encoding::Utf16Le },
-    { "unicodefffe", Encoding::Utf16Be },
-    { "us-ascii", Encoding::Windows1252 },
-    { "utf-16", Encoding::Utf16Le },
-    { "utf-16be", Encoding::Utf16Be },
-    { "utf-16le", Encoding::Utf16Le },
-    { "utf-8", Encoding::Utf8 },
-    { "utf8", Encoding::Utf8 },
-    { "windows-1252", Encoding::Windows1252 },
-    { "x-cp1252", Encoding::Windows1252 },
-    { "x-unicode20utf8", Encoding::Utf8 },
-} };
 
 // The prescan's "get an attribute". Returns false when there is no further
 // attribute; leaves `position` on the byte that ended the scan.
@@ -259,72 +217,50 @@ std::u32string decode_utf16(std::string_view bytes, bool big_endian)
     return out;
 }
 
-std::u32string decode_windows_1252(std::string_view bytes)
-{
-    std::u32string out;
-    out.reserve(bytes.size());
-    for (char const c : bytes) {
-        unsigned char const byte = static_cast<unsigned char>(c);
-        if (byte >= 0x80 && byte <= 0x9F)
-            out.push_back(windows_1252_character(byte));
-        else
-            out.push_back(byte);
-    }
-    return out;
-}
-
 } // namespace
 
-std::string encode_for_form(std::string_view utf8, Encoding encoding)
+// The charset parameter of a MIME type, if it has one.
+std::optional<std::string> charset_of(std::string_view content_type)
 {
-    if (encoding != Encoding::Windows1252)
-        return std::string(utf8);
-    std::string out;
-    for (char32_t const c : decode_utf8(utf8)) {
-        if (std::optional<unsigned char> const byte = windows_1252_byte(c))
-            out += static_cast<char>(*byte);
-        else
-            out += "&#" + std::to_string(static_cast<std::uint32_t>(c)) + ";";
+    std::size_t at = 0;
+    while ((at = content_type.find(';', at)) != std::string_view::npos) {
+        ++at;
+        while (at < content_type.size() && (content_type[at] == ' ' || content_type[at] == '\t'))
+            ++at;
+        std::size_t const equals = content_type.find('=', at);
+        if (equals == std::string_view::npos)
+            return std::nullopt;
+        std::string name(content_type.substr(at, equals - at));
+        for (char& c : name)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        std::size_t const end = content_type.find(';', equals);
+        std::string_view value = content_type.substr(equals + 1, end == std::string_view::npos ? std::string_view::npos : end - equals - 1);
+        if (!value.empty() && value.front() == '"' && value.size() >= 2 && value.back() == '"')
+            value = value.substr(1, value.size() - 2);
+        if (name == "charset")
+            return std::string(value);
     }
-    return out;
-}
-
-std::optional<Encoding> encoding_from_label(std::string_view label)
-{
-    while (!label.empty() && is_ascii_whitespace_byte(static_cast<unsigned char>(label.front())))
-        label.remove_prefix(1);
-    while (!label.empty() && is_ascii_whitespace_byte(static_cast<unsigned char>(label.back())))
-        label.remove_suffix(1);
-    std::string lowered;
-    lowered.reserve(label.size());
-    for (char const c : label)
-        lowered += to_lower_byte(static_cast<unsigned char>(c));
-    for (LabelEntry const& entry : label_table) {
-        if (entry.label == lowered)
-            return entry.encoding;
-    }
-    if (lowered == "x-user-defined")
-        return Encoding::XUserDefined;
     return std::nullopt;
 }
 
-std::string_view encoding_standard_name(Encoding encoding)
+Encoding output_encoding(Encoding encoding)
 {
-    switch (encoding) {
-    case Encoding::Utf8: return "UTF-8";
-    case Encoding::Utf16Le: return "UTF-16LE";
-    case Encoding::Utf16Be: return "UTF-16BE";
-    case Encoding::Windows1252: return "windows-1252";
-    case Encoding::XUserDefined: return "x-user-defined";
-    }
-    return "UTF-8";
+    return encoding == Encoding::Replacement || encoding == Encoding::Utf16Be || encoding == Encoding::Utf16Le ? Encoding::Utf8 : encoding;
 }
 
-std::optional<Encoding> prescan_for_encoding(std::string_view bytes)
+std::string encode_for_form(std::string_view utf8, Encoding encoding)
 {
-    if (bytes.size() > 1024)
-        bytes = bytes.substr(0, 1024);
+    if (output_encoding(encoding) == Encoding::Utf8)
+        return std::string(utf8);
+    return encode_legacy(decode_utf8(utf8), encoding, [](char32_t missing, std::string& out) {
+        out += "&#" + std::to_string(static_cast<std::uint32_t>(missing)) + ";";
+    });
+}
 
+// The prescan over all the bytes given. `past_text`: what a script, a style
+// sheet or a title holds is no markup, and passed over.
+static std::optional<Encoding> scan_for_encoding(std::string_view bytes, bool past_text)
+{
     std::size_t position = 0;
     while (position < bytes.size()) {
         if (starts_with_ci(bytes, position, "<!--")) {
@@ -357,13 +293,13 @@ std::optional<Encoding> prescan_for_encoding(std::string_view bytes)
                 } else if (name == "content") {
                     if (!charset) {
                         if (std::optional<std::string> extracted = extract_charset_from_content(value)) {
-                            charset = encoding_from_label(*extracted);
+                            charset = text_encoding_from_label(*extracted);
                             if (charset)
                                 need_pragma = true;
                         }
                     }
                 } else if (name == "charset") {
-                    charset = encoding_from_label(value);
+                    charset = text_encoding_from_label(value);
                     need_pragma = false;
                 }
             }
@@ -382,14 +318,20 @@ std::optional<Encoding> prescan_for_encoding(std::string_view bytes)
                 || (bytes[position + 1] == '/' && position + 2 < bytes.size()
                     && (bytes[position + 2] | 0x20) >= 'a' && (bytes[position + 2] | 0x20) <= 'z'))) {
             // A tag: skip to the first whitespace or ">", then drain attributes.
+            std::string tag;
             while (position < bytes.size()
                 && !is_ascii_whitespace_byte(static_cast<unsigned char>(bytes[position]))
                 && bytes[position] != '>')
-                ++position;
+                tag += to_lower_byte(static_cast<unsigned char>(bytes[position++]));
             std::string name;
             std::string value;
             while (prescan_get_attribute(bytes, position, name, value)) { }
             ++position;
+            if (past_text && (tag == "<script" || tag == "<style" || tag == "<title" || tag == "<textarea" || tag == "<noscript")) {
+                std::string const closing = "</" + tag.substr(1);
+                while (position < bytes.size() && !starts_with_ci(bytes, position, closing))
+                    ++position;
+            }
             continue;
         }
         if (position + 1 < bytes.size() && bytes[position] == '<'
@@ -405,22 +347,46 @@ std::optional<Encoding> prescan_for_encoding(std::string_view bytes)
     return std::nullopt;
 }
 
-SniffedEncoding sniff_encoding(std::string_view bytes)
+std::optional<Encoding> prescan_for_encoding(std::string_view bytes)
 {
-    auto const byte_at = [&](std::size_t i) { return static_cast<unsigned char>(bytes[i]); };
-    if (bytes.size() >= 3 && byte_at(0) == 0xEF && byte_at(1) == 0xBB && byte_at(2) == 0xBF)
-        return { Encoding::Utf8, 3 };
-    if (bytes.size() >= 2 && byte_at(0) == 0xFE && byte_at(1) == 0xFF)
-        return { Encoding::Utf16Be, 2 };
-    if (bytes.size() >= 2 && byte_at(0) == 0xFF && byte_at(1) == 0xFE)
-        return { Encoding::Utf16Le, 2 };
+    return scan_for_encoding(bytes.substr(0, 1024), false);
+}
 
+// The encoding a byte order mark says, and its length; no length for none.
+static SniffedEncoding marked_encoding(std::string_view bytes)
+{
+    if (bytes.starts_with("\xEF\xBB\xBF"))
+        return { Encoding::Utf8, 3 };
+    if (bytes.starts_with("\xFE\xFF"))
+        return { Encoding::Utf16Be, 2 };
+    if (bytes.starts_with("\xFF\xFE"))
+        return { Encoding::Utf16Le, 2 };
+    return { Encoding::Utf8, 0 };
+}
+
+SniffedEncoding sniff_encoding(std::string_view bytes, EncodingHints const& hints)
+{
+    if (SniffedEncoding const marked = marked_encoding(bytes); marked.bom_length != 0)
+        return marked;
+    if (std::optional<Encoding> const named = text_encoding_from_label(hints.charset))
+        return { *named, 0 };
     if (std::optional<Encoding> prescanned = prescan_for_encoding(bytes))
         return { *prescanned, 0 };
-
+    // A meta element further down changes the encoding when the parser comes
+    // to it ("change the encoding"); all the bytes are here, so it is found now.
+    if (std::optional<Encoding> const later = scan_for_encoding(bytes, true))
+        return { *later, 0 };
+    if (hints.parent)
+        return { *hints.parent, 0 };
     if (is_valid_utf8(bytes))
-        return { Encoding::Utf8, 0 };
-    return { Encoding::Windows1252, 0 };
+        return { hints.web ? Encoding::Windows1252 : Encoding::Utf8, 0 };
+    return { guess_encoding(bytes, hints.domain), 0 };
+}
+
+std::u32string decode_marked(std::string_view bytes, Encoding fallback)
+{
+    SniffedEncoding const marked = marked_encoding(bytes);
+    return decode(bytes.substr(marked.bom_length), marked.bom_length != 0 ? marked.encoding : fallback);
 }
 
 std::u32string decode(std::string_view bytes, Encoding encoding)
@@ -432,16 +398,18 @@ std::u32string decode(std::string_view bytes, Encoding encoding)
         return decode_utf16(bytes, false);
     case Encoding::Utf16Be:
         return decode_utf16(bytes, true);
-    case Encoding::Windows1252:
-    case Encoding::XUserDefined:
-        return decode_windows_1252(bytes);
+    default: {
+        std::u32string out;
+        out.reserve(bytes.size());
+        LegacyDecoder(encoding).decode(bytes, true, false, out);
+        return out;
     }
-    return {};
+    }
 }
 
-std::u32string decode_document_bytes(std::string_view bytes)
+std::u32string decode_document_bytes(std::string_view bytes, EncodingHints const& hints)
 {
-    SniffedEncoding const sniffed = sniff_encoding(bytes);
+    SniffedEncoding const sniffed = sniff_encoding(bytes, hints);
     return decode(bytes.substr(sniffed.bom_length), sniffed.encoding);
 }
 

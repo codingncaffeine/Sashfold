@@ -1318,7 +1318,7 @@ std::u32string decode(std::string_view bytes, std::string_view charset)
     if (bytes.size() >= 2 && byte(0) == 0xFE && byte(1) == 0xFF)
         return html::decode(bytes.substr(2), html::Encoding::Utf16Be);
     if (!charset.empty()) {
-        if (std::optional<html::Encoding> const named = html::encoding_from_label(charset))
+        if (std::optional<html::Encoding> const named = text_encoding_from_label(charset))
             return html::decode(bytes, *named == html::Encoding::XUserDefined ? html::Encoding::Windows1252 : *named);
     }
     // No mark: "<?" in 16-bit units says which way round they are.
@@ -1330,11 +1330,11 @@ std::u32string decode(std::string_view bytes, std::string_view charset)
         std::size_t const end = bytes.find("?>");
         if (end != std::string_view::npos) {
             std::string_view const label = pseudo_attribute(bytes.substr(0, end), "encoding");
-            if (std::optional<html::Encoding> const named = html::encoding_from_label(label)) {
+            if (std::optional<html::Encoding> const named = text_encoding_from_label(label)) {
                 // A 16-bit encoding named in bytes that read as ASCII is
                 // not what the bytes are in.
-                if (*named == html::Encoding::Windows1252 || *named == html::Encoding::XUserDefined)
-                    return html::decode(bytes, html::Encoding::Windows1252);
+                if (*named != html::Encoding::Utf16Le && *named != html::Encoding::Utf16Be)
+                    return html::decode(bytes, *named == html::Encoding::XUserDefined ? html::Encoding::Windows1252 : *named);
             }
         }
     }
@@ -1421,10 +1421,11 @@ bool is_xml_type(std::string_view content_type)
     return essence == "text/xml" || essence == "application/xml" || essence.ends_with("+xml");
 }
 
-void parse_document_of_type(dom::Document& document, std::string_view bytes, std::string_view content_type, html::ScriptRunner* runner)
+void parse_document_of_type(dom::Document& document, std::string_view bytes, std::string_view content_type, html::ScriptRunner* runner, html::EncodingHints hints)
 {
     if (!is_xml_type(content_type)) {
-        html::parse_document_bytes_into(document, bytes, runner);
+        hints.charset = charset_of(content_type);
+        html::parse_document_bytes_into(document, bytes, runner, hints);
         return;
     }
     document.content_type = lowered_essence(content_type);

@@ -392,6 +392,13 @@ FileAPI/file/send-file-form-controls.html
 	Upload file-for-upload-in-form-NUL-[ ].txt (ASCII) in UTF-8 form
 	Upload file-for-upload-in-form-SPACE-[ ].txt (ASCII) in UTF-8 form
 	Upload file-for-upload-in-form-VT-[].txt (ASCII) in UTF-8 form
+FileAPI/file/send-file-form-iso-2022-jp.html
+	Upload file-for-upload-in-form-ABC~‾¥≈¤･・•∙·☼★星🌟星★☼·∙•・･¤≈¥‾~XYZ.txt (Unicode) in ISO-2022-JP form
+	Upload file-for-upload-in-form-â˜ºðŸ˜‚.txt (windows-1252) in ISO-2022-JP form
+	Upload file-for-upload-in-form-★星★.txt (JIS X 0201 and JIS X 0208) in ISO-2022-JP form
+	Upload file-for-upload-in-form-☺😂.txt (Unicode) in ISO-2022-JP form
+	Upload file-for-upload-in-form-.txt (x-user-defined) in ISO-2022-JP form
+	Upload file-for-upload-in-form.txt (ASCII) in ISO-2022-JP form
 FileAPI/file/send-file-form-punctuation.html
 	Upload "file-for-upload-in-form-double-quoted.txt" (ASCII) in UTF-8 form
 	Upload 'file-for-upload-in-form-single-quoted.txt' (ASCII) in UTF-8 form
@@ -434,6 +441,13 @@ FileAPI/file/send-file-form-windows-1252.html
 	Upload file-for-upload-in-form-☺😂.txt (Unicode) in windows-1252 form
 	Upload file-for-upload-in-form-.txt (x-user-defined) in windows-1252 form
 	Upload file-for-upload-in-form.txt (ASCII) in windows-1252 form
+FileAPI/file/send-file-form-x-user-defined.html
+	Upload file-for-upload-in-form-ABC~‾¥≈¤･・•∙·☼★星🌟星★☼·∙•・･¤≈¥‾~XYZ.txt (Unicode) in x-user-defined form
+	Upload file-for-upload-in-form-â˜ºðŸ˜‚.txt (windows-1252) in x-user-defined form
+	Upload file-for-upload-in-form-★星★.txt (JIS X 0201 and JIS X 0208) in x-user-defined form
+	Upload file-for-upload-in-form-☺😂.txt (Unicode) in x-user-defined form
+	Upload file-for-upload-in-form-.txt (x-user-defined) in x-user-defined form
+	Upload file-for-upload-in-form.txt (ASCII) in x-user-defined form
 FileAPI/file/send-file-form.html
 	Upload file-for-upload-in-form.txt (ASCII) in UTF-8 form
 FileAPI/fileReader.any.html

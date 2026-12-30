@@ -289,16 +289,27 @@ enum class FramePoint : std::uint8_t { Start, Read, End, Gone };
 // own document asks.
 dom::Element const* asking_frame();
 
+// The bytes of a script, and its Content-Type (empty when it had none).
+struct FetchedScript {
+    FetchedScript(std::string source, std::string type = {})
+        : bytes(std::move(source))
+        , content_type(std::move(type))
+    {
+    }
+    std::string bytes;
+    std::string content_type;
+};
+
 struct HostHooks {
     // HTML's cross-origin isolated capability (COOP + COEP): the realm
     // shows SharedArrayBuffer, says so in crossOriginIsolated, and may post
     // shared memory to the agents of its cluster.
     bool cross_origin_isolated = false;
     // A classic script's source for <script src=…>, fetched on the page's
-    // behalf and decoded to UTF-8; nullopt when it cannot be had. The
+    // behalf, with the type it came as; nullopt when it cannot be had. The
     // guard is the page's policy's say on the URL and on every redirect
     // hop: a host honours it before any request leaves.
-    std::function<std::optional<std::string>(net::Url const&, net::RequestGuard const&)> fetch_script;
+    std::function<std::optional<FetchedScript>(net::Url const&, net::RequestGuard const&)> fetch_script;
     // A request a script makes — fetch(), XMLHttpRequest, a module graph —
     // carried out on the page's behalf: the method, headers and body as
     // given, cookies only when the request allows them, the guard honoured

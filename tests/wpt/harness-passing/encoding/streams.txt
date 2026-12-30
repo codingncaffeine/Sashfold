@@ -12,6 +12,7 @@ encoding/streams/decode-attributes.any.html
 	constructing with a non-stringifiable encoding should throw
 	constructing with an invalid encoding should throw
 	encoding attribute should have correct value for 'ascii'
+	encoding attribute should have correct value for 'iso-8859-2'
 	encoding attribute should have correct value for 'unicode-1-1-utf-8'
 	encoding attribute should have correct value for 'utf-16'
 	setting fatal to '' should set the attribute to false
@@ -57,10 +58,17 @@ encoding/streams/decode-incomplete-input.any.html
 	incomplete input with error mode "fatal" should error the stream
 	incomplete input with error mode "replacement" should end with a replacement character
 encoding/streams/decode-non-utf8.any.html
+	TextDecoderStream should be able to decode ISO-2022-JP
+	TextDecoderStream should be able to decode ISO-8859-14
+	TextDecoderStream should be able to decode Shift_JIS
 	TextDecoderStream should be able to decode UTF-16BE
 	TextDecoderStream should be able to decode UTF-16LE
+	TextDecoderStream should be able to decode invalid sequences in ISO-2022-JP
+	TextDecoderStream should be able to decode invalid sequences in Shift_JIS
 	TextDecoderStream should be able to decode invalid sequences in UTF-16BE
 	TextDecoderStream should be able to decode invalid sequences in UTF-16LE
+	TextDecoderStream should be able to reject invalid sequences in ISO-2022-JP
+	TextDecoderStream should be able to reject invalid sequences in Shift_JIS
 	TextDecoderStream should be able to reject invalid sequences in UTF-16BE
 	TextDecoderStream should be able to reject invalid sequences in UTF-16LE
 encoding/streams/decode-split-character.any.html

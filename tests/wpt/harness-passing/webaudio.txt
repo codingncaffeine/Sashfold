@@ -1384,6 +1384,8 @@ webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-gra
 	Executing "Test setting the source buffer after starting the grain"
 webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-loop-short-duration.html
 	audiobuffersource-loop-short-duration
+webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-multi-channels.html
+	AudioBufferSourceNode 5.1 channel playback verification
 webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-null.html
 	ABSN with null buffer
 webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-one-sample-loop.html

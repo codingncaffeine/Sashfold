@@ -6,6 +6,7 @@
 // <script> is handed over as its end tag is processed, the parser paused.
 
 #include "dom/Dom.h"
+#include "html/Encoding.h"
 #include "html/Token.h"
 #include "html/Tokenizer.h"
 
@@ -245,7 +246,8 @@ std::unique_ptr<dom::Document> parse_document_bytes(std::string_view bytes);
 // created over it can run the page's scripts while it is being parsed.
 // With a runner, scripting is on.
 void parse_document_into(dom::Document&, std::u32string code_points, ScriptRunner* runner = nullptr);
-void parse_document_bytes_into(dom::Document&, std::string_view bytes, ScriptRunner* runner = nullptr);
+// `hints`: what is known of the bytes beside themselves.
+void parse_document_bytes_into(dom::Document&, std::string_view bytes, ScriptRunner* runner = nullptr, EncodingHints const& hints = {});
 
 struct FragmentParseResult {
     std::unique_ptr<dom::Document> document;

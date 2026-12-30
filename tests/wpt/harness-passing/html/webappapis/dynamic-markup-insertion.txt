@@ -131,6 +131,8 @@ html/webappapis/dynamic-markup-insertion/document-write/iframe_010.html
 	document.write plaintext
 html/webappapis/dynamic-markup-insertion/document-write/module-delayed.html
 	async document.write in a module
+html/webappapis/dynamic-markup-insertion/document-write/module-dynamic-import.html
+	document.write in an imported module
 html/webappapis/dynamic-markup-insertion/document-write/module-static-import-delayed.html
 	document.write in an imported module
 html/webappapis/dynamic-markup-insertion/document-write/module-static-import.html
@@ -138,6 +140,8 @@ html/webappapis/dynamic-markup-insertion/document-write/module-static-import.htm
 html/webappapis/dynamic-markup-insertion/document-write/module-tla-delayed.html
 	document.write in an imported module
 html/webappapis/dynamic-markup-insertion/document-write/module-tla-immediate-promise.html
+	document.write in an imported module
+html/webappapis/dynamic-markup-insertion/document-write/module-tla-import.html
 	document.write in an imported module
 html/webappapis/dynamic-markup-insertion/document-write/module-tla-promise.html
 	document.write in an imported module
@@ -275,6 +279,8 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-
 	document.open in XHTML
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-03.html
 	document.open and no singleton replacement
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/encoding.window.html
+	doucment.open() and the document's encoding
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/event-listeners.window.html
 	Custom event listeners are NOT to be removed from Window for a Window-less document (DOMParser)
 	Custom event listeners are NOT to be removed from Window for a Window-less document (XMLHttpRequest)

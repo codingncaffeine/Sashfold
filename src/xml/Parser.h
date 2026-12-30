@@ -80,7 +80,7 @@ bool is_xml_type(std::string_view content_type);
 // for: this one for an XML type (the charset the type names coming before
 // the document's own declaration), HTML's for every other.
 void parse_document_of_type(dom::Document& document, std::string_view bytes, std::string_view content_type,
-    html::ScriptRunner* runner = nullptr);
+    html::ScriptRunner* runner = nullptr, html::EncodingHints hints = {});
 
 // Whether a string is a Name, and a QName with at most one colon between
 // two names (XML §2.3, Namespaces §4).

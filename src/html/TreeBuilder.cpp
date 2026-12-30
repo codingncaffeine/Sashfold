@@ -2751,10 +2751,11 @@ void parse_document_into(Document& document, std::u32string code_points, ScriptR
     builder.run(tokenizer);
 }
 
-void parse_document_bytes_into(Document& document, std::string_view bytes, ScriptRunner* runner)
+void parse_document_bytes_into(Document& document, std::string_view bytes, ScriptRunner* runner, EncodingHints const& hints)
 {
-    document.encoding = encoding_standard_name(sniff_encoding(bytes).encoding);
-    parse_document_into(document, decode_document_bytes(bytes), runner);
+    SniffedEncoding const sniffed = sniff_encoding(bytes, hints);
+    document.encoding = text_encoding_name(sniffed.encoding);
+    parse_document_into(document, decode(bytes.substr(sniffed.bom_length), sniffed.encoding), runner);
 }
 
 FragmentParseResult parse_fragment(std::u32string code_points, std::string_view context_namespace,

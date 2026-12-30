@@ -11608,7 +11608,6 @@ css/css-inline/text-box-trim/text-box-trim-half-leading-block-box-006.html
 css/css-inline/text-box-trim/text-box-trim-height-001.html
 css/css-inline/text-box-trim/text-box-trim-height-002.html
 css/css-inline/text-box-trim/text-box-trim-initial-letter-end-001.html
-css/css-inline/text-box-trim/text-box-trim-initial-letter-start-001.html
 css/css-inline/text-box-trim/text-box-trim-inline-box-001.html?class=auto
 css/css-inline/text-box-trim/text-box-trim-inline-box-001.html?class=cap
 css/css-inline/text-box-trim/text-box-trim-inline-box-001.html?class=ex

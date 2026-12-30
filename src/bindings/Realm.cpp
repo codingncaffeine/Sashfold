@@ -1280,7 +1280,7 @@ net::Url const& Realm::Internals::base_url() const
     if (document == nullptr)
         return fallback;
     if (!document->may_have_base()) {
-        net::Url::QueryEncoding const encoding = html::query_encoding_of(*document);
+        TextEncoding const encoding = html::query_encoding_of(*document);
         if (fallback.query_encoding == encoding)
             return fallback;
         base_url_encoded = fallback;
@@ -1682,6 +1682,35 @@ void Realm::Internals::run_inserted_scripts()
     }
 }
 
+namespace {
+
+// "Fetch a classic script", its last step: the text in the encoding a byte
+// order mark says, else the Content-Type, else the element's charset, else
+// the document's own.
+std::string classic_script_text(FetchedScript fetched, std::string const& charset, std::string const& document_encoding)
+{
+    std::string_view bytes = fetched.bytes;
+    std::optional<html::Encoding> encoding;
+    if (bytes.starts_with("\xEF\xBB\xBF")) {
+        encoding = html::Encoding::Utf8;
+        bytes.remove_prefix(3);
+    } else if (bytes.starts_with("\xFE\xFF") || bytes.starts_with("\xFF\xFE")) {
+        encoding = bytes[0] == '\xFE' ? html::Encoding::Utf16Be : html::Encoding::Utf16Le;
+        bytes.remove_prefix(2);
+    }
+    if (std::optional<std::string> const named = html::charset_of(fetched.content_type); !encoding && named)
+        encoding = text_encoding_from_label(*named);
+    if (!encoding)
+        encoding = text_encoding_from_label(charset);
+    if (!encoding)
+        encoding = text_encoding_from_label(document_encoding);
+    if (encoding.value_or(html::Encoding::Utf8) != html::Encoding::Utf8)
+        return to_utf8(html::decode(bytes, *encoding));
+    return bytes.size() == fetched.bytes.size() ? std::move(fetched.bytes) : std::string(bytes);
+}
+
+}
+
 void Realm::Internals::prepare_script(dom::Element& script, bool from_parser, Internals* world)
 {
     // §4.12.1.1, the parts a classic script needs.
@@ -1764,14 +1793,14 @@ void Realm::Internals::prepare_script(dom::Element& script, bool from_parser, In
         // The address is settled now, against the base as it stands.
         std::optional<net::Url> const resolved = src->value.empty() ? std::nullopt : net::parse_url(src->value, &base_url());
         auto fetch_and_run = [this, &script, resolved, written = src->value, nonce, from_parser] {
-            std::optional<std::string> fetched;
+            std::optional<FetchedScript> fetched;
             if (resolved && resolved->scheme == "blob") {
                 // A script at a blob: URL is read out of the blob URL store,
                 // under the page's policy as any other address is.
                 net::RequestGuard const guard = request_guard(net::ResourceKind::Script, nonce, from_parser);
                 auto const entry = agent.blob_urls.find(resolved->serialize(true));
                 if (entry != agent.blob_urls.end() && !(guard.refusal && guard.refusal(*resolved, false)))
-                    fetched = std::string(entry->second.bytes.begin(), entry->second.bytes.end());
+                    fetched = FetchedScript(std::string(entry->second.bytes.begin(), entry->second.bytes.end()), entry->second.type);
             } else if (resolved && hooks.fetch_script) {
                 fetched = hooks.fetch_script(*resolved, request_guard(net::ResourceKind::Script, nonce, from_parser));
             }
@@ -1782,10 +1811,7 @@ void Realm::Internals::prepare_script(dom::Element& script, bool from_parser, In
                 return;
             }
             ++stats.external_fetched;
-            std::string source = std::move(*fetched);
-            // A byte-order mark is not source text.
-            if (source.starts_with("\xEF\xBB\xBF"))
-                source.erase(0, 3);
+            std::string source = classic_script_text(std::move(*fetched), attribute_or_empty(script, "charset"), document->encoding);
             std::string name = resolved->serialize();
             bool const deferred = from_parser && (script.has_attribute("defer") || script.has_attribute("async"));
             if (deferred) {
@@ -3293,7 +3319,7 @@ void Realm::parse_document(std::string_view bytes, std::string_view content_type
     Internals& in = *m_internals;
     in.document_content_type = content_type.empty() ? std::string("text/html") : mime_essence(content_type);
     in.document->xml = xml::is_xml_type(in.document_content_type);
-    xml::parse_document_of_type(*in.document, bytes, content_type, scripting ? this : nullptr);
+    xml::parse_document_of_type(*in.document, bytes, content_type, scripting ? this : nullptr, html::encoding_hints_of(in.url));
 }
 
 void Realm::run_script(dom::Element& script)
@@ -3876,20 +3902,11 @@ std::string page_around(FrameDocument const& answer, std::string const& essence)
         || essence == "application/ecmascript" || essence == "application/x-javascript") {
         std::string_view const bytes(reinterpret_cast<char const*>(answer.bytes.data()), answer.bytes.size());
         // Its encoding: the byte order mark's, the header's, or UTF-8 when it
-        // is that and windows-1252 when it is not.
-        html::SniffedEncoding const marked = html::sniff_encoding(bytes);
-        std::optional<html::Encoding> encoding;
-        if (marked.bom_length > 0) {
-            encoding = marked.encoding;
-        } else if (std::size_t const at = ascii_lower(answer.content_type).find("charset="); at != std::string::npos) {
-            std::string label = answer.content_type.substr(at + 8);
-            label = label.substr(0, label.find(';'));
-            std::erase(label, '"');
-            encoding = html::encoding_from_label(label);
-        }
-        if (!encoding)
-            encoding = marked.encoding;
-        std::string const text = to_utf8(html::decode(bytes.substr(marked.bom_length), *encoding));
+        // is that and what it looks like when it is not.
+        html::EncodingHints hints = html::encoding_hints_of(answer.url);
+        hints.web = false;
+        hints.charset = html::charset_of(answer.content_type).value_or("");
+        std::string const text = to_utf8(html::decode_document_bytes(bytes, hints));
         // (The parser drops a line break right after <pre>: this one.)
         return "<html><head><meta name=\"color-scheme\" content=\"light dark\"></head><body>"
                "<pre style=\"word-wrap: break-word; white-space: pre-wrap;\">\n"
@@ -4070,10 +4087,14 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     trace("frame opened: " + (opened.source.empty() ? std::string("about:blank") : opened.source) + " in " + url.serialize(true));
     child_frames.push_back(std::move(opened));
     std::string_view const text(reinterpret_cast<char const*>(answer.bytes.data()), answer.bytes.size());
+    // (A frame of the page's own origin is in the page's encoding if it does not say.)
+    html::EncodingHints hints = html::encoding_hints_of(answer.url);
+    if (answer.origin.serialize() == origin_url.serialize() && answer.opaque_origin == opaque_origin_id && document->encoding != "UTF-8")
+        hints.parent = text_encoding_from_label(document->encoding);
     if (answer.srcdoc)
         html::parse_document_into(opened_document, decode_utf8(text), &opened_realm);
     else
-        xml::parse_document_of_type(opened_document, text, type, &opened_realm);
+        xml::parse_document_of_type(opened_document, text, type, &opened_realm, hints);
     opened_realm.document_parsed();
     // (A script of the document's may have closed the frame it is in.)
     if (realm.frame_realm(iframe) == &opened_realm) {
@@ -4169,10 +4190,14 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     // frame: nothing of `frame` is read from here on.
     dom::Document& new_document = *frame.document;
     std::string_view const text(reinterpret_cast<char const*>(answer.bytes.data()), answer.bytes.size());
+    // (A frame of the page's own origin is in the page's encoding if it does not say.)
+    html::EncodingHints hints = html::encoding_hints_of(answer.url);
+    if (answer.origin.serialize() == origin_url.serialize() && answer.opaque_origin == opaque_origin_id && document->encoding != "UTF-8")
+        hints.parent = text_encoding_from_label(document->encoding);
     if (answer.srcdoc)
         html::parse_document_into(new_document, decode_utf8(text), &frame_realm);
     else
-        xml::parse_document_of_type(new_document, text, type, &frame_realm);
+        xml::parse_document_of_type(new_document, text, type, &frame_realm, hints);
     frame_realm.document_parsed();
     if (this->realm.frame_realm(*holder) == &frame_realm) {
         frame_realm.internals().tell_document_start();

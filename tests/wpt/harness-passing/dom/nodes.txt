@@ -928,10 +928,14 @@ dom/nodes/Document-contentType/contentType/contenttype_png.html
 	PNG document.contentType === 'image/png'
 dom/nodes/Document-contentType/contentType/contenttype_txt.html
 	TXT document.contentType === 'text/plain'
+dom/nodes/Document-contentType/contentType/contenttype_xml.html
+	XML document.contentType === 'application/xml'
 dom/nodes/Document-contentType/contentType/createDocument.html
 	document.implementation.createDocument: document.contentType === 'application/xhtml+xml'
 dom/nodes/Document-contentType/contentType/createHTMLDocument.html
 	document.implementation.createHTMLDocument: document.contentType === 'text/html'
+dom/nodes/Document-contentType/contentType/xhr_responseType_document.html
+	XHR - retrieve HTML document: document.contentType === 'application/xml'
 dom/nodes/Document-createAttribute.html
 	HTML document.createAttribute("") should throw
 	HTML document.createAttribute("'")
@@ -987,12 +991,15 @@ dom/nodes/Document-createElement-namespace.html
 	Created element's namespace in bare_mathml.html
 	Created element's namespace in bare_mathml.svg
 	Created element's namespace in bare_mathml.xhtml
+	Created element's namespace in bare_mathml.xml
 	Created element's namespace in bare_svg.html
 	Created element's namespace in bare_svg.svg
 	Created element's namespace in bare_svg.xhtml
+	Created element's namespace in bare_svg.xml
 	Created element's namespace in bare_xhtml.html
 	Created element's namespace in bare_xhtml.svg
 	Created element's namespace in bare_xhtml.xhtml
+	Created element's namespace in bare_xhtml.xml
 	Created element's namespace in created HTML document
 	Created element's namespace in created HTML document by DOMParser ('text/html')
 	Created element's namespace in created MathML document
@@ -1007,24 +1014,31 @@ dom/nodes/Document-createElement-namespace.html
 	Created element's namespace in empty.html
 	Created element's namespace in empty.svg
 	Created element's namespace in empty.xhtml
+	Created element's namespace in empty.xml
 	Created element's namespace in mathml.html
 	Created element's namespace in mathml.svg
 	Created element's namespace in mathml.xhtml
+	Created element's namespace in mathml.xml
 	Created element's namespace in minimal_html.html
 	Created element's namespace in minimal_html.svg
 	Created element's namespace in minimal_html.xhtml
+	Created element's namespace in minimal_html.xml
 	Created element's namespace in svg.html
 	Created element's namespace in svg.svg
 	Created element's namespace in svg.xhtml
+	Created element's namespace in svg.xml
 	Created element's namespace in xhtml.html
 	Created element's namespace in xhtml.svg
 	Created element's namespace in xhtml.xhtml
+	Created element's namespace in xhtml.xml
 	Created element's namespace in xhtml_ns_changed.html
 	Created element's namespace in xhtml_ns_changed.svg
 	Created element's namespace in xhtml_ns_changed.xhtml
+	Created element's namespace in xhtml_ns_changed.xml
 	Created element's namespace in xhtml_ns_removed.html
 	Created element's namespace in xhtml_ns_removed.svg
 	Created element's namespace in xhtml_ns_removed.xhtml
+	Created element's namespace in xhtml_ns_removed.xml
 dom/nodes/Document-createElement.html
 	createElement("") in HTML document
 	createElement("") in XHTML document

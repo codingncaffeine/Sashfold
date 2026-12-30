@@ -204,21 +204,6 @@ void deliver(Realm::Internals& in, XhrObject& xhr, FetchOutcome const& outcome, 
     fire(in, xhr, &xhr, "loadend", true);
 }
 
-// The charset parameter of a MIME type, when it has one.
-std::optional<std::string> charset_of(std::string_view mime)
-{
-    std::string const lowered = ascii_lower(mime);
-    std::size_t const at = lowered.find("charset=");
-    if (at == std::string::npos)
-        return std::nullopt;
-    std::string value = lowered.substr(at + 8);
-    if (!value.empty() && value.front() == '"')
-        value = value.substr(1, value.find('"', 1) - 1);
-    if (std::size_t const semicolon = value.find(';'); semicolon != std::string::npos)
-        value = value.substr(0, semicolon);
-    return trim_http_whitespace(value);
-}
-
 std::string content_type_of(XhrObject const& xhr)
 {
     if (!xhr.override_mime.empty())
@@ -233,13 +218,13 @@ std::string content_type_of(XhrObject const& xhr)
 js::Value response_text(Realm::Internals& in, XhrObject const& xhr)
 {
     html::Encoding encoding = html::Encoding::Utf8;
-    if (std::optional<std::string> const charset = charset_of(content_type_of(xhr))) {
-        if (std::optional<html::Encoding> const named = html::encoding_from_label(*charset))
+    if (std::optional<std::string> const charset = html::charset_of(content_type_of(xhr))) {
+        if (std::optional<html::Encoding> const named = text_encoding_from_label(*charset))
             encoding = *named;
     }
     std::string_view const bytes(reinterpret_cast<char const*>(xhr.body.data()), xhr.body.size());
     std::u16string text;
-    for (char32_t const code_point : html::decode(bytes, encoding))
+    for (char32_t const code_point : html::decode_marked(bytes, encoding))
         js::append_code_point(text, code_point);
     return js::Value::string(in.interpreter.string(text));
 }
@@ -263,17 +248,15 @@ js::Value response_document(Realm::Internals& in, XhrObject& xhr)
     bool const as_html = essence == "text/html";
     if (xhr.body.empty() || (as_html ? xhr.response_type != "document" : !xml::is_xml_type(essence)))
         return xhr.parsed_response;
-    std::string const charset = charset_of(type).value_or("");
+    std::string const charset = html::charset_of(type).value_or("");
     std::string_view const bytes(reinterpret_cast<char const*>(xhr.body.data()), xhr.body.size());
     dom::Document& document = new_extra_document(in);
     document.content_type = essence;
     document.url = xhr.response_url.serialize(true);
     if (as_html) {
-        std::optional<html::Encoding> const named = html::encoding_from_label(charset);
-        if (named)
-            html::parse_document_into(document, html::decode(bytes, *named));
-        else
-            html::parse_document_bytes_into(document, bytes);
+        html::EncodingHints hints;
+        hints.charset = charset;
+        html::parse_document_bytes_into(document, bytes, nullptr, hints);
     } else {
         xml::Options options;
         options.on_error = xml::OnError::Keep;

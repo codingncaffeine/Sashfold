@@ -210,7 +210,7 @@ std::shared_ptr<Bitmap const> render_frame(FrameResponse const& frame, bool srcd
     if (srcdoc)
         html::parse_document_into(*document, decode_utf8(text_of(frame.bytes))); // text, not bytes to sniff
     else
-        xml::parse_document_of_type(*document, text_of(frame.bytes), type);
+        xml::parse_document_of_type(*document, text_of(frame.bytes), type, nullptr, html::encoding_hints_of(frame.url));
     bindings::adopt_meta_policies(policy, *document);
     return render_document(*document, frame.url, policy, width, height, walk, depth, nullptr, nullptr).bitmap;
 }

@@ -1154,7 +1154,7 @@ void read_link_sheet(Realm::Internals& in, SheetObject& sheet)
     if (!own && !(in.hooks.extension_host_access && in.hooks.extension_host_access(from)))
         return;
     std::string const* const type = net::find_header(result.response->headers, "Content-Type");
-    sheet.state->source = css::decode_stylesheet(result.response->body, type ? *type : std::string_view());
+    sheet.state->source = css::decode_stylesheet(result.response->body, type ? *type : std::string_view(), in.document->encoding);
     sheet.model->rules = read_rules(sheet.state->source);
     sheet.link_readable = true;
 }

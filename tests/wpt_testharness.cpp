@@ -646,10 +646,32 @@ std::string content_type_for(std::string const& rel)
     if (ends(".jpg") || ends(".jpeg"))
         return "image/jpeg";
     if (ends(".xml"))
-        return "text/xml";
+        return "application/xml";
     if (ends(".wasm"))
         return "application/wasm";
     return "application/octet-stream";
+}
+
+// What encoding/resources's three programs answer: bytes said to be in the
+// encoding `label` names.
+std::optional<Served> encoding_answer(net::Url const& target)
+{
+    std::string const path = target.serialize_path();
+    std::string const query = target.query.value_or("");
+    if (!path.starts_with("/encoding/resources/") || !query.starts_with("label="))
+        return std::nullopt;
+    std::string const label = percent_decode(query.substr(6));
+    if (path.ends_with("/single-byte-raw.py")) {
+        std::string bytes;
+        for (int byte = 0; byte < 255; ++byte)
+            bytes += static_cast<char>(static_cast<unsigned char>(byte));
+        return Served { std::move(bytes), "text/plain;charset=" + label, {} };
+    }
+    if (path.ends_with("/text-plain-charset.py"))
+        return Served { "hello encoding", "text/plain;charset=" + label, {} };
+    if (path.ends_with("/text-html-meta-charset.py"))
+        return Served { "<meta charset=\"" + label + "\">hello encoding", "text/html", {} };
+    return std::nullopt;
 }
 
 // The `// META:` lines at the top of a .any.js or .window.js script.
@@ -1147,8 +1169,11 @@ TestResult run_test(Server const& server, std::string const& id)
         // A .py file is a program the suite's server runs, which this runner
         // cannot: a frame asking for one has no answer, as when a server
         // cannot be reached, rather than a document of the program's text.
-        if (target.serialize_path().ends_with(".py"))
+        if (target.serialize_path().ends_with(".py")) {
+            if (std::optional<Served> const made = encoding_answer(target))
+                return ui::FrameResponse { std::vector<std::uint8_t>(made->body.begin(), made->body.end()), made->content_type, target, {}, 200 };
             return answer_form(target, nullptr);
+        }
         std::optional<Served> served = server.serve(target);
         int status = 200;
         if (!served) {
@@ -1194,13 +1219,13 @@ TestResult run_test(Server const& server, std::string const& id)
     page_policy.set_cross_origin_policies(page->headers);
     hooks.cross_origin_isolated = net::cross_origin_isolated(page_policy.opener_policy(), page_policy.embedder_policy(), *url);
     hooks.policy = &page_policy;
-    hooks.fetch_script = [&](net::Url const& target, net::RequestGuard const&) -> std::optional<std::string> {
+    hooks.fetch_script = [&](net::Url const& target, net::RequestGuard const&) -> std::optional<bindings::FetchedScript> {
         std::optional<Served> const served = server.serve(target);
         if (deep)
             std::cerr << "    " << id << " ~ script " << target.serialize() << (served ? " served" : " not found") << "\n";
         if (!served)
             return std::nullopt;
-        return served->body;
+        return bindings::FetchedScript(served->body, served->content_type);
     };
     hooks.fetch_resource = [&](net::Url const& target, net::ResourceRequest const& request,
                                net::RequestGuard const&) -> net::FetchResult {
@@ -1221,7 +1246,9 @@ TestResult run_test(Server const& server, std::string const& id)
             response.final_url = target;
             return { std::move(response), "" };
         }
-        std::optional<Served> served = server.serve(target);
+        std::optional<Served> served = encoding_answer(target);
+        if (!served)
+            served = server.serve(target);
         if (!served)
             return { std::nullopt, "not found" };
         net::FetchResponse response;
