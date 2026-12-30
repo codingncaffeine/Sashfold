@@ -39,6 +39,10 @@ function given(x) { return Object.setPrototypeOf(x, Uint8Array.prototype); } fun
   var f = new Function("a", "return a.length;"), g = new Function("a", "'use strict'; a.length = 1; return a.length;"); for (var r = 0; r < 400; r++) { f(u); if (r < 40) why(g, u); }
   log.push([why(f, make()), why(f, u), why(f, make()), why(g, make()), why(g, u)].join());
 });
+// A site that has seen typed arrays and objects that only look like them from the start: each of those throws every time.
+function many(a) { return a.length; } var others = [Object.create(Uint8Array.prototype), given(new Map()), given(new DataView(new ArrayBuffer(8))), given(function () { })], right = 0;
+others.forEach(function (x) { var f = new Function("a", "return a.length;"), n = 0; for (var r = 0; r < 400; r++) { if (why(f, u) === "100") n += 1000; if (why(f, x) === "TypeError") n++; } log.push(n); });
+for (var r = 0; r < 800; r++) { if (why(many, u) === "100") right += 1000; if (why(many, others[r % 4]) === (r % 4 === 3 ? "0" : "TypeError")) right++; } log.push(right);
 // The sizes.
 var m = new Map(), s = new Set(), sum = 0; for (var r = 0; r < 500; r++) { m.set(r % 90, r); s.add(r % 70); if (r % 50 == 49) { m.delete(3); s.clear(); } sum += size(m) * 1000 + size(s); } log.push(sum);
 [m, s, new WeakMap(), {}, new (class extends Map { })([[1, 2]]), Object.create(Map.prototype), Map.prototype, 1, null, m].forEach(function (x) { log.push(why(size, x)); });
