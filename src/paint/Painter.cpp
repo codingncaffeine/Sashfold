@@ -2763,11 +2763,14 @@ void paint_control(Context& context, Fragment const& fragment)
         if (control.kind == ControlKind::Select) {
             // A small triangle pointing down, near the right edge: four
             // rows of 7, 5, 3 and 1 CSS px, each row `line` device px tall.
+            // On a face of the page's own it is the color of the words, as
+            // the other engines draw it: the page knows its ground.
+            Color const arrow = author_look && !control.disabled ? style.color : ink;
             int const tip_x = rect.x + rect.width - px(12);
             int const top = rect.y + rect.height / 2 - px(2);
             for (int row = 0; row < 4; ++row) {
                 int const half = static_cast<int>(std::lround(static_cast<float>(3 - row) * scale));
-                context.target.fill_rect(Rect { tip_x - half, top + row * line, 2 * half + line, line }, ink);
+                context.target.fill_rect(Rect { tip_x - half, top + row * line, 2 * half + line, line }, arrow);
             }
         }
         break;

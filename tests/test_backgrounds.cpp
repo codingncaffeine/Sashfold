@@ -283,5 +283,16 @@ int main()
         CHECK(top.b < 200 && bottom.b > 200);
     }
 
+    // A drop-down list with a face of the page's own: its arrow is the color
+    // of its words, whatever ground the page has put it on.
+    {
+        Page const page = lay_out("<!doctype html><style>body { margin: 0 } select { display: block; width: 100px; height: 40px; "
+                                  "border: 0; background: #000080; color: #ffff00 }</style><select></select>");
+        Bitmap const canvas = paint_canvas(page, 120, 60);
+        // (The arrow's top row is seven wide, its middle twelve from the right edge.)
+        CHECK(same(canvas.pixel(100 - 12, 40 / 2 - 2), Color::rgb(255, 255, 0)));
+        CHECK(same(canvas.pixel(100 - 20, 40 / 2 - 2), Color::rgb(0, 0, 128)));
+    }
+
     return sashfold::test::report("backgrounds");
 }
