@@ -348,6 +348,28 @@ void test_script()
     CHECK_EQ(ask("http://throws.test/"), std::string("(nothing)"));
     CHECK_EQ(ask("http://other.test/"), std::string("PROXY rest.test:8080; DIRECT")); // and goes on answering after a throw
     CHECK(!ui::evaluate_proxy_script("this is no script", "http://a.test/", "a.test"));
+
+    // A range of times runs through the end of the last hour, minute or second
+    // it names, and over midnight. The script's clock is set by the test.
+    auto const at = [](std::string const& time, std::string const& range) {
+        std::string const clock = "Date = function () { var t = [" + time + "]; this.getHours = this.getUTCHours = function () { return t[0]; };"
+                                  "this.getMinutes = this.getUTCMinutes = function () { return t[1]; }; this.getSeconds = this.getUTCSeconds = function () { return t[2]; }; };"
+                                  "function FindProxyForURL() { return String(timeRange(" + range + ")); }";
+        std::optional<std::string> const answer = ui::evaluate_proxy_script(clock, "http://a.test/", "a.test");
+        return answer ? *answer : std::string("(nothing)");
+    };
+    CHECK_EQ(at("23, 59, 59", "0, 23"), std::string("true"));
+    CHECK_EQ(at("17, 59, 59", "9, 17"), std::string("true"));
+    CHECK_EQ(at("18, 0, 0", "9, 17"), std::string("false"));
+    CHECK_EQ(at("8, 59, 59", "9, 17"), std::string("false"));
+    CHECK_EQ(at("12, 30, 0", "12"), std::string("true"));
+    CHECK_EQ(at("13, 0, 0", "12"), std::string("false"));
+    CHECK_EQ(at("17, 30, 59", "8, 30, 17, 30"), std::string("true"));
+    CHECK_EQ(at("17, 31, 0", "8, 30, 17, 30"), std::string("false"));
+    CHECK_EQ(at("0, 0, 30", "0, 0, 0, 0, 0, 30"), std::string("true"));
+    CHECK_EQ(at("0, 0, 31", "0, 0, 0, 0, 0, 30"), std::string("false"));
+    CHECK_EQ(at("6, 59, 59", "22, 6, 'GMT'"), std::string("true"));
+    CHECK_EQ(at("7, 0, 0", "22, 6"), std::string("false"));
     CHECK(!ui::evaluate_proxy_script("var nothing = 1;", "http://a.test/", "a.test"));
     CHECK_EQ(ask("http://other.test/"), std::string("PROXY rest.test:8080; DIRECT")); // the script before it is read again
 

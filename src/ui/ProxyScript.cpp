@@ -115,10 +115,10 @@ function timeRange() {
         high = low + 3599;
     } else if (count === 2) {
         low = arguments[0] * 3600;
-        high = arguments[1] * 3600;
+        high = arguments[1] * 3600 + 3599; // through the end of the hour named last
     } else if (count === 4) {
         low = arguments[0] * 3600 + arguments[1] * 60;
-        high = arguments[2] * 3600 + arguments[3] * 60;
+        high = arguments[2] * 3600 + arguments[3] * 60 + 59; // and of the minute
     } else if (count === 6) {
         low = arguments[0] * 3600 + arguments[1] * 60 + arguments[2];
         high = arguments[3] * 3600 + arguments[4] * 60 + arguments[5];
