@@ -23,6 +23,8 @@ workers/SharedWorker-simple.html
 workers/SharedWorker_dataUrl.html
 	Data URL not shared by cross-origin SharedWorkers
 	Data URLs shared by same-origin SharedWorkers
+workers/Worker-call.worker.html
+	Test calling functions from WorkerContext.
 workers/Worker-messageport.html
 	Test getting messages from a worker on a port.
 	Test sending many messages to workers using ports.
@@ -68,6 +70,8 @@ workers/WorkerGlobalScope_importScripts_NetworkErr.htm
 	 importScripts() with non-existent script file 
 workers/WorkerGlobalScope_importScripts_NosniffErr.htm
 	importScripts throws on 'nosniff' violation
+workers/WorkerGlobalScope_requestAnimationFrame.worker.html
+	WorkerGlobalScope_requestAnimationFrame
 workers/WorkerGlobalScope_setInterval.htm
 	 WorkerGlobalScope API: setInterval() 
 workers/WorkerGlobalScope_setTimeout.htm
@@ -207,6 +211,26 @@ workers/constructors/SharedWorker/unresolvable-url.html
 	resolving broken url
 workers/constructors/Worker/Blob-url.html
 	Worker supports Blob url
+workers/constructors/Worker/DedicatedWorkerGlobalScope-members.worker.html
+	existence of addEventListener
+	existence of atob
+	existence of btoa
+	existence of clearInterval
+	existence of clearTimeout
+	existence of close
+	existence of dispatchEvent
+	existence of importScripts
+	existence of location
+	existence of navigator
+	existence of onerror
+	existence of onmessage
+	existence of onoffline
+	existence of ononline
+	existence of postMessage
+	existence of removeEventListener
+	existence of self
+	existence of setInterval
+	existence of setTimeout
 workers/constructors/Worker/Worker-constructor.html
 	Test Worker creation with empty script URL.
 	Test invalid script URL.
@@ -224,6 +248,11 @@ workers/constructors/Worker/ctor-null.html
 	null as argument
 workers/constructors/Worker/ctor-undefined.html
 	undefined as argument
+workers/constructors/Worker/expected-self-properties.worker.html
+	existence of MessageChannel
+	existence of WebSocket
+	existence of Worker
+	existence of XMLHttpRequest
 workers/constructors/Worker/same-origin.html
 	about_blank
 	data_url
@@ -235,6 +264,64 @@ workers/constructors/Worker/same-origin.html
 	non-parsable URL
 	port_81
 	unsupported_scheme
+workers/constructors/Worker/unexpected-self-properties.worker.html
+	existence of Audio
+	existence of ByteArray
+	existence of DOMParser
+	existence of Image
+	existence of Option
+	existence of Packages
+	existence of SVGUnitTypes
+	existence of SVGZoomAndPan
+	existence of SharedWorker
+	existence of XMLSerializer
+	existence of XPathEvaluator
+	existence of XSLTProcessor
+	existence of addEventStream
+	existence of alert
+	existence of attachEvent
+	existence of back
+	existence of captureEvents
+	existence of closed
+	existence of confirm
+	existence of defaultStatus
+	existence of detachEvent
+	existence of document
+	existence of event
+	existence of forward
+	existence of frameElement
+	existence of frames
+	existence of getComputedStyle
+	existence of getSelection
+	existence of history
+	existence of innerHeight
+	existence of innerWidth
+	existence of java
+	existence of length
+	existence of navigate
+	existence of netscape
+	existence of open
+	existence of opener
+	existence of opera
+	existence of outerHeight
+	existence of outerWidth
+	existence of pageXOffset
+	existence of pageYOffset
+	existence of parent
+	existence of print
+	existence of prompt
+	existence of releaseEvents
+	existence of removeEventStream
+	existence of screen
+	existence of screenLeft
+	existence of screenTop
+	existence of screenX
+	existence of screenY
+	existence of status
+	existence of stop
+	existence of sun
+	existence of top
+	existence of window
 workers/constructors/Worker/use-base-url.html
 	Use the document base url when resolving worker URLs
 workers/data-url-shared.html
@@ -274,12 +361,24 @@ workers/dedicated-worker-runtime-error-is-not-parse-error.html
 	eval() with syntax error dispatches ErrorEvent at Worker
 workers/examples/fetch_tests_from_worker.html
 	Test that should pass
+workers/examples/general.worker.html
+	Test that should pass
+	Worker top-level script is the .worker.js file itself.
+workers/interfaces/DedicatedWorkerGlobalScope/EventTarget.worker.html
+	removeEventListener
+	target
+workers/interfaces/DedicatedWorkerGlobalScope/onmessage.worker.html
+	Setting onmessage to 1
+	Setting onmessage to 1 (again)
+	Setting onmessage to a function
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/event-ports-dedicated.html
 	e.ports in dedicated worker
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/imagedata-cloned-canvas-in-array.html
 	posting an imagedata (from a cloned canvas) in an array
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/message-event.html
 	Properties of the 'message' event
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/return-value.worker.html
+	return value of postMessage
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-dictionary.html
 	Using dictionary as postMessage's second argument
 workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-null-in-array.html
@@ -403,6 +502,10 @@ workers/interfaces/WorkerUtils/WindowTimers/004.html
 	clearInterval
 workers/interfaces/WorkerUtils/WindowTimers/005.html
 	setInterval when closing
+workers/interfaces/WorkerUtils/importScripts/001.worker.html
+	001
+workers/interfaces/WorkerUtils/importScripts/002.worker.html
+	002
 workers/interfaces/WorkerUtils/importScripts/003.html
 	importScripts running scripts
 workers/interfaces/WorkerUtils/importScripts/004.html
@@ -423,6 +526,9 @@ workers/interfaces/WorkerUtils/importScripts/011.html
 	importScripts(null)
 workers/interfaces/WorkerUtils/importScripts/012.html
 	importScripts(1)
+workers/interfaces/WorkerUtils/importScripts/blob-url.worker.html
+	A revoked blob URL will fail
+	Blob URLs work on importScripts
 workers/interfaces/WorkerUtils/navigator/002.html
 	navigator.appName
 workers/interfaces/WorkerUtils/navigator/003.html
@@ -435,6 +541,8 @@ workers/interfaces/WorkerUtils/navigator/006.html
 	navigator.onLine
 workers/interfaces/WorkerUtils/navigator/007.html
 	readonlyness of members of Navigator
+workers/interfaces/WorkerUtils/navigator/008.worker.html
+	navigator properties are read-only
 workers/interfaces/WorkerUtils/navigator/language.html
 	navigator.language
 workers/modules/dedicated-worker-import-blob-url.any.html
@@ -542,8 +650,16 @@ workers/name-property.html
 	name property is replaceable for SharedWorkerGlobalScope
 	name property value for DedicatedWorkerGlobalScope
 	name property value for SharedWorkerGlobalScope
+workers/nested_worker.worker.html
+	Nested worker
 workers/nested_worker_close_from_parent_worker.html
 	Test terminating a nested workers by calling terminate() from its parent worker
+workers/nested_worker_close_self.worker.html
+	Nested work that closes itself
+workers/nested_worker_importScripts.worker.html
+	Nested worker that calls importScripts()
+workers/nested_worker_sync_xhr.worker.html
+	Nested worker that issues a sync XHR
 workers/nested_worker_terminate_from_document.html
 	Test terminating a chain of nested workers by calling terminate() from the owning document
 workers/postMessage_DataCloneErr.htm
@@ -577,6 +693,94 @@ workers/semantics/encodings/001.html
 	encoding, dedicated worker
 workers/semantics/encodings/002.html
 	encoding, shared worker
+workers/semantics/encodings/004.worker.html
+	Decoding invalid utf-8
+workers/semantics/interface-objects/001.worker.html
+	The ArrayBuffer interface object should be exposed.
+	The Blob interface object should be exposed.
+	The BroadcastChannel interface object should be exposed.
+	The CanvasGradient interface object should be exposed.
+	The CanvasPattern interface object should be exposed.
+	The CloseEvent interface object should be exposed.
+	The CustomEvent interface object should be exposed.
+	The DOMException interface object should be exposed.
+	The DataView interface object should be exposed.
+	The DedicatedWorkerGlobalScope interface object should be exposed.
+	The ErrorEvent interface object should be exposed.
+	The Event interface object should be exposed.
+	The EventTarget interface object should be exposed.
+	The File interface object should be exposed.
+	The FileReader interface object should be exposed.
+	The Float16Array interface object should be exposed.
+	The Float32Array interface object should be exposed.
+	The Float64Array interface object should be exposed.
+	The FormData interface object should be exposed.
+	The IDBCursor interface object should be exposed.
+	The IDBCursorWithValue interface object should be exposed.
+	The IDBDatabase interface object should be exposed.
+	The IDBFactory interface object should be exposed.
+	The IDBIndex interface object should be exposed.
+	The IDBKeyRange interface object should be exposed.
+	The IDBObjectStore interface object should be exposed.
+	The IDBOpenDBRequest interface object should be exposed.
+	The IDBRequest interface object should be exposed.
+	The IDBTransaction interface object should be exposed.
+	The IDBVersionChangeEvent interface object should be exposed.
+	The ImageBitmap interface object should be exposed.
+	The ImageData interface object should be exposed.
+	The Int16Array interface object should be exposed.
+	The Int32Array interface object should be exposed.
+	The Int8Array interface object should be exposed.
+	The MessageChannel interface object should be exposed.
+	The MessageEvent interface object should be exposed.
+	The MessagePort interface object should be exposed.
+	The Path2D interface object should be exposed.
+	The ProgressEvent interface object should be exposed.
+	The TextMetrics interface object should be exposed.
+	The URL interface object should be exposed.
+	The URLSearchParams interface object should be exposed.
+	The Uint16Array interface object should be exposed.
+	The Uint32Array interface object should be exposed.
+	The Uint8Array interface object should be exposed.
+	The Uint8ClampedArray interface object should be exposed.
+	The WebSocket interface object should be exposed.
+	The Worker interface object should be exposed.
+	The WorkerGlobalScope interface object should be exposed.
+	The WorkerLocation interface object should be exposed.
+	The WorkerNavigator interface object should be exposed.
+	The XMLHttpRequest interface object should be exposed.
+	The XMLHttpRequestEventTarget interface object should be exposed.
+	The XMLHttpRequestUpload interface object should be exposed.
+workers/semantics/interface-objects/002.worker.html
+	The AbstractView interface object should not be exposed.
+	The AbstractWorker interface object should not be exposed.
+	The ApplicationCache interface object should not be exposed.
+	The Audio interface object should not be exposed.
+	The BeforeUnloadEvent interface object should not be exposed.
+	The CanvasPath interface object should not be exposed.
+	The CanvasProxy interface object should not be exposed.
+	The CompositionEvent interface object should not be exposed.
+	The DOMImplementation interface object should not be exposed.
+	The Database interface object should not be exposed.
+	The DrawingStyle interface object should not be exposed.
+	The FocusEvent interface object should not be exposed.
+	The HTMLCanvasElement interface object should not be exposed.
+	The HashChangeEvent interface object should not be exposed.
+	The IDBEnvironment interface object should not be exposed.
+	The InputEvent interface object should not be exposed.
+	The KeyboardEvent interface object should not be exposed.
+	The Location interface object should not be exposed.
+	The MouseEvent interface object should not be exposed.
+	The Navigator interface object should not be exposed.
+	The PageTransitionEvent interface object should not be exposed.
+	The Path interface object should not be exposed.
+	The PopStateEvent interface object should not be exposed.
+	The SharedWorker interface object should not be exposed.
+	The SharedWorkerGlobalScope interface object should not be exposed.
+	The UIEvent interface object should not be exposed.
+	The VTTCue interface object should not be exposed.
+	The VTTRegion interface object should not be exposed.
+	The WheelEvent interface object should not be exposed.
 workers/semantics/multiple-workers/001.html
 	dedicated
 	shared

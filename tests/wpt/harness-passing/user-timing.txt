@@ -208,6 +208,28 @@ user-timing/invoke_with_timing_attributes.html
 	performance.measure should not throw if used with timing attribute secureConnectionStart
 	performance.measure should not throw if used with timing attribute unloadEventEnd
 	performance.measure should not throw if used with timing attribute unloadEventStart
+user-timing/invoke_with_timing_attributes.worker.html
+	performance.measure should not throw if used with timing attribute connectEnd in workers
+	performance.measure should not throw if used with timing attribute connectStart in workers
+	performance.measure should not throw if used with timing attribute domComplete in workers
+	performance.measure should not throw if used with timing attribute domContentLoadedEventEnd in workers
+	performance.measure should not throw if used with timing attribute domContentLoadedEventStart in workers
+	performance.measure should not throw if used with timing attribute domInteractive in workers
+	performance.measure should not throw if used with timing attribute domLoading in workers
+	performance.measure should not throw if used with timing attribute domainLookupEnd in workers
+	performance.measure should not throw if used with timing attribute domainLookupStart in workers
+	performance.measure should not throw if used with timing attribute fetchStart in workers
+	performance.measure should not throw if used with timing attribute loadEventEnd in workers
+	performance.measure should not throw if used with timing attribute loadEventStart in workers
+	performance.measure should not throw if used with timing attribute navigationStart in workers
+	performance.measure should not throw if used with timing attribute redirectEnd in workers
+	performance.measure should not throw if used with timing attribute redirectStart in workers
+	performance.measure should not throw if used with timing attribute requestStart in workers
+	performance.measure should not throw if used with timing attribute responseEnd in workers
+	performance.measure should not throw if used with timing attribute responseStart in workers
+	performance.measure should not throw if used with timing attribute secureConnectionStart in workers
+	performance.measure should not throw if used with timing attribute unloadEventEnd in workers
+	performance.measure should not throw if used with timing attribute unloadEventStart in workers
 user-timing/invoke_without_parameter.html
 	window.performance.mark() throws a TypeError exception when invoke without a parameter.
 	window.performance.measure() throws a TypeError exception when invoke without a parameter.

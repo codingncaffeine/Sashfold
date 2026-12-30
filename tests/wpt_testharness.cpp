@@ -47,7 +47,7 @@
 
 // Scores the engine on the Web Platform Tests' testharness.js tests. Every
 // test under the listed directories that loads /resources/testharness.js —
-// a page, or a .any.js or .window.js script the suite's server would wrap
+// a page, or a .any.js, .window.js or .worker.js script the suite's server would wrap
 // in one — is loaded as if served from http://web-platform.test:8000/, its
 // scripts run, and its event loop pumped on a virtual clock until the
 // harness reports; each subtest's verdict is the harness's own, handed to
@@ -746,6 +746,8 @@ public:
             return wrapper(*rel, rel->substr(0, rel->size() - 9) + ".any.js", true, url);
         if (rel->ends_with(".window.html"))
             return wrapper(*rel, rel->substr(0, rel->size() - 12) + ".window.js", false, url);
+        if (rel->ends_with(".worker.html") && !rel->ends_with(".any.worker.html"))
+            return worker_wrapper(rel->substr(0, rel->size() - 12) + ".worker.js", url);
         // A directory is answered with a listing of its entries, as the
         // suite's server answers one, rather than with an empty body: a
         // frame pointed at another site's root has a document of that origin.
@@ -817,6 +819,26 @@ private:
             headers.push_back(net::Header { trimmed(line.substr(0, colon)), trimmed(line.substr(colon + 1)) });
         }
         return headers;
+    }
+
+    // The page the server generates for a .worker.js script, which loads the
+    // harness itself: a page that starts it and takes its results as its own.
+    std::optional<Served> worker_wrapper(std::string const& script_rel, net::Url const& url) const
+    {
+        std::optional<std::string> const source = read_file(m_root / script_rel);
+        if (!source)
+            return std::nullopt;
+        std::string meta;
+        for (auto const& [key, value] : script_metadata(*source)) {
+            if (key == "timeout" && value == "long")
+                meta += "<meta name=\"timeout\" content=\"long\">\n";
+        }
+        std::string const query = url.query ? "?" + *url.query : std::string();
+        return Served { "<!doctype html>\n<meta charset=utf-8>\n" + meta
+                + "<script src=\"/resources/testharness.js\"></script>\n<script src=\"/resources/testharnessreport.js\"></script>\n"
+                  "<div id=log></div>\n<script>\nfetch_tests_from_worker(new Worker(\"/"
+                + script_rel + query + "\"));\n</script>\n",
+            "text/html", {} };
     }
 
     // The page the server generates around a .any.js or .window.js script.
@@ -942,6 +964,8 @@ std::vector<std::string> test_ids_for(std::filesystem::path const& root, std::st
     }
     if (lower.ends_with(".window.js"))
         return { rel.substr(0, rel.size() - 10) + ".window.html" };
+    if (lower.ends_with(".worker.js"))
+        return { rel.substr(0, rel.size() - 10) + ".worker.html" };
     if (!(lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml") || lower.ends_with(".xht")
             || lower.ends_with(".svg")))
         return {};

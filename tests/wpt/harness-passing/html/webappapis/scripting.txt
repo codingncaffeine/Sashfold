@@ -1398,6 +1398,8 @@ html/webappapis/scripting/events/event-handler-processing-algorithm-error/synthe
 	click event is normal (return true does not cancel; one arg) on Window, with a synthetic ErrorEvent
 	click event is normal (return true does not cancel; one arg) on Worker, with a synthetic ErrorEvent
 	click event is normal (return true does not cancel; one arg) on a script element, with a synthetic ErrorEvent
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/synthetic-errorevent-click.worker.html
+	error event is normal (return true does not cancel; one arg) on WorkerGlobalScope, with a synthetic ErrorEvent
 html/webappapis/scripting/events/event-handler-processing-algorithm-error/window-runtime-error.html
 	error event has the right 5 args on Window, with a runtime error
 	error event is weird (return true cancels; many args) on Window, with a runtime error
@@ -1410,6 +1412,14 @@ html/webappapis/scripting/events/event-handler-processing-algorithm-error/worker
 	error event is normal (return true does not cancel; one arg) on Worker, with a syntax error in the worker code
 	error event is normal (return true does not cancel; one arg) on Worker, with a synthetic ErrorEvent
 	error event is normal (return true does not cancel; one arg) on Worker, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/workerglobalscope-runtime-error.worker.html
+	error event has the right 5 args on WorkerGlobalScope, with a runtime error
+	error event is weird (return true cancels; many args) on WorkerGlobalScope, with a runtime error
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/workerglobalscope-synthetic-errorevent.worker.html
+	error event has the right 5 args on WorkerGlobalScope, with a synthetic ErrorEvent
+	error event is weird (return true cancels; many args) on WorkerGlobalScope, with a synthetic ErrorEvent
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/workerglobalscope-synthetic-event.worker.html
+	error event is normal (return true does not cancel; one arg) on WorkerGlobalScope, with a synthetic Event
 html/webappapis/scripting/events/event-handler-processing-algorithm.html
 	blur listener returning false cancels event
 	click listener returning false cancels event
@@ -1565,6 +1575,7 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promis
 	delayed handling: a nested-queueTask before promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
 	delayed handling: a nested-task delay before attaching a handler causes unhandledrejection
 	delayed handling: delaying handling by setTimeout(,10) will cause both events to fire
+	delayed handling: delaying handling rejected promise created from createImageBitmap will cause both events to fire
 	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks
 	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a queueTask
 	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a setTimeout
@@ -1573,6 +1584,7 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promis
 	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a setTimeout
 	mutationObserverMicrotask vs. queueTask ordering is not disturbed inside unhandledrejection events
 	no unhandledrejection/rejectionhandled: all inside a queued task, a rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from createImageBitmap
 	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
 	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a setTimeout-delayed rejection in a fulfillment handler
 	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from throwing in a fulfillment handler
@@ -1588,6 +1600,7 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promis
 	unhandledrejection: from a throw in a rejection handler attached one microtask after a setTimeout-delayed rejection
 	unhandledrejection: from a throw in a rejection handler chained off of Promise.reject
 	unhandledrejection: from a throw in a rejection handler chained off of a setTimeout-delayed rejection
+	unhandledrejection: from createImageBitmap which is UA triggered
 	unhandledrejection: from returning a Promise.reject-created rejection in a fulfillment handler
 	unhandledrejection: from returning a setTimeout-delayed rejection in a fulfillment handler
 html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.html
@@ -1643,6 +1656,7 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promis
 	delayed handling: a nested-queueTask before promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
 	delayed handling: a nested-task delay before attaching a handler causes unhandledrejection
 	delayed handling: delaying handling by setTimeout(,10) will cause both events to fire
+	delayed handling: delaying handling rejected promise created from createImageBitmap will cause both events to fire
 	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks
 	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a queueTask
 	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a setTimeout
@@ -1651,6 +1665,7 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promis
 	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a setTimeout
 	mutationObserverMicrotask vs. queueTask ordering is not disturbed inside unhandledrejection events
 	no unhandledrejection/rejectionhandled: all inside a queued task, a rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from createImageBitmap
 	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
 	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a setTimeout-delayed rejection in a fulfillment handler
 	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from throwing in a fulfillment handler
@@ -1666,6 +1681,7 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promis
 	unhandledrejection: from a throw in a rejection handler attached one microtask after a setTimeout-delayed rejection
 	unhandledrejection: from a throw in a rejection handler chained off of Promise.reject
 	unhandledrejection: from a throw in a rejection handler chained off of a setTimeout-delayed rejection
+	unhandledrejection: from createImageBitmap which is UA triggered
 	unhandledrejection: from returning a Promise.reject-created rejection in a fulfillment handler
 	unhandledrejection: from returning a setTimeout-delayed rejection in a fulfillment handler
 html/webappapis/scripting/processing-model-2/window-onerror-parse-error.html

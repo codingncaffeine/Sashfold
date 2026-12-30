@@ -128,6 +128,8 @@ FileAPI/blob/Blob-constructor.any.html
 	blobParts not an object: number with Number.prototype[Symbol.iterator]
 	blobParts not an object: string
 	blobParts not an object: string with String.prototype[Symbol.iterator]
+FileAPI/blob/Blob-in-worker.worker.html
+	Create Blob in Worker
 FileAPI/blob/Blob-newobject.any.html
 	Blob.arrayBuffer() returns [NewObject]
 	Blob.bytes() returns [NewObject]
@@ -375,6 +377,8 @@ FileAPI/file/File-constructor.any.html
 	Using type in File constructor: 𝓽𝓮𝔁𝓽/𝔭𝔩𝔞𝔦𝔫
 	Various fileBits
 	empty fileBits
+FileAPI/file/Worker-read-file-constructor.worker.html
+	FileReader in Worker
 FileAPI/file/send-file-form-controls.html
 	Upload file-for-upload-in-form-BS-[].txt (ASCII) in UTF-8 form
 	Upload file-for-upload-in-form-CR-LF-[\r\n].txt (ASCII) in UTF-8 form
@@ -621,6 +625,60 @@ FileAPI/idlharness.html
 	FileReader interface: operation readAsDataURL(Blob)
 	FileReader interface: operation readAsText(Blob, optional DOMString)
 	FileReaderSync interface: existence and properties of interface object
+	Partial interface URL: member names are unique
+	Partial interface URL: original interface defined
+	Partial interface URL: valid exposure set
+	URL interface: operation createObjectURL((Blob or MediaSource))
+	URL interface: operation revokeObjectURL(DOMString)
+	idl_test setup
+	idl_test validation
+FileAPI/idlharness.worker.html
+	Blob interface object length
+	Blob interface object name
+	Blob interface: attribute size
+	Blob interface: attribute type
+	Blob interface: existence and properties of interface object
+	Blob interface: existence and properties of interface prototype object
+	Blob interface: existence and properties of interface prototype object's "constructor" property
+	Blob interface: existence and properties of interface prototype object's @@unscopables property
+	Blob interface: operation arrayBuffer()
+	Blob interface: operation bytes()
+	Blob interface: operation slice(optional long long, optional long long, optional DOMString)
+	Blob interface: operation text()
+	File interface object length
+	File interface object name
+	File interface: attribute lastModified
+	File interface: attribute name
+	File interface: existence and properties of interface object
+	File interface: existence and properties of interface prototype object
+	File interface: existence and properties of interface prototype object's "constructor" property
+	File interface: existence and properties of interface prototype object's @@unscopables property
+	FileReader interface object length
+	FileReader interface object name
+	FileReader interface: attribute error
+	FileReader interface: attribute onabort
+	FileReader interface: attribute onerror
+	FileReader interface: attribute onload
+	FileReader interface: attribute onloadend
+	FileReader interface: attribute onloadstart
+	FileReader interface: attribute onprogress
+	FileReader interface: attribute readyState
+	FileReader interface: attribute result
+	FileReader interface: constant DONE on interface object
+	FileReader interface: constant DONE on interface prototype object
+	FileReader interface: constant EMPTY on interface object
+	FileReader interface: constant EMPTY on interface prototype object
+	FileReader interface: constant LOADING on interface object
+	FileReader interface: constant LOADING on interface prototype object
+	FileReader interface: existence and properties of interface object
+	FileReader interface: existence and properties of interface prototype object
+	FileReader interface: existence and properties of interface prototype object's "constructor" property
+	FileReader interface: existence and properties of interface prototype object's @@unscopables property
+	FileReader interface: operation abort()
+	FileReader interface: operation readAsArrayBuffer(Blob)
+	FileReader interface: operation readAsBinaryString(Blob)
+	FileReader interface: operation readAsDataURL(Blob)
+	FileReader interface: operation readAsText(Blob, optional DOMString)
 	Partial interface URL: member names are unique
 	Partial interface URL: original interface defined
 	Partial interface URL: valid exposure set
