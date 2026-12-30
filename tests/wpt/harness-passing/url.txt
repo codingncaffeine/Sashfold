@@ -6018,6 +6018,13 @@ url/idlharness.any.html
 	URLSearchParams must be primary interface of new URLSearchParams("hi=there&thank=you")
 	idl_test setup
 	idl_test validation
+url/javascript-urls.window.html
+	javascript: URL containing a JavaScript string split over path and query
+	javascript: URL containing a JavaScript string split over path and query and has a U+000A in scheme
+	javascript: URL that fails to parse due to invalid host
+	javascript: URL that fails to parse due to invalid host and has a U+0009 in scheme
+	javascript: URL with extra slashes at the start
+	javascript: URL without an opaque path
 url/percent-encoding.window.html
 	Loading data…
 url/toascii.window.html

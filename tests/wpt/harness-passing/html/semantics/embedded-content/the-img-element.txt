@@ -7,6 +7,8 @@ html/semantics/embedded-content/the-img-element/Image-constructor.html
 	Image localName is img
 	Image namespace URI is correct
 	NamedConstructor creates the correct object structure.
+html/semantics/embedded-content/the-img-element/already-loaded-image-sync-width.html
+	Image dimensions are available synchronously after changing src to an already-loaded image
 html/semantics/embedded-content/the-img-element/available-images-onload.html
 	Ensure images from available images list can be drawn to a canvas
 html/semantics/embedded-content/the-img-element/current-pixel-density/basic.html
@@ -127,7 +129,14 @@ html/semantics/embedded-content/the-img-element/image-loading-lazy-zero-intersec
 html/semantics/embedded-content/the-img-element/img-picture-ancestor.html
 	currentSrc of img with picture ancestor but non-picture parent is correct
 html/semantics/embedded-content/the-img-element/img.complete.html
+	IDL attribute complete cannot "randomly" change during a task
+	async pending request test
 	async src available image lookup test
+	async src broken test
+	async src complete test
+	async src removal test
+	async srcset complete test
+	async srcset removal test
 	img src and srcset omitted
 	img src and srcset omitted on newly-created image
 	img src and srcset omitted on newly-created-and-inserted image
@@ -453,6 +462,8 @@ html/semantics/embedded-content/the-img-element/srcset/parse-a-srcset-attribute.
 	"data:,a ﻿1x" (leading U+FEFF)
 html/semantics/embedded-content/the-img-element/srcset/srcset-media-dynamic.html
 	Dynamic media change is handled correctly
+html/semantics/embedded-content/the-img-element/update-src-complete.html
+	Changing the img src should retain the 'complete' property
 html/semantics/embedded-content/the-img-element/update-the-image-data/fail-to-resolve.html
 	<img src="//[">
 html/semantics/embedded-content/the-img-element/update-the-image-data/not-broken-while-load-task-scheduled.html

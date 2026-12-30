@@ -57,6 +57,7 @@ webauthn/createcredential-clientdata.https.html
 	Clean up the test environment
 	navigator.credentials.create() has valid clientData
 webauthn/createcredential-cross-origin-iframe.https.sub.html
+	create() in cross-origin iframe fails with permissions policy but no user activation
 	create() in cross-origin iframe fails without permissions policy
 webauthn/createcredential-excludecredentials.https.html
 	Bad excludeCredentials: empty object

@@ -1164,6 +1164,8 @@ shadow-dom/declarative/declarative-shadow-dom-slot-assignment.html
 	Declarative Shadow DOM: missing shadowrootslotassignment defaults to named
 	Declarative Shadow DOM: shadowrootslotassignment invalid value defaults to named
 	Declarative Shadow DOM: shadowrootslotassignment=named
+shadow-dom/declarative/declarative-shadow-dom-write-to-iframe.html
+	`document.write` on inner iframe handles declarative shadow DOM
 shadow-dom/declarative/declarative-with-disabled-shadow.html
 	Declarative Shadow DOM: declarative shadow should fail if attachShadow() already called
 shadow-dom/declarative/gethtml-ordering.html
@@ -8472,6 +8474,7 @@ shadow-dom/innerHTML-setter.xhtml
 	InnerHTML behavior on custom element in default XHTML namespace
 	Setting up the custom elements
 shadow-dom/input-element-list.html
+	Input element's list attribute should point to the datalist element in Shadow DOM.
 	Input element's list attribute should point to the datalist element.
 shadow-dom/input-type-radio.html
 	input type=radio elements should form a group inside shadow DOM.

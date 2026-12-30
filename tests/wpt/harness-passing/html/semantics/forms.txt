@@ -598,6 +598,7 @@ html/semantics/forms/constraints/form-validation-validity-stepMismatch.html
 	[INPUT in MONTH status] The value must mismatch the step
 	[INPUT in NUMBER status] No step mismatch when step is a floating number and value is its integral multiple
 	[INPUT in NUMBER status] No step mismatch when step is a floating number in exponent format and value is its integral multiple
+	[INPUT in NUMBER status] Step mismatch when step is a very small floating number and value is not its integral multiple
 	[INPUT in NUMBER status] The step attribute is not set
 	[INPUT in NUMBER status] The step attribute is not set and the value attribute is a floating number
 	[INPUT in NUMBER status] The value attribute is empty string
@@ -1148,6 +1149,8 @@ html/semantics/forms/form-submission-0/SubmitEvent.window.html
 	Successful SubmitEvent constructor; missing dictionary
 	Successful SubmitEvent constructor; null/undefined dictionary
 	Successful SubmitEvent constructor; null/undefined submitter
+html/semantics/forms/form-submission-0/action-encoding.html
+	Encoding of form action URL
 html/semantics/forms/form-submission-0/constructing-form-data-set.html
 	"formData" IDL attribute should have entries for form-associated elements in the first event handler, and the second handler can read entries set by the first handler.
 	"formdata" event bubbles in an orphan tree.
@@ -1525,6 +1528,7 @@ html/semantics/forms/historical-search-event.html
 html/semantics/forms/historical.html
 	<input name=isindex> should not be supported
 	<input type=datetime> should not be supported
+	document.onsearch should not be supported
 	form.item should not be supported
 	form.namedItem should not be supported
 	form.onautocomplete should not be supported
@@ -2228,6 +2232,7 @@ html/semantics/forms/textfieldselection/selection.html
 	test if selection text is correct for input
 	test if selection text is correct for textarea
 	test scrollLeft for input
+	test scrollLeft preservation for input
 html/semantics/forms/textfieldselection/setSelectionRange.html
 	setSelectionRange on line boundaries
 html/semantics/forms/textfieldselection/textarea-selection-while-parsing.xhtml
@@ -2645,7 +2650,12 @@ html/semantics/forms/the-input-element/change-set-value.html
 html/semantics/forms/the-input-element/change-to-empty-value.html
 	Change event when clearing an input
 html/semantics/forms/the-input-element/checkable-active-onblur-with-click.html
+	Checkboxes should clear :active when the user tabs away from them while pressing it with a pointing device
+	Radios should clear :active when the user tabs away from them while pressing it with a pointing device
 	Wait for load
+html/semantics/forms/the-input-element/checkable-active-onblur.html
+	Checkboxes should clear :active when the user tabs away from them while holding spacebar.
+	Radios should clear :active when the user tabs away from them while holding spacebar.
 html/semantics/forms/the-input-element/checkable-active-space-key-being-disabled.html
 	Space key press shouldn't activate the disabled checkbox
 	Space key press shouldn't activate the disabled radio
@@ -3110,6 +3120,7 @@ html/semantics/forms/the-input-element/files.html
 	files for input type=time
 	files for input type=url
 	files for input type=week
+	setting <input type=file>.files
 	setting <input type=file>.files from DataTransfer
 html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html
 	date -> text false
@@ -3265,6 +3276,7 @@ html/semantics/forms/the-input-element/input-stepdown-02.html
 	stepDown() on input with initial value less than min value
 	stepDown() on input with no initial or min values
 	stepDown() on input with no initial value and negative min value
+	stepDown() on input with no initial value and positive min value
 html/semantics/forms/the-input-element/input-stepdown-weekmonth.html
 	Calling stepDown() on input - month - where value < min should not modify value.
 	Calling stepDown() on input - week - where value < min should not modify value.
@@ -3360,6 +3372,10 @@ html/semantics/forms/the-input-element/input-type-change-submit.html
 html/semantics/forms/the-input-element/input-type-change-value.html
 	With focus
 	Without focus
+html/semantics/forms/the-input-element/input-type-checkbox-switch.tentative.window.html
+	Cloning a switch control
+	switch IDL attribute, getter
+	switch IDL attribute, setter
 html/semantics/forms/the-input-element/input-type-checkbox.html
 	a checkbox has an indeterminate state set to false onload
 	changing the checked attribute to a string sets the checkedness state
@@ -3548,6 +3564,8 @@ html/semantics/forms/the-input-element/input-width.html
 	Forms
 html/semantics/forms/the-input-element/input-willvalidate.html
 	Forms
+html/semantics/forms/the-input-element/maxlength-number.html
+	maxlength doesn't apply to input type=number
 html/semantics/forms/the-input-element/maxlength.html
 	Assigning negative integer throws IndexSizeError
 	Assigning non-numeric to maxlength sets maxlength to 0
@@ -3634,6 +3652,10 @@ html/semantics/forms/the-input-element/pattern_attribute.html
 	<input pattern> supports Unicode property escape syntax
 	<input pattern> supports Unicode property escape syntax for properties of strings
 	basic <input pattern> support
+html/semantics/forms/the-input-element/pattern_attribute_v_flag.html
+	<input pattern> enables the RegExp v flag
+	<input pattern> supports set difference syntax
+	<input pattern> supports string literal syntax
 html/semantics/forms/the-input-element/radio-disconnected-group-owner.html
 	Appending input radio input into a disconnect tree don't update the other radio inputs in the same radio group.
 	Disconnected document fragments can serve as radio group containers.
@@ -3644,8 +3666,17 @@ html/semantics/forms/the-input-element/radio-disconnected-group-owner.html
 html/semantics/forms/the-input-element/radio-double-activate-pseudo.html
 	<input type=radio> shouldn't have the :active pseudo element after pressing the spacebar twice.
 html/semantics/forms/the-input-element/radio-focus-navigation-checked.html
+	Focus the checked radio in the focused radio group.
 	Focus the checked radio in the group.
+	Focus the new checked radio in the focused radio group.
 	Focusable radio can be focused even with a checked radio in the group.
+	When `checked` is false on a radio element, focus navigation target the radio group first element.
+html/semantics/forms/the-input-element/radio-focus-navigation-disabled.html
+	Should be able to tab focus in radio group even when the checked radio button is disabled.
+html/semantics/forms/the-input-element/radio-focus-navigation-group-first-focus.html
+	Both forward and backward focus navigation target the radio group first element.
+html/semantics/forms/the-input-element/radio-focus-navigation-group-focusable-focus.html
+	Focusable elements between radio elements in a group can be focused.
 html/semantics/forms/the-input-element/radio-groupname-case.html
 	Among names like blah1, everything must be checkable at the same time
 	Among names like paSSfield-killroyß, everything must be checkable at the same time
@@ -3792,7 +3823,9 @@ html/semantics/forms/the-input-element/selection.html
 	input type url should support the select() method
 html/semantics/forms/the-input-element/show-picker-cross-origin-iframe.html
 	Test showPicker() called from cross-origin iframe
+	Test showPicker() called from cross-origin iframe 1
 	Test showPicker() called from cross-origin iframe 2
+	Test showPicker() called from cross-origin iframe 3
 html/semantics/forms/the-input-element/show-picker-disabled-readonly.html
 	input[type=button] showPicker() doesn't throw when readonly
 	input[type=button] showPicker() throws when disabled
@@ -3801,8 +3834,11 @@ html/semantics/forms/the-input-element/show-picker-disabled-readonly.html
 	input[type=color] showPicker() doesn't throw when readonly
 	input[type=color] showPicker() throws when disabled
 	input[type=date] showPicker() throws when disabled
+	input[type=date] showPicker() throws when readonly
 	input[type=datetime-local] showPicker() throws when disabled
+	input[type=datetime-local] showPicker() throws when readonly
 	input[type=email] showPicker() throws when disabled
+	input[type=email] showPicker() throws when readonly
 	input[type=file] showPicker() doesn't throw when readonly
 	input[type=file] showPicker() throws when disabled
 	input[type=hidden] showPicker() doesn't throw when readonly
@@ -3810,8 +3846,11 @@ html/semantics/forms/the-input-element/show-picker-disabled-readonly.html
 	input[type=image] showPicker() doesn't throw when readonly
 	input[type=image] showPicker() throws when disabled
 	input[type=month] showPicker() throws when disabled
+	input[type=month] showPicker() throws when readonly
 	input[type=number] showPicker() throws when disabled
+	input[type=number] showPicker() throws when readonly
 	input[type=password] showPicker() throws when disabled
+	input[type=password] showPicker() throws when readonly
 	input[type=radio] showPicker() doesn't throw when readonly
 	input[type=radio] showPicker() throws when disabled
 	input[type=range] showPicker() doesn't throw when readonly
@@ -3819,13 +3858,19 @@ html/semantics/forms/the-input-element/show-picker-disabled-readonly.html
 	input[type=reset] showPicker() doesn't throw when readonly
 	input[type=reset] showPicker() throws when disabled
 	input[type=search] showPicker() throws when disabled
+	input[type=search] showPicker() throws when readonly
 	input[type=submit] showPicker() doesn't throw when readonly
 	input[type=submit] showPicker() throws when disabled
 	input[type=tel] showPicker() throws when disabled
+	input[type=tel] showPicker() throws when readonly
 	input[type=text] showPicker() throws when disabled
+	input[type=text] showPicker() throws when readonly
 	input[type=time] showPicker() throws when disabled
+	input[type=time] showPicker() throws when readonly
 	input[type=url] showPicker() throws when disabled
+	input[type=url] showPicker() throws when readonly
 	input[type=week] showPicker() throws when disabled
+	input[type=week] showPicker() throws when readonly
 html/semantics/forms/the-input-element/show-picker-does-not-focus.html
 	input[type=button].showPicker() does not focus the element
 	input[type=checkbox].showPicker() does not focus the element
@@ -3852,46 +3897,67 @@ html/semantics/forms/the-input-element/show-picker-does-not-focus.html
 html/semantics/forms/the-input-element/show-picker-user-gesture.html
 	input[type=button] showPicker() consumes user activation
 	input[type=button] showPicker() does not throw when user activation is active
+	input[type=button] showPicker() requires a user gesture
 	input[type=checkbox] showPicker() consumes user activation
 	input[type=checkbox] showPicker() does not throw when user activation is active
+	input[type=checkbox] showPicker() requires a user gesture
 	input[type=color] showPicker() consumes user activation
 	input[type=color] showPicker() does not throw when user activation is active
+	input[type=color] showPicker() requires a user gesture
 	input[type=date] showPicker() consumes user activation
 	input[type=date] showPicker() does not throw when user activation is active
+	input[type=date] showPicker() requires a user gesture
 	input[type=datetime-local] showPicker() consumes user activation
 	input[type=datetime-local] showPicker() does not throw when user activation is active
+	input[type=datetime-local] showPicker() requires a user gesture
 	input[type=email] showPicker() consumes user activation
 	input[type=email] showPicker() does not throw when user activation is active
+	input[type=email] showPicker() requires a user gesture
 	input[type=hidden] showPicker() consumes user activation
 	input[type=hidden] showPicker() does not throw when user activation is active
+	input[type=hidden] showPicker() requires a user gesture
 	input[type=image] showPicker() consumes user activation
 	input[type=image] showPicker() does not throw when user activation is active
+	input[type=image] showPicker() requires a user gesture
 	input[type=month] showPicker() consumes user activation
 	input[type=month] showPicker() does not throw when user activation is active
+	input[type=month] showPicker() requires a user gesture
 	input[type=number] showPicker() consumes user activation
 	input[type=number] showPicker() does not throw when user activation is active
+	input[type=number] showPicker() requires a user gesture
 	input[type=password] showPicker() consumes user activation
 	input[type=password] showPicker() does not throw when user activation is active
+	input[type=password] showPicker() requires a user gesture
 	input[type=radio] showPicker() consumes user activation
 	input[type=radio] showPicker() does not throw when user activation is active
+	input[type=radio] showPicker() requires a user gesture
 	input[type=range] showPicker() consumes user activation
 	input[type=range] showPicker() does not throw when user activation is active
+	input[type=range] showPicker() requires a user gesture
 	input[type=reset] showPicker() consumes user activation
 	input[type=reset] showPicker() does not throw when user activation is active
+	input[type=reset] showPicker() requires a user gesture
 	input[type=search] showPicker() consumes user activation
 	input[type=search] showPicker() does not throw when user activation is active
+	input[type=search] showPicker() requires a user gesture
 	input[type=submit] showPicker() consumes user activation
 	input[type=submit] showPicker() does not throw when user activation is active
+	input[type=submit] showPicker() requires a user gesture
 	input[type=tel] showPicker() consumes user activation
 	input[type=tel] showPicker() does not throw when user activation is active
+	input[type=tel] showPicker() requires a user gesture
 	input[type=text] showPicker() consumes user activation
 	input[type=text] showPicker() does not throw when user activation is active
+	input[type=text] showPicker() requires a user gesture
 	input[type=time] showPicker() consumes user activation
 	input[type=time] showPicker() does not throw when user activation is active
+	input[type=time] showPicker() requires a user gesture
 	input[type=url] showPicker() consumes user activation
 	input[type=url] showPicker() does not throw when user activation is active
+	input[type=url] showPicker() requires a user gesture
 	input[type=week] showPicker() consumes user activation
 	input[type=week] showPicker() does not throw when user activation is active
+	input[type=week] showPicker() requires a user gesture
 html/semantics/forms/the-input-element/telephone.html
 	Element can accept the phone number with dots
 	Element can accept the phone number with hash mark(extension number)
@@ -4472,6 +4538,7 @@ html/semantics/forms/the-input-element/valueMode.html
 	value IDL attribute of input type email with value attribute
 	value IDL attribute of input type email without value attribute
 	value IDL attribute of input type file with value attribute
+	value IDL attribute of input type file without value attribute
 	value IDL attribute of input type hidden with value attribute
 	value IDL attribute of input type hidden without value attribute
 	value IDL attribute of input type image with value attribute
@@ -4614,6 +4681,8 @@ html/semantics/forms/the-label-element/clicking-noninteractive-unlabelable-conte
 	noninteractive unlabelable content <video></video> as first child of <label>
 	noninteractive unlabelable content <video></video> as second child under <label>
 	noninteractive unlabelable content <video></video> deeply nested under <label>
+html/semantics/forms/the-label-element/control-active-with-multiple-clicks.html
+	Control should be :active on mousedown when clicking the label twice in succession.
 html/semantics/forms/the-label-element/forward-focus-to-associated-element.html
 	focusing a hidden label with tabindex should forward focus to the labelable element
 	focusing a label with empty tabindex should forward focus to the labelable element
@@ -4757,6 +4826,7 @@ html/semantics/forms/the-option-element/option-element-constructor.html
 	Option constructor creates HTMLOptionElement with specified text and value
 	Option constructor handles selectedness correctly when specified with defaultSelected only
 	Option constructor handles selectedness correctly, even when incongruous with defaultSelected
+	Option constructor treats empty text and value correctly
 	Option constructor treats falsy selected and defaultSelected correctly
 	Option constructor treats truthy selected and defaultSelected correctly
 	Option constructor treats undefined text and value correctly
@@ -5024,6 +5094,7 @@ html/semantics/forms/the-select-element/select-multiple.html
 	multiple selected options exist, both set from markup
 	multiple selected options exist, one set from script
 html/semantics/forms/the-select-element/select-named-getter.html
+	Empty string name
 	Option with id
 	Option with name
 	Option with name and id
@@ -5094,15 +5165,22 @@ html/semantics/forms/the-select-element/selected-index.html
 	set empty (HTMLOptionsCollection)
 	set empty (HTMLSelectElement)
 	set selectedIndex=-1
+html/semantics/forms/the-select-element/show-picker-being-rendered.html
+	select showPicker() throws when not being rendered
 html/semantics/forms/the-select-element/show-picker-cross-origin-iframe.html
 	Test showPicker() called from cross-origin iframe
+	Test showPicker() called from cross-origin iframe 1
 	Test showPicker() called from cross-origin iframe 2
+	Test showPicker() called from cross-origin iframe 3
 html/semantics/forms/the-select-element/show-picker-disabled.html
 	select showPicker() throws when disabled
 html/semantics/forms/the-select-element/show-picker-multiple.html
 	select showPicker() does not throw when called on a <select multiple>
 html/semantics/forms/the-select-element/show-picker-size.html
 	select showPicker() does not throw when called on a <select size="4">
+html/semantics/forms/the-select-element/show-picker-user-gesture.html
+	select showPicker() does not throw when user activation is active.
+	select showPicker() requires a user gesture
 html/semantics/forms/the-textarea-element/change-to-empty-value.html
 	Change event when clearing a textarea
 html/semantics/forms/the-textarea-element/cloning-steps.html
@@ -5141,8 +5219,10 @@ html/semantics/forms/the-textarea-element/value-defaultValue-textContent.html
 	defaultValue and value are affected by setting data on a child text node
 	defaultValue and value are affected by setting nodeValue on a child text node
 	defaultValue and value are affected by setting textContent
+	defaultValue and value are affected by textContent in combination with appending a DocumentFragment
 	defaultValue and value are affected by textContent in combination with appending a text node
 	defaultValue and value are the empty string by default
+	defaultValue and value reflect child text content, not textContent
 	defaultValue and value treat CRLF differently
 	tests for U+0000 NULL
 	tests for the value setter

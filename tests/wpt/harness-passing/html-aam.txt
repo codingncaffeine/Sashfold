@@ -763,6 +763,12 @@ html-aam/roles-contextual.tentative.html
 	el-footer-ancestormain
 	el-header
 	el-header-ancestormain
+html-aam/roles-dynamic-switch.tentative.window.html
+	Connected <input type=checkbox switch>
+	Connected <input type=checkbox switch>: adding switch attribute
+	Connected <input type=checkbox switch>: adding type attribute
+	Connected <input type=checkbox switch>: removing switch attribute
+	Connected <input type=checkbox switch>: removing type attribute
 html-aam/roles-generic.html
 	el-b
 	el-bdi

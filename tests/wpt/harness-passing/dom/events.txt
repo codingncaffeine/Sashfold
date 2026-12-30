@@ -149,6 +149,7 @@ dom/events/Event-dispatch-click.html
 	disconnected radio should be checked from dispatchEvent(new MouseEvent('click'))
 	event state during post-click handling
 	look at parents only when event bubbles
+	pick the first with activation behavior <a href>
 	pick the first with activation behavior <input type=checkbox>
 	pick the first with activation behavior <input type=radio>
 	redispatch during post-click handling
@@ -449,15 +450,21 @@ dom/events/EventTarget-dispatchEvent.html
 	Event listeners added during dispatch should be called
 	Exceptions from event listeners must not be propagated.
 	If the event's dispatch flag is set, an InvalidStateError must be thrown.
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (BeforeUnloadEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (CompositionEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (CustomEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (DragEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (Event).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (Events).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (FocusEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (HTMLEvents).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (HashChangeEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (KeyboardEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (MessageEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (MouseEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (MouseEvents).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (SVGEvents).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (StorageEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (UIEvent).
 	If the event's initialized flag is not set, an InvalidStateError must be thrown (UIEvents).
 dom/events/EventTarget-removeEventListener.any.html

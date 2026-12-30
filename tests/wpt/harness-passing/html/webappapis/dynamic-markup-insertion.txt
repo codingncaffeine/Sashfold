@@ -175,6 +175,10 @@ html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-02.ht
 	document.writeln(undefined)
 html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-03.html
 	Calling document.writeln with multiple arguments
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-encoding.html
+	Parse empty string
+	XML declaration
+	meta charset latin2
 html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-style-attribute.html
 	Parsing of initial style attribute
 	Parsing of invalid style attribute

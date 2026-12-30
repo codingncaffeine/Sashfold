@@ -43,6 +43,7 @@ dom/nodes/CharacterData-data.html
 	Comment.data = '🌠 test 🌠 TEST'
 	Comment.data = 0
 	Comment.data = null
+	Comment.data = undefined
 	Comment.data initial value
 	Text.data = ''
 	Text.data = '--'
@@ -50,6 +51,7 @@ dom/nodes/CharacterData-data.html
 	Text.data = '🌠 test 🌠 TEST'
 	Text.data = 0
 	Text.data = null
+	Text.data = undefined
 	Text.data initial value
 dom/nodes/CharacterData-deleteData.html
 	Comment.deleteData() at the end
@@ -1769,22 +1771,33 @@ dom/nodes/Document-createEvent-touchevent.window.html
 	document.createEvent('TouchEvent') should throw if 'expose legacy touch event APIs' is false
 	document.createEvent('touchevent') should throw if 'expose legacy touch event APIs' is false
 dom/nodes/Document-createEvent.https.html
+	BEFOREUNLOADEVENT should be an alias for BeforeUnloadEvent.
+	BeforeUnloadEvent should be an alias for BeforeUnloadEvent.
+	COMPOSITIONEVENT should be an alias for CompositionEvent.
 	CUSTOMEVENT should be an alias for CustomEvent.
+	CompositionEvent should be an alias for CompositionEvent.
 	CustomEvent should be an alias for CustomEvent.
+	DRAGEVENT should be an alias for DragEvent.
+	DragEvent should be an alias for DragEvent.
 	EVENT should be an alias for Event.
 	EVENTS should be an alias for Event.
 	Event should be an alias for Event.
 	Events should be an alias for Event.
 	FOCUSEVENT should be an alias for FocusEvent.
 	FocusEvent should be an alias for FocusEvent.
+	HASHCHANGEEVENT should be an alias for HashChangeEvent.
 	HTMLEVENTS should be an alias for Event.
 	HTMLEvents should be an alias for Event.
+	HashChangeEvent should be an alias for HashChangeEvent.
 	KEYBOARDEVENT should be an alias for KeyboardEvent.
 	KeyboardEvent should be an alias for KeyboardEvent.
+	MESSAGEEVENT should be an alias for MessageEvent.
 	MOUSEEVENT should be an alias for MouseEvent.
 	MOUSEEVENTS should be an alias for MouseEvent.
+	MessageEvent should be an alias for MessageEvent.
 	MouseEvent should be an alias for MouseEvent.
 	MouseEvents should be an alias for MouseEvent.
+	STORAGEEVENT should be an alias for StorageEvent.
 	SVGEVENTS should be an alias for Event.
 	SVGEvents should be an alias for Event.
 	Should throw NOT_SUPPORTED_ERR for non-legacy event interface "AnimationEvent"
@@ -1940,51 +1953,76 @@ dom/nodes/Document-createEvent.https.html
 	Should throw NOT_SUPPORTED_ERR for pluralized non-legacy event interface "WheelEvents"
 	Should throw NOT_SUPPORTED_ERR for pluralized non-legacy event interface "XULCommandEvents"
 	Should throw NOT_SUPPORTED_ERR for unrecognized arguments
+	StorageEvent should be an alias for StorageEvent.
 	UIEVENT should be an alias for UIEvent.
 	UIEVENTS should be an alias for UIEvent.
 	UIEvent should be an alias for UIEvent.
 	UIEvents should be an alias for UIEvent.
+	beforeunloadevent should be an alias for BeforeUnloadEvent.
+	compositionevent should be an alias for CompositionEvent.
+	createEvent('BEFOREUNLOADEVENT') should be initialized correctly.
+	createEvent('BeforeUnloadEvent') should be initialized correctly.
+	createEvent('COMPOSITIONEVENT') should be initialized correctly.
 	createEvent('CUSTOMEVENT') should be initialized correctly.
+	createEvent('CompositionEvent') should be initialized correctly.
 	createEvent('CustomEvent') should be initialized correctly.
+	createEvent('DRAGEVENT') should be initialized correctly.
+	createEvent('DragEvent') should be initialized correctly.
 	createEvent('EVENT') should be initialized correctly.
 	createEvent('EVENTS') should be initialized correctly.
 	createEvent('Event') should be initialized correctly.
 	createEvent('Events') should be initialized correctly.
 	createEvent('FOCUSEVENT') should be initialized correctly.
 	createEvent('FocusEvent') should be initialized correctly.
+	createEvent('HASHCHANGEEVENT') should be initialized correctly.
 	createEvent('HTMLEVENTS') should be initialized correctly.
 	createEvent('HTMLEvents') should be initialized correctly.
+	createEvent('HashChangeEvent') should be initialized correctly.
 	createEvent('KEYBOARDEVENT') should be initialized correctly.
 	createEvent('KeyboardEvent') should be initialized correctly.
+	createEvent('MESSAGEEVENT') should be initialized correctly.
 	createEvent('MOUSEEVENT') should be initialized correctly.
 	createEvent('MOUSEEVENTS') should be initialized correctly.
+	createEvent('MessageEvent') should be initialized correctly.
 	createEvent('MouseEvent') should be initialized correctly.
 	createEvent('MouseEvents') should be initialized correctly.
+	createEvent('STORAGEEVENT') should be initialized correctly.
 	createEvent('SVGEVENTS') should be initialized correctly.
 	createEvent('SVGEvents') should be initialized correctly.
+	createEvent('StorageEvent') should be initialized correctly.
 	createEvent('UIEVENT') should be initialized correctly.
 	createEvent('UIEVENTS') should be initialized correctly.
 	createEvent('UIEvent') should be initialized correctly.
 	createEvent('UIEvents') should be initialized correctly.
+	createEvent('beforeunloadevent') should be initialized correctly.
+	createEvent('compositionevent') should be initialized correctly.
 	createEvent('customevent') should be initialized correctly.
+	createEvent('dragevent') should be initialized correctly.
 	createEvent('event') should be initialized correctly.
 	createEvent('events') should be initialized correctly.
 	createEvent('focusevent') should be initialized correctly.
+	createEvent('hashchangeevent') should be initialized correctly.
 	createEvent('htmlevents') should be initialized correctly.
 	createEvent('keyboardevent') should be initialized correctly.
+	createEvent('messageevent') should be initialized correctly.
 	createEvent('mouseevent') should be initialized correctly.
 	createEvent('mouseevents') should be initialized correctly.
+	createEvent('storageevent') should be initialized correctly.
 	createEvent('svgevents') should be initialized correctly.
 	createEvent('uievent') should be initialized correctly.
 	createEvent('uievents') should be initialized correctly.
 	customevent should be an alias for CustomEvent.
+	dragevent should be an alias for DragEvent.
 	event should be an alias for Event.
 	events should be an alias for Event.
 	focusevent should be an alias for FocusEvent.
+	hashchangeevent should be an alias for HashChangeEvent.
 	htmlevents should be an alias for Event.
 	keyboardevent should be an alias for KeyboardEvent.
+	messageevent should be an alias for MessageEvent.
 	mouseevent should be an alias for MouseEvent.
 	mouseevents should be an alias for MouseEvent.
+	storageevent should be an alias for StorageEvent.
 	svgevents should be an alias for Event.
 	uievent should be an alias for UIEvent.
 	uievents should be an alias for UIEvent.

@@ -31,3 +31,5 @@ web-share/share-empty.https.html
 	share with a null argument (same as empty dictionary)
 web-share/share-file-url-with-base-tag.https.html
 	canShare() rejects file:// URLs even with a file: base URL
+web-share/share-without-user-gesture.https.html
+	share without a user gesture

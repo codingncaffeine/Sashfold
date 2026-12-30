@@ -1445,6 +1445,7 @@ html/webappapis/scripting/events/invalid-uncompiled-raw-handler-compiled-once.wi
 	Invalid uncompiled raw handlers should only be compiled once
 html/webappapis/scripting/events/messageevent-constructor.https.html
 	MessageEvent constructor called as normal function
+	initMessageEvent operation default parameter values
 html/webappapis/scripting/events/onerroreventhandler.html
 	onerror + !ErrorEvent + Window
 	onerror + Document

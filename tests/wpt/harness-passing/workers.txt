@@ -956,3 +956,5 @@ workers/shared-worker-runtime-error-is-not-parse-error.html
 	JSON.parse() error fires at global scope but not at SharedWorker
 	Script parse error dispatches plain Event at SharedWorker
 	eval() with syntax error fires at global scope but not at SharedWorker
+workers/worker-url-encoding.html
+	Worker URL is parsed using document encoding

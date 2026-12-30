@@ -4,8 +4,11 @@
 html/user-activation/activation-trigger-keyboard-escape.html
 	Activation through ESCAPE keyboard event
 html/user-activation/chained-setTimeout.html
+	Call-depth=1: after-click activation states are true
 	Call-depth=1: initial activation states are false
+	Call-depth=2: after-click activation states are true
 	Call-depth=2: initial activation states are false
+	Call-depth=3: after-click activation states are true
 	Call-depth=3: initial activation states are false
 	Chained setTimeout test
 html/user-activation/no-activation-thru-escape-key.html
@@ -17,8 +20,11 @@ html/user-activation/propagation-crossorigin.sub.html
 	Parent frame initial state
 html/user-activation/propagation-same-and-cross-origin.sub.html
 	Check Initial states of user activation are all false
+	Check that activating a same-origin navigable doesn't activate a cross origin navigable
 html/user-activation/propagation-sameorigin.html
 	Child1 frame initial state
 	Child2 frame initial state
 	Grandchild frame initial state
 	Parent frame initial state
+html/user-activation/user-activation-interface.html
+	navigator.userActivation shows correct states before/after a click

@@ -3026,6 +3026,7 @@ css/cssom/setproperty-null-undefined.html
 	Verify that setting a CSS property priority to null is treated like empty string.
 	Verify that setting a CSS property priority to undefined is accepted.
 	Verify that setting a CSS property to null is treated like empty string.
+	Verify that setting a CSS property to undefined has no effect.
 css/cssom/shorthand-serialization.html
 	Shorthand serialization after setting
 	Shorthand serialization with 'initial' value, longhands set individually, one with important flag.

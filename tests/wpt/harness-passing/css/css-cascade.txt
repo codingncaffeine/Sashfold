@@ -1410,6 +1410,11 @@ css/css-cascade/scope-focus.html
 	:focus in limit, :scope in subject
 	:focus via :scope in non-subject
 	:focus via :scope in subject
+css/css-cascade/scope-hover.html
+	:hover in intermediate limit, :scope in subject
+	:hover in limit, :scope in subject
+	:hover via :scope in non-subject
+	:hover via :scope in subject
 css/css-cascade/scope-implicit-external.html
 	@scope with external stylesheet through @import
 	@scope with external stylesheet through link element
