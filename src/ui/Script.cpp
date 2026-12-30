@@ -508,12 +508,24 @@ struct Runner {
         // for until nothing has been owed for a moment and no page is in the
         // middle of a turn (a few seconds at most: a page may never rest).
         if (browser.page_threads()) {
-            for (int quiet = 0, turns = 0; quiet < 60 && turns < 5000; ++turns) {
-                bool const busy = browser.has_pending_load() || (turns < 2500 && browser.pages_at_work());
+            // (By the clock and not by turns alone: a sleep of 2 ms takes 15
+            // on some systems, and a script of many steps minutes.)
+            using clock = std::chrono::steady_clock;
+            clock::time_point const began = clock::now();
+            clock::time_point rested = began;
+            for (int quiet = 0; quiet < 8 || clock::now() - rested < std::chrono::milliseconds(120);) {
+                auto const waited = clock::now() - began;
+                if (waited > std::chrono::seconds(12))
+                    break;
+                bool const busy = browser.has_pending_load() || (waited < std::chrono::seconds(6) && browser.pages_at_work());
                 browser.tick();
                 browser.run_scripts();
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                quiet = busy ? 0 : quiet + 1;
+                ++quiet;
+                if (busy) {
+                    quiet = 0;
+                    rested = clock::now();
+                }
             }
         }
         for (int round = 0; round < 4; ++round) {
