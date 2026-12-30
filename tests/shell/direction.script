@@ -1,0 +1,24 @@
+# dir=auto follows what is in the element as it changes, and :dir() with it,
+# for the element and for what it holds.
+resize 400 300
+open direction.html
+assert-pixel 180 92 #ffd0d0
+click 100 100
+type שלום
+advance 100
+assert-pixel 180 92 #d0ffd0
+key ctrl+a
+type abc
+advance 100
+assert-pixel 180 92 #ffd0d0
+
+# (The square stands at the block's right end either way.)
+assert-pixel 195 150 #ff0000
+page-script words.firstChild.data = "שלום"
+assert-pixel 195 150 #008000
+page-script words.dir = "ltr"
+assert-pixel 195 150 #ff0000
+page-script words.removeAttribute("dir")
+assert-pixel 195 150 #008000
+page-script field.value = "ש"
+assert-pixel 180 92 #d0ffd0

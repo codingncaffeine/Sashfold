@@ -1,6 +1,7 @@
 #include "css/Selector.h"
 
 #include "core/Ascii.h"
+#include "dom/Direction.h"
 #include "dom/Dom.h"
 #include "dom/Focus.h"
 #include "dom/Forms.h"
@@ -666,7 +667,7 @@ bool parse_compound(Cursor& cursor, CompoundSelector& compound, Specificity& spe
                 if (name == "lang" || name == "dir") {
                     // :lang(<ranges>), :dir(ltr | rtl) (selectors-4 §7).
                     for (ComponentValue const& part : function.values) {
-                        if (part.is_token(Token::Type::Ident) || part.is_token(Token::Type::String))
+                        if (part.is_token(Token::Type::Ident) || (name == "lang" && part.is_token(Token::Type::String)))
                             simple.languages.push_back(lowercased(part.token().value));
                         else if (!part.is_token(Token::Type::Whitespace) && !part.is_token(Token::Type::Comma))
                             return false;
@@ -1308,16 +1309,6 @@ bool language_matches(std::string const& language, std::string const& range)
     return language.size() > range.size() && language.starts_with(range) && language[range.size()] == '-';
 }
 
-std::string direction_of(dom::Element const& element)
-{
-    for (dom::Element const* ancestor = &element; ancestor; ancestor = element_parent(*ancestor)) {
-        std::string const dir = attribute_lower(*ancestor, "dir");
-        if (dir == "ltr" || dir == "rtl")
-            return dir;
-    }
-    return "ltr";
-}
-
 bool is_custom_element_name(std::string const& name)
 {
     return !name.empty() && name[0] >= 'a' && name[0] <= 'z' && name.find('-') != std::string::npos;
@@ -1475,7 +1466,7 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
         return false;
     }
     case SimpleSelector::PseudoKind::Dir:
-        return direction_of(element) == simple.languages.front();
+        return simple.languages.front() == (dom::directionality(element) == dom::Directionality::Rtl ? "rtl" : "ltr");
     case SimpleSelector::PseudoKind::State: {
         dom::Document const& document = element.document();
         auto const states = document.custom_states.find(&element);

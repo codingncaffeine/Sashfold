@@ -195,6 +195,12 @@ std::vector<SelectRow> select_rows(dom::Element const& select, ControlStates con
 std::string control_value(dom::Element const& element, ControlStates const* states)
 {
     ControlKind const kind = control_kind(element);
+    // A page drawn with no window over it keeps no states: what a script
+    // gave a field is its document's to say.
+    if (!states && (is_text_kind(kind) || kind == ControlKind::Range || kind == ControlKind::Color) && element.document().live_value) {
+        if (std::optional<std::string> live = element.document().live_value(element))
+            return std::move(*live);
+    }
     if (kind == ControlKind::Select) {
         std::vector<dom::Element const*> const selected = selected_options(element, states);
         return selected.empty() ? std::string() : dom::forms::option_value(*selected.front());
@@ -221,6 +227,8 @@ bool control_checked(dom::Element const& element, ControlStates const* states)
     if (ControlState const* state = states ? states->find(element) : nullptr;
         state && state->checked)
         return *state->checked;
+    if (!states && element.document().live_checked)
+        return element.document().live_checked(element).value_or(element.has_attribute("checked"));
     return element.has_attribute("checked");
 }
 

@@ -23,6 +23,7 @@
 #include "core/Png.h"
 #include "core/Unicode.h"
 #include "css/StyleResolver.h"
+#include "dom/Direction.h"
 #include "dom/Dom.h"
 #include "js/Object.h"
 #include "js/Runtime.h"
@@ -1129,13 +1130,7 @@ bool resolved_rtl(Realm::Internals& in, ContextObject& context)
         if (css::ComputedStyle const* style = in.hooks.computed_style(*element))
             return style->direction == css::Direction::Rtl;
     }
-    for (dom::Node const* at = element; at; at = at->parent()) {
-        if (!at->is_element())
-            continue;
-        if (dom::Attr const* dir = static_cast<dom::Element const*>(at)->find_attribute("dir"))
-            return ascii_lower(dir->value) == "rtl";
-    }
-    return false;
+    return element && dom::directionality(*element) == dom::Directionality::Rtl;
 }
 
 Native draw_text(Realm::Internals& in, ContextObject& context, Args args, bool stroke, std::string_view method)

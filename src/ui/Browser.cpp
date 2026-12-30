@@ -23,6 +23,7 @@
 #include "core/Unicode.h"
 #include "css/Animation.h"
 #include "css/StyleResolver.h"
+#include "dom/Direction.h"
 #include "dom/Dom.h"
 #include "dom/Focus.h"
 #include "html/DocumentBase.h"
@@ -25045,7 +25046,8 @@ struct Browser::Impl {
     // selectors read values, so a keystroke elsewhere styles nothing.
     static void restyle_value(Tab& tab, dom::Element const& control)
     {
-        if (tab.style_set && tab.style_set->uses().control_values)
+        // (And where the field's direction is that of what is typed.)
+        if ((tab.style_set && tab.style_set->uses().control_values) || dom::dir_state(control) == dom::DirState::Auto)
             restyle_control(control);
     }
 

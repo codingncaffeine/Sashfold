@@ -8,8 +8,8 @@
 #include <tuple>
 
 #include "core/Ascii.h"
-#include "core/Bidi.h"
 #include "core/Unicode.h"
+#include "dom/Direction.h"
 #include "dom/Dom.h"
 #include "dom/Forms.h"
 #include "html/Encoding.h"
@@ -42,28 +42,6 @@ bool in_datalist(dom::Element const& element)
             return true;
     }
     return false;
-}
-
-// What dirname sends for a control (§4.10.19.2, §3.2.6.4 "the
-// directionality"): as the nearest dir says, auto read from the control's
-// value or an ancestor's text.
-std::string_view directionality(Realm::Internals& in, dom::Element const& control)
-{
-    for (dom::Node const* node = &control; node != nullptr; node = node->parent_or_host()) {
-        if (!node->is_element())
-            continue;
-        auto const& element = static_cast<dom::Element const&>(*node);
-        std::string const dir = dom::forms::attribute_lower(element, "dir");
-        if (dir == "ltr" || dir == "rtl")
-            return dir == "rtl" ? "rtl" : "ltr";
-        if (dir == "auto") {
-            std::string const text = &element == &control ? control_value_of(in, control) : html::text_content(element);
-            return first_strong_is_rtl(decode_utf8(text, true)) ? "rtl" : "ltr";
-        }
-        if (&element == &control && dom::forms::input_type(element) == "tel" && element.is_html("input"))
-            return "ltr";
-    }
-    return "ltr";
 }
 
 // Whether dirname applies to a control.
@@ -304,7 +282,7 @@ bool construct_entry_list(Realm::Internals& in, dom::Element& form, dom::Element
         else
             add(name, control_value_of(in, control));
         if (std::string const direction = attribute_or_empty(control, "dirname"); !direction.empty() && sends_direction(control))
-            add(direction, std::string(directionality(in, control)));
+            add(direction, dom::directionality(control) == dom::Directionality::Rtl ? "rtl" : "ltr");
     }
 
     // The form's listeners may add to the list.

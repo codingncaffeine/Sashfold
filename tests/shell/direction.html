@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Direction</title>
+<style>
+body { margin: 0; }
+input, div { position: absolute; left: 10px; width: 200px; height: 30px; margin: 0; padding: 0; border: 0; }
+input { background: #ffd0d0; }
+input:dir(rtl) { background: #d0ffd0; }
+b { position: absolute; right: 0; top: 0; width: 30px; height: 30px; background: #ff0000; }
+b:dir(rtl) { background: #008000; }
+</style>
+<input id="field" dir="auto" style="top:10px">
+<div id="auto" dir="auto" style="top:60px"><span id="words">abc</span><b></b></div>

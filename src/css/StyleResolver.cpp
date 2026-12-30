@@ -18,6 +18,7 @@
 #include "css/Parser.h"
 #include "css/Selector.h"
 #include "css/Stylesheets.h"
+#include "dom/Direction.h"
 #include "dom/Dom.h"
 #include "dom/Forms.h"
 #include "net/Url.h"
@@ -734,47 +735,6 @@ std::string legacy_color(std::string_view value)
     return {};
 }
 
-// The text `dir=auto` reads to find its direction: the element's own text
-// in tree order, stopping at the first strongly directional character.
-// Skipped, as HTML says: a descendant that states a direction of its own —
-// its text answers for itself, not for this element — and `bdi`, `script`,
-// `style` and `textarea`, whose content is not the element's text.
-// A field's is its value.
-std::u32string auto_direction_text(dom::Element const& element)
-{
-    if (element.is_html("textarea"))
-        return decode_utf8(dom::forms::control_value(element), true);
-    if (element.is_html("input")) {
-        std::string const type = dom::forms::input_type(element);
-        for (std::string_view const one : { "hidden", "text", "search", "tel", "url", "email", "password", "submit", "reset", "button" }) {
-            if (type == one)
-                return decode_utf8(dom::forms::control_value(element), true);
-        }
-        return {};
-    }
-    std::u32string text;
-    auto const opaque = [](dom::Element const& candidate) {
-        std::string const& name = candidate.local_name();
-        return name == "bdi" || name == "script" || name == "style" || name == "textarea";
-    };
-    auto const walk = [&](auto&& self, dom::Node const& node) -> void {
-        for (dom::Node const* const child : node.children()) {
-            if (child->is_text()) {
-                text += decode_utf8(static_cast<dom::Text const&>(*child).data, true);
-                continue;
-            }
-            if (!child->is_element())
-                continue;
-            dom::Element const& candidate = static_cast<dom::Element const&>(*child);
-            if (opaque(candidate) || candidate.has_attribute("dir"))
-                continue;
-            self(self, candidate);
-        }
-    };
-    walk(walk, element);
-    return text;
-}
-
 // The style's rarely written SVG properties, for writing: its own copy of
 // them, made from the ones it shares when it has not one yet.
 template<typename Edit>
@@ -938,11 +898,11 @@ std::string presentational_hints(dom::Element const& element)
     // the text. HTML's traversal skips a descendant that states a direction
     // of its own, and the elements whose content is not the element's text.
     // A bdi without a valid direction of its own reads as dir=auto.
-    std::optional<std::string_view> const dir_attribute = attribute("dir");
-    bool const dir_states_direction = dir_attribute
-        && (ascii_ci_equals(*dir_attribute, "ltr") || ascii_ci_equals(*dir_attribute, "rtl"));
-    if ((dir_attribute && ascii_ci_equals(*dir_attribute, "auto")) || (tag == "bdi" && !dir_states_direction))
-        add("direction", first_strong_is_rtl(auto_direction_text(element)) ? "rtl" : "ltr");
+    // A telephone number runs left to right unless its field says otherwise.
+    if (dom::reads_direction_from_content(element))
+        add("direction", dom::directionality(element) == dom::Directionality::Rtl ? "rtl" : "ltr");
+    else if (tag == "input" && dom::dir_state(element) == dom::DirState::None && dom::forms::input_type(element) == "tel")
+        add("direction", "ltr");
     if (table || cell || column || tag == "hr" || embedded) {
         if (std::optional<std::string_view> const width = attribute("width"))
             add("width", legacy_dimension(*width));
@@ -6258,6 +6218,7 @@ struct RuleSet {
                     ancestor_attributes.insert("[lang");
                     break;
                 case SimpleSelector::PseudoKind::Dir:
+                    uses.directions = true;
                     ancestor_attributes.insert("[dir");
                     break;
                 case SimpleSelector::PseudoKind::ReadOnly:
@@ -6783,6 +6744,7 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
     uses.has_anchor_siblings = uses.has_anchor_siblings || scope.uses.has_anchor_siblings;
     uses.first_letter = uses.first_letter || scope.uses.first_letter;
     uses.control_values = uses.control_values || scope.uses.control_values;
+    uses.directions = uses.directions || scope.uses.directions;
     for (auto const& [key, entry] : scope.reach)
         reach[key].take(entry);
     reach_siblings.insert(scope.reach_siblings.begin(), scope.reach_siblings.end());
@@ -16762,19 +16724,6 @@ void settle_root_and_body(StyleMap& map, RootAndBody const& pair)
     }
 }
 
-// Whether an element's direction is read from its own text (dir=auto, and a
-// bdi without a direction of its own), so that a change anywhere inside it
-// can change its style. Wider than the hints' own test: any namespace.
-bool reads_own_text_direction(dom::Element const& element)
-{
-    dom::Attr const* const dir = element.find_attribute("dir");
-    if (dir && ascii_ci_equals(dir->value, "auto"))
-        return true;
-    if (element.local_name() != "bdi")
-        return false;
-    return !dir || !(ascii_ci_equals(dir->value, "ltr") || ascii_ci_equals(dir->value, "rtl"));
-}
-
 bool same_counter_ops(std::shared_ptr<CounterOps const> const& a, std::shared_ptr<CounterOps const> const& b)
 {
     if (!a || a->empty())
@@ -16962,6 +16911,9 @@ struct Updater {
     // Elements a :has() above some rule's subject is tested on, with a
     // change inside them: what they hold is computed again.
     std::unordered_set<dom::Element const*> forced_subtrees;
+    // Those whose direction what is inside may have turned, where a rule
+    // asks for :dir(): it is that of most of what they hold as well.
+    std::unordered_set<dom::Element const*> turned_directions;
     std::size_t computed = 0;
     std::string_view bail;
     bool root_or_body_computed = false;
@@ -17362,8 +17314,13 @@ struct Updater {
                 if (!up->is_element())
                     continue;
                 auto const& element = static_cast<dom::Element const&>(*up);
-                if (turns_has || reads_own_text_direction(element))
+                bool const turns_direction = dom::reads_direction_from_content(element);
+                if (turns_has || turns_direction)
                     forced.insert(&element);
+                // Its direction is that of all it holds that says nothing
+                // else, and :dir() tells it of any of them.
+                if (turns_direction && uses.directions)
+                    turned_directions.insert(&element);
                 // A change in the element itself turns no :has() tested on it.
                 if (!turns_has || (up == &node && !changed(marks.children) && !changed(marks.subtree)))
                     continue;
@@ -17662,7 +17619,7 @@ struct Updater {
             Redo redo = Redo::None;
             RestyleWhy why = RestyleWhy::Count;
             bool const beside_change = after_changed_sibling.contains(&element) || after_feature_change;
-            if (all || after_change || arrived || (forced_subtrees.contains(&element) && anchor_reach(element).any)
+            if (all || after_change || arrived || turned_directions.contains(&element) || (forced_subtrees.contains(&element) && anchor_reach(element).any)
                 || ((places_moved || after_arrival || beside_change) && reads_places_inside(element))) {
                 redo = Redo::Subtree;
                 why = from_parent == Redo::Subtree ? RestyleWhy::ParentSubtree
@@ -18046,7 +18003,7 @@ struct Restyler {
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
             resolver.first_style_owners = &record.first_style_owners;
-            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, false, nullptr, {}, 0, {}, {}, false };
+            Updater updater { resolver, rules.uses, record, since, {}, {}, {}, 0, {}, false, false, {}, {}, false, nullptr, {}, 0, {}, {}, false };
             updater.run(document);
             if (restyle_traced() && updater.bail.empty())
             {

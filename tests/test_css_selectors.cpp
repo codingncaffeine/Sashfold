@@ -273,5 +273,25 @@ int main()
     CHECK(hits("div:has(~ p .x)", "h6"));
     CHECK(!hits("div:has(~ p .x)", "h7"));
 
+    // :dir(): an element's direction as its markup says, from its own dir, its
+    // text under dir=auto, or what it is in.
+    {
+        g_document = html::parse_document("<!doctype html><div id=r dir=rtl><p id=p>x</p><bdi id=b>abc</bdi><input id=tel type=tel><input id=field>"
+                                               "<span id=l dir=ltr></span><span id=odd dir=sideways></span></div>"
+                                               "<div id=auto dir=auto>12 <b dir=ltr>abc</b><script>abc</script><i id=i>\xD7\x90</i> abc</div>"
+                                               "<div id=empty dir=auto>12</div><input id=v dir=auto value=\"1 \xD7\x90\"><textarea id=t dir=auto>abc \xD7\x90</textarea>");
+        auto const reads = [](std::string_view id, std::string_view direction) { return hits(":dir(" + std::string(direction) + ")", id); };
+        for (std::string_view const id : { "r", "p", "field", "odd", "auto", "i", "v" }) {
+            CHECK(reads(id, "rtl"));
+            CHECK(!reads(id, "ltr"));
+        }
+        for (std::string_view const id : { "b", "tel", "l", "empty", "t" }) {
+            CHECK(reads(id, "ltr"));
+            CHECK(!reads(id, "rtl"));
+        }
+        CHECK(!reads("r", "auto"));
+        CHECK(!valid(":dir('ltr')") && !valid(":dir()") && !valid(":dir(ltr, rtl)"));
+    }
+
     return sashfold::test::report("css-selectors");
 }
