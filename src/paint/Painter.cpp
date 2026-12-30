@@ -2825,10 +2825,13 @@ void paint_control(Context& context, Fragment const& fragment)
                 context.target.fill_round_rect(at, round, dark ? Color::rgb(0x85, 0x85, 0x85) : Color::rgb(0xb2, 0xb2, 0xb2));
                 context.target.fill_round_rect(inset(at, line), std::max(0, round - line), dark ? Color::rgb(0x3b, 0x3b, 0x3b) : Color::rgb(0xef, 0xef, 0xef));
                 if (!control.determinate) {
-                    // Under way, but nobody knows how far: a piece in the middle.
+                    // Under way, but nobody knows how far: a piece that goes
+                    // to and fro.
                     Rect some = at;
-                    (control.upright ? some.height : some.width) = std::max(1, (control.upright ? at.height : at.width) * 2 / 5);
-                    (control.upright ? some.y : some.x) += (control.upright ? at.height : at.width) * 3 / 10;
+                    int const whole = control.upright ? at.height : at.width;
+                    int const piece = std::max(1, whole * 2 / 5);
+                    (control.upright ? some.height : some.width) = piece;
+                    (control.upright ? some.y : some.x) += static_cast<int>(std::lround(static_cast<float>(whole - piece) * control.busy_at));
                     context.target.fill_round_rect(some, round, accent);
                 }
             } else {
@@ -6930,6 +6933,8 @@ struct Signer {
             h = mix(h, bits(control.position) << 32 | static_cast<std::uint64_t>(control.side) << 16 | static_cast<std::uint64_t>(control.region) << 8
                     | (control.upright ? 1u : 0u) | (control.backwards ? 2u : 0u) | (control.determinate ? 4u : 0u) | (control.indeterminate ? 8u : 0u)
                     | (control.side_shown ? 16u : 0u));
+            if (!control.determinate)
+                h = mix(h, bits(control.busy_at));
             h = mix(h, static_cast<std::uint64_t>(control.swatch.r) << 24 | static_cast<std::uint64_t>(control.swatch.g) << 16
                     | static_cast<std::uint64_t>(control.swatch.b) << 8 | control.swatch.a);
             for (Fragment::ControlBox::Part const& part : control.parts) {

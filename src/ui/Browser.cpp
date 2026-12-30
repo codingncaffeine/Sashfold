@@ -116,6 +116,7 @@
 #include <map>
 #include <source_location>
 #include <mutex>
+#include <numbers>
 #include <ranges>
 #include <set>
 #include <memory>
@@ -957,6 +958,8 @@ struct Browser::Impl {
         std::uint64_t laid_out_preferences = 0;
         std::uint64_t heard_preferences = 0; // and the count its scripts' media queries were last asked at
         std::vector<layout::TextRun const*> runs; // the layout's runs in tree order
+        std::vector<layout::Fragment*> busy_bars; // and its progress bars that do not say how far they are
+        std::vector<dom::Element const*> busy_frames; // the frames with such bars in them
         std::optional<Selection> selection; // positions into `runs`; dropped with the layout
         // The document's selection version this tab's selection was last
         // made from or given to (Realm::selection_version), so that a
@@ -10024,6 +10027,11 @@ struct Browser::Impl {
         gather_runs(tab.layout.root, tab.runs);
         tab.media_controlled.clear();
         gather_media_controls(tab.layout.root, tab.media_controlled);
+        tab.busy_bars.clear();
+        gather_busy_bars(tab.layout.root, tab.busy_bars);
+        tab.busy_frames.clear();
+        gather_busy_frames(tab.frames, tab.busy_frames);
+        put_busy_bars(tab, busy_place());
         bool keep_selection = false;
         if (tab.selection && tab.selection_frame) {
             std::shared_ptr<FrameView> const view = tab.selection_view.lock();
@@ -13030,6 +13038,8 @@ struct Browser::Impl {
         ++tab.paint_epoch;
         tab.layout = layout::LayoutResult {};
         tab.runs.clear();
+        tab.busy_bars.clear();
+        tab.busy_frames.clear();
         tab.selection.reset();
         tab.page_mutations = ~std::uint64_t(0); // nothing computed yet: the first question computes
         tab.layout_cache->clear(); // boxes of another document
@@ -20036,6 +20046,96 @@ struct Browser::Impl {
         return std::max(0.0, *soonest - script_now());
     }
 
+    // The progress bars of the page in front that do not say how far they
+    // are: their piece goes to and fro in the boxes where they stand, while
+    // one is in view of somebody who has not asked for less motion. No
+    // layout is made for it; a frame with one in it is painted again.
+    static constexpr double busy_round_ms = 2400;
+    static constexpr double busy_step_ms = 1000.0 / 60;
+    static void gather_busy_frames(DrawnFrames const& frames, std::vector<dom::Element const*>& out)
+    {
+        for (auto const& [element, drawn] : frames) {
+            if (!drawn.view)
+                continue;
+            if (!drawn.view->busy_bars.empty())
+                out.push_back(element);
+            gather_busy_frames(drawn.view->frames, out);
+        }
+    }
+    float busy_place() const
+    {
+        // (Asked of the whole program's preferences: a page's own shell is
+        // not told the settings.)
+        if (css::page_preferences().reduced_motion)
+            return 0.5f;
+        double const at = std::floor(std::max(0.0, script_now()) / busy_step_ms) * busy_step_ms;
+        return static_cast<float>((1 - std::cos(2 * std::numbers::pi * std::fmod(at, busy_round_ms) / busy_round_ms)) / 2);
+    }
+    // Whether one of a layout's bars is between two heights of it.
+    static bool busy_bar_between(std::vector<layout::Fragment*> const& bars, float top, float bottom)
+    {
+        return std::ranges::any_of(bars, [top, bottom](layout::Fragment const* bar) {
+            return bar->control->y < bottom && bar->control->y + bar->control->height > top;
+        });
+    }
+    static bool busy_bars_in_view(Tab& tab)
+    {
+        float const top = static_cast<float>(tab.scroll_y);
+        float const bottom = top + static_cast<float>(tab.laid_out_height);
+        return busy_bar_between(tab.busy_bars, top, bottom)
+            || std::ranges::any_of(tab.busy_frames, [&](dom::Element const* container) { return busy_frame_in_view(frames_to(tab, container), top, bottom); });
+    }
+    static bool busy_frame_in_view(std::vector<FrameStep> const& chain, float top, float bottom)
+    {
+        if (chain.empty())
+            return false;
+        // What of the frame's document its own cell shows, and the page's
+        // window over that.
+        FrameView const& view = *chain.back().view;
+        float const origin = origin_of(chain).second;
+        float const shown = static_cast<float>(view.scroll_y);
+        return busy_bar_between(view.busy_bars, std::max(shown, top - origin), std::min(shown + static_cast<float>(view.height), bottom - origin));
+    }
+    // The bars put at a place; true when that moved any.
+    bool put_busy_bars(Tab& tab, float place)
+    {
+        auto const put = [place](std::vector<layout::Fragment*> const& bars) {
+            bool moved = false;
+            for (layout::Fragment* const bar : bars)
+                moved |= std::exchange(bar->control->busy_at, place) != place;
+            return moved;
+        };
+        bool moved = put(tab.busy_bars);
+        for (dom::Element const* const container : tab.busy_frames) {
+            std::vector<FrameStep> const chain = frames_to(tab, container);
+            if (!chain.empty() && put(chain.back().view->busy_bars)) {
+                repaint_frames(tab, chain);
+                moved = true;
+            }
+        }
+        return moved;
+    }
+    Tab* tab_with_busy_bars()
+    {
+        Tab* const tab = shown_tab();
+        bool const seen = window_visible && (!engine_self || engine_self->seen->load());
+        return tab && tab->document && seen && !(tab->busy_bars.empty() && tab->busy_frames.empty()) && busy_bars_in_view(*tab) ? tab : nullptr;
+    }
+    std::optional<double> next_busy_bar_ms()
+    {
+        if (css::page_preferences().reduced_motion || !tab_with_busy_bars())
+            return std::nullopt;
+        return busy_step_ms - std::fmod(std::max(0.0, script_now()), busy_step_ms) + 0.1;
+    }
+    bool advance_busy_bars()
+    {
+        Tab* const tab = tab_with_busy_bars();
+        if (!tab || !put_busy_bars(*tab, busy_place()))
+            return false;
+        dirty.mark();
+        return true;
+    }
+
     bool advance_clockwork()
     {
         bool const pictures_ran = advance_page_pictures();
@@ -20048,7 +20148,8 @@ struct Browser::Impl {
         bool const carry_ran = advance_carry();
         bool const timer_ran = advance_focus_timer();
         bool const problem_ran = advance_field_problem();
-        return problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
+        bool const bars_ran = advance_busy_bars();
+        return bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -20074,6 +20175,8 @@ struct Browser::Impl {
             due = ends;
         if (std::optional<double> const ends = next_field_problem_ms(); ends && (!due || *ends < *due))
             due = ends;
+        if (std::optional<double> const step = next_busy_bar_ms(); step && (!due || *step < *due))
+            due = step;
         return due;
     }
 

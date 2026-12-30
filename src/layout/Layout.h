@@ -246,6 +246,9 @@ struct FragmentData {
         float position = 0;
         std::pair<float, float> lane { 0, 0 }; // where the thumb's middle goes, along the slider
         bool determinate = true; // a progress bar that says how far it is
+        // Where the piece of one that does not is, from one end of its way
+        // (0) to the other (1): the host moves it, and no layout is made.
+        float busy_at = 0.5f;
         bool indeterminate = false; // a checkbox that is neither on nor off
         std::uint8_t region = 0; // dom::forms::Gauge::Region
         Color swatch; // a color well's

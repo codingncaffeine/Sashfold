@@ -104,6 +104,7 @@ struct FrameView {
     layout::BackgroundImages backgrounds;
     layout::LayoutResult layout;
     std::vector<layout::TextRun const*> runs; // the layout's, in tree order
+    std::vector<layout::Fragment*> busy_bars; // and its progress bars whose piece goes to and fro
     layout::ScrollOffsets scrolls; // how far the reader has moved each box that scrolls
     layout::ScrollOffsets applied; // and how much of that the fragments carry
     layout::ScrollOffset applied_page;
@@ -121,6 +122,10 @@ struct FrameView {
     // its page's again.
     std::shared_ptr<Bitmap const> paint() const;
 };
+
+// A layout's progress bars that do not say how far they are, drawn by the
+// browser itself: the host moves the piece in each (ControlBox::busy_at).
+void gather_busy_bars(layout::Fragment& fragment, std::vector<layout::Fragment*>& out);
 
 // Draws every frame laid out in `page` into its fragment, for the page at
 // `base` under its `policy` (null for a page with none), at the page's

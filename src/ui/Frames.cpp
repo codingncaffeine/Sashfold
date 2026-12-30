@@ -329,6 +329,7 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     view->applied_page = {};
     view->settle_scrolls();
     gather_runs(view->layout.root, view->runs);
+    gather_busy_bars(view->layout.root, view->busy_bars);
     std::shared_ptr<Bitmap const> picture = view->paint();
     return { std::move(picture), std::move(view) };
 }
@@ -535,6 +536,15 @@ std::shared_ptr<Bitmap const> FrameView::paint() const
         canvas.fill_round_rect(Rect { width - 8, thumb_y + 2, 5, std::max(1, thumb - 4) }, 2, Color::rgba(96, 96, 96, 140));
     }
     return std::make_shared<Bitmap const>(std::move(canvas));
+}
+
+void gather_busy_bars(layout::Fragment& fragment, std::vector<layout::Fragment*>& out)
+{
+    if (fragment.control && fragment.control->kind == layout::ControlKind::Progress && !fragment.control->determinate
+        && !fragment.control->parts.empty() && !fragment.control->parts.front().style)
+        out.push_back(&fragment);
+    for (layout::Fragment& child : fragment.children)
+        gather_busy_bars(child, out);
 }
 
 void draw_frames(net::Url const& base, layout::LayoutResult& page, FrameFetcher const& fetch, float device_scale,

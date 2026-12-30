@@ -373,6 +373,12 @@ add_test(NAME shell_selects
 add_test(NAME shell_controls
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/controls.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_progress
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/progress.script)
+add_test(NAME shell_progress_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/progress.script)
+set_tests_properties(shell_progress_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_top_layer
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/top-layer.script)
 add_test(NAME shell_clicks

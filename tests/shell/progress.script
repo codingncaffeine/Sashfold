@@ -1,0 +1,84 @@
+# A progress bar that does not say how far it is: its piece, two fifths of
+# the bar, goes from one end to the other and back in 2.4 seconds, for as
+# long as somebody can see it. The bars lie at y 10 (its middle at 98 of the
+# window), 40 (told: half) and 70 (standing up), and one in a frame at 110.
+resize 900 700
+open progress.html
+assert-pixel 14 98 #0075ff
+assert-pixel 110 98 #efefef
+assert-pixel 205 98 #efefef
+assert-pixel 20 152 #0075ff
+assert-pixel 20 340 #efefef
+assert-pixel 314 198 #0075ff
+assert-pixel 505 198 #efefef
+
+# Halfway there.
+mark
+advance 600
+assert-pixel 14 98 #efefef
+assert-pixel 110 98 #0075ff
+assert-pixel 205 98 #efefef
+assert-pixel 20 152 #efefef
+assert-pixel 20 250 #0075ff
+assert-pixel 314 198 #efefef
+assert-pixel 410 198 #0075ff
+# The one that says how far it is stands still.
+assert-pixel 50 128 #0075ff
+assert-pixel 180 128 #efefef
+
+# At the other end; and back. No layout was made for any of it.
+advance 600
+assert-pixel 14 98 #efefef
+assert-pixel 205 98 #0075ff
+assert-pixel 20 340 #0075ff
+assert-pixel 505 198 #0075ff
+advance 1200
+assert-pixel 14 98 #0075ff
+assert-pixel 205 98 #efefef
+assert-relayouts 0
+
+# Scrolled out of sight nothing is painted for them, and nothing in a window
+# nobody can see.
+scroll-pixels 600
+advance 100
+assert-pixel 14 98 #ffffff
+mark
+advance 700
+assert-pixel 14 98 #ffffff
+assert-paints 0
+scroll-pixels -600
+advance 100
+assert-pixel 205 98 #efefef
+window-visible off
+advance 300
+assert-pixel 14 98 #efefef
+mark
+advance 300
+assert-pixel 205 98 #efefef
+assert-paints 0
+window-visible on
+
+# Told how far it is, it stops.
+click 290 98
+assert-pixel 14 98 #0075ff
+assert-pixel 205 98 #0075ff
+advance 1200
+assert-pixel 14 98 #0075ff
+assert-pixel 110 98 #0075ff
+assert-pixel 205 98 #0075ff
+
+# For a reader who asked for less motion the piece stands in the middle.
+open about:settings?section=appearance
+navigate about:settings?section=appearance&set=reduced-motion&to=on
+assert-profile-file settings.json "reduced-motion": "on"
+open progress.html
+assert-pixel 14 98 #efefef
+assert-pixel 110 98 #0075ff
+assert-pixel 205 98 #efefef
+assert-pixel 410 198 #0075ff
+mark
+advance 1000
+assert-pixel 110 98 #0075ff
+assert-pixel 205 98 #efefef
+assert-pixel 410 198 #0075ff
+assert-paints 0
