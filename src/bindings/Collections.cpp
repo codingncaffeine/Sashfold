@@ -37,6 +37,20 @@ bool all_named_by_name(dom::Element const& element)
     return std::find(std::begin(names), std::end(names), element.local_name()) != std::end(names);
 }
 
+// Whether a member of a collection answers to a name: its id, or the name
+// attribute of an element the collection reads one from.
+bool goes_by(dom::Node const& node, std::string_view name, Naming naming)
+{
+    if (!node.is_element())
+        return false;
+    auto const& element = static_cast<dom::Element const&>(node);
+    dom::Attr const* const id = element.find_attribute("id");
+    if (id != nullptr && id->value == name)
+        return true;
+    dom::Attr const* const own = (naming == Naming::All ? all_named_by_name(element) : element.is_html()) ? element.find_attribute("name") : nullptr;
+    return own != nullptr && own->value == name;
+}
+
 class LiveCollectionObject final : public js::Object {
 public:
     LiveCollectionObject(js::Object* prototype, NodeWrapper& the_root, CollectMembers the_collect, bool the_attributes, Naming the_naming)
@@ -93,27 +107,25 @@ public:
             return js::Value::undefined();
         std::vector<dom::Node*> found;
         for (dom::Node* node : members()) {
-            if (!node->is_element())
+            if (!goes_by(*node, name, naming))
                 continue;
-            auto const& element = static_cast<dom::Element const&>(*node);
-            dom::Attr const* const id = element.find_attribute("id");
-            bool const by_name = naming == Naming::All ? all_named_by_name(element) : element.is_html();
-            dom::Attr const* const name_attribute = by_name ? element.find_attribute("name") : nullptr;
-            if ((id != nullptr && id->value == name) || (name_attribute != nullptr && name_attribute->value == name)) {
-                found.push_back(node);
-                if (naming != Naming::Controls && naming != Naming::All)
-                    break;
-            }
+            found.push_back(node);
+            if (naming != Naming::Controls && naming != Naming::All)
+                break;
         }
         if (found.empty())
             return js::Value::undefined();
         Realm::Internals& in = internals();
         if (found.size() == 1)
             return js::Value::object(in.wrap(*found.front()));
-        js::Interpreter::Roots const roots(in.interpreter);
-        js::Value const list = in.interpreter.root(node_list(in, found));
-        list.as_object()->set_prototype(in.prototype(naming == Naming::All ? "HTMLCollection" : "RadioNodeList"));
-        return list;
+        // The several are a live collection too, the same one each time.
+        return same_live_collection(
+            in, root->node(), "named " + std::string(name), naming == Naming::All ? "HTMLCollection" : "RadioNodeList",
+            [all = collect, by = naming, wanted = std::string(name)](Realm::Internals& internals, dom::Node& from, std::vector<dom::Node*>& out) {
+                all(internals, from, out);
+                std::erase_if(out, [&](dom::Node const* node) { return !goes_by(*node, wanted, by); });
+            },
+            true, naming == Naming::All ? Naming::All : Naming::None);
     }
 
     // The names it answers for, in tree order: each member's id, then its
@@ -268,6 +280,16 @@ js::Value same_live_collection(Realm::Internals& in, dom::Node& root, std::strin
     js::Value const made = live_collection(in, root, interface, std::move(collect), attributes, naming);
     wrapper.keep_same_object(key, made.as_object());
     return made;
+}
+
+std::vector<dom::Node*> const& live_members(js::Value const& live)
+{
+    return live_of(live)->members();
+}
+
+std::vector<std::string> live_names(js::Value const& live)
+{
+    return live_of(live)->names();
 }
 
 std::optional<std::size_t> collection_length(js::Value const& value)

@@ -674,6 +674,10 @@ bool read_table_members(js::Interpreter& interpreter, std::string_view interface
                     + " is undefined.");
                 return false;
             }
+            if (member.name == "formData" && !form_data_entries(*given)) {
+                interpreter.throw_type_error("Failed to construct 'FormDataEvent': member formData is not of type 'FormData'.");
+                return false;
+            }
             value = *given;
             break;
         case TableKind::TouchList: {
@@ -715,7 +719,8 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
         std::optional<std::string> const type = in.to_utf8(args[0]);
         if (!type)
             return std::nullopt;
-        js::Value const init = js::argument(args, 1);
+        js::Value const given = js::argument(args, 1);
+        js::Value const init = given.is_null() ? js::Value::undefined() : given;
         if (!init.is_undefined() && !init.is_object())
             return interpreter.throw_type_error("Failed to construct '" + interface + "': parameter 2 is not a dictionary");
         std::optional<bool> const bubbles = init_flag(interpreter, init, "bubbles", false);
@@ -738,6 +743,10 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
             std::optional<js::Value> const submitter = init_value(interpreter, init, "submitter");
             if (!submitter)
                 return std::nullopt;
+            dom::Node const* const node = internals_of(interpreter).realm.node_of(*submitter);
+            if (!submitter->is_undefined() && !submitter->is_null()
+                && !(node && node->is_element() && static_cast<dom::Element const*>(node)->is_html()))
+                return interpreter.throw_type_error("Failed to construct 'SubmitEvent': the submitter is not of type 'HTMLElement'.");
             event->related_target = submitter->is_undefined() ? js::Value::null() : *submitter;
         }
         if (interface == "CloseEvent") {

@@ -24,6 +24,7 @@
 #include "layout/ScrollSnap.h"
 #include "net/Csp.h"
 #include "net/Http.h"
+#include "net/PostedForm.h"
 #include "net/Url.h"
 #include "net/WebSocket.h"
 #include "platform/Audio.h"
@@ -376,8 +377,9 @@ struct HostHooks {
     // a canvas measures and draws text through. Without it the text is
     // shaped with whatever fonts the process holds at the moment.
     std::function<void(std::function<void()> const&)> with_fonts;
-    // location.href = …, location.assign, a form the script submits.
-    std::function<void(net::Url const&)> navigate;
+    // location.href = …, location.assign, a link followed, a form submitted —
+    // with `post` what it sends, when it posts.
+    std::function<void(net::Url const&, std::shared_ptr<net::PostedForm const> const& post)> navigate;
     // The page moved to a fragment of its own document (location.hash, a
     // link to #something): the realm has the new URL already and fires
     // hashchange; the host records the history entry, shows the address and
@@ -447,8 +449,6 @@ struct HostHooks {
     // that does not shows its fallback instead (HTML §4.8.7). Without it every
     // picture counts as one that decodes.
     std::function<bool(std::vector<std::uint8_t> const&)> image_decodes;
-    // form.submit() and a submit event nobody cancelled: the host submits.
-    std::function<void(dom::Element const& form, dom::Element const* submitter)> submit_form;
     // console.* output and every uncaught error, by level.
     std::function<void(std::string_view level, std::string_view message)> console;
     // The localStorage area for an origin, owned by the host and outliving
@@ -478,6 +478,11 @@ struct HostHooks {
     std::function<std::optional<FrameDocument>(dom::Element const& iframe, net::Url const& base,
         net::ContentSecurityPolicy* policy, std::vector<FrameAncestor> const& ancestors,
         std::optional<net::Url> const& target)> frame_document;
+    // The same for a form posted into the frame: `target` asked for with it.
+    // Without it such a frame shows an error document.
+    std::function<std::optional<FrameDocument>(dom::Element const& iframe, net::Url const& base,
+        net::ContentSecurityPolicy* policy, std::vector<FrameAncestor> const& ancestors, net::Url const& target,
+        net::PostedForm const& form)> posted_frame_document;
 
     // alert(), confirm() and prompt() (HTML §8.6.1), and the question put to
     // the reader when a page they have used says that leaving it would lose
@@ -495,8 +500,10 @@ struct HostHooks {
     // with no referrer when `noreferrer`, and ties it to this document's
     // tab by `link` unless noopener left it null: the new window's
     // documents get it as `opener`, this tab's as one of `opened`.
-    // Without it window.open answers null and says so on the console.
-    std::function<void(net::Url const& url, bool noreferrer, std::shared_ptr<OpenerLink> link)> open_window;
+    // Without it window.open answers null and says so on the console. With
+    // `post`, a form posted into the new window.
+    std::function<void(net::Url const& url, bool noreferrer, std::shared_ptr<OpenerLink> link,
+        std::shared_ptr<net::PostedForm const> const& post)> open_window;
     // This top-level document's tab was opened by a page (OpenerLink): its
     // window.opener stands for that page's tab. And the windows this tab's
     // documents opened, whose messages and closing reach this document.
@@ -948,9 +955,9 @@ public:
     void show_element(dom::Element& element);
     // A form the reader submits (a submit button pressed, Enter in a field):
     // its constraints checked interactively unless it or the submitter says
-    // novalidate, then a SubmitEvent the page may cancel. False when the
-    // host must not submit (HTML §4.10.21.3).
-    bool submit_requested(dom::Element& form, dom::Element* submitter);
+    // novalidate, then a SubmitEvent the page may cancel, then the navigation
+    // it asks for (HTML §4.10.21.3).
+    void submit_form(dom::Element& form, dom::Element* submitter);
     // Enter in a field of a form (HTML §4.10.21.2 "implicit submission"):
     // the form's default button clicked, or, with none, the form submitted
     // when at most one of its fields blocks that. False when the field has

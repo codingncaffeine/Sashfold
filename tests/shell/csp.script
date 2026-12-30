@@ -41,5 +41,5 @@ open data:text/html,<meta http-equiv="Content-Security-Policy" content="form-act
 focus q
 key Enter
 assert-title Form
-assert-status refused by the page's Content Security Policy
+assert-console refused by the page's Content Security Policy
 assert-console Refused to send form data to 'http://never.test/submit?q=x'

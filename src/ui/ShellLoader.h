@@ -59,6 +59,8 @@ public:
     void preconnect(net::Url const& url, net::Url const& first_party, bool name_only, std::string_view container = {}) override;
     net::FetchResult submit(net::Url const& url, std::string const& referrer, PostedForm const& form,
         std::string_view container = {}) override;
+    net::FetchResult submit_in_frame(net::Url const& url, net::Url const& first_party, std::string const& referrer,
+        PostedForm const& form, net::ResourceKind kind, net::RequestGuard const& guard, std::string_view container = {}) override;
     std::shared_ptr<net::FetchTicket> submit_ahead(net::Url const& url, std::string const& referrer,
         PostedForm const& form, std::string_view container = {}) override;
     std::shared_ptr<net::WebSocket> open_websocket(net::WebSocket::Request request, net::WebSocket::Events events,
@@ -154,6 +156,10 @@ public:
     // list for the profile, as the cache and the connections are one.
     net::TransportSecurity& transport_security() { return m_transport_security; }
 
+    // A form posted: as a page's own navigation, or into a frame of the page
+    // at `first_party`.
+    net::FetchResult post_form(net::Url const& url, net::Url const* first_party, std::string const& referrer, PostedForm const& form,
+        net::ResourceKind kind, net::RequestGuard const& guard, std::string_view container);
 private:
     std::shared_ptr<ext::Store> m_extensions;
     net::FetchResult load_extension(net::Url const& url, net::Url const* requester) const;

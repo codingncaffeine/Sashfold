@@ -130,6 +130,44 @@ BlobObject* file_object_for(Realm::Internals& in, dom::forms::ChosenFile const& 
     return object;
 }
 
+// The same the other way: a script's File as a file a control holds.
+dom::forms::ChosenFile chosen_file_for(BlobObject const& file)
+{
+    dom::forms::ChosenFile out;
+    out.name = file.name;
+    out.type = file.type;
+    out.size = file.size();
+    out.modified = file.last_modified / 1000.0;
+    if (file.on_disk() && file.on_disk()->offset == 0) {
+        out.path = file.on_disk()->path;
+        out.modified = file.on_disk()->modified;
+    } else {
+        out.bytes = std::make_shared<std::vector<std::uint8_t> const>(file.bytes());
+    }
+    return out;
+}
+
+// A file input's FileList: the same one until the choice changes.
+js::ArrayObject* file_list_of(Realm::Internals& in, dom::Element& e)
+{
+    auto const [chosen, version] = chosen_files_of(in, e);
+    NodeWrapper& wrapper = wrapper_for(in, e);
+    if (js::Object* const kept = wrapper.same_object("files")) {
+        auto const at = in.files_list_version.find(&e);
+        if (at != in.files_list_version.end() && at->second == version)
+            return static_cast<js::ArrayObject*>(kept);
+    }
+    js::Interpreter::Roots const roots(in.interpreter);
+    js::ArrayObject* const list = in.interpreter.new_array();
+    in.interpreter.root(js::Value::object(list));
+    list->set_prototype(in.prototype("FileList"));
+    for (dom::forms::ChosenFile const& file : chosen)
+        list->push(js::Value::object(file_object_for(in, file)));
+    wrapper.keep_same_object("files", list);
+    in.files_list_version[&e] = version;
+    return list;
+}
+
 // What the reader or a script said of an option, or of a select left with
 // nothing selected (dom::forms::LiveChoice).
 std::optional<bool> dirty_checked_of(Realm::Internals& in, dom::Element const& element)
@@ -164,6 +202,8 @@ std::string control_value_of(Realm::Internals& in, dom::Element const& element)
         std::string const type = dom::forms::input_type(element);
         switch (dom::forms::value_mode(type)) {
         case dom::forms::ValueMode::Value:
+            if (type == "email")
+                return dom::forms::email_in_ascii(dom::forms::sanitize_value(element, type, raw_control_value_of(in, element)));
             return dom::forms::sanitize_value(element, type, raw_control_value_of(in, element));
         case dom::forms::ValueMode::Filename:
             return "";
@@ -346,6 +386,8 @@ void each_realm_in_tree(Realm::Internals& root, Visit const& visit)
     }
 }
 
+} // namespace
+
 // The realm of the frame tree whose document this is; null for none.
 Realm::Internals* realm_of_document(Realm::Internals& in, dom::Document const& document)
 {
@@ -356,6 +398,8 @@ Realm::Internals* realm_of_document(Realm::Internals& in, dom::Document const& d
     });
     return found;
 }
+
+namespace {
 
 // The container in `in`'s document of the frame that holds `document`, at
 // any depth below; null when the document is no frame's under it.
@@ -945,6 +989,7 @@ dom::Element* labeled_control(Realm::Internals&, dom::Element& label)
 void collect_labels(Realm::Internals& internals, dom::Node& control, std::vector<dom::Node*>& out)
 {
     std::vector<dom::Node*> descendants;
+    descendants.push_back(&control.root()); // (a tree out of the document may be a label itself)
     collect_descendants(control.root(), descendants);
     for (dom::Node* node : descendants) {
         if (node->is_element() && static_cast<dom::Element*>(node)->is_html("label")
@@ -965,6 +1010,76 @@ js::Value labels_for(Realm::Internals& internals, dom::Element& e)
 void install_labels(Realm::Internals& in, js::Object& proto)
 {
     element_getter(in, proto, "labels", [](Realm::Internals& internals, dom::Element& e) -> Native { return labels_for(internals, e); });
+}
+
+// What a control's autocomplete attribute asks of autofill, as its property
+// says it (§4.10.18.7.3's IDL-exposed autofill value): nothing for a list of
+// words that is not one the standard has.
+std::string autofill_said(dom::Element const& control)
+{
+    enum class Kind : std::uint8_t { Off, On, Normal, Contact, Credential };
+    auto const kind_of = [](std::string_view word) -> std::optional<Kind> {
+        static constexpr std::string_view normal[] = { "name", "honorific-prefix", "given-name", "additional-name", "family-name",
+            "honorific-suffix", "nickname", "username", "new-password", "current-password", "one-time-code", "organization-title",
+            "organization", "street-address", "address-line1", "address-line2", "address-line3", "address-level4", "address-level3",
+            "address-level2", "address-level1", "country", "country-name", "postal-code", "cc-name", "cc-given-name", "cc-additional-name",
+            "cc-family-name", "cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-type", "transaction-currency",
+            "transaction-amount", "language", "bday", "bday-day", "bday-month", "bday-year", "sex", "url", "photo" };
+        static constexpr std::string_view contact[] = { "tel", "tel-country-code", "tel-national", "tel-area-code", "tel-local",
+            "tel-local-prefix", "tel-local-suffix", "tel-extension", "email", "impp" };
+        if (word == "off")
+            return Kind::Off;
+        if (word == "on")
+            return Kind::On;
+        if (word == "webauthn")
+            return Kind::Credential;
+        if (std::find(std::begin(normal), std::end(normal), word) != std::end(normal))
+            return Kind::Normal;
+        if (std::find(std::begin(contact), std::end(contact), word) != std::end(contact))
+            return Kind::Contact;
+        return std::nullopt;
+    };
+    std::vector<std::string> words;
+    std::string word;
+    for (char const c : dom::forms::attribute_lower(control, "autocomplete") + " ") {
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\f' && c != '\r')
+            word += c;
+        else if (!word.empty())
+            words.push_back(std::exchange(word, {}));
+    }
+    if (words.empty())
+        return {};
+    std::size_t at = words.size() - 1;
+    std::optional<Kind> kind = kind_of(words[at]);
+    if (!kind)
+        return {};
+    if (*kind == Kind::Off || *kind == Kind::On)
+        return words.size() == 1 && !(control.is_html("input") && dom::forms::input_type(control) == "hidden") ? words[0] : std::string();
+    std::string said = words[at];
+    if (*kind == Kind::Credential) {
+        if (words.size() > 5)
+            return {};
+        if (at == 0)
+            return said;
+        kind = kind_of(words[--at]);
+        if (!kind || (*kind != Kind::Normal && *kind != Kind::Contact))
+            return {};
+        said = words[at] + " " + said;
+    }
+    if (at + 1 > (*kind == Kind::Contact ? 4U : 3U))
+        return {};
+    if (at > 0 && *kind == Kind::Contact) {
+        std::string const& before = words[at - 1];
+        if (before == "home" || before == "work" || before == "mobile" || before == "fax" || before == "pager") {
+            said = before + " " + said;
+            --at;
+        }
+    }
+    if (at > 0 && (words[at - 1] == "shipping" || words[at - 1] == "billing"))
+        said = words[--at] + " " + said;
+    if (at > 0 && words[at - 1].starts_with("section-"))
+        said = words[--at] + " " + said;
+    return at == 0 ? said : std::string();
 }
 
 // form, validity and the validation methods every control carries.
@@ -1733,6 +1848,8 @@ bool is_listed(dom::Element const& element)
         || element.document().form_associated_custom.contains(&element);
 }
 
+} // namespace
+
 // The form controls of a form, in tree order (the listed elements).
 std::vector<dom::Node*> form_controls(Realm::Internals& in, dom::Element& form)
 {
@@ -1748,6 +1865,8 @@ std::vector<dom::Node*> form_controls(Realm::Internals& in, dom::Element& form)
     }
     return controls;
 }
+
+namespace {
 
 // A form's elements (§4.10.3): its controls without the image buttons.
 void form_elements(Realm::Internals& in, dom::Node& form, std::vector<dom::Node*>& out)
@@ -1772,6 +1891,8 @@ bool check_form(Realm::Internals& in, dom::Element& form)
     }
     return valid;
 }
+
+} // namespace
 
 // The script's half of a form's submission (§4.10.21.3 steps 6.4–6.7):
 // unless the form or its submitter says novalidate, its constraints are
@@ -1809,6 +1930,8 @@ bool request_submission(Realm::Internals& in, dom::Element& form, dom::Element* 
     event->related_target = submitter ? js::Value::object(in.wrap(*submitter)) : js::Value::null();
     return in.dispatch(*event, in.wrap(form));
 }
+
+namespace {
 
 void install_validity(Realm::Internals& in)
 {
@@ -1858,38 +1981,81 @@ js::Value labels_of(Realm::Internals& in, dom::Element& element)
     return labels_for(in, element);
 }
 
+static js::Value form_collection(Realm::Internals& in, dom::Element& form)
+{
+    return same_live_collection(in, form, "elements", "HTMLFormControlsCollection", form_elements, true, Naming::Controls);
+}
+
+// The images a form owns, which answer to a name no control has.
+static js::Value form_images(Realm::Internals& in, dom::Element& form)
+{
+    return same_live_collection(
+        in, form, "images", "NodeList",
+        [](Realm::Internals&, dom::Node& from, std::vector<dom::Node*>& out) {
+            std::vector<dom::Node*> nodes;
+            collect_descendants(from.root(), nodes);
+            for (dom::Node* node : nodes) {
+                if (node->is_element() && static_cast<dom::Element*>(node)->is_html("img")
+                    && dom::forms::form_owner(static_cast<dom::Element&>(*node)) == &from)
+                    out.push_back(node);
+            }
+        },
+        true, Naming::Controls);
+}
+
+std::vector<dom::Node*> const& form_members(Realm::Internals& in, dom::Element& form)
+{
+    return live_members(form_collection(in, form));
+}
+
+std::vector<std::string> form_names(Realm::Internals& in, dom::Element& form)
+{
+    std::vector<std::string> names = live_names(form_collection(in, form));
+    auto const add = [&names](std::string const& name) {
+        if (std::find(names.begin(), names.end(), name) == names.end())
+            names.push_back(name);
+    };
+    for (std::string const& name : live_names(form_images(in, form)))
+        add(name);
+    if (auto const past = form.document().past_form_names.find(&form); past != form.document().past_form_names.end()) {
+        for (auto const& [name, element] : past->second) {
+            if (dom::forms::form_owner(*element) == &form)
+                add(name);
+        }
+    }
+    return names;
+}
+
 js::Value form_named_item(Realm::Internals& in, dom::Element& form, std::string_view name)
 {
     if (name.empty())
         return js::Value::undefined();
-    auto const named = [&](dom::Element const& element) {
-        dom::Attr const* const id = element.find_attribute("id");
-        dom::Attr const* const own = element.find_attribute("name");
-        return (id != nullptr && id->value == name) || (own != nullptr && own->value == name);
-    };
-    std::vector<dom::Node*> found;
-    std::vector<dom::Node*> controls;
-    form_elements(in, form, controls);
-    for (dom::Node* node : controls) {
-        if (named(static_cast<dom::Element const&>(*node)))
-            found.push_back(node);
+    std::optional<js::Value> found = collection_named_item(form_collection(in, form), name);
+    if (!found || found->is_null())
+        found = collection_named_item(form_images(in, form), name);
+    // The past names map: an element once reached by a name goes by it as
+    // long as it is the form's, whatever it is called since.
+    auto& past = form.document().past_form_names;
+    if (found && !found->is_null()) {
+        dom::Node* const node = in.realm.node_of(*found);
+        if (node != nullptr && node->is_element()) {
+            auto& names = past[&form];
+            auto const known = std::find_if(names.begin(), names.end(), [name](auto const& entry) { return entry.first == name; });
+            if (known == names.end())
+                names.emplace_back(std::string(name), static_cast<dom::Element*>(node));
+            else
+                known->second = static_cast<dom::Element*>(node);
+        }
+        return *found;
     }
-    if (found.empty()) {
-        std::vector<dom::Node*> descendants;
-        collect_descendants(form, descendants);
-        for (dom::Node* node : descendants) {
-            if (node->is_element() && static_cast<dom::Element*>(node)->is_html("img") && named(static_cast<dom::Element const&>(*node)))
-                found.push_back(node);
+    if (auto const names = past.find(&form); names != past.end()) {
+        std::erase_if(names->second, [&form](auto const& entry) { return dom::forms::form_owner(*entry.second) != &form; });
+        for (auto const& [known, element] : names->second) {
+            if (known == name)
+                return js::Value::object(in.wrap(*element));
         }
     }
-    if (found.empty())
-        return js::Value::undefined();
-    if (found.size() == 1)
-        return js::Value::object(in.wrap(*found.front()));
-    js::Interpreter::Roots const roots(in.interpreter);
-    js::Value const list = in.interpreter.root(node_list(in, found));
-    list.as_object()->set_prototype(in.prototype("RadioNodeList"));
-    return list;
+    return js::Value::undefined();
 }
 
 js::Object* new_validity_state(Realm::Internals& in, NodeWrapper& wrapper)
@@ -2329,6 +2495,7 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
     // has a behaviour, else, for a click that bubbles, its nearest ancestor
     // that has one.
     dom::Element* subject = nullptr;
+    dom::Element* passive = nullptr;
     Activation kind = Activation::None;
     for (dom::Node* node = &target; node != nullptr; node = bubbles ? node->parent_or_host() : nullptr) {
         if (!node->is_element())
@@ -2339,9 +2506,16 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
             kind = found;
             break;
         }
+        // An input that does nothing now may by the time its listeners ran.
+        if (passive == nullptr && element.is_html("input"))
+            passive = &element;
     }
-    if (subject == nullptr)
+    if (subject == nullptr && passive == nullptr)
         return dispatch();
+    if (subject == nullptr) {
+        subject = passive;
+        passive = nullptr;
+    }
     // The legacy-pre-activation behaviour: a checkbox or radio button shows
     // its new state to the click's listeners.
     bool const was_checked = (kind == Activation::Checkbox || kind == Activation::Radio) && control_checked_of(in, *subject);
@@ -2377,9 +2551,21 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         }
         return false;
     }
-    // A listener may have disabled the control meanwhile: then it does nothing.
-    if ((kind == Activation::Submit || kind == Activation::Reset) && dom::forms::actually_disabled(*subject))
-        return true;
+    // What a control does is up to the type its listeners left it, and
+    // nothing when they disabled it.
+    if (passive != nullptr) {
+        if (Activation const now = activation_of(*passive); now != Activation::None && now != Activation::Checkbox && now != Activation::Radio) {
+            subject = passive;
+            kind = now;
+        }
+    } else if (subject->is_html("input") || subject->is_html("button")) {
+        Activation const now = activation_of(*subject);
+        // (A box or a radio button disabled meanwhile still says it changed.)
+        bool const still = (kind == Activation::Checkbox || kind == Activation::Radio)
+            && dom::forms::input_type(*subject) == (kind == Activation::Checkbox ? "checkbox" : "radio");
+        if (now != kind && !still)
+            kind = now == Activation::Checkbox || now == Activation::Radio ? Activation::None : now;
+    }
     switch (kind) {
     case Activation::Checkbox:
     case Activation::Radio:
@@ -2391,8 +2577,7 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         break;
     case Activation::Submit:
         if (dom::Element* const form = form_owner_of(in, *subject); form != nullptr && subject->is_connected()) {
-            if (request_submission(in, *form, subject) && in.hooks.submit_form)
-                in.hooks.submit_form(*form, subject);
+            submit_form(in, *form, subject, false);
         } else if (form == nullptr) {
             // A submit button with no form to submit targets its popover.
             run_popover_target(in, *subject, target);
@@ -2417,11 +2602,8 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         std::optional<net::Url> const url = href ? net::parse_url(href->value, &in.base_url()) : std::nullopt;
         if (!url || !subject->is_connected())
             break;
-        std::string target_name;
-        if (dom::Attr const* const target_attribute = subject->find_attribute("target"))
-            target_name = target_attribute->value;
         std::string const rel = dom::forms::attribute_lower(*subject, "rel");
-        follow_hyperlink(in, *url, target_name, rel.find("noreferrer") != std::string::npos);
+        follow_hyperlink(in, *url, target_of(*subject), rel.find("noreferrer") != std::string::npos);
         break;
     }
     case Activation::Label: {
@@ -2525,12 +2707,23 @@ bool keyboard_activates(dom::Element const& element, std::string_view key)
     return false;
 }
 
-bool Realm::submit_requested(dom::Element& form, dom::Element* submitter)
+void close_dialog(Realm::Internals& in, dom::Element& dialog, std::optional<std::string> const& result)
+{
+    // HTML §4.11.4 "close the dialog": its close event comes in a task.
+    if (!dialog.has_attribute("open"))
+        return;
+    remove_attribute(in, dialog, "open");
+    if (result)
+        in.dialog_results[&dialog] = *result;
+    in.post_task([&in, &dialog] { in.realm.dispatch_event(&dialog, "close", Realm::EventInit { false, false, false }); });
+}
+
+void Realm::submit_form(dom::Element& form, dom::Element* submitter)
 {
     Internals& in = *m_internals;
     Internals::HostEntry const host(in.agent);
     js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
-    return request_submission(in, form, submitter);
+    bindings::submit_form(in, form, submitter, false);
 }
 
 bool Realm::implicit_submission(dom::Element& field)
@@ -2568,8 +2761,7 @@ bool Realm::implicit_submission(dom::Element& field)
     }
     if (blocking > 1)
         return true;
-    if (request_submission(in, *form, nullptr) && in.hooks.submit_form)
-        in.hooks.submit_form(*form, nullptr);
+    bindings::submit_form(in, *form, nullptr, false);
     return true;
 }
 
@@ -2645,7 +2837,9 @@ void install_html_or_svg_element(Realm::Internals& in, js::Object& proto, bool w
             }
             target = dom::focus::focus_delegate(e, env);
         } else if (!dom::focus::is_focusable_area(e, env)) {
-            target = nullptr;
+            // A label that takes no focus gives it to what it labels.
+            dom::Element* const labeled = e.is_html("label") ? labeled_control(internals, e) : nullptr;
+            target = labeled != nullptr && dom::focus::is_focusable_area(*labeled, env) ? labeled : nullptr;
         }
         if (target)
             move_focus(internals, target, options);
@@ -3073,26 +3267,22 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             [](Realm::Internals& internals, dom::Element& e) -> Native {
                 if (dom::forms::input_type(e) != "file")
                     return js::Value::null();
-                auto const [chosen, version] = chosen_files_of(internals, e);
-                NodeWrapper& wrapper = wrapper_for(internals, e);
-                if (js::Object* const kept = wrapper.same_object("files")) {
-                    auto const at = internals.files_list_version.find(&e);
-                    if (at != internals.files_list_version.end() && at->second == version)
-                        return js::Value::object(kept);
-                }
-                js::Interpreter::Roots const roots(internals.interpreter);
-                js::ArrayObject* const list = internals.interpreter.new_array();
-                internals.interpreter.root(js::Value::object(list));
-                list->set_prototype(internals.prototype("FileList"));
-                for (dom::forms::ChosenFile const& file : chosen)
-                    list->push(js::Value::object(file_object_for(internals, file)));
-                wrapper.keep_same_object("files", list);
-                internals.files_list_version[&e] = version;
-                return js::Value::object(list);
+                return js::Value::object(file_list_of(internals, e));
             },
             [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
                 if (dom::forms::input_type(e) != "file" || !value.is_object() || value.as_object()->prototype() != internals.prototype("FileList"))
                     return js::Value::undefined();
+                // Its files are the input's: the ones it shows, checks and sends.
+                std::vector<dom::forms::ChosenFile> files;
+                if (value.as_object()->is_array()) {
+                    auto const& list = static_cast<js::ArrayObject const&>(*value.as_object());
+                    for (std::uint32_t i = 0; i < list.length(); ++i) {
+                        js::Value const each = list.element(i);
+                        if (BlobObject const* const file = each.is_object() ? dynamic_cast<BlobObject const*>(each.as_object()) : nullptr)
+                            files.push_back(chosen_file_for(*file));
+                    }
+                }
+                set_chosen_files_of(internals, e, std::move(files));
                 wrapper_for(internals, e).keep_same_object("files", value.as_object());
                 internals.files_list_version[&e] = chosen_files_of(internals, e).second;
                 return js::Value::undefined();
@@ -3462,16 +3652,13 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 return js::Value::undefined();
             });
         element_getter(in, proto, "elements", [](Realm::Internals& internals, dom::Element& e) -> Native {
-            return same_live_collection(internals, e, "elements", "HTMLFormControlsCollection", form_elements, true, Naming::Controls);
+            return form_collection(internals, e);
         });
         element_getter(in, proto, "length", [](Realm::Internals& internals, dom::Element& e) -> Native {
-            std::vector<dom::Node*> elements;
-            form_elements(internals, e, elements);
-            return js::Value::number(static_cast<double>(elements.size()));
+            return js::Value::number(static_cast<double>(form_members(internals, e).size()));
         });
         element_method(in, proto, "submit", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
-            if (internals.hooks.submit_form)
-                internals.hooks.submit_form(e, nullptr);
+            submit_form(internals, e, nullptr, true);
             return js::Value::undefined();
         });
         // requestSubmit (§4.10.18.3): as a submit button would — validated and
@@ -3485,7 +3672,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 auto* const element = node && node->is_element() ? static_cast<dom::Element*>(node) : nullptr;
                 std::string const type = element ? dom::forms::attribute_lower(*element, "type") : std::string();
                 bool const submit_button = element
-                    && ((element->is_html("button") && (type.empty() || type == "submit")) || (element->is_html("input") && (type == "submit" || type == "image")));
+                    && ((element->is_html("button") && type != "reset" && type != "button") || (element->is_html("input") && (type == "submit" || type == "image")));
                 if (!submit_button)
                     return internals.interpreter.throw_type_error("Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not a submit button.");
                 std::vector<dom::Node*> const controls = form_controls(internals, e);
@@ -3493,8 +3680,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                     return internals.throw_dom_exception("NotFoundError", "The specified element is not owned by this form element.");
                 submitter = element;
             }
-            if (request_submission(internals, e, submitter) && internals.hooks.submit_form)
-                internals.hooks.submit_form(e, submitter);
+            submit_form(internals, e, submitter, false);
             return js::Value::undefined();
         });
         element_method(in, proto, "reset", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
@@ -3537,6 +3723,19 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 false, Naming::Elements);
         });
         install_form_control_common(in, proto_of("HTMLOutputElement"));
+        install_form_control_common(in, proto_of("HTMLObjectElement"), false);
+        for (std::string_view const name : { "HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement" }) {
+            element_accessor(
+                in, proto_of(name), "autocomplete",
+                [](Realm::Internals& internals, dom::Element& e) -> Native { return internals.string(autofill_said(e)); },
+                [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                    std::optional<std::string> text = internals.to_utf8(value);
+                    if (!text)
+                        return std::nullopt;
+                    set_attribute(internals, e, "autocomplete", std::move(*text));
+                    return js::Value::undefined();
+                });
+        }
         // An output (§4.10.12): its value is its text, and what it had been
         // given before a script set the value is its default.
         js::Object& output = proto_of("HTMLOutputElement");
@@ -3807,16 +4006,35 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
     }
 
     // The rest: single attributes.
-    for (std::string_view const name : { "show", "showModal", "close" }) {
-        bool const open = name != "close";
-        element_method(in, proto_of("HTMLDialogElement"), name, 0, [open](Realm::Internals& internals, dom::Element& e, Args) -> Native {
-            if (open)
-                set_attribute(internals, e, "open", "");
-            else
-                remove_attribute(internals, e, "open");
+    for (std::string_view const name : { "show", "showModal" }) {
+        element_method(in, proto_of("HTMLDialogElement"), name, 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+            set_attribute(internals, e, "open", "");
             return js::Value::undefined();
         });
     }
+    element_method(in, proto_of("HTMLDialogElement"), "close", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        std::optional<std::string> result;
+        if (!js::argument(args, 0).is_undefined()) {
+            result = string_of(internals, args[0]);
+            if (!result)
+                return std::nullopt;
+        }
+        close_dialog(internals, e, result);
+        return js::Value::undefined();
+    });
+    element_accessor(
+        in, proto_of("HTMLDialogElement"), "returnValue",
+        [](Realm::Internals& internals, dom::Element& e) -> Native {
+            auto const given = internals.dialog_results.find(&e);
+            return internals.string(given == internals.dialog_results.end() ? std::string() : given->second);
+        },
+        [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+            std::optional<std::string> result = string_of(internals, value);
+            if (!result)
+                return std::nullopt;
+            internals.dialog_results[&e] = std::move(*result);
+            return js::Value::undefined();
+        });
     element_getter(in, proto_of("HTMLTemplateElement"), "content", [](Realm::Internals& internals, dom::Element& e) -> Native {
         return js::Value::object(internals.wrap(content_container(e)));
     });

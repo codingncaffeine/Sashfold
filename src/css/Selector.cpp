@@ -1263,9 +1263,7 @@ bool default_button(dom::Element const& element)
         || (element.is_html("input") && (input_type(element) == "submit" || input_type(element) == "image"));
     if (!submit)
         return false;
-    dom::Element const* form = element_parent(element);
-    while (form && !form->is_html("form"))
-        form = element_parent(*form);
+    dom::Element const* const form = form_owner(element);
     if (!form)
         return false;
     dom::Element const* first = nullptr;
@@ -1276,14 +1274,14 @@ bool default_button(dom::Element const& element)
             auto const& candidate = static_cast<dom::Element const&>(*child);
             bool const candidate_submit = (candidate.is_html("button") && (attribute_lower(candidate, "type").empty() || attribute_lower(candidate, "type") == "submit"))
                 || (candidate.is_html("input") && (input_type(candidate) == "submit" || input_type(candidate) == "image"));
-            if (candidate_submit) {
+            if (candidate_submit && form_owner(candidate) == form) {
                 first = &candidate;
                 return;
             }
             self(self, candidate);
         }
     };
-    walk(walk, *form);
+    walk(walk, form->root());
     return first == &element;
 }
 

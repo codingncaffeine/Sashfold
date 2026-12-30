@@ -1059,13 +1059,71 @@ TestResult run_test(Server const& server, std::string const& id)
             return std::nullopt;
         return css::FetchedSheet { std::vector<std::uint8_t>(served->body.begin(), served->body.end()), served->content_type };
     };
+    // The programs that answer a form with what it sent them, done here.
+    auto const answer_form = [](net::Url const& target, net::PostedForm const* form) -> std::optional<ui::FrameResponse> {
+        std::string const path = target.serialize_path();
+        std::string const name = path.substr(path.rfind('/') + 1);
+        std::string const sent = form ? std::string(form->body.begin(), form->body.end()) : std::string();
+        std::string said;
+        std::vector<net::Header> headers;
+        static constexpr char hex[] = "0123456789abcdef";
+        if (name == "form-echo.py") {
+            for (char const raw : sent) {
+                auto const c = static_cast<unsigned char>(raw);
+                said += said.empty() ? "" : " ";
+                said += hex[c >> 4];
+                said += hex[c & 15];
+            }
+        } else if (name == "echo-content-escaped.py") {
+            for (std::size_t i = 0; i < sent.size(); ++i) {
+                auto const c = static_cast<unsigned char>(sent[i]);
+                if (c == '\r' && i + 1 < sent.size() && sent[i + 1] == '\n') {
+                    said += "\r\n";
+                    ++i;
+                } else if (c < 0x20 || c >= 0x7F) {
+                    said += "\\x";
+                    said += hex[c >> 4];
+                    said += hex[c & 15];
+                } else {
+                    said += c == '\\' ? std::string("\\\\") : std::string(1, sent[i]);
+                }
+            }
+        } else if (name == "echo-content.py") {
+            said = sent;
+        } else if (name == "form-target-iframe-helper.py") {
+            said = "OK";
+        } else if (name == "form-submission.py" && form) {
+            std::string const query = target.query.value_or("");
+            bool right = false;
+            if (query == "query=1") {
+                right = form->content_type == "application/x-www-form-urlencoded" ? sent == "foo=bara"
+                    : form->content_type == "text/plain"                          ? sent == "qux=baz\r\n"
+                                                                                  : sent.find("name=\"foo\"\r\n\r\nbar\r\n") != std::string::npos;
+            } else if (std::string const key = "expected_body="; query.starts_with(key)) {
+                std::string wanted;
+                for (std::size_t i = key.size(); i < query.size(); ++i) {
+                    if (query[i] == '%' && i + 2 < query.size()) {
+                        wanted += static_cast<char>(std::stoi(query.substr(i + 1, 2), nullptr, 16));
+                        i += 2;
+                    } else {
+                        wanted += query[i] == '+' ? ' ' : query[i];
+                    }
+                }
+                right = sent == wanted;
+            }
+            said = right ? "OK" : "FAIL";
+        } else {
+            return std::nullopt;
+        }
+        return ui::FrameResponse { std::vector<std::uint8_t>(said.begin(), said.end()), "text/plain; charset=UTF-8", target, std::move(headers), 200 };
+    };
     ui::FrameFetcher const frame_fetcher = [&](net::Url const& target, net::Url const&, net::ResourceKind,
                                               net::RequestGuard const&) -> std::optional<ui::FrameResponse> {
         // A .py file is a program the suite's server runs, which this runner
         // cannot: a frame asking for one has no answer, as when a server
         // cannot be reached, rather than a document of the program's text.
         if (target.serialize_path().ends_with(".py"))
-            return std::nullopt;
+            return answer_form(target, nullptr);
         std::optional<Served> served = server.serve(target);
         int status = 200;
         if (!served) {
@@ -1199,6 +1257,14 @@ TestResult run_test(Server const& server, std::string const& id)
     hooks.frame_document = [&](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
                                std::vector<bindings::FrameAncestor> const& ancestors, std::optional<net::Url> const& target) {
         return ui::frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher);
+    };
+    hooks.posted_frame_document = [&](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
+                                      std::vector<bindings::FrameAncestor> const& ancestors, net::Url const& target, net::PostedForm const& form) {
+        return ui::frame_document_for(iframe, base, policy, ancestors, target,
+            [&](net::Url const& asked, net::Url const& from, net::ResourceKind kind, net::RequestGuard const& guard) {
+                std::optional<ui::FrameResponse> answer = answer_form(asked, &form);
+                return answer ? answer : frame_fetcher(asked, from, kind, guard);
+            });
     };
     auto realm = std::make_unique<bindings::Realm>(*document, *url, std::move(hooks));
     oracle.set_realm(realm.get());

@@ -707,6 +707,13 @@ public:
     // The text an output had before a script set its value, which a form's
     // reset puts back (§4.10.12's default value override).
     std::unordered_map<Element const*, std::string> output_defaults;
+    // The form the parser gave a control that is not inside it (HTML
+    // §13.2.6.1): a form opened between a table's rows holds none of the
+    // fields in its cells, and owns them all the same, until either leaves
+    // the tree the other is in or the control names a form itself.
+    std::unordered_map<Element const*, Element const*> parser_form_owners;
+    // The names each form's elements were reached by (its past names map).
+    std::unordered_map<Element const*, std::vector<std::pair<std::string, Element*>>> past_form_names;
     // The checkboxes a script showed as neither on nor off (indeterminate).
     std::unordered_set<Element const*> indeterminate;
     struct InternalsValidity {

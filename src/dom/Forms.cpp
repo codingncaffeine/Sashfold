@@ -1,6 +1,7 @@
 #include "dom/Forms.h"
 
 #include "css/ColorInput.h"
+#include "net/Idna.h"
 
 #include <algorithm>
 #include <chrono>
@@ -295,6 +296,10 @@ dom::Element const* form_owner(dom::Element const& element)
             return nullptr;
         dom::Element const* const found = element_with_id(element.root(), named->value);
         return found && found->is_html("form") ? found : nullptr;
+    }
+    if (auto const& owners = element.document().parser_form_owners; !owners.empty()) {
+        if (auto const given = owners.find(&element); given != owners.end())
+            return given->second;
     }
     for (dom::Element const* ancestor = element_parent(element); ancestor; ancestor = element_parent(*ancestor)) {
         if (ancestor->is_html("form"))
@@ -692,6 +697,24 @@ bool validation_candidate(dom::Element const& element)
     return false;
 }
 
+std::string email_in_ascii(std::string const& value)
+{
+    if (std::none_of(value.begin(), value.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
+        return value;
+    std::string out;
+    for (std::size_t from = 0;;) {
+        std::size_t const comma = value.find(',', from);
+        std::string const one = value.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+        std::size_t const at = one.find('@');
+        std::optional<std::string> const domain = at == std::string::npos ? std::nullopt : net::domain_to_ascii(std::string_view(one).substr(at + 1));
+        out += domain ? one.substr(0, at + 1) + *domain : one;
+        if (comma == std::string::npos)
+            return out;
+        out += ',';
+        from = comma + 1;
+    }
+}
+
 bool plausible_email(std::string const& value)
 {
     // §4.10.5.1.5's valid e-mail address: a local part of the permitted
@@ -1024,7 +1047,9 @@ Validity validity_state(dom::Element const& element)
                 group_required = group_required || radio.has_attribute("required");
                 group_checked = group_checked || checkedness(radio);
             });
-            v.value_missing = group_required && !group_checked;
+            // (One of no name is in no group, and nothing can be missing from it.)
+            dom::Attr const* const name = element.find_attribute("name");
+            v.value_missing = group_required && !group_checked && name != nullptr && !name->value.empty();
             return v;
         }
         std::string value = control_value(element);
@@ -1069,6 +1094,8 @@ Validity validity_state(dom::Element const& element)
             values.push_back(value);
         }
         if (type == "email") {
+            for (std::string& one : values)
+                one = email_in_ascii(one);
             for (std::string const& one : values)
                 v.type_mismatch = v.type_mismatch || !plausible_email(one);
         }
@@ -1467,13 +1494,14 @@ std::string validation_message(dom::Element const& element)
 namespace {
 
 // A form or fieldset is invalid when a control in it is.
-bool holds_invalid(dom::Element const& element)
+// Whether something under a node is not valid: any control, or a form's own.
+bool holds_invalid(dom::Node const& under, dom::Element const* form)
 {
-    for (dom::Node const* child : element.children()) {
+    for (dom::Node const* child : under.children()) {
         if (!child->is_element())
             continue;
         auto const& control = static_cast<dom::Element const&>(*child);
-        if (!validity_state(control).valid() || holds_invalid(control))
+        if ((!validity_state(control).valid() && (form == nullptr || form_owner(control) == form)) || holds_invalid(control, form))
             return true;
     }
     return false;
@@ -1483,8 +1511,10 @@ bool holds_invalid(dom::Element const& element)
 
 std::optional<bool> validity(dom::Element const& element)
 {
-    if (element.is_html("form") || element.is_html("fieldset"))
-        return !holds_invalid(element);
+    if (element.is_html("form"))
+        return !holds_invalid(element.root(), &element);
+    if (element.is_html("fieldset"))
+        return !holds_invalid(element, nullptr);
     if (!validation_candidate(element))
         return std::nullopt;
     return validity_state(element).valid();

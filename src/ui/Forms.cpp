@@ -101,7 +101,10 @@ std::vector<FormField> form_data_set(dom::Element const& form, dom::Element cons
     layout::ControlStates const* states)
 {
     std::vector<FormField> fields;
-    for_each_element(form, [&](dom::Element const& element) {
+    // (A control outside the form can be one of it, by its form attribute.)
+    for_each_element(form.root(), [&](dom::Element const& element) {
+        if (dom::forms::form_owner(element) != &form)
+            return;
         // A form-associated custom element gives what its ElementInternals
         // set: a value under its name, or entries named by themselves.
         dom::Document const& document = element.document();
@@ -338,10 +341,10 @@ std::optional<FormSubmission> form_submission(dom::Element const& form, dom::Ele
 
 dom::Element const* default_submitter(dom::Element const& form)
 {
-    return find_element(form, [](dom::Element const& element) {
+    return find_element(form.root(), [&form](dom::Element const& element) {
         return (element.is_html("input") || element.is_html("button"))
             && layout::control_kind(element) == ControlKind::Submit
-            && !element.has_attribute("disabled");
+            && !element.has_attribute("disabled") && dom::forms::form_owner(element) == &form;
     });
 }
 

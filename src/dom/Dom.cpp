@@ -460,6 +460,11 @@ void Node::remove()
                 pending.push_back(child);
         }
     }
+    // A control and the form the parser gave it, when only one of them goes.
+    if (!m_document->parser_form_owners.empty())
+        std::erase_if(m_document->parser_form_owners, [this](auto const& owned) {
+            return is_inclusive_ancestor_of(*this, *owned.first) != is_inclusive_ancestor_of(*this, *owned.second);
+        });
     m_parent->mark_style_children();
     if (is_element()) {
         if (auto const at = std::find(siblings.begin(), siblings.end(), this); at != siblings.end())

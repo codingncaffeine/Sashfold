@@ -2335,6 +2335,19 @@ Element* TreeBuilder::insert_foreign_element(Token const& token, std::string_vie
         element->set_template_content(m_document.create<DocumentFragment>());
     if (location.parent)
         location.parent->insert_before(*element, location.before);
+    // A form-associated element is the form's whose tag was opened last and
+    // is not closed yet, inside it or not ("create an element for the token").
+    if (m_form_element != nullptr && namespace_uri == dom::ns::html && location.parent && !stack_has_template()) {
+        static constexpr std::string_view listed[] = { "button", "fieldset", "input", "object", "output", "select", "textarea" };
+        bool const is_listed = std::find(std::begin(listed), std::end(listed), element->local_name()) != std::end(listed);
+        if ((is_listed && !element->has_attribute("form")) || element->local_name() == "img") {
+            Node const* above = location.parent;
+            while (above != nullptr && !(above->is_element() && static_cast<Element const*>(above)->is_html("form")))
+                above = above->parent();
+            if (above != m_form_element && &location.parent->root() == &m_form_element->root())
+                m_document.parser_form_owners[element] = m_form_element;
+        }
+    }
     m_stack.push_back(element);
     // A custom element, or a form one may name as its owner.
     if (m_runner != nullptr && namespace_uri == dom::ns::html

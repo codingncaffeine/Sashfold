@@ -519,14 +519,26 @@ net::CookieJar& ShellLoader::cookies(std::string_view container)
 net::FetchResult ShellLoader::submit(net::Url const& url, std::string const& referrer, PostedForm const& form,
     std::string_view container)
 {
-    net::RequestGuard const none;
-    if (std::optional<std::string> refused = refusal(url, nullptr, net::ResourceKind::Document, none, false))
+    // (A navigation is its own first party.)
+    return post_form(url, nullptr, referrer, form, net::ResourceKind::Document, {}, container);
+}
+
+net::FetchResult ShellLoader::submit_in_frame(net::Url const& url, net::Url const& first_party, std::string const& referrer,
+    PostedForm const& form, net::ResourceKind kind, net::RequestGuard const& guard, std::string_view container)
+{
+    return post_form(url, &first_party, referrer, form, kind, guard, container);
+}
+
+net::FetchResult ShellLoader::post_form(net::Url const& url, net::Url const* first_party, std::string const& referrer,
+    PostedForm const& form, net::ResourceKind kind, net::RequestGuard const& guard, std::string_view container)
+{
+    if (std::optional<std::string> refused = refusal(url, first_party, kind, guard, false))
         return { std::nullopt, std::move(*refused) };
     if (url.scheme != "http" && url.scheme != "https")
         return { std::nullopt, "a form can be posted to a web address only" };
     net::FetchOptions options;
     options.cookie_jar = &cookies(container);
-    options.first_party = nullptr; // a navigation is its own first party
+    options.first_party = first_party;
     options.referrer = referrer;
     options.cache = nullptr; // what a POST brings back is never the cache's
     options.pool = &m_pool;
@@ -535,10 +547,10 @@ net::FetchResult ShellLoader::submit(net::Url const& url, std::string const& ref
     options.headers.push_back({ "Content-Type", form.content_type });
     options.headers.push_back({ "Origin", form.origin.empty() ? std::string("null") : form.origin });
     std::optional<net::Url> const initiator = referrer.empty() ? std::nullopt : net::parse_url(referrer);
-    add_fetch_metadata(options.headers, "document", "navigate", fetch_site(initiator ? &*initiator : nullptr, url), true);
+    add_fetch_metadata(options.headers, first_party ? "iframe" : "document", "navigate", fetch_site(initiator ? &*initiator : nullptr, url), true);
     options.body = form.body;
-    options.hop_refusal = hop_refusal(nullptr, net::ResourceKind::Document, none);
-    return noted(net::ResourceKind::Document, judged_fetch(url, options, nullptr, none, net::ResourceKind::Document, container));
+    options.hop_refusal = hop_refusal(first_party, kind, guard);
+    return noted(kind, judged_fetch(url, options, first_party, guard, kind, container));
 }
 
 std::shared_ptr<net::FetchTicket> ShellLoader::submit_ahead(net::Url const& url, std::string const& referrer,

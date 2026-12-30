@@ -7,6 +7,7 @@
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
 #include "css/Parser.h"
+#include "html/Encoding.h"
 #include "js/Object.h"
 #include "js/Runtime.h"
 #include "js/Strings.h"
@@ -17,6 +18,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -155,12 +157,18 @@ public:
     js::Object* same_object(std::string_view attribute) const;
     void keep_same_object(std::string_view attribute, js::Object*);
     void trace(js::Tracer&) override;
-    // A form element's named properties (HTML §4.10.3): its controls by id
-    // and name, over its prototype's members ([LegacyOverrideBuiltIns]) and
-    // not enumerated. Every other node's properties are its own.
+    // A form element's own properties (HTML §4.10.3): its controls by
+    // number, and by id and name, over its prototype's members
+    // ([LegacyOverrideBuiltIns]) and not enumerated; a script writes none of
+    // them. Every other node's properties are its own.
+    void mark_form() { m_form = true; }
     std::optional<js::PropertyDescriptor> get_own_property(js::PropertyKey const&) const override;
     std::optional<js::Value> get(js::Interpreter&, js::PropertyKey const&, js::Value const& receiver) override;
     bool has_property(js::PropertyKey const&) const override;
+    std::optional<bool> set(js::Interpreter&, js::PropertyKey const&, js::Value const& value, js::Value const& receiver) override;
+    bool define_own_property(js::PropertyKey const&, js::PropertyDescriptor const&) override;
+    bool delete_property(js::PropertyKey const&) override;
+    std::vector<js::PropertyKey> own_keys() const override;
 
     // What a custom element is (HTML §4.13): the definition whose
     // constructor has run over this element, null while it is an ordinary
@@ -175,8 +183,11 @@ public:
     bool custom_constructing = false;
 
 private:
+    // What a form answers for a key itself; undefined for nothing.
+    js::Value form_item(js::PropertyKey const&) const;
     js::RealmRecord* m_record;
     dom::Node* m_node;
+    bool m_form = false;
     WorldTable* m_world = nullptr;
     std::vector<std::pair<std::string, js::Object*>> m_same_objects;
 };
@@ -576,6 +587,11 @@ struct FormEntry {
 };
 // A FormData's entries, in order; nothing for any other value (Fetch.cpp).
 std::optional<std::vector<FormEntry>> form_data_entries(js::Value const&);
+// An empty FormData, and the entries one holds.
+js::Object* new_form_data(Realm::Internals&);
+std::vector<FormEntry>* entries_of_form_data(js::Object&);
+// multipart/form-data of a list of entries (HTML §4.10.21.7), and its type.
+std::pair<std::vector<std::uint8_t>, std::string> multipart_encode(std::vector<FormEntry> const&, html::Encoding = html::Encoding::Utf8);
 // An iterator over a snapshot of these values: the array iterator of a fresh
 // array, as Headers and FormData hand out (Fetch.cpp).
 Native iterator_of_values(js::Interpreter&, std::span<js::Value const> items);
@@ -1016,6 +1032,7 @@ std::uint32_t parse_sandboxing_directive(std::string_view tokens);
 // opens the frame anew even from attributes that name what it shows.
 struct FrameNavigation {
     std::optional<net::Url> target;
+    std::shared_ptr<net::PostedForm const> post; // a form posted there
     net::Url initiator_origin;
     std::uint64_t initiator_opaque_origin = 0; // which one, when it is opaque
     bool initiator_is_frame = false;
@@ -1044,6 +1061,10 @@ struct Agent {
     // (Mutations.cpp). A realm that ends takes the ones it made with it.
     std::vector<js::Object*> mutation_observers;
     bool mutation_delivery_pending = false;
+    // The navigation each form last planned of each window, by its number: an
+    // earlier one still waiting does nothing (HTML §4.10.21.3). Compared and
+    // never read through: a form or a window that is gone matches nothing.
+    std::map<std::pair<dom::Element const*, Realm::Internals const*>, std::uint64_t> planned_submissions;
     // The realms whose documents have slots to tell of a change (DOM
     // §4.2.2.5 "signal a slot change"), each with the flag that says the
     // realm is still here: slotchange fires at every such slot when the
@@ -1546,7 +1567,7 @@ struct Realm::Internals {
     // count starting past `mutations_from`; and the frame of an iframe, when it
     // has this origin.
     void open_frame(dom::Element& iframe, std::uint64_t mutations_from = 0,
-        std::optional<net::Url> const& target = std::nullopt);
+        std::optional<net::Url> const& target = std::nullopt, net::PostedForm const* post = nullptr);
     // Opens a frame on a document already in hand — the host's answer, an
     // about:blank document, a javascript: URL's result — under the sandboxing
     // flags the iframe navigates with, keyed by `source`: what the iframe's
@@ -1588,6 +1609,10 @@ struct Realm::Internals {
     // number: a queued navigation that is no longer the last does nothing, as
     // a later navigation replaces an ongoing one.
     std::unordered_map<dom::Element const*, std::uint64_t> frame_navigations;
+    // Where in each image button it was last clicked, CSS px from its corner.
+    std::unordered_map<dom::Element const*, std::pair<int, int>> image_clicks;
+    // What each dialog was last closed with (HTMLDialogElement.returnValue).
+    std::unordered_map<dom::Element const*, std::string> dialog_results;
     void schedule_frame_navigation(dom::Element& iframe, FrameNavigation navigation);
     void navigate_frame(dom::Element& iframe, std::uint64_t number, FrameNavigation const& navigation);
     // What each object and embed of this document represents, once decided
@@ -1617,7 +1642,8 @@ struct Realm::Internals {
     // frame's as its iframe's navigation, the fragment alone at once; false,
     // navigating nothing, when the sandbox does not let `source` navigate it,
     // which a reload does not ask.
-    bool navigate_from_location(net::Url const& url, Internals& source, bool reload);
+    bool navigate_from_location(net::Url const& url, Internals& source, bool reload,
+        std::shared_ptr<net::PostedForm const> const& post = nullptr);
     // Holds the agent's host_depth for a public entry of the realm; the last
     // one out ends the frames closed meanwhile.
     struct HostEntry {
@@ -2052,6 +2078,9 @@ js::Value node_list(Realm::Internals&, std::vector<dom::Node*> const& nodes);
 enum class Naming : std::uint8_t { None, Elements, Controls, All, Options, Chosen };
 using CollectMembers = std::function<void(Realm::Internals&, dom::Node& root, std::vector<dom::Node*>& out)>;
 js::Value live_collection(Realm::Internals&, dom::Node& root, std::string_view interface, CollectMembers, bool attributes, Naming);
+// What one holds now, and the names it answers to.
+std::vector<dom::Node*> const& live_members(js::Value const& live);
+std::vector<std::string> live_names(js::Value const& live);
 js::Value same_live_collection(Realm::Internals&, dom::Node& root, std::string_view key, std::string_view interface, CollectMembers,
     bool attributes, Naming);
 // A NodeList's or HTMLCollection's length and item(i) (null past the end),
@@ -2421,6 +2450,30 @@ bool dispatch_with_activation(Realm::Internals&, dom::Element& target, bool bubb
 // A hyperlink followed to `url` in the navigable its target names, or a
 // new one (Window.cpp).
 void follow_hyperlink(Realm::Internals&, net::Url const& url, std::string const& target, bool noreferrer);
+// The navigable a target names from here, null for a new window; and that
+// window opened, by the rules a popup is held to (Window.cpp).
+Realm::Internals* choose_navigable(Realm::Internals&, std::string const& target);
+void open_window_for(Realm::Internals&, net::Url const& url, bool noreferrer, std::shared_ptr<net::PostedForm const> const& post);
+// What a link's or a form's target is, the submitter's formtarget before it
+// and the document's base after it (FormSubmission.cpp).
+std::string target_of(dom::Element const& element, dom::Element const* submitter = nullptr);
+// A form submitted (HTML §4.10.21.3): checked and announced first, unless it
+// was submit() that asked.
+void submit_form(Realm::Internals&, dom::Element& form, dom::Element* submitter, bool by_submit_method);
+// The form's entries added to a FormData, and its formdata event; false when
+// they are being gathered already.
+// Text with each lone surrogate a script left in it made U+FFFD (a USVString).
+std::string scalar_values(std::string const& text);
+bool construct_entry_list(Realm::Internals&, dom::Element& form, dom::Element* submitter, js::Object& data,
+    html::Encoding encoding = html::Encoding::Utf8);
+// The script's half of a submission: the constraints and the submit event.
+bool request_submission(Realm::Internals&, dom::Element& form, dom::Element* submitter);
+std::vector<dom::Node*> form_controls(Realm::Internals&, dom::Element& form);
+BlobObject* file_object_for(Realm::Internals&, dom::forms::ChosenFile const& file);
+// The realm of the frame tree whose document this is; null for none.
+Realm::Internals* realm_of_document(Realm::Internals&, dom::Document const&);
+// A dialog closed, with what it returns when that is given.
+void close_dialog(Realm::Internals&, dom::Element& dialog, std::optional<std::string> const& result);
 // The constraint validation pieces the controls have (HtmlElements.cpp):
 // willValidate, checkValidity's steps for one element, its labels, and a
 // new ValidityState reading its flags.
@@ -2431,6 +2484,11 @@ js::Value labels_of(Realm::Internals&, dom::Element&);
 // that id or name, a RadioNodeList of several, else such an img; undefined
 // for none.
 js::Value form_named_item(Realm::Internals&, dom::Element& form, std::string_view name);
+// form[0]: its elements by number, and how many there are.
+std::vector<dom::Node*> const& form_members(Realm::Internals&, dom::Element& form);
+// The names it answers to: its elements' ids and names, its images', and
+// the ones an element of it was reached by before.
+std::vector<std::string> form_names(Realm::Internals&, dom::Element& form);
 js::Object* new_validity_state(Realm::Internals&, NodeWrapper&);
 // A DataTransfer holding the formats given (Events.cpp), and the formats a
 // DataTransfer holds (none for any other object).
@@ -2587,6 +2645,8 @@ std::pair<std::vector<dom::forms::ChosenFile>, std::uint64_t> chosen_files_of(Re
 void set_chosen_files_of(Realm::Internals&, dom::Element const&, std::vector<dom::forms::ChosenFile>);
 class BlobObject;
 BlobObject* file_object_for(Realm::Internals&, dom::forms::ChosenFile const&);
+// A file input's FileList, the same one until the choice changes.
+js::ArrayObject* file_list_of(Realm::Internals&, dom::Element&);
 void clamp_text_selection_to(Realm::Internals&, dom::Element const&, std::size_t length);
 bool control_checked_of(Realm::Internals&, dom::Element const&);
 void set_control_checked_of(Realm::Internals&, dom::Element const&, bool checked);

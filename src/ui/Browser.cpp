@@ -1063,6 +1063,7 @@ struct Browser::Impl {
         std::size_t opener = 0; // the tab whose page asked, as it stood then
         bool to_front = true; // a folder's bookmarks opened all at once stand behind
         std::shared_ptr<bindings::OpenerLink> link; // window.open's, unless noopener
+        std::optional<PostedForm> post = std::nullopt; // a form's, submitted into the window
     };
 
     struct KeptHistory;
@@ -9790,21 +9791,44 @@ struct Browser::Impl {
     // party: a frame's document, an object's or an embed's whatever its
     // status, which goes with it, as a tab shows a server's error page, and
     // anything else only when it arrived.
-    FrameFetcher frame_fetcher(Tab& tab)
+    // Who asks for a frame's document: the frame.
+    net::RequestOwner owner_for_frame(Tab& tab, dom::Element const& iframe)
+    {
+        net::RequestOwner for_frame = owner_of(tab);
+        if (for_frame.tab >= 0) {
+            for_frame.frame = static_cast<std::int64_t>(frame_number(tab, iframe));
+            auto const holder = tab.frame_of_document.find(&iframe.document());
+            for_frame.parent_frame = holder == tab.frame_of_document.end() ? 0 : static_cast<std::int64_t>(holder->second);
+        }
+        return for_frame;
+    }
+
+    // What a form sends, where it can be sent: a body goes to a web address
+    // only. One posted to anything else — a data: address, a file — goes
+    // there as a link would, its data left behind.
+    static std::optional<PostedForm> posted_to(net::Url const& target, std::shared_ptr<net::PostedForm const> const& post)
+    {
+        return post && is_web_scheme(target.scheme) ? std::optional<PostedForm>(*post) : std::nullopt;
+    }
+
+    // (With `posted`, the document is asked for with a form's data: only for
+    // as long as the form is there.)
+    FrameFetcher frame_fetcher(Tab& tab, PostedForm const* posted = nullptr)
     {
         HistoryEntry const* const entry = tab.current();
         net::Url const page_url = entry ? entry->final_url : net::Url {};
         std::string const container = tab.container;
         auto const frame_pdfs = entry ? entry->frame_pdfs : nullptr;
-        return [this, page_url, container, frame_pdfs, owner = owner_of(tab)](net::Url const& url, net::Url const& from, net::ResourceKind kind,
+        return [this, page_url, container, frame_pdfs, posted, owner = owner_of(tab)](net::Url const& url, net::Url const& from, net::ResourceKind kind,
                    net::RequestGuard const& guard) -> std::optional<FrameResponse> {
             // (Asked for a frame's document, whoever asks has said which frame.)
             std::optional<net::RequestOwnerScope> asking;
             if (net::current_request_owner().tab < 0)
                 asking.emplace(owner);
-            net::FetchResult result
-                = loader.load_subresource(url, page_url, referrer_for(&from, url), kind, guard, container);
             bool const document = kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object;
+            net::FetchResult result = document && posted
+                ? loader.submit_in_frame(url, page_url, referrer_for(&from, url), *posted, kind, guard, container)
+                : loader.load_subresource(url, page_url, referrer_for(&from, url), kind, guard, container);
             if (!result.response || (!document && result.response->status != 200))
                 return std::nullopt;
             std::string const* const type = net::find_header(result.response->headers, "content-type");
@@ -12021,9 +12045,10 @@ struct Browser::Impl {
                 return target_at(view->layout.root, px, static_cast<float>(y) * per + static_cast<float>(view->scroll_y), view->styles);
             return target_at(owner->layout.root, px, static_cast<float>(y) * per + static_cast<float>(owner->scroll_y), owner->styles);
         };
-        hooks.navigate = [this, document](net::Url const& target) {
-            if (Tab* const owner = tab_of(document))
-                queue(index_of(*owner), target, Mode::Push);
+        hooks.navigate = [this, document](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post) {
+            if (Tab* const owner = tab_of(document)) {
+                queue(index_of(*owner), target, Mode::Push, false, posted_to(target, post));
+            }
         };
         // A move to a fragment of the page's own document, which the page has
         // made already: a history entry of its own, the address, the scroll.
@@ -12052,12 +12077,13 @@ struct Browser::Impl {
         // no history behind it and so no referrer and no opener, only while
         // the reader's last click or key is fresh — opened on the next tick,
         // never in the middle of the script asking.
-        hooks.open_window = [this, document](net::Url const& target, bool, std::shared_ptr<bindings::OpenerLink> link) {
+        hooks.open_window = [this, document](net::Url const& target, bool, std::shared_ptr<bindings::OpenerLink> link,
+                                std::shared_ptr<net::PostedForm const> const& post) {
             if (Tab* const owner = tab_of(document)) {
                 // This tab's later documents are the opener's side too.
                 if (link)
                     owner->opened_links.push_back(link);
-                pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link) });
+                pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link), posted_to(target, post) });
             }
         };
         hooks.dialog = [this, document, url](bindings::HostHooks::DialogKind kind, std::string const& message, std::string const& text) {
@@ -12530,16 +12556,6 @@ struct Browser::Impl {
             return picture;
         };
         hooks.image_decodes = [](std::vector<std::uint8_t> const& bytes) { return decode_image_bytes(bytes).has_value(); };
-        hooks.submit_form = [this, document](dom::Element const& form, dom::Element const* submitter) {
-            Tab* const owner = tab_of(document);
-            HistoryEntry const* const entry = owner ? owner->current() : nullptr;
-            if (!owner || !entry)
-                return;
-            // A form in a frame's document submits against that document's
-            // URL, and lands in the frame.
-            FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, form.document()));
-            submit_form(*owner, form, submitter ? submitter : default_submitter(form), view, *entry);
-        };
         hooks.console = [this, document](std::string_view level, std::string_view message) {
             std::string const line = std::string(level) + ": " + std::string(message);
             if (Tab* const owner = tab_of(document)) {
@@ -12567,15 +12583,18 @@ struct Browser::Impl {
             Tab* const owner = tab_of(document);
             if (!owner)
                 return std::nullopt;
-            // The document is asked for as the frame's own.
-            net::RequestOwner for_frame = owner_of(*owner);
-            if (for_frame.tab >= 0) {
-                for_frame.frame = static_cast<std::int64_t>(frame_number(*owner, iframe));
-                auto const holder = owner->frame_of_document.find(&iframe.document());
-                for_frame.parent_frame = holder == owner->frame_of_document.end() ? 0 : static_cast<std::int64_t>(holder->second);
-            }
-            net::RequestOwnerScope const asking(for_frame);
+            net::RequestOwnerScope const asking(owner_for_frame(*owner, iframe));
             return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner));
+        };
+        hooks.posted_frame_document = [this, document](dom::Element const& iframe, net::Url const& base,
+                                          net::ContentSecurityPolicy* policy, std::vector<bindings::FrameAncestor> const& ancestors,
+                                          net::Url const& target, net::PostedForm const& form) -> std::optional<bindings::FrameDocument> {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return std::nullopt;
+            net::RequestOwnerScope const asking(owner_for_frame(*owner, iframe));
+            bool const to_the_web = is_web_scheme(target.scheme);
+            return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, to_the_web ? &form : nullptr));
         };
         auto realm = std::make_unique<bindings::Realm>(*document, url, std::move(hooks));
         realm->trace_if_asked();
@@ -25923,31 +25942,25 @@ struct Browser::Impl {
             = layout::control_kind(control) == layout::ControlKind::Submit ? &control
                                                                             : default_submitter(*form);
         FrameView const* const view = view_of(tab, frame_holding_in(tab.frames, document));
-        // The page has its say first: an invalid form is not submitted (its
-        // invalid events fired), and a submit listener may cancel it (HTML
-        // §4.10.21.3) — the form a script submits itself goes through
-        // hooks.submit_form instead.
-        bindings::Realm* const realm = view ? view->realm : tab.realm.get();
-        if (realm && !realm->submit_requested(const_cast<dom::Element&>(*form), const_cast<dom::Element*>(submitter))) {
+        // A page with scripts does it itself: the constraints and the submit
+        // event first, then the navigation, which comes back through its
+        // hooks (HTML §4.10.21.3).
+        if (bindings::Realm* const realm = view ? view->realm : tab.realm.get()) {
+            realm->submit_form(const_cast<dom::Element&>(*form), const_cast<dom::Element*>(submitter));
             ensure_fresh(tab);
             dirty.mark();
             return;
         }
-        if (tab.current() != entry || !tab.document)
-            return; // a listener navigated away
-        submit_form(tab, *form, submitter, view, *entry);
+        submit_form(tab, *form, submitter, *entry);
     }
 
-    // A form goes where it says: a GET to its action with the data set as
-    // the query, a POST to its action with the data set as the body — a
-    // navigation of the tab with that body, the submitting document's origin
-    // along with it. The page's policy is asked first. A form that posts
-    // from inside a frame is not written yet, and says so.
-    void submit_form(Tab& tab, dom::Element const& form, dom::Element const* submitter, FrameView const* view,
-        HistoryEntry const& entry)
+    // A form of a page without scripts goes where it says: a GET to its
+    // action with the data set as the query, a POST to its action with the
+    // data set as the body — a navigation of the tab with that body, the
+    // document's origin along with it. The page's policy is asked first.
+    void submit_form(Tab& tab, dom::Element const& form, dom::Element const* submitter, HistoryEntry const& entry)
     {
-        net::Url const& document_url = view ? view->realm->url() : entry.final_url;
-        std::optional<FormSubmission> submission = form_submission(form, submitter, &tab.controls, document_url);
+        std::optional<FormSubmission> submission = form_submission(form, submitter, &tab.controls, entry.final_url);
         if (!submission) {
             tab.status = "This form names a dialog, or an address that is none";
             dirty.mark();
@@ -25955,24 +25968,12 @@ struct Browser::Impl {
         }
         if (!submission_allowed(tab, submission->url))
             return;
-        // A body goes to a web address only: a form that posts to anything
-        // else — a data: address, a file — goes there as a link would, its
-        // data left behind.
-        bool const to_the_web = submission->url.scheme == "http" || submission->url.scheme == "https";
-        if (!submission->post || !to_the_web) {
-            navigate_document(tab, form.document(), submission->url);
-            return;
+        std::shared_ptr<net::PostedForm> post;
+        if (submission->post) {
+            post = std::make_shared<net::PostedForm>(PostedForm { std::move(submission->content_type), std::move(submission->body),
+                is_web_scheme(entry.final_url.scheme) ? entry.final_url.serialize_origin() : std::string("null") });
         }
-        if (view) {
-            tab.status = "A form that posts from inside a frame is not written yet";
-            dirty.mark();
-            return;
-        }
-        std::string const origin = document_url.scheme == "http" || document_url.scheme == "https"
-            ? document_url.serialize_origin()
-            : std::string("null");
-        queue(index_of(tab), submission->url, Mode::Push, false,
-            PostedForm { std::move(submission->content_type), std::move(submission->body), origin });
+        queue(index_of(tab), submission->url, Mode::Push, false, posted_to(submission->url, post));
     }
 
     // The page's policy's say on a form submission: a sandbox without
@@ -28409,12 +28410,12 @@ struct Browser::Impl {
     // links opened from one page stand in the order they were opened. (Where
     // both browsers put them.)
     void open_tab_beside(std::string const& container, net::Url const& url, std::size_t opener, bool to_front,
-        std::shared_ptr<bindings::OpenerLink> link = nullptr)
+        std::shared_ptr<bindings::OpenerLink> link = nullptr, std::optional<PostedForm> post = std::nullopt)
     {
         if (engine_self) {
             // A tab is the shell's to open, beside the tab whose page asked.
-            ask_shell([container, url, to_front, link](Impl& shell, std::size_t tab) {
-                shell.open_tab_beside(container, url, tab, to_front, link);
+            ask_shell([container, url, to_front, link, post](Impl& shell, std::size_t tab) {
+                shell.open_tab_beside(container, url, tab, to_front, link, post);
             });
             return;
         }
@@ -28437,7 +28438,7 @@ struct Browser::Impl {
         render(tabs[at]);
         if (to_front)
             sync_address();
-        queue(at, url, Mode::Push);
+        queue(at, url, Mode::Push, false, std::move(post));
     }
 
     // A tab at the strip's end, in front: what the main menu opens.
@@ -33289,7 +33290,7 @@ bool Browser::tick()
         m_impl->pending_windows.erase(m_impl->pending_windows.begin());
         // (Asked of the shell it is a tab of, in an engine.)
         // Beside the tab whose page asked — in front, when a page asked.
-        m_impl->open_tab_beside(window.container, window.url, window.opener, window.to_front, window.link);
+        m_impl->open_tab_beside(window.container, window.url, window.opener, window.to_front, window.link, window.post);
     }
     // A window a script opened closes itself.
     if (!m_impl->pending_closes.empty()) {

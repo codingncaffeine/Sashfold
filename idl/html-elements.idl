@@ -325,7 +325,6 @@ interface HTMLInputElement : HTMLElement {
   [Reflect] attribute DOMString placeholder;
   [Reflect] attribute DOMString accept;
   [Reflect] attribute DOMString alt;
-  [Reflect] attribute DOMString autocomplete;
   [Reflect=dirname] attribute DOMString dirName;
   [Reflect] attribute DOMString max;
   [Reflect] attribute DOMString min;
@@ -546,7 +545,6 @@ interface HTMLSelectElement : HTMLElement {
   [Reflect] attribute DOMString name;
   [Reflect] attribute boolean multiple;
   [Reflect] attribute boolean required;
-  [Reflect] attribute DOMString autocomplete;
   [Reflect, Default=0] attribute unsigned long size;
 };
 
@@ -658,7 +656,6 @@ interface HTMLTextAreaElement : HTMLElement {
   [Reflect] attribute DOMString name;
   [Reflect] attribute DOMString placeholder;
   [Reflect] attribute DOMString wrap;
-  [Reflect] attribute DOMString autocomplete;
   [Reflect=dirname] attribute DOMString dirName;
   [Reflect] attribute boolean required;
   [Reflect=readonly] attribute boolean readOnly;

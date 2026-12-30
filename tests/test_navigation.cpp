@@ -199,8 +199,14 @@ double ms_since(std::chrono::steady_clock::time_point from)
 void load_fully(ui::Browser& browser)
 {
     auto const started = std::chrono::steady_clock::now();
-    while (browser.has_pending_load() && ms_since(started) < 10000)
+    // (A form's navigation is asked for in a task of the page's own.)
+    while (ms_since(started) < 10000) {
+        if (!browser.has_pending_load())
+            browser.run_scripts();
+        if (!browser.has_pending_load())
+            break;
         browser.tick();
+    }
 }
 
 std::map<std::string, Served> site()
@@ -354,6 +360,12 @@ int main()
             0 };
         pages["/mover"] = { "text/html",
             "<!doctype html><title>Mover</title><form method=post action=/moved><input name=x value=1></form>", 0 };
+        pages["/framed"] = { "text/html",
+            "<!doctype html><title>Framed</title><form method=post action=/echo target=there><input name=a value=in></form>"
+            "<iframe name=there onload=\"document.title = 'Framed ' + there.document.title\"></iframe>",
+            0 };
+        pages["/beside"] = { "text/html",
+            "<!doctype html><title>Beside</title><form method=post action=/echo target=_blank><input name=a value=new></form>", 0 };
         SiteServer server(std::move(pages));
         ui::ShellLoader loader;
         ui::Browser browser(loader, ui::Theme {}, 800, 600);
@@ -385,6 +397,23 @@ int main()
         load_fully(browser);
         CHECK_EQ(browser.page_title(), std::string("Second"));
         CHECK_EQ(server.asked("/moved"), std::size_t { 1 });
+
+        // Into a frame of the page, and into a tab of its own.
+        browser.open(server.url("/framed"));
+        load_fully(browser);
+        CHECK(browser.focus_control("a"));
+        browser.key_down(enter);
+        load_fully(browser);
+        load_fully(browser);
+        CHECK_EQ(browser.page_title(), std::string("Framed POST a=in"));
+        browser.open(server.url("/beside"));
+        load_fully(browser);
+        CHECK(browser.focus_control("a"));
+        browser.key_down(enter);
+        load_fully(browser);
+        load_fully(browser);
+        CHECK_EQ(browser.tab_count(), std::size_t { 2 });
+        CHECK_EQ(browser.page_title(), std::string("POST a=new"));
     }
 
     // A page that is not there is said to be so, as it always was.

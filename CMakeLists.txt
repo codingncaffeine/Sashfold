@@ -89,6 +89,7 @@ add_library(sashfold_core STATIC
   src/bindings/Events.cpp
   src/bindings/Extension.cpp
   src/bindings/Fetch.cpp
+  src/bindings/FormSubmission.cpp
   src/bindings/Fullscreen.cpp
   src/bindings/Geometry.cpp
   src/bindings/HtmlElements.cpp

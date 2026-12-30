@@ -76,49 +76,78 @@ NodeWrapper::~NodeWrapper()
     }
 }
 
-namespace {
-
-// The name a form's named property would answer for, when the key is one: a
-// string that is no index and no property of the wrapper's own.
-std::optional<std::string> form_property_name(NodeWrapper const& wrapper, dom::Node const* node, js::PropertyKey const& key)
+js::Value NodeWrapper::form_item(js::PropertyKey const& key) const
 {
-    if (node == nullptr || !node->is_element() || !static_cast<dom::Element const*>(node)->is_html("form") || !key.is_atom())
-        return std::nullopt;
-    if (wrapper.js::Object::get_own_property(key))
-        return std::nullopt;
-    return key.as_atom()->to_utf8();
-}
-
+    if (!m_form || m_node == nullptr || key.is_symbol())
+        return js::Value::undefined();
+    auto& form = static_cast<dom::Element&>(*m_node);
+    js::Heap::NoCollect const guard(*heap()); // what it makes, the caller has not rooted
+    if (key.is_index()) {
+        std::vector<dom::Node*> const& members = form_members(realm().internals(), form);
+        return key.as_index() < members.size() ? js::Value::object(realm().internals().wrap(*members[key.as_index()])) : js::Value::undefined();
+    }
+    if (js::Object::get_own_property(key))
+        return js::Value::undefined(); // what a script set on it before
+    return form_named_item(realm().internals(), form, key.as_atom()->to_utf8());
 }
 
 std::optional<js::PropertyDescriptor> NodeWrapper::get_own_property(js::PropertyKey const& key) const
 {
-    if (std::optional<std::string> const name = form_property_name(*this, m_node, key)) {
-        js::Heap::NoCollect const guard(*heap()); // what it makes, the caller has not rooted
-        js::Value const found = form_named_item(realm().internals(), *static_cast<dom::Element*>(m_node), *name);
-        if (!found.is_undefined())
-            return js::PropertyDescriptor::data(found, js::Configurable);
-    }
+    if (js::Value const found = form_item(key); !found.is_undefined())
+        return js::PropertyDescriptor::data(found, key.is_index() ? js::Enumerable | js::Configurable : js::Configurable);
     return EventTargetObject::get_own_property(key);
 }
 
 std::optional<js::Value> NodeWrapper::get(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& receiver)
 {
-    if (std::optional<std::string> const name = form_property_name(*this, m_node, key)) {
-        js::Value const found = form_named_item(realm().internals(), *static_cast<dom::Element*>(m_node), *name);
-        if (!found.is_undefined())
-            return found;
-    }
+    if (js::Value const found = form_item(key); !found.is_undefined())
+        return found;
     return EventTargetObject::get(interpreter, key, receiver);
 }
 
 bool NodeWrapper::has_property(js::PropertyKey const& key) const
 {
-    if (std::optional<std::string> const name = form_property_name(*this, m_node, key)) {
-        if (!form_named_item(realm().internals(), *static_cast<dom::Element*>(m_node), *name).is_undefined())
-            return true;
+    return !form_item(key).is_undefined() || EventTargetObject::has_property(key);
+}
+
+std::optional<bool> NodeWrapper::set(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& value, js::Value const& receiver)
+{
+    if (m_form && !key.is_symbol() && (key.is_index() || !form_item(key).is_undefined()))
+        return false;
+    return EventTargetObject::set(interpreter, key, value, receiver);
+}
+
+bool NodeWrapper::define_own_property(js::PropertyKey const& key, js::PropertyDescriptor const& descriptor)
+{
+    if (m_form && !key.is_symbol() && (key.is_index() || !form_item(key).is_undefined()))
+        return false;
+    return EventTargetObject::define_own_property(key, descriptor);
+}
+
+bool NodeWrapper::delete_property(js::PropertyKey const& key)
+{
+    if (!form_item(key).is_undefined())
+        return false;
+    return EventTargetObject::delete_property(key);
+}
+
+std::vector<js::PropertyKey> NodeWrapper::own_keys() const
+{
+    std::vector<js::PropertyKey> own = EventTargetObject::own_keys();
+    if (!m_form || m_node == nullptr)
+        return own;
+    js::Heap::NoCollect const guard(*heap());
+    auto& form = static_cast<dom::Element&>(*m_node);
+    std::vector<js::PropertyKey> keys;
+    for (std::size_t i = 0; i < form_members(realm().internals(), form).size(); ++i)
+        keys.push_back(js::PropertyKey::index(static_cast<std::uint32_t>(i)));
+    for (std::string const& name : form_names(realm().internals(), form)) {
+        js::PropertyKey const key = heap()->key(name);
+        if (!js::Object::get_own_property(key))
+            keys.push_back(key);
     }
-    return EventTargetObject::has_property(key);
+    keys.insert(keys.end(), own.begin(), own.end());
+    return keys;
 }
 
 namespace {
@@ -408,6 +437,8 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
     window_handler_attribute_written(in, element, local_name);
     if (local_name == "open" && element.is_html("details"))
         details_open_written(in, element, old_value.has_value());
+    if (local_name == "form" && !element.document().parser_form_owners.empty())
+        element.document().parser_form_owners.erase(&element); // it names its form itself now, or none
     if (local_name == "type" || local_name == "selected" || local_name == "checked")
         control_attribute_changed(in, element, local_name, old_value);
     if (local_name == "popover")
@@ -1058,6 +1089,11 @@ void Realm::Internals::give_document_states()
     document->live_value = [here, self](dom::Element const& element) -> std::optional<std::string> {
         if (here.expired())
             return std::nullopt;
+        // (A file input has a value when it has a file.)
+        if (element.is_html("input") && dom::forms::input_type(element) == "file") {
+            auto const chosen = chosen_files_of(*self, element).first;
+            return chosen.empty() ? std::string() : chosen.front().name;
+        }
         return control_value_of(*self, element);
     };
     // A pattern attribute (§4.10.5.3.6): ^(?:pattern)$ as a JavaScript
@@ -1518,8 +1554,10 @@ js::Object* Realm::Internals::wrap(dom::Node& node)
     NodeWrapper* wrapper = interpreter.heap().allocate<NodeWrapper>(proto, *realm_record, node);
     // A form answers for its controls' names (form.q), which no cache may
     // answer for from its shape.
-    if (node.is_element() && static_cast<dom::Element&>(node).is_html("form"))
+    if (node.is_element() && static_cast<dom::Element&>(node).is_html("form")) {
         wrapper->mark_uncacheable();
+        wrapper->mark_form();
+    }
     if (world_of) {
         wrapper->set_world(world_wrappers);
         world_wrappers[&node] = wrapper;
@@ -3408,7 +3446,8 @@ std::optional<std::vector<FrameAncestor>> frame_ancestors(Realm::Internals const
 
 } // namespace
 
-void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_from, std::optional<net::Url> const& target)
+void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_from, std::optional<net::Url> const& target,
+    net::PostedForm const* post)
 {
     std::optional<std::vector<FrameAncestor>> const chain = frame_ancestors(*this);
     if (!chain)
@@ -3448,6 +3487,9 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
             if (hooks.policy)
                 answer->policy = *hooks.policy;
         }
+    } else if (!blank && target && post) {
+        if (hooks.posted_frame_document)
+            answer = hooks.posted_frame_document(iframe, fallback_base_url(), hooks.policy, ancestors, *target, *post);
     } else if (!blank && hooks.frame_document) {
         // The host names the frame's src against this document and asks for
         // it in this document's name — which, for an about:blank or srcdoc
@@ -3643,15 +3685,75 @@ void Realm::Internals::tell_frame(Realm& frame, dom::Element const& container, F
         top->hooks.frame_point(frame, container, point);
 }
 
+namespace {
+
+std::string markup_escaped(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (char const c : text) {
+        if (c == '&')
+            out += "&amp;";
+        else if (c == '<')
+            out += "&lt;";
+        else if (c == '>')
+            out += "&gt;";
+        else if (c == '"')
+            out += "&quot;";
+        else
+            out += c;
+    }
+    return out;
+}
+
+// The page a frame shows something that is no markup in (HTML §7.5.4–7.5.6):
+// text as it is, in a <pre>; a picture, a film or a sound as itself. Nothing
+// for a type that is not shown.
+std::string page_around(FrameDocument const& answer, std::string const& essence)
+{
+    if (essence.starts_with("text/") || essence == "application/json" || essence.ends_with("+json") || essence == "application/javascript"
+        || essence == "application/ecmascript" || essence == "application/x-javascript") {
+        std::string_view const bytes(reinterpret_cast<char const*>(answer.bytes.data()), answer.bytes.size());
+        // Its encoding: the byte order mark's, the header's, or UTF-8 when it
+        // is that and windows-1252 when it is not.
+        html::SniffedEncoding const marked = html::sniff_encoding(bytes);
+        std::optional<html::Encoding> encoding;
+        if (marked.bom_length > 0) {
+            encoding = marked.encoding;
+        } else if (std::size_t const at = ascii_lower(answer.content_type).find("charset="); at != std::string::npos) {
+            std::string label = answer.content_type.substr(at + 8);
+            label = label.substr(0, label.find(';'));
+            std::erase(label, '"');
+            encoding = html::encoding_from_label(label);
+        }
+        if (!encoding)
+            encoding = marked.encoding;
+        std::string const text = to_utf8(html::decode(bytes.substr(marked.bom_length), *encoding));
+        // (The parser drops a line break right after <pre>: this one.)
+        return "<html><head><meta name=\"color-scheme\" content=\"light dark\"></head><body>"
+               "<pre style=\"word-wrap: break-word; white-space: pre-wrap;\">\n"
+            + markup_escaped(text) + "</pre></body></html>";
+    }
+    std::string const address = markup_escaped(answer.url.serialize());
+    if (essence.starts_with("image/"))
+        return "<html><head></head><body style=\"margin: 0px\"><img src=\"" + address + "\"></body></html>";
+    if (essence.starts_with("video/") || essence.starts_with("audio/"))
+        return "<html><head></head><body style=\"margin: 0px\"><video controls style=\"max-width: 100%; max-height: 100%\" src=\"" + address
+            + "\"></video></body></html>";
+    return {};
+}
+
+}
+
 void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument answer, std::string source, std::uint64_t mutations_from, bool initial_blank)
 {
-    // A document that is not markup — a picture, text, JSON — is shown here
-    // as an empty one at its URL and of its origin, so the frame still has
-    // its window.
+    // A document that is not markup — a picture, text, JSON — is shown in a
+    // page made for it, at its URL and of its origin.
     std::string const type = ascii_lower(answer.content_type);
-    if (!type.empty() && !type.starts_with("text/html") && !type.starts_with("application/xhtml")) {
-        answer.bytes.clear();
-        answer.content_type = "text/html";
+    if (std::string const essence = mime_essence(type); !type.empty() && essence != "text/html" && !is_xml_mime_type(essence)) {
+        std::string const page = page_around(answer, essence);
+        answer.bytes.assign(page.begin(), page.end());
+        answer.content_type = "text/html; charset=utf-8";
     }
     // The sandboxing flags the frame navigates with: its iframe's sandbox
     // attribute as it stands now, with this document's own (HTML §7.1.5,
@@ -3726,6 +3828,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     frame_hooks.local_storage = hooks.local_storage;
     frame_hooks.session_storage = hooks.session_storage;
     frame_hooks.frame_document = hooks.frame_document;
+    frame_hooks.posted_frame_document = hooks.posted_frame_document;
     frame_hooks.image_decodes = hooks.image_decodes;
     frame_hooks.image_picture = hooks.image_picture;
     // Where the reader has scrolled the frame: the page's host answers for
@@ -4608,7 +4711,7 @@ void Realm::Internals::navigate_frame(dom::Element& iframe, std::uint64_t number
         if (!iframe.is_connected())
             return; // a listener took the frame away
     }
-    open_frame(iframe, mutations_from, navigation.target);
+    open_frame(iframe, mutations_from, navigation.target, navigation.post.get());
     if (iframe.is_connected())
         fire_frame_load(iframe);
 }
@@ -4663,6 +4766,11 @@ void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& 
     // The script may have closed or replaced the frame itself.
     if (realm.frame_realm(iframe) != &frame || !iframe.is_connected())
         return;
+    // A form on its way into the frame, which the script may have sent there,
+    // is what the frame goes to.
+    if (std::any_of(agent.planned_submissions.begin(), agent.planned_submissions.end(),
+            [&target](auto const& planned) { return planned.first.second == &target; }))
+        return;
     if (!result) {
         // The document stays; the insertion's own load event is still owed.
         if (navigation.initial_insertion && initial_blank)
@@ -4709,7 +4817,8 @@ bool allowed_by_sandboxing(Realm::Internals const& source, Realm::Internals cons
 
 } // namespace
 
-bool Realm::Internals::navigate_from_location(net::Url const& target_url, Internals& source, bool reload)
+bool Realm::Internals::navigate_from_location(net::Url const& target_url, Internals& source, bool reload,
+    std::shared_ptr<net::PostedForm const> const& post)
 {
     // A reload asks no sandbox: Location's reload() reloads the navigable of
     // the Location's own document, which is not a navigation by `source`.
@@ -4719,7 +4828,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     // the URL at once, and hashchange at the window after the script when the
     // fragment is not the one the URL had (HTML's "update document for history
     // step application"). Nothing is loaded: a page's host only records it.
-    if (!reload && target_url.fragment && target_url.serialize(true) == url.serialize(true)) {
+    if (!reload && !post && target_url.fragment && target_url.serialize(true) == url.serialize(true)) {
         trace("navigate to a fragment: " + target_url.serialize());
         bool const changed = target_url.fragment != url.fragment;
         std::string old_url = url.serialize();
@@ -4752,7 +4861,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     // A page with a host is navigated by its host.
     if (parent_realm == nullptr && hooks.navigate) {
         trace("navigate: " + target_url.serialize());
-        hooks.navigate(target_url);
+        hooks.navigate(target_url, post);
         return true;
     }
     // A page with no host to navigate it keeps the URL alone.
@@ -4771,6 +4880,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     if (!reload || url.serialize(true) != "about:srcdoc")
         navigation.target = target_url;
     navigation.reload = reload;
+    navigation.post = post;
     navigation.initiator_origin = source.origin_url;
     navigation.initiator_opaque_origin = document_origin(source).opaque_id;
     navigation.initiator_is_frame = &source == this;
@@ -4995,6 +5105,18 @@ bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, Mouse
     bool const boundary_pair = type == "mouseenter" || type == "mouseleave" || type == "pointerenter" || type == "pointerleave";
     EventObject* event = in.new_event(init.pointer ? "PointerEvent" : "MouseEvent", type, !boundary_pair, !boundary_pair);
     in.interpreter.root(js::Value::object(event));
+    // Where an image button is clicked goes with the form it submits.
+    if (type == "click" && target.is_element() && static_cast<dom::Element&>(target).is_html("input")) {
+        auto const& button = static_cast<dom::Element const&>(target);
+        std::pair<int, int> at { 0, 0 };
+        std::optional<LayoutBox> const box = init.detail > 0 && in.hooks.layout_box ? in.hooks.layout_box(button) : std::nullopt;
+        if (box && init.trusted) {
+            std::pair<int, int> const scroll = in.hooks.scroll_position ? in.hooks.scroll_position(*in.document) : std::pair<int, int> { 0, 0 };
+            at = { std::max(0, init.client_x + scroll.first - static_cast<int>(std::lround(box->x))),
+                std::max(0, init.client_y + scroll.second - static_cast<int>(std::lround(box->y))) };
+        }
+        in.image_clicks[&button] = at;
+    }
     event->is_trusted = init.trusted;
     event->composed = true;
     event->client_x = init.client_x;

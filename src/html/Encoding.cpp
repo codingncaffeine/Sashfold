@@ -3,6 +3,7 @@
 #include "core/Unicode.h"
 
 #include <algorithm>
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -281,6 +282,25 @@ std::u32string decode_windows_1252(std::string_view bytes)
 }
 
 } // namespace
+
+std::string encode_for_form(std::string_view utf8, Encoding encoding)
+{
+    if (encoding != Encoding::Windows1252)
+        return std::string(utf8);
+    std::string out;
+    for (char32_t const c : decode_utf8(utf8)) {
+        if (c < 0x80 || (c >= 0xA0 && c <= 0xFF)) {
+            out += static_cast<char>(static_cast<unsigned char>(c));
+            continue;
+        }
+        auto const at = std::find(windows_1252_high.begin(), windows_1252_high.end(), static_cast<char16_t>(c));
+        if (c <= 0xFFFF && at != windows_1252_high.end())
+            out += static_cast<char>(static_cast<unsigned char>(0x80 + (at - windows_1252_high.begin())));
+        else
+            out += "&#" + std::to_string(static_cast<std::uint32_t>(c)) + ";";
+    }
+    return out;
+}
 
 std::optional<Encoding> encoding_from_label(std::string_view label)
 {

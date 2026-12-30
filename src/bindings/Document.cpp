@@ -655,11 +655,21 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     document_getter(in, *document, "documentURI", [](Realm::Internals& internals, dom::Document& d) -> Native {
         return internals.string(&d == internals.document ? internals.url.serialize() : d.url.empty() ? "about:blank" : d.url);
     });
-    document_getter(in, *document, "location", [](Realm::Internals& internals, dom::Document& d) -> Native {
-        if (&d != internals.document || !internals.location)
-            return js::Value::null();
-        return js::Value::object(internals.location);
-    });
+    // [PutForwards=href]: what is assigned to it is where the document goes.
+    document_accessor(
+        in, *document, "location",
+        [](Realm::Internals& internals, dom::Document& d) -> Native {
+            if (&d != internals.document || !internals.location)
+                return js::Value::null();
+            return js::Value::object(internals.location);
+        },
+        [](Realm::Internals& internals, dom::Document& d, js::Value const& value) -> Native {
+            if (&d != internals.document || !internals.location)
+                return internals.interpreter.throw_type_error("Failed to set 'location' on 'Document': the document is not shown in a window.");
+            if (!internals.interpreter.set(js::Value::object(internals.location), internals.interpreter.key("href"), value, false))
+                return std::nullopt;
+            return js::Value::undefined();
+        });
     document_getter(in, *document, "defaultView", [](Realm::Internals& internals, dom::Document& d) -> Native {
         if (&d != internals.document)
             return js::Value::null();

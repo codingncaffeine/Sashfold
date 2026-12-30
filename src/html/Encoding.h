@@ -45,6 +45,10 @@ SniffedEncoding sniff_encoding(std::string_view bytes);
 // Decode with errors replaced by U+FFFD (never throws).
 std::u32string decode(std::string_view bytes, Encoding encoding);
 
+// UTF-8 text in the encoding a form is sent in: windows-1252, with a letter
+// it lacks written as a character reference, or UTF-8 as it is.
+std::string encode_for_form(std::string_view utf8, Encoding encoding);
+
 // sniff_encoding + BOM strip + decode, in one call.
 std::u32string decode_document_bytes(std::string_view bytes);
 

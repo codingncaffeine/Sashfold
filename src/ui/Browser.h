@@ -17,6 +17,7 @@
 #include "net/FetchPool.h"
 #include "net/Filters.h"
 #include "net/Http.h"
+#include "net/PostedForm.h"
 #include "net/Proxy.h"
 #include "net/Url.h"
 #include "net/WebSocket.h"
@@ -75,14 +76,8 @@ inline constexpr std::string_view private_container_name = "\x01private";
 // Where documents come from: the shell's loader goes through the fetch
 // choke point with the session's cookie jar and cache; tests inject canned
 // pages. This is also the seam a renderer-process boundary would cut at.
-// What a form that posts sends along with its navigation: the body, the
-// type it is sent as, and the origin of the document that submitted it (for
-// the Origin header; "null" for a document that has none to give).
-struct PostedForm {
-    std::string content_type;
-    std::vector<std::uint8_t> body;
-    std::string origin;
-};
+// What a form that posts sends along with its navigation.
+using PostedForm = net::PostedForm;
 
 // The Referer a request carries under strict-origin-when-cross-origin, the
 // default policy: the whole address to the same origin, the origin alone
@@ -197,6 +192,20 @@ public:
         (void)url;
         (void)referrer;
         (void)form;
+        (void)container;
+        return { std::nullopt, "this loader does not post" };
+    }
+    // The same into a frame of the page at `first_party`, under the guard of
+    // the policy of the document the frame is in.
+    virtual net::FetchResult submit_in_frame(net::Url const& url, net::Url const& first_party, std::string const& referrer,
+        PostedForm const& form, net::ResourceKind kind, net::RequestGuard const& guard, std::string_view container = {})
+    {
+        (void)url;
+        (void)first_party;
+        (void)referrer;
+        (void)form;
+        (void)kind;
+        (void)guard;
         (void)container;
         return { std::nullopt, "this loader does not post" };
     }

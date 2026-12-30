@@ -167,16 +167,16 @@ line2</textarea><input type=hidden name=h value=v><input name=dis disabled value
         // A file input with no file chosen is an entry all the same: an empty
         // file of no name (§4.10.21.4), its name the value a urlencoded form sends.
         CHECK((pairs == std::vector<std::string> { "q=hello world", "c=on", "r=1", "s=two",
-                   "t=line1\r\nline2", "h=v", "empty=", "up=", "go=Go" }));
+                   "t=line1\r\nline2", "h=v", "empty=", "up=", "go=Go", "o=1" })); // (o is outside the form, and names it)
         CHECK(fields.size() > 7 && fields[7].is_file && fields[7].type == "application/octet-stream");
         std::vector<ui::FormField> const without = ui::form_data_set(*form, nullptr, nullptr);
-        CHECK_EQ(without.size(), std::size_t { 8 }); // no button without a submitter
+        CHECK_EQ(without.size(), std::size_t { 9 }); // no button without a submitter
         std::vector<ui::FormField> const by_button
             = ui::form_data_set(*form, named(*document, "b"), nullptr);
-        CHECK(!by_button.empty() && by_button.back().name == "b" && by_button.back().value == "bv");
+        CHECK(by_button.size() == 10 && by_button[8].name == "b" && by_button[8].value == "bv");
         std::vector<ui::FormField> const bare
             = ui::form_data_set(*form, named(*document, "other"), nullptr);
-        CHECK(!bare.empty() && bare.back().value == "Submit"); // an unlabeled submit sends Submit
+        CHECK(bare.size() == 10 && bare[8].value == "Submit"); // an unlabeled submit sends Submit
 
         CHECK_EQ(ui::urlencode_form({ { "q", "hello world" } }), "q=hello+world");
         CHECK_EQ(ui::urlencode_form({ { "n", "a&b=c/\xC3\xA9" }, { "k*-._", "" } }),
@@ -186,7 +186,7 @@ line2</textarea><input type=hidden name=h value=v><input name=dis disabled value
         net::Url const page = *net::parse_url("https://example.org/dir/page.html?old=1#frag");
         std::optional<net::Url> const url = ui::get_submission_url(*form, go, nullptr, page);
         CHECK(url && url->serialize()
-                == "https://example.org/dir/search?q=hello+world&c=on&r=1&s=two&t=line1%0D%0Aline2&h=v&empty=&up=&go=Go");
+                == "https://example.org/dir/search?q=hello+world&c=on&r=1&s=two&t=line1%0D%0Aline2&h=v&empty=&up=&go=Go&o=1");
         // No action: the page's own URL, its query replaced and its fragment dropped.
         auto const plain = parse(R"(<form><input name=a value=1></form>)");
         dom::Element const* const plain_form = ui::form_owner(*named(*plain, "a"), *plain);

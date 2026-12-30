@@ -97,7 +97,7 @@ struct Page {
                 response.final_url = target;
             return { std::move(response), "" };
         };
-        hooks.navigate = [this](net::Url const& target) { navigations.push_back(target); };
+        hooks.navigate = [this](net::Url const& target, std::shared_ptr<net::PostedForm const> const&) { navigations.push_back(target); };
         hooks.navigated_to_fragment = [this](net::Url const& target) { fragment_navigations.push_back(target); };
         hooks.user_agent = "Mozilla/5.0 TestAgent Sashfold/0.0";
         realm = std::make_unique<bindings::Realm>(*document, *net::parse_url(url), std::move(hooks));
@@ -3639,7 +3639,7 @@ void test_window_open()
     bool active = false;
     std::vector<std::string> opened;
     bindings::HostHooks hooks;
-    hooks.open_window = [&opened](net::Url const& url, bool noreferrer, std::shared_ptr<bindings::OpenerLink> link) {
+    hooks.open_window = [&opened](net::Url const& url, bool noreferrer, std::shared_ptr<bindings::OpenerLink> link, std::shared_ptr<net::PostedForm const> const&) {
         opened.push_back(url.serialize() + (noreferrer ? " noreferrer" : "") + (link ? "" : " noopener"));
     };
     hooks.user_activation = [&active] { return active; };
@@ -3668,7 +3668,7 @@ void test_an_opened_window_and_its_opener()
 {
     std::shared_ptr<bindings::OpenerLink> link;
     bindings::HostHooks opener_hooks;
-    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made) { link = std::move(made); };
+    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { link = std::move(made); };
     Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
     opener.load();
     CHECK(opener.boolean("var got = []; addEventListener('message', function (e) { got.push(e.data + ' from ' + e.origin + ' ' + (e.source === popup)); }); "
@@ -3729,7 +3729,7 @@ void test_an_opener_policy_cuts_the_opener_off()
 {
     std::shared_ptr<bindings::OpenerLink> link;
     bindings::HostHooks opener_hooks;
-    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made) { link = std::move(made); };
+    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { link = std::move(made); };
     Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
     opener.load();
     opener.eval("var popup = window.open('https://other.test/popup.html');");
@@ -3921,12 +3921,149 @@ void test_a_frame_navigates()
     hashed.reset();
 }
 
+// Submitting a form (HTML §4.10.21): what is sent, where it goes and which
+// of several submissions wins; and the form a control is of, by the tree or
+// by the parser.
+void test_form_submission()
+{
+    std::vector<std::string> posted;
+    std::vector<std::string> fetched;
+    bindings::HostHooks hooks = hooks_serving({});
+    hooks.frame_document = [&](dom::Element const&, net::Url const& base, net::ContentSecurityPolicy*, std::vector<bindings::FrameAncestor> const&,
+                               std::optional<net::Url> const& target) -> std::optional<bindings::FrameDocument> {
+        bindings::FrameDocument answer;
+        answer.url = target ? *target : *net::parse_url("about:blank");
+        answer.origin = base;
+        if (target)
+            fetched.push_back(target->serialize());
+        return answer;
+    };
+    hooks.posted_frame_document = [&](dom::Element const&, net::Url const& base, net::ContentSecurityPolicy*, std::vector<bindings::FrameAncestor> const&,
+                                      net::Url const& target, net::PostedForm const& form) -> std::optional<bindings::FrameDocument> {
+        posted.push_back(target.serialize() + " " + form.content_type + " " + form.origin + " " + std::string(form.body.begin(), form.body.end()));
+        bindings::FrameDocument answer;
+        answer.url = target;
+        answer.origin = base;
+        answer.content_type = "text/plain";
+        answer.bytes.assign(form.body.begin(), form.body.end());
+        return answer;
+    };
+    auto page = std::make_unique<Page>(R"HTML(<!DOCTYPE html>
+<iframe name=one id=one></iframe><iframe name=two id=two></iframe>
+<form id=f action="/go?old=1#part" target=one><input name=a value="1 &amp; 2"><input type=checkbox name=off><textarea name=t wrap=hard cols=20>x
+y</textarea><input type=image id=pic name=at><button id=b name=b value=bv>Go</button><button id=c formaction="/other" formtarget=two formmethod=post>Post</button></form>
+<table><form id=rows><tr><td><input name=cell value=kept><input type=radio name=r value=1 required><input type=radio name=r value=2 checked></td></tr></form></table>
+<dialog id=d open><form method=dialog><button id=ok value=fine>OK</button></form></dialog>)HTML",
+        "https://example.test/dir/page.html", std::move(hooks));
+    page->load();
+    auto const settle = [&] {
+        for (int i = 0; i < 4; ++i)
+            page->realm->run_pending();
+    };
+    settle();
+
+    // A GET: the data in place of the query, the button that sent it with it.
+    page->eval("b.click()");
+    CHECK(fetched.empty()); // in a task, not at once
+    settle();
+    CHECK(fetched == std::vector<std::string> { "https://example.test/go?a=1+%26+2&t=x%0D%0Ay&b=bv#part" });
+    // A button's own address, method and target.
+    page->eval("c.click()");
+    settle();
+    CHECK(posted == std::vector<std::string> { "https://example.test/other application/x-www-form-urlencoded https://example.test a=1+%26+2&t=x%0D%0Ay" });
+    // What came back was no markup, and is shown as the text it is.
+    CHECK_EQ(page->string("two.document.querySelector('pre').textContent"), "a=1+%26+2&t=x%0D%0Ay");
+
+    // Plain text, and an image button's coordinates.
+    posted.clear();
+    page->eval("f.method = 'post'; f.enctype = 'text/plain'; f.requestSubmit(pic)");
+    settle();
+    CHECK(posted.size() == 1 && posted[0].ends_with("text/plain https://example.test a=1 & 2\r\nt=x\r\ny\r\nat.x=0\r\nat.y=0\r\n"));
+
+    // The formdata event adds to what is sent; a canceled submit sends nothing.
+    posted.clear();
+    page->eval("f.enctype = ''; f.onformdata = function (e) { e.formData.set('a', 'said'); e.formData.append('more', 'yes'); };"
+               " f.onsubmit = function (e) { window.by = e.submitter; return false; }; f.requestSubmit(b)");
+    settle();
+    CHECK(posted.empty() && page->boolean("by === b"));
+    page->eval("f.submit(); f.onformdata = f.onsubmit = null;");
+    settle();
+    CHECK(posted.size() == 1 && posted[0].ends_with(" a=said&t=x%0D%0Ay&more=yes"));
+
+    // Only the last of several submissions to one window goes; ones to
+    // different windows all do; and a button's own takes the place of any.
+    fetched.clear();
+    page->eval("f.method = 'get'; f.t.remove(); f.a.value = 1; f.submit(); f.a.value = 2; f.submit(); f.target = 'two'; f.submit();");
+    settle();
+    CHECK(fetched == (std::vector<std::string> { "https://example.test/go?a=2#part", "https://example.test/go?a=2#part" }));
+    fetched.clear();
+    page->eval("f.target = 'one'; b.onclick = function () { f.submit(); f.target = 'two'; }; b.click(); b.onclick = null;");
+    settle();
+    CHECK(fetched == std::vector<std::string> { "https://example.test/go?a=2&b=bv#part" });
+    // A script that sends the window elsewhere meanwhile has the last word.
+    fetched.clear();
+    page->eval("f.target = 'one'; f.submit(); one.document.location = '/elsewhere';");
+    settle();
+    CHECK(fetched == std::vector<std::string> { "https://example.test/elsewhere" });
+
+    // The window of the page itself.
+    page->eval("f.target = ''; f.submit();");
+    settle();
+    CHECK(page->navigations.size() == 1 && page->navigations[0].serialize() == "https://example.test/go?a=2#part");
+
+    // method=dialog closes the dialog, with the button's value.
+    page->eval("var closes = 0; d.onclose = function () { closes++; }; ok.click()");
+    settle();
+    CHECK(page->boolean("!d.open && d.returnValue === 'fine' && closes === 1"));
+
+    // A form between a table's rows holds none of their fields and owns
+    // them all the same, until one leaves the tree or names another form.
+    CHECK(page->boolean("rows.children.length === 0 && rows.length === 3 && rows.cell.form === rows && rows[0] === rows.cell"));
+    CHECK_EQ(page->string("[...new FormData(rows)].join(';')"), "cell,kept;r,2");
+    CHECK(page->boolean("rows.r.length === 2 && rows.r.value === '2' && rows.r === rows.elements.r && rows.checkValidity()"));
+    page->eval("var cell = rows.cell; cell.setAttribute('form', 'f'); var named = cell.form; cell.removeAttribute('form');");
+    CHECK(page->boolean("named === f && cell.form === null && rows.length === 2"));
+    page->eval("var radio = rows.r[0]; var cellOf = radio.parentNode; radio.remove(); cellOf.appendChild(radio);");
+    CHECK(page->boolean("radio.form === null && rows.length === 1"));
+
+    // A form's own properties: read, not written; and an old name still
+    // reaches the field that had it.
+    CHECK_EQ(page->string("f.a = 5; delete f[0]; f[0] = 5; try { Object.defineProperty(f, 'a', { value: 5 }); 'wrote' } catch (e) { e.name + (f.a === f[0]); }"), "TypeErrortrue");
+    CHECK(page->boolean("var first = f.a; first.name = 'renamed'; f.a === first && f.renamed === first && Object.getOwnPropertyNames(f).includes('renamed')"));
+    page->eval("first.name = 'a';");
+
+    // Files a script gives a field are the field's: shown, checked and sent.
+    CHECK_EQ(page->string("var up = document.createElement('input'); up.type = 'file'; up.name = 'up'; up.required = true; f.append(up);"
+                          " var store = new DataTransfer(); store.items.add(new File(['hi'], 'note.txt', { type: 'text/plain' }));"
+                          " var before = up.checkValidity(); up.files = store.files;"
+                          " [before, up.checkValidity(), up.value, new FormData(f).get('up') === up.files[0]].join()"),
+        "false,true,C:\\fakepath\\note.txt,true");
+    page->eval("up.remove()");
+
+    // What a click does is up to the type the listeners left the input.
+    fetched.clear();
+    page->eval("var late = document.createElement('input'); late.type = 'text'; late.name = 'late'; f.append(late); f.target = 'one';"
+               " late.onclick = function () { late.type = 'submit'; late.value = 'now'; }; late.click();");
+    settle();
+    CHECK(fetched == std::vector<std::string> { "https://example.test/go?a=2&late=now#part" });
+    page->eval("late.remove()");
+
+    // Autofill's words, an address in ASCII, a label's focus, and a tree
+    // outside the document.
+    CHECK_EQ(page->string("f.a.autocomplete = ' Shipping  WORK email '; var one1 = f.a.autocomplete; f.a.autocomplete = 'nonsense'; one1 + '|' + f.a.autocomplete"), "shipping work email|");
+    CHECK_EQ(page->string("var mail = document.createElement('input'); mail.type = 'email'; mail.value = 'a@b\u00fccher.example'; mail.value + mail.validity.valid"), "a@xn--bcher-kva.exampletrue");
+    CHECK(page->boolean("var label = document.createElement('label'); label.innerHTML = '<input>'; f.append(label); label.focus();"
+                        " document.activeElement === label.firstChild && (label.remove(), label.firstChild.labels.length === 1)"));
+    CHECK_EQ(page->console, "");
+    page.reset();
+}
+
 // Every iframe has a window from its insertion on (HTML §4.8.5): the initial
 // about:blank document, of its parent's origin, which the document its src
 // or srcdoc names replaces behind the same WindowProxy, with that document's
 // load alone. A frame whose document cannot be shown keeps its window: an
 // empty error document of a new opaque origin for one the host has no answer
-// for, and an empty document of its own origin for one that is not markup.
+// for, and a page around it, of its own origin, for one that is not markup.
 void test_every_iframe_has_a_window()
 {
     std::map<std::string, std::string> documents;
@@ -3964,9 +4101,9 @@ var docBlank = docAtParse !== null && doc.contentDocument.URL === 'about:blank' 
     // No answer: a window of another origin, and the load.
     CHECK(page->boolean("missing.contentWindow !== null && missing.contentDocument === null && loads.missing === 1"));
     CHECK_EQ(page->string("reach(missing.contentWindow)"), "SecurityError");
-    // Not markup: an empty document of its own origin.
+    // Not markup: a page around the picture, at its address and of its type.
     CHECK(page->boolean("pic.contentDocument !== null && pic.contentDocument.URL === 'https://example.test/sub/pic.png' && pic.contentDocument.contentType === 'image/png'"
-                        " && pic.contentDocument.body !== null && pic.contentDocument.body.childNodes.length === 0 && loads.pic === 1"));
+                        " && pic.contentDocument.body.childNodes.length === 1 && pic.contentDocument.images[0].src === pic.contentDocument.URL && loads.pic === 1"));
 
     // Script-inserted: the window at once, the document after the script.
     page->eval("var late = document.createElement('iframe'); late.id = 'late'; late.src = '/sub/doc.html'; document.body.appendChild(late);"
@@ -8459,6 +8596,7 @@ int main()
     test_an_opener_policy_cuts_the_opener_off();
     test_a_navigable_keeps_its_target_name();
     test_window_open();
+    test_form_submission();
     test_every_iframe_has_a_window();
     test_a_frame_has_a_window();
     test_objects_and_embeds_have_windows();

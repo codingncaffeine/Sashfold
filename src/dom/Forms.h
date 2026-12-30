@@ -96,6 +96,9 @@ bool plausible_email(std::string const& value);
 // The form an element belongs to (§4.10.18.3): the one its form attribute
 // names in its tree, else the one it is in.
 Element const* form_owner(Element const& element);
+// An email input's value with the domain of each address in it in ASCII
+// (Punycode), as it is given to scripts and sent (§4.10.5.1.5).
+std::string email_in_ascii(std::string const& value);
 
 // Every radio button in the group of `radio` (§4.10.5.1.15): those of its
 // name and its form in its tree; just itself unnamed.

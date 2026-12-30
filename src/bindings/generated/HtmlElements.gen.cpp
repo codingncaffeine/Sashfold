@@ -445,7 +445,6 @@ void install_reflected_attributes(Realm::Internals& in)
         reflect_string(in, proto, "placeholder", "placeholder");
         reflect_string(in, proto, "accept", "accept");
         reflect_string(in, proto, "alt", "alt");
-        reflect_string(in, proto, "autocomplete", "autocomplete");
         reflect_string(in, proto, "dirName", "dirname");
         reflect_string(in, proto, "max", "max");
         reflect_string(in, proto, "min", "min");
@@ -644,7 +643,6 @@ void install_reflected_attributes(Realm::Internals& in)
         reflect_string(in, proto, "name", "name");
         reflect_boolean(in, proto, "multiple", "multiple");
         reflect_boolean(in, proto, "required", "required");
-        reflect_string(in, proto, "autocomplete", "autocomplete");
         reflect_number(in, proto, "size", "size", ReflectedNumber::UnsignedLong, 0);
     }
     {
@@ -738,7 +736,6 @@ void install_reflected_attributes(Realm::Internals& in)
         reflect_string(in, proto, "name", "name");
         reflect_string(in, proto, "placeholder", "placeholder");
         reflect_string(in, proto, "wrap", "wrap");
-        reflect_string(in, proto, "autocomplete", "autocomplete");
         reflect_string(in, proto, "dirName", "dirname");
         reflect_boolean(in, proto, "required", "required");
         reflect_boolean(in, proto, "readOnly", "readonly");

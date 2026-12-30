@@ -537,64 +537,8 @@ std::optional<FormDataObject::Entry> make_entry(js::Interpreter& interp, std::st
     std::optional<std::string> const text = internals.to_utf8(value);
     if (!text)
         return std::nullopt;
-    entry.value = *text;
+    entry.value = scalar_values(*text);
     return entry;
-}
-
-// The form's entries (HTML §4.10.21.4, the parts a page fills without
-// files): named, enabled controls in tree order.
-void collect_form_entries(Realm::Internals& in, dom::Element const& form, FormDataObject& data)
-{
-    // Depth first, in tree order.
-    std::function<void(dom::Node&)> walk = [&](dom::Node& node) {
-        if (auto* element = dynamic_cast<dom::Element*>(&node)) {
-            // A form-associated custom element says its own entries.
-            bool const custom = element->document().form_associated_custom.contains(element);
-            if (custom && !dom::forms::actually_disabled(*element))
-                internals_form_entries(in, *element, data.entries);
-            std::string const tag = lowercase(element->local_name());
-            std::string const name = attribute_or_empty(*element, "name");
-            bool const disabled = dom::forms::actually_disabled(*element);
-            if (!custom && !name.empty() && !disabled) {
-                if (tag == "input") {
-                    std::string const type = lowercase(attribute_or_empty(*element, "type"));
-                    if (type == "checkbox" || type == "radio") {
-                        if (control_checked_of(in, *element)) {
-                            std::string value = attribute_or_empty(*element, "value");
-                            if (!element->has_attribute("value"))
-                                value = "on";
-                            data.entries.push_back({ name, value, nullptr, "" });
-                        }
-                    } else if (type == "file") {
-                        // §4.10.21.4: each chosen file, or with none an empty
-                        // file of no name, as application/octet-stream.
-                        std::vector<dom::forms::ChosenFile> const chosen = chosen_files_of(in, *element).first;
-                        for (dom::forms::ChosenFile const& file : chosen)
-                            data.entries.push_back({ name, "", file_object_for(in, file), file.name });
-                        if (chosen.empty()) {
-                            auto* const empty = in.interpreter.heap().allocate<BlobObject>(in.prototype("File"));
-                            empty->is_file = true;
-                            empty->type = "application/octet-stream";
-                            data.entries.push_back({ name, "", empty, "" });
-                        }
-                    } else if (type != "submit" && type != "button" && type != "reset" && type != "image") {
-                        data.entries.push_back({ name, control_value_of(in, *element), nullptr, "" });
-                    }
-                } else if (tag == "select") {
-                    for (dom::Element const* const option : selected_options_of(in, *element)) {
-                        if (!dom::forms::actually_disabled(*option))
-                            data.entries.push_back({ name, dom::forms::option_value(*option), nullptr, "" });
-                    }
-                } else if (tag == "textarea") {
-                    data.entries.push_back({ name, control_value_of(in, *element), nullptr, "" });
-                }
-            }
-        }
-        for (dom::Node* child : node.children())
-            walk(*child);
-    };
-    for (dom::Node* child : form.children())
-        walk(*child);
 }
 
 std::string random_boundary()
@@ -621,28 +565,6 @@ std::string escape_disposition(std::string_view text)
             out += c;
     }
     return out;
-}
-
-// multipart/form-data (HTML §4.10.21.8).
-std::pair<std::vector<std::uint8_t>, std::string> multipart_encode(FormDataObject const& data)
-{
-    std::string const boundary = random_boundary();
-    std::string out;
-    for (FormDataObject::Entry const& entry : data.entries) {
-        out += "--" + boundary + "\r\n";
-        out += "Content-Disposition: form-data; name=\"" + escape_disposition(entry.name) + "\"";
-        if (entry.file != nullptr) {
-            out += "; filename=\"" + escape_disposition(entry.filename) + "\"\r\n";
-            out += "Content-Type: " + (entry.file->type.empty() ? std::string("application/octet-stream") : entry.file->type) + "\r\n\r\n";
-            out.append(entry.file->bytes().begin(), entry.file->bytes().end());
-        } else {
-            out += "\r\n\r\n";
-            out += entry.value;
-        }
-        out += "\r\n";
-    }
-    out += "--" + boundary + "--\r\n";
-    return { std::vector<std::uint8_t>(out.begin(), out.end()), "multipart/form-data; boundary=" + boundary };
 }
 
 // The reverse, for Body.formData(): the parts between the boundaries,
@@ -749,7 +671,7 @@ std::optional<std::optional<BodyInit>> extract_body(js::Interpreter& interp, js:
             return body;
         }
         if (auto const* data = dynamic_cast<FormDataObject const*>(value.as_object())) {
-            auto [bytes, type] = multipart_encode(*data);
+            auto [bytes, type] = multipart_encode(data->entries);
             body.bytes = std::move(bytes);
             body.type = std::move(type);
             return body;
@@ -1956,14 +1878,21 @@ void install_form_data(Realm::Internals& in)
                 auto* element = node ? dynamic_cast<dom::Element*>(node) : nullptr;
                 if (element == nullptr || !element->is_html("form"))
                     return interp.throw_type_error("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
-                collect_form_entries(internals, *element, *data);
-                // The form tells its listeners, which may add to it (HTML
-                // §4.10.21.4, "constructing the entry list").
-                EventObject* const event = internals.new_event("FormDataEvent", "formdata", true, false);
-                interp.root(js::Value::object(event));
-                event->is_trusted = true;
-                event->members.push_back(js::Value::object(data));
-                internals.dispatch(*event, internals.wrap(*element));
+                dom::Element* submitter = nullptr;
+                if (js::Value const given = js::argument(args, 1); !given.is_undefined() && !given.is_null()) {
+                    dom::Node* const button = internals.realm.node_of(given);
+                    if (button == nullptr || !button->is_element())
+                        return interp.throw_type_error("Failed to construct 'FormData': parameter 2 is not of type 'HTMLElement'.");
+                    submitter = static_cast<dom::Element*>(button);
+                    std::string const type = dom::forms::attribute_lower(*submitter, "type");
+                    if (!(submitter->is_html("button") && type != "button" && type != "reset")
+                        && !(submitter->is_html("input") && (type == "submit" || type == "image")))
+                        return interp.throw_type_error("Failed to construct 'FormData': The specified element is not a submit button.");
+                    if (form_owner_of(internals, *submitter) != element)
+                        return internals.throw_dom_exception("NotFoundError", "The specified element is not owned by this form element.");
+                }
+                if (!construct_entry_list(internals, *element, submitter, *data))
+                    return internals.throw_dom_exception("InvalidStateError", "The form's entries are being gathered already.");
             }
             return js::Value::object(data);
         },
@@ -1976,9 +1905,10 @@ void install_form_data(Realm::Internals& in)
         interp.root(this_value);
         for (js::Value const& argument_value : args)
             interp.root(argument_value);
-        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> name = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!name)
             return std::nullopt;
+        name = scalar_values(*name);
         std::optional<FormDataObject::Entry> entry = make_entry(interp, *name, js::argument(args, 1), js::argument(args, 2));
         if (!entry)
             return std::nullopt;
@@ -1993,9 +1923,10 @@ void install_form_data(Realm::Internals& in)
         interp.root(this_value);
         for (js::Value const& argument_value : args)
             interp.root(argument_value);
-        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> name = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!name)
             return std::nullopt;
+        name = scalar_values(*name);
         std::optional<FormDataObject::Entry> entry = make_entry(interp, *name, js::argument(args, 1), js::argument(args, 2));
         if (!entry)
             return std::nullopt;
@@ -2013,9 +1944,10 @@ void install_form_data(Realm::Internals& in)
         std::optional<FormDataObject*> const found = this_form_data(interp, this_value);
         if (!found)
             return std::nullopt;
-        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> name = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!name)
             return std::nullopt;
+        name = scalar_values(*name);
         std::erase_if((*found)->entries, [&](auto const& e) { return e.name == *name; });
         return js::Value::undefined();
     });
@@ -2023,9 +1955,10 @@ void install_form_data(Realm::Internals& in)
         std::optional<FormDataObject*> const found = this_form_data(interp, this_value);
         if (!found)
             return std::nullopt;
-        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> name = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!name)
             return std::nullopt;
+        name = scalar_values(*name);
         for (FormDataObject::Entry const& entry : (*found)->entries) {
             if (entry.name == *name)
                 return entry_value(internals_of(interp), entry);
@@ -2036,9 +1969,10 @@ void install_form_data(Realm::Internals& in)
         std::optional<FormDataObject*> const found = this_form_data(interp, this_value);
         if (!found)
             return std::nullopt;
-        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> name = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!name)
             return std::nullopt;
+        name = scalar_values(*name);
         js::Interpreter::Roots const roots(interp);
         std::vector<js::Value> values;
         for (FormDataObject::Entry const& entry : (*found)->entries) {
@@ -2051,9 +1985,10 @@ void install_form_data(Realm::Internals& in)
         std::optional<FormDataObject*> const found = this_form_data(interp, this_value);
         if (!found)
             return std::nullopt;
-        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        std::optional<std::string> name = internals_of(interp).to_utf8(js::argument(args, 0));
         if (!name)
             return std::nullopt;
+        name = scalar_values(*name);
         return js::Value::boolean(std::any_of((*found)->entries.begin(), (*found)->entries.end(), [&](auto const& e) { return e.name == *name; }));
     });
     define_operation(interpreter, *form_data, "forEach", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
@@ -2531,6 +2466,53 @@ void install_fetch(Realm::Internals& in)
 Native iterator_of_values(js::Interpreter& interp, std::span<js::Value const> items)
 {
     return iterator_over(interp, items);
+}
+
+js::Object* new_form_data(Realm::Internals& in)
+{
+    return in.interpreter.heap().allocate<FormDataObject>(in.prototype("FormData"));
+}
+
+std::vector<FormEntry>* entries_of_form_data(js::Object& object)
+{
+    auto* const data = dynamic_cast<FormDataObject*>(&object);
+    return data ? &data->entries : nullptr;
+}
+
+std::pair<std::vector<std::uint8_t>, std::string> multipart_encode(std::vector<FormEntry> const& entries, html::Encoding encoding)
+{
+    // A line break in a name or a string is sent as CR LF; one in a file's
+    // name as it is.
+    auto const broken = [](std::string_view text) {
+        std::string out;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] != '\r' && text[i] != '\n') {
+                out += text[i];
+                continue;
+            }
+            if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
+                ++i;
+            out += "\r\n";
+        }
+        return out;
+    };
+    std::string const boundary = random_boundary();
+    std::string out;
+    for (FormEntry const& entry : entries) {
+        out += "--" + boundary + "\r\n";
+        out += "Content-Disposition: form-data; name=\"" + escape_disposition(html::encode_for_form(broken(entry.name), encoding)) + "\"";
+        if (entry.file != nullptr) {
+            out += "; filename=\"" + escape_disposition(html::encode_for_form(entry.filename, encoding)) + "\"\r\n";
+            out += "Content-Type: " + (entry.file->type.empty() ? std::string("application/octet-stream") : entry.file->type) + "\r\n\r\n";
+            out.append(entry.file->bytes().begin(), entry.file->bytes().end());
+        } else {
+            out += "\r\n\r\n";
+            out += html::encode_for_form(broken(entry.value), encoding);
+        }
+        out += "\r\n";
+    }
+    out += "--" + boundary + "--\r\n";
+    return { std::vector<std::uint8_t>(out.begin(), out.end()), "multipart/form-data; boundary=" + boundary };
 }
 
 std::optional<std::vector<FormEntry>> form_data_entries(js::Value const& value)

@@ -307,6 +307,9 @@ Realm::Internals* find_navigable_by_name(Realm::Internals& from, std::string con
 Native navigate_location(js::Interpreter& interpreter, net::Url const& url, bool reload = false)
 {
     Realm::Internals& in = internals_of(interpreter);
+    // It takes the place of a form's navigation still waiting, as in every
+    // engine.
+    std::erase_if(in.agent.planned_submissions, [&in](auto const& planned) { return planned.first.second == &in; });
     if (!in.navigate_from_location(url, navigating_realm(interpreter), reload))
         return in.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
     return js::Value::undefined();
@@ -770,45 +773,53 @@ std::string random_uuid()
 
 } // namespace
 
-void follow_hyperlink(Realm::Internals& in, net::Url const& url, std::string const& target, bool noreferrer)
+Realm::Internals* choose_navigable(Realm::Internals& in, std::string const& target)
 {
-    // HTML §7.4.2 "follow the hyperlink": the navigable the target names —
-    // this one, its parent, its top, one by name — or a new one, which a
-    // popup's rules govern as window.open's do.
-    Realm::Internals* chosen = nullptr;
-    if (target.empty() || ascii_ci_equals(target, "_self")) {
-        chosen = &in;
-    } else if (ascii_ci_equals(target, "_parent")) {
-        chosen = in.parent_realm ? in.parent_realm : &in;
-    } else if (ascii_ci_equals(target, "_top")) {
-        chosen = &in;
-        while (chosen->parent_realm)
-            chosen = chosen->parent_realm;
-    } else if (!ascii_ci_equals(target, "_blank")) {
-        chosen = find_navigable_by_name(in, target);
+    // HTML §7.3.1.7 "the rules for choosing a navigable": this one, its
+    // parent, its top, one by name, or null for a new one.
+    if (target.empty() || ascii_ci_equals(target, "_self"))
+        return &in;
+    if (ascii_ci_equals(target, "_parent"))
+        return in.parent_realm ? in.parent_realm : &in;
+    if (ascii_ci_equals(target, "_top")) {
+        Realm::Internals* top = &in;
+        while (top->parent_realm)
+            top = top->parent_realm;
+        return top;
     }
-    if (chosen) {
-        if (!chosen->navigate_from_location(url, in, false))
-            in.console("info", "A sandboxed document may not navigate that window: " + url.serialize());
-        return;
-    }
+    return ascii_ci_equals(target, "_blank") ? nullptr : find_navigable_by_name(in, target);
+}
+
+void open_window_for(Realm::Internals& in, net::Url const& url, bool noreferrer, std::shared_ptr<net::PostedForm const> const& post)
+{
     if ((in.sandbox_flags & sandboxing::auxiliary_navigation) != 0 || !in.hooks.open_window) {
-        in.console("info", "Link to a new window blocked: " + url.serialize());
+        in.console("info", "New window blocked: " + url.serialize());
         return;
     }
     // A window opens from a gesture of the reader's, unless they have said
     // the site may open them unasked, or may open none.
     int const popups = in.hooks.site_permission ? in.hooks.site_permission("popups") : 0;
     if (popups < 0) {
-        in.console("info", "Link to a new window blocked: you have this site's pop-ups blocked (" + url.serialize() + ")");
+        in.console("info", "New window blocked: you have this site's pop-ups blocked (" + url.serialize() + ")");
         return;
     }
     if (popups == 0 && in.hooks.user_activation && !in.hooks.user_activation()) {
-        in.console("info", "Link to a new window blocked: not from a gesture of the reader's (" + url.serialize() + ")");
+        in.console("info", "New window blocked: not from a gesture of the reader's (" + url.serialize() + ")");
         return;
     }
-    // A link's new window has no opener (HTML §4.6.6: target=_blank implies noopener).
-    in.hooks.open_window(url, noreferrer, nullptr);
+    // Such a window has no opener (HTML §4.6.6: target=_blank implies noopener).
+    in.hooks.open_window(url, noreferrer, nullptr, post);
+}
+
+void follow_hyperlink(Realm::Internals& in, net::Url const& url, std::string const& target, bool noreferrer)
+{
+    // HTML §7.4.2 "follow the hyperlink".
+    if (Realm::Internals* const chosen = choose_navigable(in, target)) {
+        if (!chosen->navigate_from_location(url, in, false))
+            in.console("info", "A sandboxed document may not navigate that window: " + url.serialize());
+        return;
+    }
+    open_window_for(in, url, noreferrer, nullptr);
 }
 
 // --- install_window ---------------------------------------------------------------------------------
@@ -1342,18 +1353,7 @@ void install_window(Realm::Internals& in)
             return internals.throw_dom_exception("SyntaxError", "The URL given to window.open does not parse.");
         if (internals.page_unloading())
             return js::Value::null(); // a document being left opens nothing
-        Realm::Internals* chosen = nullptr;
-        if (ascii_ci_equals(*target, "_self")) {
-            chosen = &internals;
-        } else if (ascii_ci_equals(*target, "_parent")) {
-            chosen = internals.parent_realm ? internals.parent_realm : &internals;
-        } else if (ascii_ci_equals(*target, "_top")) {
-            chosen = &internals;
-            while (chosen->parent_realm)
-                chosen = chosen->parent_realm;
-        } else if (!target->empty() && !ascii_ci_equals(*target, "_blank")) {
-            chosen = find_navigable_by_name(internals, *target);
-        }
+        Realm::Internals* const chosen = target->empty() ? nullptr : choose_navigable(internals, *target);
         if (chosen) {
             if (!chosen->navigate_from_location(*url, internals, false))
                 return internals.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
@@ -1387,7 +1387,7 @@ void install_window(Realm::Internals& in)
             }
             link->attach(OpenerLink::opener_side, internals);
         }
-        internals.hooks.open_window(*url, noreferrer, link);
+        internals.hooks.open_window(*url, noreferrer, link, nullptr);
         if (!link)
             return js::Value::null();
         return remote_window(internals, link, OpenerLink::opened_side);

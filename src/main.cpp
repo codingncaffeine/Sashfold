@@ -1090,7 +1090,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
         hooks.viewport_height = media.height / g_device_scale;
         hooks.device_scale = g_device_scale;
         hooks.user_agent = std::string(net::user_agent());
-        hooks.navigate = [&navigated](net::Url const& target) {
+        hooks.navigate = [&navigated](net::Url const& target, std::shared_ptr<net::PostedForm const> const&) {
             if (!navigated)
                 navigated = target;
         };
