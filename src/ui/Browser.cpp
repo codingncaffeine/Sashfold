@@ -2798,22 +2798,39 @@ struct Browser::Impl {
             value = painted_again;
             return *this;
         }
-        // Something the page shows may have changed, here: SASHFOLD_TRACE_DIRTY
-        // names the place each time.
+        // SASHFOLD_TRACE_DIRTY names the place each time a paint is asked
+        // for, and what each paint was for (Browser::frame).
+        static bool traced()
+        {
+            static bool const asked_for = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_DIRTY"); return asked && *asked && *asked != '0'; }();
+            return asked_for;
+        }
+        static void trace(char const* what, std::source_location const& where)
+        {
+            if (traced())
+                std::cerr << what << ": line " << where.line() << " (" << where.function_name() << ")\n";
+        }
+        // Something the page shows may have changed, here.
         void mark(std::source_location const where = std::source_location::current())
         {
-            static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_DIRTY"); return asked && *asked && *asked != '0'; }();
-            if (traced)
-                std::cerr << "dirty: line " << where.line() << " (" << where.function_name() << ")\n";
+            trace("dirty", where);
             ++generation;
             value = true;
         }
         operator bool() const { return value; }
-        void scrolled() { value = true; }
+        void scrolled(std::source_location const where = std::source_location::current())
+        {
+            trace("scrolled", where);
+            value = true;
+        }
         // A change the kept bands' signatures see for themselves (styles
         // and layout brought up to date): painted, without the generation
         // moving.
-        void covered() { value = true; }
+        void covered(std::source_location const where = std::source_location::current())
+        {
+            trace("covered", where);
+            value = true;
+        }
     };
     PaintDirt dirty;
     // Only video pictures changed since the frame was painted: painted
@@ -34014,8 +34031,12 @@ Bitmap const& Browser::frame()
         m_impl->take_dock_picture(); // and its side panel
     if (Impl::Tab* const tab = m_impl->active_tab())
         m_impl->ensure_fresh(*tab);
-    if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending)
+    if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending) {
+        if (Impl::PaintDirt::traced())
+            std::cerr << "paint (" << (m_impl->engine_self ? "page" : "window") << "):" << (m_impl->dirty ? " dirty" : "") << (m_impl->header_dirty ? " header" : "")
+                      << (m_impl->content_dirty ? " content" : "") << (m_impl->tall_pending ? " bands left over" : "") << (m_impl->window_visible ? "" : ", not visible") << "\n";
         m_impl->paint();
+    }
     if (m_impl->video_dirty)
         m_impl->paint_videos();
     if (m_impl->layered && !m_impl->making_plan) {
