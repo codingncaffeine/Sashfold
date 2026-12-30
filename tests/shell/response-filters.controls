@@ -1,0 +1,28 @@
+# Planted-fault controls for tests/shell/response-filters.script: the filters of one answer run in their order, what a filter lets go of reaches the page as it came, a filter ends where its answer is led elsewhere, and only an extension that was asked about a request may filter it.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/response-filters.script
+binary shell_response_filters
+
+# Of two filters the one asked for first is handed the answer first.
+control order
+file src/ext/Requests.cpp
+fails 20
+plant s~        std::reverse\(mine\.begin\(\), mine\.end\(\)\);\n~~
+
+# What a filter let go of is lost.
+control rest
+file src/ext/Requests.cpp
+fails 20
+plant s~    if \(!filter\.closed\)\n        out\.insert~    if (false)\n        out.insert~
+
+# A filter of an answer that is led elsewhere is not told so.
+control redirected
+file src/ext/Requests.cpp
+fails 20 27
+plant s~    if \(info\.request != 0\)\n        end_filters~    if (false)\n        end_filters~
+
+# An extension that is only told of a request filters it all the same.
+control told
+file src/ext/Requests.cpp
+fails 24 27
+plant s~if \(listener\.blocking && !listener\.chrome\(\)\) \{~if (!listener.chrome()) {~

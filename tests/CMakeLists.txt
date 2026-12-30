@@ -464,6 +464,12 @@ add_test(NAME shell_site_signin_sheet
   COMMAND shell_site_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-signin-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json --threads)
 # (A window that waits for a page that waits for the reader never ends.)
 set_tests_properties(shell_site_signin_sheet PROPERTIES TIMEOUT 120)
+# What a site answers with, rewritten by a real extension on its way to the
+# page; the program is the sites.
+add_executable(shell_response_filters shell_response_filters.cpp)
+target_link_libraries(shell_response_filters PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME shell_response_filters
+  COMMAND shell_response_filters --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/response-filters.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
 add_test(NAME shell_webauthn
   COMMAND shell_webauthn --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/webauthn.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
 # The main menu's key settings, by the same program: PIN set and changed,

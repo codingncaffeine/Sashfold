@@ -1205,11 +1205,16 @@ net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOpti
         }
     }
     if (judged) {
-        options.edit_request = [watch, &requests](net::Url const& to, std::string const&, std::vector<net::Header>& fields) -> std::optional<std::string> {
+        options.edit_request = [watch, &requests, tap = options.tap](net::Url const& to, std::string const&, std::vector<net::Header>& fields) -> std::optional<std::string> {
+            // (What an extension rewrites is not looked at as it arrives.)
+            if (tap && watch->pass && requests.filtered(*watch->pass))
+                tap->silence();
             return watch->pass ? requests.before_send(*watch->pass, to, fields) : std::nullopt;
         };
-        options.edit_response = [watch, &requests](net::Url const& from, net::ResponseHead& head) -> std::optional<std::string> {
+        options.edit_response = [watch, &requests, tap = options.tap](net::Url const& from, net::ResponseHead& head) -> std::optional<std::string> {
             std::optional<std::string> refused = watch->pass ? requests.headers_received(*watch->pass, from, head) : std::nullopt;
+            if (tap && watch->pass && requests.filtered(*watch->pass))
+                tap->silence();
             watch->status = head.status;
             watch->sent_on = watch->pass && std::exchange(watch->pass->sent_on, false);
             return refused;
@@ -1249,6 +1254,9 @@ net::FetchResult ShellLoader::judged_fetch(net::Url const& asked, net::FetchOpti
         result.response->origin_withheld = true;
     if (watch->elsewhere)
         return read_elsewhere(*watch->elsewhere, url);
+    // (What a sink took as it came, a file being saved, is past filtering.)
+    if (watch->pass && result.response && !result.response->body_taken)
+        requests.filter_body(*watch->pass, result.response->body);
     if (watch->pass)
         requests.finished(*watch->pass, result.response ? result.response->final_url : url, result.response ? result.response->status : 0,
             result.response && result.response->from_cache, result.error);

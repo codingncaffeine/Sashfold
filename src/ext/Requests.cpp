@@ -12,6 +12,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <sstream>
 
 namespace sashfold::ext {
@@ -527,6 +528,9 @@ RequestVerdict Requests::before_request(RequestInfo const& info)
     RequestVerdict verdict;
     if (!info.url)
         return verdict;
+    // A filter is of one response: led on, the request is another's.
+    if (info.request != 0)
+        end_filters(info.request, "Channel redirected");
     // A sign-in's page sent to the address that ends it: before any rule,
     // for no extension has a say over where another's sign-in ends.
     if (info.flow != 0 && info.type == RequestType::MainFrame && m_flow_count.load() != 0) {
@@ -942,6 +946,8 @@ ApiAnswer Requests::listeners_call(Context const& caller, std::string_view metho
         m_listener_count.store(m_listeners.size());
         return {};
     }
+    if (method == "filter")
+        return filter_call(caller, args);
     if (method != "listen")
         return failed("webRequest." + std::string(method) + " is not supported yet.");
     std::shared_ptr<Loaded const> const loaded = m_store.open(caller.extension);
@@ -1150,6 +1156,10 @@ std::vector<Requests::Answered> Requests::tell(std::string_view event, RequestPa
             if (listener.event != event || (listener.chrome() && (!asked_ahead || told_before)) || !may_hear(listener, pass, url))
                 continue;
             Told one { listener, 0 };
+            if (listener.blocking && !listener.chrome()) {
+                m_filterable[pass.id].insert(listener.extension);
+                m_filterable_count.store(m_filterable.size());
+            }
             if (listener.blocking) {
                 // (Asked for its answer either way; waited for unless it
                 // has stopped answering, or could not answer before this
@@ -1588,8 +1598,185 @@ void Requests::served(RequestPass& pass, net::Url const& url, std::vector<net::H
     finished(pass, url, headers ? 200 : 0, false, "no such file");
 }
 
+// --- Filters of a response ---------------------------------------------------------
+
+namespace {
+
+std::string filter_event(std::uint64_t number, std::string_view what, std::string_view more = {})
+{
+    return "{\"type\":\"filter\",\"filter\":" + std::to_string(number) + ",\"what\":\"" + std::string(what) + "\"" + std::string(more) + "}";
+}
+
+constexpr std::size_t filter_piece = std::size_t { 64 } * 1024;
+
+}
+
+ApiAnswer Requests::filter_call(Context const& caller, JsonValue const& args)
+{
+    auto const number_of = [&](std::string_view key) {
+        JsonValue const* const value = args.get(key);
+        return value && value->is_number() && value->as_number() > 0 ? static_cast<std::uint64_t>(value->as_number()) : std::uint64_t { 0 };
+    };
+    JsonValue const* const what = args.get("what");
+    std::string const word = what && what->is_string() ? what->as_string() : std::string();
+    std::lock_guard lock(m_mutex);
+    if (word == "create") {
+        // Only of a request the extension was told of, by a listener that
+        // may answer for it, whose response is not being read yet: 0.
+        std::uint64_t const request = number_of("request");
+        auto const known = m_filterable.find(request);
+        if (known == m_filterable.end() || !known->second.contains(caller.extension))
+            return { "0", {}, 0 };
+        std::uint64_t const number = m_store.bus().new_id();
+        Filter filter;
+        filter.request = request;
+        filter.context = caller.id;
+        filter.thread = std::this_thread::get_id();
+        m_filters.emplace(number, std::move(filter));
+        return { std::to_string(number), {}, 0 };
+    }
+    auto const found = m_filters.find(number_of("filter"));
+    if (found == m_filters.end() || found->second.context != caller.id)
+        return {};
+    Filter& filter = found->second;
+    if (word == "write") {
+        JsonValue const* const data = args.get("data");
+        if (std::optional<std::vector<std::uint8_t>> const bytes = data && data->is_string() ? base64_decode(data->as_string()) : std::nullopt)
+            filter.written.insert(filter.written.end(), bytes->begin(), bytes->end());
+    } else {
+        filter.taken = std::max(filter.taken, static_cast<std::size_t>(number_of("taken")));
+        filter.closed = filter.closed || word == "close";
+        filter.disconnected = filter.disconnected || word == "disconnect";
+    }
+    m_answered.notify_all();
+    return {};
+}
+
+bool Requests::filtered(RequestPass const& pass)
+{
+    if (m_filterable_count.load() == 0)
+        return false;
+    std::lock_guard lock(m_mutex);
+    return std::any_of(m_filters.begin(), m_filters.end(), [&](auto const& one) { return one.second.request == pass.id && !one.second.begun; });
+}
+
+void Requests::filter_body(RequestPass const& pass, std::vector<std::uint8_t>& body)
+{
+    if (m_filterable_count.load() == 0)
+        return;
+    std::vector<std::uint64_t> mine;
+    {
+        std::lock_guard lock(m_mutex);
+        m_filterable.erase(pass.id);
+        m_filterable_count.store(m_filterable.size());
+        for (auto& [number, filter] : m_filters) {
+            if (filter.request != pass.id || filter.begun)
+                continue;
+            filter.begun = true;
+            mine.push_back(number);
+        }
+        // (Numbers are given in the order they are asked for.)
+        std::reverse(mine.begin(), mine.end());
+        for (std::uint64_t const number : mine)
+            m_store.bus().post(m_filters[number].context, filter_event(number, "start"));
+    }
+    for (std::uint64_t const number : mine)
+        run_filter(number, body);
+}
+
+void Requests::run_filter(std::uint64_t number, std::vector<std::uint8_t>& body)
+{
+    Bus& bus = m_store.bus();
+    std::size_t const pieces = (body.size() + filter_piece - 1) / filter_piece;
+    std::vector<std::uint8_t> out;
+    std::unique_lock lock(m_mutex);
+    Filter& filter = m_filters[number]; // (only this function takes it away)
+    bool const pumps = m_pump && std::this_thread::get_id() == m_pump_thread;
+    std::shared_ptr<net::Stopper> const stop = net::current_request_owner().stop;
+    // Listeners that run on this very thread cannot be waited for.
+    if (!pumps && filter.thread == std::this_thread::get_id())
+        filter.disconnected = true;
+    std::size_t sent = 0;
+    bool ended = false;
+    auto heard = std::chrono::steady_clock::now();
+    std::size_t taken = filter.taken;
+    // An extension may take its time — it waits for something else, or the
+    // reader — but one from which nothing comes at all is let go of.
+    auto const patience = pumps ? m_patience : m_sign_in_patience;
+    ++m_waiting;
+    while (!filter.closed && !filter.disconnected) {
+        if (!filter.written.empty() || filter.taken != taken) {
+            heard = std::chrono::steady_clock::now();
+            taken = filter.taken;
+            out.insert(out.end(), filter.written.begin(), filter.written.end());
+            filter.written.clear();
+        }
+        if (sent == filter.taken && sent < pieces) {
+            std::size_t const from = sent * filter_piece;
+            std::size_t const size = std::min(filter_piece, body.size() - from);
+            bus.post(filter.context, filter_event(number, "data", ",\"data\":\"" + base64_encode(std::span(body).subspan(from, size)) + "\""));
+            ++sent;
+        } else if (sent == filter.taken && !ended) {
+            bus.post(filter.context, filter_event(number, "stop"));
+            ended = true;
+        }
+        if (pumps) {
+            std::function<bool()> const pump = m_pump;
+            lock.unlock();
+            bool const ran = pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            lock.lock();
+            if (!ran)
+                filter.disconnected = true;
+        } else {
+            m_answered.wait_for(lock, std::chrono::milliseconds(50), [&] {
+                return filter.closed || filter.disconnected || !filter.written.empty() || filter.taken != taken;
+            });
+        }
+        if (filter.closed || filter.disconnected)
+            break;
+        if (!bus.context(filter.context).has_value() || (stop && stop->stopped()))
+            filter.disconnected = true;
+        else if (std::chrono::steady_clock::now() - heard >= patience) {
+            bus.post(filter.context, filter_event(number, "error", ",\"error\":\"The filter was not closed in time\""));
+            filter.disconnected = true;
+        }
+    }
+    --m_waiting;
+    out.insert(out.end(), filter.written.begin(), filter.written.end());
+    // Disconnected, it has no more to say of the rest: it goes as it came.
+    if (!filter.closed)
+        out.insert(out.end(), body.begin() + static_cast<std::ptrdiff_t>(std::min(filter.taken * filter_piece, body.size())), body.end());
+    m_filters.erase(number);
+    lock.unlock();
+    body = std::move(out);
+}
+
+void Requests::end_filters(std::uint64_t request, std::string_view error)
+{
+    if (m_filterable_count.load() == 0)
+        return;
+    std::lock_guard lock(m_mutex);
+    m_filterable.erase(request);
+    m_filterable_count.store(m_filterable.size());
+    for (auto at = m_filters.begin(); at != m_filters.end();) {
+        if (at->second.request != request || at->second.begun) {
+            ++at;
+            continue;
+        }
+        if (error.empty()) {
+            m_store.bus().post(at->second.context, filter_event(at->first, "start"));
+            m_store.bus().post(at->second.context, filter_event(at->first, "stop"));
+        } else {
+            m_store.bus().post(at->second.context, filter_event(at->first, "error", ",\"error\":" + json_quoted(error)));
+        }
+        at = m_filters.erase(at);
+    }
+}
+
 void Requests::finished(RequestPass& pass, net::Url const& url, int status, bool from_cache, std::string_view error)
 {
+    end_filters(pass.id, {});
     if (!pass.heard || m_listener_count.load() == 0)
         return;
     std::string const cached = std::string(",\"fromCache\":") + (from_cache ? "true" : "false");

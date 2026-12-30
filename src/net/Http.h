@@ -124,7 +124,7 @@ public:
         m_encoding = std::move(encoding);
         m_policies = std::move(policies);
         m_url = m_requested;
-        m_open = true;
+        m_open = !m_silent;
         ++m_response;
     }
     void append(std::uint8_t const* data, std::size_t size)
@@ -132,6 +132,15 @@ public:
         std::lock_guard<std::mutex> const lock(m_mutex);
         if (m_open)
             m_raw.insert(m_raw.end(), data, data + size);
+    }
+    // Nothing is to be looked at ahead of time: what comes off the wire is
+    // not what the asker will be given.
+    void silence()
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_raw.clear();
+        m_open = false;
+        m_silent = true;
     }
     // Nothing more is appended to the response begun last.
     void end()
@@ -165,6 +174,7 @@ private:
     Url m_url;
     std::vector<std::string> m_policies;
     bool m_open = false;
+    bool m_silent = false;
     std::uint64_t m_response = 0;
 };
 

@@ -163,6 +163,13 @@ public:
     // The request is over: it was answered, or failed with `error` (in the
     // words of whoever carried it out).
     void finished(RequestPass& pass, net::Url const& url, int status, bool from_cache, std::string_view error);
+    // The filters extensions put on the request's response
+    // (webRequest.filterResponseData, which only Firefox has): whether it
+    // has any yet; and its body, whole and decoded, handed to each of them
+    // a piece at a time, the one put on last first. What they write is the
+    // body from then on. The thread waits until every filter is done.
+    bool filtered(RequestPass const& pass);
+    void filter_body(RequestPass const& pass, std::vector<std::uint8_t>& body);
     // A proxy on the way to `url` asked to be signed in to (the
     // webRequest.onAuthRequired event, with isProxy): the listeners are
     // told who asks and how, and the ones that may answer are waited for.
@@ -334,6 +341,31 @@ private:
         bool done = false;
         std::string response;
     };
+    // A filter put on a request's response. The extension's side
+    // (bindings/Extension.js) is sent
+    //   {"type":"filter","filter":N,"what":"start"|"data"|"stop"|"error"[,"data":"<base64>"][,"error":"…"]}
+    // and answers through webRequest.filter: "took" for each piece, once its
+    // listeners have run, which the next one waits for; "write" with bytes;
+    // and "close" or "disconnect", the last word. How many pieces it has
+    // taken goes with that: the others are passed on as they came.
+    struct Filter {
+        std::uint64_t request = 0;
+        std::uint64_t context = 0;
+        std::thread::id thread;
+        bool begun = false; // the response is being handed to it
+        std::size_t taken = 0;
+        std::vector<std::uint8_t> written;
+        bool closed = false;
+        bool disconnected = false;
+    };
+    ApiAnswer filter_call(Context const& caller, JsonValue const& args);
+    void run_filter(std::uint64_t number, std::vector<std::uint8_t>& body);
+    // The filters of a request that will have no body for them: led
+    // elsewhere (`error`), or over without one.
+    void end_filters(std::uint64_t request, std::string_view error);
+    std::map<std::uint64_t, Filter> m_filters; // under the lock, as is the next
+    std::map<std::uint64_t, std::set<std::string>> m_filterable; // requests under way: the extensions that may filter them
+    std::atomic<std::size_t> m_filterable_count { 0 };
     // Tells the event's listeners of the request, each shown the headers
     // it asked for, and waits for the ones that may answer — unless their
     // answers are not wanted: the answers, in the order they are to be

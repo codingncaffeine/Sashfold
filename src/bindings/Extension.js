@@ -39,6 +39,11 @@ const URL_ = global.URL;
 const Event_ = global.Event;
 const atob_ = global.atob;
 const Uint8Array_ = Uint8Array;
+const ArrayBuffer_ = ArrayBuffer;
+const EventTarget_ = global.EventTarget;
+const bytesFromBase64 = Uint8Array.fromBase64;
+const ReflectApply = Reflect.apply;
+const bytesToBase64 = Uint8Array.prototype.toBase64;
 
 const id = bridge.id;
 const base = bridge.base;
@@ -281,6 +286,171 @@ function deliverRequest(event)
     }
 }
 
+// A filter put on a request's response (webRequest.filterResponseData, which
+// only Firefox has): its body comes here a piece at a time, and what is
+// written is what the page gets. The host (ext/Requests.h) sends the next
+// piece once this one is said to be taken, so that one held back — the
+// filter is suspended — holds back the rest.
+const filters = new Map_();
+const filterKey = {};
+let filterHears;
+const StreamFilter = gecko && class StreamFilter extends EventTarget_ {
+    #number;
+    #status = "uninitialized";
+    #error = "";
+    #taken = 0;
+    #held = undefined; // a piece that came while suspended
+    #owed = false; // a piece was handled while suspended, and is not said to be
+    #handlers = { __proto__: null };
+    static { filterHears = function (filter, event) { filter.#hear(event); }; }
+
+    constructor(key, number)
+    {
+        if (key !== filterKey)
+            throw new TypeError_("Illegal constructor.");
+        super();
+        this.#number = number;
+    }
+    get status() { return this.#status; }
+    get error() { return this.#error; }
+    write(data)
+    {
+        const bytes = data instanceof ArrayBuffer_ ? new Uint8Array_(data) : data;
+        if (!(bytes instanceof Uint8Array_))
+            throw new TypeError_("StreamFilter.write: Argument 1 could not be converted to any of: ArrayBuffer, Uint8Array.");
+        this.#only("write", "transferringdata", "suspended", "finishedtransferringdata");
+        this.#say("write", { data: ReflectApply(bytesToBase64, bytes, []) });
+    }
+    suspend()
+    {
+        this.#only("suspend", "transferringdata", "suspended");
+        this.#status = "suspended";
+    }
+    resume()
+    {
+        this.#only("resume", "transferringdata", "suspended");
+        this.#status = "transferringdata";
+        if (this.#owed) {
+            this.#owed = false;
+            this.#say("took", { taken: this.#taken });
+        }
+        const held = this.#held;
+        this.#held = undefined;
+        if (held !== undefined)
+            this.#hand(held);
+    }
+    disconnect()
+    {
+        if (this.#status === "disconnected")
+            return;
+        this.#only("disconnect", "transferringdata", "suspended", "finishedtransferringdata");
+        this.#end("disconnected", "disconnect");
+    }
+    close()
+    {
+        if (this.#status === "closed")
+            return;
+        this.#only("close", "transferringdata", "suspended", "finishedtransferringdata");
+        this.#end("closed", "close");
+    }
+    get onstart() { return this.#handler("start"); }
+    set onstart(handler) { this.#handle("start", handler); }
+    get ondata() { return this.#handler("data"); }
+    set ondata(handler) { this.#handle("data", handler); }
+    get onstop() { return this.#handler("stop"); }
+    set onstop(handler) { this.#handle("stop", handler); }
+    get onerror() { return this.#handler("error"); }
+    set onerror(handler) { this.#handle("error", handler); }
+
+    #handler(type)
+    {
+        const handler = this.#handlers[type];
+        return handler === undefined ? null : handler;
+    }
+    // (Set again, it keeps its place among the listeners.)
+    #handle(type, handler)
+    {
+        const first = !(type in this.#handlers);
+        this.#handlers[type] = typeof handler === "function" ? handler : null;
+        if (first) {
+            this.addEventListener(type, (event) => {
+                const current = this.#handlers[type];
+                if (current !== null)
+                    ReflectApply(current, this, [event]);
+            });
+        }
+    }
+    #only(what, ...statuses)
+    {
+        if (statuses.indexOf(this.#status) < 0)
+            throw new Error_("StreamFilter." + what + ": the filter is " + this.#status + ".");
+    }
+    #say(what, more) { tell("webRequest.filter", ObjectAssign({ filter: this.#number, what }, more)); }
+    #end(status, word)
+    {
+        this.#status = status;
+        this.#held = undefined;
+        filters.delete(this.#number);
+        this.#say(word, { taken: this.#taken });
+    }
+    #fire(type, data)
+    {
+        const event = new Event_(type);
+        if (data !== undefined)
+            ObjectDefineProperty(event, "data", { value: data, enumerable: true, configurable: true });
+        this.dispatchEvent(event);
+    }
+    #hand(data)
+    {
+        ++this.#taken;
+        this.#fire("data", bytesFromBase64(data).buffer);
+        if (this.#status === "suspended")
+            this.#owed = true;
+        else if (this.#status === "transferringdata")
+            this.#say("took", { taken: this.#taken });
+    }
+    #hear(event)
+    {
+        switch (event.what) {
+        case "start":
+            this.#status = "transferringdata";
+            this.#fire("start");
+            return;
+        case "data":
+            if (this.#status === "suspended")
+                this.#held = event.data;
+            else if (this.#status === "transferringdata")
+                this.#hand(event.data);
+            return;
+        case "stop":
+            if (this.#status !== "suspended" && this.#status !== "transferringdata")
+                return;
+            this.#status = "finishedtransferringdata";
+            this.#fire("stop");
+            return;
+        case "error":
+            this.#status = "failed";
+            this.#error = event.error;
+            filters.delete(this.#number);
+            this.#fire("error");
+            return;
+        }
+    }
+};
+function filterResponse(requestId)
+{
+    if (arguments.length < 1 || typeof requestId !== "string")
+        throw new Error_("Incorrect argument types for webRequest.filterResponseData.");
+    const answer = JSONParse(bridge.call("webRequest.filter", JSONStringify({ what: "create", request: +requestId || 0 })));
+    const number = typeof answer.result === "number" ? answer.result : 0;
+    const filter = new StreamFilter(filterKey, number);
+    if (number > 0)
+        filters.set(number, filter);
+    else
+        setTimeout_(function () { filterHears(filter, { what: "error", error: "Invalid request ID" }); }, 0);
+    return filter;
+}
+
 // --- What the host says ------------------------------------------------------------
 // The calls and messages whose answer is still to come, by their number;
 // the ports open here; and the events of the API by their names
@@ -402,7 +572,7 @@ function heard(text)
     const event = JSONParse(text);
     // (A request may be waiting on its listener's answer, and its listener
     // was added by a script that has run.)
-    if (!loaded && event.type !== "reply" && event.type !== "storage" && event.type !== "webRequest") {
+    if (!loaded && event.type !== "reply" && event.type !== "storage" && event.type !== "webRequest" && event.type !== "filter") {
         early.push(event);
         return;
     }
@@ -462,6 +632,12 @@ function act(event)
     case "webRequest":
         deliverRequest(event);
         return;
+    case "filter": {
+        const filter = filters.get(event.filter);
+        if (filter !== undefined)
+            filterHears(filter, event);
+        return;
+    }
     case "event": {
         const raised = named.get(event.name);
         if (bridge.trace > 0 && (raised === undefined || raised.count() === 0))
@@ -1485,6 +1661,10 @@ if (asksFor("webRequest")) {
     // Raised when what a listener answered gives way to another's answer.
     if (!gecko)
         requests.onActionIgnored = namedEvent("webRequest.onActionIgnored");
+    if (gecko && asksFor("webRequestBlocking")) {
+        requests.filterResponseData = filterResponse;
+        ObjectDefineProperty(global, "StreamFilter", { value: StreamFilter, writable: true, configurable: true });
+    }
     waiting_namespaces.webRequest = requests;
 }
 if (asksFor("declarativeNetRequest") || asksFor("declarativeNetRequestWithHostAccess")) {
