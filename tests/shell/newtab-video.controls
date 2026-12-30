@@ -5,13 +5,13 @@ env SASHFOLD_MEDIA=1
 
 # It plays on behind another tab and in a window out of sight.
 control away
-file src/ui/InternalPages.cpp
+file src/ui/NewTabPage.cpp
 fails 36 38 48 50
 plant s~if \(document\.hidden\) film\.pause\(\); else film\.play~if (false) film.pause(); else film.play~
 
 # It plays once.
 control loop
-file src/ui/InternalPages.cpp
+file src/ui/NewTabPage.cpp
 fails 22
 plant s~id=film autoplay muted loop src~id=film autoplay muted src~
 

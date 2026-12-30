@@ -29,12 +29,11 @@ assert-tabs 6
 select-tab 3
 assert-pixel 5 100 #b47800
 open about:newtab?customize=1
-assert-text WALLPAPER
+assert-text Wallpaper
 assert-pixel 5 100 #b47800
 
-# None: the theme's colors again. (The second "None" on the panel: the
-# first is the clock's.)
-click-text-nth 2 None
+# None: the theme's colors again.
+click-text None
 assert-pixel 5 100 #20232a
 select-tab 2
 assert-pixel 5 100 #20232a
@@ -121,10 +120,16 @@ assert-pixel 5 100 #20232a
 click-text Default
 assert-pixel 5 100 #1e5a2d
 
+# A color, or two of them, one running into the other down the page; and the
+# color of the words that reads on it.
+open about:newtab?customize=1&set=new-tab-wallpaper-color&to=%23ffcc00
+assert-profile-file settings.json "new-tab-wallpaper": "color"
+assert-pixel 5 100 #ffcc00
+
 # Only the new-tab page itself can have the file chooser opened: a page of
 # the web that goes to the address that asks for it gets the page and
 # nothing more.
 open data:text/html,<title>Elsewhere</title>a page of the web
 open about:newtab?customize=1&choose=folder
-assert-text WALLPAPER
+assert-text Wallpaper
 assert-chooser closed 4

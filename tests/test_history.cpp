@@ -322,5 +322,36 @@ int main()
         CHECK(sent.find("name=\"cache\" checked") != std::string::npos);
     }
 
+    // The sites gone to most, one for each host: by how often and how lately
+    // its pages were gone to, shown by the page of it gone to most; without
+    // those the reader took away, and without files.
+    {
+        History h;
+        std::int64_t const today = 1767631280;
+        for (int i = 0; i < 3; ++i) {
+            h.visit("https://www.news.example/front", "The front page", today - 100 - i);
+            h.visit("file:///home/reader/page.html", "A file", today - 100 - i);
+        }
+        h.visit("https://news.example/story", "A story", today - 90);
+        h.visit("https://NEWS.example/story", "A story", today - 80);
+        h.visit("https://mail.example/", "Mail", today - 50);
+        h.visit("https://mail.example/", "Mail", today - 40);
+        h.visit("http://once.example/", "Once", today - 10);
+        std::vector<HistorySuggestion> const all = h.most_visited(today, 8);
+        CHECK_EQ(all.size(), std::size_t { 3 });
+        if (all.size() == 3) {
+            CHECK_EQ(all[0].url, std::string("https://www.news.example/front"));
+            CHECK_EQ(all[0].title, std::string("The front page"));
+            CHECK_EQ(all[0].visits, 5u);
+            CHECK_EQ(all[1].url, std::string("https://mail.example/"));
+            CHECK_EQ(all[2].url, std::string("http://once.example/"));
+        }
+        CHECK_EQ(h.most_visited(today, 2).size(), std::size_t { 2 });
+        std::vector<std::string> const without { "news.example" };
+        std::vector<HistorySuggestion> const fewer = h.most_visited(today, 8, without);
+        CHECK(fewer.size() == 2 && fewer[0].url == "https://mail.example/");
+        CHECK(History().most_visited(today, 8).empty());
+    }
+
     return sashfold::test::report("history");
 }

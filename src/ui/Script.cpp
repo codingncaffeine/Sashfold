@@ -2093,7 +2093,7 @@ struct Runner {
             std::string const picture = notice.picture
                 ? " | picture " + std::to_string(notice.picture->width()) + "x" + std::to_string(notice.picture->height())
                 : std::string();
-            expect_equal("assert-notice", notice.title + " | " + notice.body + " | " + notice.site + picture + (notice.stays ? " | stays" : "") + (notice.silent ? " | silent" : ""),
+            expect_equal("assert-notice", trim(notice.title + " | " + notice.body + " | " + notice.site + picture + (notice.stays ? " | stays" : "") + (notice.silent ? " | silent" : "")),
                 trim(argument.substr(gap + 1)));
         } else if (command == "notice-press" || command == "notice-dismiss") {
             // `notice-press <n>` / `notice-dismiss <n>`: what the reader

@@ -1,0 +1,82 @@
+# The new-tab page's widgets: a to-do list, notes, a focus timer, a calendar
+# and a countdown, put on the page from the cog's panel and used on the page
+# itself. What is written in them is kept in the profile, and every open
+# new-tab page shows the same. It is 9:41 on Monday, January 5, 2026.
+resize 1280 900
+notifier on
+time-source 1767631280 -420
+key ctrl+t
+assert-no-text To do
+open about:newtab?customize=1
+click-text Widgets
+click-text do
+assert-profile-file settings.json "new-tab-widgets": "todo"
+click-text timer
+click-text Calendar
+click-text Countdown
+click-text Notes
+assert-profile-file settings.json "new-tab-widgets": "todo,timer,calendar,countdown,notes"
+click-text Bottom
+click-text Done
+assert-text January 2026
+assert-text 25:00
+
+# Items added one after another: the field keeps the focus. A box ticked is
+# done; those done are cleared away.
+click-text Add
+type Water the plants
+key Enter
+type Post the letter
+key Enter
+assert-text 2 left
+assert-profile-file newtab.json Water the plants
+click-text letter
+assert-text 2 left
+open about:newtab
+assert-text Post the letter
+
+# The timer runs by the clock, and the desktop is told when it is over, the
+# page in front or not.
+click-text Start
+assert-text Pause
+assert-profile-file newtab.json "running": true
+time-source 1767631400 -420
+advance 120000
+assert-text 23:00
+click-text Pause
+assert-text Resume
+click-text Resume
+key ctrl+t
+open data:text/html,<title>Elsewhere</title>a page of the web
+assert-notices 0 0
+time-source 1767632900 -420
+advance 60000
+assert-notices 1 1
+assert-notice 1 Focus time is over | Take a break for 5 minutes. |
+advance 60000
+assert-notices 1 1
+select-tab 1
+assert-text Break
+assert-text 05:00
+
+# Notes are kept while they are written.
+click-text Write
+type Ask about the roof
+advance 300 2
+assert-profile-file newtab.json Ask about the roof
+
+# A widget taken off the page keeps what is in it.
+open about:newtab?customize=1&section=widgets&widget-off=todo
+assert-profile-file settings.json "new-tab-widgets": "timer,calendar,countdown,notes"
+assert-no-text Water the plants
+open about:newtab?customize=1&section=widgets&widget-on=todo
+assert-text Water the plants
+open about:newtab?customize=1&section=widgets&widget-up=todo
+assert-profile-file settings.json "new-tab-widgets": "timer,calendar,countdown,todo,notes"
+
+# Asked from an address, whoever wrote it, nothing kept is changed.
+open data:text/html,<title>Elsewhere</title>a page of the web
+open about:newtab?notes=gone&todo-clear=all&widget-off=notes
+assert-text Water the plants
+assert-profile-file newtab.json Ask about the roof
+assert-profile-file settings.json "new-tab-widgets": "timer,calendar,countdown,todo,notes"

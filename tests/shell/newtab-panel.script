@@ -8,17 +8,17 @@ key ctrl+t
 open about:newtab?customize=1
 assert-text Customize this page
 assert-text Done
-assert-box-scroll 900 400 0 0
+click-text Widgets
+assert-box-scroll 616 400 0 0
 
 # Three notches of the wheel over the rows.
 wheel-at 900 400 -3
-assert-box-scroll 900 400 0 180
+assert-box-scroll 616 400 0 180
 
-# A choice of the wallpaper's (the second "None": the first is the clock's).
-# The rows are a paragraph shorter for it, and stay at their foot.
-click-text-nth 2 None
-assert-profile-file settings.json "new-tab-wallpaper": "none"
-assert-box-scroll 900 400 0 137
+# A choice made there: the rows stay where they are.
+click-text-nth 2 Search
+assert-profile-file settings.json "new-tab-search": true
+assert-box-scroll 616 400 0 180
 
 # A clock added through the form at the rows' foot: the rows grow by its
 # line and stay where they were.
@@ -26,10 +26,13 @@ click-text City
 type lisbon
 key Enter
 assert-text Lisbon
-assert-box-scroll 900 400 0 137
+assert-box-scroll 616 400 0 180
 
-# Done was in sight all the while; the panel opened again begins at its top.
+# Another section begins at its top. Done was in sight all the while; the
+# panel opened again begins at its top.
+click-text Style
+assert-box-scroll 616 400 0 0
 click-text Done
 assert-no-text Customize this page
 open about:newtab?customize=1
-assert-box-scroll 900 400 0 0
+assert-box-scroll 616 400 0 0

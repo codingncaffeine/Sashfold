@@ -76,6 +76,8 @@
 #include "ui/SitePage.h"
 #include "ui/SiteRules.h"
 #include "ui/InternalPages.h"
+#include "ui/NewTabPage.h"
+#include "ui/NewTabStore.h"
 #include "ui/KeySettings.h"
 #include "ui/KeySheet.h"
 #include "ui/PageAccessibility.h"
@@ -110,6 +112,7 @@
 #include <map>
 #include <source_location>
 #include <mutex>
+#include <ranges>
 #include <set>
 #include <memory>
 #include <thread>
@@ -872,6 +875,10 @@ struct Browser::Impl {
         // How far down the rows of its new-tab page's panel were scrolled
         // when a choice was last made there.
         int new_tab_panel_scroll = 0;
+        // And which of the panel's sections shows.
+        std::string new_tab_section;
+        // How many months from this one its calendar is turned to.
+        int new_tab_month = 0;
         MovingPictures moving;
         struct MovingView {
             int scroll_y = -1;
@@ -1494,6 +1501,7 @@ struct Browser::Impl {
         std::map<std::string, int> zoom_levels;
         int default_zoom = 100;
         std::shared_ptr<SettingsStore> settings_store;
+        std::shared_ptr<NewTabStore> new_tab_store;
         std::string profile_folder;
         std::vector<std::pair<std::string, std::size_t>> filter_lists;
         std::string filter_folder;
@@ -2148,6 +2156,9 @@ struct Browser::Impl {
     // every page's, kept in the profile's settings.json. `settings_taken`
     // is the count of its changes the shell has acted on.
     std::shared_ptr<SettingsStore> settings_store = std::make_shared<SettingsStore>();
+    // What the reader keeps on the new-tab page (ui/NewTabStore.h): one for
+    // the window and every page's engine.
+    std::shared_ptr<NewTabStore> new_tab_store = std::make_shared<NewTabStore>();
     std::uint64_t settings_taken = 0;
     Settings settings() const { return settings_store->get(); }
     // Where downloads go when the reader has named no folder: the desktop's.
@@ -6655,6 +6666,7 @@ struct Browser::Impl {
             page.zoom_levels = std::move(setup->zoom_levels);
             page.default_zoom = setup->default_zoom;
             page.settings_store = setup->settings_store;
+            page.new_tab_store = setup->new_tab_store;
             page.downloads_default = setup->downloads_directory;
             page.profile_folder = setup->profile_folder;
             page.filter_lists = setup->filter_lists;
@@ -9206,7 +9218,9 @@ struct Browser::Impl {
         bool const clips = layout::is_scroll_container(box);
         if (clips && !in_scrollport(box, px, py))
             return nullptr;
-        for (layout::Fragment const& child : box.children) {
+        // (The last of them first: of two that lie over each other, that is
+        // the one on top.)
+        for (layout::Fragment const& child : box.children | std::views::reverse) {
             if (layout::Fragment const* const found = scrollport_at(child, px, py))
                 return found;
         }
@@ -11966,6 +11980,14 @@ struct Browser::Impl {
                 tell_extensions_of_frame(*owner, &holder, inner.url(), { "onDOMContentLoaded", "onCompleted" });
             }
         };
+        // The new-tab page of the shell's own making changes in place: what
+        // is chosen on it is asked here, and answered with its parts.
+        if (HistoryEntry const* const shown = tab.current(); is_about_newtab(page_url) && shown && shown->internal && is_about_newtab(shown->url)) {
+            hooks.own_page_request = [this, document](std::string_view query) {
+                Tab* const owner = tab_of(document);
+                return owner ? new_tab_answer(*owner, query) : std::string("{}");
+            };
+        }
         if (ext::is_extension_scheme(page_url.scheme)) {
             std::optional<ext::Installed> const installed = extensions->find_host(page_url.host);
             std::shared_ptr<ext::Loaded const> const loaded = installed && installed->enabled ? extensions->open(installed->id) : nullptr;
@@ -15582,7 +15604,7 @@ struct Browser::Impl {
         using Kind = Settings::NewTabWallpaper;
         NewTabBackdrop backdrop;
         Kind kind = set.new_tab_wallpaper;
-        if (kind == Kind::None)
+        if (kind == Kind::None || kind == Kind::Color)
             return backdrop;
         if (kind == Kind::Default) {
             backdrop.pictures = new_tab_pictures();
@@ -15634,6 +15656,16 @@ struct Browser::Impl {
         if (addresses.empty())
             return backdrop;
         backdrop.wallpaper = true;
+        // One that stays for the hour or the day is the same in every tab
+        // until that is over: which one is told by the hour or the day.
+        std::uint64_t period = 0;
+        if (addresses.size() > 1 && set.new_tab_shuffle_every != "tab") {
+            WallTime const now = wall_clock ? wall_clock() : local_now();
+            period = static_cast<std::uint64_t>(now.year) * 372u + static_cast<std::uint64_t>(now.month) * 31u + static_cast<std::uint64_t>(now.day);
+            if (set.new_tab_shuffle_every == "hour")
+                period = period * 24u + static_cast<std::uint64_t>(now.hour);
+            chosen_from += "|" + set.new_tab_shuffle_every + "|" + std::to_string(period);
+        }
         // The one this tab took before, while it is still there to take.
         if (tab && tab->wallpaper_for == chosen_from
             && std::find(addresses.begin(), addresses.end(), tab->wallpaper) != addresses.end()) {
@@ -15643,14 +15675,15 @@ struct Browser::Impl {
         // Another at random: by the clock and the count of new tabs, and
         // not the one the last new tab took where there is another.
         Impl& keeper = engine_self ? *engine_self->shell : *this;
-        std::uint64_t seed = static_cast<std::uint64_t>(std::llround(script_now())) * 0x9E3779B97F4A7C15ull
-            ^ (static_cast<std::uint64_t>(keeper.new_tabs_opened++) + 1) * 0xBF58476D1CE4E5B9ull;
+        std::uint64_t seed = period != 0 ? period * 0x9E3779B97F4A7C15ull
+                                         : static_cast<std::uint64_t>(std::llround(script_now())) * 0x9E3779B97F4A7C15ull
+                ^ (static_cast<std::uint64_t>(keeper.new_tabs_opened++) + 1) * 0xBF58476D1CE4E5B9ull;
         seed ^= seed >> 31;
         seed *= 0x94D049BB133111EBull;
         seed ^= seed >> 29;
         std::size_t pick = static_cast<std::size_t>(seed % addresses.size());
         auto const folded = [](std::string const& text) { return static_cast<std::uint64_t>(std::hash<std::string> {}(text)) | 1u; };
-        if (addresses.size() > 1 && folded(addresses[pick]) == keeper.wallpaper_last.load())
+        if (period == 0 && addresses.size() > 1 && folded(addresses[pick]) == keeper.wallpaper_last.load())
             pick = (pick + 1) % addresses.size();
         keeper.wallpaper_last.store(folded(addresses[pick]));
         if (tab) {
@@ -15672,10 +15705,70 @@ struct Browser::Impl {
     std::string new_tab_document(Tab* tab, net::Url const* url = nullptr, HistoryEntry* entry = nullptr, bool own_page = false,
         std::size_t tab_index = 0)
     {
-        static constexpr char const* weekdays[]
-            = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
-        static constexpr char const* months[] = { "January", "February", "March", "April", "May", "June", "July",
-            "August", "September", "October", "November", "December" };
+        return new_tab_page(asked_new_tab(tab, url && url->query ? *url->query : std::string_view(), entry, own_page, tab_index));
+    }
+
+    // The host of a site as the history counts sites by, in small letters
+    // and without its www.
+    static std::string site_host(std::string const& where)
+    {
+        std::optional<net::Url> const url = net::parse_url(where);
+        std::string host = url ? host_of(*url) : std::string();
+        if (host.starts_with("www."))
+            host.erase(0, 4);
+        return host;
+    }
+    static std::string icon_address(std::string const& png)
+    {
+        return png.empty() ? std::string() : "data:image/png;base64,"
+                + base64_encode(std::span(reinterpret_cast<std::uint8_t const*>(png.data()), png.size()));
+    }
+    // The icon of a bookmark for an address, where there is one: the only
+    // place a site's icon is kept.
+    std::string bookmark_icon(std::string const& where) const
+    {
+        BookmarkNode const* const kept = bookmarks.find_url(where);
+        return kept ? icon_address(kept->icon) : std::string();
+    }
+
+    // The focus timer runs in the shell, whatever page is in front: when it
+    // is over, the reader is told by a notice of the desktop's.
+    bool advance_focus_timer()
+    {
+        if (engine_self)
+            return false;
+        new_tab_store->settle(unix_now());
+        std::optional<bool> const ended = new_tab_store->take_ended();
+        if (!ended)
+            return false;
+        NewTabContent const kept = new_tab_store->get();
+        if (notifier) {
+            platform::Notice notice;
+            notice.title = *ended ? "Focus time is over" : "The break is over";
+            int const next = *ended ? kept.break_minutes : kept.focus_minutes;
+            std::string const minutes = std::to_string(next) + (next == 1 ? " minute" : " minutes");
+            notice.body = *ended ? "Take a break for " + minutes + "." : "Ready for another " + minutes + " of focus?";
+            notifier->show(notice);
+        }
+        return true;
+    }
+    std::optional<double> next_focus_timer_ms()
+    {
+        std::optional<std::int64_t> const left = engine_self ? std::nullopt : new_tab_store->seconds_left(unix_now());
+        // (Looked at every minute at least: a computer that slept wakes to
+        // another time than the one it was waiting for.)
+        return left ? std::optional(std::clamp(static_cast<double>(*left) * 1000.0, 250.0, 60000.0)) : std::nullopt;
+    }
+
+    // What the page is told when it asks for a change by itself, without
+    // being loaded again: its parts as they then are.
+    std::string new_tab_answer(Tab& tab, std::string_view query)
+    {
+        return new_tab_parts(asked_new_tab(&tab, query, tab.current(), true, index_of(tab)));
+    }
+
+    NewTabPage asked_new_tab(Tab* tab, std::string_view query, HistoryEntry* entry, bool own_page, std::size_t tab_index)
+    {
         NewTabPage page;
         struct Drawing {
             Impl& shell;
@@ -15683,7 +15776,9 @@ struct Browser::Impl {
             ~Drawing() { shell.new_tab_drawing = before; }
         } const drawing { *this, new_tab_drawing };
         new_tab_drawing = tab;
-        if (url && url->query) {
+        // A change shown before it is made (preview=1), on this page alone.
+        std::optional<Settings> previewed;
+        if (!query.empty()) {
             std::string key;
             std::string value;
             std::string choose;
@@ -15691,7 +15786,17 @@ struct Browser::Impl {
             std::string clock_name;
             std::string clock_remove;
             std::string clock_problem;
-            for (auto const& [name, text] : query_fields(*url->query)) {
+            bool restore = false;
+            bool preview = false;
+            // Why the last choice was not taken is said until the reader
+            // does something else on the panel.
+            if (own_page)
+                new_tab_notice.clear();
+            std::string widget_on;
+            std::string widget_off;
+            std::string widget_up;
+            std::string search;
+            for (auto const& [name, text] : query_fields(query)) {
                 if (name == "customize")
                     page.customizing = text == "1";
                 else if (name == "set")
@@ -15702,12 +15807,52 @@ struct Browser::Impl {
                     choose = text;
                 else if (name == "panel-at" && tab)
                     tab->new_tab_panel_scroll = std::clamp(std::atoi(text.c_str()), 0, 100000);
+                else if (name == "section" && tab) {
+                    if (tab->new_tab_section != text)
+                        tab->new_tab_panel_scroll = 0;
+                    tab->new_tab_section = text;
+                } else if (name == "restore")
+                    restore = text == "1";
+                else if (name == "preview")
+                    preview = text == "1";
                 else if (name == "clock-add")
                     clock_add = text;
                 else if (name == "clock-name")
                     clock_name = text;
                 else if (name == "clock-remove")
                     clock_remove = text;
+                else if (name == "widget-on")
+                    widget_on = text;
+                else if (name == "widget-off")
+                    widget_off = text;
+                else if (name == "widget-up")
+                    widget_up = text;
+                else if (name == "month" && tab)
+                    tab->new_tab_month = std::clamp(std::atoi(text.c_str()), -1200, 1200);
+                else if (name == "search")
+                    search = text;
+                else if (own_page && NewTabStore::is_change(name))
+                    new_tab_store->change(name, text, unix_now(), new_tab_notice);
+            }
+            if (own_page && !search.empty()) {
+                // As if it were typed in the address bar.
+                ask_of_shell([search](Impl& shell, std::size_t at) {
+                    if (at == shell.active)
+                        shell.navigate(trim(search));
+                });
+            }
+            // A widget put on the page, after those that are there, taken
+            // off it, or moved one place up.
+            if (!widget_on.empty() || !widget_off.empty() || !widget_up.empty()) {
+                key = "new-tab-widgets";
+                std::vector<std::string> widgets = new_tab_widgets_of(settings().new_tab_widgets);
+                if (!widget_on.empty() && std::ranges::find(widgets, widget_on) == widgets.end())
+                    widgets.push_back(widget_on);
+                std::erase(widgets, widget_off);
+                if (auto const at = std::ranges::find(widgets, widget_up); at != widgets.end() && at != widgets.begin())
+                    std::iter_swap(at, at - 1);
+                for (std::string const& widget : widgets)
+                    value += (value.empty() ? "" : ",") + widget;
             }
             // A clock for another place added, by a city's or a zone's
             // name, or taken away, by its place in the row: the setting
@@ -15754,68 +15899,72 @@ struct Browser::Impl {
                 else
                     open_file_chooser(tab_index, nullptr, std::move(choice), answer_to);
             }
-            if (!key.empty() || !choose.empty()) {
-                new_tab_notice.clear();
-                if (!key.empty() && own_page && is_new_tab_setting(key)) {
-                    std::string why_not = clock_problem;
-                    bool taken = clock_problem.empty() && settings_store->set_value(key, value, why_not);
-                    // One of Sashfold's, a picture or a folder chosen is
-                    // also the kind of wallpaper wanted from now on.
-                    static constexpr std::string_view of_wallpaper = "new-tab-wallpaper-";
-                    if (taken && !value.empty() && std::string_view(key).starts_with(of_wallpaper))
-                        taken = settings_store->set_value("new-tab-wallpaper", std::string(std::string_view(key).substr(of_wallpaper.size())), why_not);
-                    if (taken)
-                        settings_changed();
-                    else
-                        new_tab_notice = std::move(why_not);
-                }
-                if (entry) {
-                    if (std::optional<net::Url> const view = net::parse_url(page.customizing ? "about:newtab?customize=1" : "about:newtab")) {
-                        entry->url = *view;
-                        entry->final_url = *view;
-                    }
-                }
+            if (preview && own_page && is_new_tab_setting(key)) {
+                std::string unused;
+                previewed = settings();
+                if (!set_setting(*previewed, key, value, unused))
+                    previewed.reset();
+                key.clear();
+                choose.clear();
+            }
+            if (restore && own_page) {
+                Settings as_new = settings();
+                restore_new_tab_look(as_new);
+                if (settings_store->set(as_new))
+                    settings_changed();
+            }
+            if (!key.empty() && own_page && is_new_tab_setting(key)) {
+                std::string why_not = clock_problem;
+                bool taken = clock_problem.empty() && settings_store->set_value(key, value, why_not);
+                // One of Sashfold's, a picture, a folder or a color chosen
+                // is also the kind of wallpaper wanted from now on.
+                static constexpr std::string_view of_wallpaper = "new-tab-wallpaper-";
+                if (taken && !value.empty() && std::string_view(key).starts_with(of_wallpaper))
+                    taken = settings_store->set_value("new-tab-wallpaper", std::string(std::string_view(key).substr(of_wallpaper.size())), why_not);
+                if (taken)
+                    settings_changed();
+                else
+                    new_tab_notice = std::move(why_not);
+            }
+        }
+        // The address kept is that of what is shown, which is not one that
+        // asks for anything.
+        if (entry) {
+            if (std::optional<net::Url> const view = net::parse_url(page.customizing ? "about:newtab?customize=1" : "about:newtab")) {
+                entry->url = *view;
+                entry->final_url = *view;
             }
         }
         if (!page.customizing)
             new_tab_notice.clear();
         // The panel opens where its rows were scrolled to when the choice
-        // that made this page was taken. (Kept with the tab: the page is
-        // made again from its plain address as soon as it is shown.)
+        // that made this page was taken, on the section that showed. (Kept
+        // with the tab: the page is made again from its plain address as
+        // soon as it is shown.)
         if (tab) {
-            if (!page.customizing)
+            if (!page.customizing) {
                 tab->new_tab_panel_scroll = 0;
+                tab->new_tab_section.clear();
+            }
             page.panel_scroll = tab->new_tab_panel_scroll;
+            page.section = tab->new_tab_section;
         }
         page.notice = new_tab_notice;
-        Settings const set = settings();
+        page.set = previewed ? *previewed : settings();
+        Settings const& set = page.set;
         WallTime const now = wall_clock ? wall_clock() : local_now();
+        page.year = now.year;
+        page.month = now.month;
+        page.day = now.day;
+        page.weekday = now.weekday;
         page.hour = std::clamp(now.hour, 0, 23);
         page.minute = std::clamp(now.minute, 0, 59);
-        page.next_minute_ms = (60 - std::clamp(now.second, 0, 59)) * 1000;
-        page.clock = set.new_tab_clock == Settings::NewTabClock::Analog ? NewTabPage::Clock::Analog
-            : set.new_tab_clock == Settings::NewTabClock::None ? NewTabPage::Clock::None : NewTabPage::Clock::Digital;
-        page.twelve_hour = set.new_tab_clock_12h;
-        page.greeting = set.new_tab_greeting;
-        page.day = set.new_tab_day;
-        page.month_and_day = set.new_tab_date;
-        page.year = set.new_tab_year;
-        // The date, of the parts that are wanted: "Monday, January 5, 2026".
-        if (set.new_tab_day)
-            page.date = weekdays[std::clamp(now.weekday, 0, 6)];
-        if (set.new_tab_date)
-            page.date += std::string(page.date.empty() ? "" : ", ") + months[std::clamp(now.month, 1, 12) - 1] + " " + std::to_string(now.day);
-        if (set.new_tab_year)
-            page.date += std::string(page.date.empty() ? "" : ", ") + std::to_string(now.year);
+        page.second = std::clamp(now.second, 0, 59);
         NewTabBackdrop backdrop = new_tab_backdrop(set, tab);
         page.pictures = std::move(backdrop.pictures);
         page.over_wallpaper = backdrop.wallpaper;
         page.video = backdrop.wallpaper && page.pictures.size() == 1 && is_wallpaper_video(page.pictures.front());
         page.wallpaper_note = std::move(backdrop.note);
-        page.wallpaper = set.new_tab_wallpaper == Settings::NewTabWallpaper::Sashfold ? NewTabPage::Wallpaper::Sashfold
-            : set.new_tab_wallpaper == Settings::NewTabWallpaper::Picture ? NewTabPage::Wallpaper::Picture
-            : set.new_tab_wallpaper == Settings::NewTabWallpaper::Folder ? NewTabPage::Wallpaper::Folder
-            : set.new_tab_wallpaper == Settings::NewTabWallpaper::None ? NewTabPage::Wallpaper::None : NewTabPage::Wallpaper::Default;
         // The clocks for other places, each as it stands at this moment.
         {
             std::int64_t const moment = unix_now();
@@ -15827,15 +15976,31 @@ struct Browser::Impl {
             }
             page.zone_clocks_full = clocks.size() >= max_world_clocks;
         }
-        page.sashfold_choice = set.new_tab_wallpaper_sashfold;
-        page.wallpaper_picture = set.new_tab_wallpaper_picture;
-        page.wallpaper_folder = set.new_tab_wallpaper_folder;
+        // What is kept on the page, the timer turned to what comes next when
+        // it has run out; and the sites to go to.
+        page.moment = unix_now();
+        new_tab_store->settle(page.moment);
+        page.content = new_tab_store->get();
+        page.month_shown = tab ? tab->new_tab_month : 0;
+        page.search_name = set.search_url.empty() ? std::string() : set.search_name;
+        constexpr std::size_t most_sites = 8;
+        if (set.new_tab_shortcuts == "visited") {
+            for (HistorySuggestion const& site : history_store->most_visited(page.moment, most_sites, page.content.hidden_sites))
+                page.sites.push_back({ site.title, site.url, site_host(site.url), bookmark_icon(site.url) });
+        } else if (set.new_tab_shortcuts == "bookmarks") {
+            for (BookmarkNode const& node : bookmarks.bar().children) {
+                std::optional<net::Url> const url = node.folder || node.separator ? std::nullopt : net::parse_url(node.url);
+                if (url && (url->scheme == "http" || url->scheme == "https") && page.sites.size() < most_sites)
+                    page.sites.push_back({ node.title, node.url, site_host(node.url), icon_address(node.icon) });
+            }
+        }
         if (page.customizing) {
             // Sashfold's own, for the panel's small pictures.
             for (std::filesystem::path const& file : wallpaper_files(wallpapers_directory)) {
                 if (std::string named = file_address(file); !named.empty())
                     page.sashfold_wallpapers.push_back({ file.stem().string(), std::move(named) });
             }
+            page.font_families = text::FontManager::instance().family_names();
         }
         page.rotate_ms = theme.new_tab_rotate_ms;
         // The page's own colors where the theme names them, the chrome's
@@ -15846,15 +16011,40 @@ struct Browser::Impl {
                                      : mix(theme.tab_active_background, theme.accent, 0.35f));
         page.text = theme.new_tab_text.value_or(theme.chrome_text);
         page.text_muted = theme.new_tab_text_muted.value_or(theme.chrome_text_muted);
+        auto const color_of = [](std::string_view text) {
+            auto const pair = [&text](std::size_t at) { return static_cast<std::uint8_t>(std::stoi(std::string(text.substr(at, 2)), nullptr, 16)); };
+            return Color { pair(1), pair(3), pair(5), 255 };
+        };
+        Color const white { 255, 255, 255, 255 };
+        Color const ink { 22, 24, 30, 255 };
         if (page.over_wallpaper) {
             // Over a picture nobody chose colors for, the words are light
             // (the page lays a shade under them and over the picture).
-            page.text = Color { 255, 255, 255, 255 };
+            page.text = white;
             page.text_muted = Color { 236, 238, 242, 255 };
+        } else if (set.new_tab_wallpaper == Settings::NewTabWallpaper::Color) {
+            // Over a color, light or dark, whichever reads.
+            std::string_view const colors = set.new_tab_wallpaper_color;
+            page.background = color_of(colors.substr(0, 7));
+            page.background_end = colors.size() > 8 ? color_of(colors.substr(8)) : page.background;
+            Color const middle = mix(page.background, page.background_end, 0.5f);
+            bool const pale = middle.r * 299 + middle.g * 587 + middle.b * 114 > 150 * 1000;
+            page.text = pale ? ink : white;
+            page.text_muted = mix(page.text, middle, 0.25f);
         }
+        if (set.new_tab_text_color != "auto") {
+            page.text = color_of(set.new_tab_text_color);
+            page.text_muted = page.over_wallpaper ? page.text : mix(page.text, page.background, 0.25f);
+        }
+        page.accent = set.new_tab_accent == "auto" ? theme.accent : color_of(set.new_tab_accent);
+        page.panel_background = theme.popup_background;
+        page.panel_text = theme.popup_text;
+        page.panel_text_muted = theme.popup_text_muted;
+        page.panel_border = theme.popup_border;
+        page.panel_field = mix(theme.popup_background, theme.popup_text, 0.08f);
         if (tab)
             tab->new_tab_drawn = settings_store->changes();
-        return new_tab_page(page);
+        return page;
     }
 
     // A tab with somewhere to come back to: one that never left the blank
@@ -19475,7 +19665,8 @@ struct Browser::Impl {
         bool const planes_ran = advance_planes();
         bool const loading_ran = advance_loading();
         bool const carry_ran = advance_carry();
-        return pictures_ran || theme_ran || caret_ran || glided || planes_ran || loading_ran || carry_ran;
+        bool const timer_ran = advance_focus_timer();
+        return timer_ran || pictures_ran || theme_ran || caret_ran || glided || planes_ran || loading_ran || carry_ran;
     }
 
     std::optional<double> next_clockwork_ms()
@@ -19494,6 +19685,8 @@ struct Browser::Impl {
         if (std::optional<double> const opens = next_carry_ms(); opens && (!due || *opens < *due))
             due = opens;
         if (std::optional<double> const ends = next_flow_ms(); ends && (!due || *ends < *due))
+            due = ends;
+        if (std::optional<double> const ends = next_focus_timer_ms(); ends && (!due || *ends < *due))
             due = ends;
         return due;
     }
@@ -30035,7 +30228,9 @@ struct Browser::Impl {
 
     std::string status_text() const
     {
-        if (hover_link)
+        // (What a link of the new-tab page's own does is said by its words;
+        // its address says nothing to a reader.)
+        if (hover_link && !is_about_newtab(*hover_link))
             return hover_link->serialize();
         Tab const* const tab = active_tab();
         return tab ? tab->status : std::string();
@@ -30179,6 +30374,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->zoom_levels = zoom_levels;
         setup->default_zoom = default_zoom;
         setup->settings_store = settings_store;
+        setup->new_tab_store = new_tab_store;
         setup->profile_folder = profile_folder;
         setup->filter_lists = filter_lists;
         setup->filter_folder = filter_folder;
@@ -30246,6 +30442,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.zoom_levels = zoom_levels;
     page.default_zoom = default_zoom;
     page.settings_store = settings_store;
+    page.new_tab_store = new_tab_store;
     page.downloads_default = downloads_directory;
     page.profile_folder = profile_folder;
     page.filter_lists = filter_lists;
@@ -31073,7 +31270,7 @@ void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
 std::vector<std::string> Browser::profile_files()
 {
-    return { "zoom.json", "history.json", "settings.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json",
+    return { "zoom.json", "history.json", "settings.json", "newtab.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json",
         "extensions.json" };
 }
 std::string Browser::profile_file(std::string_view name) const
@@ -31084,6 +31281,8 @@ std::string Browser::profile_file(std::string_view name) const
         return m_impl->history_store->json();
     if (name == "settings.json")
         return m_impl->settings_store->json();
+    if (name == "newtab.json")
+        return m_impl->new_tab_store->json();
     if (name == "downloads.json")
         return m_impl->download_list->json();
     if (name == "site-permissions.json")
@@ -31116,6 +31315,14 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
         m_impl->take_settings();
         return true;
     }
+    if (name == "newtab.json") {
+        if (!m_impl->new_tab_store->restore(text))
+            return false;
+        // A timer that ran out while the browser was closed is no news.
+        m_impl->new_tab_store->settle(m_impl->unix_now());
+        m_impl->new_tab_store->take_ended();
+        return true;
+    }
     if (name == "downloads.json") {
         if (!m_impl->download_list->restore(text))
             return false;
@@ -31145,6 +31352,8 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->history_store->changes();
     if (name == "settings.json")
         return m_impl->settings_store->changes();
+    if (name == "newtab.json")
+        return m_impl->new_tab_store->changes();
     if (name == "downloads.json")
         return m_impl->download_list->changes();
     if (name == "site-permissions.json")

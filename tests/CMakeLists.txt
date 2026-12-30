@@ -328,6 +328,7 @@ sashfold_test(test_bookmarks)
 sashfold_test(test_history)
 sashfold_test(test_search)
 sashfold_test(test_settings)
+sashfold_test(test_newtab)
 sashfold_test(test_sites)
 sashfold_test(test_downloads_list)
 sashfold_test(test_download_manager)
@@ -713,6 +714,16 @@ add_test(NAME shell_newtab_clocks
 add_test(NAME shell_newtab_panel
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-panel.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The new-tab page's widgets: put on the page from its panel, used on the
+# page, kept in the profile, and the focus timer's notice.
+add_test(NAME shell_newtab_widgets
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-widgets.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_newtab_widgets_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/newtab-widgets.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_newtab_widgets_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 # A page's pictures that move — animated GIF, PNG and WebP, as an <img> and
 # as a background — each frame in its time, painted where it lies with no
 # layout; none for a picture out of view, a tab not shown or a window not

@@ -209,6 +209,23 @@ void install_extension_api(Realm::Internals& in)
         std::cerr << "extension api: it did not install: " << interpreter.describe(interpreter.take_exception()) << "\n";
 }
 
+void install_own_page(Realm::Internals& in)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Interpreter::RealmScope const inside(interpreter, in.realm_record);
+    js::Interpreter::Roots const roots(interpreter);
+    js::Value const request = interpreter.root(js::Value::object(interpreter.new_native("sashfoldPage", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        std::optional<std::string> const query = internals.to_utf8(js::argument(args, 0));
+        if (!query)
+            return std::nullopt;
+        if (!internals.hooks.own_page_request)
+            return js::Value::undefined();
+        return internals.string(internals.hooks.own_page_request(*query));
+    })));
+    interpreter.global()->put(interpreter.key("sashfoldPage"), request, js::builtin_attributes);
+}
+
 void Realm::extension_event(std::string_view json)
 {
     Internals& in = *m_internals;

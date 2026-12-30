@@ -380,6 +380,43 @@ std::vector<HistorySuggestion> History::suggest(std::string_view typed, std::int
     return out;
 }
 
+std::vector<HistorySuggestion> History::most_visited(std::int64_t now, std::size_t limit, std::span<std::string const> without) const
+{
+    std::vector<HistorySuggestion> sites;
+    std::unordered_map<std::string, std::size_t> by_host;
+    std::vector<double> best; // the score of the page each site is shown by
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    for (Page const& page : m_pages) {
+        if (page.visits == 0 || !page.lower_url.starts_with("http"))
+            continue;
+        std::string_view const address = without_prefix(page.lower_url);
+        std::string host(address.substr(0, address.find_first_of("/?#")));
+        if (host.empty() || std::ranges::find(without, host) != without.end())
+            continue;
+        double const score = static_cast<double>(page.visits) * weight_of_age(std::max<std::int64_t>(0, now - page.last));
+        auto const [found, fresh] = by_host.try_emplace(std::move(host), sites.size());
+        if (fresh) {
+            sites.push_back({ page.url, page.title, 0, 0, 0 });
+            best.push_back(-1);
+        }
+        HistorySuggestion& site = sites[found->second];
+        site.score += score;
+        site.visits += page.visits;
+        site.last = std::max(site.last, page.last);
+        if (score > best[found->second]) {
+            best[found->second] = score;
+            site.url = page.url;
+            site.title = page.title;
+        }
+    }
+    std::ranges::sort(sites, [](HistorySuggestion const& a, HistorySuggestion const& b) {
+        return a.score != b.score ? a.score > b.score : a.last != b.last ? a.last > b.last : a.url < b.url;
+    });
+    if (sites.size() > limit)
+        sites.resize(limit);
+    return sites;
+}
+
 std::string History::json() const
 {
     std::lock_guard<std::mutex> const lock(m_mutex);

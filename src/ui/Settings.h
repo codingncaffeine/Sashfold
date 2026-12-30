@@ -39,8 +39,9 @@ struct Settings {
     // The picture behind the new-tab page: the theme's own where it has
     // some and Sashfold's otherwise, Sashfold's whatever the theme has, one
     // picture of the reader's, a folder of the reader's that every new tab
-    // takes one from at random, or none (the theme's colors alone).
-    enum class NewTabWallpaper { Default, Sashfold, Picture, Folder, None };
+    // takes one from at random, a color or two of the reader's, or none (the
+    // theme's colors alone).
+    enum class NewTabWallpaper { Default, Sashfold, Picture, Folder, Color, None };
     // What requests go through on their way: nothing, what the system is
     // set to (so far: what its proxy variables name, on every system; the
     // desktop's and the operating system's own settings are not read yet),
@@ -125,6 +126,49 @@ struct Settings {
     // Its clocks for other places (ui/WorldClocks.h): time zones, each
     // with a name of the reader's own, as "Asia/Tokyo=Home|Europe/London".
     std::string new_tab_world_clocks;
+    // How its clock is drawn: whether the seconds are shown, which face an
+    // analog one has, how large it is, the font family of its figures (empty:
+    // the page's) and how heavy they are.
+    bool new_tab_clock_seconds = false;
+    std::string new_tab_clock_face = "classic"; // "classic", "numerals" or "minimal"
+    std::string new_tab_clock_size = "medium"; // "small", "medium", "large" or "huge"
+    std::string new_tab_clock_font;
+    std::string new_tab_clock_weight = "bold"; // "light", "regular", "medium" or "bold"
+    // Its words: their font family (empty: the browser's own sans-serif),
+    // their color and that of what is picked out among them ("auto", or
+    // #rrggbb), whether they carry a shadow over a wallpaper, the name the
+    // greeting ends in, and how the date is written.
+    std::string new_tab_font;
+    std::string new_tab_text_color = "auto";
+    std::string new_tab_accent = "auto";
+    bool new_tab_shadow = true;
+    std::string new_tab_name;
+    std::string new_tab_date_format = "month-first"; // "month-first", "day-first", "numbers-month-first", "numbers-day-first" or "iso"
+    // Where on the page they stand: "center", or an edge or a corner, as
+    // "top", "bottom-left".
+    std::string new_tab_position = "center";
+    // The color behind the page where one is the wallpaper: "#rrggbb", or
+    // two of them with a comma between, one running into the other. How
+    // much a wallpaper is darkened, in percent, and blurred, in px. And how
+    // long one taken at random stays: "tab" (every new tab takes another),
+    // "hour" or "day".
+    std::string new_tab_wallpaper_color = "#1d3557,#457b9d";
+    int new_tab_dim = 25;
+    int new_tab_blur = 0;
+    std::string new_tab_shuffle_every = "tab";
+    // A field to search from, and a row of sites to go to: "none", the
+    // ones most "visited", or the "bookmarks" bar's.
+    bool new_tab_search = false;
+    std::string new_tab_shortcuts = "none";
+    // Its widgets, in order, by name with commas between
+    // (new_tab_widget_names()), which side of the page they are on
+    // ("left", "right" or "bottom"), how their cards look ("dark", "light"
+    // or "clear"), and the day a week of the calendar begins on ("sunday"
+    // or "monday").
+    std::string new_tab_widgets;
+    std::string new_tab_widgets_at = "left";
+    std::string new_tab_widget_look = "dark";
+    std::string new_tab_week_start = "sunday";
 
     bool operator==(Settings const&) const = default;
 };
@@ -142,6 +186,13 @@ net::ProxyConfig proxy_config_of(Settings const& settings, net::ProxyConfig cons
 // Whether a setting is one the new-tab page's own cog may change (its key
 // begins "new-tab-"): that page is let change these, and no other.
 bool is_new_tab_setting(std::string_view key);
+// The new-tab page's settings as a new profile has them, the others as they
+// are; the clocks for other places are kept, being a list the reader made.
+void restore_new_tab_look(Settings& settings);
+// The widgets the new-tab page has, by name; and those a setting's text
+// names, in its order, each once.
+std::span<std::string_view const> new_tab_widget_names();
+std::vector<std::string> new_tab_widgets_of(std::string_view setting);
 // The home pages a setting's text names, in order: the addresses between
 // its | signs, none of them empty.
 std::vector<std::string> home_pages(std::string_view home_page);

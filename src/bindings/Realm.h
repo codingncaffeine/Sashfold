@@ -542,6 +542,13 @@ struct HostHooks {
     // the same through every document the frame shows.
     std::function<void(Realm& frame, dom::Element const& container, FramePoint point)> frame_point;
 
+    // A page of the browser's own that changes in place (the new-tab page):
+    // what its script asks, in the words of its address's query, and the
+    // answer's text. Set for such a page alone, whose scripts get it as
+    // window.sashfoldPage(query); unset, as for every page of the web,
+    // there is no such thing.
+    std::function<std::string(std::string_view query)> own_page_request;
+
     // An extension's own page. Set, and answering with who the extension
     // is, its scripts get `chrome` and `browser`; unset, as for every page
     // of the web, there is no such thing. The extension's words by name

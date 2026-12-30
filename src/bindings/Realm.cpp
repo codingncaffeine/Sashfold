@@ -2561,6 +2561,8 @@ void install_interfaces(Realm::Internals& in)
     step("window_proxy", [&] { install_window_proxy(in, language_globals); });
     if (in.hooks.extension)
         step("extension_api", [&] { install_extension_api(in); });
+    if (in.hooks.own_page_request)
+        step("own_page", [&] { install_own_page(in); });
     if (learning) {
         finish_learning(in, table);
         table.learned.store(true, std::memory_order_release);

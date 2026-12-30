@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/newtab-widgets.script: what is kept in the widgets is changed only by the page itself; the timer says once that it is over, whatever page is in front, and stands still while it is held; and notes are kept while they are written.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/newtab-widgets.script
+
+# An address opened from anywhere changes what is kept.
+control own
+file src/ui/Browser.cpp
+fails 80 81
+plant s~else if \(own_page && NewTabStore::is_change\(name\)\)~else if (NewTabStore::is_change(name))~
+
+# The timer runs out only when a new-tab page is made again.
+control notice
+file src/ui/Browser.cpp
+fails 54 55 57
+plant s~        new_tab_store->settle\(unix_now\(\)\);\n        std::optional<bool> const ended~        std::optional<bool> const ended~
+
+# The notes are kept only when the reader leaves them.
+control notes
+file src/ui/NewTabPage.cpp
+fails 66 81
+plant s~writing = setTimeout\(keepNotes, 200\)~writing = 0~

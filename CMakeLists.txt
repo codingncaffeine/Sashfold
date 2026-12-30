@@ -389,6 +389,8 @@ add_library(sashfold_core STATIC
   src/ui/WorldClocks.cpp
   src/ui/Icons.cpp
   src/ui/InternalPages.cpp
+  src/ui/NewTabPage.cpp
+  src/ui/NewTabStore.cpp
   src/ui/KeySettings.cpp
   src/ui/KeySheet.cpp
   src/ui/SecurityKeys.cpp

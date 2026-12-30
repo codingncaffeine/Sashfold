@@ -23,7 +23,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 54> keys {
+constexpr std::array<std::string_view, 76> keys {
     "startup",
     "home-page",
     "home-button",
@@ -78,7 +78,31 @@ constexpr std::array<std::string_view, 54> keys {
     "new-tab-wallpaper-picture",
     "new-tab-wallpaper-folder",
     "new-tab-world-clocks",
+    "new-tab-clock-seconds",
+    "new-tab-clock-face",
+    "new-tab-clock-size",
+    "new-tab-clock-font",
+    "new-tab-clock-weight",
+    "new-tab-font",
+    "new-tab-text-color",
+    "new-tab-accent",
+    "new-tab-shadow",
+    "new-tab-name",
+    "new-tab-date-format",
+    "new-tab-position",
+    "new-tab-wallpaper-color",
+    "new-tab-dim",
+    "new-tab-blur",
+    "new-tab-shuffle-every",
+    "new-tab-search",
+    "new-tab-shortcuts",
+    "new-tab-widgets",
+    "new-tab-widgets-at",
+    "new-tab-widget-look",
+    "new-tab-week-start",
 };
+
+constexpr std::array<std::string_view, 5> widget_names { "todo", "notes", "timer", "calendar", "countdown" };
 
 std::string trimmed(std::string_view text)
 {
@@ -157,7 +181,7 @@ struct Switch {
     std::string_view key;
     bool Settings::* member;
 };
-constexpr std::array<Switch, 25> switches { {
+constexpr std::array<Switch, 28> switches { {
     { "home-button", &Settings::home_button },
     { "open-tabs-in-front", &Settings::open_tabs_in_front },
     { "ctrl-tab-recent", &Settings::ctrl_tab_recent },
@@ -183,6 +207,9 @@ constexpr std::array<Switch, 25> switches { {
     { "new-tab-day", &Settings::new_tab_day },
     { "new-tab-date", &Settings::new_tab_date },
     { "new-tab-year", &Settings::new_tab_year },
+    { "new-tab-clock-seconds", &Settings::new_tab_clock_seconds },
+    { "new-tab-shadow", &Settings::new_tab_shadow },
+    { "new-tab-search", &Settings::new_tab_search },
 } };
 
 bool Settings::* switch_of(std::string_view key)
@@ -220,7 +247,56 @@ std::optional<int> whole_number(std::string_view text)
 // The settings written to the file as numbers.
 bool is_number_key(std::string_view key)
 {
-    return key == "default-zoom" || key == "history-days" || key == "font-size" || key == "font-size-minimum";
+    return key == "default-zoom" || key == "history-days" || key == "font-size" || key == "font-size-minimum" || key == "new-tab-dim"
+        || key == "new-tab-blur";
+}
+
+// The settings that are one word of a few.
+struct Words {
+    std::string_view key;
+    std::string Settings::* member;
+    std::array<std::string_view, 9> words; // the empty ones are none
+    std::string_view why_not;
+};
+constexpr std::array words_of_settings {
+    Words { "new-tab-clock-face", &Settings::new_tab_clock_face, { "classic", "numerals", "minimal" },
+        "The new-tab page's clock face is classic, has numerals, or is minimal." },
+    Words { "new-tab-clock-size", &Settings::new_tab_clock_size, { "small", "medium", "large", "huge" },
+        "The new-tab page's clock is small, medium, large or huge." },
+    Words { "new-tab-clock-weight", &Settings::new_tab_clock_weight, { "light", "regular", "medium", "bold" },
+        "The new-tab page's clock is light, regular, medium or bold." },
+    Words { "new-tab-date-format", &Settings::new_tab_date_format,
+        { "month-first", "day-first", "numbers-month-first", "numbers-day-first", "iso" },
+        "The new-tab page has no such way to write the date." },
+    Words { "new-tab-position", &Settings::new_tab_position,
+        { "center", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right" },
+        "The new-tab page's clock stands in the middle, at an edge or in a corner." },
+    Words { "new-tab-shuffle-every", &Settings::new_tab_shuffle_every, { "tab", "hour", "day" },
+        "A wallpaper taken at random changes with every tab, every hour or every day." },
+    Words { "new-tab-shortcuts", &Settings::new_tab_shortcuts, { "none", "visited", "bookmarks" },
+        "The new-tab page's shortcuts are the sites most visited, the bookmarks bar's, or none." },
+    Words { "new-tab-widgets-at", &Settings::new_tab_widgets_at, { "left", "right", "bottom" },
+        "The new-tab page's widgets are on its left, on its right or at its bottom." },
+    Words { "new-tab-widget-look", &Settings::new_tab_widget_look, { "dark", "light", "clear" },
+        "The new-tab page's widgets are dark, light or clear." },
+    Words { "new-tab-week-start", &Settings::new_tab_week_start, { "sunday", "monday" }, "A week begins on Sunday or on Monday." },
+};
+
+Words const* words_of(std::string_view key)
+{
+    auto const found = std::ranges::find(words_of_settings, key, &Words::key);
+    return found == words_of_settings.end() ? nullptr : &*found;
+}
+
+// "#rrggbb", in small letters; nothing for a text that is no such color.
+std::optional<std::string> color_text(std::string_view text)
+{
+    std::string color = trimmed(text);
+    for (char& c : color)
+        c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    bool const good = color.size() == 7 && color[0] == '#'
+        && std::ranges::all_of(color.substr(1), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    return good ? std::optional(std::move(color)) : std::nullopt;
 }
 
 bool has_control_or_space(std::string_view text, bool spaces_too)
@@ -241,6 +317,31 @@ std::span<int const> minimum_font_size_choices() { return minimum_font_sizes; }
 bool is_new_tab_setting(std::string_view key)
 {
     return key.starts_with("new-tab-") && std::ranges::find(keys, key) != keys.end();
+}
+
+std::span<std::string_view const> new_tab_widget_names() { return widget_names; }
+
+std::vector<std::string> new_tab_widgets_of(std::string_view setting)
+{
+    std::vector<std::string> named;
+    while (!setting.empty()) {
+        std::size_t const comma = setting.find(',');
+        std::string_view const one = setting.substr(0, comma);
+        if (std::ranges::find(widget_names, one) != widget_names.end() && std::ranges::find(named, one) == named.end())
+            named.emplace_back(one);
+        setting = comma == std::string_view::npos ? std::string_view() : setting.substr(comma + 1);
+    }
+    return named;
+}
+
+void restore_new_tab_look(Settings& settings)
+{
+    static Settings const fresh;
+    std::string unused;
+    for (std::string_view const key : keys) {
+        if (is_new_tab_setting(key) && key != "new-tab-world-clocks")
+            set_setting(settings, key, *setting_text(fresh, key), unused);
+    }
 }
 
 net::ProxyConfig proxy_config_of(Settings const& settings, net::ProxyConfig const& system)
@@ -473,14 +574,85 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
             : value == "none" ? Settings::NewTabClock::None : Settings::NewTabClock::Digital;
         return true;
     }
+    if (Words const* const known = words_of(key)) {
+        if (value.empty() || std::ranges::find(known->words, value) == known->words.end()) {
+            why_not = known->why_not;
+            return false;
+        }
+        settings.*known->member = std::string(value);
+        return true;
+    }
+    if (key == "new-tab-widgets") {
+        std::string list;
+        std::vector<std::string> const named = new_tab_widgets_of(value);
+        for (std::string const& widget : named)
+            list += (list.empty() ? "" : ",") + widget;
+        if (list != value) {
+            why_not = "The new-tab page has no widget by that name.";
+            return false;
+        }
+        settings.new_tab_widgets = std::move(list);
+        return true;
+    }
+    if (key == "new-tab-font" || key == "new-tab-clock-font") {
+        // A family's name, which is written into the page's style: nothing
+        // that could end the string it stands in.
+        std::string family = trimmed(value);
+        if (family.size() > 120 || has_control_or_space(family, false) || family.find_first_of("\"\\<>{};") != std::string::npos) {
+            why_not = "That is not a font family's name.";
+            return false;
+        }
+        (key == "new-tab-font" ? settings.new_tab_font : settings.new_tab_clock_font) = std::move(family);
+        return true;
+    }
+    if (key == "new-tab-text-color" || key == "new-tab-accent") {
+        std::optional<std::string> const color = value == "auto" ? std::optional<std::string>("auto") : color_text(value);
+        if (!color) {
+            why_not = "That is not a color. Write one as #rrggbb.";
+            return false;
+        }
+        (key == "new-tab-text-color" ? settings.new_tab_text_color : settings.new_tab_accent) = *color;
+        return true;
+    }
+    if (key == "new-tab-wallpaper-color") {
+        std::size_t const comma = value.find(',');
+        std::optional<std::string> const first = color_text(value.substr(0, comma));
+        std::optional<std::string> const second = comma == std::string_view::npos ? first : color_text(value.substr(comma + 1));
+        if (!first || !second) {
+            why_not = "That is not a color, or two with a comma between. Write one as #rrggbb.";
+            return false;
+        }
+        settings.new_tab_wallpaper_color = comma == std::string_view::npos ? *first : *first + "," + *second;
+        return true;
+    }
+    if (key == "new-tab-dim" || key == "new-tab-blur") {
+        int const most = key == "new-tab-dim" ? 90 : 40;
+        std::optional<int> const number = whole_number(value);
+        if (!number || *number > most) {
+            why_not = key == "new-tab-dim" ? "A wallpaper is darkened by 0 to 90 percent." : "A wallpaper is blurred by 0 to 40 pixels.";
+            return false;
+        }
+        (key == "new-tab-dim" ? settings.new_tab_dim : settings.new_tab_blur) = *number;
+        return true;
+    }
+    if (key == "new-tab-name") {
+        std::string name = trimmed(value);
+        if (name.size() > 60 || has_control_or_space(name, false)) {
+            why_not = "That name is too long for the greeting.";
+            return false;
+        }
+        settings.new_tab_name = std::move(name);
+        return true;
+    }
     if (key == "new-tab-wallpaper") {
-        if (value != "default" && value != "sashfold" && value != "picture" && value != "folder" && value != "none") {
-            why_not = "The new-tab page's wallpaper is the default, one of Sashfold's, a picture of yours, a folder of yours, or none.";
+        if (value != "default" && value != "sashfold" && value != "picture" && value != "folder" && value != "color" && value != "none") {
+            why_not = "The new-tab page's wallpaper is the default, one of Sashfold's, a picture of yours, a folder of yours, a color, or none.";
             return false;
         }
         settings.new_tab_wallpaper = value == "sashfold" ? Settings::NewTabWallpaper::Sashfold
             : value == "picture" ? Settings::NewTabWallpaper::Picture
             : value == "folder" ? Settings::NewTabWallpaper::Folder
+            : value == "color" ? Settings::NewTabWallpaper::Color
             : value == "none" ? Settings::NewTabWallpaper::None : Settings::NewTabWallpaper::Default;
         return true;
     }
@@ -600,6 +772,7 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         case Settings::NewTabWallpaper::Sashfold: return std::string("sashfold");
         case Settings::NewTabWallpaper::Picture: return std::string("picture");
         case Settings::NewTabWallpaper::Folder: return std::string("folder");
+        case Settings::NewTabWallpaper::Color: return std::string("color");
         case Settings::NewTabWallpaper::None: return std::string("none");
         case Settings::NewTabWallpaper::Default: break;
         }
@@ -613,6 +786,26 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return settings.new_tab_wallpaper_folder;
     if (key == "new-tab-world-clocks")
         return settings.new_tab_world_clocks;
+    if (Words const* const known = words_of(key))
+        return settings.*known->member;
+    if (key == "new-tab-widgets")
+        return settings.new_tab_widgets;
+    if (key == "new-tab-font")
+        return settings.new_tab_font;
+    if (key == "new-tab-clock-font")
+        return settings.new_tab_clock_font;
+    if (key == "new-tab-text-color")
+        return settings.new_tab_text_color;
+    if (key == "new-tab-accent")
+        return settings.new_tab_accent;
+    if (key == "new-tab-wallpaper-color")
+        return settings.new_tab_wallpaper_color;
+    if (key == "new-tab-dim")
+        return std::to_string(settings.new_tab_dim);
+    if (key == "new-tab-blur")
+        return std::to_string(settings.new_tab_blur);
+    if (key == "new-tab-name")
+        return settings.new_tab_name;
     if (key == "proxy")
         return std::string(settings.proxy == Settings::Proxy::None ? "none" : settings.proxy == Settings::Proxy::Manual ? "manual"
                 : settings.proxy == Settings::Proxy::Script ? "script" : "system");

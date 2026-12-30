@@ -10,12 +10,12 @@ plant s~days_from_civil\(local_year, local_month, local_day\), -2, 2\)\);~days_f
 
 # The clocks for other places stand still while the page's own goes on.
 control tick
-file src/ui/InternalPages.cpp
+file src/ui/NewTabPage.cpp
 fails 78 79 80
-plant s~ tickZones\(hour === 0 && minute === 0\); show\(\); "~ show(); "~
+plant s~i < zones\.length; i \+= 1~i < 0; i += 1~
 
 # They are written in twenty-four hours whatever the page's clock is set to (until their first tick, which the page's script writes).
 control twelve
-file src/ui/InternalPages.cpp
+file src/ui/NewTabPage.cpp
 fails 70 71 73 75
-plant s~            return page\.twelve_hour \? std::to_string\(of_twelve\)~            return page.twelve_hour \&\& false ? std::to_string(of_twelve)~
+plant s~figures_of\(set\.new_tab_clock_12h, clock\.hour~figures_of(false, clock.hour~

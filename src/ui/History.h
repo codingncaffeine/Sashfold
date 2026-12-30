@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -83,6 +84,10 @@ public:
     // the host or the path, or words of the title — best first: at most
     // `limit`, none for nothing typed.
     std::vector<HistorySuggestion> suggest(std::string_view typed, std::int64_t now, std::size_t limit) const;
+
+    // The sites gone to most, and most lately, best first: one for each
+    // host but those left out, by the page of it that was gone to most.
+    std::vector<HistorySuggestion> most_visited(std::int64_t now, std::size_t limit, std::span<std::string const> without = {}) const;
 
     // As the profile keeps it (history.json), and read back in place of
     // what is held: false, nothing changed, for a text that is not that

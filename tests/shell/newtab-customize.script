@@ -13,15 +13,19 @@ assert-text Good morning
 assert-text Monday, January 5
 assert-no-text Customize this page
 
-# The cog is in the page's top right corner. It opens the panel.
+# The cog is in the page's top right corner. It opens the panel, at the
+# first of its sections; the clock is in the second.
 click 970 104
 assert-text Customize this page
-assert-text 12-hour time
+assert-text Wallpaper
 assert-address
 assert-title New Tab
+click-text Clock
+assert-text 12-hour time
+assert-address
 
 # Twelve hours.
-click-text-nth 1 On
+click-text hour
 assert-text 9:41 AM
 assert-no-text 09:41
 assert-profile-file settings.json "new-tab-clock-12h": true
@@ -36,23 +40,27 @@ assert-profile-file settings.json "new-tab-clock": "analog"
 assert-no-text 9:42 AM
 assert-no-text 12-hour time
 assert-text Good morning
+time-source 1767631280 -420
+click-text Marks
+click-text Clock
 assert-golden goldens/newtab-analog.png
+resize 1000 900
 
 # The year, then the date without the day of the week, then no date.
-click-text-nth 4 On
+click-text Year
 assert-text Monday, January 5, 2026
 assert-profile-file settings.json "new-tab-year": true
-click-text-nth 2 Off
-assert-text January 5, 2026
+click-text week
 assert-no-text Monday
-click-text-nth 3 Off
+assert-text January 5, 2026
+click-text Month
 assert-text 2026
 assert-no-text January
-click-text-nth 4 Off
+click-text Year
 assert-no-text 2026
 
 # No greeting and no clock: the page is its background and its cog.
-click-text-nth 1 Off
+click-text-nth 2 Greet
 assert-no-text Good morning
 click-text None
 assert-profile-file settings.json "new-tab-clock": "none"
@@ -67,13 +75,13 @@ assert-no-text 09:41
 assert-no-text Good morning
 assert-profile-file settings.json "new-tab-greeting": false
 
-# The cog again, and back to the figures: twelve hours was kept. (A page
-# drawn anew shows the time now, which in the replay stands still.)
+# The cog again, and back to the figures: twelve hours was kept.
 click 970 104
+click-text Clock
 click-text Digital
 assert-text 9:41 AM
-# The cog closes the panel it opened.
-click 970 104
+# Escape closes the panel.
+key Escape
 assert-no-text Customize this page
 
 # Asked from anywhere else, the page changes nothing: an address typed in,
@@ -83,6 +91,7 @@ open about:newtab?customize=1&set=new-tab-clock&to=analog
 assert-profile-file settings.json "new-tab-clock": "digital"
 assert-text 9:41 AM
 # And the page's cog cannot be used to change what is not the page's own.
+click-text Clock
 click-text Analog
 assert-profile-file settings.json "new-tab-clock": "analog"
 open about:newtab?customize=1
@@ -94,6 +103,26 @@ open about:newtab?customize=1&set=new-tab-clock&to=sundial
 assert-text figures
 assert-profile-file settings.json "new-tab-clock": "analog"
 # It is said until another choice is made.
+click-text Clock
 click-text Digital
 assert-no-text figures
 assert-profile-file settings.json "new-tab-clock": "digital"
+
+# The page's look: a color for its words, a font, their place; and all of
+# it put back, which asks to be clicked twice.
+click-text Style
+click-text Serif
+assert-profile-file settings.json "new-tab-font": "serif"
+click-text Restore
+assert-text Click again to restore
+assert-profile-file settings.json "new-tab-font": "serif"
+click-text again
+assert-profile-file settings.json "new-tab-font": ""
+assert-profile-file settings.json "new-tab-greeting": true
+assert-text Good morning
+assert-text 09:41
+
+# A page of the web has no way to ask the browser for any of this: what the
+# new-tab page asks with is not there.
+open data:text/html,<title>Elsewhere</title><p id=p></p><script>p.textContent = 'asks with ' + typeof window.sashfoldPage</script>
+assert-text asks with undefined
