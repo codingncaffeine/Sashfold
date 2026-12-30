@@ -1680,6 +1680,12 @@ struct Realm::Internals {
     // number: a queued navigation that is no longer the last does nothing, as
     // a later navigation replaces an ongoing one.
     std::unordered_map<dom::Element const*, std::uint64_t> frame_navigations;
+    // An iframe's src is the doing of the script that wrote it. For one that
+    // a script of another world wrote as a javascript: URL: whether the
+    // policy over that world refuses it. For any other the page's decides.
+    std::unordered_map<dom::Element const*, bool> sources_judged;
+    void judge_source(dom::Element const& iframe);
+    bool source_refused(dom::Element const& iframe, net::Url const& script);
     // Where in each image button it was last clicked, CSS px from its corner.
     std::unordered_map<dom::Element const*, std::pair<int, int>> image_clicks;
     // What each dialog was last closed with (HTMLDialogElement.returnValue).

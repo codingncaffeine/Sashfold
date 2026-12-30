@@ -36,3 +36,19 @@ in-panel assert-console picture loaded, sheet rgb(2, 2, 2), attribute rgb(2, 2, 
 in-panel page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.title === 'Additions').id).then(tabId => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => document.title + (location.search || "") })).then(results => console.log("frames: " + results.map(one => one.result).filter(Boolean).sort().join(", ") + " (end)"), error => console.log(error.message))
 wait 300
 in-panel assert-console frames: Additions, Surface frame, Surface frame, Surface?three, Surface?two (end)
+
+# A frame sent to a javascript: address: the page's own is refused by its
+# policy, that of an extension of the third version by the extension's, and
+# that of one of the second version runs.
+in-panel page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.title === 'Additions').id).then(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => (async () => { const frame = document.createElement('iframe'); document.body.append(frame); frame.src = 'javascript:void(parent.document.documentElement.dataset.fromSecond = 1)'; await new Promise(done => setTimeout(done, 200)); return document.documentElement.dataset.fromSecond ? 'ran' : 'refused'; })() })).then(results => console.log('address: ' + results[0].result + ' (end)'), error => console.log(error.message))
+wait 400
+in-panel assert-console address: ran (end)
+press-extension 1
+press-extension 0
+in-panel page-script chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.title === 'Additions').id).then(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => (async () => { const frame = document.createElement('iframe'); document.body.append(frame); frame.src = 'javascript:void(parent.document.documentElement.dataset.fromThird = 1)'; await new Promise(done => setTimeout(done, 200)); return document.documentElement.dataset.fromThird ? 'ran' : 'refused'; })() })).then(results => console.log('address: ' + results[0].result + ' (end)'), error => console.log(error.message))
+wait 400
+in-panel assert-console address: refused (end)
+press-extension 0
+page-script (async () => { const frame = document.createElement('iframe'); document.body.append(frame); frame.src = 'javascript:void(parent.document.documentElement.dataset.fromPage = 1)'; await new Promise(done => setTimeout(done, 200)); return document.documentElement.dataset.fromPage ? 'ran' : 'refused'; })().then(said => console.log('address: ' + said + ' (end)'))
+wait 400
+assert-console address: refused (end)

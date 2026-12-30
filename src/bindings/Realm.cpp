@@ -451,12 +451,16 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
         popover_attribute_written(in, element, old_value);
     switch (container_kind(element)) {
     case ContainerKind::IFrame:
+        if (local_name == "src")
+            in.judge_source(element);
         if (local_name == "srcdoc" || (local_name == "src" && !element.find_attribute("srcdoc")))
             in.schedule_frame_navigation(element, FrameNavigation {});
         return;
     case ContainerKind::Frame:
-        if (local_name == "src")
+        if (local_name == "src") {
+            in.judge_source(element);
             in.schedule_frame_navigation(element, FrameNavigation {});
+        }
         return;
     case ContainerKind::Object:
         // What an object represents is decided again when its data attribute
@@ -3396,6 +3400,27 @@ std::optional<net::Url> javascript_src(dom::Element const& iframe, net::Url cons
     return url;
 }
 
+}
+
+void Realm::Internals::judge_source(dom::Element const& iframe)
+{
+    Internals& page = main_world();
+    page.sources_judged.erase(&iframe);
+    if (&page == this || &iframe.document() != document)
+        return;
+    if (std::optional<net::Url> const script = javascript_src(iframe, page.base_url()))
+        page.sources_judged[&iframe] = hooks.policy ? page.inline_refused(net::InlineKind::Script, {}, script->serialize()) : javascript_url_refused(*script);
+}
+
+bool Realm::Internals::source_refused(dom::Element const& iframe, net::Url const& script)
+{
+    if (auto const judged = sources_judged.find(&iframe); judged != sources_judged.end())
+        return judged->second;
+    return inline_refused(net::InlineKind::Script, {}, script.serialize());
+}
+
+namespace {
+
 // The navigation a javascript: src makes as the page's parse ends: the page's,
 // and the iframe's initial insertion.
 FrameNavigation parsed_javascript_navigation(Realm::Internals& in)
@@ -3471,7 +3496,7 @@ void Realm::document_parsed()
             // a script has asked for a navigation of the frame since.
             if (!in.frame_navigations.contains(frame)) {
                 if (std::optional<net::Url> const script = javascript_src(*frame, in.base_url());
-                    script && !in.inline_refused(net::InlineKind::Script, {}, script->serialize()))
+                    script && !in.source_refused(*frame, *script))
                     in.run_javascript_url(*frame, *script, parsed_javascript_navigation(in));
             }
             continue;
@@ -3489,7 +3514,7 @@ void Realm::document_parsed()
             } else {
                 in.open_blank_frame(*frame);
             }
-            if (!in.inline_refused(net::InlineKind::Script, {}, script->serialize()))
+            if (!in.source_refused(*frame, *script))
                 in.run_javascript_url(*frame, *script, parsed_javascript_navigation(in));
             continue;
         }
@@ -4845,7 +4870,7 @@ void Realm::Internals::navigate_frame(dom::Element& iframe, std::uint64_t number
     }
     if (!navigation.target) {
         if (std::optional<net::Url> const script = javascript_src(iframe, base_url())) {
-            if (inline_refused(net::InlineKind::Script, {}, script->serialize()))
+            if (source_refused(iframe, *script))
                 return;
             FrameNavigation from_attributes = navigation;
             from_attributes.initiator_origin = origin_url;
