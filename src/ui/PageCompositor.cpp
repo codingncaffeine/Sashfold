@@ -75,16 +75,23 @@ PatchOver patch_over(Bitmap const& page, Rect const& rect)
     return over;
 }
 
-void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame)
+void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame,
+    bool smooth)
 {
     int const width = std::min({ patch.width(), over.width, rect.width });
     int const height = std::min({ patch.height(), over.height, rect.height });
     if (width <= 0 || height <= 0 || frame.width() <= 0 || frame.height() <= 0 || drawn.width <= 0 || drawn.height <= 0)
         return;
-    // The frame's column for each of the patch's, and none where the frame
-    // does not reach (the place is then black under the page, as a video's).
-    std::vector<std::int32_t> columns(static_cast<std::size_t>(width));
-    for (int x = 0; x < width; ++x) {
+    // The patch's columns that the frame reaches (beside them the place is
+    // black under the page, as a video's), and where they are its nearest
+    // pixels, the frame's column for each.
+    int const from = std::clamp(drawn.x - rect.x, 0, width);
+    int const to = std::clamp(drawn.right() - rect.x, from, width);
+    std::optional<SmoothRows> smoothly;
+    if (smooth)
+        smoothly.emplace(frame, drawn, rect.x + from, rect.x + to);
+    std::vector<std::int32_t> columns(smooth ? 0u : static_cast<std::size_t>(width));
+    for (int x = 0; x < width && !smooth; ++x) {
         int const along = rect.x + x - drawn.x;
         columns[static_cast<std::size_t>(x)] = along < 0 || along >= drawn.width
             ? -1 : static_cast<std::int32_t>(static_cast<std::int64_t>(along) * frame.width() / drawn.width) * 4;
@@ -98,10 +105,12 @@ void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rec
     for (int y = 0; y < height; ++y) {
         int const down = rect.y + y - drawn.y;
         int const frame_row = down < 0 || down >= drawn.height ? -1 : static_cast<int>(static_cast<std::int64_t>(down) * frame.height() / drawn.height);
-        if (frame_row != gathered_row) {
+        if (frame_row != gathered_row || (smooth && frame_row >= 0)) {
             gathered_row = frame_row;
             if (frame_row < 0) {
                 std::fill(under.begin(), under.end(), std::uint8_t { 0 });
+            } else if (smoothly) {
+                smoothly->row(rect.y + y, under.data() + static_cast<std::size_t>(from) * 4u);
             } else {
                 std::uint8_t const* const row = source + static_cast<std::size_t>(frame_row) * static_cast<std::size_t>(frame.width()) * 4u;
                 std::uint8_t* gathered = under.data();
@@ -222,15 +231,15 @@ std::shared_ptr<Bitmap> PageCompositor::buffer(int width, int height)
 std::shared_ptr<Bitmap> PageCompositor::compose(Bitmap const& page, Shown& layer, media::ShownPicture const* shown, bool page_is_new)
 {
     std::shared_ptr<Bitmap> patch = buffer(layer.layer.rect.width, layer.layer.rect.height);
-    if (layer.layer.smooth || shown == nullptr) {
-        compose_patch(*patch, page, layer.layer.rect, layer.layer.drawn, shown != nullptr ? &shown->rgba() : nullptr);
+    if (shown == nullptr) {
+        compose_patch(*patch, page, layer.layer.rect, layer.layer.drawn, nullptr);
         return patch;
     }
-    // A picture's frames come many to one painting of the page: what the
+    // The frames come many to one painting of the page: what the
     // page painted over the place is read once for it.
     if (page_is_new || !layer.over)
         layer.over = std::make_shared<PatchOver const>(patch_over(page, layer.layer.rect));
-    compose_picture_patch(*patch, *layer.over, layer.layer.rect, layer.layer.drawn, shown->rgba());
+    compose_picture_patch(*patch, *layer.over, layer.layer.rect, layer.layer.drawn, shown->rgba(), layer.layer.smooth);
     return patch;
 }
 

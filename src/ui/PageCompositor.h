@@ -70,11 +70,12 @@ using PicturePatches = std::vector<PicturePatch>;
 // in `rect`. Both rectangles are in the page's coordinates.
 void compose_patch(Bitmap& patch, Bitmap const& page, Rect const& rect, Rect const& drawn, Bitmap const* frame);
 
-// The same for a picture that moves, made for many frames over one page's
-// picture: what the page painted over the place is read once (`over`), and
-// a frame is then one pass over the patch — each of its pixels the frame's
-// pixel that falls there (the nearest, as the painter enlarges a picture)
-// under the page's.
+// The same, made for many frames over one page's picture: what the page
+// painted over the place is read once (`over`), and a frame is then one
+// pass over the patch — each of its pixels the frame's that falls there,
+// under the page's. `smooth`: weighed between the frame's four pixels
+// around it, as a video is scaled; else the nearest, as the painter
+// enlarges a picture.
 struct PatchOver {
     int width = 0;
     int height = 0;
@@ -87,7 +88,8 @@ struct PatchOver {
     std::vector<std::uint8_t> through;
 };
 PatchOver patch_over(Bitmap const& page, Rect const& rect);
-void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame);
+void compose_picture_patch(Bitmap& patch, PatchOver const& over, Rect const& rect, Rect const& drawn, Bitmap const& frame,
+    bool smooth = false);
 // The patches put on a page's picture that was put at (x, y) of `target`:
 // what a reader is shown.
 // A patch that was left to the window's compositor is put together here in
@@ -147,7 +149,7 @@ private:
         std::shared_ptr<Bitmap const> frame; // where the patches are left to the window
         std::shared_ptr<gpu::YuvPicture const> decoded; // or the frame as it was decoded
         bool said = false;
-        // A picture's: what the page painted over its place, for this page's picture.
+        // What the page painted over its place, for this page's picture.
         std::shared_ptr<PatchOver const> over = nullptr;
     };
 

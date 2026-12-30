@@ -686,38 +686,10 @@ void Bitmap::draw_scaled_opaque(Bitmap const& source, Rect dest)
     }
     if (x0 >= x1 || y0 >= y1)
         return;
-    // For each destination column, and each row: the two source pixels its
-    // centre falls between, and the weight of the second in 256ths. The
-    // centre of pixel i lands at ((2i + 1) * source - dest) / (2 * dest) in
-    // the source, clamped to the picture.
-    struct Tap {
-        std::size_t first;
-        std::size_t second;
-        int weight;
-    };
-    auto const taps = [](int from, int to, int origin, int dest_size, int source_size) {
-        std::vector<Tap> out;
-        out.reserve(static_cast<std::size_t>(to - from));
-        for (int i = from; i < to; ++i) {
-            std::int64_t const numerator = ((2 * static_cast<std::int64_t>(i - origin) + 1) * source_size - dest_size) * 256;
-            std::int64_t const at = numerator <= 0 ? 0 : numerator / (2 * static_cast<std::int64_t>(dest_size));
-            int first = static_cast<int>(at >> 8);
-            int weight = static_cast<int>(at & 255);
-            if (first >= source_size - 1) {
-                first = source_size - 1;
-                weight = 0;
-            }
-            out.push_back({ static_cast<std::size_t>(first), static_cast<std::size_t>(std::min(first + 1, source_size - 1)), weight });
-        }
-        return out;
-    };
-    std::vector<Tap> const columns = taps(x0, x1, dest.x, dest.width, source.width());
-    std::vector<Tap> const rows = taps(y0, y1, dest.y, dest.height, source.height());
-    std::size_t const source_stride = static_cast<std::size_t>(source.width()) * 4;
+    SmoothRows rows(source, dest, x0, x1);
+    std::vector<std::uint8_t> mixed(static_cast<std::size_t>(x1 - x0) * 4);
     for (int y = y0; y < y1; ++y) {
-        Tap const& row = rows[static_cast<std::size_t>(y - y0)];
-        std::uint8_t const* const upper = source.pixels().data() + row.first * source_stride;
-        std::uint8_t const* const lower = source.pixels().data() + row.second * source_stride;
+        rows.row(y, mixed.data());
         // The part of the row every rounded clip covers whole, at the top
         // of the row and at its bottom: written straight. The pixels a
         // curve crosses go through the blend, which fades them by coverage.
@@ -736,30 +708,82 @@ void Bitmap::draw_scaled_opaque(Bitmap const& source, Rect dest)
             inside_from = std::max(inside_from, static_cast<int>(std::ceil(std::max(top_left, bottom_left))));
             inside_to = std::min(inside_to, static_cast<int>(std::floor(std::min(top_right, bottom_right))));
         }
-        int const down = row.weight;
-        std::uint8_t* out = m_pixels.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(x0)) * 4;
-        for (int x = x0; x < x1; ++x, out += 4) {
-            Tap const& column = columns[static_cast<std::size_t>(x - x0)];
-            std::uint8_t const* const a = upper + column.first * 4;
-            std::uint8_t const* const b = upper + column.second * 4;
-            std::uint8_t const* const c = lower + column.first * 4;
-            std::uint8_t const* const d = lower + column.second * 4;
-            int const across = column.weight;
-            std::uint8_t mixed[3];
-            for (std::size_t k = 0; k < 3; ++k) {
-                int const top = a[k] * (256 - across) + b[k] * across;
-                int const bottom = c[k] * (256 - across) + d[k] * across;
-                mixed[k] = static_cast<std::uint8_t>((top * (256 - down) + bottom * down + (1 << 15)) >> 16);
+        std::uint8_t* const out = m_pixels.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(x0)) * 4;
+        auto const blended = [&](int from, int to) {
+            for (int x = from; x < to; ++x) {
+                std::uint8_t const* const in = mixed.data() + static_cast<std::size_t>(x - x0) * 4;
+                blend_pixel(x, y, Color::rgba(in[0], in[1], in[2], 255));
             }
-            if (x >= inside_from && x < inside_to) {
-                out[0] = mixed[0];
-                out[1] = mixed[1];
-                out[2] = mixed[2];
-                out[3] = 255;
-            } else {
-                blend_pixel(x, y, Color::rgba(mixed[0], mixed[1], mixed[2], 255));
-            }
+        };
+        inside_from = std::clamp(inside_from, x0, x1);
+        inside_to = std::clamp(inside_to, inside_from, x1);
+        blended(x0, inside_from);
+        std::size_t const skipped = static_cast<std::size_t>(inside_from - x0) * 4;
+        std::copy_n(mixed.data() + skipped, static_cast<std::size_t>(inside_to - inside_from) * 4, out + skipped);
+        blended(inside_to, x1);
+    }
+}
+
+SmoothRows::SmoothRows(Bitmap const& source, Rect dest, int x0, int x1)
+    : m_source(source)
+    , m_dest(dest)
+{
+    m_columns.reserve(static_cast<std::size_t>(std::max(0, x1 - x0)));
+    for (int x = x0; x < x1; ++x)
+        m_columns.push_back(tap(x - dest.x, dest.width, source.width()));
+    if (!m_columns.empty()) {
+        m_first = m_columns.front().first;
+        m_count = m_columns.back().second + 1 - m_first;
+        for (Tap& column : m_columns) {
+            column.first = (column.first - m_first) * 4;
+            column.second = (column.second - m_first) * 4;
         }
+    }
+    m_row.resize(m_count * 4);
+}
+
+// The two source pixels the center of pixel `at` of `dest_size` falls
+// between, and the weight of the second in 256ths. The center of pixel i
+// lands at ((2i + 1) * source - dest) / (2 * dest) in the source, clamped
+// to the picture.
+SmoothRows::Tap SmoothRows::tap(int at, int dest_size, int source_size)
+{
+    std::int64_t const numerator = ((2 * static_cast<std::int64_t>(at) + 1) * source_size - dest_size) * 256;
+    std::int64_t const place = numerator <= 0 ? 0 : numerator / (2 * static_cast<std::int64_t>(dest_size));
+    int first = static_cast<int>(place >> 8);
+    int weight = static_cast<int>(place & 255);
+    if (first >= source_size - 1) {
+        first = source_size - 1;
+        weight = 0;
+    }
+    return { static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(std::min(first + 1, source_size - 1)), static_cast<std::uint32_t>(weight) };
+}
+
+void SmoothRows::row(int y, std::uint8_t* out)
+{
+    if (m_columns.empty())
+        return;
+    // Down first, over the whole of the row, then across: the sum is the
+    // same whole numbers either way, and both are plain loops.
+    Tap const down = tap(y - m_dest.y, m_dest.height, m_source.height());
+    std::size_t const stride = static_cast<std::size_t>(m_source.width()) * 4;
+    std::uint8_t const* const upper = m_source.pixels().data() + down.first * stride + std::size_t { m_first } * 4;
+    std::uint8_t const* const lower = m_source.pixels().data() + down.second * stride + std::size_t { m_first } * 4;
+    std::uint16_t* const mixed = m_row.data();
+    std::size_t const bytes = m_row.size();
+    unsigned const of_lower = down.weight;
+    unsigned const of_upper = 256 - of_lower;
+    for (std::size_t i = 0; i < bytes; ++i)
+        mixed[i] = static_cast<std::uint16_t>(upper[i] * of_upper + lower[i] * of_lower);
+    for (Tap const& column : m_columns) {
+        std::uint16_t const* const left = mixed + column.first;
+        std::uint16_t const* const right = mixed + column.second;
+        std::uint32_t const of_right = column.weight;
+        std::uint32_t const of_left = 256 - of_right;
+        for (std::size_t k = 0; k < 4; ++k)
+            out[k] = static_cast<std::uint8_t>((left[k] * of_left + right[k] * of_right + (1u << 15)) >> 16);
+        out[3] = 255;
+        out += 4;
     }
 }
 

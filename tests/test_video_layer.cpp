@@ -937,6 +937,29 @@ void test_a_picture_patch_is_the_frame_under_the_page()
         }
     }
     CHECK_EQ(far, 0);
+
+    // Scaled smoothly, as a video is, down and up and reaching past the
+    // place on one side: what compose_patch gives, to within that rounding.
+    Bitmap picture(31, 17, Color::rgb(0, 0, 0));
+    for (int y = 0; y < picture.height(); ++y) {
+        for (int x = 0; x < picture.width(); ++x)
+            picture.set_pixel(x, y, Color::rgb(static_cast<std::uint8_t>(x * 8), static_cast<std::uint8_t>(y * 15), static_cast<std::uint8_t>((x * y * 7) % 256)));
+    }
+    for (Rect const scaled : { Rect { 10, 2, 6, 8 }, Rect { 7, -3, 40, 30 }, Rect { 12, 4, 3, 2 }, Rect { 10, 2, 31, 17 } }) {
+        Bitmap quick(rect.width, rect.height, Color::rgb(9, 9, 9));
+        Bitmap slow(rect.width, rect.height, Color::rgb(9, 9, 9));
+        ui::compose_picture_patch(quick, over, rect, scaled, picture, true);
+        ui::compose_patch(slow, page, rect, scaled, &picture);
+        int off = 0;
+        for (int y = 0; y < rect.height; ++y) {
+            for (int x = 0; x < rect.width; ++x) {
+                Color const a = quick.pixel(x, y);
+                Color const b = slow.pixel(x, y);
+                off += std::abs(a.r - b.r) > 1 || std::abs(a.g - b.g) > 1 || std::abs(a.b - b.b) > 1 || a.a != 255 ? 1 : 0;
+            }
+        }
+        CHECK_EQ(off, 0);
+    }
 }
 
 }

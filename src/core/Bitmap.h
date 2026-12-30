@@ -323,4 +323,30 @@ public:
     virtual std::shared_ptr<Bitmap const> at(int width, int height) const = 0;
 };
 
+// An opaque picture scaled into `dest` with bilinear filtering, a row at a
+// time, for whoever puts the rows somewhere itself: the columns from x0 up
+// to x1, counted as dest is. What Bitmap::draw_scaled_opaque writes.
+class SmoothRows {
+public:
+    SmoothRows(Bitmap const& source, Rect dest, int x0, int x1);
+    // Row `y`, counted as dest is and within it: x1 - x0 pixels, four bytes
+    // each, opaque.
+    void row(int y, std::uint8_t* out);
+
+private:
+    struct Tap {
+        std::uint32_t first;
+        std::uint32_t second;
+        std::uint32_t weight; // of the second, in 256ths
+    };
+    static Tap tap(int at, int dest_size, int source_size);
+
+    Bitmap const& m_source;
+    Rect m_dest;
+    std::vector<Tap> m_columns; // where each column's two pixels begin in m_row
+    std::uint32_t m_first = 0; // the source's columns that are read: from here,
+    std::uint32_t m_count = 0; // so many
+    std::vector<std::uint16_t> m_row;
+};
+
 }
