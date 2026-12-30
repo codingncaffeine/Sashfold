@@ -3279,6 +3279,11 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
         auto* kept = static_cast<PictureObject*>(target->same_object("canvas picture"));
         if (!kept || kept->pending != key)
             return;
+        // Put into the document since, it is the host's to load, once.
+        if (in.hooks.image_state && &element.root() == in.document) {
+            kept->pending.clear();
+            return;
+        }
         std::optional<net::Url> const source = net::parse_url(key);
         if (!source || kept->source == key || (source->scheme != "http" && source->scheme != "https")) {
             settle_picture(in, held->value(), !source || fetched_picture(in, element, *source).broken);

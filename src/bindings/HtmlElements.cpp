@@ -2546,6 +2546,10 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         }
         break;
     case Activation::Hyperlink: {
+        // A link that is being edited is text to edit, for the reader's
+        // click and a script's alike, as every browser has it.
+        if (dom::forms::editing_host_editable(*subject) || (in.design_mode && &subject->document() == in.document))
+            break;
         // (§4.6.5 "cannot navigate": an a that its listener took out of the
         // page, or that was never in it, is followed all the same.)
         dom::Attr const* const written = subject->is_html() ? subject->find_attribute("href") : nullptr;

@@ -1,0 +1,27 @@
+# Planted-fault controls for tests/shell/javascript-links.script: a link's javascript: address runs in the page it is on, which stays, and a string it comes to takes the page's place.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/javascript-links.script
+
+# The reader's click opens the address as if it were a page's.
+control opened
+file src/ui/Browser.cpp
+fails 10 11 12 14 15 18 19 22 23 25 26
+plant s~        if \(chain\.empty\(\) && url\.scheme == "javascript"\) \{~        if (false \&\& url.scheme == "javascript") {~
+
+# What the address says is never run.
+control unrun
+file src/bindings/Realm.cpp
+fails 14 18 22 25 26 27
+plant s~    if \(parent_realm == nullptr && target_url\.scheme == "javascript"\) \{\n        if~    if (parent_realm == nullptr \&\& target_url.scheme == "javascript") {\n        if (true)\n            return true;\n        if~
+
+# A string it comes to is dropped.
+control dropped
+file src/bindings/Realm.cpp
+fails 25 26 27
+plant s~                replace_document_text\(\*this, \*made\);~                static_cast<void>(made);~
+
+# A link that is being edited is followed all the same.
+control edited
+file src/bindings/HtmlElements.cpp
+fails 33 36
+plant s~if \(dom::forms::editing_host_editable\(\*subject\) \|\|~if (false \&\&~

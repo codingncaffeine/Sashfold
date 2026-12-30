@@ -25,3 +25,12 @@ advance 50
 assert-title Made
 assert-text Made by a link.
 assert-no-text Still here.
+# A link that is being edited is text: neither a click nor a script follows it.
+open javascript-links.html
+page-script document.links[1].contentEditable = "true"
+click-text Counts
+advance 50
+assert-title Links that run
+page-script document.links[1].click()
+advance 50
+assert-title Links that run
