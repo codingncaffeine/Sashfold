@@ -480,6 +480,8 @@ void Browser::Impl::paint_header(ChromeLayout const& c, Tab const* const tab, ne
             } else {
                 draw_icon(frame, Icon::Page, rect, size, is_active ? t.tab_text : t.chrome_text_muted);
             }
+            if (!recording_words(tabs[i].recording).empty())
+                draw_recording_sign(frame, Rect { rect.x + (rect.width + size) / 2 - size / 2, rect.y + (rect.height + size) / 2 - size / 2, size * 5 / 8, size * 5 / 8 });
             continue;
         }
         Rect const close = c.tab_close_buttons[i];
@@ -511,6 +513,13 @@ void Browser::Impl::paint_header(ChromeLayout const& c, Tab const* const tab, ne
             Rect const icon { rect.x + t.padding + 2, rect.y + (rect.height - size) / 2, size, size };
             frame.draw_scaled(*tabs[i].favicon, icon);
             text_x += static_cast<float>(size + t.padding);
+        }
+        if (!recording_words(tabs[i].recording).empty()) {
+            // The page sees or hears the reader: said by its tab wherever
+            // that is, before its title and whatever else stands there.
+            int const size = t.tab_icon_size;
+            draw_recording_sign(frame, Rect { static_cast<int>(text_x), rect.y + (rect.height - size * 5 / 8) / 2, size * 5 / 8, size * 5 / 8 });
+            text_x += static_cast<float>(size * 5 / 8 + 6);
         }
         float const max_width = static_cast<float>(close.x - t.padding) - text_x;
         std::u32string const title
@@ -790,16 +799,16 @@ void Browser::Impl::paint_header(ChromeLayout const& c, Tab const* const tab, ne
                 draw_text(frame, line, static_cast<float>(row.x), centered_baseline(row, t.font_size), t.font_size, t.chrome_text);
                 row.y += row.height;
             }
-        } else if (std::string const* const site = notification_question(*tab); site != nullptr && label.width > 0) {
+        } else if (CaptureQuestion const* const asked = capture_question(*tab); label.width > 0 && (asked || notification_question(*tab))) {
             // The site in the chrome's own color, the question after it
             // muted. In a narrow window the question is said shorter
             // before the site's name is cut, and the name keeps what the
             // question leaves: what is asked matters as much as who asks.
-            std::u32string const whole_name = decode_utf8(site_shown(*site));
+            std::u32string const whole_name = decode_utf8(site_shown(asked ? asked->site : *notification_question(*tab)));
             float const room = static_cast<float>(label.width);
-            std::u32string question = decode_utf8(" wants to show notifications");
+            std::u32string question = decode_utf8(asked ? capture_words(asked->ask, false) : " wants to show notifications");
             if (text_width(whole_name, t.font_size) + text_width(question, t.font_size) > room)
-                question = decode_utf8(": notifications?");
+                question = decode_utf8(asked ? capture_words(asked->ask, true) : ": notifications?");
             float const question_width = text_width(question, t.font_size);
             std::u32string const name = ellipsize(whole_name, std::max(room - question_width, room * 0.4f), t.font_size);
             float const baseline = centered_baseline(label, t.font_size);

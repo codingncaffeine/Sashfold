@@ -248,6 +248,45 @@ std::optional<std::string> Reader::string()
     return text;
 }
 
+std::optional<Reader::SampleSpec> Reader::sample_spec()
+{
+    if (!take(tag_sample_spec) || m_offset + 6 > m_payload.size()) {
+        m_ok = false;
+        return std::nullopt;
+    }
+    SampleSpec const spec { m_payload[m_offset], m_payload[m_offset + 1], get_u32(m_payload, m_offset + 2) };
+    m_offset += 6;
+    return spec;
+}
+
+std::vector<std::pair<std::string, std::string>> Reader::proplist()
+{
+    std::vector<std::pair<std::string, std::string>> entries;
+    if (!take(tag_proplist))
+        return entries;
+    // A null string ends the list; every value is bytes with their length
+    // said before them, and again by the bytes themselves.
+    while (std::optional<std::string> key = string()) {
+        u32();
+        if (!take(tag_arbitrary) || m_offset + 4 > m_payload.size()) {
+            m_ok = false;
+            break;
+        }
+        std::size_t const length = get_u32(m_payload, m_offset);
+        m_offset += 4;
+        if (length > m_payload.size() - m_offset) {
+            m_ok = false;
+            break;
+        }
+        std::string value(reinterpret_cast<char const*>(m_payload.data() + m_offset), length);
+        m_offset += length;
+        if (!value.empty() && value.back() == '\0')
+            value.pop_back();
+        entries.emplace_back(std::move(*key), std::move(value));
+    }
+    return entries;
+}
+
 bool Reader::skip()
 {
     std::optional<char> const next = peek();
@@ -329,13 +368,9 @@ bool Reader::skip()
         }
     }
     case tag_format_info:
-        // An encoding and then a property list.
-        if (m_offset + 2 > m_payload.size()) {
-            m_ok = false;
-            return false;
-        }
-        m_offset += 2;
-        return skip();
+        // An encoding and then a property list, each with a tag of its own.
+        ++m_offset;
+        return u8().has_value() && skip();
     default:
         m_ok = false;
         return false;

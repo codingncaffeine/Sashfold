@@ -624,6 +624,8 @@ js::NativeFunction::Callback replaceable(std::string_view name)
     };
 }
 
+} // namespace
+
 // A version 4 UUID in its string form (RFC 9562 §5.4): what crypto.randomUUID
 // answers and what a blob: URL is named by.
 std::string random_uuid()
@@ -642,8 +644,6 @@ std::string random_uuid()
     }
     return out;
 }
-
-} // namespace
 
 Realm::Internals* choose_navigable(Realm::Internals& in, std::string const& target)
 {

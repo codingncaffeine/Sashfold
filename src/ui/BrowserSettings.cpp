@@ -833,8 +833,12 @@ bool Browser::Impl::set_permission(std::string const& permission, std::string co
             set_notification_site(origin, answer);
         return true;
     }
-    return site_rules->set_answer(permission, origin,
-        to == "allow" ? SiteRules::Answer::Allow : to == "block" ? SiteRules::Answer::Block : SiteRules::Answer::Unsaid);
+    if (!site_rules->set_answer(permission, origin,
+            to == "allow" ? SiteRules::Answer::Allow : to == "block" ? SiteRules::Answer::Block : SiteRules::Answer::Unsaid))
+        return false;
+    if (permission == "camera" || permission == "microphone")
+        capture_rules_changed();
+    return true;
 }
 
 std::vector<std::string> Browser::Impl::site_cookie_containers(bool private_view)
@@ -874,10 +878,10 @@ SitePageContent::Site Browser::Impl::site_facts(std::string const& origin, bool 
     } else if (url && url->scheme == "http") {
         site.connection = local ? "local" : "plain";
     }
-    site.permissions.push_back({ "notifications", "Notifications", "The site asks before it may show any.", permission_answer("notifications", origin) });
+    site.permissions.push_back({ "notifications", "Notifications", "The site asks before it may show any.", permission_answer("notifications", origin), true });
     for (SiteRules::Permission const& permission : SiteRules::permissions())
         site.permissions.push_back({ std::string(permission.name), std::string(permission.title), std::string(permission.unsaid),
-            permission_answer(std::string(permission.name), origin) });
+            permission_answer(std::string(permission.name), origin), permission.asked });
     if (auto const zoom = zoom_levels.find(site.host); zoom != zoom_levels.end())
         site.zoom = zoom->second;
     for (std::string const& container : site_cookie_containers(private_view)) {
@@ -1063,6 +1067,13 @@ void Browser::Impl::open_site_menu()
     items.push_back(menu_item(line, site.protocol, [] { }, false));
     if (!site.chain.empty())
         items.push_back(menu_item("Certificate issued by " + site.chain.front().issuer, {}, [this, origin] { open_site_page(*origin); }));
+    if (std::string const recording = recording_words(tab->recording); !recording.empty()) {
+        items.push_back(menu_item(recording, {}, [] { }, false));
+        items.push_back(menu_item("Stop recording", {}, [this] {
+            if (Tab* const front = active_tab())
+                stop_recording(*front);
+        }));
+    }
     items.push_back({});
     std::uint64_t kept = site.stored_bytes + site.database_bytes;
     for (SitePageContent::Cookie const& cookie : site.cookies)
@@ -1072,7 +1083,7 @@ void Browser::Impl::open_site_menu()
         [this, origin] { open_site_page(*origin); }));
     for (SitePageContent::Permission const& permission : site.permissions) {
         MenuItem row = menu_item(permission.title, {}, [] { });
-        for (auto const& [value, label] : { std::pair<std::string, std::string> { "ask", permission.name == "notifications" ? "Ask" : "As usual" },
+        for (auto const& [value, label] : { std::pair<std::string, std::string> { "ask", permission.asked ? "Ask" : "As usual" },
                  std::pair<std::string, std::string> { "allow", "Allow" }, std::pair<std::string, std::string> { "block", "Block" } }) {
             MenuItem choice = menu_item(label, {}, [this, name = permission.name, origin, value] {
                 set_permission(name, *origin, value);

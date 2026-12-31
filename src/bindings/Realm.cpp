@@ -2364,6 +2364,8 @@ constexpr InterfaceGroup interface_groups[] = {
     { "selection", install_selection, true },
     { "notifications", install_notifications, true },
     { "media", install_media, true },
+    { "media_streams", install_media_streams, true },
+    { "permissions_policy", install_permissions_policy, true },
     { "webaudio", install_webaudio, true },
     { "geometry", install_geometry, true },
     { "svg", install_svg, true },
@@ -3143,6 +3145,7 @@ Realm::~Realm()
     release_web_locks(in);
     close_files(in);
     end_credential_calls(in);
+    end_media_streams(in);
     in.agent.blob_urls.document_gone(in.document);
     in.media_source_urls.clear();
     // Its script worlds end first of all, and then its frames, while this
@@ -4336,6 +4339,12 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     // has said of the site.
     frame_hooks.open_audio = hooks.open_audio;
     frame_hooks.site_permission = hooks.site_permission;
+    // What a frame may capture is the page's to be asked for: the reader is
+    // shown the page's site, and the frame's policy has let it ask.
+    frame_hooks.capture = hooks.capture;
+    frame_hooks.ask_capture = hooks.ask_capture;
+    frame_hooks.capture_salt = hooks.capture_salt;
+    frame_hooks.permissions_policy = answer.permissions_policy;
     frame_hooks.trace = hooks.trace;
     frame_hooks.device_scale = hooks.device_scale;
     frame_hooks.user_agent = hooks.user_agent;
@@ -4451,6 +4460,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     terminate_workers(window);
     abort_websockets(window);
     end_credential_calls(window);
+    end_media_streams(window);
     agent.blob_urls.document_gone(window.document);
     window.media_source_urls.clear();
     // The old document stays alive with the realm, so no wrapper into it, and
@@ -5899,6 +5909,8 @@ bool Realm::look_at_visibility()
         dispatch_event(in.document, "visibilitychange", EventInit { .bubbles = true });
         changed = true;
     }
+    if (visible)
+        media_streams_seen(in);
     // (By place in the list, asked again each time: a listener may take a
     // frame away.)
     for (std::size_t i = 0; i < in.child_frames.size(); ++i) {
@@ -6672,6 +6684,7 @@ void Realm::trace_roots(js::Tracer& tracer)
     trace_canvases(in, tracer);
     trace_fullscreen(in, tracer);
     trace_notifications(in, tracer);
+    trace_media_streams(in, tracer);
     trace_web_authn(in, tracer);
     trace_indexeddb(in, tracer);
     for (auto const& [name, member] : in.cross_origin_members) {

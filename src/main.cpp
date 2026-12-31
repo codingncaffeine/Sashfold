@@ -45,6 +45,7 @@
 #include "ui/BookmarkSources.h"
 #include "ui/Bookmarks.h"
 #include "ui/Browser.h"
+#include "ui/CaptureHub.h"
 #include "ui/ChromeAccessibility.h"
 #include "ui/PdfViewer.h"
 #include "ui/SpellService.h"
@@ -2380,6 +2381,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // allows: reached in the background, and gone before the browser is.
     std::unique_ptr<platform::Notifier> const notifier = platform::open_notifier("Sashfold", [waker] { waker->wake(); });
     browser.set_notifier(notifier.get());
+    // The machine's cameras and microphones, for the pages of sites the
+    // reader allows. Nothing is opened, or looked for, before a page asks.
+    browser.set_capture_devices(ui::make_capture_hub(), true);
     // The security keys plugged into the machine, for the pages' Web
     // Authentication: found and spoken to on the requests' own threads.
     browser.set_security_key_transport(auth::system_transport(), [waker] { waker->wake(); });

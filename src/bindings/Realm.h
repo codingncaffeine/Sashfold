@@ -62,6 +62,10 @@ namespace sashfold::media {
 class VideoPipeline; // media/VideoPipeline.h
 }
 
+namespace sashfold::platform {
+class CaptureDevices;
+}
+
 namespace sashfold::bindings {
 
 class WorkerThreads; // Workers.h
@@ -204,6 +208,7 @@ struct FrameDocument {
     int status = 200;
     double late_by = 0; // how long until it comes, as net::FetchResult::late_by
     std::string refresh = {}; // its Refresh header
+    std::string permissions_policy = {}; // its Permissions-Policy header, a repeated one joined with commas
     // Which opaque origin it is, when `origin` is opaque and is one a
     // document already has (the bindings say, not the host); 0 is a new one.
     std::uint64_t opaque_origin = 0;
@@ -327,6 +332,21 @@ struct FetchedScript {
     }
     std::string bytes;
     std::string content_type;
+};
+
+// What a page asks the reader for (HostHooks::ask_capture), and what it is
+// using of it (HostHooks::capture_changed).
+struct CaptureAsk {
+    bool camera = false;
+    bool microphone = false;
+    bool display = false; // a screen, for this once
+    std::weak_ptr<bool const> asker; // gone with the document that asks
+};
+struct CaptureUse {
+    bool camera = false;
+    bool microphone = false;
+    bool display = false;
+    bool operator==(CaptureUse const&) const = default;
 };
 
 struct HostHooks {
@@ -621,6 +641,24 @@ struct HostHooks {
     // itself): +1 allowed, -1 blocked, 0 nothing said, which leaves the
     // rule every site begins with. Unset, nothing is said of any.
     std::function<int(std::string_view permission)> site_permission;
+    // The document's Permissions-Policy header, a repeated one joined with
+    // commas; empty when it sent none (PermissionsPolicy.cpp).
+    std::string permissions_policy;
+    // The cameras and microphones a page may be let use (platform/Capture.h).
+    // Unset, there are none.
+    std::shared_ptr<platform::CaptureDevices> capture;
+    // A page asks to use some: the host asks the reader, who may take their
+    // time, and gives the answer once, on any thread. Nothing when
+    // they turned the question away. What they have said before is
+    // site_permission's "camera" and "microphone".
+    std::function<void(CaptureAsk const&, std::function<void(std::optional<bool> allowed)> done)> ask_capture;
+    // What the page is recording now, whenever that changes: the host shows
+    // it for as long as it lasts.
+    std::function<void(CaptureUse const&)> capture_changed;
+    // The secret the names of the devices are made from for an origin: the
+    // same as long as the site's data is kept, and different for every
+    // origin. Unset, one that lasts as long as the page.
+    std::function<std::string(std::string_view origin)> capture_salt;
     // The document is the page made around a media file a tab was opened
     // on: it plays with its sound unasked, as nothing else does before the
     // reader acts.
@@ -1290,6 +1328,16 @@ public:
     // tells its document and then its frames' (HTML §6.2,
     // visibilitychange). True when any was told.
     bool look_at_visibility();
+
+    // --- Capturing ----------------------------------------------------------
+    // What the reader has said of a permission has changed (site_permission
+    // answers differently now): each PermissionStatus of the page and its
+    // frames says so, and what was allowed and is no longer ends.
+    void permissions_changed();
+    // A camera or a microphone was plugged in or taken away.
+    void capture_devices_changed();
+    // Ends everything the page records, as the reader may ask at any time.
+    void stop_capture();
 
     // --- Leaving the page ---------------------------------------------------
     // Whether leaving would have the reader asked: a window of the page's

@@ -12,6 +12,7 @@
 // back as tasks on the page's loop.
 
 #include "bindings/Internal.h"
+#include "bindings/MediaStream.h"
 
 #include "js/Runtime.h"
 #include "media/DecodeAudio.h"
@@ -170,7 +171,9 @@ enum class NodeKind { Destination,
     WaveShaper,
     Compressor,
     Convolver,
-    ScriptProcessor };
+    ScriptProcessor,
+    StreamSource,
+    StreamDestination };
 
 class AudioNodeObject final : public EventTargetObject {
 public:
@@ -186,6 +189,7 @@ public:
     js::Value buffer = js::Value::null(); // an AudioBufferSourceNode's
     std::unique_ptr<js::Persistent> playing; // a source kept while it plays
     bool normalize = true; // a convolver's
+    js::Value stream = js::Value::null(); // the MediaStream a source hears or a destination fills
     void trace(js::Tracer& tracer) override
     {
         EventTargetObject::trace(tracer);
@@ -193,6 +197,7 @@ public:
         for (js::Value const& p : params)
             tracer.visit(p);
         tracer.visit(buffer);
+        tracer.visit(stream);
     }
 };
 
@@ -2146,6 +2151,229 @@ void install_more_nodes(Realm::Internals& in)
     }
 }
 
+// --- MediaStreams in and out of a graph (§1.24 to §1.26) ----------------------------------------
+
+// Plays a track into the graph as it comes. Recorded sound arrives in
+// pieces and the graph asks for it in smaller ones: a little is let gather
+// before it is played, and again after it has run dry.
+class TrackSourceNode final : public wa::Node {
+public:
+    TrackSourceNode(wa::Graph& graph, std::shared_ptr<TrackSound> sound)
+        : Node(graph, 0, 1)
+        , m_channels(std::clamp(sound->from->channels(), 1u, 2u))
+        , m_listener(std::move(sound), static_cast<unsigned>(graph.sample_rate()), m_channels)
+        , m_gather(static_cast<std::size_t>(graph.sample_rate() / 50))
+    {
+    }
+
+protected:
+    void process(std::vector<wa::Bus> const&, std::vector<wa::Bus>& outputs, std::int64_t) override
+    {
+        wa::Bus& out = outputs[0];
+        out.assign(m_channels, {});
+        std::size_t const ready = m_listener.ready();
+        if (!m_playing && ready < m_gather)
+            return;
+        m_playing = ready >= static_cast<std::size_t>(wa::quantum);
+        if (!m_playing)
+            return;
+        std::array<float, static_cast<std::size_t>(wa::quantum) * 2> frames {};
+        m_listener.add_to(std::span(frames).first(static_cast<std::size_t>(wa::quantum) * m_channels));
+        for (std::size_t i = 0; i < static_cast<std::size_t>(wa::quantum); ++i) {
+            for (unsigned c = 0; c < m_channels; ++c)
+                out[c][i] = frames[i * m_channels + c];
+        }
+    }
+
+private:
+    unsigned m_channels;
+    TrackListener m_listener;
+    std::size_t m_gather;
+    bool m_playing = false;
+};
+
+// What a graph plays into a MediaStreamAudioDestinationNode, as a
+// microphone for the node's track.
+class GraphMicrophone final : public platform::Microphone {
+public:
+    GraphMicrophone(unsigned rate, unsigned channels)
+        : m_rate(rate)
+        , m_channels(channels)
+        , m_ring(std::size_t { rate } * channels)
+    {
+    }
+    unsigned rate() const override { return m_rate; }
+    unsigned channels() const override { return m_channels; }
+    std::uint64_t recorded() const override
+    {
+        std::lock_guard const lock(m_mutex);
+        return m_recorded;
+    }
+    std::size_t read(std::uint64_t& at, std::span<float> interleaved) override
+    {
+        std::lock_guard const lock(m_mutex);
+        if (at + m_rate < m_recorded)
+            at = m_recorded - m_rate;
+        at = std::min(at, m_recorded);
+        std::size_t const frames = std::min<std::size_t>(m_recorded - at, interleaved.size() / m_channels);
+        for (std::size_t i = 0; i < frames; ++i, ++at) {
+            for (unsigned c = 0; c < m_channels; ++c)
+                interleaved[i * m_channels + c] = m_ring[(at % m_rate) * m_channels + c];
+        }
+        return frames;
+    }
+    bool ok() const override { return true; }
+    void record(wa::Bus const& bus)
+    {
+        std::lock_guard const lock(m_mutex);
+        for (std::size_t i = 0; i < static_cast<std::size_t>(wa::quantum); ++i, ++m_recorded) {
+            for (unsigned c = 0; c < m_channels; ++c)
+                m_ring[(m_recorded % m_rate) * m_channels + c] = c < bus.size() ? bus[c][i] : 0.0F;
+        }
+    }
+
+private:
+    unsigned m_rate;
+    unsigned m_channels;
+    mutable std::mutex m_mutex;
+    std::vector<float> m_ring;
+    std::uint64_t m_recorded = 0; // frames
+};
+
+class StreamDestinationNode final : public wa::Node {
+public:
+    explicit StreamDestinationNode(wa::Graph& graph)
+        : Node(graph, 1, 0)
+        , microphone(std::make_shared<GraphMicrophone>(static_cast<unsigned>(graph.sample_rate()), 2))
+    {
+        count_mode = wa::CountMode::Explicit;
+    }
+    std::shared_ptr<GraphMicrophone> microphone;
+    bool pulled_alone() const override { return true; }
+
+protected:
+    void process(std::vector<wa::Bus> const& inputs, std::vector<wa::Bus>&, std::int64_t) override { microphone->record(inputs[0]); }
+};
+
+Native build_track_source(Realm::Internals& in, AudioContextObject& context, MediaStreamTrackObject& track, js::Value const& stream, std::string_view interface)
+{
+    if (track.video)
+        return in.throw_dom_exception("InvalidStateError", "The track is not an audio track.");
+    std::shared_ptr<TrackSound> sound = track.sound;
+    if (!sound) {
+        // An ended track: a source that has nothing more to say.
+        sound = std::make_shared<TrackSound>();
+        sound->from = std::make_shared<GraphMicrophone>(static_cast<unsigned>(context.core->graph->sample_rate()), 1);
+    }
+    js::Interpreter::Roots const roots(in.interpreter);
+    auto native = std::make_shared<TrackSourceNode>(*context.core->graph, std::move(sound));
+    AudioNodeObject* const node = wrap_node(in, context, native, NodeKind::StreamSource, interface);
+    in.interpreter.root(js::Value::object(node));
+    node->stream = stream;
+    // Heard for as long as the track lives, whether or not the page keeps
+    // hold of the node or of the track.
+    if (!track.ended)
+        node->playing = std::make_unique<js::Persistent>(in.interpreter.heap(), js::Value::object(&track));
+    return js::Value::object(node);
+}
+
+Native build_stream_source(Realm::Internals& in, AudioContextObject& context, js::Value const& given)
+{
+    auto* const stream = value_as<MediaStreamObject>(given);
+    if (!stream)
+        return in.interpreter.throw_type_error("The mediaStream is not of type 'MediaStream'.");
+    // The first of its audio tracks by their ids (§1.24.1).
+    MediaStreamTrackObject* first = nullptr;
+    for (MediaStreamTrackObject* const track : stream->tracks) {
+        if (!track->video && (!first || track->id < first->id))
+            first = track;
+    }
+    if (!first)
+        return in.throw_dom_exception("InvalidStateError", "The MediaStream has no audio track.");
+    return build_track_source(in, context, *first, given, "MediaStreamAudioSourceNode");
+}
+
+Native build_stream_destination(Realm::Internals& in, AudioContextObject& context, js::Value const& options)
+{
+    js::Interpreter::Roots const roots(in.interpreter);
+    auto native = std::make_shared<StreamDestinationNode>(*context.core->graph);
+    AudioNodeObject* const node = wrap_node(in, context, native, NodeKind::StreamDestination, "MediaStreamAudioDestinationNode");
+    in.interpreter.root(js::Value::object(node));
+    if (!apply_node_options(in, *node, options))
+        return std::nullopt;
+    MediaStreamTrackObject* const track = new_media_track(in, false, "MediaStreamAudioDestinationNode");
+    in.interpreter.root(js::Value::object(track));
+    track->sound = std::make_shared<TrackSound>();
+    track->sound->from = native->microphone;
+    node->stream = js::Value::object(new_media_stream(in, { track }));
+    return js::Value::object(node);
+}
+
+std::optional<js::Value> required_member(js::Interpreter& interp, js::Value const& options, std::string_view name)
+{
+    if (!options.is_object())
+        return interp.throw_type_error("The options are required.");
+    return interp.get(options, name);
+}
+
+void install_stream_nodes(Realm::Internals& in, js::Object& realtime)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Object* const source = define_interface(
+        in, "MediaStreamAudioSourceNode", in.prototype("AudioNode"),
+        [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            std::optional<AudioContextObject*> const context = context_argument(internals_of(interp), js::argument(args, 0));
+            std::optional<js::Value> const stream = context ? required_member(interp, js::argument(args, 1), "mediaStream") : std::nullopt;
+            return stream ? build_stream_source(internals_of(interp), **context, *stream) : std::nullopt;
+        },
+        2);
+    js::Object* const track_source = define_interface(
+        in, "MediaStreamTrackAudioSourceNode", in.prototype("AudioNode"),
+        [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            std::optional<AudioContextObject*> const context = context_argument(internals, js::argument(args, 0));
+            std::optional<js::Value> const given = context ? required_member(interp, js::argument(args, 1), "mediaStreamTrack") : std::nullopt;
+            if (!given)
+                return std::nullopt;
+            auto* const track = value_as<MediaStreamTrackObject>(*given);
+            if (!track)
+                return interp.throw_type_error("The mediaStreamTrack is not of type 'MediaStreamTrack'.");
+            return build_track_source(internals, **context, *track, js::Value::null(), "MediaStreamTrackAudioSourceNode");
+        },
+        2);
+    static_cast<void>(track_source);
+    js::Object* const destination = define_interface(
+        in, "MediaStreamAudioDestinationNode", in.prototype("AudioNode"),
+        [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            std::optional<AudioContextObject*> const context = context_argument(internals_of(interp), js::argument(args, 0));
+            return context ? build_stream_destination(internals_of(interp), **context, js::argument(args, 1)) : std::nullopt;
+        },
+        1);
+    for (auto const& [proto, name] : { std::pair { source, "mediaStream" }, std::pair { destination, "stream" } }) {
+        define_getter(in, *proto, name, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            std::optional<AudioNodeObject*> const node = this_as<AudioNodeObject>(interp, this_value);
+            return node ? std::optional((*node)->stream) : std::nullopt;
+        });
+    }
+    define_operation(interpreter, realtime, "createMediaStreamSource", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<AudioContextObject*> const context = this_as<AudioContextObject>(interp, this_value);
+        return context ? build_stream_source(internals_of(interp), **context, js::argument(args, 0)) : std::nullopt;
+    });
+    define_operation(interpreter, realtime, "createMediaStreamTrackSource", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<AudioContextObject*> const context = this_as<AudioContextObject>(interp, this_value);
+        if (!context)
+            return std::nullopt;
+        auto* const track = value_as<MediaStreamTrackObject>(js::argument(args, 0));
+        if (!track)
+            return interp.throw_type_error("Failed to execute 'createMediaStreamTrackSource' on 'AudioContext': parameter 1 is not of type 'MediaStreamTrack'.");
+        return build_track_source(internals_of(interp), **context, *track, js::Value::null(), "MediaStreamTrackAudioSourceNode");
+    });
+    define_operation(interpreter, realtime, "createMediaStreamDestination", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<AudioContextObject*> const context = this_as<AudioContextObject>(interp, this_value);
+        return context ? build_stream_destination(internals_of(interp), **context, js::Value::undefined()) : std::nullopt;
+    });
+}
+
 // --- The contexts ------------------------------------------------------------------------
 
 AudioContextObject* make_context(Realm::Internals& in, js::Object* prototype, float rate, int channels, bool offline, std::size_t length)
@@ -2543,6 +2771,8 @@ void install_contexts(Realm::Internals& in)
             return resolved_promise(interp, js::Value::undefined());
         });
     }
+
+    install_stream_nodes(in, *realtime);
 
     // OfflineAudioContext (§1.3): its whole length rendered in a task.
     js::Object* offline = define_interface(in, "OfflineAudioContext", base,

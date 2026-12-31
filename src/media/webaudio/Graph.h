@@ -123,6 +123,9 @@ public:
     std::vector<std::vector<Connection>>& inputs() { return m_inputs; }
     // This quantum's output buses, rendered on demand.
     Bus const& output(int index, std::int64_t quantum_index);
+    // Renders the quantum if it was not yet: all there is to ask of a node
+    // without outputs.
+    void pull(std::int64_t quantum_index);
     // The params whose inputs a render pulls too.
     virtual std::vector<Param*> params() { return {}; }
     // Whether the node renders though nothing pulls it (an analyser, a

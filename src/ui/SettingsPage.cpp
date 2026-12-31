@@ -637,7 +637,7 @@ void profile_rows(Page& page, SettingsPageContent const& content)
     page.add_raw("profile files settings.json text edit",
         "<div class=\"note\">Everything Sashfold keeps is a file of this folder, and the settings are readable text. A change made to "
         "<b>settings.json</b> in an editor while Sashfold runs is taken up within a second.</div>\n");
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 14> files { {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 15> files { {
         { "settings.json", "The settings of this page." },
         { "bookmarks.json", "Your bookmarks, their folders and how the bar shows them. Dated copies are in bookmark-backups." },
         { "history.json", "The pages you have visited." },
@@ -647,6 +647,7 @@ void profile_rows(Page& page, SettingsPageContent const& content)
         { "containers.json", "The containers, by name and color." },
         { "notifications.txt", "What you have said of each site's notifications." },
         { "site-permissions.json", "What else you have said single sites may do." },
+        { "capture-names.json", "What the names sites know your cameras and microphones by are made from. Cleared with a site's data." },
         { "certificate-exceptions.json", "The certificates you chose to go on with, where your settings keep them." },
         { "cookies.txt", "Cookies; each container has a file of its own." },
         { "storage.json", "What sites have stored, with the larger stores in the storage folder." },

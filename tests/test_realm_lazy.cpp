@@ -220,8 +220,9 @@ int main()
         // ImageBitmapRenderingContext.
         // 2026-12-31: 631 with CSSKeywordValue, the Typed OM's colors,
         // CaretPosition, CanvasFilter and TextCluster.
+        // 644 later that day with the media capture interfaces.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "every group installed", static_cast<unsigned long long>(census.natives_made_at_once));
-        CHECK(census.natives_made_at_once <= 632);
+        CHECK(census.natives_made_at_once <= 645);
     }
 
     // --- What a realm is born with.
@@ -237,7 +238,7 @@ int main()
         // 326 (287 when this was written; nine of them the Typed OM's math
         // values, 2026-12-21); four and a half thousand before.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "a realm at birth", static_cast<unsigned long long>(census.natives_made_at_once));
-        CHECK(census.natives_made_at_once <= 338);
+        CHECK(census.natives_made_at_once <= 341);
         // The parse of this page asked for a handful.
         CHECK(census.natives_made_later <= 120);
         // Twenty-four groups of interfaces are not installed (WebSocket, the
@@ -248,8 +249,9 @@ int main()
         // this page installed none; the Streams script has not run. What
         // stands for them is names: the Streams interfaces' fifteen, and one
         // for each name a waiting group provides.
-        // Web Audio joined them on 2026-12-08, WebGL on 2026-12-18.
-        CHECK_EQ(census.groups_described, std::uint64_t { 27 });
+        // Web Audio joined them on 2026-12-08, WebGL on 2026-12-18,
+        // the media streams and canvas capture on 2026-12-31.
+        CHECK_EQ(census.groups_described, std::uint64_t { 29 });
         CHECK_EQ(census.groups_run, std::uint64_t { 0 });
         CHECK(census.values_described >= 150);
         CHECK_EQ(census.values_made, std::uint64_t { 0 });
@@ -275,8 +277,9 @@ int main()
         // 2026-12-31: 3,535 with the interfaces of the Typed OM's colors.
         std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
         // 3,550 later that day with the names of the members that opened
-        // windows and MathML's anchors have.
-        CHECK(heap.cell_count() <= 3556);
+        // windows and MathML's anchors have; 3,577 with those of the media
+        // capture interfaces.
+        CHECK(heap.cell_count() <= 3580);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;
@@ -473,7 +476,7 @@ int main()
         // realm's, whichever realm's script asked.
         Page page("<!DOCTYPE html><body><iframe id=f></iframe></body>");
         js::Heap::LazyCensus const& census = page.census();
-        CHECK_EQ(census.groups_described, std::uint64_t { 54 }); // the page's and the frame's
+        CHECK_EQ(census.groups_described, std::uint64_t { 58 }); // the page's and the frame's
         std::uint64_t const run = census.groups_run;
         CHECK(page.boolean("window.XMLHttpRequest = 5; XMLHttpRequest === 5 && delete window.Worker && typeof Worker === 'undefined'"));
         CHECK(page.boolean("Object.defineProperty(window, 'IntersectionObserver', { value: 7, configurable: true }); IntersectionObserver === 7"));
@@ -492,13 +495,13 @@ int main()
         CHECK(page.boolean("var element = document.getElementById('f'), gone = element.contentWindow; element.remove(); true"));
         while (page.realm->run_pending()) {
         }
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 27 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 29 });
         CHECK(page.boolean("typeof gone.XMLHttpRequest === 'function' && typeof gone.fetch === 'function' && typeof gone.Range === 'function'"
                            " && typeof gone.HTMLMediaElement.prototype.play === 'function'"));
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 27 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 29 });
         // (The page's own Range is another realm's, and its own group's.)
         CHECK(page.boolean("gone.Range !== Range"));
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 28 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 30 });
         // The Streams script, which the frame never ran, runs for its
         // window now: the interfaces are that window's, and work.
         CHECK(page.boolean("typeof gone.ReadableStream === 'function' && typeof gone.TextDecoderStream === 'function'"
@@ -574,8 +577,10 @@ int main()
         // (The names a waiting group provides, and the interfaces it adds
         // members to: some two hundred of the window's names install a group
         // — 196 on 2026-10-11, the SVG element interfaces most of the rise;
-        // Web Audio's forty-odd on 2026-12-08.)
-        CHECK(installing >= 160 && installing <= 300);
+        // Web Audio's forty-odd on 2026-12-08, the media streams' on
+        // 2026-12-31.)
+        std::fprintf(stderr, "  names that install a group: %zu\n", static_cast<std::size_t>(installing));
+        CHECK(installing >= 160 && installing <= 320);
     }
     std::string lazy_shape;
     {

@@ -6848,6 +6848,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLMediaElement interface: attribute seekable
 	HTMLMediaElement interface: attribute seeking
 	HTMLMediaElement interface: attribute src
+	HTMLMediaElement interface: attribute srcObject
 	HTMLMediaElement interface: attribute textTracks
 	HTMLMediaElement interface: attribute videoTracks
 	HTMLMediaElement interface: attribute volume
@@ -6891,6 +6892,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLMediaElement interface: document.createElement("audio") must inherit property "seekable" with the proper type
 	HTMLMediaElement interface: document.createElement("audio") must inherit property "seeking" with the proper type
 	HTMLMediaElement interface: document.createElement("audio") must inherit property "src" with the proper type
+	HTMLMediaElement interface: document.createElement("audio") must inherit property "srcObject" with the proper type
 	HTMLMediaElement interface: document.createElement("audio") must inherit property "textTracks" with the proper type
 	HTMLMediaElement interface: document.createElement("audio") must inherit property "videoTracks" with the proper type
 	HTMLMediaElement interface: document.createElement("audio") must inherit property "volume" with the proper type
@@ -6931,6 +6933,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLMediaElement interface: document.createElement("video") must inherit property "seekable" with the proper type
 	HTMLMediaElement interface: document.createElement("video") must inherit property "seeking" with the proper type
 	HTMLMediaElement interface: document.createElement("video") must inherit property "src" with the proper type
+	HTMLMediaElement interface: document.createElement("video") must inherit property "srcObject" with the proper type
 	HTMLMediaElement interface: document.createElement("video") must inherit property "textTracks" with the proper type
 	HTMLMediaElement interface: document.createElement("video") must inherit property "videoTracks" with the proper type
 	HTMLMediaElement interface: document.createElement("video") must inherit property "volume" with the proper type
@@ -6975,6 +6978,7 @@ html/dom/idlharness.https.html?include=HTML.+
 	HTMLMediaElement interface: new Audio() must inherit property "seekable" with the proper type
 	HTMLMediaElement interface: new Audio() must inherit property "seeking" with the proper type
 	HTMLMediaElement interface: new Audio() must inherit property "src" with the proper type
+	HTMLMediaElement interface: new Audio() must inherit property "srcObject" with the proper type
 	HTMLMediaElement interface: new Audio() must inherit property "textTracks" with the proper type
 	HTMLMediaElement interface: new Audio() must inherit property "videoTracks" with the proper type
 	HTMLMediaElement interface: new Audio() must inherit property "volume" with the proper type

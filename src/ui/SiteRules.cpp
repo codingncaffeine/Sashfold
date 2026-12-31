@@ -1,5 +1,7 @@
 #include "ui/SiteRules.h"
 
+#include "platform/Random.h"
+
 #include "core/Json.h"
 
 #include <algorithm>
@@ -136,6 +138,8 @@ std::vector<std::string> SiteRules::plain_http_hosts() const
 std::vector<SiteRules::Permission> const& SiteRules::permissions()
 {
     static std::vector<Permission> const all = {
+        { "camera", "Camera", "The site asks before it may use one.", true },
+        { "microphone", "Microphone", "The site asks before it may use one.", true },
         { "popups", "Pop-ups", "A window opens only when you have just pressed something on the page." },
         { "autoplay", "Sound that starts by itself", "A video or a sound starts by itself only when it is silent." },
     };
@@ -234,6 +238,70 @@ std::uint64_t SiteRules::permissions_changes() const
 {
     std::lock_guard<std::mutex> const lock(m_mutex);
     return m_permission_changes;
+}
+
+std::string SiteRules::capture_secret(std::string_view origin, std::int64_t now)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (auto const found = m_capture_secrets.find(origin); found != m_capture_secrets.end())
+        return found->second.first;
+    std::array<std::uint8_t, 32> bytes {};
+    platform::fill_random(bytes);
+    std::string secret;
+    for (std::uint8_t const byte : bytes) {
+        secret += "0123456789abcdef"[byte >> 4];
+        secret += "0123456789abcdef"[byte & 15];
+    }
+    m_capture_secrets.emplace(std::string(origin), std::pair(secret, now));
+    ++m_capture_secret_changes;
+    return secret;
+}
+
+std::size_t SiteRules::forget_capture_secrets(std::int64_t since, std::string_view origin)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::size_t const gone = std::erase_if(m_capture_secrets,
+        [since, origin](auto const& one) { return one.second.second >= since && (origin.empty() || one.first == origin); });
+    if (gone > 0)
+        ++m_capture_secret_changes;
+    return gone;
+}
+
+std::string SiteRules::capture_secrets_json() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::string out = "{\n  \"version\": 1,\n  \"sites\": [";
+    bool first = true;
+    for (auto const& [origin, secret] : m_capture_secrets) {
+        out += std::string(first ? "\n" : ",\n") + "    { \"site\": " + quoted(origin) + ", \"secret\": " + quoted(secret.first)
+            + ", \"made\": " + std::to_string(secret.second) + " }";
+        first = false;
+    }
+    return out + (first ? "]\n}\n" : "\n  ]\n}\n");
+}
+
+bool SiteRules::restore_capture_secrets(std::string_view json)
+{
+    std::optional<JsonValue> const root = JsonValue::parse(json);
+    JsonValue const* const sites = root && root->is_object() ? root->get("sites") : nullptr;
+    if (!sites || !sites->is_array())
+        return false;
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_capture_secrets.clear();
+    for (JsonValue const& one : sites->as_array()) {
+        JsonValue const* const site = one.get("site");
+        JsonValue const* const secret = one.get("secret");
+        JsonValue const* const made = one.get("made");
+        if (site && site->is_string() && !site->as_string().empty() && secret && secret->is_string() && secret->as_string().size() == 64 && made && made->is_number())
+            m_capture_secrets[site->as_string()] = { secret->as_string(), static_cast<std::int64_t>(made->as_number()) };
+    }
+    return true;
+}
+
+std::uint64_t SiteRules::capture_secrets_changes() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_capture_secret_changes;
 }
 
 void SiteRules::note_certificate(std::string_view host, std::string_view sha256_hex)

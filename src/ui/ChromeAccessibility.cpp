@@ -107,7 +107,8 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
     std::size_t const tabs = browser.tab_count();
     for (std::size_t i = 0; i < tabs && i < c.tabs.size(); ++i) {
         bool const active = i == browser.active_tab();
-        NodeData& tab = add("tab:" + std::to_string(i), strip, Role::Tab, browser.tab_title(i), c.tabs[i],
+        std::string const recording = browser.tab_recording(i);
+        NodeData& tab = add("tab:" + std::to_string(i), strip, Role::Tab, recording.empty() ? browser.tab_title(i) : browser.tab_title(i) + " (" + recording + ")", c.tabs[i],
             [i](Browser& b, platform::WindowAction const&) { b.select_tab(i); },
             bit(State::Selectable) | (active ? bit(State::Selected) : 0), "select");
         tab.pos_in_set = static_cast<int>(i + 1);

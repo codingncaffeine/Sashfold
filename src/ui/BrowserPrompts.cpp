@@ -417,13 +417,15 @@ bool Browser::Impl::question_takes(platform::KeyEvent const& key)
 bool Browser::Impl::question_showing() const
 {
     Tab const* const front = active < tabs.size() ? &tabs[active] : nullptr;
-    return front && (!access_asks.empty() || notification_question(*front));
+    return front && (!access_asks.empty() || capture_question(*front) || notification_question(*front));
 }
 
 void Browser::Impl::answer_question(std::optional<bool> answer)
 {
     if (!access_asks.empty())
         answer_access_ask(answer.value_or(false));
+    else if (active < tabs.size() && capture_question(tabs[active]))
+        answer_capture_question(active, answer);
     else
         answer_notification_question(active, answer);
 }
@@ -494,6 +496,147 @@ std::string Browser::Impl::notification_state(std::string const& site) const
     if (found == notification_sites.end())
         return "default";
     return found->second ? "granted" : "denied";
+}
+
+// --- Cameras and microphones ---
+
+std::string Browser::Impl::capture_words(bindings::CaptureAsk const& ask, bool briefly)
+{
+    std::string const what = ask.display ? "screen" : ask.camera && ask.microphone ? "camera and microphone" : ask.camera ? "camera" : "microphone";
+    return briefly ? ": " + what + "?" : (ask.display ? " wants to see your " : " wants to use your ") + what;
+}
+
+std::string Browser::Impl::recording_words(bindings::CaptureUse const& use)
+{
+    std::string words;
+    for (auto const& [used, name] : { std::pair { use.camera, "camera" }, std::pair { use.microphone, "microphone" }, std::pair { use.display, "screen" } }) {
+        if (used)
+            words += (words.empty() ? "Using your " : " and ") + std::string(name);
+    }
+    return words;
+}
+
+Browser::Impl::CaptureQuestion const* Browser::Impl::capture_question(Tab const& tab) const
+{
+    HistoryEntry const* const entry = tab.current();
+    for (CaptureQuestion const& question : tab.capture_questions) {
+        if (!question.ask.asker.expired() && entry && entry->final_url.serialize_origin() == question.site)
+            return &question;
+    }
+    return nullptr;
+}
+
+std::optional<bool> Browser::Impl::capture_answer_known(CaptureQuestion const& question) const
+{
+    if (question.ask.display)
+        return std::nullopt;
+    bool all = true;
+    for (auto const& [asked, name] : { std::pair { question.ask.camera, "camera" }, std::pair { question.ask.microphone, "microphone" } }) {
+        if (!asked)
+            continue;
+        SiteRules::Answer const said = site_rules->answer(name, question.site);
+        if (said == SiteRules::Answer::Block)
+            return false;
+        all = all && said == SiteRules::Answer::Allow;
+    }
+    return all ? std::optional(true) : std::nullopt;
+}
+
+void Browser::Impl::ask_about_capture(dom::Document const* document, CaptureQuestion question)
+{
+    if (engine_self) {
+        ask_shell([question = std::move(question)](Impl& shell, std::size_t tab) { shell.show_capture_question(tab, question); });
+        return;
+    }
+    if (Tab const* const owner = tab_of(document))
+        show_capture_question(index_of(*owner), std::move(question));
+}
+
+void Browser::Impl::show_capture_question(std::size_t tab, CaptureQuestion question)
+{
+    if (tab >= tabs.size())
+        return;
+    // Answered since the page read it, in another tab of the site's.
+    if (std::optional<bool> const known = capture_answer_known(question))
+        return question.done(known);
+    std::vector<CaptureQuestion>& questions = tabs[tab].capture_questions;
+    std::erase_if(questions, [](CaptureQuestion const& one) { return one.ask.asker.expired(); });
+    questions.push_back(std::move(question));
+    dirty.mark();
+}
+
+void Browser::Impl::answer_capture_question(std::size_t tab, std::optional<bool> allowed)
+{
+    CaptureQuestion const* const shown = tab < tabs.size() ? capture_question(tabs[tab]) : nullptr;
+    if (!shown)
+        return;
+    std::vector<CaptureQuestion>& questions = tabs[tab].capture_questions;
+    auto const at = questions.begin() + (shown - questions.data());
+    CaptureQuestion const question = std::move(*at);
+    questions.erase(at);
+    dirty.mark();
+    if (allowed && question.kept && !question.ask.display) {
+        SiteRules::Answer const answer = *allowed ? SiteRules::Answer::Allow : SiteRules::Answer::Block;
+        if (question.ask.camera)
+            site_rules->set_answer("camera", question.site, answer);
+        if (question.ask.microphone)
+            site_rules->set_answer("microphone", question.site, answer);
+    }
+    question.done(allowed);
+    capture_rules_changed();
+}
+
+void Browser::Impl::capture_rules_changed()
+{
+    if (engine_self) {
+        ask_shell([](Impl& shell, std::size_t) { shell.capture_rules_changed(); });
+        return;
+    }
+    for (Tab& tab : tabs) {
+        std::erase_if(tab.capture_questions, [this](CaptureQuestion const& question) {
+            std::optional<bool> const known = capture_answer_known(question);
+            if (known)
+                question.done(known);
+            return known.has_value();
+        });
+        if (!tab.engine && tab.realm)
+            tab.realm->permissions_changed();
+    }
+    tell_pages([](Browser& page) {
+        for (Tab const& tab : page.m_impl->tabs) {
+            if (tab.realm)
+                tab.realm->permissions_changed();
+        }
+    });
+    dirty.mark();
+}
+
+void Browser::Impl::hear_capture()
+{
+    if (engine_self || !capture_moved->exchange(false))
+        return;
+    for (Tab const& tab : tabs) {
+        if (!tab.engine && tab.realm)
+            tab.realm->capture_devices_changed();
+    }
+    tell_pages([](Browser& page) {
+        for (Tab const& tab : page.m_impl->tabs) {
+            if (tab.realm)
+                tab.realm->capture_devices_changed();
+        }
+    });
+}
+
+void Browser::Impl::stop_recording(Tab& tab)
+{
+    if (engine_of(tab)) {
+        ask(tab, [](Browser& page) {
+            if (!page.m_impl->tabs.empty() && page.m_impl->tabs.front().realm)
+                page.m_impl->tabs.front().realm->stop_capture();
+        });
+    } else if (tab.realm) {
+        tab.realm->stop_capture();
+    }
 }
 
 std::string const* Browser::Impl::notification_question(Tab const& tab) const

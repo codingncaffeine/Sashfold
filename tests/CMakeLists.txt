@@ -248,6 +248,7 @@ add_executable(test_zip test_zip.cpp)
 target_link_libraries(test_zip PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_zip COMMAND test_zip ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/themes)
 sashfold_test(test_audio)
+sashfold_test(test_capture)
 add_executable(test_webm test_webm.cpp)
 target_link_libraries(test_webm PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_webm COMMAND test_webm ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/media)
@@ -438,6 +439,10 @@ add_executable(shell_sites shell_sites.cpp)
 target_link_libraries(shell_sites PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME shell_sites
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/sites.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# What a site's pages share, and that another container's do not.
+add_test(NAME shell_capture
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/capture.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 # What a site's pages share, and that another container's do not.
 add_test(NAME shell_partitions
@@ -930,10 +935,10 @@ add_test(NAME shell_extension_send_gecko
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_extension_tabs
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-tabs.script
-    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads-extension-tabs)
 add_test(NAME shell_extension_tabs_threads
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-tabs.script
-    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads-extension-tabs-threads)
 set_tests_properties(shell_extension_tabs_threads PROPERTIES
   ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_extension_pressed

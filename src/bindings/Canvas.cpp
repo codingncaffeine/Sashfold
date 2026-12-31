@@ -1,4 +1,5 @@
 #include "bindings/Internal.h"
+#include "bindings/MediaStream.h"
 
 #include "core/Exif.h"
 #include "ui/SourceSet.h"
@@ -105,6 +106,7 @@ public:
     bool opaque = false;
     bool listed = false;
     std::uint64_t painted = 0; // moves with every change to the bitmap
+    std::uint64_t blank = 0; // what `painted` was when its context was made, with nothing drawn yet
     std::uint64_t presented_at = ~std::uint64_t { 0 };
     std::shared_ptr<Bitmap> presented;
     std::uint64_t shape = 0;
@@ -4159,6 +4161,7 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
             std::pair<int, int> const size = webgl_buffer_size(*state.webgl);
             state.surface = std::make_shared<Surface>(size.first, size.second);
             touched(in, state);
+            state.blank = state.painted;
         }
         return context;
     }
@@ -4183,6 +4186,7 @@ Native context_of(Realm::Internals& in, CanvasStateObject& state, std::string_vi
         state.opaque = !alpha;
         surface_of(state);
         touched(in, state);
+        state.blank = state.painted;
         return js::Value::object(state.bitmap_renderer);
     }
     if (id != "2d" || state.webgl || state.bitmap_renderer) {
@@ -4247,6 +4251,7 @@ Native context_of(Realm::Internals& in, CanvasStateObject& state, std::string_vi
     state.opaque = !alpha;
     surface_of(state);
     touched(in, state);
+    state.blank = state.painted;
     return js::Value::object(made);
 }
 
@@ -4787,6 +4792,77 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
             frames.push_back({ element, state.presented, state.shape, state.frames });
     }
     return frames;
+}
+
+namespace {
+
+// A canvas seen as a camera (Media Capture from DOM Elements §4.1): a frame
+// each time it is found drawn on, no more often than was asked. It is
+// looked at from the page's own thread, by whoever plays the track, and
+// the track keeps the canvas.
+class CanvasCamera final : public platform::Camera {
+public:
+    CanvasCamera(Realm::Internals& in, CanvasStateObject& state, std::optional<double> rate)
+        : m_in(in)
+        , m_alive(in.alive)
+        , m_state(state)
+        , m_rate(rate)
+    {
+    }
+
+    Frame latest() override
+    {
+        if (m_alive.expired())
+            return m_frame;
+        bring_webgl(m_in, m_state);
+        // (Nothing has been drawn on it yet: no frame, not a blank one.)
+        if (!m_state.surface || m_state.painted == m_state.blank || m_state.painted == m_painted || m_state.surface->width <= 0 || m_state.surface->height <= 0)
+            return m_frame;
+        double const now = m_in.now();
+        if (m_rate && (*m_rate == 0 ? !m_asked : !m_asked && now - m_at < 1000 / *m_rate))
+            return m_frame;
+        m_asked = false;
+        m_painted = m_state.painted;
+        m_at = now;
+        m_frame.serial++;
+        // What a page may not read, it may not send either: black in its place.
+        m_frame.picture = m_state.origin_clean ? std::make_shared<Bitmap>(m_state.surface->to_srgb_bitmap())
+                                               : std::make_shared<Bitmap>(m_state.surface->width, m_state.surface->height, Color::rgb(0, 0, 0));
+        return m_frame;
+    }
+
+    platform::CameraMode mode() const override
+    {
+        return { m_state.surface ? m_state.surface->width : 0, m_state.surface ? m_state.surface->height : 0, m_rate.value_or(60) };
+    }
+    bool ok() const override { return true; }
+    void ask()
+    {
+        m_asked = true;
+        m_painted = 0; // the same picture again, when nothing has changed
+    }
+
+private:
+    Realm::Internals& m_in;
+    std::weak_ptr<bool> m_alive;
+    CanvasStateObject& m_state;
+    std::optional<double> m_rate;
+    std::uint64_t m_painted = 0;
+    bool m_asked = false;
+    double m_at = -1e12;
+    Frame m_frame;
+};
+
+}
+
+std::optional<CanvasCapture> capture_canvas(Realm::Internals& in, dom::Element& canvas, std::optional<double> rate)
+{
+    CanvasStateObject& state = state_of(in, canvas);
+    bring_webgl(in, state);
+    if (!state.origin_clean)
+        return std::nullopt;
+    auto camera = std::make_shared<CanvasCamera>(in, state, rate);
+    return CanvasCapture { camera, [camera] { camera->ask(); } };
 }
 
 void trace_canvases(Realm::Internals const& in, js::Tracer& tracer)

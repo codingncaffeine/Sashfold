@@ -62,7 +62,7 @@ int main()
         CHECK(rules.permissions_changes() == 1);
         CHECK(rules.set_answer("autoplay", "https://example.org", SiteRules::Answer::Block));
         CHECK(rules.set_answer("popups", "http://other.example:8080", SiteRules::Answer::Block));
-        CHECK(!rules.set_answer("camera", "https://example.org", SiteRules::Answer::Allow));
+        CHECK(!rules.set_answer("geolocation", "https://example.org", SiteRules::Answer::Allow));
         CHECK(!rules.set_answer("popups", "", SiteRules::Answer::Allow));
         CHECK(rules.answer("popups", "https://example.org") == SiteRules::Answer::Allow);
         CHECK(rules.answer("autoplay", "https://example.org") == SiteRules::Answer::Block);
@@ -88,7 +88,7 @@ int main()
         CHECK(!read.restore_permissions("{ \"sites\": 3 }"));
         CHECK(!read.restore_permissions("not json"));
         CHECK(read.permissions_changes() == count);
-        CHECK(read.restore_permissions("{ \"sites\": [ { \"site\": \"https://a.example\", \"permission\": \"camera\", \"answer\": \"allow\" },"
+        CHECK(read.restore_permissions("{ \"sites\": [ { \"site\": \"https://a.example\", \"permission\": \"geolocation\", \"answer\": \"allow\" },"
                                        " { \"site\": \"https://a.example\", \"permission\": \"popups\", \"answer\": \"maybe\" },"
                                        " { \"site\": 7, \"permission\": \"popups\", \"answer\": \"allow\" },"
                                        " { \"site\": \"https://b.example\", \"permission\": \"popups\", \"answer\": \"block\" } ] }"));

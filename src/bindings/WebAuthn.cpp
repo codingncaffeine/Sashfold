@@ -615,14 +615,6 @@ bool read_extensions(Realm::Internals& in, js::Value const& value, auth::Operati
 
 // ---------- Where the caller stands ----------------------------------------------------------
 
-Realm::Internals& top_of(Realm::Internals& in)
-{
-    Realm::Internals* top = &in;
-    while (top->parent_realm != nullptr)
-        top = top->parent_realm;
-    return *top;
-}
-
 std::string origin_of(Realm::Internals const& in) { return in.origin_url.serialize_origin(); }
 
 // Same origin with every ancestor (Credential Management §2.1.2).
@@ -636,67 +628,6 @@ bool same_origin_with_ancestors(Realm::Internals& in)
             return false;
     }
     return true;
-}
-
-// The origin an allowlist token names (Permissions Policy §9.5).
-bool allowlist_matches(std::string_view token, std::string const& frame_origin, std::string const& container_origin)
-{
-    if (token == "*")
-        return true;
-    if (token == "'self'")
-        return frame_origin == container_origin;
-    if (token == "'src'")
-        return frame_origin != "null";
-    if (token == "'none'")
-        return false;
-    std::optional<net::Url> const url = net::parse_url(token);
-    return url && url->serialize_origin() != "null" && url->serialize_origin() == frame_origin;
-}
-
-// Whether the container's allow attribute declares `feature` (§9.8 "parse
-// policy directive"), and for which origins: nothing when it is silent.
-std::optional<bool> declared_by_container(dom::Element const& container, std::string_view feature, std::string const& frame_origin,
-    std::string const& container_origin)
-{
-    std::string const allow = attribute_or_empty(container, "allow");
-    std::string_view rest = allow;
-    while (!rest.empty()) {
-        std::size_t const semicolon = rest.find(';');
-        std::string_view const directive = rest.substr(0, semicolon);
-        rest = semicolon == std::string_view::npos ? std::string_view() : rest.substr(semicolon + 1);
-        std::vector<std::string> const tokens = split_tokens(directive);
-        if (tokens.empty() || tokens.front() != feature)
-            continue;
-        if (tokens.size() == 1)
-            return allowlist_matches("'src'", frame_origin, container_origin);
-        for (std::size_t i = 1; i < tokens.size(); ++i) {
-            if (allowlist_matches(tokens[i], frame_origin, container_origin))
-                return true;
-        }
-        return false;
-    }
-    return std::nullopt;
-}
-
-// Is `feature` enabled in the document (Permissions Policy §9.9), for a
-// feature whose default allowlist is 'self' and a page that sends no
-// Permissions-Policy header: the top's own document has it; a frame has it
-// when its parent has it and its container's allow attribute names its
-// origin, or, when the attribute is silent, when it is the parent's origin.
-bool feature_enabled(Realm::Internals& in, std::string_view feature)
-{
-    if (in.parent_realm == nullptr)
-        return true;
-    Realm::Internals& parent = *in.parent_realm;
-    if (!feature_enabled(parent, feature))
-        return false;
-    std::string const mine = origin_of(in);
-    std::string const theirs = origin_of(parent);
-    if (in.frame_element != nullptr) {
-        if (std::optional<bool> const declared = declared_by_container(*in.frame_element, feature, mine, theirs))
-            return *declared;
-    }
-    return mine != "null" && mine == theirs;
 }
 
 // The FIDO AppID check (FIDO AppID and Facet Specification §3.1.2) as

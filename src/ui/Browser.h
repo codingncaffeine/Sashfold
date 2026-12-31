@@ -22,6 +22,7 @@
 #include "net/Proxy.h"
 #include "net/Url.h"
 #include "net/WebSocket.h"
+#include "platform/Capture.h"
 #include "platform/CaretBlink.h"
 #include "platform/Input.h"
 #include "platform/FileChooser.h"
@@ -678,6 +679,13 @@ public:
     // has its question put to the reader in a bar under the toolbar.
     // Without one (as unsaid) every page is answered "denied".
     void set_notifier(platform::Notifier* notifier);
+    // The cameras and microphones a page may use once the reader has let
+    // its site. Without them (as unsaid) a page finds none. `watch`: they
+    // are the machine's own, and pages hear when one comes or goes.
+    void set_capture_devices(std::shared_ptr<platform::CaptureDevices> devices, bool watch);
+    // What a tab's page is recording with now, in words the reader is
+    // shown ("Using your camera"); empty when nothing.
+    std::string tab_recording(std::size_t index) const;
     // What brings the window to the front when the reader presses one of
     // a page's notices and the page lets it: called with the desktop's
     // token for it (platform::Notifier::Event::activation_token).

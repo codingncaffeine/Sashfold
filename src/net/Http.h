@@ -382,6 +382,8 @@ bool preconnect(Url const& url, FetchOptions const& options);
 std::string const* find_header(std::vector<Header> const& headers, std::string_view name);
 // Every value of a field the response may carry more than once.
 std::vector<std::string> header_values(std::vector<Header> const& headers, std::string_view name);
+// The same as one value, joined with commas (RFC 9110 §5.3); empty for none.
+std::string joined_header(std::vector<Header> const& headers, std::string_view name);
 
 // The UA policy token: compat-shaped, honest suffix.
 std::string_view user_agent();

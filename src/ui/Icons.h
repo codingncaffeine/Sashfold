@@ -54,6 +54,8 @@ std::uint8_t icon_coverage(Icon icon, int size, int x, int y);
 // its open quarter beginning at step `phase` of spinner_phases around the
 // clock from three, so that drawing the phases in turn turns the ring.
 inline constexpr int spinner_phases = 16;
+// The red dot of something being recorded, as large as the box.
+void draw_recording_sign(Bitmap& target, Rect const& box);
 void draw_spinner(Bitmap& target, Rect const& box, int size, Color color, int phase);
 std::uint8_t spinner_coverage(int phase, int size, int x, int y);
 

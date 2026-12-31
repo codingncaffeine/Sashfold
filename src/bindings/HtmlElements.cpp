@@ -1,6 +1,7 @@
 #include "core/Ascii.h"
 #include "core/Unicode.h"
 #include "bindings/NodeSupport.h"
+#include "bindings/MediaStream.h"
 #include "dom/Focus.h"
 #include "dom/Forms.h"
 
@@ -3780,7 +3781,28 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         }
         // getContext, toDataURL and toBlob are the 2D context's (Canvas.cpp).
         js::Object& canvas = proto_of("HTMLCanvasElement");
-        element_method(in, canvas, "captureStream", 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::null(); });
+        element_method(in, canvas, "captureStream", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+            std::optional<double> rate;
+            if (js::Value const given = js::argument(args, 0); !given.is_undefined()) {
+                rate = internals.interpreter.to_number(given);
+                if (!rate)
+                    return std::nullopt;
+                if (!std::isfinite(*rate))
+                    return internals.interpreter.throw_type_error("Failed to execute 'captureStream' on 'HTMLCanvasElement': The provided double value is non-finite.");
+                if (*rate < 0)
+                    return internals.throw_dom_exception("NotSupportedError", "The given frame rate is not supported.");
+            }
+            std::optional<CanvasCapture> capture = capture_canvas(internals, e, rate);
+            if (!capture)
+                return internals.throw_dom_exception("SecurityError", "Canvas is not origin-clean.");
+            js::Interpreter::Roots const roots(internals.interpreter);
+            MediaStreamTrackObject* const track = new_media_track(internals, true, "", "CanvasCaptureMediaStreamTrack");
+            internals.interpreter.root(js::Value::object(track));
+            track->canvas = internals.wrap(e);
+            track->camera = std::move(capture->camera);
+            track->request_frame = std::move(capture->request_frame);
+            return js::Value::object(new_media_stream(internals, { track }));
+        });
     }
 
     // Tables.

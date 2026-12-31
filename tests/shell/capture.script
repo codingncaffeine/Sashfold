@@ -1,0 +1,82 @@
+# A page that asks for a camera and a microphone: the question to the reader,
+# their answer kept for the site, the sign on the tab for as long as the page
+# records, and the ways to put an end to it. The devices are not real ones.
+resize 1000 700
+# (Each `advance` gives the devices time to answer and to show a picture.)
+# A machine with none: nothing is asked.
+open https://sashfold.test/capture.html
+click-text Both
+advance 100 5
+assert-title ready, NotFoundError
+assert-question
+
+capture-devices
+open https://sashfold.test/capture.html
+click-text Both
+advance 100 5
+assert-question sashfold.test wants to use your camera and microphone
+assert-recording
+# The bar closed: refused for now, and the page may ask again.
+click-question close
+advance 100 5
+assert-question
+assert-title ready, NotAllowedError
+click-text Camera
+advance 100 5
+assert-question sashfold.test wants to use your camera
+# The question is the tab's.
+new-tab
+assert-question
+select-tab 0
+assert-question sashfold.test wants to use your camera
+click-question allow
+advance 100 5
+assert-question
+assert-title ready, NotAllowedError, video 320x240
+assert-recording Using your camera
+assert-profile-file site-permissions.json { "site": "https://sashfold.test", "permission": "camera", "answer": "allow" }
+# The camera is this site's from now on; the microphone still has to be asked for.
+click-text Both
+advance 100 5
+assert-question sashfold.test wants to use your microphone
+click-question allow
+advance 100 5
+assert-recording Using your camera and microphone
+# The names of the devices are told once they are in use.
+click-text Names
+advance 100 5
+assert-title ready, NotAllowedError, video 320x240, audio+video 640x480, granted 4 of 4
+# Stopped by the page.
+click-text Stop
+advance 100 5
+assert-recording Using your camera
+
+# Stopped by the reader, from the site's menu: every track ends.
+reload
+assert-recording
+click-text Both
+advance 100 5
+assert-question
+assert-recording Using your camera and microphone
+press-chrome site
+menu Stop recording
+advance 100 5
+assert-recording
+assert-title ready, audio+video 640x480, audio ended, video ended
+
+# Taken back while it records: what is no longer allowed ends at once.
+reload
+click-text Both
+advance 100 5
+assert-recording Using your camera and microphone
+press-chrome site
+menu Camera
+assert-menu Ask | *Allow | Block
+menu Block
+advance 100 5
+assert-recording Using your microphone
+assert-title ready, audio+video 640x480, video ended
+click-text Camera
+advance 100 5
+assert-question
+assert-title ready, audio+video 640x480, video ended, NotAllowedError

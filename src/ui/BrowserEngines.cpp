@@ -250,6 +250,7 @@ Browser::Impl::Said Browser::Impl::say()
     said.favicon = tab.favicon;
     said.favicon_key = tab.favicon_key;
     said.fullscreen = page_fullscreen();
+    said.recording = tab.recording;
     said.menu_open = menus_open();
     said.modal = said.menu_open || hints_active;
     said.guards_leaving = tab.realm && tab.realm->guards_leaving();
@@ -292,6 +293,10 @@ void Browser::Impl::hear(Tab& tab, Said said)
         tab.page_fullscreen = said.fullscreen;
         tab.page_find_status = std::move(said.find_status);
         tab.page_field_message = std::move(said.field_message);
+        changed = true;
+    }
+    if (tab.recording != said.recording) {
+        tab.recording = said.recording;
         changed = true;
     }
     tab.page_picker = std::move(said.picker);
@@ -466,6 +471,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         page.local_clock = setup->local_clock;
         page.history_store = setup->history_store;
         page.site_rules = setup->site_rules;
+        page.capture_devices = setup->capture_devices;
         page.extensions = setup->extensions;
         page.download_list = setup->download_list;
         page.download_manager = setup->download_manager;
@@ -749,7 +755,7 @@ std::string Browser::Impl::said_in_short(Said const& said) const
         words += entry.url.serialize() + '\n' + entry.final_url.serialize() + '\n' + entry.title + '\n' + entry.error + '\n';
     }
     words += std::to_string(said.navigating) + std::to_string(said.fullscreen) + std::to_string(said.modal)
-        + std::to_string(said.menu_open) + std::to_string(said.loading) + std::to_string(said.guards_leaving)
+        + std::to_string(said.menu_open) + recording_words(said.recording) + std::to_string(said.loading) + std::to_string(said.guards_leaving)
         + std::to_string(static_cast<int>(said.cursor));
     words += ' ' + std::to_string(said.wanted_width) + 'x' + std::to_string(said.wanted_height);
     if (said.text_input_area) {

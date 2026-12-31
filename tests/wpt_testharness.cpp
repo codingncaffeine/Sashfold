@@ -13,6 +13,7 @@
 #include "net/DataUrl.h"
 #include "net/Url.h"
 #include "platform/Audio.h"
+#include "platform/Capture.h"
 #include "platform/ScriptThread.h"
 #include "text/FontManager.h"
 #include "ui/Frames.h"
@@ -139,6 +140,11 @@ window.test_driver_internal.in_automation = true;
     internal.get_credentials = async function (id) { return ask("get_credentials", { authenticatorId: id }); };
     internal.remove_credential = async function (id, credentialId) { ask("remove_credential", { authenticatorId: id, credentialId: credentialId }); };
     internal.remove_all_credentials = async function (id) { ask("remove_all_credentials", { authenticatorId: id }); };
+    // What the reader has said of a permission: the runner's to keep.
+    internal.set_permission = async function (parameters) {
+        if (automation("permission." + parameters.descriptor.name, null, parameters.state) === null)
+            throw new Error("Unknown permission name");
+    };
     internal.set_user_verified = async function (id, uv) { ask("set_user_verified", { authenticatorId: id, isUserVerified: uv.isUserVerified }); };
 })();
 )JS";
@@ -1436,7 +1442,23 @@ TestResult run_test(Server const& server, std::string const& id)
     // The reader's acts are the driver's, which the realm sees for itself.
     // Sound may start unasked, as every engine's runs of the suite allow.
     hooks.user_activation = [] { return false; };
-    hooks.site_permission = [](std::string_view permission) { return permission == "autoplay" || permission == "popups" ? 1 : 0; };
+    // A page that asks for a camera or a microphone is given it, unless the
+    // test has said that the reader refuses; both are the virtual ones.
+    std::map<std::string, int, std::less<>> permissions { { "autoplay", 1 }, { "popups", 1 }, { "camera", 0 }, { "microphone", 0 } };
+    bool permissions_moved = false;
+    hooks.site_permission = [&permissions](std::string_view permission) {
+        auto const said = permissions.find(permission);
+        return said == permissions.end() ? 0 : said->second;
+    };
+    hooks.capture = platform::virtual_capture_devices([&clock] { return clock; });
+    hooks.ask_capture = [&permissions](bindings::CaptureAsk const& ask, std::function<void(std::optional<bool>)> done) {
+        if (ask.camera)
+            permissions["camera"] = 1;
+        if (ask.microphone)
+            permissions["microphone"] = 1;
+        done(true);
+    };
+    hooks.permissions_policy = net::joined_header(page->headers, "permissions-policy");
     hooks.security_key_ceremony = [&authenticators](bindings::HostHooks::SecurityKeyAsk const&, auth::Request const& request,
                                       std::function<void(auth::Outcome)> done) { return authenticators.start(request, std::move(done)); };
     hooks.cancel_security_key_ceremony = [&authenticators](std::uint64_t ceremony, bool by_page) { authenticators.cancel(ceremony, by_page); };
@@ -1571,6 +1593,14 @@ TestResult run_test(Server const& server, std::string const& id)
     realm->install_automation([&](std::string_view command, dom::Node* node, std::string_view argument) -> std::optional<std::string> {
         if (command.starts_with("webauthn."))
             return authenticators.command(command.substr(9), argument);
+        if (command.starts_with("permission.")) {
+            auto const named = permissions.find(command.substr(11));
+            if (named == permissions.end())
+                return std::nullopt;
+            named->second = argument == "granted" ? 1 : argument == "denied" ? -1 : 0;
+            permissions_moved = true;
+            return std::string();
+        }
         if (std::optional<std::string> answer = driver.command(command, node, argument))
             return answer;
         std::lock_guard<std::mutex> const lock(layout_mutex);
@@ -1586,6 +1616,10 @@ TestResult run_test(Server const& server, std::string const& id)
     for (int pump = 0; pump < max_pumps && !report && !stopped; ++pump) {
         asked_the_time = 0;
         bool ran = bring_arrivals();
+        if (std::exchange(permissions_moved, false)) {
+            realm->permissions_changed();
+            ran = true;
+        }
         ran = realm->run_pending() || ran;
         // The actions a test asked for: one tick, in a task of its own, then
         // the page's tasks again; its promise is settled after the last, as

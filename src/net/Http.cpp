@@ -197,6 +197,17 @@ std::vector<std::string> header_values(std::vector<Header> const& headers, std::
     return values;
 }
 
+std::string joined_header(std::vector<Header> const& headers, std::string_view name)
+{
+    std::string joined;
+    for (std::string const& value : header_values(headers, name)) {
+        if (!joined.empty())
+            joined += ", ";
+        joined += value;
+    }
+    return joined;
+}
+
 namespace {
 
 std::mutex languages_mutex;

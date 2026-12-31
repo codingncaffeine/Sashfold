@@ -3,31 +3,224 @@
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
 mediacapture-streams/GUM-api.https.html
 	mediaDevices.getUserMedia() is present on navigator
+mediacapture-streams/GUM-deny.https.html
+	Tests that the error callback is triggered when permission is denied
+mediacapture-streams/GUM-echoCancellation-all.https.html
+	getUserMedia suports "all"
+mediacapture-streams/GUM-echoCancellation-boolean.https.html
+	getUserMedia suports false
+	getUserMedia suports true
+mediacapture-streams/GUM-echoCancellation-remote-only.https.html
+	getUserMedia suports "remote-only"
 mediacapture-streams/GUM-empty-option-param.https.html
 	Tests that getUserMedia is rejected with a TypeError when used with an empty options parameter
+mediacapture-streams/GUM-impossible-constraint.https.html
+	getUserMedia({"frameRate":{"max":-1}}) must fail with OverconstrainedError
+	getUserMedia({"frameRate":{"max":0}}) must fail with OverconstrainedError
+	getUserMedia({"frameRate":{"min":100,"max":10}}) must fail with OverconstrainedError
+	getUserMedia({"height":{"max":-1}}) must fail with OverconstrainedError
+	getUserMedia({"height":{"max":0}}) must fail with OverconstrainedError
+	getUserMedia({"height":{"min":100,"max":10}}) must fail with OverconstrainedError
+	getUserMedia({"width":{"max":-1}}) must fail with OverconstrainedError
+	getUserMedia({"width":{"max":0}}) must fail with OverconstrainedError
+	getUserMedia({"width":{"min":100,"max":10}}) must fail with OverconstrainedError
+	getUserMedia({"width":{"min":100000000}}) must fail with OverconstrainedError
+mediacapture-streams/GUM-invalid-facing-mode.https.html
+	Tests that setting an invalid facingMode constraint in getUserMedia fails
+mediacapture-streams/GUM-non-applicable-constraint.https.html
+	Test that setting audio-only invalid constraints inside of "video" is simply ignored
+	Test that setting audio-only valid constraints inside of "video" is simply ignored
+	Test that setting video-only invalid constraints inside of "audio" is simply ignored
+	Test that setting video-only valid constraints inside of "audio" is simply ignored
+mediacapture-streams/GUM-optional-constraint.https.html
+	Tests that setting an optional constraint in getUserMedia is handled as optional
+mediacapture-streams/GUM-permissions-query.https.html
+	camera is granted after getUserMedia, according to permissions.query()
+	microphone is granted after getUserMedia, according to permissions.query()
+mediacapture-streams/GUM-required-constraint-with-ideal-value.https.html
+	Tests that setting a required constraint with an ideal value in getUserMedia works
+mediacapture-streams/GUM-trivial-constraint.https.html
+	Tests that setting a trivial mandatory constraint in getUserMedia works
 mediacapture-streams/GUM-unknownkey-option-param.https.html
 	Tests that getUserMedia is rejected with a TypeError when used with an unknown constraint
+mediacapture-streams/MediaDevices-SecureContext.html
+	MediaDevices and SecureContext
+mediacapture-streams/MediaDevices-after-discard.https.html
+	enumerateDevices() in a discarded browsing context
+	getUserMedia() in a discarded browsing context
 mediacapture-streams/MediaDevices-enumerateDevices-not-allowed-camera.https.html
 	Camera is not exposed in mediaDevices.enumerateDevices() when blocked by Permissions-Policy header
 mediacapture-streams/MediaDevices-enumerateDevices-not-allowed-mic.https.html
 	Microphone is not exposed in mediaDevices.enumerateDevices() when blocked by Permissions-Policy
+mediacapture-streams/MediaDevices-enumerateDevices-per-origin-ids.sub.https.html
+	enumerateDevices has stable deviceIds across same-origin iframe
+	enumerateDevices rotates deviceId across different-origin iframe
+mediacapture-streams/MediaDevices-enumerateDevices-persistent-permission.https.html
+	enumerateDevices depends only on capture state, not permission state
 mediacapture-streams/MediaDevices-enumerateDevices-returned-objects.https.html
+	enumerateDevices exposes expected objects after successful getUserMedia call
 	enumerateDevices exposes mostly empty objects ahead of successful getUserMedia call
 mediacapture-streams/MediaDevices-enumerateDevices.https.html
 	InputDeviceInfo is supported
 	mediaDevices.enumerateDevices() is present and working - before capture
+	mediaDevices.enumerateDevices() is working - after video capture
+	mediaDevices.enumerateDevices() is working - after video then audio capture
 mediacapture-streams/MediaDevices-getSupportedConstraints.https.html
+	aspectRatio is supported
+	autoGainControl is supported
+	channelCount is supported
+	deviceId is supported
+	echoCancellation is supported
+	facingMode is supported
+	frameRate is supported
+	groupId is supported
+	height is supported
+	latency is supported
 	navigator.mediaDevices.getSupportedConstraints exists
+	noiseSuppression is supported
+	resizeMode is supported
+	sampleRate is supported
+	sampleSize is supported
+	voiceIsolation is supported
+	width is supported
 mediacapture-streams/MediaDevices-getUserMedia.https.html
+	getUserMedia() fails with exact invalid resizeMode.
+	getUserMedia() supports setting crop-and-scale as resizeMode with decimation.
+	getUserMedia() supports setting crop-and-scale as resizeMode with downscaling.
+	getUserMedia() supports setting crop-and-scale as resizeMode without downscaling.
+	getUserMedia() supports setting none as resizeMode.
+	groupId is correctly supported by getUserMedia() for audio devices
+	groupId is correctly supported by getUserMedia() for video devices
 	mediaDevices.getUserMedia() is present on navigator
+mediacapture-streams/MediaStream-MediaElement-firstframe.https.html
+	Tests that loading a MediaStream in a media element eventually results in "canplay" even when not playing or autoplaying
+	Tests that loading a MediaStream in a media element sees all the expected (deterministic) events even when not playing or autoplaying
+mediacapture-streams/MediaStream-MediaElement-preload-none.https.html
+	Test that preload 'none' is ignored for MediaStream object URL used as srcObject for audio
+	Test that preload 'none' is ignored for MediaStream used as srcObject for video
+mediacapture-streams/MediaStream-MediaElement-srcObject.https.html
+	Tests that a MediaStream assigned to a video element has expected duration
+	Tests that a MediaStream assigned to a video element is in readyState HAVE_NOTHING initially
+	Tests that a MediaStream assigned to a video element is not seekable
+	Tests that a MediaStream can be assigned to a video element with srcObject
+	Tests that a media element with an assigned MediaStream does not advance currentTime while paused
+	Tests that a media element with an assigned MediaStream does not start advancing currentTime until potentially playing
+	Tests that a media element with an assigned MediaStream ends when the MediaStream becomes inactive through track removal
+	Tests that a media element with an assigned MediaStream ends when the MediaStream becomes inactive through tracks ending
+	Tests that a media element with an assigned MediaStream reports the currentTime attribute as expected
+	Tests that a media element with an assigned MediaStream reports the played attribute as expected
+	Tests that a media element with an assigned MediaStream starts its timeline at 0 regardless of when the MediaStream was created
+	Tests that a video element with a MediaStream assigned ignores playbackRate attributes (defaultPlaybackRate is different)
+	Tests that a video element with a MediaStream assigned ignores playbackRate attributes (defaultPlaybackRate is identical)
+	Tests that a video element with a MediaStream assigned is not preloaded
+	Tests that an audio element with an assigned MediaStream ends when the MediaStream becomes inaudible through audio tracks ending
+	Tests that an audio element with an assigned MediaStream ends when the MediaStream becomes inaudible through track removal
+	Tests that the loop attribute has no effect on a media element with an assigned MediaStream
+mediacapture-streams/MediaStream-add-audio-track.https.html
+	Tests that adding a track to a MediaStream works as expected
+mediacapture-streams/MediaStream-audio-only.https.html
+	Tests that a MediaStream with exactly one audio track is returned
+mediacapture-streams/MediaStream-clone.https.html
+	Tests that cloning MediaStream objects works as expected
+	Tests that cloning MediaStreamTrack objects works as expected
 mediacapture-streams/MediaStream-default-permissions-policy.https.html
+	Default "camera" permissions policy ["self"] allows same-origin iframes.
+	Default "camera" permissions policy ["self"] allows the top-level document.
 	Default "camera" permissions policy ["self"] disallows cross-origin iframes.
+	Default "camera;microphone" permissions policy ["self"] allows same-origin iframes.
+	Default "camera;microphone" permissions policy ["self"] allows the top-level document.
 	Default "camera;microphone" permissions policy ["self"] disallows cross-origin iframes.
+	Default "microphone" permissions policy ["self"] allows same-origin iframes.
+	Default "microphone" permissions policy ["self"] allows the top-level document.
 	Default "microphone" permissions policy ["self"] disallows cross-origin iframes.
 	permissions policy "camera" can be disabled in same-origin iframes using "allow" attribute.
+	permissions policy "camera" can be enabled in cross-origin iframes using "allow" attribute.
 	permissions policy "camera;microphone" can be disabled in same-origin iframes using "allow" attribute.
+	permissions policy "camera;microphone" can be enabled in cross-origin iframes using "allow" attribute.
 	permissions policy "microphone" can be disabled in same-origin iframes using "allow" attribute.
+	permissions policy "microphone" can be enabled in cross-origin iframes using "allow" attribute.
+mediacapture-streams/MediaStream-finished-add.https.html
+	Tests that adding a track to an inactive MediaStream is allowed
+mediacapture-streams/MediaStream-gettrackid.https.html
+	Tests that MediaStream.getTrackById works as expected
+mediacapture-streams/MediaStream-id.https.html
+	Tests that a MediaStream with a correct id is returned
+mediacapture-streams/MediaStream-idl.https.html
+	Tests that a MediaStream constructor follows the algorithm set in the spec
+mediacapture-streams/MediaStream-removetrack.https.html
+	Test that removal from a MediaStream fires ended on media elements (audio first)
+	Test that removal from a MediaStream fires ended on media elements (video first)
+	Tests that a removal from a MediaStream works as expected
+mediacapture-streams/MediaStream-supported-by-permissions-policy.html
+	document.permissionsPolicy.features should advertise camera.
+	document.permissionsPolicy.features should advertise microphone.
+mediacapture-streams/MediaStream-video-only.https.html
+	Tests that a MediaStream with at least one video track is returned
+mediacapture-streams/MediaStreamTrack-MediaElement-disabled-audio-is-silence.https.html
+	Tests that a disabled audio track in a MediaStream is rendered as silence
+mediacapture-streams/MediaStreamTrack-MediaElement-disabled-video-is-black.https.html
+	Test that a video element rendering a disabled video track reports correct intrinsic dimensions
+	Test that frames are black for a disabled video track with an enabled clone
+	Tests that a disabled video track in a MediaStream is rendered as blackness
+mediacapture-streams/MediaStreamTrack-applyConstraints.https.html
+	applyConstraints accepts invalid ideal groupID, does not change setting
+	applyConstraints accepts invalid ideal resizeMode, does not change setting
+	applyConstraints rejects attempt to switch device using groupId
+	applyConstraints rejects invalid groupID
+	applyConstraints rejects invalid resizeMode
+	applyConstraints rejects long string groupID
+	applyConstraints rejects long string ideal groupID
+	applyConstraints rejects using both mandatory and specific constraints
+	applyConstraints({"frameRate":{"max":-1}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"frameRate":{"max":0}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"frameRate":{"min":100,"max":10}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"height":{"max":-1}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"height":{"max":0}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"height":{"min":100,"max":10}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"width":{"max":-1}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"width":{"max":0}}) for video user media must fail with OverconstrainedError
+	applyConstraints({"width":{"min":100,"max":10}}) for video user media must fail with OverconstrainedError
 mediacapture-streams/MediaStreamTrack-getCapabilities.https.html
+	Audio device getCapabilities() autoGainControl properly supported.
+	Audio device getCapabilities() autoGainControl property present.
+	Audio device getCapabilities() channelCount properly supported.
+	Audio device getCapabilities() channelCount property present.
+	Audio device getCapabilities() deviceId properly supported.
+	Audio device getCapabilities() deviceId property present.
+	Audio device getCapabilities() echoCancellation properly supported.
+	Audio device getCapabilities() echoCancellation property present.
+	Audio device getCapabilities() groupId properly supported.
+	Audio device getCapabilities() groupId property present.
+	Audio device getCapabilities() latency properly supported.
+	Audio device getCapabilities() latency property present.
+	Audio device getCapabilities() noiseSuppression properly supported.
+	Audio device getCapabilities() noiseSuppression property present.
+	Audio device getCapabilities() sampleRate properly supported.
+	Audio device getCapabilities() sampleRate property present.
+	Audio device getCapabilities() sampleSize properly supported.
+	Audio device getCapabilities() sampleSize property present.
+	Audio device getCapabilities() voiceIsolation properly supported.
+	Audio device getCapabilities() voiceIsolation property present.
+	Audio track getCapabilities() autoGainControl properly supported.
+	Audio track getCapabilities() autoGainControl property present.
+	Audio track getCapabilities() channelCount properly supported.
+	Audio track getCapabilities() channelCount property present.
+	Audio track getCapabilities() deviceId properly supported.
+	Audio track getCapabilities() deviceId property present.
+	Audio track getCapabilities() echoCancellation properly supported.
+	Audio track getCapabilities() echoCancellation property present.
+	Audio track getCapabilities() groupId properly supported.
+	Audio track getCapabilities() groupId property present.
+	Audio track getCapabilities() latency properly supported.
+	Audio track getCapabilities() latency property present.
+	Audio track getCapabilities() noiseSuppression properly supported.
+	Audio track getCapabilities() noiseSuppression property present.
+	Audio track getCapabilities() sampleRate properly supported.
+	Audio track getCapabilities() sampleRate property present.
+	Audio track getCapabilities() sampleSize properly supported.
+	Audio track getCapabilities() sampleSize property present.
+	Audio track getCapabilities() voiceIsolation properly supported.
+	Audio track getCapabilities() voiceIsolation property present.
 	Setup audio InputDeviceInfo getCapabilities() test for autoGainControl
 	Setup audio InputDeviceInfo getCapabilities() test for channelCount
 	Setup audio InputDeviceInfo getCapabilities() test for deviceId
@@ -38,6 +231,16 @@ mediacapture-streams/MediaStreamTrack-getCapabilities.https.html
 	Setup audio InputDeviceInfo getCapabilities() test for sampleRate
 	Setup audio InputDeviceInfo getCapabilities() test for sampleSize
 	Setup audio InputDeviceInfo getCapabilities() test for voiceIsolation
+	Setup audio MediaStreamTrack getCapabilities() test for autoGainControl
+	Setup audio MediaStreamTrack getCapabilities() test for channelCount
+	Setup audio MediaStreamTrack getCapabilities() test for deviceId
+	Setup audio MediaStreamTrack getCapabilities() test for echoCancellation
+	Setup audio MediaStreamTrack getCapabilities() test for groupId
+	Setup audio MediaStreamTrack getCapabilities() test for latency
+	Setup audio MediaStreamTrack getCapabilities() test for noiseSuppression
+	Setup audio MediaStreamTrack getCapabilities() test for sampleRate
+	Setup audio MediaStreamTrack getCapabilities() test for sampleSize
+	Setup audio MediaStreamTrack getCapabilities() test for voiceIsolation
 	Setup video InputDeviceInfo getCapabilities() test for aspectRatio
 	Setup video InputDeviceInfo getCapabilities() test for deviceId
 	Setup video InputDeviceInfo getCapabilities() test for facingMode
@@ -46,12 +249,132 @@ mediacapture-streams/MediaStreamTrack-getCapabilities.https.html
 	Setup video InputDeviceInfo getCapabilities() test for height
 	Setup video InputDeviceInfo getCapabilities() test for resizeMode
 	Setup video InputDeviceInfo getCapabilities() test for width
+	Setup video MediaStreamTrack getCapabilities() test for aspectRatio
+	Setup video MediaStreamTrack getCapabilities() test for deviceId
+	Setup video MediaStreamTrack getCapabilities() test for facingMode
+	Setup video MediaStreamTrack getCapabilities() test for frameRate
+	Setup video MediaStreamTrack getCapabilities() test for groupId
+	Setup video MediaStreamTrack getCapabilities() test for height
+	Setup video MediaStreamTrack getCapabilities() test for resizeMode
+	Setup video MediaStreamTrack getCapabilities() test for width
+	Video device getCapabilities() aspectRatio properly supported.
+	Video device getCapabilities() aspectRatio property present.
+	Video device getCapabilities() deviceId properly supported.
+	Video device getCapabilities() deviceId property present.
+	Video device getCapabilities() facingMode properly supported.
+	Video device getCapabilities() facingMode property present.
+	Video device getCapabilities() frameRate properly supported.
+	Video device getCapabilities() frameRate property present.
+	Video device getCapabilities() groupId properly supported.
+	Video device getCapabilities() groupId property present.
+	Video device getCapabilities() height properly supported.
+	Video device getCapabilities() height property present.
+	Video device getCapabilities() resizeMode properly supported.
+	Video device getCapabilities() resizeMode properly supported. Value: crop-and-scale
+	Video device getCapabilities() resizeMode properly supported. Value: none
+	Video device getCapabilities() resizeMode property present.
+	Video device getCapabilities() width properly supported.
+	Video device getCapabilities() width property present.
+	Video track getCapabilities() aspectRatio properly supported.
+	Video track getCapabilities() aspectRatio property present.
+	Video track getCapabilities() deviceId properly supported.
+	Video track getCapabilities() deviceId property present.
+	Video track getCapabilities() facingMode properly supported.
+	Video track getCapabilities() facingMode property present.
+	Video track getCapabilities() frameRate properly supported.
+	Video track getCapabilities() frameRate property present.
+	Video track getCapabilities() groupId properly supported.
+	Video track getCapabilities() groupId property present.
+	Video track getCapabilities() height properly supported.
+	Video track getCapabilities() height property present.
+	Video track getCapabilities() resizeMode properly supported.
+	Video track getCapabilities() resizeMode properly supported. Value: crop-and-scale
+	Video track getCapabilities() resizeMode properly supported. Value: none
+	Video track getCapabilities() resizeMode property present.
+	Video track getCapabilities() width properly supported.
+	Video track getCapabilities() width property present.
+mediacapture-streams/MediaStreamTrack-getSettings.https.html
+	A device can be opened twice and have the same device ID
+	A device can be opened twice with different resolutions requested
+	Stopped tracks should expose deviceId/groupId
+	aspectRatio is reported by getSettings() for getUserMedia() video tracks
+	autoGainControl is reported by getSettings() for getUserMedia() audio tracks
+	channelCount is reported by getSettings() for getUserMedia() audio tracks
+	deviceId and groupId are correctly reported by getSettings() for all input devices
+	echoCancellation is reported by getSettings() for getUserMedia() audio tracks
+	facingMode is reported by getSettings() for getUserMedia() video tracks
+	frameRate is reported by getSettings() for getUserMedia() video tracks
+	height is reported by getSettings() for getUserMedia() video tracks
+	latency is reported by getSettings() for getUserMedia() audio tracks
+	noiseSuppression is reported by getSettings() for getUserMedia() audio tracks
+	resizeMode is reported by getSettings() for getUserMedia() video tracks
+	sampleRate is reported by getSettings() for getUserMedia() audio tracks
+	sampleSize is reported by getSettings() for getUserMedia() audio tracks
+	voiceIsolation is reported by getSettings() for getUserMedia() audio tracks
+	width is reported by getSettings() for getUserMedia() video tracks
+mediacapture-streams/MediaStreamTrack-id.https.html
+	Tests that distinct mediastream tracks have distinct ids 
+mediacapture-streams/MediaStreamTrack-init.https.html
+	getUserMedia({video:true}) creates a stream with a properly initialized video track
+mediacapture-streams/MediaStreamTrack-transfer-video.https.html
+	MediaStreamTrack transfer to iframe
+mediacapture-streams/MediaStreamTrackEvent-constructor.https.html
+	The MediaStreamTrackEvent instance's track attribute is set.
+	The eventInitDict argument is required
+	The eventInitDict's track member is required.
+mediacapture-streams/enumerateDevices-with-navigation.https.html
+	enumerateDevices with navigation
 mediacapture-streams/historical.https.html
+	MediaStream.onactive should not exist
+	MediaStream.oninactive should not exist
+	Passing MediaStream to URL.createObjectURL() should throw
 	navigator.getUserMedia should not exist
 	navigator.mozGetUserMedia should not exist
 	navigator.webkitGetUserMedia should not exist
 	webkitMediaStream interface should not exist
 mediacapture-streams/idlharness.https.window.html
+	DeviceChangeEvent interface object length
+	DeviceChangeEvent interface object name
+	DeviceChangeEvent interface: attribute devices
+	DeviceChangeEvent interface: attribute userInsertedDevices
+	DeviceChangeEvent interface: existence and properties of interface object
+	DeviceChangeEvent interface: existence and properties of interface prototype object
+	DeviceChangeEvent interface: existence and properties of interface prototype object's "constructor" property
+	DeviceChangeEvent interface: existence and properties of interface prototype object's @@unscopables property
+	InputDeviceInfo interface object length
+	InputDeviceInfo interface object name
+	InputDeviceInfo interface: audioinput must inherit property "getCapabilities()" with the proper type
+	InputDeviceInfo interface: existence and properties of interface object
+	InputDeviceInfo interface: existence and properties of interface prototype object
+	InputDeviceInfo interface: existence and properties of interface prototype object's "constructor" property
+	InputDeviceInfo interface: existence and properties of interface prototype object's @@unscopables property
+	InputDeviceInfo interface: operation getCapabilities()
+	InputDeviceInfo interface: videoinput must inherit property "getCapabilities()" with the proper type
+	InputDeviceInfo must be primary interface of audioinput
+	InputDeviceInfo must be primary interface of videoinput
+	MediaDeviceInfo interface object length
+	MediaDeviceInfo interface object name
+	MediaDeviceInfo interface: attribute deviceId
+	MediaDeviceInfo interface: attribute groupId
+	MediaDeviceInfo interface: attribute kind
+	MediaDeviceInfo interface: attribute label
+	MediaDeviceInfo interface: audioinput must inherit property "deviceId" with the proper type
+	MediaDeviceInfo interface: audioinput must inherit property "groupId" with the proper type
+	MediaDeviceInfo interface: audioinput must inherit property "kind" with the proper type
+	MediaDeviceInfo interface: audioinput must inherit property "label" with the proper type
+	MediaDeviceInfo interface: audioinput must inherit property "toJSON()" with the proper type
+	MediaDeviceInfo interface: default toJSON operation on audioinput
+	MediaDeviceInfo interface: default toJSON operation on videoinput
+	MediaDeviceInfo interface: existence and properties of interface object
+	MediaDeviceInfo interface: existence and properties of interface prototype object
+	MediaDeviceInfo interface: existence and properties of interface prototype object's "constructor" property
+	MediaDeviceInfo interface: existence and properties of interface prototype object's @@unscopables property
+	MediaDeviceInfo interface: operation toJSON()
+	MediaDeviceInfo interface: videoinput must inherit property "deviceId" with the proper type
+	MediaDeviceInfo interface: videoinput must inherit property "groupId" with the proper type
+	MediaDeviceInfo interface: videoinput must inherit property "kind" with the proper type
+	MediaDeviceInfo interface: videoinput must inherit property "label" with the proper type
+	MediaDeviceInfo interface: videoinput must inherit property "toJSON()" with the proper type
 	MediaDevices interface object length
 	MediaDevices interface object name
 	MediaDevices interface: attribute ondevicechange
@@ -64,9 +387,104 @@ mediacapture-streams/idlharness.https.window.html
 	MediaDevices interface: navigator.mediaDevices must inherit property "getSupportedConstraints()" with the proper type
 	MediaDevices interface: navigator.mediaDevices must inherit property "getUserMedia(optional MediaStreamConstraints)" with the proper type
 	MediaDevices interface: navigator.mediaDevices must inherit property "ondevicechange" with the proper type
+	MediaDevices interface: operation enumerateDevices()
 	MediaDevices interface: operation getSupportedConstraints()
 	MediaDevices interface: operation getUserMedia(optional MediaStreamConstraints)
 	MediaDevices must be primary interface of navigator.mediaDevices
+	MediaStream interface object length
+	MediaStream interface object name
+	MediaStream interface: attribute active
+	MediaStream interface: attribute id
+	MediaStream interface: attribute onaddtrack
+	MediaStream interface: attribute onremovetrack
+	MediaStream interface: calling addTrack(MediaStreamTrack) on new MediaStream() with too few arguments must throw TypeError
+	MediaStream interface: calling addTrack(MediaStreamTrack) on stream with too few arguments must throw TypeError
+	MediaStream interface: calling getTrackById(DOMString) on new MediaStream() with too few arguments must throw TypeError
+	MediaStream interface: calling getTrackById(DOMString) on stream with too few arguments must throw TypeError
+	MediaStream interface: calling removeTrack(MediaStreamTrack) on new MediaStream() with too few arguments must throw TypeError
+	MediaStream interface: calling removeTrack(MediaStreamTrack) on stream with too few arguments must throw TypeError
+	MediaStream interface: existence and properties of interface object
+	MediaStream interface: existence and properties of interface prototype object
+	MediaStream interface: existence and properties of interface prototype object's "constructor" property
+	MediaStream interface: existence and properties of interface prototype object's @@unscopables property
+	MediaStream interface: new MediaStream() must inherit property "active" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "addTrack(MediaStreamTrack)" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "clone()" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "getAudioTracks()" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "getTrackById(DOMString)" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "getTracks()" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "getVideoTracks()" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "id" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "onaddtrack" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "onremovetrack" with the proper type
+	MediaStream interface: new MediaStream() must inherit property "removeTrack(MediaStreamTrack)" with the proper type
+	MediaStream interface: operation addTrack(MediaStreamTrack)
+	MediaStream interface: operation clone()
+	MediaStream interface: operation getAudioTracks()
+	MediaStream interface: operation getTrackById(DOMString)
+	MediaStream interface: operation getTracks()
+	MediaStream interface: operation getVideoTracks()
+	MediaStream interface: operation removeTrack(MediaStreamTrack)
+	MediaStream interface: stream must inherit property "active" with the proper type
+	MediaStream interface: stream must inherit property "addTrack(MediaStreamTrack)" with the proper type
+	MediaStream interface: stream must inherit property "clone()" with the proper type
+	MediaStream interface: stream must inherit property "getAudioTracks()" with the proper type
+	MediaStream interface: stream must inherit property "getTrackById(DOMString)" with the proper type
+	MediaStream interface: stream must inherit property "getTracks()" with the proper type
+	MediaStream interface: stream must inherit property "getVideoTracks()" with the proper type
+	MediaStream interface: stream must inherit property "id" with the proper type
+	MediaStream interface: stream must inherit property "onaddtrack" with the proper type
+	MediaStream interface: stream must inherit property "onremovetrack" with the proper type
+	MediaStream interface: stream must inherit property "removeTrack(MediaStreamTrack)" with the proper type
+	MediaStream must be primary interface of new MediaStream()
+	MediaStream must be primary interface of stream
+	MediaStreamTrack interface object length
+	MediaStreamTrack interface object name
+	MediaStreamTrack interface: attribute enabled
+	MediaStreamTrack interface: attribute id
+	MediaStreamTrack interface: attribute kind
+	MediaStreamTrack interface: attribute label
+	MediaStreamTrack interface: attribute muted
+	MediaStreamTrack interface: attribute onended
+	MediaStreamTrack interface: attribute onmute
+	MediaStreamTrack interface: attribute onunmute
+	MediaStreamTrack interface: attribute readyState
+	MediaStreamTrack interface: calling applyConstraints(optional MediaTrackConstraints) on track with too few arguments must throw TypeError
+	MediaStreamTrack interface: existence and properties of interface object
+	MediaStreamTrack interface: existence and properties of interface prototype object
+	MediaStreamTrack interface: existence and properties of interface prototype object's "constructor" property
+	MediaStreamTrack interface: existence and properties of interface prototype object's @@unscopables property
+	MediaStreamTrack interface: operation applyConstraints(optional MediaTrackConstraints)
+	MediaStreamTrack interface: operation clone()
+	MediaStreamTrack interface: operation getCapabilities()
+	MediaStreamTrack interface: operation getConstraints()
+	MediaStreamTrack interface: operation getSettings()
+	MediaStreamTrack interface: operation stop()
+	MediaStreamTrack interface: track must inherit property "applyConstraints(optional MediaTrackConstraints)" with the proper type
+	MediaStreamTrack interface: track must inherit property "clone()" with the proper type
+	MediaStreamTrack interface: track must inherit property "enabled" with the proper type
+	MediaStreamTrack interface: track must inherit property "getCapabilities()" with the proper type
+	MediaStreamTrack interface: track must inherit property "getConstraints()" with the proper type
+	MediaStreamTrack interface: track must inherit property "getSettings()" with the proper type
+	MediaStreamTrack interface: track must inherit property "id" with the proper type
+	MediaStreamTrack interface: track must inherit property "kind" with the proper type
+	MediaStreamTrack interface: track must inherit property "label" with the proper type
+	MediaStreamTrack interface: track must inherit property "muted" with the proper type
+	MediaStreamTrack interface: track must inherit property "onended" with the proper type
+	MediaStreamTrack interface: track must inherit property "onmute" with the proper type
+	MediaStreamTrack interface: track must inherit property "onunmute" with the proper type
+	MediaStreamTrack interface: track must inherit property "readyState" with the proper type
+	MediaStreamTrack interface: track must inherit property "stop()" with the proper type
+	MediaStreamTrack must be primary interface of track
+	MediaStreamTrackEvent interface object length
+	MediaStreamTrackEvent interface object name
+	MediaStreamTrackEvent interface: attribute track
+	MediaStreamTrackEvent interface: existence and properties of interface object
+	MediaStreamTrackEvent interface: existence and properties of interface prototype object
+	MediaStreamTrackEvent interface: existence and properties of interface prototype object's "constructor" property
+	MediaStreamTrackEvent interface: existence and properties of interface prototype object's @@unscopables property
+	MediaStreamTrackEvent interface: trackEvent must inherit property "track" with the proper type
+	MediaStreamTrackEvent must be primary interface of trackEvent
 	Navigator includes NavigatorConcurrentHardware: member names are unique
 	Navigator includes NavigatorContentUtils: member names are unique
 	Navigator includes NavigatorCookies: member names are unique
@@ -76,12 +494,34 @@ mediacapture-streams/idlharness.https.window.html
 	Navigator includes NavigatorPlugins: member names are unique
 	Navigator interface: attribute mediaDevices
 	Navigator interface: navigator must inherit property "mediaDevices" with the proper type
+	OverconstrainedError interface object length
+	OverconstrainedError interface object name
+	OverconstrainedError interface: attribute constraint
+	OverconstrainedError interface: existence and properties of interface object
+	OverconstrainedError interface: existence and properties of interface prototype object
+	OverconstrainedError interface: existence and properties of interface prototype object's "constructor" property
+	OverconstrainedError interface: existence and properties of interface prototype object's @@unscopables property
+	OverconstrainedError interface: new OverconstrainedError("constraint") must inherit property "constraint" with the proper type
+	OverconstrainedError must be primary interface of new OverconstrainedError("constraint")
 	Partial interface MediaDevices: member names are unique
 	Partial interface MediaDevices: original interface defined
 	Partial interface Navigator: member names are unique
 	Partial interface Navigator: original interface defined
 	Partial interface Navigator[2]: member names are unique
 	Partial interface mixin NavigatorID: member names are unique
+	Stringification of audioinput
 	Stringification of navigator.mediaDevices
+	Stringification of new MediaStream()
+	Stringification of new OverconstrainedError("constraint")
+	Stringification of stream
+	Stringification of track
+	Stringification of trackEvent
+	Stringification of videoinput
 	idl_test setup
 	idl_test validation
+mediacapture-streams/overconstrained_error.https.html
+	Error of OverconstrainedError type inherit from DOMException
+	OverconstrainedError class inherits from DOMException
+mediacapture-streams/parallel-capture-requests.https.html
+	getDisplayMedia() and parallel getUserMedia()
+	getUserMedia() and parallel getDisplayMedia()

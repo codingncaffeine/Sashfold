@@ -163,7 +163,7 @@ std::string permission_rows(SitePageContent::Site const& site, SiteRequest const
         std::string const what = "permission=" + permission.name + "&to=";
         html += item(permission.title, { permission.answer == "ask" ? permission.unsaid : std::string() },
             choices(view,
-                { { "ask", permission.name == "notifications" ? "Ask" : "As usual" }, { "allow", "Allow" }, { "block", "Block" } },
+                { { "ask", permission.asked ? "Ask" : "As usual" }, { "allow", "Allow" }, { "block", "Block" } },
                 permission.answer, what));
     }
     if (site.zoom != 0)

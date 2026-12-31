@@ -178,6 +178,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->local_clock = local_clock;
         setup->history_store = history_store;
         setup->site_rules = site_rules;
+        setup->capture_devices = capture_devices;
         setup->extensions = extensions;
         setup->download_list = download_list;
         setup->download_manager = download_manager;
@@ -247,6 +248,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.local_clock = local_clock;
     page.history_store = history_store;
     page.site_rules = site_rules;
+    page.capture_devices = capture_devices;
     page.extensions = extensions;
     page.download_list = download_list;
     page.download_manager = download_manager;
@@ -605,6 +607,25 @@ void Browser::set_notifier(platform::Notifier* notifier)
     m_impl->hear_notifier();
 }
 
+void Browser::set_capture_devices(std::shared_ptr<platform::CaptureDevices> devices, bool watch)
+{
+    m_impl->capture_devices = std::move(devices);
+    m_impl->capture_watch.reset();
+    if (watch) {
+        m_impl->capture_watch = platform::watch_capture_devices([moved = m_impl->capture_moved, waker = m_impl->wake_window] {
+            moved->store(true);
+            if (waker)
+                waker();
+        });
+    }
+    m_impl->tell_pages([devices = m_impl->capture_devices](Browser& page) { page.m_impl->capture_devices = devices; });
+}
+
+std::string Browser::tab_recording(std::size_t index) const
+{
+    return index < m_impl->tabs.size() ? Impl::recording_words(m_impl->tabs[index].recording) : std::string();
+}
+
 void Browser::set_notification_sites(std::map<std::string, bool> sites)
 {
     m_impl->notification_sites = std::move(sites);
@@ -648,6 +669,10 @@ std::string Browser::question() const
         for (std::size_t i = 0; i < m_impl->access_asks.front().lines.size(); ++i)
             words += (i ? "; " : "") + m_impl->access_asks.front().lines[i];
         return words;
+    }
+    if (Impl::Tab const* const tab = m_impl->active_tab()) {
+        if (Impl::CaptureQuestion const* const asked = m_impl->capture_question(*tab))
+            return Impl::site_shown(asked->site) + Impl::capture_words(asked->ask, false);
     }
     std::string const site = notification_question();
     return site.empty() ? site : site + " wants to show notifications";
@@ -1144,7 +1169,7 @@ void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
 std::vector<std::string> Browser::profile_files()
 {
-    return { "zoom.json", "history.json", "settings.json", "newtab.json", "weather.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json",
+    return { "zoom.json", "history.json", "settings.json", "newtab.json", "weather.json", "downloads.json", "site-permissions.json", "capture-names.json", "certificate-exceptions.json",
         "extensions.json" };
 }
 std::string Browser::profile_file(std::string_view name) const
@@ -1163,6 +1188,8 @@ std::string Browser::profile_file(std::string_view name) const
         return m_impl->download_list->json();
     if (name == "site-permissions.json")
         return m_impl->site_rules->permissions_json();
+    if (name == "capture-names.json")
+        return m_impl->site_rules->capture_secrets_json();
     if (name == "certificate-exceptions.json")
         return m_impl->site_rules->certificates_json();
     if (name == "extensions.json")
@@ -1210,6 +1237,8 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
     }
     if (name == "site-permissions.json")
         return m_impl->site_rules->restore_permissions(text);
+    if (name == "capture-names.json")
+        return m_impl->site_rules->restore_capture_secrets(text);
     if (name == "certificate-exceptions.json") {
         if (!m_impl->site_rules->restore_certificates(text))
             return false;
@@ -1238,6 +1267,8 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->download_list->changes();
     if (name == "site-permissions.json")
         return m_impl->site_rules->permissions_changes();
+    if (name == "capture-names.json")
+        return m_impl->site_rules->capture_secrets_changes();
     if (name == "certificate-exceptions.json")
         return m_impl->site_rules->certificates_changes();
     if (name == "extensions.json")
@@ -1398,6 +1429,7 @@ bool Browser::tick()
     m_impl->hear_dialogs();
     bool const chooser_heard = m_impl->hear_chooser() || clipboard_heard || keys_heard;
     bool const desktop_heard = m_impl->hear_desktop();
+    m_impl->hear_capture();
     bool const notices_heard = m_impl->hear_notifier() || chooser_heard || desktop_heard;
     m_impl->sync_extension_pages();
     m_impl->tell_extensions_of_tabs();

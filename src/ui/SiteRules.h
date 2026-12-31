@@ -8,7 +8,11 @@
 //     exceptions made on a certificate warning are;
 //   - what each site may do that sites are otherwise asked about or kept
 //     from: open windows unasked ("pop-ups"), start sound by itself
-//     ("autoplay") — kept in the profile's site-permissions.json;
+//     ("autoplay"), see and hear them ("camera", "microphone") — kept in
+//     the profile's site-permissions.json;
+//   - the secret each site's names for the reader's cameras and microphones
+//     are made from, which goes with the rest of the site's data — kept in
+//     capture-names.json;
 //   - the certificates gone on to from a warning, where the settings have
 //     them kept for later runs — kept in certificate-exceptions.json.
 //
@@ -45,6 +49,7 @@ public:
         std::string_view name;
         std::string_view title;
         std::string_view unsaid; // what happens while the reader has said nothing
+        bool asked = false; // which is that the reader is asked
     };
     static std::vector<Permission> const& permissions();
     Answer answer(std::string_view permission, std::string_view origin) const;
@@ -67,6 +72,17 @@ public:
     bool restore_permissions(std::string_view json);
     std::uint64_t permissions_changes() const;
 
+    // --- The names of cameras and microphones --------------------------------
+    // The site's secret, made when it is first asked for; `now` is when that
+    // is, in seconds. Two sites never have the same.
+    std::string capture_secret(std::string_view origin, std::int64_t now);
+    // Taken away with a site's data (every site's for no origin): those made
+    // since then, all for 0. How many went.
+    std::size_t forget_capture_secrets(std::int64_t since, std::string_view origin = {});
+    std::string capture_secrets_json() const;
+    bool restore_capture_secrets(std::string_view json);
+    std::uint64_t capture_secrets_changes() const;
+
     // --- Certificates gone on to ---------------------------------------------
     // Each a host with the SHA-256 of the certificate it showed, in
     // lower-case hex. The TLS client is told of them elsewhere
@@ -86,6 +102,8 @@ private:
     std::uint64_t m_permission_changes = 0;
     std::vector<std::pair<std::string, std::string>> m_certificates;
     std::uint64_t m_certificate_changes = 0;
+    std::map<std::string, std::pair<std::string, std::int64_t>, std::less<>> m_capture_secrets; // by origin, with when it was made
+    std::uint64_t m_capture_secret_changes = 0;
 };
 
 // Whether a host is this computer or one of a private network — localhost,

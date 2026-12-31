@@ -596,6 +596,8 @@ std::optional<bindings::FrameDocument> frame_document_for(dom::Element const& if
     answer.late_by = opened->response.late_by;
     if (std::string const* const refresh = opened->srcdoc ? nullptr : net::find_header(opened->response.headers, "refresh"))
         answer.refresh = *refresh;
+    if (!opened->srcdoc)
+        answer.permissions_policy = net::joined_header(opened->response.headers, "permissions-policy");
     return answer;
 }
 

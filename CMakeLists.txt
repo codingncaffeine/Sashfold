@@ -104,6 +104,8 @@ add_library(sashfold_core STATIC
   src/bindings/Intersection.cpp
   src/bindings/LayoutOracle.cpp
   src/bindings/Media.cpp
+  src/bindings/MediaStream.cpp
+  src/bindings/PermissionsPolicy.cpp
   src/bindings/WebAudio.cpp
   src/bindings/Eme.cpp
   src/bindings/Mutations.cpp
@@ -316,6 +318,11 @@ add_library(sashfold_core STATIC
   src/paint/Painter.cpp
   src/platform/Clipboard.cpp
   src/platform/AudioVirtual.cpp
+  src/platform/CaptureVirtual.cpp
+  src/ui/CaptureHub.cpp
+  src/media/Constraints.cpp
+  src/media/VoiceMicrophone.cpp
+  src/media/VoiceProcessing.cpp
   src/platform/PulseProtocol.cpp
   src/platform/MemoryWatch.cpp
   src/platform/Notifier.cpp
@@ -577,7 +584,7 @@ if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 if(WIN32)
   target_sources(sashfold_core PRIVATE src/platform/win32/ClipboardWin32.cpp src/platform/win32/RandomWin32.cpp src/platform/win32/NetWin32.cpp src/platform/win32/TlsWin32.cpp src/platform/win32/MemoryWin32.cpp src/platform/win32/ExecutableMemoryWin32.cpp
-    src/platform/win32/WindowWin32.cpp src/platform/win32/FontsWin32.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
+    src/platform/win32/WindowWin32.cpp src/platform/win32/FontsWin32.cpp src/platform/AudioNone.cpp src/platform/CaptureNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
     src/platform/win32/ConfineWin32.cpp src/platform/win32/NotifierWin32.cpp src/platform/win32/CaretBlinkWin32.cpp src/platform/win32/AppearanceWin32.cpp
     src/platform/win32/FileChooserWin32.cpp src/platform/win32/PrintWin32.cpp src/platform/FidoHidNone.cpp
     src/platform/win32/OpenWin32.cpp src/platform/win32/UserFoldersWin32.cpp src/platform/win32/ProcessWin32.cpp
@@ -588,7 +595,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # itself, so the import table stays libc and the language runtime.
   target_sources(sashfold_core PRIVATE src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/FontsPosix.cpp src/platform/linux/Wayland.cpp src/platform/linux/Xkb.cpp
-    src/platform/linux/WindowWayland.cpp src/platform/linux/ClipboardWayland.cpp src/platform/linux/AudioPulse.cpp
+    src/platform/linux/WindowWayland.cpp src/platform/linux/ClipboardWayland.cpp src/platform/linux/AudioPulse.cpp src/platform/linux/PulseConnection.cpp
+    src/platform/linux/CapturePulse.cpp src/platform/linux/CaptureV4l2.cpp src/platform/linux/CaptureWatchLinux.cpp
     src/media/linux/Vp9Accelerators.cpp src/media/linux/VulkanVideo.cpp src/media/linux/Vp9Vulkan.cpp src/media/linux/Vp9Vaapi.cpp
     src/media/linux/H264Accelerators.cpp src/media/linux/H264Vulkan.cpp src/media/linux/H264Vaapi.cpp
     src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp src/platform/linux/AppearanceLinux.cpp
@@ -597,7 +605,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
-    src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
+    src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/platform/CaptureNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
     src/platform/ConfineNone.cpp src/platform/NotifierNone.cpp src/platform/CaretBlinkDefault.cpp src/platform/AppearanceDefault.cpp
     src/platform/FileChooserNone.cpp src/platform/PrintNone.cpp src/platform/FidoHidNone.cpp
     src/platform/OpenFileNone.cpp src/platform/posix/UserFoldersPosix.cpp src/platform/posix/ProcessPosix.cpp

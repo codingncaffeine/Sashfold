@@ -137,8 +137,6 @@ WindowFeatures window_features(std::string_view text)
 
 // --- The desk ------------------------------------------------------------------------------------
 
-namespace {
-
 Realm::Internals& top_of(Realm::Internals& in)
 {
     Realm::Internals* top = &in.main_world();
@@ -146,6 +144,8 @@ Realm::Internals& top_of(Realm::Internals& in)
         top = top->parent_realm;
     return *top;
 }
+
+namespace {
 
 Realm::Internals& desk_of(Realm::Internals& asking)
 {
@@ -177,6 +177,10 @@ Realm::Internals& desk_of(Realm::Internals& asking)
         hooks.image_picture = theirs.image_picture;
         hooks.open_audio = theirs.open_audio;
         hooks.site_permission = theirs.site_permission;
+        hooks.capture = theirs.capture;
+        hooks.ask_capture = theirs.ask_capture;
+        hooks.capture_changed = theirs.capture_changed;
+        hooks.capture_salt = theirs.capture_salt;
         hooks.trace = theirs.trace;
         hooks.device_scale = theirs.device_scale;
         hooks.user_agent = theirs.user_agent;

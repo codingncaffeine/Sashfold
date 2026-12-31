@@ -84,6 +84,7 @@ struct SitePageContent {
         std::string title;
         std::string unsaid; // what happens while the reader has said nothing
         std::string answer; // "allow", "block" or "ask"
+        bool asked = false; // unsaid, the reader is asked
     };
     struct Site {
         std::string origin;

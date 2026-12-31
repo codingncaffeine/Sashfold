@@ -47,10 +47,14 @@ enum class Command : std::uint32_t {
     Reply = 2,
     CreatePlaybackStream = 3,
     DeletePlaybackStream = 4,
+    CreateRecordStream = 5,
     Auth = 8,
     SetClientName = 9,
     DrainPlaybackStream = 12,
     GetPlaybackLatency = 14,
+    GetServerInfo = 20,
+    GetSourceInfoList = 24,
+    Subscribe = 35,
     CorkPlaybackStream = 41,
     FlushPlaybackStream = 42,
     SetSinkInputVolume = 37,
@@ -58,6 +62,8 @@ enum class Command : std::uint32_t {
     Overflow = 62,
     Underflow = 63,
     PlaybackStreamKilled = 64,
+    RecordStreamKilled = 65,
+    SubscribeEvent = 66,
     PlaybackStreamMoved = 78,
     Started = 86,
 };
@@ -106,6 +112,14 @@ public:
     std::optional<std::uint64_t> u64(); // a usec or a 64-bit index
     std::optional<bool> boolean();
     std::optional<std::string> string(); // nothing for a null string
+    struct SampleSpec {
+        std::uint8_t format = 0;
+        std::uint8_t channels = 0;
+        std::uint32_t rate = 0;
+    };
+    std::optional<SampleSpec> sample_spec();
+    // The entries of a property list, their values as text.
+    std::vector<std::pair<std::string, std::string>> proplist();
     // Passes over one value of any type, whatever it is.
     bool skip();
     bool ok() const { return m_ok; }

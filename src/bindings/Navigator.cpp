@@ -576,67 +576,6 @@ void install_storage_manager(Realm::Internals& in, js::Object& navigator)
     define_same_object(in, navigator, "storage", "StorageManager");
 }
 
-// --- Permissions ------------------------------------------------------------------------------
-
-void install_permissions(Realm::Internals& in, js::Object& navigator)
-{
-    js::Object* status = define_interface(in, "PermissionStatus", in.prototype("EventTarget"));
-    static constexpr std::string_view status_events[] = { "change" };
-    define_event_handlers(in, *status, status_events);
-    for (std::string_view const name : { "state", "name" }) {
-        define_getter(in, *status, name, [name](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-            if (!this_value.is_object())
-                return interp.throw_type_error("Illegal invocation");
-            return interp.get(this_value, name == "state" ? "__state" : "__name");
-        });
-    }
-    js::Object* permissions = define_interface(in, "Permissions", nullptr);
-    // query(descriptor): the names the registry and the shipping engines
-    // know. Notifications answer what the reader has said of the site
-    // ("prompt" until asked); every other one is denied, since nothing
-    // here asks the reader for it and nothing here has the device.
-    define_promise_operation(in.interpreter, *permissions, "query", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        js::Interpreter::Roots const roots(interp);
-        js::Value const descriptor = js::argument(args, 0);
-        interp.root(descriptor);
-        if (!descriptor.is_object())
-            return reject_type_error(internals, "Failed to execute 'query' on 'Permissions': parameter 1 is not of type 'PermissionDescriptor'.");
-        std::optional<js::Value> const name_value = interp.get(descriptor, "name");
-        if (!name_value)
-            return std::nullopt;
-        if (name_value->is_undefined())
-            return reject_type_error(internals, "Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': Required member is undefined.");
-        std::optional<std::string> const name = internals.to_utf8(*name_value);
-        if (!name)
-            return std::nullopt;
-        static constexpr std::string_view names[] = { "accelerometer", "ambient-light-sensor", "background-fetch", "background-sync", "bluetooth",
-            "camera", "clipboard-read", "clipboard-write", "display-capture", "geolocation", "gyroscope", "idle-detection", "local-fonts",
-            "magnetometer", "microphone", "midi", "nfc", "notifications", "payment-handler", "persistent-storage", "push", "screen-wake-lock",
-            "storage-access", "top-level-storage-access", "window-management", "xr-spatial-tracking" };
-        bool known = false;
-        for (std::string_view const one : names)
-            known = known || one == *name;
-        if (!known)
-            return reject_type_error(internals, "Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value '" + *name + "' is not a valid enum value of type PermissionName.");
-        // The strings go in under a guard: a value made in an argument list
-        // before the key is allocated is held by nothing yet.
-        js::Heap::NoCollect const no_collect(interp.heap());
-        auto* made = interp.heap().allocate<EventTargetObject>(internals.prototype("PermissionStatus"));
-        interp.root(js::Value::object(made));
-        std::string state = "denied";
-        if (*name == "notifications") {
-            state = notification_permission(internals);
-            if (state == "default")
-                state = "prompt";
-        }
-        made->put(interp.key("__state"), internals.string(state), 0);
-        made->put(interp.key("__name"), internals.string(*name), 0);
-        return resolved_promise(interp, js::Value::object(made));
-    });
-    define_same_object(in, navigator, "permissions", "Permissions");
-}
-
 // --- Geolocation ------------------------------------------------------------------------------
 
 // Every request is refused, in a task, through the error callback: the
@@ -710,47 +649,6 @@ void install_geolocation(Realm::Internals& in, js::Object& navigator)
     define_same_object(in, navigator, "geolocation", "Geolocation");
 }
 
-// --- Media Capture and Streams: navigator.mediaDevices --------------------------------------
-
-void install_media_devices(Realm::Internals& in, js::Object& navigator)
-{
-    js::Interpreter& interpreter = in.interpreter;
-    js::Object* devices = define_interface(in, "MediaDevices", in.prototype("EventTarget"));
-    static constexpr std::string_view device_events[] = { "devicechange" };
-    define_event_handlers(in, *devices, device_events);
-    define_operation(interpreter, *devices, "enumerateDevices", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        return resolved_promise(interp, js::Value::object(interp.new_array()));
-    });
-    define_operation(interpreter, *devices, "getSupportedConstraints", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        return js::Value::object(interp.new_object());
-    });
-    // getUserMedia: a request with neither audio nor video is a TypeError;
-    // any other is refused — no camera or microphone is opened here, and
-    // the reader is not asked (NotAllowedError, §10.2).
-    define_promise_operation(interpreter, *devices, "getUserMedia", 0, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        js::Value const constraints = js::argument(args, 0);
-        if (!constraints.is_undefined() && !constraints.is_object())
-            return reject_type_error(internals, "Failed to execute 'getUserMedia' on 'MediaDevices': parameter 1 is not of type 'MediaStreamConstraints'.");
-        std::optional<js::Value> const audio = member(interp, constraints, "audio");
-        std::optional<js::Value> const video = member(interp, constraints, "video");
-        if (!audio || !video)
-            return std::nullopt;
-        if (!js::Interpreter::to_boolean(*audio) && !js::Interpreter::to_boolean(*video))
-            return reject_type_error(internals, "Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested");
-        return reject_with(internals, "NotAllowedError", "Permission denied");
-    });
-    define_operation(interpreter, *devices, "getDisplayMedia", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        return reject_with(internals_of(interp), "NotAllowedError", "Permission denied");
-    });
-    define_getter(in, navigator, "mediaDevices", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        return js::Value::object(same_object(internals, "navigator.mediaDevices", [&] {
-            return internals.interpreter.heap().allocate<EventTargetObject>(internals.prototype("MediaDevices"));
-        }));
-    });
-}
-
 // --- Screen Wake Lock, Credential Management, and the operations ----------------------------
 
 void install_wake_lock(Realm::Internals& in, js::Object& navigator)
@@ -819,7 +717,8 @@ void install_navigator_objects(Realm::Internals& in, js::Object& navigator)
     install_storage_manager(in, navigator);
     install_permissions(in, navigator);
     install_geolocation(in, navigator);
-    install_media_devices(in, navigator);
+    if (secure_context(in))
+        install_media_devices(in, navigator);
     install_wake_lock(in, navigator);
     install_clipboard(in);
     define_getter(in, navigator, "clipboard", [](js::Interpreter& interp, js::Value const&, Args) -> Native {

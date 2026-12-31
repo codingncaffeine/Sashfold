@@ -2192,6 +2192,14 @@ struct Runner {
             browser.set_notifier(&notifier);
             browser.set_on_raise_window([this](std::string const& token) { raised.push_back(token.empty() ? "-" : token); });
             settle();
+        } else if (command == "capture-devices") {
+            // `capture-devices`: the machine has cameras and microphones
+            // from here on, none of which is there.
+            browser.set_capture_devices(platform::virtual_capture_devices(clock_ms.reader()), false);
+        } else if (command == "assert-recording") {
+            // `assert-recording [words]`: what the tab in front says its
+            // page is recording with.
+            expect_equal("assert-recording", browser.tab_recording(browser.active_tab()), argument);
         } else if (command == "assert-raised") {
             // `assert-raised <token>,<token>…` (or `none`): each time the
             // window was brought to the front for a notice, with the token
@@ -2203,7 +2211,8 @@ struct Runner {
         } else if (command == "assert-question") {
             // `assert-question [<site>]`: the site whose question the bar
             // under the toolbar asks; with no site, that there is no bar.
-            expect_equal("assert-question", browser.notification_question(), argument);
+            std::string const site = browser.notification_question(); // the site alone, where that is what asks
+            expect_equal("assert-question", site.empty() ? browser.question() : site, argument);
             if (browser.chrome_layout().permission_bar.is_empty() != argument.empty())
                 fail("assert-question: the bar is " + std::string(argument.empty() ? "there" : "not there"));
         } else if (command == "assert-asks") {

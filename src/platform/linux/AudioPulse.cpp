@@ -1,18 +1,15 @@
 #include "platform/Audio.h"
-#include "platform/PulseProtocol.h"
+#include "platform/linux/PulseConnection.h"
 #include "platform/SoundClock.h"
 
 #include "core/TraceClock.h"
 
 #include <algorithm>
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <deque>
-#include <cstring>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -20,13 +17,8 @@
 #include <utility>
 #include <vector>
 
-#include <fcntl.h>
-#include <poll.h>
 #include <sys/eventfd.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <sys/time.h>
-#include <sys/un.h>
 #include <unistd.h>
 
 // Sound on Linux: the sound server's native protocol over its own socket,
@@ -65,56 +57,13 @@ constexpr int latency_query_ms[] = { 17, 23, 29, 37, 41 };
 // the rest on their own side, where it can be thrown away at once.
 constexpr double target_buffer_seconds = 0.2;
 constexpr double smallest_request_seconds = 0.02;
+// How long the server may take to answer before the stream is given up.
+constexpr std::chrono::minutes longest_wait { 15 };
 
 std::string environment(char const* name)
 {
     char const* const value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
-}
-
-// Where the server listens: what the environment names, else the socket in
-// this session's runtime directory.
-std::string server_path()
-{
-    std::string named = environment("PULSE_SERVER");
-    if (!named.empty()) {
-        // "unix:/path", or a bare path. Anything else (a host for the
-        // network transport) is not ours to speak.
-        if (named.starts_with("unix:"))
-            named = named.substr(5);
-        if (!named.empty() && named.front() == '/') {
-            std::size_t const comma = named.find(' ');
-            return comma == std::string::npos ? named : named.substr(0, comma);
-        }
-        return {};
-    }
-    std::string const runtime = environment("XDG_RUNTIME_DIR");
-    if (runtime.empty())
-        return {};
-    return runtime + "/pulse/native";
-}
-
-// The secret every client of this session shares with the server. A server
-// that asks for none is happy with an empty one.
-std::vector<std::uint8_t> read_cookie()
-{
-    std::string path = environment("PULSE_COOKIE");
-    if (path.empty()) {
-        std::string const home = environment("HOME");
-        if (home.empty())
-            return {};
-        path = home + "/.config/pulse/cookie";
-    }
-    int const fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0)
-        return {};
-    std::vector<std::uint8_t> cookie(256);
-    ssize_t const read_bytes = ::read(fd, cookie.data(), cookie.size());
-    ::close(fd);
-    if (read_bytes <= 0)
-        return {};
-    cookie.resize(static_cast<std::size_t>(read_bytes));
-    return cookie;
 }
 
 class PulseDevice final : public AudioDevice {
@@ -244,185 +193,13 @@ private:
         m_failed.store(true);
     }
 
-    // --- the socket, all of it on this thread ------------------------------------------
-
-    bool connect_socket()
-    {
-        std::string const path = server_path();
-        if (path.empty()) {
-            fail("no sound server socket is named by the environment");
-            return false;
-        }
-        sockaddr_un address {};
-        address.sun_family = AF_UNIX;
-        if (path.size() + 1 > sizeof address.sun_path) {
-            fail("the sound server's socket path is too long");
-            return false;
-        }
-        std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
-        m_socket = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (m_socket < 0) {
-            fail("no socket for the sound server: " + std::string(std::strerror(errno)));
-            return false;
-        }
-        if (::connect(m_socket, reinterpret_cast<sockaddr const*>(&address), sizeof address) != 0) {
-            fail("the sound server did not answer at " + path + ": " + std::string(std::strerror(errno)));
-            return false;
-        }
-        int const flags = ::fcntl(m_socket, F_GETFL, 0);
-        ::fcntl(m_socket, F_SETFL, flags | O_NONBLOCK);
-        return true;
-    }
-
-    void send(std::vector<std::uint8_t> const& packet)
-    {
-        m_outgoing.insert(m_outgoing.end(), packet.begin(), packet.end());
-    }
-
-    // Writes what the socket will take; false once it has gone.
-    bool flush_outgoing()
-    {
-        while (!m_outgoing.empty()) {
-            ssize_t const written = ::send(m_socket, m_outgoing.data(), m_outgoing.size(), MSG_NOSIGNAL);
-            if (written > 0) {
-                m_outgoing.erase(m_outgoing.begin(), m_outgoing.begin() + written);
-                continue;
-            }
-            if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-                return true;
-            fail("the sound server stopped listening: " + std::string(std::strerror(errno)));
-            return false;
-        }
-        return true;
-    }
-
-    // Waits for one whole reply to the serial given, dispatching whatever
-    // else arrives; used only for the handshake.
-    std::optional<std::vector<std::uint8_t>> await_reply(std::uint32_t serial)
-    {
-        for (int turns = 0; turns < 1000 && !m_stop.load(); ++turns) {
-            if (!flush_outgoing())
-                return std::nullopt;
-            while (std::optional<Packet> packet = next_packet()) {
-                if (packet->header.channel != command_channel)
-                    continue;
-                Reader reader(packet->payload);
-                std::optional<std::uint32_t> const command = reader.u32();
-                std::optional<std::uint32_t> const answered = reader.u32();
-                if (!command || !answered)
-                    continue;
-                if (*command == static_cast<std::uint32_t>(Command::Error) && *answered == serial) {
-                    std::optional<std::uint32_t> const code = reader.u32();
-                    fail("the sound server refused the stream (error " + std::to_string(code.value_or(0)) + ")");
-                    return std::nullopt;
-                }
-                if (*command == static_cast<std::uint32_t>(Command::Reply) && *answered == serial) {
-                    std::vector<std::uint8_t> const rest(packet->payload.begin() + static_cast<std::ptrdiff_t>(packet->payload.size() - reader.remaining()),
-                        packet->payload.end());
-                    return rest;
-                }
-            }
-            if (!receive_more(1000))
-                return std::nullopt;
-        }
-        fail("the sound server did not answer");
-        return std::nullopt;
-    }
-
-    struct Packet {
-        Header header;
-        std::vector<std::uint8_t> payload;
-    };
-
-    // One whole packet out of what has arrived, if there is one.
-    std::optional<Packet> next_packet()
-    {
-        std::optional<Header> const header = read_header(m_incoming);
-        if (!header)
-            return std::nullopt;
-        if (m_incoming.size() < header_size + header->length)
-            return std::nullopt;
-        Packet packet;
-        packet.header = *header;
-        packet.payload.assign(m_incoming.begin() + header_size, m_incoming.begin() + header_size + static_cast<std::ptrdiff_t>(header->length));
-        m_incoming.erase(m_incoming.begin(), m_incoming.begin() + header_size + static_cast<std::ptrdiff_t>(header->length));
-        return packet;
-    }
-
-    // Waits up to `wait_ms` for the socket or a wake, and reads what came.
-    bool receive_more(int wait_ms)
-    {
-        pollfd fds[2] {};
-        fds[0].fd = m_socket;
-        fds[0].events = POLLIN | (m_outgoing.empty() ? 0 : POLLOUT);
-        fds[1].fd = m_wake;
-        fds[1].events = POLLIN;
-        int const ready = ::poll(fds, m_wake >= 0 ? 2 : 1, wait_ms);
-        if (ready < 0 && errno != EINTR) {
-            fail("the sound server's socket failed: " + std::string(std::strerror(errno)));
-            return false;
-        }
-        if (m_wake >= 0 && (fds[1].revents & POLLIN) != 0) {
-            std::uint64_t counter = 0;
-            [[maybe_unused]] ssize_t const read_bytes = ::read(m_wake, &counter, sizeof counter);
-        }
-        if ((fds[0].revents & (POLLERR | POLLHUP)) != 0) {
-            fail("the sound server closed the connection");
-            return false;
-        }
-        if ((fds[0].revents & POLLIN) != 0) {
-            std::uint8_t buffer[16384];
-            for (;;) {
-                ssize_t const got = ::recv(m_socket, buffer, sizeof buffer, 0);
-                if (got > 0) {
-                    m_incoming.insert(m_incoming.end(), buffer, buffer + got);
-                    if (static_cast<std::size_t>(got) < sizeof buffer)
-                        break;
-                    continue;
-                }
-                if (got == 0) {
-                    fail("the sound server closed the connection");
-                    return false;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK)
-                    break;
-                if (errno == EINTR)
-                    continue;
-                fail("the sound server's socket failed: " + std::string(std::strerror(errno)));
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool handshake()
     {
-        std::vector<std::uint8_t> const cookie = read_cookie();
-        Writer auth(Command::Auth, m_serial);
-        auth.u32(protocol_version).arbitrary(cookie);
-        send(auth.packet());
-        std::optional<std::vector<std::uint8_t>> reply = await_reply(m_serial++);
-        if (!reply)
-            return false;
-        Reader version_reader(*reply);
-        m_server_version = version_reader.u32().value_or(0);
-        if (m_server_version < 13) {
-            fail("the sound server speaks too old a protocol (" + std::to_string(m_server_version) + ")");
+        // (Its own thread waits, and gives up when the stream is let go.)
+        if (!m_connection->open() || !m_connection->greet(m_name, "video", &m_stop, longest_wait)) {
+            fail(m_connection->error());
             return false;
         }
-
-        std::vector<std::pair<std::string, std::string>> properties {
-            { "application.name", m_name },
-            { "application.id", "com.sashfold.Sashfold" },
-            { "application.process.binary", "sashfold" },
-            { "media.role", "video" },
-        };
-        Writer client_name(Command::SetClientName, m_serial);
-        client_name.proplist(properties);
-        send(client_name.packet());
-        if (!await_reply(m_serial++))
-            return false;
-
         // The stream itself. The fields are the protocol's, in its order;
         // everything we do not ask to be chosen for us is left invalid so
         // the server sizes its own buffer.
@@ -442,7 +219,8 @@ private:
             { "media.name", m_name },
             { "media.role", "video" },
         };
-        Writer stream(Command::CreatePlaybackStream, m_serial);
+        std::uint32_t const serial = m_connection->next_serial();
+        Writer stream(Command::CreatePlaybackStream, serial);
         stream.sample_spec(SampleFormat::Float32Le, channels, m_format.rate)
             .channel_map(map)
             .u32(invalid_index) // the default sink
@@ -465,10 +243,12 @@ private:
             .boolean(false) // the volume is the stream's own, not the sink's
             .boolean(false) // not passed through untouched
             .u8(0); // no format of our own to offer: the sample spec says it
-        send(stream.packet());
-        std::optional<std::vector<std::uint8_t>> const created = await_reply(m_serial++);
-        if (!created)
+        m_connection->send(stream.packet());
+        std::optional<std::vector<std::uint8_t>> const created = m_connection->reply_to(serial, &m_stop, longest_wait);
+        if (!created) {
+            fail(m_connection->error());
             return false;
+        }
         Reader reader(*created);
         std::optional<std::uint32_t> const index = reader.u32();
         std::optional<std::uint32_t> const sink_input = reader.u32();
@@ -506,7 +286,7 @@ private:
                 m_clock.written_seconds = static_cast<double>(m_written_frames) / static_cast<double>(m_format.rate);
             }
             std::span<std::uint8_t const> const bytes(reinterpret_cast<std::uint8_t const*>(samples.data()), samples.size() * sizeof(float));
-            send(block_packet(m_stream, bytes));
+            m_connection->send(block_packet(m_stream, bytes));
         }
     }
 
@@ -514,10 +294,10 @@ private:
     {
         ::timeval now {};
         ::gettimeofday(&now, nullptr);
-        Writer query(Command::GetPlaybackLatency, m_serial);
+        m_latency_serial = m_connection->next_serial();
+        Writer query(Command::GetPlaybackLatency, m_latency_serial);
         query.u32(m_stream).timeval(static_cast<std::uint32_t>(now.tv_sec), static_cast<std::uint32_t>(now.tv_usec));
-        send(query.packet());
-        m_latency_serial = m_serial++;
+        m_connection->send(query.packet());
     }
 
     void handle(Packet const& packet)
@@ -585,7 +365,8 @@ private:
 
     void run()
     {
-        if (!connect_socket() || !handshake())
+        m_connection.emplace(m_wake);
+        if (!handshake())
             return;
         auto next_query = std::chrono::steady_clock::now();
         std::size_t queries = 0;
@@ -604,43 +385,42 @@ private:
                 wanted_paused = m_paused_wanted;
             }
             if (flushed) {
-                Writer flush_request(Command::FlushPlaybackStream, m_serial++);
+                Writer flush_request(Command::FlushPlaybackStream, m_connection->next_serial());
                 flush_request.u32(m_stream);
-                send(flush_request.packet());
+                m_connection->send(flush_request.packet());
             }
             if (paused) {
-                Writer cork(Command::CorkPlaybackStream, m_serial++);
+                Writer cork(Command::CorkPlaybackStream, m_connection->next_serial());
                 cork.u32(m_stream).boolean(wanted_paused);
-                send(cork.packet());
+                m_connection->send(cork.packet());
             }
             if (volume) {
                 std::vector<std::uint32_t> const volumes(m_format.channels, wanted_volume);
-                Writer set_volume(Command::SetSinkInputVolume, m_serial++);
+                Writer set_volume(Command::SetSinkInputVolume, m_connection->next_serial());
                 set_volume.u32(m_sink_input).cvolume(volumes);
-                send(set_volume.packet());
+                m_connection->send(set_volume.packet());
             }
             feed();
-            if (!flush_outgoing())
+            if (!m_connection->flush())
                 break;
             auto const now = std::chrono::steady_clock::now();
             if (now >= next_query) {
                 next_query = now + std::chrono::milliseconds(latency_query_ms[queries++ % std::size(latency_query_ms)]);
                 ask_for_latency();
-                if (!flush_outgoing())
+                if (!m_connection->flush())
                     break;
             }
             // Until the server says something, there is something for it,
             // or the next asking is due.
             auto const until_query = std::chrono::duration_cast<std::chrono::milliseconds>(next_query - now).count();
-            if (!receive_more(static_cast<int>(std::clamp<long long>(until_query + 1, 1, 20))))
+            if (!m_connection->receive(static_cast<int>(std::clamp<long long>(until_query + 1, 1, 20))))
                 break;
-            while (std::optional<Packet> const packet = next_packet())
+            while (std::optional<Packet> const packet = m_connection->next())
                 handle(*packet);
         }
-        if (m_socket >= 0) {
-            ::close(m_socket);
-            m_socket = -1;
-        }
+        if (!m_connection->error().empty())
+            fail(m_connection->error());
+        m_connection->close();
     }
 
     std::string m_name;
@@ -672,15 +452,11 @@ private:
     bool m_paused_pending = false;
     bool m_flush_pending = false;
 
-    int m_socket = -1;
     int m_wake = -1;
-    std::vector<std::uint8_t> m_incoming;
-    std::vector<std::uint8_t> m_outgoing;
-    std::uint32_t m_serial = 0;
+    std::optional<Connection> m_connection; // the thread's
     std::uint32_t m_latency_serial = 0xFFFFFFFFu;
     std::uint32_t m_stream = 0;
     std::uint32_t m_sink_input = 0;
-    std::uint32_t m_server_version = 0;
     std::string m_error;
     std::atomic<bool> m_failed { false };
     std::atomic<bool> m_stop { false };

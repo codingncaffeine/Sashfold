@@ -291,6 +291,11 @@ std::uint8_t spinner_coverage(int phase, int size, int x, int y)
     return mask_of(spinner_drawing(phase), size)[static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)];
 }
 
+void draw_recording_sign(Bitmap& target, Rect const& box)
+{
+    target.fill_round_rect(box, box.width / 2, Color::rgb(0xe5, 0x39, 0x35));
+}
+
 void draw_spinner(Bitmap& target, Rect const& box, int size, Color color, int phase)
 {
     if (size <= 0 || size > 256 || color.a == 0)

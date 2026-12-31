@@ -1674,6 +1674,27 @@ struct Realm::Internals {
         js::Value callback;
     };
     std::vector<NotificationAsk> notification_asks;
+    // MediaStream.cpp: the live tracks made here and the PermissionStatus
+    // objects (each takes itself out as it goes: only one with listeners is
+    // kept by being here); what waits for the page to be seen; whether this
+    // document has captured from a camera or a microphone, which is what
+    // tells it more of them; the key its groups' names are made with; what
+    // the devices were when last looked at; what it is recording; and, for
+    // the page's own document, the secret of a page whose host keeps none
+    // and how many of its documents are recording.
+    std::vector<js::Object*> media_tracks;
+    std::vector<js::Object*> permission_statuses;
+    std::vector<std::function<void()>> waiting_to_be_seen;
+    bool camera_exposed = false;
+    bool microphone_exposed = false;
+    std::string capture_group_key;
+    std::string capture_devices_seen;
+    std::string capture_secret;
+    CaptureUse capture_use; // this document's own
+    // What waits for an answer of the host's, by number (MediaStream.cpp).
+    std::map<std::uint64_t, std::shared_ptr<void>> capture_answers;
+    std::uint64_t next_capture_answer = 1;
+    int capturing[3] = {}; // the page's documents using a camera, a microphone, a screen
     std::map<std::uint64_t, js::Object*> shown_notifications;
     // WebAuthn.cpp: the navigator.credentials.create() and .get() calls that
     // are waiting for a ceremony, by the realm's number for each.
@@ -2946,6 +2967,24 @@ void attach_storage(Realm::Internals&);
 // Notifications.cpp: Notification, with the permission denied.
 void install_notifications(Realm::Internals&);
 void trace_notifications(Realm::Internals&, js::Tracer&);
+// MediaStream.cpp: MediaStream, MediaStreamTrack and what goes with them;
+// navigator.mediaDevices, in a secure context; navigator.permissions; what a
+// collection keeps of them; the page seen again; and a document unloading,
+// which lets go of every device.
+void install_media_streams(Realm::Internals&);
+void install_media_devices(Realm::Internals&, js::Object& navigator);
+void install_permissions(Realm::Internals&, js::Object& navigator);
+void trace_media_streams(Realm::Internals&, js::Tracer&);
+void media_streams_seen(Realm::Internals&);
+void end_media_streams(Realm::Internals&);
+// PermissionsPolicy.cpp: whether the document may use a feature, and
+// document.permissionsPolicy.
+bool feature_enabled(Realm::Internals&, std::string_view feature);
+void install_permissions_policy(Realm::Internals&);
+// A page's own document, from any of its frames' (Auxiliary.cpp); and a
+// document with all of the frames under it, itself first (Notifications.cpp).
+Realm::Internals& top_of(Realm::Internals&);
+void each_realm_under(Realm::Internals&, std::vector<Realm::Internals*>& out);
 // WebAuthn.cpp: navigator.credentials (Credential Management) with the
 // public-key credential type of Web Authentication, put on the navigator
 // of a secure context; the waiting calls a collection keeps; and a document
@@ -3476,6 +3515,8 @@ std::string ascii_upper(std::string_view);
 std::uint32_t to_unsigned_long(double);
 // The HTML "space characters" split of a token list attribute.
 std::vector<std::string> split_tokens(std::string_view);
+// A random UUID in its string form (Window.cpp).
+std::string random_uuid();
 std::string join_tokens(std::vector<std::string> const&);
 
 // The origin a script reads off a URL (URL.origin, a link's origin): the

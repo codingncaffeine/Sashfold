@@ -396,6 +396,26 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         SiteRules::Answer const answer = rules->answer(permission, origin);
         return answer == SiteRules::Answer::Allow ? 1 : answer == SiteRules::Answer::Block ? -1 : 0;
     };
+    // The cameras and microphones: who may use them is asked of the reader,
+    // and a sign on the tab says while they are in use. A private tab's
+    // site has names for them that end with the page.
+    hooks.capture = capture_devices;
+    if (is_web_scheme(url.scheme)) {
+        bool const kept = !is_private(container);
+        hooks.ask_capture = [this, document, site = url.serialize_origin(), kept](bindings::CaptureAsk const& ask, std::function<void(std::optional<bool>)> done) {
+            ask_about_capture(document, { site, ask, std::move(done), kept });
+        };
+        if (kept) {
+            hooks.capture_salt = [this, rules = site_rules](std::string_view origin) { return rules->capture_secret(origin, unix_now()); };
+        }
+    }
+    tab.recording = {};
+    hooks.capture_changed = [this, document](bindings::CaptureUse const& use) {
+        if (Tab* const owner = tab_of(document)) {
+            owner->recording = use;
+            dirty.mark();
+        }
+    };
     hooks.write_clipboard = [this](bindings::ClipboardItems const& items) {
         write_clipboard_content(platform::ClipboardContent { items.text, items.html, items.png });
     };

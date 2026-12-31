@@ -168,12 +168,14 @@ html/semantics/embedded-content/media-elements/event_volumechange.html
 	setting audio.muted to false when false by default will not fire volumechange
 	setting audio.muted to true when true by default will not fire volumechange
 	setting audio.volume fires volumechange
+	setting audio.volume/muted before load will not fire volumechange
 	setting audio.volume/muted repeatedly fires volumechange repeatedly
 	setting audio.volume/muted to the same value does not fire volumechange
 	setting video.muted fires volumechange
 	setting video.muted to false when false by default will not fire volumechange
 	setting video.muted to true when true by default will not fire volumechange
 	setting video.volume fires volumechange
+	setting video.volume/muted before load will not fire volumechange
 	setting video.volume/muted repeatedly fires volumechange repeatedly
 	setting video.volume/muted to the same value does not fire volumechange
 html/semantics/embedded-content/media-elements/historical.html
@@ -335,6 +337,9 @@ html/semantics/embedded-content/media-elements/loading-the-media-resource/autopl
 	autoplay (set last) overrides preload "none"
 html/semantics/embedded-content/media-elements/loading-the-media-resource/load-events-networkState.html
 	NETWORK_NO_SOURCE
+html/semantics/embedded-content/media-elements/loading-the-media-resource/load-removes-queued-error-event.html
+	video error event with load()
+	video error event with src resource
 html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-insert-before.html
 	inserting another source before the candidate
 html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-remove-addEventListener.html
@@ -549,6 +554,8 @@ html/semantics/embedded-content/media-elements/readyState_during_playing.html
 html/semantics/embedded-content/media-elements/readyState_initial.html
 	audio.readyState - default state
 	video.readyState - default state
+html/semantics/embedded-content/media-elements/src_object_blob.html
+	HTMLMediaElement.srcObject blob
 html/semantics/embedded-content/media-elements/src_reflects_attribute_not_source_elements.html
 	audio.src - reflection test
 	video.src - reflection test

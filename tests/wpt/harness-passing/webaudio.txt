@@ -88,8 +88,13 @@ webaudio/idlharness.https.window.html
 	AudioContext interface object name
 	AudioContext interface: attribute baseLatency
 	AudioContext interface: attribute outputLatency
+	AudioContext interface: calling createMediaStreamSource(MediaStream) on context with too few arguments must throw TypeError
+	AudioContext interface: calling createMediaStreamTrackSource(MediaStreamTrack) on context with too few arguments must throw TypeError
 	AudioContext interface: context must inherit property "baseLatency" with the proper type
 	AudioContext interface: context must inherit property "close()" with the proper type
+	AudioContext interface: context must inherit property "createMediaStreamDestination()" with the proper type
+	AudioContext interface: context must inherit property "createMediaStreamSource(MediaStream)" with the proper type
+	AudioContext interface: context must inherit property "createMediaStreamTrackSource(MediaStreamTrack)" with the proper type
 	AudioContext interface: context must inherit property "outputLatency" with the proper type
 	AudioContext interface: context must inherit property "resume()" with the proper type
 	AudioContext interface: context must inherit property "suspend()" with the proper type
@@ -98,6 +103,9 @@ webaudio/idlharness.https.window.html
 	AudioContext interface: existence and properties of interface prototype object's "constructor" property
 	AudioContext interface: existence and properties of interface prototype object's @@unscopables property
 	AudioContext interface: operation close()
+	AudioContext interface: operation createMediaStreamDestination()
+	AudioContext interface: operation createMediaStreamSource(MediaStream)
+	AudioContext interface: operation createMediaStreamTrackSource(MediaStreamTrack)
 	AudioContext interface: operation resume()
 	AudioContext interface: operation suspend()
 	AudioContext must be primary interface of context
@@ -162,6 +170,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioNode, optional unsigned long, optional unsigned long) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -179,6 +188,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling connect(AudioParam, optional unsigned long) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -196,6 +206,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling disconnect(AudioNode) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling disconnect(AudioNode) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -213,6 +224,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -230,6 +242,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioNode, unsigned long, unsigned long) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -247,6 +260,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling disconnect(AudioParam) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling disconnect(AudioParam) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -264,6 +278,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(AudioParam, unsigned long) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -281,6 +296,7 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: calling disconnect(unsigned long) on new DynamicsCompressorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(unsigned long) on new GainNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(unsigned long) on new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) with too few arguments must throw TypeError
+	AudioNode interface: calling disconnect(unsigned long) on new MediaStreamAudioDestinationNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(unsigned long) on new OscillatorNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(unsigned long) on new PannerNode(context) with too few arguments must throw TypeError
 	AudioNode interface: calling disconnect(unsigned long) on new StereoPannerNode(context) with too few arguments must throw TypeError
@@ -484,6 +500,21 @@ webaudio/idlharness.https.window.html
 	AudioNode interface: new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) must inherit property "disconnect(unsigned long)" with the proper type
 	AudioNode interface: new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) must inherit property "numberOfInputs" with the proper type
 	AudioNode interface: new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) must inherit property "numberOfOutputs" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "channelCount" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "channelCountMode" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "channelInterpretation" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "connect(AudioNode, optional unsigned long, optional unsigned long)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "connect(AudioParam, optional unsigned long)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "context" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect()" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect(AudioNode)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect(AudioNode, unsigned long)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect(AudioNode, unsigned long, unsigned long)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect(AudioParam)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect(AudioParam, unsigned long)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "disconnect(unsigned long)" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "numberOfInputs" with the proper type
+	AudioNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "numberOfOutputs" with the proper type
 	AudioNode interface: new OscillatorNode(context) must inherit property "channelCount" with the proper type
 	AudioNode interface: new OscillatorNode(context) must inherit property "channelCountMode" with the proper type
 	AudioNode interface: new OscillatorNode(context) must inherit property "channelInterpretation" with the proper type
@@ -830,6 +861,28 @@ webaudio/idlharness.https.window.html
 	IIRFilterNode interface: new IIRFilterNode(context, {feedforward: [1], feedback: [1]}) must inherit property "getFrequencyResponse(Float32Array, Float32Array, Float32Array)" with the proper type
 	IIRFilterNode interface: operation getFrequencyResponse(Float32Array, Float32Array, Float32Array)
 	IIRFilterNode must be primary interface of new IIRFilterNode(context, {feedforward: [1], feedback: [1]})
+	MediaStreamAudioDestinationNode interface object length
+	MediaStreamAudioDestinationNode interface object name
+	MediaStreamAudioDestinationNode interface: attribute stream
+	MediaStreamAudioDestinationNode interface: existence and properties of interface object
+	MediaStreamAudioDestinationNode interface: existence and properties of interface prototype object
+	MediaStreamAudioDestinationNode interface: existence and properties of interface prototype object's "constructor" property
+	MediaStreamAudioDestinationNode interface: existence and properties of interface prototype object's @@unscopables property
+	MediaStreamAudioDestinationNode interface: new MediaStreamAudioDestinationNode(context) must inherit property "stream" with the proper type
+	MediaStreamAudioDestinationNode must be primary interface of new MediaStreamAudioDestinationNode(context)
+	MediaStreamAudioSourceNode interface object length
+	MediaStreamAudioSourceNode interface object name
+	MediaStreamAudioSourceNode interface: attribute mediaStream
+	MediaStreamAudioSourceNode interface: existence and properties of interface object
+	MediaStreamAudioSourceNode interface: existence and properties of interface prototype object
+	MediaStreamAudioSourceNode interface: existence and properties of interface prototype object's "constructor" property
+	MediaStreamAudioSourceNode interface: existence and properties of interface prototype object's @@unscopables property
+	MediaStreamTrackAudioSourceNode interface object length
+	MediaStreamTrackAudioSourceNode interface object name
+	MediaStreamTrackAudioSourceNode interface: existence and properties of interface object
+	MediaStreamTrackAudioSourceNode interface: existence and properties of interface prototype object
+	MediaStreamTrackAudioSourceNode interface: existence and properties of interface prototype object's "constructor" property
+	MediaStreamTrackAudioSourceNode interface: existence and properties of interface prototype object's @@unscopables property
 	MessagePort includes MessageEventTarget: member names are unique
 	OfflineAudioContext interface object length
 	OfflineAudioContext interface object name
@@ -946,6 +999,7 @@ webaudio/idlharness.https.window.html
 	Stringification of new DynamicsCompressorNode(context)
 	Stringification of new GainNode(context)
 	Stringification of new IIRFilterNode(context, {feedforward: [1], feedback: [1]})
+	Stringification of new MediaStreamAudioDestinationNode(context)
 	Stringification of new OfflineAudioContext(1, 1, sample_rate)
 	Stringification of new OscillatorNode(context)
 	Stringification of new PannerNode(context)
@@ -1671,10 +1725,18 @@ webaudio/the-audio-api/the-audiocontext-interface/audiocontext-rendersizehint.ht
 	AudioContext with "default" hint
 	AudioContext with "hardware" hint
 	AudioContext with no hint hint
+webaudio/the-audio-api/the-audiocontext-interface/audiocontext-sinkid-constructor.https.html
+	Setting sinkId with a valid device identifier at construction should succeed.
+webaudio/the-audio-api/the-audiocontext-interface/audiocontext-sinkid-setsinkid.https.html
+	setSinkId() with a valid device identifier and setting the same ID should succeed.
+webaudio/the-audio-api/the-audiocontext-interface/audiocontext-sinkid-state-change.https.html
+	Calling setSinkId() on a suspended AudioContext should fire only sink change events.
 webaudio/the-audio-api/the-audiocontext-interface/audiocontext-state-change-after-close.http.window.html
 	Call close on a closed AudioContext
 	Call resume on a closed AudioContext
 	Call suspend on a closed AudioContext
+webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume-close.html
+	testOfflineAudioContext
 webaudio/the-audio-api/the-audiocontext-interface/audiocontextoptions.html
 	  balanced baseLatency is greater than or equal to 0.0026666666666666666.
 	  context = new AudioContext() did not throw an exception.
@@ -2329,6 +2391,7 @@ webaudio/the-audio-api/the-audioparam-interface/audioparam-nominal-range.html
 	  GainNode.gain.minValue is equal to -3.4028234663852886e+38.
 	  GainNode.gain.minValue is read-only is equal to true.
 	  IIRFilterNode has no AudioParams as expected
+	  MediaStreamAudioDestinationNode has no AudioParams as expected
 	  Nominal ranges for AudioParam(s) of AudioBufferSourceNode are correct
 	  Nominal ranges for AudioParam(s) of AudioListener are correct
 	  Nominal ranges for AudioParam(s) of ConstantSourceNode are correct
@@ -2409,6 +2472,7 @@ webaudio/the-audio-api/the-audioparam-interface/audioparam-nominal-range.html
 	< [Offline createPeriodicWave] All assertions passed. (total 1 assertions)
 	< [Offline createScriptProcessor] All assertions passed. (total 1 assertions)
 	< [Offline createWaveShaper] All assertions passed. (total 1 assertions)
+	< [Online createMediaStreamDestination] All assertions passed. (total 1 assertions)
 	< [automation] All assertions passed. (total 1 assertions)
 	< [initialize] All assertions passed. (total 2 assertions)
 	< [verifyTests] All assertions passed. (total 1 assertions)
@@ -2456,6 +2520,7 @@ webaudio/the-audio-api/the-audioparam-interface/audioparam-nominal-range.html
 	Executing "Offline createScriptProcessor"
 	Executing "Offline createStereoPanner"
 	Executing "Offline createWaveShaper"
+	Executing "Online createMediaStreamDestination"
 	Executing "automation"
 	Executing "initialize"
 	Executing "verifyTests"
@@ -3904,8 +3969,17 @@ webaudio/the-audio-api/the-iirfilternode-interface/test-iirfilternode.html
 	more than 20 feedback coefficients can not be used
 	more than 20 feedforward coefficients can not be used
 	the first feedback coefficient must be non-zero
+webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/closed-audiocontext-construction.html
+	Constructing MediaStreamAudioDestinationNode on a closed AudioContext succeeds
 webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/ctor-mediastreamaudiodestination.html
 	AudioContext can be created without throwing
+	MediaStreamAudioDestinationNode applies channelCount from options
+	MediaStreamAudioDestinationNode: default constructor behavior
+webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-ctor.html
+	MediaStreamAudioSourceNode created with constructor and MediaStream with no tracks
+	MediaStreamAudioSourceNode created with constructor and MediaStream with only a video track
+	MediaStreamAudioSourceNode created with factory method and MediaStream with no tracks
+	MediaStreamAudioSourceNode created with the factory method and MediaStream with only a video track
 webaudio/the-audio-api/the-offlineaudiocontext-interface/ctor-offlineaudiocontext.html
 	  c = new OfflineAudioContext{"length":1,"sampleRate":8000,"numberOfChannels":7}) did not throw an exception.
 	  c = new OfflineAudioContext{"length":1,"sampleRate":8000}) did not throw an exception.

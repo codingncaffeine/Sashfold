@@ -1,4 +1,5 @@
 #include "bindings/Internal.h"
+#include "bindings/MediaStream.h"
 
 // Structured clone (HTML §2.7): a value serialized in the realm of the call
 // into records of C++ data alone — nothing a collection could free while the
@@ -107,6 +108,7 @@ struct SerializedMessage {
         int channel_end = 0;
         std::shared_ptr<ImageBitmapCopy const> bitmap; // a transferred ImageBitmap's pictures
         std::shared_ptr<OffscreenCanvasCopy const> canvas; // a transferred OffscreenCanvas
+        std::shared_ptr<MediaTrackCopy const> track; // a transferred MediaStreamTrack
     };
     std::vector<Record> records;
     // A WebAssembly.Module is serializable but not for storage (WebAssembly
@@ -650,7 +652,7 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
             && static_cast<js::ArrayBufferObject const*>(entry)->is_shared();
         bool const transferable = entry != nullptr && !shared
             && (entry->class_id() == js::Object::Class::ArrayBuffer || dynamic_cast<MessagePortObject*>(entry) != nullptr
-                || image_bitmap_copy(*entry).has_value() || offscreen_canvas_copy(*entry).has_value());
+                || image_bitmap_copy(*entry).has_value() || offscreen_canvas_copy(*entry).has_value() || transferable_media_track(*entry));
         if (!transferable) {
             data_clone_error(in, "Value at index " + std::to_string(i) + " does not have a transferable type.");
             return nullptr;
@@ -701,6 +703,12 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
             }
             holder.canvas = std::make_shared<OffscreenCanvasCopy const>(std::move(*canvas));
             detach_offscreen_canvas(*transfer[i].as_object());
+        } else if (transferable_media_track(*transfer[i].as_object())) {
+            holder.track = take_media_track(*transfer[i].as_object());
+            if (!holder.track) {
+                data_clone_error(in, "MediaStreamTrack at index " + std::to_string(i) + " is already detached.");
+                return nullptr;
+            }
         } else {
             auto& buffer = static_cast<js::ArrayBufferObject&>(*transfer[i].as_object());
             if (buffer.is_detached()) {
@@ -800,6 +808,13 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
             }
             if (holder.canvas) {
                 result.transferred.push_back(interp.root(offscreen_canvas_from_copy(target, *holder.canvas)));
+                continue;
+            }
+            if (holder.track) {
+                std::optional<js::Value> const track = media_track_from_copy(target, *holder.track);
+                if (!track)
+                    return deserialization_failed(target);
+                result.transferred.push_back(interp.root(*track));
                 continue;
             }
             std::optional<double> maximum;

@@ -46,6 +46,7 @@
 #include "net/RequestOwner.h"
 #include "paint/Painter.h"
 #include "platform/Appearance.h"
+#include "platform/Capture.h"
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
 #include "platform/MemoryWatch.h"
@@ -428,6 +429,15 @@ struct Browser::Impl {
         std::string pressed_for; // the site the reader's press lets the extension onto
         std::shared_ptr<PageAnswer> answer;
     };
+    // What a page asks the reader for before it may record, and what is to
+    // be told of the answer.
+    struct CaptureQuestion {
+        std::string site; // its origin
+        bindings::CaptureAsk ask;
+        std::function<void(std::optional<bool>)> done;
+        bool kept = true; // the answer holds for the site from then on
+    };
+
     struct Tab {
         std::vector<HistoryEntry> history;
         std::size_t index = 0;
@@ -563,6 +573,10 @@ struct Browser::Impl {
         // The site whose page here has asked to show notifications, while
         // the reader has not answered: the question's bar is this tab's.
         std::string permission_ask;
+        // Its page's questions for a camera, a microphone or a screen, in
+        // the order asked, and what it is recording with now.
+        std::vector<CaptureQuestion> capture_questions;
+        bindings::CaptureUse recording;
         // What the document here has asked of the reader with alert() and
         // its like: how many times, and whether they had enough of it.
         int dialogs_asked = 0;
@@ -966,6 +980,7 @@ struct Browser::Impl {
         std::shared_ptr<Bitmap const> favicon;
         std::string favicon_key;
         bool fullscreen = false; // an element of the page is shown full screen
+        bindings::CaptureUse recording;
         bool modal = false; // a menu of the page's is open, or its link hints: the keys are its
         bool menu_open = false;
         std::string find_status; // "3 of 12", for the bar the shell draws
@@ -1320,6 +1335,7 @@ struct Browser::Impl {
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
         std::shared_ptr<SiteRules> site_rules;
+        std::shared_ptr<platform::CaptureDevices> capture_devices;
         std::shared_ptr<ext::Store> extensions;
         std::shared_ptr<DownloadList> download_list;
         std::shared_ptr<DownloadManager> download_manager;
@@ -2325,6 +2341,10 @@ struct Browser::Impl {
     // What the reader has said of single sites (ui/SiteRules.h): one store,
     // the shell's and every page's.
     std::shared_ptr<SiteRules> site_rules = std::make_shared<SiteRules>();
+    // The cameras and microphones, and whether some have come or gone.
+    std::shared_ptr<platform::CaptureDevices> capture_devices;
+    std::shared_ptr<std::atomic<bool>> capture_moved = std::make_shared<std::atomic<bool>>(false);
+    std::unique_ptr<platform::CaptureWatch> capture_watch;
     // The reader's extensions (ext/Store.h): one list for the window and
     // every page's engine, which the add-ons page reads and changes.
     std::shared_ptr<ext::Store> extensions = std::make_shared<ext::Store>();
@@ -3679,6 +3699,25 @@ struct Browser::Impl {
 
     // What the reader has said of `site`, as a page reads it.
     std::string notification_state(std::string const& site) const;
+
+    // The question of a tab's for a camera or a microphone: the first whose
+    // page is still there to be answered. Null when it asks none.
+    CaptureQuestion const* capture_question(Tab const& tab) const;
+    void ask_about_capture(dom::Document const* document, CaptureQuestion question);
+    void show_capture_question(std::size_t tab, CaptureQuestion question);
+    // Allowed or blocked, which is kept for the site (not for a screen, nor
+    // from a private tab), or neither: the bar closed.
+    void answer_capture_question(std::size_t tab, std::optional<bool> allowed);
+    // What the site's rules say to the question by now, if they do.
+    std::optional<bool> capture_answer_known(CaptureQuestion const& question) const;
+    // The reader has said something new of a site's cameras or microphones:
+    // the questions that settles are answered, and every page hears.
+    void capture_rules_changed();
+    void hear_capture();
+    void stop_recording(Tab& tab);
+    // " wants to use your camera and microphone", or said shorter.
+    static std::string capture_words(bindings::CaptureAsk const& ask, bool briefly);
+    static std::string recording_words(bindings::CaptureUse const& use);
 
     // The question a tab is asking: its page asked, and the tab is still
     // on that site. Null when it asks none.

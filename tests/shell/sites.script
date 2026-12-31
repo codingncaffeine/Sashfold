@@ -12,7 +12,7 @@ assert-site-mark secure
 
 # The dot is a button: the gist, and each permission to change in place.
 press-chrome site
-assert-menu (The connection is secure) | Certificate issued by Sashfold Test Intermediate | - | Cookies and site data | Notifications > | Pop-ups > | Sound that starts by itself > | - | Site settings
+assert-menu (The connection is secure) | Certificate issued by Sashfold Test Intermediate | - | Cookies and site data | Notifications > | Camera > | Microphone > | Pop-ups > | Sound that starts by itself > | - | Site settings
 menu Pop-ups
 assert-menu *As usual | Allow | Block
 key Escape
@@ -71,9 +71,9 @@ assert-notification-sites https://sashfold.test=blocked
 navigate about:site?site=https://sashfold.test&permission=notifications&to=ask
 assert-notification-sites
 # A permission that is none, and an answer that is none, change nothing.
-navigate about:site?site=https://sashfold.test&permission=camera&to=allow
+navigate about:site?site=https://sashfold.test&permission=geolocation&to=allow
 navigate about:site?site=https://sashfold.test&permission=popups&to=always
-assert-profile-file-lacks site-permissions.json camera
+assert-profile-file-lacks site-permissions.json geolocation
 assert-profile-file-lacks site-permissions.json popups
 
 # Its cookies and what it stored, with their sizes; one cookie deleted, then
@@ -122,7 +122,7 @@ open http://plain.test/site-plain.html
 assert-title Plain
 assert-site-mark Not secure
 press-chrome site
-assert-menu (Not secure: this site uses plain HTTP) | - | Cookies and site data | Notifications > | Pop-ups > | Sound that starts by itself > | - | Site settings
+assert-menu (Not secure: this site uses plain HTTP) | - | Cookies and site data | Notifications > | Camera > | Microphone > | Pop-ups > | Sound that starts by itself > | - | Site settings
 key Escape
 open http://localhost/site-plain.html
 assert-title Plain
@@ -191,7 +191,7 @@ click-text Proceed
 assert-title Plain
 assert-site-mark Not secure
 press-chrome site
-assert-menu (Not secure: you went on past a certificate warning) | - | Cookies and site data | Notifications > | Pop-ups > | Sound that starts by itself > | - | Site settings
+assert-menu (Not secure: you went on past a certificate warning) | - | Cookies and site data | Notifications > | Camera > | Microphone > | Pop-ups > | Sound that starts by itself > | - | Site settings
 menu Site settings
 assert-title selfsigned.test
 assert-text Certificate exception

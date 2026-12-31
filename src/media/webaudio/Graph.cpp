@@ -365,10 +365,15 @@ int Node::computed_channels(int, std::vector<Bus const*> const& sources) const
     return max;
 }
 
-Bus const& Node::output(int index, std::int64_t quantum_index)
+void Node::pull(std::int64_t quantum_index)
 {
     if (m_rendered != quantum_index)
         render(quantum_index);
+}
+
+Bus const& Node::output(int index, std::int64_t quantum_index)
+{
+    pull(quantum_index);
     return m_outputs[static_cast<std::size_t>(index)];
 }
 
@@ -446,7 +451,7 @@ void Graph::render_quantum(std::vector<float>& out, int channels)
         std::shared_ptr<Node> const node = w.lock();
         if (!node)
             return true;
-        (void)node->output(0, q);
+        node->pull(q);
         return false;
     });
     ++m_quantum;

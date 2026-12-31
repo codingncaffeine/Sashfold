@@ -360,6 +360,9 @@ std::size_t Browser::Impl::clear_shared_storage(std::int64_t since, std::string_
     std::string_view only_container, bool areas, bool databases)
 {
     note_storage_times();
+    // The names a site knows the reader's cameras by are data of its own.
+    if (areas && !private_only && only_container.empty())
+        site_rules->forget_capture_secrets(since, only_origin);
     std::set<std::string> cleared;
     std::int64_t const now = unix_now();
     // Whether a store's key — its container, a line break, its origin —

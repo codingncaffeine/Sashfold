@@ -96,6 +96,8 @@ Realm::Internals* speaking_realm(Realm::Internals& in)
     return top;
 }
 
+}
+
 // `in` and the realms of every frame under it, at any depth.
 void each_realm_under(Realm::Internals& in, std::vector<Realm::Internals*>& out)
 {
@@ -104,8 +106,6 @@ void each_realm_under(Realm::Internals& in, std::vector<Realm::Internals*>& out)
         if (frame.realm)
             each_realm_under(frame.realm->internals(), out);
     }
-}
-
 }
 
 void install_notifications(Realm::Internals& in)

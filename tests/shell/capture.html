@@ -1,0 +1,29 @@
+<!doctype html>
+<title>ready</title>
+<body>
+<button id="both">Both</button> <button id="camera">Camera</button> <button id="finish">Stop</button> <button id="names">Names</button>
+<video id="video" width="160" height="120" muted></video>
+<script>
+const say = word => { document.title += ', ' + word; };
+let stream = null;
+async function record(constraints) {
+    try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        for (const track of stream.getTracks())
+            track.onended = () => say(track.kind + ' ended');
+        video.srcObject = stream;
+        await video.play();
+        say(stream.getTracks().map(track => track.kind).join('+') + ' ' + video.videoWidth + 'x' + video.videoHeight);
+    } catch (error) {
+        say(error.name);
+    }
+}
+both.onclick = () => record({ audio: true, video: true });
+camera.onclick = () => record({ video: { width: 320, height: 240 } });
+finish.onclick = () => { stream.getTracks().forEach(track => track.stop()); say('stopped'); };
+names.onclick = async () => {
+    const list = await navigator.mediaDevices.enumerateDevices();
+    const permission = (await navigator.permissions.query({ name: 'camera' })).state;
+    say(permission + ' ' + list.filter(device => device.label).length + ' of ' + list.length);
+};
+</script>
