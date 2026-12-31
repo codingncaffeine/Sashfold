@@ -239,6 +239,7 @@ struct ExtensionContext {
     bool content = false; // its scripts in a page of the web: the part of the API such a script has
     bool service_worker = false; // a background that its manifest calls a service worker
     bool user_script = false; // a world for user scripts: messages to the extension, and nothing else
+    bool alone = false; // and one that has no part of the API
     // What a page of its is shown as, for extension.getViews: "tab", "popup",
     // "sidebar", or empty for one shown nowhere; and the tab it is in.
     std::string view;
@@ -996,6 +997,11 @@ public:
     // extension, an event of the API. Nothing where the page is no
     // extension's.
     void extension_event(std::string_view json);
+    // A user script of an extension's is about to run in `user`, one of its
+    // worlds over this one's document: the extension's script here that
+    // prepares such worlds hears of it, with what was registered along with
+    // the script, as JSON.
+    void before_user_script(Realm& user, std::string_view metadata);
     // Scripts an extension sends in, run one after the other as scripts of
     // this world, and the value of the last handed to `done`: as the JSON
     // text of its plain data, or `cloned`, as the text of a structured

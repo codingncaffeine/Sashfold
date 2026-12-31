@@ -465,6 +465,7 @@ struct Browser::Impl {
             std::shared_ptr<ExtensionMember> member; // null for one that may send and hear no messages
             bindings::Realm* world = nullptr;
             bindings::Realm* frame = nullptr; // the frame whose document it is over; null: the page's own
+            bool prepares = false; // the extension's user_scripts.api_script has run in it
         };
         std::vector<ContentWorld> content_worlds;
         // The documents of the page that extensions' own scripts have gone

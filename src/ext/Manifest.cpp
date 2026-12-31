@@ -346,6 +346,10 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::vector<std::s
         } else if (key == "page_action") {
             if (value.is_object())
                 manifest.page_action = button_of(value);
+        } else if (key == "user_scripts") {
+            manifest.user_scripts = value.is_object();
+            if (value.is_object())
+                manifest.user_scripts_api = path_of(value.get("api_script"));
         } else if (key == "content_scripts") {
             if (!value.is_array())
                 continue;

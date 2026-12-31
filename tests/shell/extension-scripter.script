@@ -1,0 +1,34 @@
+# User scripts that an extension registers one by one, each in a world of its
+# own that the extension's script prepares first. The fixture is
+# tests/fixtures/extensions/scripter.
+resize 1000 700
+extensions-folder
+extension-tests -
+test-extension normal ../fixtures/extensions/scripter
+assert-test-said "problems":[]}
+settle
+settle
+assert-test-said "registered"
+
+open extension-scripter.html
+assert-title Scripted page
+settle
+assert-test-said runs=1 meta=first2 given=true own=Error:An unexpected apiScript error occurred theirs=TypeError:for the user script text=string:plain leaks=Error:Return value not accessible to the userScript assigns=Error:An unexpected apiScript error occurred later=answer:true laterLeak=Return value not accessible to the userScript laterFail=An unexpected apiScript error occurred nested=3:false:three:true:true:true:true
+assert-test-said same=true eval=undefinedundefinedundefined copy=1from the extensiontrue page=redundefined changed=blue given=data,undefined,undefined,true,3,called,worked out,true,true,,,true,set:5
+# The other script has a world of its own, without the first one's names.
+assert-test-said "world","undefined,"
+page-script console.log("page:" + settings.color + typeof echo + typeof ownName)
+assert-console page:blueundefinedundefined
+assert-test-unsaid "pass":false
+
+# Unregistered, it runs in no page that comes; the other one still does.
+test-extension-message scripter@fixtures.test ["unregister"]
+settle
+assert-test-said "unregistered"
+page-script settings = null
+reload
+settle
+settle
+page-script console.log("later:" + settings.color)
+assert-console later:red
+assert-test-unsaid "pass":false

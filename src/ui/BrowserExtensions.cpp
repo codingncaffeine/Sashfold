@@ -2713,7 +2713,7 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
     // what is for another runs in the default one.
     std::string const users = installed.id + "/user/";
     std::string named = user_world ? users + *user_world : installed.id;
-    if (user_world && !user_world->empty()) {
+    if (user_world && !user_world->empty() && !user_world->starts_with("_")) {
         auto const of_users = [&](Tab::ContentWorld const& content) { return content.frame == inner && content.extension.starts_with(users); };
         bool const there = std::any_of(tab.content_worlds.begin(), tab.content_worlds.end(),
             [&](Tab::ContentWorld const& content) { return of_users(content) && content.extension == named; });
@@ -2749,6 +2749,9 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
         : nullptr;
     bindings::ExtensionContext context;
     context.user_script = user_world.has_value();
+    // (A script of Firefox's sees past its view of the page without the API.)
+    context.alone = !speaks;
+    bool const sees_past = !speaks && installed.flavor == ext::Flavor::Firefox;
     context.id = installed.id;
     context.base_address = installed.base_address();
     context.redirect_address = ext::identity_redirect_address(installed.id, installed.flavor == ext::Flavor::Firefox);
@@ -2797,7 +2800,7 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
             hooks.world_policy->add_header(*policy, false);
         }
         if (!speaks) {
-            hooks.extension = nullptr;
+            hooks.extension = sees_past ? std::function([context] { return std::optional<bindings::ExtensionContext>(context); }) : nullptr;
             hooks.extension_message = nullptr;
             hooks.extension_frame = nullptr;
             hooks.extension_call = nullptr;
@@ -2822,7 +2825,7 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
     });
     tab.content_worlds.push_back({ named, member, &world, inner });
     // (A world that may not send messages has `chrome` all the same.)
-    if (!speaks)
+    if (!speaks && !user_world->starts_with("_"))
         world.run("Object.defineProperty(globalThis, 'chrome', { value: {}, writable: true, configurable: true });", installed.base_address());
     return world;
 }
@@ -2991,6 +2994,22 @@ void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Rea
             }
             if (script.run_at != when)
                 continue;
+            if (registered.prepared) {
+                // The extension's own script comes first, once a document,
+                // and then hears of this one's world.
+                bindings::Realm& own = content_world(tab, installed, loaded, inner, holder);
+                auto const at = std::find_if(tab.content_worlds.begin(), tab.content_worlds.end(), [&](Tab::ContentWorld const& one) { return one.world == &own; });
+                std::string const& api = loaded->manifest.user_scripts_api;
+                if (at != tab.content_worlds.end() && !at->prepares) {
+                    at->prepares = true;
+                    if (std::optional<std::string> const source = api.empty() ? std::nullopt : loaded->package.read_text(api))
+                        own.run(*source, installed.base_address() + api);
+                }
+                if (!tab.realm)
+                    return;
+                bindings::Realm& prepared = content_world(tab, installed, loaded, inner, holder, user_world);
+                own.before_user_script(prepared, registered.metadata);
+            }
             for (ext::RegisteredScript::Part const& part : registered.js) {
                 std::optional<std::string> const source = text_of(part, false);
                 if (!source || !tab.realm)

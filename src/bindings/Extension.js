@@ -2529,15 +2529,41 @@ if (asksFor("userScripts") && manifest().manifest_version === 3) {
 // Firefox's older way to the same end: one script a call, which lasts
 // until what the call answered with is told to unregister it.
 if (gecko && manifest().manifest_version === 2) {
-    waiting_namespaces.contentScripts = {
-        register: method(function (options) {
-            return ask("contentScripts.register", { options: options === undefined ? null : options }).then(function (made) {
+    const registering = function (name, word) {
+        return function (options, metadata) {
+            return ask(name + ".register", { options, metadata }).then(function (made) {
+                let ended = false;
                 return {
-                    unregister: method(function () { return ask("contentScripts.unregister", { id: made.id }).then(function () {}); }),
+                    unregister: method(function () {
+                        if (ended)
+                            return Promise_.reject(new Error_(word + " script already unregistered"));
+                        ended = true;
+                        return ask(name + ".unregister", { id: made.id }).then(function () {});
+                    }),
                 };
             });
-        }),
+        };
     };
+    const content = registering("contentScripts", "Content");
+    waiting_namespaces.contentScripts = {
+        register: method(function (options) { return content(options === undefined ? null : options); }),
+    };
+    // (The scripts themselves meet the extension's in "The page's own
+    // objects" below.)
+    if (given(manifest().user_scripts)) {
+        const user = registering("userScripts", "User");
+        // (What is wrong with the options themselves is thrown at once.)
+        const register = method(user);
+        const checked = function (options) {
+            for (const name of ["js", "matches"]) {
+                if (options === null || typeof options !== "object" || !given(options[name]))
+                    throw new Error_("Type error for parameter userScriptOptions (Property \"" + name + "\" is required) for userScripts.register.");
+            }
+            const metadata = options.scriptMetadata;
+            return register(options, metadata === undefined ? "null" : JSONStringify(metadata));
+        };
+        waiting_namespaces.userScripts = { register: checked };
+    }
 }
 
 // --- declarativeContent ------------------------------------------------------------
@@ -2699,6 +2725,10 @@ if (bridge.serviceWorker) {
 // So neither side holds the other's. The content script has a proxy
 // (`waived`) for each of the page's objects; what it hands the page through
 // one is the page's own already, or a node, or nothing but an empty object.
+//
+// The same stands between the extension's script and a user script of
+// version 2's userScripts, which has a world to itself: `place` is the page,
+// or such a world, and what the extension's script has of either is a proxy.
 function pageAccess()
 {
     const WeakMap_ = WeakMap;
@@ -2723,11 +2753,22 @@ function pageAccess()
             has(key) { return ReflectApply(weakHas, map, [key]); },
         };
     };
+    const isObject = function (value) { return (typeof value === "object" && value !== null) || typeof value === "function"; };
+    const places = kept(); // a proxy -> the place its object is of
+    const isProxy = function (value) { return isObject(value) && places.has(value); };
+
+// What the extension's script has of one place. `how` is what the place is
+// made with: `toThere` and `toOwn` take a node, an event or a window (and
+// what else both sides have) across; `clone` makes a copy there; `make` an
+// empty object or array; `makeFunction` a function that calls one of ours.
+// `apart` is set for a user script's world.
+function makePlace(how)
+{
     const proxies = kept(); // the page's object -> the content script's proxy for it
+    const views = kept(); // the same, for one seen without what its script did to it (`see`)
     const raws = kept(); // and back
     const opaques = kept(); // an object of ours -> the empty one the page was given for it
     const hidden = kept(); // and back
-    const isObject = function (value) { return (typeof value === "object" && value !== null) || typeof value === "function"; };
 
     // A value of ours as the page may have it.
     const expose = function (value) {
@@ -2735,15 +2776,24 @@ function pageAccess()
             return value;
         if (raws.has(value))
             return raws.get(value);
-        const theirs = bridge.toPage(value);
+        const theirs = how.toThere(value);
         if (theirs !== value)
             return theirs;
         if (!opaques.has(value)) {
-            const empty = ObjectFreeze(bridge.newInPage(false));
+            const empty = ObjectFreeze(how.make(false));
             opaques.set(value, empty);
             hidden.set(empty, value);
         }
         return opaques.get(value);
+    };
+    // Whether it is one the place may have as it is.
+    const accessible = function (value) { return !isObject(value) || raws.has(value) || how.toThere(value) !== value; };
+    // A value put into an object of the place's: a user script's takes none
+    // that it could not have.
+    const placed = function (value) {
+        if (how.apart && !accessible(value))
+            throw new Error_("Not allowed to define cross-origin object as property on [object Object] XrayWrapper");
+        return expose(value);
     };
     const exposeAll = function (list) {
         const out = [];
@@ -2770,38 +2820,41 @@ function pageAccess()
         try {
             return act();
         } catch (error) {
-            throw isOurs(error) ? error : waive(error);
+            throw isOurs(error) ? error : found(error);
         }
     };
-    const described = function (found) {
-        if (found === undefined)
+    // What is read from an object of the page's is the page's own view
+    // still; from a user script's, a node or a window is ours.
+    const found = function (raw) { return how.apart ? arrive(raw) : waive(raw); };
+    const described = function (property, through) {
+        if (property === undefined)
             return undefined;
-        const out = { __proto__: null, enumerable: found.enumerable, configurable: true };
-        if ("value" in found) {
-            out.value = waive(found.value);
-            out.writable = found.writable;
+        const out = { __proto__: null, enumerable: property.enumerable, configurable: true };
+        if ("value" in property) {
+            out.value = through(property.value);
+            out.writable = property.writable;
         } else {
-            out.get = waive(found.get);
-            out.set = waive(found.set);
+            out.get = through(property.get);
+            out.set = through(property.set);
         }
         return out;
     };
-    const handlerFor = function (raw) {
+    const handlerFor = function (raw, through) {
         return {
             __proto__: null,
             get(target, key, receiver) {
                 if (key === "wrappedJSObject")
-                    return receiver;
-                return waive(inPage(function () { return ReflectGet(raw, key, raw); }));
+                    return waive(raw);
+                return through(inPage(function () { return ReflectGet(raw, key, raw); }));
             },
             set(target, key, value) {
-                const theirs = expose(value);
+                const theirs = placed(value);
                 return inPage(function () { return ReflectSet(raw, key, theirs, raw); });
             },
             has(target, key) { return inPage(function () { return ReflectHas(raw, key); }); },
             deleteProperty(target, key) { return inPage(function () { return ReflectDelete(raw, key); }); },
             ownKeys() { return inPage(function () { return ReflectOwnKeys(raw); }); },
-            getPrototypeOf() { return waive(inPage(function () { return ReflectGetPrototypeOf(raw); })); },
+            getPrototypeOf() { return through(inPage(function () { return ReflectGetPrototypeOf(raw); })); },
             setPrototypeOf(target, prototype) {
                 const theirs = expose(prototype);
                 return inPage(function () { return ReflectSetPrototypeOf(raw, theirs); });
@@ -2809,11 +2862,11 @@ function pageAccess()
             isExtensible() { return true; },
             preventExtensions() { return false; },
             getOwnPropertyDescriptor(target, key) {
-                const found = described(inPage(function () { return ReflectGetOwnPropertyDescriptor(raw, key); }));
+                const property = described(inPage(function () { return ReflectGetOwnPropertyDescriptor(raw, key); }), through);
                 // (The proxy's own array has a length that cannot be taken away.)
-                if (found !== undefined && key === "length" && ArrayIsArray(target))
-                    found.configurable = false;
-                return found;
+                if (property !== undefined && key === "length" && ArrayIsArray(target))
+                    property.configurable = false;
+                return property;
             },
             defineProperty(target, key, wanted) {
                 const theirs = { __proto__: null };
@@ -2823,20 +2876,83 @@ function pageAccess()
                 }
                 for (const part of ["value", "get", "set"]) {
                     if (part in wanted)
-                        theirs[part] = expose(wanted[part]);
+                        theirs[part] = placed(wanted[part]);
                 }
                 return inPage(function () { return ReflectDefineProperty(raw, key, theirs); });
             },
             apply(target, on, list) {
                 const self = expose(on);
                 const theirs = exposeAll(list);
-                return waive(inPage(function () { return ReflectApply(raw, self, theirs); }));
+                return through(inPage(function () { return ReflectApply(raw, self, theirs); }));
             },
             construct(target, list) {
                 const theirs = exposeAll(list);
-                return waive(inPage(function () { return ReflectConstruct(raw, theirs); }));
+                return through(inPage(function () { return ReflectConstruct(raw, theirs); }));
             },
         };
+    };
+    const made = function (raw, handler, into) {
+        const target = typeof raw === "function" ? ReflectApply(bind, function () {}, []) : ArrayIsArray(raw) ? [] : {};
+        const proxy = new Proxy_(target, handler);
+        into.set(raw, proxy);
+        raws.set(proxy, raw);
+        places.set(proxy, place);
+        return proxy;
+    };
+    // An object or an array of a user script's as the extension's script is
+    // handed it: the data it holds itself, and otherwise what such an object
+    // has before a script changes it. Its functions and accessors are not
+    // seen, and nothing of a proxy is; `wrappedJSObject` has the rest.
+    const viewOf = function (raw, kind) {
+        const list = ArrayIsArray(raw);
+        const above = list && kind !== "proxy" ? ArrayPrototype : ObjectPrototype;
+        const base = handlerFor(raw, arrive);
+        const own = function (key) { return kind === "proxy" ? undefined : ReflectGetOwnPropertyDescriptor(raw, key); };
+        const shown = function (property) { return property !== undefined && "value" in property && typeof property.value !== "function"; };
+        const handler = {
+            __proto__: null,
+            get(target, key) {
+                if (key === "wrappedJSObject")
+                    return waive(raw);
+                const property = own(key);
+                return shown(property) ? arrive(property.value) : above[key];
+            },
+            has(target, key) {
+                return shown(own(key)) || key in above;
+            },
+            ownKeys() {
+                if (kind === "proxy")
+                    return list ? ["length"] : [];
+                const out = [];
+                for (const key of ReflectOwnKeys(raw)) {
+                    if (shown(own(key)))
+                        ObjectDefineProperty(out, out.length, { value: key, writable: true, enumerable: true, configurable: true });
+                }
+                return out;
+            },
+            getPrototypeOf() { return arrive(kind === "proxy" ? how.objectPrototype : ReflectGetPrototypeOf(raw)); },
+            getOwnPropertyDescriptor(target, key) {
+                if (kind === "proxy")
+                    return list && key === "length" ? { value: 0, writable: true, enumerable: false, configurable: false } : undefined;
+                return shown(own(key)) ? base.getOwnPropertyDescriptor(target, key) : undefined;
+            },
+        };
+        for (const name of ["set", "deleteProperty", "setPrototypeOf", "isExtensible", "preventExtensions", "defineProperty"])
+            handler[name] = base[name];
+        return handler;
+    };
+    const see = function (raw) {
+        if (views.has(raw))
+            return views.get(raw);
+        const kind = bridge.kindOf(raw);
+        return made(raw, kind === "other" ? handlerFor(raw, arrive) : viewOf(raw, kind), views);
+    };
+    // What is had from a user script's object by way of `wrappedJSObject`.
+    const onward = function (raw) {
+        if (!isObject(raw))
+            return raw;
+        const own = how.toOwn(raw);
+        return own !== raw ? own : waive(raw);
     };
     // One of the page's values as the content script may have it.
     function waive(raw)
@@ -2845,33 +2961,26 @@ function pageAccess()
             return raw;
         if (hidden.has(raw))
             return hidden.get(raw);
-        if (!proxies.has(raw)) {
-            const target = typeof raw === "function" ? ReflectApply(bind, function () {}, []) : ArrayIsArray(raw) ? [] : {};
-            const proxy = new Proxy_(target, handlerFor(raw));
-            proxies.set(raw, proxy);
-            raws.set(proxy, raw);
-        }
-        return proxies.get(raw);
+        return proxies.has(raw) ? proxies.get(raw) : made(raw, handlerFor(raw, how.apart ? onward : waive), proxies);
     }
     // One of the page's values as a function of ours is handed it: a node or
     // a window as this world has it.
     const arrive = function (raw) {
         if (!isObject(raw))
             return raw;
-        const own = bridge.toOwn(raw);
-        return own !== raw ? own : waive(raw);
+        const own = how.toOwn(raw);
+        return own !== raw ? own : hidden.has(raw) ? hidden.get(raw) : how.apart ? see(raw) : waive(raw);
+    };
+    const arriveAll = function (list) {
+        const out = [];
+        for (let i = 0; i < list.length; ++i)
+            ObjectDefineProperty(out, i, { value: arrive(list[i]), writable: true, enumerable: true, configurable: true });
+        return out;
     };
     const functionForPage = function (call) {
-        return bridge.functionInPage(function (on, list) {
-            const with_ = [];
-            for (let i = 0; i < list.length; ++i)
-                ObjectDefineProperty(with_, i, { value: arrive(list[i]), writable: true, enumerable: true, configurable: true });
-            return expose(ReflectApply(call, arrive(on), with_));
-        }, call.length);
+        return how.makeFunction(function (on, list) { return expose(ReflectApply(call, arrive(on), arriveAll(list))); }, call.length);
     };
     const rawTarget = function (target) {
-        if (!isObject(target))
-            throw new Error_("Permission denied: the target scope is not an object");
         const raw = expose(target);
         if (hidden.has(raw))
             throw new Error_("Permission denied to create an object in the target scope");
@@ -2888,6 +2997,8 @@ function pageAccess()
         return above === ObjectPrototype || above === null;
     };
     const copied = function (value, options, seen) {
+        if (isProxy(value) && !raws.has(value) && typeof value !== "function" && !ArrayIsArray(value) && ReflectApply(ObjectPrototype.toString, value, []) !== "[object Object]")
+            return how.clone(settled(value));
         if (typeof value === "function" && !raws.has(value)) {
             if (!options.cloneFunctions)
                 throw new Error_("Permission denied to pass a Function via structured clone");
@@ -2896,10 +3007,10 @@ function pageAccess()
         if (!isObject(value))
             return value;
         if (raws.has(value))
-            return bridge.cloneToPage(raws.get(value));
+            return how.clone(how.apart ? settled(value) : raws.get(value));
         if (seen.has(value))
             return seen.get(value);
-        const theirs = bridge.toPage(value);
+        const theirs = how.toThere(value);
         if (theirs !== value) {
             if (!options.wrapReflectors)
                 throw new Error_("Encountered unsupported value type writing stack-scoped structured clone");
@@ -2908,14 +3019,61 @@ function pageAccess()
         const list = ArrayIsArray(value);
         const above = ReflectGetPrototypeOf(value);
         if (!list && above !== ObjectPrototype && above !== null && ReflectApply(ObjectPrototype.toString, value, []) !== "[object Object]")
-            return bridge.cloneToPage(value);
-        const out = bridge.newInPage(list);
+            return how.clone(value);
+        const out = how.make(list);
         seen.set(value, out);
         if (list)
             ReflectSet(out, "length", value.length);
         for (const key of ObjectKeys(value))
             ReflectDefineProperty(out, key, { __proto__: null, value: copied(value[key], options, seen), writable: true, enumerable: true, configurable: true });
         return out;
+    };
+    const place = {
+        raws, accessible, expose, waive, see, arrive, arriveAll,
+        // (By how much of it the page still sees, for one on its way out.)
+        cloned(proxy) { return bridge.unclone(how.cloneOf(raws.get(proxy))); },
+        cloneInto(value, target, options) {
+            rawTarget(target);
+            return waive(copied(value, options === null || typeof options !== "object" ? {} : options, kept()));
+        },
+        exportFunction(call, target, options) {
+            rawTarget(target);
+            const made = raws.has(call) ? raws.get(call) : functionForPage(call);
+            if (options !== null && typeof options === "object" && options.defineAs !== undefined)
+                defineIn(target, options.defineAs, made);
+            return waive(made);
+        },
+        createObjectIn(target, options) {
+            rawTarget(target);
+            const made = how.make(false);
+            if (options !== null && typeof options === "object" && options.defineAs !== undefined)
+                defineIn(target, options.defineAs, made);
+            return waive(made);
+        },
+    };
+    return place;
+}
+
+    const page = makePlace({
+        apart: false,
+        toThere: bridge.toPage,
+        toOwn: bridge.toOwn,
+        clone: bridge.cloneToPage,
+        cloneOf: bridge.clone,
+        make: bridge.newInPage,
+        makeFunction: bridge.functionInPage,
+    });
+    const { raws, waive, arrive } = page;
+    const placeOf = function (target) {
+        if (!isObject(target))
+            throw new Error_("Permission denied: the target scope is not an object");
+        return isProxy(target) ? places.get(target) : page;
+    };
+    const plain = function (value) {
+        if (ArrayIsArray(value))
+            return true;
+        const above = ReflectGetPrototypeOf(value);
+        return above === ObjectPrototype || above === null;
     };
     const define = function (name, value) {
         ObjectDefineProperty(global, name, { value, writable: true, enumerable: false, configurable: true });
@@ -2927,7 +3085,7 @@ function pageAccess()
         const holds = function (one) {
             if (!isObject(one))
                 return false;
-            if (raws.has(one))
+            if (isProxy(one))
                 return true;
             if (seen.has(one) || !plain(one))
                 return false;
@@ -2944,8 +3102,8 @@ function pageAccess()
         const copy = function (one) {
             if (!isObject(one))
                 return one;
-            if (raws.has(one))
-                return bridge.unclone(bridge.clone(raws.get(one)));
+            if (isProxy(one))
+                return places.get(one).cloned(one);
             if (made.has(one) || !plain(one))
                 return made.has(one) ? made.get(one) : one;
             const out = ArrayIsArray(one) ? [] : {};
@@ -2956,26 +3114,16 @@ function pageAccess()
         };
         return copy(value);
     };
-    define("cloneInto", function cloneInto(value, target, options) {
-        rawTarget(target);
-        return waive(copied(value, options === null || typeof options !== "object" ? {} : options, kept()));
-    });
-    define("exportFunction", function exportFunction(call, target, options) {
-        if (typeof call !== "function")
-            throw new Error_("First argument must be a function");
-        rawTarget(target);
-        const made = raws.has(call) ? raws.get(call) : functionForPage(call);
-        if (options !== null && typeof options === "object" && options.defineAs !== undefined)
-            defineIn(target, options.defineAs, made);
-        return waive(made);
-    });
-    define("createObjectIn", function createObjectIn(target, options) {
-        rawTarget(target);
-        const made = bridge.newInPage(false);
-        if (options !== null && typeof options === "object" && options.defineAs !== undefined)
-            defineIn(target, options.defineAs, made);
-        return waive(made);
-    });
+    // (A user script has none of these but what its extension gives it.)
+    if (!bridge.userScript) {
+        define("cloneInto", function cloneInto(value, target, options) { return placeOf(target).cloneInto(value, target, options); });
+        define("exportFunction", function exportFunction(call, target, options) {
+            if (typeof call !== "function")
+                throw new Error_("First argument must be a function");
+            return placeOf(target).exportFunction(call, target, options);
+        });
+        define("createObjectIn", function createObjectIn(target, options) { return placeOf(target).createObjectIn(target, options); });
+    }
     const native = function XPCNativeWrapper(value) { return isObject(value) && raws.has(value) ? arrive(raws.get(value)) : value; };
     native.unwrap = function unwrap(value) {
         const raw = isObject(value) && !raws.has(value) ? bridge.toPage(value) : value;
@@ -2996,6 +3144,210 @@ function pageAccess()
     ObjectDefineProperty(global.EventTarget.prototype, "wrappedJSObject", waived);
     ObjectDefineProperty(global.Event.prototype, "wrappedJSObject", waived);
     ObjectDefineProperty(global, "wrappedJSObject", { get() { return waive(bridge.pageWindow()); }, enumerable: false, configurable: true });
+
+    // --- User scripts, and the script that prepares their worlds ---
+    // (child/ext-userScripts-content.js in Firefox's source is the model.)
+    // What a user script's world hands the extension's world, and no script:
+    // functions that make things here. One of the extension's calls that
+    // fails here is told as [true, what is thrown], so that no error of its
+    // world comes along.
+    if (bridge.userScript) {
+        const outcome = function (told) {
+            if (told[0])
+                throw told[1];
+            return told[1];
+        };
+        const calling = function (call, length) {
+            const made = function (...list) {
+                let told;
+                try {
+                    told = call(this, list);
+                } catch (error) {
+                    throw new Error_("An unexpected apiScript error occurred");
+                }
+                return outcome(told);
+            };
+            ObjectDefineProperty(made, "name", { value: "" });
+            ObjectDefineProperty(made, "length", { value: length });
+            return made;
+        };
+        bridge.openWorld({
+            window: global.window,
+            objectPrototype: ObjectPrototype,
+            isWaived(value) { return raws.has(value); },
+            pageOf(value) { return raws.has(value) ? raws.get(value) : bridge.toPage(value); },
+            waive,
+            own: bridge.toOwn,
+            clone(value) { return bridge.clone(settled(value)); },
+            unclone: bridge.unclone,
+            make(list) { return list ? [] : {}; },
+            calling,
+            error(words) { return new Error_(words); },
+            later(begin) { return new Promise_(function (resolve, reject) { begin(resolve, reject); }); },
+            // A property that is worked out when it is first read.
+            lazy(object, name, work) {
+                const settle = function (on, value) {
+                    ReflectDefineProperty(on, name, { __proto__: null, value, writable: true, enumerable: true, configurable: true });
+                };
+                ReflectDefineProperty(object, name, {
+                    __proto__: null,
+                    get: calling(function () {
+                        const told = work();
+                        if (!told[0])
+                            settle(object, told[1]);
+                        return told;
+                    }, 0),
+                    set(value) { settle(object, value); },
+                    enumerable: true,
+                    configurable: true,
+                });
+            },
+        });
+        return;
+    }
+    const prepares = manifest().manifest_version === 2 && given(manifest().user_scripts) && given(manifest().user_scripts.api_script);
+    if (!prepares)
+        return;
+    const beforeScript = makeEvent();
+    api.userScripts = { onBeforeScript: beforeScript.event };
+    const PromiseThen = Promise.prototype.then;
+    const worlds = kept();
+    const worldOf = function (theirs) {
+        if (worlds.has(theirs))
+            return worlds.get(theirs);
+        const place = makePlace({
+            apart: true,
+            // One of the page's objects is the page's for both; a node or a
+            // window each has as its own.
+            toThere(value) {
+                if (raws.has(value))
+                    return theirs.waive(raws.get(value));
+                const pages = bridge.toPage(value);
+                return pages === value ? value : theirs.own(pages);
+            },
+            toOwn(value) {
+                const pages = theirs.pageOf(value);
+                return pages === value ? value : theirs.isWaived(value) ? waive(pages) : bridge.toOwn(pages);
+            },
+            clone(value) { return theirs.unclone(bridge.clone(value)); },
+            cloneOf: theirs.clone,
+            objectPrototype: theirs.objectPrototype,
+            make: theirs.make,
+            makeFunction(call, length) {
+                return theirs.calling(function (on, list) {
+                    try {
+                        return [false, call(on, list)];
+                    } catch (error) {
+                        return [true, thrown(error)];
+                    }
+                }, length);
+            },
+        });
+        // An error of the extension's own is not for the user script to see.
+        const thrown = function (error) {
+            if (place.accessible(error))
+                return place.expose(error);
+            console_.error(error);
+            return theirs.error("An unexpected apiScript error occurred");
+        };
+        const answered = function (value) {
+            return place.accessible(value) ? [false, place.expose(value)] : [true, theirs.error("Return value not accessible to the userScript")];
+        };
+        const exportFunction = function (call) {
+            return theirs.calling(function (on, list) {
+                let value;
+                try {
+                    value = ReflectApply(call, undefined, place.arriveAll(list));
+                } catch (error) {
+                    return [true, thrown(error)];
+                }
+                if (place.accessible(value))
+                    return answered(value);
+                // A promise of the extension's: one of the user script's,
+                // that ends as it does. (Asked of the value without a look
+                // at it, which a proxy would hear of.)
+                let resolve, reject;
+                try {
+                    ReflectApply(PromiseThen, value, [
+                        function (result) {
+                            const told = answered(result);
+                            (told[0] ? reject : resolve)(told[1]);
+                        },
+                        function (error) { reject(thrown(error)); },
+                    ]);
+                } catch (error) {
+                    return answered(value);
+                }
+                return [false, theirs.later(function (ends, fails) {
+                    resolve = ends;
+                    reject = fails;
+                })];
+            }, call.length);
+        };
+        const entriesOf = function (value) {
+            const out = [];
+            for (const key of ObjectKeys(value)) {
+                const property = ObjectGetOwnPropertyDescriptor(value, key);
+                if (property !== undefined && "value" in property)
+                    out.push([key, property.value]);
+            }
+            return out;
+        };
+        const lazily = function (value, into) {
+            for (const [key, held] of entriesOf(value)) {
+                theirs.lazy(into, key, function () {
+                    try {
+                        return [false, exported(held)];
+                    } catch (error) {
+                        return [true, theirs.error("Error accessing disallowed property \"" + key + "\"")];
+                    }
+                });
+            }
+            return into;
+        };
+        // A value as the user script may have it: its object, not our proxy.
+        const exported = function (value) {
+            if (place.accessible(value))
+                return place.expose(value);
+            if (typeof value === "function")
+                return exportFunction(value);
+            if (ArrayIsArray(value)) {
+                const out = theirs.make(true);
+                ReflectSet(out, "length", value.length);
+                for (const [key, held] of entriesOf(value)) {
+                    let theirsToo;
+                    try {
+                        theirsToo = exported(held);
+                    } catch (error) {
+                        throw new Error_("Error accessing disallowed element at index \"" + key + "\"");
+                    }
+                    ReflectDefineProperty(out, key, { __proto__: null, value: theirsToo, writable: true, enumerable: true, configurable: true });
+                }
+                return out;
+            }
+            const kind = ReflectApply(ObjectPrototype.toString, value, []);
+            if (kind !== "[object Object]")
+                throw new Error_(kind.slice(8, -1) + " cannot be exported to the userScript");
+            return lazily(value, theirs.make(false));
+        };
+        const made = {
+            scriptFor(metadata) {
+                return {
+                    metadata: JSONParse(metadata),
+                    defineGlobals(source) {
+                        if (!isObject(source) || typeof source === "function" || ArrayIsArray(source) || ReflectApply(ObjectPrototype.toString, source, []) !== "[object Object]")
+                            throw new Error_("Invalid sourceObject type, plain object expected.");
+                        lazily(source, theirs.window);
+                    },
+                    export(value) { return place.arrive(exported(value)); },
+                    global: place.see(theirs.window),
+                };
+            },
+        };
+        worlds.set(theirs, made);
+        return made;
+    };
+    bridge.hearUserScripts(function (metadata, theirs) { beforeScript.fire(worldOf(theirs).scriptFor(metadata)); });
 }
 if (gecko && bridge.pageWindow !== undefined)
     pageAccess();
@@ -3175,6 +3527,8 @@ if (bridge.testing && !bridge.userScript)
 // the API seen through a watcher that tells of each name read and not
 // there, once, with the kind of script that read it.
 const shown = bridge.trace > 0 ? watched(api, "chrome", new Set_()) : api;
-ObjectDefineProperty(global, "chrome", { value: shown, writable: true, enumerable: false, configurable: true });
-ObjectDefineProperty(global, "browser", { value: shown, writable: true, enumerable: false, configurable: true });
+if (!bridge.alone) {
+    ObjectDefineProperty(global, "chrome", { value: shown, writable: true, enumerable: false, configurable: true });
+    ObjectDefineProperty(global, "browser", { value: shown, writable: true, enumerable: false, configurable: true });
+}
 })

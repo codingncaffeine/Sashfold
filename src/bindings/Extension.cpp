@@ -24,6 +24,10 @@ namespace {
 // Where the realm keeps the function its events go to, among the window's
 // values, which the collector traces.
 constexpr std::string_view dispatch_name = "extension events";
+// The same for what an extension's world hears of its user scripts by, and
+// for what a user script's world lets the extension's prepare it with.
+constexpr std::string_view user_scripts_name = "extension user scripts";
+constexpr std::string_view user_world_name = "extension user world";
 
 // SASHFOLD_EXT_TRACE: 1 says every call of the extension API that failed on
 // the error stream, 2 every call and every event handed to a script.
@@ -208,7 +212,7 @@ void install_extension_api(Realm::Internals& in)
     // cloneInto, exportFunction): the page's own objects, handed to the
     // script of the API alone, which lets a content script at them only
     // through proxies of its own (Extension.js, "The page's own objects").
-    if (context->content && !context->user_script && in.world_of != nullptr) {
+    if (context->content && in.world_of != nullptr) {
         // pageWindow(): the page's window, as the page's scripts have it.
         put("pageWindow", js::Value::object(interpreter.new_native("", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
             return js::Value::object(internals_of(interp).main_world().window_proxy());
@@ -220,6 +224,22 @@ void install_extension_api(Realm::Internals& in)
         })));
         put("toOwn", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
             return internals_of(interp).to_world(js::argument(args, 0));
+        })));
+        // kindOf(value): "array", "object" for a plain one, "proxy" or "other",
+        // found out without a proxy's handler hearing of it.
+        put("kindOf", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            js::Value const value = js::argument(args, 0);
+            std::string_view kind = "other";
+            if (value.is_object() && !as_window_proxy(value)) {
+                js::Object::Class const own = value.as_object()->class_id();
+                if (own == js::Object::Class::Proxy)
+                    kind = "proxy";
+                else if (own == js::Object::Class::Array)
+                    kind = "array";
+                else if (own == js::Object::Class::Object && !js::Interpreter::is_callable(value))
+                    kind = "object";
+            }
+            return internals_of(interp).string(kind);
         })));
         // cloneToPage(value): a structured clone made of the page's objects.
         put("cloneToPage", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
@@ -336,6 +356,18 @@ void install_extension_api(Realm::Internals& in)
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
     put("userScript", js::Value::boolean(context->user_script));
+    put("alone", js::Value::boolean(context->alone));
+    // hearUserScripts(function): what hears of each user script that is about
+    // to run over this document (Realm::before_user_script). openWorld(value):
+    // what it is handed of this world, where this is a user script's.
+    put("hearUserScripts", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        internals_of(interp).window_values[std::string(user_scripts_name)] = js::argument(args, 0);
+        return js::Value::undefined();
+    })));
+    put("openWorld", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        internals_of(interp).window_values[std::string(user_world_name)] = js::argument(args, 0);
+        return js::Value::undefined();
+    })));
     put("view", in.string(context->view));
     put("tab", js::Value::number(static_cast<double>(context->tab)));
     // listen(function): the function the host's events are handed to, each
@@ -381,6 +413,21 @@ void Realm::extension_event(std::string_view json)
     js::Value const dispatch = interp.root(found->second);
     js::Value const arguments[] = { interp.root(in.string(json)) };
     in.call_reporting(dispatch, js::Value::undefined(), arguments, "extension event");
+}
+
+void Realm::before_user_script(Realm& user, std::string_view metadata)
+{
+    Internals& in = *m_internals;
+    auto const hears = in.window_values.find(std::string(user_scripts_name));
+    auto const world = user.m_internals->window_values.find(std::string(user_world_name));
+    if (hears == in.window_values.end() || !js::Interpreter::is_callable(hears->second) || world == user.m_internals->window_values.end())
+        return;
+    Internals::Entry const entry(in);
+    js::Interpreter& interp = in.interpreter;
+    js::Interpreter::Roots const roots(interp);
+    js::Value const listener = interp.root(hears->second);
+    js::Value const arguments[] = { interp.root(in.string(metadata)), interp.root(world->second) };
+    in.call_reporting(listener, js::Value::undefined(), arguments, "extension event");
 }
 
 namespace {

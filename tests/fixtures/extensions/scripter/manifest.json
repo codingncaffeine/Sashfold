@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Scripter",
+  "version": "1.0",
+  "description": "A fixture that registers user scripts one by one and prepares the world of each.",
+  "background": { "scripts": ["background.js"] },
+  "user_scripts": { "api_script": "api.js" },
+  "permissions": ["file:///*"],
+  "browser_specific_settings": { "gecko": { "id": "scripter@fixtures.test" } }
+}

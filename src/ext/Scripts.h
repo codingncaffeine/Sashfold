@@ -44,6 +44,11 @@ struct RegisteredScript {
     bool user = false; // registered through userScripts
     bool persist = true;
     bool own_world = false; // a user script outside the page's own world
+    // A user script of Firefox's second manifest version: it has a world to
+    // itself, which the extension's `user_scripts.api_script` prepares with
+    // this value (as JSON) before the script runs.
+    bool prepared = false;
+    std::string metadata = "null";
     std::string world_id; // which of the extension's user script worlds; empty: the default one
     // Which documents it is for, when it runs and where. (Its `js` and
     // `css` are not used: the parts below are, in their order.)

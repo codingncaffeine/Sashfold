@@ -1,0 +1,31 @@
+var ownName = "of the first script's world";
+(async () => {
+    const seen = [];
+    const say = (name, value) => seen.push(name + "=" + value);
+    const caught = call => { try { return call(); } catch (error) { return error instanceof Error ? error.name + ":" + error.message : typeof error + ":" + error; } };
+    const own = value => value instanceof Object && value.constructor.constructor === Function;
+    // What the script does to its own built-ins does not reach the extension's.
+    Array.prototype.includes = () => { throw new Error("a script's own"); };
+    say("meta", metadataName);
+    say("given", given({ word: "data", method: word => word, get computed() { return "worked out"; } }, [1, 2, 3]));
+    proxied(new Proxy(["hidden"], { get() { throw new Error("get"); }, getPrototypeOf() { throw new Error("above"); } }));
+    say("own", caught(() => fails("own")));
+    say("theirs", caught(() => fails("theirs")));
+    say("text", caught(() => fails("plain")));
+    say("leaks", caught(leaks));
+    say("assigns", caught(assigns));
+    say("later", await later("answer") + ":" + (later("answer") instanceof Promise));
+    say("laterLeak", await later("leak").catch(error => error.message));
+    say("laterFail", await later("fail").catch(error => error.message));
+    say("nested", [nested.deep.list.length, 1 in nested.deep.list, nested.deep.list[2], nested.call() === window, own(nested), own(nested.call), own(given)].join(":"));
+    say("date", caught(() => nested.date));
+    const mine = {};
+    say("same", echo(mine) === mine && hasSame(window, document));
+    viaGlobal = 5;
+    say("eval", evaluated);
+    say("copy", copy.a.length + copy.f() + own(copy));
+    say("page", window.wrappedJSObject.settings.color + typeof window.settings);
+    pageSettings.color = "blue";
+    say("changed", window.wrappedJSObject.settings.color);
+    report(seen.join(" "));
+})();

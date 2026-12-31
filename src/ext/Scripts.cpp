@@ -26,7 +26,7 @@ ApiAnswer failed(std::string words)
 enum class Kind : std::uint8_t {
     Content, // scripting.registerContentScripts
     User, // userScripts.register
-    Gecko, // contentScripts.register
+    Gecko, // contentScripts.register, and Firefox's older userScripts.register
 };
 
 std::string_view run_at_name(RunAt when)
@@ -413,7 +413,10 @@ void Scripts::forget(std::string_view extension)
 
 ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string_view method, JsonValue const& args)
 {
-    Kind const kind = method.starts_with("userScripts.") ? Kind::User : method.starts_with("contentScripts.") ? Kind::Gecko : Kind::Content;
+    bool const prepared = method.starts_with("userScripts.") && loaded.entry.flavor == Flavor::Firefox && loaded.manifest.manifest_version < 3;
+    if (prepared && !loaded.manifest.user_scripts)
+        return failed("The extension's manifest has no user_scripts.");
+    Kind const kind = prepared ? Kind::Gecko : method.starts_with("userScripts.") ? Kind::User : method.starts_with("contentScripts.") ? Kind::Gecko : Kind::Content;
     std::string_view const verb = method.substr(method.find('.') + 1);
     std::string_view const permission = kind == Kind::User ? "userScripts" : "scripting";
     if (kind != Kind::Gecko && !loaded.manifest.has_permission(permission))
@@ -427,8 +430,9 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
     };
 
     if (kind == Kind::Gecko) {
-        // contentScripts.register(options): one script, named here, that
-        // lasts until it is unregistered or the session ends.
+        // contentScripts.register(options) and userScripts.register(options):
+        // one script, named here, that lasts until it is unregistered or the
+        // session ends.
         if (verb == "register") {
             JsonValue const* const options = args.get("options");
             if (!options || !options->is_object())
@@ -438,6 +442,17 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
             script.persist = false;
             if (std::optional<std::string> const error = read_script(*options, kind, loaded, false, script))
                 return failed(*error);
+            for (MatchPattern const& wanted : script.script.matches) {
+                if (std::none_of(loaded.manifest.host_permissions.begin(), loaded.manifest.host_permissions.end(), [&](MatchPattern const& one) { return one.covers(wanted); }))
+                    return failed(std::string("Permission denied to register a ") + (prepared ? "user" : "content") + " script for " + wanted.text());
+            }
+            if (prepared) {
+                script.prepared = true;
+                script.own_world = true;
+                script.world_id = script.id;
+                if (JsonValue const* const metadata = args.get("metadata"); metadata && metadata->is_string())
+                    script.metadata = metadata->as_string();
+            }
             answer.json = "{\"id\":" + json_quoted(script.id) + "}";
             mine.scripts.push_back(std::move(script));
             return answer;

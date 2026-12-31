@@ -98,6 +98,11 @@ struct Manifest {
     std::optional<ToolbarButton> action; // V3 `action`, V2 `browser_action`
     std::optional<ToolbarButton> page_action;
     std::vector<ContentScript> content_scripts;
+    // Firefox's `user_scripts`, of version 2: the extension registers user
+    // scripts one by one, and this file of its own prepares each one's world
+    // before the script runs (empty: none does).
+    bool user_scripts = false;
+    std::string user_scripts_api;
 
     std::vector<std::string> permissions; // API names only
     std::vector<std::string> optional_permissions;

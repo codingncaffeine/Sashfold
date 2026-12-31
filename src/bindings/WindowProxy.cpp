@@ -191,10 +191,12 @@ bool is_platform_object_same_origin(js::Interpreter& interpreter, js::RealmRecor
     if (current == &window_realm)
         return true;
     // An extension's script world is of an origin of its own, and reaches the
-    // window of the very document it is over whatever that one's origin is.
+    // window of the very document it is over whatever that one's origin is,
+    // as that document's page has it and as another such world does.
     if (current->host_defined != nullptr) {
         Realm::Internals& mine_in = static_cast<Realm*>(current->host_defined)->internals();
-        if (mine_in.world_of != nullptr && mine_in.world_of->realm_record == &window_realm)
+        if (mine_in.world_of != nullptr && window_realm.host_defined != nullptr
+            && &static_cast<Realm*>(window_realm.host_defined)->internals().main_world() == mine_in.world_of)
             return true;
     }
     std::optional<OriginSnapshot> const mine = origin_of(*current);
