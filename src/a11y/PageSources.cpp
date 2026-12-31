@@ -157,7 +157,8 @@ std::vector<Rect> OracleSource::text_boxes(dom::Node const& node, std::uint32_t 
 
 dom::Element const* OracleSource::element_at(float x, float y)
 {
-    return m_oracle->element_at(x, y - m_oracle->page_scroll());
+    layout::ScrollOffset const scrolled = m_oracle->page_scroll();
+    return m_oracle->element_at(x - scrolled.x, y - scrolled.y);
 }
 
 std::uint64_t OracleSource::generation() const

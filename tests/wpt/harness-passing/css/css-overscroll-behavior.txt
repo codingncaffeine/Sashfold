@@ -25,8 +25,12 @@ css/css-overscroll-behavior/overscroll-behavior-root.html
 css/css-overscroll-behavior/overscroll-behavior-without-overflow.html
 	overflow: auto and overscroll-behavior-x: none should only prevent scroll propagation on x axis.
 	overflow: auto and overscroll-behavior-x: none should only prevent scroll propagation on x axis. (chain on y)
+	overflow: auto and overscroll-behavior-y: none should only prevent scroll propagation on y axis.
+	overflow: auto and overscroll-behavior-y: none should only prevent scroll propagation on y axis. (chain on x)
 	overflow: hidden and overscroll-behavior-x: none should only prevent scroll propagation on x axis.
 	overflow: hidden and overscroll-behavior-x: none should only prevent scroll propagation on x axis. (chain on y)
+	overflow: hidden and overscroll-behavior-y: none should only prevent scroll propagation on y axis.
+	overflow: hidden and overscroll-behavior-y: none should only prevent scroll propagation on y axis. (chain on x)
 css/css-overscroll-behavior/overscroll-behavior.html
 	overscroll-behavior allows inner scrolling when both axes are none
 	overscroll-behavior on non-scrollable area allows scroll propagation

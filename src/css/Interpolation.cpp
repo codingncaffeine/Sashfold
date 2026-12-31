@@ -76,8 +76,40 @@ std::optional<V> length(LengthPercent const& l)
         value.px = static_cast<double>(l.value);
         value.percent = static_cast<double>(l.percent);
         return value;
+    case LengthPercent::Kind::Math:
+        if (!expression_reads_anchor(l.expression))
+            return std::nullopt;
+        value.expression = l.expression;
+        return value;
     default: return std::nullopt; // auto and the content sizes: discrete
     }
+}
+
+std::optional<std::uint32_t> expression_of(V const& v)
+{
+    if (v.expression != 0)
+        return v.expression;
+    return keep_expression({ LengthExpression::Op::Leaf, static_cast<float>(v.px), static_cast<float>(v.percent) });
+}
+
+// Two lengths, each so many times, added.
+V mixed_lengths(V const& a, double of_a, V const& b, double of_b)
+{
+    V out;
+    out.kind = V::Kind::Length;
+    if (a.expression == 0 && b.expression == 0) {
+        out.px = a.px * of_a + b.px * of_b;
+        out.percent = a.percent * of_a + b.percent * of_b;
+        return out;
+    }
+    std::optional<std::uint32_t> const left = expression_of(a);
+    std::optional<std::uint32_t> const right = expression_of(b);
+    std::optional<std::uint32_t> const sum
+        = left && right ? mixed_expression(*left, static_cast<float>(of_a), *right, static_cast<float>(of_b)) : std::nullopt;
+    if (!sum)
+        return of_b < of_a ? a : b;
+    out.expression = *sum;
+    return out;
 }
 
 LengthPercent to_length(double px, double percent, Range range)
@@ -89,6 +121,11 @@ LengthPercent to_length(double px, double percent, Range range)
     if (px == 0)
         percent = clamp_to(range == Unit ? Any : range, percent);
     return LengthPercent::calc(static_cast<float>(px), static_cast<float>(percent));
+}
+
+LengthPercent to_length(V const& v, Range range)
+{
+    return v.expression != 0 ? LengthPercent::math(v.expression) : to_length(v.px, v.percent, range);
 }
 
 // A decoration's thickness or offset; the keywords are discrete.
@@ -320,7 +357,7 @@ std::string path_text(V const& value)
     AnimatableProperty                                                                                                \
     {                                                                                                                 \
         css, false, V::Kind::Length, range, false, [](S const& s) { return length(s.member); },                      \
-            [](V const& v, S& s, unsigned&) { s.member = to_length(v.px, v.percent, range); }                          \
+            [](V const& v, S& s, unsigned&) { s.member = to_length(v, range); }                                          \
     }
 
 #define SCROLL_MARGIN(css, side)                                                                                      \
@@ -1193,6 +1230,8 @@ std::optional<AnimatedValue> interpolate_animated(AnimatableProperty const& prop
             out.number = round_half_up(out.number);
         return out;
     case V::Kind::Length:
+        if (a.expression != 0 || b.expression != 0)
+            return mixed_lengths(a, 1 - p, b, p);
         out.px = mix(a.px, b.px, p);
         out.percent = mix(a.percent, b.percent, p);
         return out;
@@ -1275,6 +1314,8 @@ std::optional<AnimatedValue> accumulate_animated(AnimatableProperty const& prope
             out.number = round_half_up(out.number);
         return out;
     case V::Kind::Length:
+        if (a.expression != 0 || b.expression != 0)
+            return mixed_lengths(a, 1, b, count);
         out.px = a.px + b.px * count;
         out.percent = a.percent + b.percent * count;
         return out;
@@ -1356,7 +1397,7 @@ bool same_animated(AnimatedValue const& a, AnimatedValue const& b)
         return false;
     switch (a.kind) {
     case V::Kind::Number: return a.number == b.number;
-    case V::Kind::Length: return a.px == b.px && a.percent == b.percent;
+    case V::Kind::Length: return a.px == b.px && a.percent == b.percent && a.expression == b.expression;
     case V::Kind::Color: return to_color(a) == to_color(b);
     case V::Kind::Lengths: return a.lengths == b.lengths;
     case V::Kind::Numbers: return a.numbers == b.numbers;
@@ -1452,6 +1493,9 @@ std::string serialize_animated(AnimatableProperty const& property, AnimatedValue
     case V::Kind::Number:
         return number_text(property.integer ? round_half_up(value.number) : value.number);
     case V::Kind::Length:
+        if (value.expression != 0)
+            return expression_text(value.expression, [](float v) { return length_text(static_cast<double>(v), 0); },
+                [](float v) { return number_text(static_cast<double>(v)); });
         return length_text(value.px, value.percent);
     case V::Kind::Color: {
         Color const color = to_color(value);

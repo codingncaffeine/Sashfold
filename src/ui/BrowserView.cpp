@@ -990,7 +990,8 @@ bool Browser::Impl::restyle_alone(Tab& tab)
     tab.page_mutations = tree;
     tab.page_style_mutations = own_styles;
     bool kept = false;
-    if (outcome && !outcome->whole && !outcome->layout) {
+    // (A box placed by an anchor goes where a transform takes that anchor.)
+    if (outcome && !outcome->whole && !outcome->layout && !tab.style_set->reads_anchors()) {
         Stopwatch const laying_out(profile.relayout_ms);
         kept = layout::restyle_in_place(tab.layout, outcome->repainted, tab.styles, &tab.images);
     }

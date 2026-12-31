@@ -1704,7 +1704,7 @@ std::optional<AnimatedValue> transition_now(Animation const& transition, Animata
 }
 
 void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement pseudo, ComputedStyle const* before,
-    ComputedStyle const& after, KeyframeComputer& names)
+    ComputedStyle const& after, KeyframeComputer& names, bool parent_displayed)
 {
     auto entry = std::find_if(m_transitions.begin(), m_transitions.end(),
         [&](Transitions const& held) { return held.element == &element && held.pseudo == pseudo; });
@@ -1724,12 +1724,15 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
         completed.push_back(transition);
         return true;
     });
-    bool const displayed = !after.undisplayed && element.is_connected();
+    // A box about to go (display: none, of its own) may still transition:
+    // the lists are read for it, and `displayed` says below whether it does.
+    bool const leaves = after.display == Display::None && parent_displayed;
+    bool const named = element.is_connected() && (!after.undisplayed || leaves);
     TransitionLists const lists = after.transition ? *after.transition : TransitionLists {};
     // Each longhand transition-property names, with the item that names it
     // last (a later item wins).
     std::map<std::string, std::size_t> matched;
-    if (displayed && after.transition) {
+    if (named && after.transition) {
         for (std::size_t i = 0; i < lists.properties.size(); ++i) {
             std::string const& name = lists.properties[i];
             if (name == "all") {
@@ -1754,7 +1757,7 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
         return !lists.allow_discrete.empty() && lists.allow_discrete[i % lists.allow_discrete.size()];
     };
     std::map<std::string, std::size_t> discrete;
-    if (displayed && after.transition) {
+    if (named && after.transition) {
         for (std::size_t i = 0; i < lists.properties.size(); ++i) {
             // Only an item that allows discrete transitions, or one that
             // takes back what an earlier one allowed, has anything to say.
@@ -1816,6 +1819,22 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
         double const delay = item_at(lists.delays, i);
         return std::pair { duration, delay };
     };
+    // Rendered after the change, or for as long as its display transitions
+    // to none (css-transitions-2 §2.1), and everything else of it with that.
+    bool displayed = named && !after.undisplayed;
+    if (named && leaves) {
+        auto const goes = [](std::vector<std::shared_ptr<Animation>> const& transitions) {
+            return std::any_of(transitions.begin(), transitions.end(), [](std::shared_ptr<Animation> const& transition) {
+                return transition->css_name == "display" && transition->transition_discrete_end
+                    && transition->transition_discrete_end->display == Display::None;
+            });
+        };
+        auto const allowed = discrete.find("display");
+        if (allowed != discrete.end()) {
+            auto const [duration, delay] = timing_of(allowed->second);
+            displayed = goes(running) || goes(completed) || (before && !before->undisplayed && duration + delay > 0);
+        }
+    }
     std::vector<std::shared_ptr<Animation>> kept;
     std::vector<std::string> handled;
     auto const start = [&](std::string const& name, AnimatedValue const& from, AnimatedValue const& to, std::size_t i,

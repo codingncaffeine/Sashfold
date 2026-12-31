@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -225,6 +226,73 @@ std::string tidy(std::vector<css::ComponentValue> const& values)
         space = false;
         out += c;
     }
+    return out;
+}
+
+// An @container prelude as text: each anchored() query in it that reads as
+// one is written in its canonical form (css-anchor-position-2 §3.1); one that
+// does not is a <general-enclosed>, as it was written, and so is the rest.
+std::string container_prelude_text(std::vector<css::ComponentValue> const& prelude)
+{
+    std::function<std::optional<std::string>(std::vector<css::ComponentValue> const&)> const condition
+        = [&](std::vector<css::ComponentValue> const& values) -> std::optional<std::string> {
+        std::vector<css::ComponentValue> const items = significant_values(values);
+        if (items.empty())
+            return std::nullopt;
+        // fallback, fallback: <value>
+        if (items[0].is_token(css::Token::Type::Ident) && ascii_lower(items[0].token().value) == "fallback") {
+            if (items.size() == 1)
+                return "fallback";
+            if (items.size() < 3 || !items[1].is_token(css::Token::Type::Colon))
+                return std::nullopt;
+            std::vector<css::ComponentValue const*> value;
+            for (std::size_t i = 2; i < items.size(); ++i)
+                value.push_back(&items[i]);
+            std::optional<css::FallbackQuery> const query = css::parse_fallback_query(value);
+            return query ? std::optional("fallback: " + css::fallback_query_text(*query)) : std::nullopt;
+        }
+        std::string out;
+        for (css::ComponentValue const& item : items) {
+            std::string text;
+            if (item.is_block()) {
+                std::optional<std::string> const inner = condition(item.block().values);
+                if (!inner)
+                    return std::nullopt;
+                text = "(" + *inner + ")";
+            } else if (item.is_token(css::Token::Type::Ident)) {
+                text = ascii_lower(item.token().value);
+                if (text != "and" && text != "or" && text != "not")
+                    return std::nullopt;
+            } else {
+                return std::nullopt;
+            }
+            out += (out.empty() ? "" : " ") + text;
+        }
+        return out;
+    };
+    std::string out;
+    std::vector<css::ComponentValue> run;
+    auto const flush = [&](bool more) {
+        std::string const text = tidy(run);
+        out += text;
+        if (more && !text.empty() && !run.empty() && run.back().is_token(css::Token::Type::Whitespace))
+            out += ' ';
+        run.clear();
+    };
+    for (css::ComponentValue const& value : prelude) {
+        if (value.is_function() && ascii_lower(value.function().name) == "anchored") {
+            if (!out.empty() && !run.empty() && run.front().is_token(css::Token::Type::Whitespace))
+                out += ' ';
+            flush(true);
+            std::optional<std::string> const inner = condition(value.function().values);
+            out += inner ? "anchored(" + *inner + ")" : css_values_text({ value });
+            continue;
+        }
+        run.push_back(value);
+    }
+    if (!out.empty() && !run.empty() && run.front().is_token(css::Token::Type::Whitespace) && !tidy(run).empty())
+        out += ' ';
+    flush(false);
     return out;
 }
 
@@ -516,8 +584,11 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, Around around)
             return nullptr;
         // An @container whose prelude does not parse is dropped, as the
         // cascade drops it (css-conditional-5 §3).
-        if (name == "container" && !css::parse_container_prelude(at.prelude))
-            return nullptr;
+        if (name == "container") {
+            if (!css::parse_container_prelude(at.prelude))
+                return nullptr;
+            made->prelude = container_prelude_text(at.prelude);
+        }
         made->kind = name == "media" ? RuleKind::Media
             : name == "supports"     ? RuleKind::Supports
             : name == "container"    ? RuleKind::Container

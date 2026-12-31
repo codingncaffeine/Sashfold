@@ -1,6 +1,8 @@
 # The testharness subtests under css/css-pseudo that pass: each test's path, then its passing subtests,
 # one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-pseudo/backdrop-animate.html
+	'backgroundColor' animation
 css/css-pseudo/before-in-display-none-thcrash.html
 	Invalidating style inside display:none with ::before should not crash.
 css/css-pseudo/chrome-486467574.html

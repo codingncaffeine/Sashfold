@@ -36,7 +36,7 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
 // such box, and for an inline one, which has no box of its own to measure
 // (CSSOM §9: its width and height answer their computed values).
 std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::Element const& element,
-    css::StyleMap const& styles, bool before);
+    css::StyleMap const& styles, std::string_view pseudo);
 // The boxes of the part of a Text node's data from `from` to `to` (UTF-16
 // code units) as laid out: one for each run that draws some of it, as wide
 // as that part of the run, as tall as its font's ascent and descent — what
@@ -104,12 +104,12 @@ public:
     // How many boxes its layouts hold for the next one (a test's).
     std::size_t kept_boxes() const { return m_layout_cache.boxes(); }
     // The document's own scroll, as a script moves it (window.scrollTo and
-    // the like): down the page, held within what the page as laid out now
+    // the like): held within what the page as laid out now
     // can reach. What is fixed stays with the viewport and what sticks is
     // stuck again where the viewport then stands, so a script that
     // measures either after scrolling measures what a window would show.
-    float page_scroll();
-    void scroll_page(float y);
+    layout::ScrollOffset page_scroll();
+    void scroll_page(float x, float y);
     // Brings styles and layout up to date with the tree.
     void ensure();
     // Reads the document's sheets again if the elements carrying them
@@ -163,7 +163,7 @@ private:
     layout::LayoutResult m_layout;
     layout::ScrollOffsets m_scrolls;
     layout::ScrollOffsets m_scrolls_applied; // what of them is on `m_layout`
-    float m_page_scroll = 0; // as last asked for
+    layout::ScrollOffset m_page_scroll; // as last asked for
     layout::ScrollOffset m_page_applied; // what `m_layout` carries of it
     // Puts the page's scroll on `m_layout`, held within its reach.
     void settle_page_scroll();

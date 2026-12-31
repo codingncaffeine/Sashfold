@@ -9,6 +9,7 @@
 #include "dom/Dom.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <utility>
@@ -905,6 +906,10 @@ void install_ranges(Realm::Internals& in)
             bound->width = right - bound->x;
             bound->height = bottom - bound->y;
         }
+        // The edges were added up as floats: what that left past a
+        // thousandth of a pixel is not the page's.
+        for (float* const value : { &bound->x, &bound->y, &bound->width, &bound->height })
+            *value = std::round(*value * 1024.0f) / 1024.0f;
         return make_rect(internals, *bound);
     });
     // createContextualFragment (DOM Parsing §7): the markup parsed in the

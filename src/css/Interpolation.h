@@ -51,6 +51,9 @@ struct AnimatedValue {
     double number = 0;
     double px = 0;
     double percent = 0;
+    // A length that is a comparison or asks an anchor: the expression, in
+    // place of the two (css/LengthMath.h); 0 for none.
+    std::uint32_t expression = 0;
     double r = 0, g = 0, b = 0, a = 0;
     std::vector<std::pair<double, double>> lengths; // (px, percent)
     // Which of them have a percentage part, even one of zero, a bit for

@@ -323,7 +323,7 @@ void update_remembered_sizes(Realm::Internals& in)
 void update_last_tries(Realm::Internals& in)
 {
     dom::Document& document = *in.document;
-    if (document.try_candidates.empty() && document.trying.empty())
+    if (document.try_candidates.empty() && document.last_tries.empty())
         return;
     // What the layout of this frame chose, not what one a script forced
     // before it went on changing the page did (css-anchor-position-1
@@ -336,23 +336,19 @@ void update_last_tries(Realm::Internals& in)
     }
     // A box that has fallbacks no more, or other ones, forgets its option;
     // one that fits where the layout put it remembers that option.
-    std::vector<dom::Element const*> still;
+    std::map<std::pair<dom::Element const*, int>, dom::Element::LastTry> still;
     for (dom::Document::TryCandidate const& candidate : document.try_candidates) {
         dom::Element const* const element = candidate.element;
         if (!element->is_connected() || &element->document() != &document)
             continue;
-        if (element->last_try && element->last_try->signature != candidate.tried.signature)
-            element->last_try.reset();
+        std::pair const box { element, candidate.box };
         if (candidate.fits)
-            element->last_try = candidate.tried;
-        if (element->last_try)
-            still.push_back(element);
+            still[box] = candidate.tried;
+        else if (auto const last = document.last_tries.find(box);
+                 last != document.last_tries.end() && last->second.signature == candidate.tried.signature)
+            still[box] = last->second;
     }
-    for (dom::Element const* const element : document.trying) {
-        if (std::find(still.begin(), still.end(), element) == still.end())
-            element->last_try.reset();
-    }
-    document.trying = std::move(still);
+    document.last_tries = std::move(still);
 }
 
 bool update_resize_observations(Realm::Internals& in)

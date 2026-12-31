@@ -4,6 +4,7 @@
 // ordered by importance, origin, specificity, and source order; inheritance
 // and value computation produce a ComputedStyle per element.
 
+#include "css/AnchorStyle.h"
 #include "css/ColorSpaces.h"
 #include "css/ComputedStyle.h"
 #include "css/ContainerQueries.h"
@@ -162,6 +163,19 @@ public:
     // in it, to be computed again by the next update_styles; the answer is
     // whether any did, i.e. whether styles and layout must go round again.
     bool set_container_sizes(ContainerSizes sizes);
+    // Anchor positioning's half of the same exchange (css-anchor-position-1
+    // §9): whether any style asked an anchor or has fallbacks; where layout
+    // put those boxes, which marks the ones whose style that changes; and
+    // where it put one of them (`box` as AnchorResults numbers them).
+    bool reads_anchors() const;
+    bool set_anchor_results(AnchorResults results);
+    AnchorResult const* anchor_result(dom::Element const& element, int box) const;
+    // An update between two layouts of one exchange compares with the
+    // styles from before the exchange, and an anchored box starts no
+    // transition until layout has nothing more to say: `commit_anchored`
+    // marks the ones that waited and says whether any did.
+    void set_settling(bool settling);
+    bool commit_anchored();
     // The page's say on style attributes, asked for each one at every
     // resolution; none set means every attribute applies.
     void set_style_attribute_check(StyleAttributeCheck check);

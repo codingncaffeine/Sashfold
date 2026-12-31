@@ -1503,6 +1503,34 @@ struct LaidOutPage {
     }
 };
 
+// What a script reads back of boxes placed by an anchor: the lengths its
+// functions came to, the fallback layout chose, a ::backdrop's own fallback,
+// and a box that opened inside another box of the top layer, whose backdrop
+// is not the box itself.
+void test_boxes_placed_by_an_anchor()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><style>
+body { margin: 0 }
+#anchor { anchor-name: --a; position: absolute; left: 100px; top: 50px; width: 40px; height: 30px }
+#below { position: absolute; left: anchor(--a left); top: anchor(--a bottom); width: anchor-size(--a width); height: 10px }
+@position-try --other { left: 300px }
+#moved { position: absolute; left: 9999px; top: 0; width: 20px; height: 20px; position-try-fallbacks: --other }
+#dialog::backdrop { left: 9999px; width: 100px; height: 100px; position-try-fallbacks: --other }
+#inner { position: fixed; inset: auto; left: 20px; top: 30px; margin: 0; padding: 0; border: 0; width: 60px; height: 40px }
+#outer { margin: 0; padding: 0; border: 0; inset: 0 auto auto 0; width: 200px; height: 200px }
+#nth { width: calc(sibling-index() * 10px) }
+</style><body><div id=anchor></div><div id=below></div><div id=moved></div><dialog id=dialog>x</dialog>
+<div popover id=outer>o<div popover id=inner>i</div></div><div><i></i><div id=nth></div></div></body>)HTML");
+    Page& page = *laid.page;
+    CHECK_EQ(page.string("(function () { var c = getComputedStyle(below); return [c.left, c.top, c.width].join(); })()"), "100px,80px,40px");
+    CHECK_EQ(page.string("getComputedStyle(moved).left + ',' + moved.offsetLeft"), "300px,300");
+    page.eval("dialog.showModal();");
+    CHECK_EQ(page.string("getComputedStyle(dialog, '::backdrop').left"), "300px");
+    page.eval("dialog.close(); outer.showPopover(); inner.showPopover();");
+    CHECK_EQ(page.string("(function () { var r = inner.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); })()"), "20,30,60,40");
+    CHECK_EQ(page.string("getComputedStyle(nth).width"), "20px");
+}
+
 // Where boxes with nothing in them are, and what details with no summary of
 // their own show: the browser's, which opens and closes them.
 void test_empty_boxes_and_shown_summaries()
@@ -8968,6 +8996,7 @@ int main()
     test_web_audio_offline();
     test_granted_sites_and_linked_sheets();
     test_an_attribute_is_a_node();
+    test_boxes_placed_by_an_anchor();
     test_empty_boxes_and_shown_summaries();
     test_measures_what_was_parsed_last();
     test_pointer_capture();

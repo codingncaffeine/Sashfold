@@ -93,7 +93,7 @@ struct LayoutBox {
     // breaks (what its scroll size is measured in, as engines that ship do).
     std::optional<std::array<float, 2>> whole = std::nullopt;
     // What its anchor functions came to (css/LengthMath.h); null when it asked none.
-    std::shared_ptr<css::AnchorSettled const> anchored = nullptr;
+    std::shared_ptr<css::AnchorResult const> anchored = nullptr;
 };
 
 // A box that scrolls (CSSOM View §6): how far its content is moved now and
@@ -444,6 +444,9 @@ struct HostHooks {
     // a move of a box that scrolls, which the host holds within its reach.
     // CSS px.
     std::function<std::optional<ElementScroll>(dom::Element const& element)> element_scroll;
+    // Whether scrolling the page moves what an element is in though that is
+    // held to the viewport, because it follows an anchor: across, down.
+    std::function<std::pair<bool, bool>(dom::Element const& element)> follows_page;
     std::function<void(dom::Element const& element, float x, float y)> scroll_element;
     // What a scroller of the document — an element, or null for the page —
     // has to snap to (layout/ScrollSnap.h), in CSS px, nothing for one that

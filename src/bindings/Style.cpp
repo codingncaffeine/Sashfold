@@ -995,6 +995,22 @@ std::string specified_text(css::Declaration const& declaration)
         if (known == words.size() && known > 1)
             return out;
     }
+    if (name == "container-type") {
+        // The size words first (css-conditional-5 §3.1, in the grammar's order).
+        std::vector<css::ComponentValue const*> const words = significant_values(declaration);
+        std::string out;
+        std::size_t known = 0;
+        for (std::string_view const type : { "size", "inline-size", "scroll-state", "anchored" }) {
+            for (css::ComponentValue const* const word : words) {
+                if (word->is_token(Type::Ident) && ascii_ci_equals(word->token().value, type)) {
+                    out += (out.empty() ? "" : " ") + std::string(type);
+                    ++known;
+                }
+            }
+        }
+        if (known == words.size() && known > 1)
+            return out;
+    }
     if (name == "border-image-slice" || name == "border-image-width" || name == "border-image-outset" || name == "border-image-repeat") {
         // As few values as say them all, a slice's `fill` last.
         std::vector<std::string> texts;
@@ -2688,6 +2704,29 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "overlay")
         return element.in_top_layer() && pseudo.empty() ? "auto" : "none";
     std::optional<LayoutBox> box;
+    // An anchor function computes to what it came to where the box was put
+    // (css-anchor-position-1 §2.2, §3.1): each of the lengths that may hold
+    // one is read from the style with that written in.
+    static constexpr std::string_view anchor_lengths[] = { "top", "right", "bottom", "left", "width", "height", "min-width", "max-width",
+        "min-height", "max-height", "margin-top", "margin-right", "margin-bottom", "margin-left" };
+    if (style.out_of_flow() && std::find(std::begin(anchor_lengths), std::end(anchor_lengths), name) != std::end(anchor_lengths)
+        && css::style_reads_anchor(style)) {
+        std::optional<LayoutBox> const own = pseudo.empty() ? (in.hooks.layout_box ? in.hooks.layout_box(element) : std::nullopt)
+            : in.hooks.layout_pseudo_box                    ? in.hooks.layout_pseudo_box(element, pseudo)
+                                                            : std::nullopt;
+        css::ComputedStyle settled = style;
+        css::AnchorSettled came_to;
+        if (own && own->anchored && own->anchored->used) {
+            came_to = *own->anchored->used;
+            float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+            for (float& value : came_to.px)
+                value /= per;
+        } else {
+            came_to.asked = came_to.failed = 0x3fff;
+        }
+        css::write_settled(settled, came_to);
+        return computed_property(in, element, settled, name, resolved, pseudo);
+    }
     auto const box_of = [&]() -> std::optional<LayoutBox> {
         if (!box && resolved) {
             if (pseudo.empty() && in.hooks.layout_box)
@@ -2779,39 +2818,23 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
         return length_text(name == "width" ? style.width : style.height);
     }
-    // An anchor function in a size or a margin reads as what it came to;
-    // one that could not answer leaves the property at its initial value
-    // (css-anchor-position-1 §2.2, §3.1).
-    if (resolved && (name.starts_with("min-") || name.starts_with("max-") || name.starts_with("margin-"))) {
-        static constexpr std::pair<std::string_view, int> sized[] = { { "min-width", 6 }, { "max-width", 7 }, { "min-height", 8 },
-            { "max-height", 9 }, { "margin-top", 10 }, { "margin-right", 11 }, { "margin-bottom", 12 }, { "margin-left", 13 } };
-        for (auto const& [sized_name, index] : sized) {
-            if (name != sized_name)
-                continue;
-            LengthPercent const& length = index == 6 ? style.min_width : index == 7 ? style.max_width : index == 8 ? style.min_height
-                : index == 9 ? style.max_height : index == 10 ? style.margin_top : index == 11 ? style.margin_right
-                : index == 12 ? style.margin_bottom : style.margin_left;
-            if (length.kind != LengthPercent::Kind::Math || !css::expression_reads_anchor(length.expression))
-                break;
-            std::optional<LayoutBox> const own = box_of();
-            auto const bit = static_cast<std::uint16_t>(1u << index);
-            if (own && own->anchored && (own->anchored->asked & bit) != 0 && (own->anchored->failed & bit) == 0) {
-                float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
-                return px(own->anchored->px[index] / per);
-            }
-            return index >= 10 ? "0px" : index == 7 || index == 9 ? "none" : "auto";
-        }
-    }
+    // An auto margin of a box in a position area is none at all.
+    auto const open_margin = [&](LengthPercent const& margin, bool across) {
+        if (!resolved || !margin.is_auto() || !style.out_of_flow() || !style.anchor)
+            return false;
+        std::optional<LayoutBox> const own = box_of();
+        return own && own->anchored && (across ? own->anchored->open_across : own->anchored->open_down);
+    };
     if (name == "min-width") return length_text(style.min_width);
     // A maximum that is no maximum is none (css-sizing-3 §5.2); the style
     // holds it as auto.
     if (name == "max-width") return style.max_width.kind == css::LengthPercent::Kind::Auto ? "none" : length_text(style.max_width);
     if (name == "min-height") return length_text(style.min_height);
     if (name == "max-height") return style.max_height.kind == css::LengthPercent::Kind::Auto ? "none" : length_text(style.max_height);
-    if (name == "margin-top") return length_text(style.margin_top);
-    if (name == "margin-right") return length_text(style.margin_right);
-    if (name == "margin-bottom") return length_text(style.margin_bottom);
-    if (name == "margin-left") return length_text(style.margin_left);
+    if (name == "margin-top") return open_margin(style.margin_top, false) ? "0px" : length_text(style.margin_top);
+    if (name == "margin-right") return open_margin(style.margin_right, true) ? "0px" : length_text(style.margin_right);
+    if (name == "margin-bottom") return open_margin(style.margin_bottom, false) ? "0px" : length_text(style.margin_bottom);
+    if (name == "margin-left") return open_margin(style.margin_left, true) ? "0px" : length_text(style.margin_left);
     if (name == "padding-top") return length_text(style.padding_top);
     if (name == "padding-right") return length_text(style.padding_right);
     if (name == "padding-bottom") return length_text(style.padding_bottom);
@@ -2819,28 +2842,18 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "top" || name == "right" || name == "bottom" || name == "left") {
         int const side = name == "top" ? 0 : name == "right" ? 1 : name == "bottom" ? 2 : 3;
         LengthPercent const& inset = side == 0 ? style.top : side == 1 ? style.right : side == 2 ? style.bottom : style.left;
-        // A positioned box placed by its anchor reads as where it went
-        // (css-anchor-position-1 §2.2: the resolved value is the used one);
-        // in a position area an auto inset is none at all.
-        bool const anchored = (inset.kind == LengthPercent::Kind::Math && css::expression_reads_anchor(inset.expression))
-            || (inset.is_auto() && style.anchor && !style.anchor->area.none());
-        if (resolved && anchored && !inset.is_auto()) {
-            // What the function came to where the box was placed; auto
-            // where it could not answer, or the box is not one an anchor places.
-            std::optional<LayoutBox> const own = style.out_of_flow() ? box_of() : std::nullopt;
-            auto const bit = static_cast<std::uint16_t>(1u << side);
-            if (!own || !own->anchored || (own->anchored->asked & bit) == 0 || (own->anchored->failed & bit) != 0)
-                return "auto";
-            float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
-            return px(own->anchored->px[side] / per);
-        }
-        if (resolved && anchored && style.out_of_flow() && in.hooks.layout_box && in.hooks.computed_style) {
-            if (inset.is_auto())
-                return "0px";
+        // The used value (CSSOM §9): an auto inset of a box out of the flow
+        // is how far it stands from its containing block; one of a box in a
+        // position area, or along the axis it is centered on its anchor by,
+        // is none at all (css-anchor-position-1 §3.1, §4.2).
+        if (resolved && inset.is_auto() && style.out_of_flow() && in.hooks.layout_box && in.hooks.computed_style) {
             std::optional<LayoutBox> const own = box_of();
+            if (own && own->anchored && (side == 1 || side == 3 ? own->anchored->open_across : own->anchored->open_down))
+                return "0px";
             dom::Element const* holder = nullptr;
             css::ComputedStyle const* holder_style = nullptr;
-            for (dom::Node* node = dom::flat_parent(element); node && node->is_element(); node = dom::flat_parent(*node)) {
+            for (dom::Node* node = pseudo.empty() ? dom::flat_parent(element) : &element; node && node->is_element();
+                 node = dom::flat_parent(*node)) {
                 auto const& ancestor = static_cast<dom::Element const&>(*node);
                 css::ComputedStyle const* const s = in.hooks.computed_style(ancestor);
                 if (s && (style.position == Position::Fixed ? s->contains_fixed() : s->contains_absolute())) {
@@ -3887,6 +3900,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             type = "inline-size";
         if ((style.container_type & S::container_scroll_state) != 0)
             type += type.empty() ? "scroll-state" : " scroll-state";
+        if ((style.container_type & S::container_anchored) != 0)
+            type += type.empty() ? "anchored" : " anchored";
         if (type.empty())
             type = "normal";
         std::string names;

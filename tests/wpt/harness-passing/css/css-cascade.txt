@@ -1559,6 +1559,8 @@ css/css-cascade/scope-specificity.html
 	@scope (#main) { div.b {  } } and div.b
 	@scope (#main, .foo, .bar) { #a {  } } and #a
 	@scope { & .b {  } } and :where(:scope) .b
+css/css-cascade/scope-starting-style.html
+	Style rules within @starting-style are scoped
 css/css-cascade/scope-style-sharing-001.html
 	@scope with sibling style sharing, first sibling enters scope
 	@scope with sibling style sharing, first sibling enters scope with :has

@@ -41,6 +41,7 @@ css/css-transforms/3d-point-mapping-preserve-3d.html
 	Point mapping through 3D transform hierarchies, hittesting bottom-middle-light-green
 	Point mapping through 3D transform hierarchies, hittesting bottom-right-light-gray
 	Point mapping through 3D transform hierarchies, hittesting bottom-right-light-green
+	Point mapping through 3D transform hierarchies, hittesting bottom-right-light-rose
 	Point mapping through 3D transform hierarchies, hittesting top-left-light-gray
 	Point mapping through 3D transform hierarchies, hittesting top-left-light-green
 	Point mapping through 3D transform hierarchies, hittesting top-middle-light-gray
@@ -63,6 +64,9 @@ css/css-transforms/3d-point-mapping.html
 	Point mapping through 3D transforms, hittesting box8)
 	Point mapping through 3D transforms, hittesting box9)
 css/css-transforms/3d-rendering-context-behavior.html
+	Direct DOM parent is root of rendering context (absolute)
+	Direct DOM parent is root of rendering context (fixed)
+	Direct DOM parent is root of rendering context (normal flow)
 	Intermediate DOM nodes cause rendering context to end (absolute)
 	Intermediate DOM nodes cause rendering context to end (fixed)
 	Intermediate DOM nodes cause rendering context to end (normal flow)
@@ -4781,7 +4785,14 @@ css/css-transforms/parsing/webkit-transform-valid.tentative.html
 	e.style['-webkit-transform'] = "revert-layer" should set the property value
 	e.style['-webkit-transform'] = "unset" should set the property value
 css/css-transforms/preserve-3d-flat-grouping-properties.html
+	Preserve-3d element flattened due to backdrop-filter
+	Preserve-3d element flattened due to clip-path
+	Preserve-3d element flattened due to filter
+	Preserve-3d element flattened due to isolation
+	Preserve-3d element flattened due to mask
 	Preserve-3d element flattened due to mix-blend-mode
+	Preserve-3d element flattened due to opacity
+	Preserve-3d element flattened due to overflow clip
 	Preserve-3d element not flattened
 css/css-transforms/preserve3d-backface-hit-test-2.html
 	Hit test back face hidden preserve3d, hittesting

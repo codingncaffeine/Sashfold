@@ -38,7 +38,7 @@ namespace {
 
 layout::Fragment const* find_fragment(layout::Fragment const& fragment, dom::Element const& element)
 {
-    if (fragment.element == &element)
+    if (fragment.element == &element && !fragment.is_backdrop())
         return &fragment;
     for (auto const* list : { &fragment.children, &fragment.skipped }) {
         for (layout::Fragment const& child : *list) {
@@ -260,7 +260,7 @@ layout::Fragment const* find_fragment_within(layout::Fragment const& fragment, d
             cb = positioned;
         else if (style != nullptr && style->position == css::Position::Fixed)
             cb = viewport;
-        if (child.element == &element) {
+        if (child.element == &element && !child.is_backdrop()) {
             containing_width = cb;
             through = joined(child, nullptr);
             return &child;
@@ -330,9 +330,9 @@ void reach_of(layout::Fragment const& box, Reached& far)
                 reach_of(child, far);
             continue;
         }
-        bool const across = child.slice && child.style && css::is_vertical(child.style->writing_mode);
+        bool const across = child.slice && child.slice->across;
         float const whole_across = across ? child.slice->whole_height : child.width;
-        float const from = across && css::blocks_run_left(child.style->writing_mode) ? child.x + child.width - whole_across : child.x;
+        float const from = across && child.slice->backwards ? child.x + child.width - whole_across : child.x;
         far.take(from, child.y, from + whole_across,
             child.y + (child.slice && !across ? child.slice->whole_height : child.height));
         if (child.control && !child.control->contents)
@@ -392,9 +392,9 @@ std::pair<float, float> reach_beyond(layout::Fragment const& box)
 {
     css::ComputedStyle const* const style = box.style;
     float const top = box.y + (style ? style->border_top.width : 0);
-    bool const across = box.slice && style && css::is_vertical(style->writing_mode);
+    bool const across = box.slice && box.slice->across;
     float const left = box.x + (style ? style->border_left.width : 0)
-        + (across && css::blocks_run_left(style->writing_mode) ? box.width - box.slice->whole_height : 0.0f);
+        + (across && box.slice->backwards ? box.width - box.slice->whole_height : 0.0f);
     float const width = (across ? box.slice->whole_height : box.width) - (style ? style->border_left.width + style->border_right.width : 0);
     float const height = (box.slice && !across ? box.slice->whole_height : box.height)
         - (style ? style->border_top.width + style->border_bottom.width : 0);
@@ -574,7 +574,7 @@ LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& elem
 {
     layout::Fragment const* const fragment = &found;
     LayoutBox box { fragment->x, fragment->y, fragment->width, fragment->height };
-    box.anchored = fragment->anchored;
+    box.anchored = fragment->anchor_result;
     // A box broken into pieces across columns (css-break-3): its border
     // box is the one around all of them, as CSSOM View takes the union
     // of the fragments' boxes.
@@ -585,7 +585,7 @@ LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& elem
         float bottom = box.y + box.height;
         std::vector<std::array<float, 4>> pieces;
         std::function<void(layout::Fragment const&)> gather = [&](layout::Fragment const& at) {
-            if (at.element == &element) {
+            if (at.element == &element && !at.is_backdrop()) {
                 pieces.push_back({ at.x, at.y, at.width, at.height });
                 left = std::min(left, at.x);
                 top = std::min(top, at.y);
@@ -597,11 +597,12 @@ LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& elem
         };
         gather(root);
         box = LayoutBox { left, top, right - left, bottom - top };
+        box.anchored = fragment->anchor_result;
         if (pieces.size() > 1) {
             box.pieces = std::move(pieces);
             // (Across the page in a vertical writing mode, where the
             // columns stack down it.)
-            bool const across = fragment->style && css::is_vertical(fragment->style->writing_mode);
+            bool const across = fragment->slice->across;
             box.whole = across ? std::array<float, 2> { fragment->slice->whole_height, fragment->height }
                                : std::array<float, 2> { fragment->width, fragment->slice->whole_height };
         }
@@ -715,7 +716,7 @@ std::unordered_map<dom::Element const*, LayoutBox> find_element_boxes(layout::Fr
                           cb = positioned;
                       else if (style != nullptr && style->position == css::Position::Fixed)
                           cb = viewport;
-                      if (child.element) {
+                      if (child.element && !child.is_backdrop()) {
                           if (auto const it = wanted.find(child.element); it != wanted.end() && !it->second.fragment) {
                               std::optional<css::PlaneTransform> own = joined(child, nullptr);
                               if (around)
@@ -777,17 +778,21 @@ std::unordered_map<dom::Element const*, LayoutBox> find_element_boxes(layout::Fr
 }
 
 std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::Element const& element,
-    css::StyleMap const& styles, bool before)
+    css::StyleMap const& styles, std::string_view pseudo)
 {
+    int const which = pseudo == "before" ? 1 : pseudo == "after" ? 2 : pseudo == "backdrop" ? 3 : 0;
     auto const it = styles.find(&element);
-    if (it == styles.end() || !it->second.generated)
+    if (which == 0 || it == styles.end() || !it->second.generated)
         return std::nullopt;
-    std::optional<css::GeneratedBox> const& generated = before ? it->second.generated->before : it->second.generated->after;
+    std::optional<css::GeneratedBox> const& generated = which == 1 ? it->second.generated->before
+        : which == 2                                               ? it->second.generated->after
+                                                                   : it->second.generated->backdrop;
     if (!generated || generated->style.display == css::Display::Inline || generated->style.display == css::Display::Contents)
         return std::nullopt;
     css::ComputedStyle const* const wanted = &generated->style;
     std::function<layout::Fragment const*(layout::Fragment const&)> const find = [&](layout::Fragment const& at) -> layout::Fragment const* {
-        if (at.element == &element && at.style == wanted)
+        // (One placed by an anchor may be drawn with a style of its own.)
+        if (at.element == &element && (at.style == wanted || (at.anchor_result && at.anchor_box == which)))
             return &at;
         for (layout::Fragment const& child : at.children) {
             if (layout::Fragment const* const found = find(child))
@@ -798,7 +803,9 @@ std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::E
     layout::Fragment const* const fragment = find(root);
     if (!fragment)
         return std::nullopt;
-    return LayoutBox { fragment->x, fragment->y, fragment->width, fragment->height };
+    LayoutBox box { fragment->x, fragment->y, fragment->width, fragment->height };
+    box.anchored = fragment->anchor_result;
+    return box;
 }
 
 LayoutOracle::LayoutOracle(dom::Document& document, net::Url const& base, css::SheetFetcher fetch, css::MediaContext media,
@@ -853,14 +860,21 @@ void LayoutOracle::install(HostHooks& hooks)
     hooks.with_fonts = [this](std::function<void()> const& use) { with_fonts(use); };
     hooks.element_scroll = [this](dom::Element const& element) { return element_scroll(element); };
     hooks.scroll_element = [this](dom::Element const& element, float x, float y) { scroll_element(element, x, y); };
+    hooks.follows_page = [this](dom::Element const& element) {
+        ensure();
+        return layout::follows_page(m_layout.root, element);
+    };
     // The document's own scroll. A frame's document asks through its page's
     // hooks and is not scrolled from here.
     hooks.scroll_position = [this](dom::Document const& document) {
-        return std::pair<int, int> { 0, &document == m_document ? static_cast<int>(std::lround(page_scroll())) : 0 };
+        if (&document != m_document)
+            return std::pair<int, int> { 0, 0 };
+        layout::ScrollOffset const at = page_scroll();
+        return std::pair<int, int> { static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y)) };
     };
-    hooks.scroll_to = [this](dom::Document const& document, int, int y) {
+    hooks.scroll_to = [this](dom::Document const& document, int x, int y) {
         if (&document == m_document)
-            scroll_page(static_cast<float>(y));
+            scroll_page(static_cast<float>(x), static_cast<float>(y));
     };
     hooks.snap_container = [this](dom::Document const& document, dom::Element const* scroller) -> std::optional<layout::SnapContainer> {
         if (&document != m_document)
@@ -967,7 +981,7 @@ void LayoutOracle::ensure()
         m_layout_cache.clear();
     else
         m_layout_cache.drop(outcome.changed);
-    if (styles_alone && !m_scroll_stale && !outcome.whole && !outcome.layout
+    if (styles_alone && !m_scroll_stale && !outcome.whole && !outcome.layout && !m_style_set->reads_anchors()
         && layout::restyle_in_place(m_layout, outcome.repainted, m_styles, nullptr)) {
         m_mutations = mutations;
         m_style_mutations = style_mutations;
@@ -979,7 +993,7 @@ void LayoutOracle::ensure()
     layout::EmbeddedStates const embedded = m_realm ? embedded_states(*m_realm) : layout::EmbeddedStates {};
     // Where the scripts have scrolled things to: what an anchored box that
     // follows a scroller is tried against.
-    layout::LaidOutScrolls const scrolled { &m_scrolls, { 0, m_page_scroll } };
+    layout::LaidOutScrolls const scrolled { &m_scrolls, m_page_scroll };
     m_scroll_stale = false;
     m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
         m_realm ? &embedded : nullptr, nullptr, &m_layout_cache, &scrolled);
@@ -1000,8 +1014,10 @@ void LayoutOracle::ensure()
     // the start of its contents.
     m_page_applied = {};
     m_scrolls_applied.clear();
-    if (!m_scrolls.empty())
+    if (!m_scrolls.empty()) {
         layout::apply_scroll(m_layout.root, m_scrolls, m_scrolls_applied);
+        layout::apply_page_scroll(m_layout, m_media.width, m_media.height, m_page_applied, m_page_applied, &m_scrolls_applied);
+    }
     settle_page_scroll();
 }
 
@@ -1017,29 +1033,31 @@ void LayoutOracle::settle_page_scroll()
     float const reach = m_layout.viewport_overflow_y == css::Overflow::Clip
         ? 0.0f
         : std::max(0.0f, m_layout.page_height - m_media.height);
-    layout::ScrollOffset const want { 0, std::clamp(m_page_scroll, 0.0f, reach) };
-    if (want.y == m_page_applied.y)
+    layout::ScrollOffset const want { std::clamp(m_page_scroll.x, m_layout.page_least_x, m_layout.page_range_x),
+        std::clamp(m_page_scroll.y, 0.0f, reach) };
+    if (want.x == m_page_applied.x && want.y == m_page_applied.y)
         return;
     layout::apply_page_scroll(m_layout, m_media.width, m_media.height, want, m_page_applied, &m_scrolls_applied);
 }
 
-float LayoutOracle::page_scroll()
+layout::ScrollOffset LayoutOracle::page_scroll()
 {
     ensure();
-    return m_page_applied.y;
+    return m_page_applied;
 }
 
-void LayoutOracle::scroll_page(float y)
+void LayoutOracle::scroll_page(float x, float y)
 {
     ensure();
-    float const before = m_page_applied.y;
-    m_page_scroll = y;
+    layout::ScrollOffset const before = m_page_applied;
+    m_page_scroll = { x, y };
     settle_page_scroll();
     // What the page could not reach is not kept for a later, longer page.
-    m_page_scroll = m_page_applied.y;
-    if (m_page_applied.y != before && m_layout.scroll_placed.page)
+    m_page_scroll = m_page_applied;
+    bool const moved = m_page_applied.x != before.x || m_page_applied.y != before.y;
+    if (moved && m_layout.scroll_placed.page)
         m_scroll_stale = true;
-    if (m_page_applied.y != before && m_realm != nullptr)
+    if (moved && m_realm != nullptr)
         m_realm->scrolled(nullptr);
 }
 
@@ -1129,10 +1147,8 @@ css::ComputedStyle const* LayoutOracle::style(dom::Element const& element)
 
 std::optional<LayoutBox> LayoutOracle::pseudo_box(dom::Element const& element, std::string_view pseudo)
 {
-    if (pseudo != "before" && pseudo != "after")
-        return std::nullopt;
     ensure();
-    return find_generated_box(m_layout.root, element, m_styles, pseudo == "before");
+    return find_generated_box(m_layout.root, element, m_styles, pseudo);
 }
 
 std::optional<css::ComputedStyle> LayoutOracle::pseudo_style(dom::Element const& element, std::string_view pseudo)
@@ -1186,7 +1202,7 @@ void gather_runs(layout::Fragment const& fragment, std::vector<layout::TextRun c
 std::optional<std::pair<dom::Node*, std::uint32_t>> LayoutOracle::caret_at(float x, float y, dom::Node const* within)
 {
     ensure();
-    return find_caret(m_layout.root, x, y + m_page_applied.y, within);
+    return find_caret(m_layout.root, x + m_page_applied.x, y + m_page_applied.y, within);
 }
 
 std::optional<std::pair<dom::Node*, std::uint32_t>> find_caret(layout::Fragment const& root, float x, float y, dom::Node const* within)
@@ -1276,7 +1292,7 @@ dom::Element const* LayoutOracle::element_at(float x, float y)
 {
     ensure();
     // (The point is the viewport's; the boxes stand on the page.)
-    std::optional<paint::PointHit> const hit = paint::hit_test(m_layout.root, x, y + m_page_applied.y, [this](dom::Element const& element) -> css::ComputedStyle const* {
+    std::optional<paint::PointHit> const hit = paint::hit_test(m_layout.root, x + m_page_applied.x, y + m_page_applied.y, [this](dom::Element const& element) -> css::ComputedStyle const* {
         auto const it = m_styles.find(&element);
         return it == m_styles.end() ? nullptr : &it->second;
     });

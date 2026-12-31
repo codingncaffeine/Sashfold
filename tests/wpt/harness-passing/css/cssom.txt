@@ -597,220 +597,436 @@ css/cssom/getComputedStyle-insets-absolute-roundtrip.html
 	Fixed-length right property value should roundtrip
 	Fixed-length top property value should roundtrip
 css/cssom/getComputedStyle-insets-absolute.html
+	horizontal-tb ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside horizontal-tb ltr - Pixels resolve as-is
 	horizontal-tb ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside horizontal-tb rtl - Pixels resolve as-is
 	horizontal-tb ltr inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-lr ltr - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-lr rtl - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-rl ltr - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-rl rtl - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside horizontal-tb ltr - Pixels resolve as-is
 	horizontal-tb rtl inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside horizontal-tb rtl - Pixels resolve as-is
 	horizontal-tb rtl inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-lr ltr - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-lr rtl - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-rl ltr - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-rl rtl - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-lr ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-lr ltr inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-lr ltr - Pixels resolve as-is
 	vertical-lr ltr inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-lr rtl - Pixels resolve as-is
 	vertical-lr ltr inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-rl ltr - Pixels resolve as-is
 	vertical-lr ltr inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-rl rtl - Pixels resolve as-is
 	vertical-lr ltr inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-lr rtl inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-lr rtl inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-lr ltr - Pixels resolve as-is
 	vertical-lr rtl inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-lr rtl - Pixels resolve as-is
 	vertical-lr rtl inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-rl ltr - Pixels resolve as-is
 	vertical-lr rtl inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-rl rtl - Pixels resolve as-is
 	vertical-lr rtl inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-rl ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-rl ltr inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-lr ltr - Pixels resolve as-is
 	vertical-rl ltr inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-lr rtl - Pixels resolve as-is
 	vertical-rl ltr inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-rl ltr - Pixels resolve as-is
 	vertical-rl ltr inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-rl rtl - Pixels resolve as-is
 	vertical-rl ltr inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-rl rtl inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-rl rtl inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-lr ltr - Pixels resolve as-is
 	vertical-rl rtl inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-lr rtl - Pixels resolve as-is
 	vertical-rl rtl inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-rl ltr - Pixels resolve as-is
 	vertical-rl rtl inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-rl rtl - Pixels resolve as-is
 	vertical-rl rtl inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
 css/cssom/getComputedStyle-insets-fixed.html
+	horizontal-tb ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside horizontal-tb ltr - Pixels resolve as-is
 	horizontal-tb ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside horizontal-tb rtl - Pixels resolve as-is
 	horizontal-tb ltr inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-lr ltr - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-lr rtl - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-rl ltr - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	horizontal-tb ltr inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb ltr inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb ltr inside vertical-rl rtl - Pixels resolve as-is
 	horizontal-tb ltr inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb ltr inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside horizontal-tb ltr - Pixels resolve as-is
 	horizontal-tb rtl inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside horizontal-tb rtl - Pixels resolve as-is
 	horizontal-tb rtl inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-lr ltr - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-lr rtl - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-rl ltr - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	horizontal-tb rtl inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	horizontal-tb rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	horizontal-tb rtl inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	horizontal-tb rtl inside vertical-rl rtl - Pixels resolve as-is
 	horizontal-tb rtl inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	horizontal-tb rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-lr ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-lr ltr inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-lr ltr - Pixels resolve as-is
 	vertical-lr ltr inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-lr rtl - Pixels resolve as-is
 	vertical-lr ltr inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-rl ltr - Pixels resolve as-is
 	vertical-lr ltr inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-lr ltr inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr ltr inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr ltr inside vertical-rl rtl - Pixels resolve as-is
 	vertical-lr ltr inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-lr ltr inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-lr rtl inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-lr rtl inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-lr ltr - Pixels resolve as-is
 	vertical-lr rtl inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-lr rtl - Pixels resolve as-is
 	vertical-lr rtl inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-rl ltr - Pixels resolve as-is
 	vertical-lr rtl inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-lr rtl inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-lr rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-lr rtl inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-lr rtl inside vertical-rl rtl - Pixels resolve as-is
 	vertical-lr rtl inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-lr rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-rl ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-rl ltr inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-lr ltr - Pixels resolve as-is
 	vertical-rl ltr inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-lr rtl - Pixels resolve as-is
 	vertical-rl ltr inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-rl ltr - Pixels resolve as-is
 	vertical-rl ltr inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-rl ltr inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl ltr inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl ltr inside vertical-rl rtl - Pixels resolve as-is
 	vertical-rl ltr inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-rl ltr inside vertical-rl rtl - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside horizontal-tb ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside horizontal-tb ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside horizontal-tb ltr - Pixels resolve as-is
 	vertical-rl rtl inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside horizontal-tb ltr - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside horizontal-tb rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside horizontal-tb rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside horizontal-tb rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside horizontal-tb rtl - Pixels resolve as-is
 	vertical-rl rtl inside horizontal-tb rtl - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside horizontal-tb rtl - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-lr ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-lr ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-lr ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-lr ltr - Pixels resolve as-is
 	vertical-rl rtl inside vertical-lr ltr - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-lr ltr - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-lr rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-lr rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-lr rtl - Pixels resolve as-is
 	vertical-rl rtl inside vertical-lr rtl - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-lr rtl - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-rl ltr - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-rl ltr - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-rl ltr - Pixels resolve as-is
 	vertical-rl rtl inside vertical-rl ltr - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
+	vertical-rl rtl inside vertical-rl rtl - If end side is 'auto' and start side is not, 'auto' resolves to used value
+	vertical-rl rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	vertical-rl rtl inside vertical-rl rtl - If start side is 'auto' and end side is not, 'auto' resolves to used value
 	vertical-rl rtl inside vertical-rl rtl - Pixels resolve as-is
 	vertical-rl rtl inside vertical-rl rtl - Pixels resolve as-is when overconstrained
 	vertical-rl rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
@@ -1104,6 +1320,11 @@ css/cssom/getComputedStyle-insets-relative.html
 	vertical-rl rtl inside vertical-rl ltr - Relative lengths are absolutized into pixels
 	vertical-rl rtl inside vertical-rl rtl - Pixels resolve as-is
 	vertical-rl rtl inside vertical-rl rtl - Relative lengths are absolutized into pixels
+css/cssom/getComputedStyle-insets-relpos-inline.html
+	OOF with left auto right fixed in relpos inline container
+	OOF with left auto right fixed in relpos inline container with mixed directions
+	OOF with left fixed right auto in relpos inline container
+	OOF with left fixed right auto in relpos inline container with mixed directions
 css/cssom/getComputedStyle-insets-static.html
 	horizontal-tb ltr inside horizontal-tb ltr - If end side is 'auto' and start side is not, 'auto' resolves as-is
 	horizontal-tb ltr inside horizontal-tb ltr - If opposite sides are 'auto', they resolve as-is

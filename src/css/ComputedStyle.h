@@ -1836,6 +1836,8 @@ struct ComputedStyle {
     static constexpr std::uint8_t container_size = 1;
     static constexpr std::uint8_t container_inline_size = 2;
     static constexpr std::uint8_t container_scroll_state = 4;
+    // css-anchor-position-2 §2.1: which fallback the box is in may be asked.
+    static constexpr std::uint8_t container_anchored = 8;
     std::uint8_t container_type = 0;
     // container-name (css-conditional-5 §6.2): the names the box answers
     // to in @container, as written; none when empty.
@@ -1853,6 +1855,8 @@ struct ComputedStyle {
             used = static_cast<std::uint8_t>((used & ~contain_inline_size) | contain_size | contain_style);
         else if ((container_type & container_inline_size) != 0)
             used |= ((contain & contain_size) != 0 ? 0 : contain_inline_size) | contain_style;
+        if ((container_type & container_anchored) != 0)
+            used |= contain_style;
         // The parts of a ruby are under none but style containment
         // (css-contain-2 §3).
         if (ruby_role != RubyRole::None && ruby_role != RubyRole::Ruby)

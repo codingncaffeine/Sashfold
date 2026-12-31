@@ -750,12 +750,72 @@ css/cssom-view/scroll-behavior-element.html
 	Set scrollTop to element with smooth scroll-behavior
 css/cssom-view/scroll-behavior-main-frame-root.html
 	Aborting an ongoing smooth scrolling on the main frame with an instant scrolling
+	Aborting an ongoing smooth scrolling on the main frame with another smooth scrolling
+	Main frame with auto scroll-behavior ; scroll() with auto behavior
+	Main frame with auto scroll-behavior ; scroll() with default behavior
+	Main frame with auto scroll-behavior ; scroll() with instant behavior
+	Main frame with auto scroll-behavior ; scroll() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollBy() with auto behavior
+	Main frame with auto scroll-behavior ; scrollBy() with default behavior
+	Main frame with auto scroll-behavior ; scrollBy() with instant behavior
+	Main frame with auto scroll-behavior ; scrollBy() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollIntoView() with auto behavior
+	Main frame with auto scroll-behavior ; scrollIntoView() with default behavior
+	Main frame with auto scroll-behavior ; scrollIntoView() with instant behavior
+	Main frame with auto scroll-behavior ; scrollIntoView() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollTo() with auto behavior
+	Main frame with auto scroll-behavior ; scrollTo() with default behavior
+	Main frame with auto scroll-behavior ; scrollTo() with instant behavior
+	Main frame with auto scroll-behavior ; scrollTo() with smooth behavior
+	Main frame with smooth scroll-behavior ; scroll() with auto behavior
+	Main frame with smooth scroll-behavior ; scroll() with default behavior
+	Main frame with smooth scroll-behavior ; scroll() with instant behavior
+	Main frame with smooth scroll-behavior ; scroll() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with default behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollIntoView() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollIntoView() with default behavior
+	Main frame with smooth scroll-behavior ; scrollIntoView() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollIntoView() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with default behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with smooth behavior
 	Make sure the page is ready for animation.
 	Page loaded
+	Set scrollLeft to frame with auto scroll-behavior
+	Set scrollLeft to frame with smooth scroll-behavior
 	Set scrollTop to frame with auto scroll-behavior
 	Set scrollTop to frame with smooth scroll-behavior
 css/cssom-view/scroll-behavior-main-frame-window.html
 	Aborting an ongoing smooth scrolling on the main frame with an instant scrolling
+	Aborting an ongoing smooth scrolling on the main frame with another smooth scrolling
+	Main frame with auto scroll-behavior ; scroll() with auto behavior
+	Main frame with auto scroll-behavior ; scroll() with default behavior
+	Main frame with auto scroll-behavior ; scroll() with instant behavior
+	Main frame with auto scroll-behavior ; scroll() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollBy() with auto behavior
+	Main frame with auto scroll-behavior ; scrollBy() with default behavior
+	Main frame with auto scroll-behavior ; scrollBy() with instant behavior
+	Main frame with auto scroll-behavior ; scrollBy() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollTo() with auto behavior
+	Main frame with auto scroll-behavior ; scrollTo() with default behavior
+	Main frame with auto scroll-behavior ; scrollTo() with instant behavior
+	Main frame with auto scroll-behavior ; scrollTo() with smooth behavior
+	Main frame with smooth scroll-behavior ; scroll() with auto behavior
+	Main frame with smooth scroll-behavior ; scroll() with default behavior
+	Main frame with smooth scroll-behavior ; scroll() with instant behavior
+	Main frame with smooth scroll-behavior ; scroll() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with default behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with default behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with smooth behavior
 	Make sure the page is ready for animation.
 	Page loaded
 css/cssom-view/scroll-behavior-scrollintoview-nested.html
@@ -949,6 +1009,8 @@ css/cssom-view/scrollIntoView-scrolling-box-with-large-border.html
 	scrollIntoView takes into account the border of the scroller
 css/cssom-view/scrollIntoView-scrolling-container.html
 	scrollIntoView on a scrolling container should scroll its outer scrollers into view but not scroll itself.
+css/cssom-view/scrollIntoView-shadow.html
+	scrollIntoView should behave correctly if applies to shadow dom elements
 css/cssom-view/scrollIntoView-sideways-lr-writing-mode-and-rtl-direction.html
 	scrollIntoView({"block":"center","inline":"center"})
 	scrollIntoView({"block":"center","inline":"end"})
@@ -977,8 +1039,17 @@ css/cssom-view/scrollIntoView-sideways-rl-writing-mode.html
 	scrollIntoView({"block":"start","inline":"center"})
 	scrollIntoView({"block":"start","inline":"end"})
 	scrollIntoView({"block":"start","inline":"start"})
+css/cssom-view/scrollIntoView-smooth.html
+	Smooth scrollIntoView should scroll the element to the 'center' position
+	Smooth scrollIntoView should scroll the element to the 'end' position
+	Smooth scrollIntoView should scroll the element to the 'nearest' position
+	Smooth scrollIntoView should scroll the element to the 'start' position
 css/cssom-view/scrollIntoView-stuck.tentative.html
 	CSSOM View - scrollIntoView doesn't consider scroll-padding when target is stuck
+css/cssom-view/scrollIntoView-svg-shape.html
+	scrollIntoView on an SVG shape element, geometry
+	scrollIntoView on an SVG shape element, rotated
+	scrollIntoView on an SVG shape element, translated
 css/cssom-view/scrollIntoView-vertical-lr-writing-mode-and-rtl-direction.html
 	scrollIntoView({"block":"center","inline":"center"})
 	scrollIntoView({"block":"end","inline":"center"})
@@ -1998,6 +2069,49 @@ css/cssom-view/scrollingElement.html
 	scrollingElement in no-quirks mode  (root table, body table)
 css/cssom-view/scrollintoview-zero-height-item.html
 	scrollIntoView on zero height item
+css/cssom-view/scrollintoview.html
+	scrollIntoView() starting at left,bottom
+	scrollIntoView() starting at left,top
+	scrollIntoView() starting at right,bottom
+	scrollIntoView() starting at right,top
+	scrollIntoView(false) starting at left,bottom
+	scrollIntoView(false) starting at left,top
+	scrollIntoView(false) starting at right,bottom
+	scrollIntoView(false) starting at right,top
+	scrollIntoView(null) starting at left,bottom
+	scrollIntoView(null) starting at left,top
+	scrollIntoView(null) starting at right,bottom
+	scrollIntoView(null) starting at right,top
+	scrollIntoView(true) starting at left,bottom
+	scrollIntoView(true) starting at left,top
+	scrollIntoView(true) starting at right,bottom
+	scrollIntoView(true) starting at right,top
+	scrollIntoView(undefined) starting at left,bottom
+	scrollIntoView(undefined) starting at left,top
+	scrollIntoView(undefined) starting at right,bottom
+	scrollIntoView(undefined) starting at right,top
+	scrollIntoView({block: "center", inline: "center"}) starting at left,bottom
+	scrollIntoView({block: "center", inline: "center"}) starting at left,top
+	scrollIntoView({block: "center", inline: "center"}) starting at right,bottom
+	scrollIntoView({block: "center", inline: "center"}) starting at right,top
+	scrollIntoView({block: "end", inline: "end"}) starting at left,bottom
+	scrollIntoView({block: "end", inline: "end"}) starting at left,top
+	scrollIntoView({block: "end", inline: "end"}) starting at right,bottom
+	scrollIntoView({block: "end", inline: "end"}) starting at right,top
+	scrollIntoView({block: "nearest", inline: "nearest"}) starting at left,bottom
+	scrollIntoView({block: "nearest", inline: "nearest"}) starting at left,top
+	scrollIntoView({block: "nearest", inline: "nearest"}) starting at right,bottom
+	scrollIntoView({block: "nearest", inline: "nearest"}) starting at right,top
+	scrollIntoView({block: "start", inline: "start"}) starting at left,bottom
+	scrollIntoView({block: "start", inline: "start"}) starting at left,top
+	scrollIntoView({block: "start", inline: "start"}) starting at right,bottom
+	scrollIntoView({block: "start", inline: "start"}) starting at right,top
+	scrollIntoView({}) starting at left,bottom
+	scrollIntoView({}) starting at left,top
+	scrollIntoView({}) starting at right,bottom
+	scrollIntoView({}) starting at right,top
+css/cssom-view/smooth-scroll-in-load-event.html
+	Smooth scroll in load event handler
 css/cssom-view/smooth-scrollIntoView-with-unrelated-gesture-scroll.html
 	scrollIntoView is not interrupted by unrelated gesture scroll
 css/cssom-view/subpixel-sizes-and-offsets.tentative.html

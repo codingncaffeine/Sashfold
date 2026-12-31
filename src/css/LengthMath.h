@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sashfold::css {
@@ -59,6 +60,9 @@ struct AnchorQuery {
     enum class Side : std::uint8_t { Top, Right, Bottom, Left, Start, End, SelfStart, SelfEnd, Center, Inside, Outside, Percent };
     enum class Size : std::uint8_t { None, Width, Height, Block, Inline, SelfBlock, SelfInline };
     std::string name;
+    // The shadow root whose sheet named it, null for the document's: the
+    // name is tree-scoped (css-scoping-1 §3.5).
+    void const* tree = nullptr;
     Side side = Side::Top;
     float percent = 0;
     bool percent_in_calc = false; // the percentage was written calc(…), and is written so again
@@ -90,7 +94,11 @@ bool anchor_failed();
 struct AnchorSettled {
     std::uint16_t asked = 0;
     std::uint16_t failed = 0;
+    // The ones an anchor answered; one that asked, was not answered and did
+    // not fail is what its fallbacks say.
+    std::uint16_t answered = 0;
     float px[14] = {};
+    bool operator==(AnchorSettled const&) const = default;
 };
 
 // Whether an expression asks an anchor anything.
@@ -99,6 +107,13 @@ bool expression_reads_anchor(std::uint32_t expression);
 void expression_queries(std::uint32_t expression, std::function<void(AnchorQuery const&, bool size)> const& visit);
 // The same expression with each query changed by `change` (a flip).
 std::uint32_t expression_with_queries(std::uint32_t expression, std::function<AnchorQuery(AnchorQuery)> const& change);
+
+// The same expression with each query replaced by its fallback, and whether
+// what is left is a length and a percentage alone: those, in that order.
+std::uint32_t expression_without_queries(std::uint32_t expression);
+std::optional<std::pair<float, float>> plain_expression(std::uint32_t expression);
+// `a` times `of_a` and `b` times `of_b`, added.
+std::optional<std::uint32_t> mixed_expression(std::uint32_t a, float of_a, std::uint32_t b, float of_b);
 
 // The number of an expression, never 0; nullopt when the table is full.
 std::optional<std::uint32_t> keep_expression(LengthExpression expression);

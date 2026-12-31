@@ -378,6 +378,7 @@ void scroll_into_view(Realm::Internals& in, dom::Element& element, std::string c
     // glide has not done yet.
     double gone_x = 0;
     double gone_y = 0;
+    std::pair<bool, bool> moves { true, true }; // the axes the scroller moves it along
     auto const show = [&](dom::Element const* scroller, layout::SnapContainer const& container, float port_x, float port_y) {
         std::optional<LayoutBox> const target = client_box(in, element);
         if (!target)
@@ -400,8 +401,8 @@ void scroll_into_view(Realm::Internals& in, dom::Element& element, std::string c
         auto const to = [&](double now, double by, float least, float range) {
             return std::fabs(by) < 1e-3 ? now : std::clamp(settled(now + by), static_cast<double>(least), std::max(static_cast<double>(least), static_cast<double>(range)));
         };
-        scroll_to_place(in, scroller, to(static_cast<double>(container.now.x), dx, container.least[0], container.range[0]),
-            to(static_cast<double>(container.now.y), dy, container.least[1], container.range[1]), behavior,
+        scroll_to_place(in, scroller, to(static_cast<double>(container.now.x), moves.first ? dx : 0.0, container.least[0], container.range[0]),
+            to(static_cast<double>(container.now.y), moves.second ? dy : 0.0, container.least[1], container.range[1]), behavior,
             layout::SnapIntent::Place);
         for (ScrollMoves::Ride const& ride : in.scrolling.rides) {
             if (ride.scroller == scroller) {
@@ -442,8 +443,11 @@ void scroll_into_view(Realm::Internals& in, dom::Element& element, std::string c
             return;
     }
     // A box fixed to the viewport, and what is inside one, stays where it
-    // is however the page is scrolled: the page is not moved for it.
-    if (fixed || !in.hooks.scroll_to)
+    // is however the page is scrolled: the page is not moved for it, unless
+    // it follows an anchor that goes with the page.
+    if (fixed)
+        moves = in.hooks.follows_page ? in.hooks.follows_page(element) : std::pair { false, false };
+    if ((!moves.first && !moves.second) || !in.hooks.scroll_to)
         return;
     if (in.hooks.refresh_viewport)
         in.hooks.refresh_viewport();

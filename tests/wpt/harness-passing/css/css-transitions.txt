@@ -45,6 +45,9 @@ css/css-transitions/CSSTransition-effect.tentative.html
 	After setting a transition's effect to null, style is updated
 css/css-transitions/CSSTransition-finished.tentative.html
 	Restarting a finished transition rewinds playback
+css/css-transitions/CSSTransition-not-canceling.tentative.html
+	Setting "display: none" with "display" set to transition using "display 100s allow-discrete" does not cancel running transitions
+	Setting "display: none" with "display" set to transition using "display 100s, all allow-discrete 100s" does not cancel running transitions
 css/css-transitions/CSSTransition-ready.tentative.html
 	ready promise is rejected when a transition is canceled by changing the transition property to something not interpolable
 	ready promise is rejected when a transition is canceled by updating transition-property
@@ -1145,6 +1148,7 @@ css/css-transitions/parsing/transition-timing-function-computed.html
 	Property transition-timing-function value 'steps(2, jump-start)'
 	Property transition-timing-function value 'steps(4)'
 	Property transition-timing-function value 'steps(4, start)'
+	Property transition-timing-function value 'steps(calc(2 * sibling-index()), jump-none)'
 	Property transition-timing-function value 'steps(calc(2 * sign(1em - 1000px)), jump-none)'
 	Property transition-timing-function value 'steps(calc(2 * sign(1em - 1000px)), start)'
 css/css-transitions/parsing/transition-timing-function-invalid.html
@@ -3026,10 +3030,24 @@ css/css-transitions/starting-of-transitions-001.html
 css/css-transitions/starting-style-adjustment.html
 	The display property in <legend> @starting-style should be blockified so no transition should start
 css/css-transitions/starting-style-cascade.html
+	@starting-style with higher specificity
 	Overridden @starting-style - order of appearance
 	Starting style does not inherit from parent starting style
+	Starting style inheriting from parent's after-change style
+css/css-transitions/starting-style-name-defining-rules.html
+	@keyframes and @layer in @starting-style apply
+css/css-transitions/starting-style-rule-basic.html
+	Triggered transition from display:none to display:block
+	Triggered transition from first style update
+	Triggered transition on DOM insertion
 css/css-transitions/starting-style-rule-none.html
 	@starting-style with display:none
+css/css-transitions/starting-style-rule-pseudo-elements.html
+	Triggered transition from display:none to display:block
+	Triggered transition from first style update
+	Triggered transition on DOM insertion
+css/css-transitions/starting-style-size-container.html
+	Triggered transition from the display change inside the up-to-date container query
 css/css-transitions/transition-001.html
 	parse '1s 2s ease-in'
 	parse '1s 2s width ease-in'

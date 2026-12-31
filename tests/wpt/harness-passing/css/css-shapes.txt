@@ -2070,6 +2070,7 @@ css/css-shapes/parsing/shape-outside-computed.html
 	Property shape-outside value 'circle() padding-box'
 	Property shape-outside value 'circle(at 10% 20%)'
 	Property shape-outside value 'circle(at calc(75% + 0px) calc(75% + 0px))'
+	Property shape-outside value 'circle(at top 0% right calc(10% * sibling-index()))'
 	Property shape-outside value 'circle(at top 0% right calc(10% * sign(1em - 1px)))'
 	Property shape-outside value 'circle(calc(10px + 0.5em) at -50% 50%) border-box'
 	Property shape-outside value 'ellipse(60% closest-side at 50% 50%)'
@@ -2143,6 +2144,7 @@ css/css-shapes/parsing/shape-outside-valid-position.html
 	e.style['shape-outside'] = "circle(at left)" should set the property value
 	e.style['shape-outside'] = "circle(at right 30% top 60px)" should set the property value
 	e.style['shape-outside'] = "circle(at right 40%)" should set the property value
+	e.style['shape-outside'] = "circle(at top 0% right calc(10% * sibling-index()))" should set the property value
 	e.style['shape-outside'] = "circle(at top 0% right calc(10% * sign(1em - 1px)))" should set the property value
 	e.style['shape-outside'] = "circle(at top center)" should set the property value
 	e.style['shape-outside'] = "circle(at top)" should set the property value

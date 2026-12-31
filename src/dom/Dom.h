@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -392,7 +393,6 @@ public:
         int option = -1;
         std::string signature;
     };
-    mutable std::optional<LastTry> last_try;
     // The remembered scroll offset (css-anchor-position-1 §3.4): how far
     // the scrollers between an anchored box's default anchor and its
     // containing block stood when the box was last placed afresh — when it
@@ -805,14 +805,16 @@ public:
     mutable std::vector<Element const*> remembering;
     // The same for the last successful position options: the option each
     // box with fallbacks took in the last layout and whether it fit there,
-    // and the elements that hold one.
+    // and the option each box that has one last fit in. A box is an element
+    // and which of its boxes: 0 its own, 1 ::before, 2 ::after, 3 ::backdrop.
     struct TryCandidate {
         Element const* element = nullptr;
+        int box = 0;
         Element::LastTry tried;
         bool fits = false;
     };
     mutable std::vector<TryCandidate> try_candidates;
-    mutable std::vector<Element const*> trying;
+    mutable std::map<std::pair<Element const*, int>, Element::LastTry> last_tries;
     // The elements that hold a remembered scroll offset.
     mutable std::vector<Element const*> anchor_remembering;
     struct AriaNotification {

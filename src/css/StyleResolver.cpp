@@ -410,6 +410,9 @@ enum class CascadeRank : int {
     // above everything.
     Animation = 9,
     Transition = 10,
+    // css-anchor-position-1 §6.4: the @position-try rule a box is in, above
+    // the author's normal declarations and below the animations.
+    PositionTry = 11,
 };
 
 // A sheet read once: its rules as parsed, and each qualified rule's
@@ -539,6 +542,9 @@ struct CompiledRule {
     // The @scope block the rule is directly inside, if any: it applies to
     // the elements in that block's scopes.
     std::shared_ptr<ScopeRule const> scope;
+    // In an @starting-style block (css-transitions-2 §3.3): it applies to
+    // what a box that had no style before starts its transitions from.
+    bool starting = false;
 };
 
 // css-cascade-6 §3.1, scope proximity: a declaration of no scope is as far
@@ -646,17 +652,19 @@ int origin_class(int rank)
     case CascadeRank::AuthorNormal:
     case CascadeRank::StyleAttributeNormal:
         return 2;
-    case CascadeRank::Animation:
+    case CascadeRank::PositionTry:
         return 3;
+    case CascadeRank::Animation:
+        return 4;
     case CascadeRank::AuthorImportant:
     case CascadeRank::StyleAttributeImportant:
-        return 4;
-    case CascadeRank::UserImportant:
         return 5;
-    case CascadeRank::UserAgentImportant:
+    case CascadeRank::UserImportant:
         return 6;
-    case CascadeRank::Transition:
+    case CascadeRank::UserAgentImportant:
         return 7;
+    case CascadeRank::Transition:
+        return 8;
     }
     return 0;
 }
@@ -1812,6 +1820,7 @@ struct LengthContext {
     LineHeight line = {};
     float line_font_size = 16;
     LineHeight root_line = {};
+    bool root_vertical = false; // the root element's lines run down the page
     float lh_size(bool root) const;
 };
 
@@ -1965,6 +1974,15 @@ struct CalcValue {
 // §2.2, §3.1): 1 anchor() (the insets), 2 anchor-size() (sizes, insets,
 // margins). Set by the cascade around each declaration.
 thread_local unsigned t_anchor_functions = 0;
+// The tree of the sheet it is from, for the names in it, which are
+// tree-scoped: asked only when there is one, since a style that depends on
+// its tree is not shared between elements.
+struct AnchorTree {
+    dom::Node const* (*find)(void const*) = nullptr;
+    void const* of = nullptr;
+    dom::Node const* operator()() const { return find ? find(of) : nullptr; }
+};
+thread_local AnchorTree t_anchor_tree;
 
 bool is_anchor_function(std::string_view name)
 {
@@ -2015,6 +2033,8 @@ public:
     }
     static std::optional<CalcValue> scaled(CalcValue value, float factor)
     {
+        if (factor == 1)
+            return value;
         if (value.expression != 0)
             return made_of(LengthExpression::Op::Scale, { value }, factor);
         value.px *= factor;
@@ -2162,18 +2182,21 @@ private:
 
     // anchor( <anchor-name>? && <anchor-side>, <length-percentage>? ) and
     // anchor-size( [ <anchor-name> || <anchor-size> ]? , <length-percentage>? ).
-    std::optional<CalcValue> anchor_function(bool size, std::vector<std::vector<ComponentValue const*>> const& arguments)
+    std::optional<CalcValue> anchor_function(bool size, std::vector<std::vector<ComponentValue const*>> arguments)
     {
         if (arguments.size() > 2 || (arguments.size() == 2 && arguments[1].empty()))
             return std::nullopt;
         AnchorQuery query;
         bool named = false;
         bool chosen = false;
-        for (ComponentValue const* word : arguments[0]) {
+        // anchor-size() may be its fallback alone.
+        bool const alone = size && arguments.size() == 1 && arguments[0].size() == 1 && !arguments[0][0]->is_token(Token::Type::Ident);
+        for (ComponentValue const* word : alone ? std::vector<ComponentValue const*> {} : arguments[0]) {
             if (word->is_token(Token::Type::Ident) && word->token().value.starts_with("--") && word->token().value.size() > 2) {
                 if (named)
                     return std::nullopt;
                 query.name = word->token().value;
+                query.tree = t_anchor_tree();
                 named = true;
                 continue;
             }
@@ -2222,6 +2245,8 @@ private:
             return std::nullopt;
         if (size && !named && !chosen && arguments.size() == 2)
             return std::nullopt; // the fallback needs something before its comma
+        if (alone)
+            arguments = { {}, std::move(arguments[0]) };
         LengthExpression expression;
         expression.op = size ? LengthExpression::Op::AnchorSize : LengthExpression::Op::Anchor;
         std::optional<std::uint32_t> const kept_query = keep_anchor_query(std::move(query));
@@ -2232,7 +2257,8 @@ private:
             CalcEvaluator fallback(arguments[1], m_context, true);
             std::optional<CalcValue> value = fallback.whole();
             // A bare 0 is a length.
-            if (value && value->number && value->scalar == 0 && arguments[1].size() == 1 && arguments[1][0]->is_token(Token::Type::Number))
+            if (value && value->number && value->scalar == 0 && arguments[1].size() == 1 && arguments[1][0]->is_token(Token::Type::Number)
+                && arguments[1][0]->token().unit != calculated_number)
                 value = CalcValue {};
             if (!value || value->number)
                 return std::nullopt;
@@ -2540,7 +2566,7 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
     // small, large and dynamic ones (css-values-4 §6.1.2: svh, lvh, dvh and
     // the rest) are the same lengths here: no interface of the window comes
     // and goes over the page. `vi` and `vb` are the viewport's size along
-    // the inline and block axes, taken as a horizontal page's.
+    // the root element's inline and block axes (css-values-4 §6.1.2.4).
     std::string_view viewport_unit = unit;
     if (viewport_unit.size() >= 3 && (viewport_unit[1] == 'v' || viewport_unit[1] == 'V')) {
         char const size = viewport_unit[0];
@@ -2569,8 +2595,8 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
                                                        : std::max(width, height);
         return LengthPercent::px(static_cast<float>(number * whole / 100.0));
     }
-    bool const across = ascii_ci_equals(viewport_unit, "vw") || ascii_ci_equals(viewport_unit, "vi");
-    bool const down = ascii_ci_equals(viewport_unit, "vh") || ascii_ci_equals(viewport_unit, "vb");
+    bool const across = ascii_ci_equals(viewport_unit, "vw") || ascii_ci_equals(viewport_unit, context.root_vertical ? "vb" : "vi");
+    bool const down = ascii_ci_equals(viewport_unit, "vh") || ascii_ci_equals(viewport_unit, context.root_vertical ? "vi" : "vb");
     bool const least = ascii_ci_equals(viewport_unit, "vmin");
     bool const most = ascii_ci_equals(viewport_unit, "vmax");
     if (!across && !down && !least && !most)
@@ -2614,6 +2640,64 @@ bool settle_numbers(std::vector<ComponentValue>& values, LengthContext const& co
         number.unit = calculated_number;
         number.numeric_type = number.numeric_value == std::floor(number.numeric_value) ? Token::NumericType::Integer : Token::NumericType::Number;
         value.value = std::move(number);
+        settled = true;
+    }
+    return settled;
+}
+
+// The functions that stand for a token of their own, written in their place
+// at any depth: the tree-counting ones (css-values-5 §9, `index` and `count`
+// say the element's place among its siblings and how many they are), and
+// ident(), the name its arguments spell joined together (§4.4). Whether
+// there was any; one that is not well formed is left, for the property to
+// refuse.
+bool settle_token_functions(std::vector<ComponentValue>& values, LengthContext const& context,
+    std::function<int(bool count)> const& place)
+{
+    bool settled = false;
+    for (ComponentValue& value : values) {
+        if (value.is_block()) {
+            settled = settle_token_functions(std::get<SimpleBlock>(value.value).values, context, place) || settled;
+            continue;
+        }
+        if (!value.is_function())
+            continue;
+        FunctionValue& call = std::get<FunctionValue>(value.value);
+        settled = settle_token_functions(call.values, context, place) || settled;
+        bool const index = ascii_ci_equals(call.name, "sibling-index");
+        if (index || ascii_ci_equals(call.name, "sibling-count")) {
+            if (!significant(call.values).empty())
+                continue;
+            Token number;
+            number.type = Token::Type::Number;
+            number.numeric_value = place(!index);
+            number.unit = calculated_number;
+            number.numeric_type = Token::NumericType::Integer;
+            value.value = std::move(number);
+            settled = true;
+            continue;
+        }
+        if (!ascii_ci_equals(call.name, "ident"))
+            continue;
+        std::vector<ComponentValue> parts = call.values;
+        settle_numbers(parts, context);
+        std::string name;
+        bool sound = true;
+        for (ComponentValue const* const part : significant(parts)) {
+            if (part->is_token(Token::Type::String) || part->is_token(Token::Type::Ident))
+                name += part->token().value;
+            else if (part->is_token(Token::Type::Number)
+                && (part->token().numeric_type == Token::NumericType::Integer || part->token().unit == calculated_number))
+                name += std::to_string(std::llround(part->token().numeric_value));
+            else
+                sound = false;
+        }
+        if (!sound || name.empty())
+            continue;
+        Token word;
+        word.type = Token::Type::Ident;
+        word.value = std::move(name);
+        value.value = std::move(word);
         settled = true;
     }
     return settled;
@@ -5114,6 +5198,7 @@ struct SharedStyles {
     std::uint64_t generation = 0;
     float root_font_size = -1;
     LineHeight root_line;
+    bool root_vertical = false;
     std::uint64_t registrations = 0;
     // The parent of the style kept last: the next is most often a sibling's.
     std::shared_ptr<ComputedStyle const> last_parent;
@@ -5205,8 +5290,29 @@ struct RuleSet {
         counter_styles_read.clear();
     }
     // The @position-try rules by name, their declarations those a rule of
-    // its kind may hold (css-anchor-position-1 §4.3); the last of a name wins.
+    // its kind may hold (css-anchor-position-1 §4.3), as read; and the one of
+    // each name that stands, the last in the strongest layer.
+    struct PositionTryEntry {
+        std::string name;
+        std::vector<Declaration> declarations;
+        int layer = 0;
+        int order = 0;
+    };
+    std::vector<PositionTryEntry> position_tries_read;
     std::unordered_map<std::string, std::vector<Declaration>> position_tries;
+    void settle_position_tries(std::vector<int> const& place)
+    {
+        std::unordered_map<std::string, std::pair<int, int>> standing;
+        for (PositionTryEntry& entry : position_tries_read) {
+            std::pair<int, int> const at { place.empty() ? 0 : place[static_cast<std::size_t>(entry.layer)], entry.order };
+            auto const found = standing.find(entry.name);
+            if (found != standing.end() && found->second > at)
+                continue;
+            standing[entry.name] = at;
+            position_tries.insert_or_assign(entry.name, std::move(entry.declarations));
+        }
+        position_tries_read.clear();
+    }
     std::shared_ptr<KeyframesRule const> find_keyframes(std::string const& name) const
     {
         auto const found = keyframes.find(name);
@@ -6336,6 +6442,10 @@ struct RuleSet {
     std::vector<std::pair<std::vector<ComponentValue>, bool>> media_conditions;
     // Whether the last resolution against this set took a length against
     // the viewport. Said by the resolver; the set itself never changes.
+    bool has_starting = false; // whether a rule is inside @starting-style
+    // Whether a style was made of its element's place among its siblings by
+    // something other than a selector (sibling-index(), sibling-count()).
+    mutable bool counts_siblings = false;
     mutable unsigned viewport_lengths = 0; // bit 1: against its width; bit 2: its height
     // Container queries (css-conditional-5): the query containers' content
     // boxes as the last layout left them, which the queries and the cq
@@ -6343,6 +6453,24 @@ struct RuleSet {
     // container anything, without which the boxes need not be measured.
     ContainerSizes container_sizes;
     mutable bool reads_containers = false;
+    // Anchor positioning's (css-anchor-position-1 §9): where the last layout
+    // put each anchored box, and where the one before this exchange of
+    // styles and layouts had it; whether any style asks at all; and, while
+    // the exchange goes on, the styles from before it, and the elements
+    // whose transitions wait for it to end.
+    std::shared_ptr<AnchorResults const> anchor_results = std::make_shared<AnchorResults const>();
+    mutable std::shared_ptr<AnchorResults const> anchor_results_before = anchor_results;
+    mutable bool reads_anchors = false;
+    enum class Settling : std::uint8_t { No, Rounds, Commit };
+    Settling settling = Settling::No;
+    mutable std::unordered_map<dom::Element const*, std::shared_ptr<ComputedStyle const>> before_exchange;
+    mutable std::unordered_set<dom::Element const*> transitions_waiting;
+    AnchorResult const* anchor_result(dom::Element const& element, int box, bool before = false) const
+    {
+        AnchorResults const& results = before ? *anchor_results_before : *anchor_results;
+        auto const found = results.find({ &element, box });
+        return found == results.end() ? nullptr : &found->second;
+    }
     std::optional<net::Url> document_url; // the base for style attributes' URLs
     StyleAttributeCheck attribute_check; // the page's say on each style attribute; none passes all
 
@@ -6501,6 +6629,7 @@ struct RuleSet {
         if (layers.size() == 1) {
             settle_property_rules({});
             settle_counter_styles({});
+            settle_position_tries({});
             return; // no layers: every rule is in the outermost, place 0
         }
         std::vector<int> place(layers.size(), 0);
@@ -6519,6 +6648,7 @@ struct RuleSet {
         }
         settle_property_rules(place);
         settle_counter_styles(place);
+        settle_position_tries(place);
     }
 
     // What the rules being compiled sit inside.
@@ -6530,6 +6660,7 @@ struct RuleSet {
         std::shared_ptr<ContainerRules const> containers; // the @container blocks the rules are inside
         std::shared_ptr<ScopeRule const> scope; // the @scope block the rules are inside
         std::uint32_t sheet = 0; // which of the set's sheets
+        bool starting = false; // inside @starting-style
     };
 
     void add_rule(SelectorList const* selectors, std::vector<Declaration> const* declarations, Context const& context,
@@ -6545,6 +6676,7 @@ struct RuleSet {
         compiled.base = context.base;
         compiled.containers = context.containers;
         compiled.scope = context.scope;
+        compiled.starting = context.starting;
         rules.push_back(std::move(compiled));
     }
 
@@ -6593,6 +6725,13 @@ struct RuleSet {
                     Context inner = context;
                     inner.scope = std::move(scope);
                     compile_rules(prepared, at.child_rules, inner, order);
+                } else if (ascii_ci_equals(at.name, "starting-style")) {
+                    if (!at.has_block)
+                        continue;
+                    Context inner = context;
+                    inner.starting = true;
+                    has_starting = true;
+                    compile_rules(prepared, at.child_rules, inner, order);
                 } else if (ascii_ci_equals(at.name, "supports")) {
                     // Never a --gaps entry, matched or not: an unmet
                     // condition is exactly as unremarkable as an unmet
@@ -6627,7 +6766,7 @@ struct RuleSet {
                                 kept.push_back(declaration);
                         }
                     }
-                    position_tries[prelude[0]->token().value] = std::move(kept);
+                    position_tries_read.push_back({ prelude[0]->token().value, std::move(kept), context.layer, order++ });
                 } else if (ascii_ci_equals(at.name, "property")) {
                     std::vector<ComponentValue const*> const prelude = significant(at.prelude);
                     if (prelude.size() != 1 || !prelude[0]->is_token(Token::Type::Ident) || !prelude[0]->token().value.starts_with("--")
@@ -6759,6 +6898,7 @@ void each_shadow_sheet(dom::ShadowRoot const& root, MediaContext const& media, U
 void RuleSet::take_invalidation_of(RuleSet const& scope)
 {
     uses.sibling_combinators = uses.sibling_combinators || scope.uses.sibling_combinators;
+    has_starting = has_starting || scope.has_starting;
     uses.positional = uses.positional || scope.uses.positional;
     uses.positional_above = uses.positional_above || scope.uses.positional_above;
     uses.siblings_above = uses.siblings_above || scope.uses.siblings_above;
@@ -7090,6 +7230,7 @@ struct Resolver {
     LineHeight outer_line;
     float outer_line_font_size = 16;
     LineHeight root_line;
+    bool root_vertical = false;
     FontRatios parent_ratios;
 
     // A length context: this style's font size, with one `ex` and one `ch`
@@ -7097,7 +7238,7 @@ struct Resolver {
     LengthContext length_context(ComputedStyle const& style, FontRatios const& ratios) const
     {
         return LengthContext { style.font_size, root_font_size, set.media.width, set.media.height, &ratios,
-            set.media.device_scale, &set.viewport_lengths, styling ? &container_length_of : nullptr, this, styled_line, styled_line_font_size, root_line };
+            set.media.device_scale, &set.viewport_lengths, styling ? &container_length_of : nullptr, this, styled_line, styled_line_font_size, root_line, root_vertical };
     }
 
     // A color-scheme value (css-color-adjust-1 §2): `normal`, or one or more
@@ -7348,6 +7489,26 @@ struct Resolver {
         return flow;
     }
 
+    // The place of the element being styled among its siblings, from 1, or
+    // how many they are, it too: a pseudo-element's is its element's.
+    int sibling_place(bool count) const
+    {
+        if (!styling)
+            return 1;
+        ++element_reads;
+        set.counts_siblings = true;
+        dom::Node const* const parent = styling->parent();
+        if (!parent)
+            return 1;
+        int elements = 0;
+        for (dom::Node const* const node : parent->children()) {
+            elements += node->is_element() ? 1 : 0;
+            if (!count && node == styling)
+                break;
+        }
+        return elements;
+    }
+
     // One cq unit for the element being styled (css-conditional-5 §5.1):
     // 1% of the nearest query container that answers size queries on the
     // unit's axis — a size container on either, an inline-size container
@@ -7462,6 +7623,8 @@ struct Resolver {
                 continue;
             if (condition.needs_scroll_state && (style.container_type & ComputedStyle::container_scroll_state) == 0)
                 continue;
+            if (condition.needs_anchored && (style.container_type & ComputedStyle::container_anchored) == 0)
+                continue;
             return { &candidate, &style };
         }
         return { nullptr, nullptr };
@@ -7510,6 +7673,17 @@ struct Resolver {
             if (!have)
                 return QueryTruth::False;
             return same_values(*have, *value) ? QueryTruth::True : QueryTruth::False;
+        };
+        probe.anchored = [&](FallbackQuery const* query) -> QueryTruth {
+            AnchorStyle const& anchoring = anchor_style_of(*style);
+            AnchorStyle::Fallback const* const applied = anchoring.applied >= 0 && static_cast<std::size_t>(anchoring.applied) < anchoring.fallbacks.size()
+                ? &anchoring.fallbacks[static_cast<std::size_t>(anchoring.applied)]
+                : nullptr;
+            AnchorResult const* const at = set.anchor_result(*container, 0);
+            bool const holds = !query ? applied != nullptr
+                                      : fallback_answers(*query, applied, at ? at->cb_mode : WritingMode::HorizontalTb, at && at->cb_rtl,
+                                            style->writing_mode, style->direction == Direction::Rtl);
+            return holds ? QueryTruth::True : QueryTruth::False;
         };
         return evaluate(*condition.query, probe);
     }
@@ -8134,7 +8308,7 @@ struct Resolver {
             style_contained = scopes_counters(style);
             bool const is_root = node.parent() && node.parent()->type() == dom::NodeType::Document;
             if (is_root)
-                root_font_size = style.font_size, root_line = style.line_height; // rem and rlh resolve against these
+                root_font_size = style.font_size, root_line = style.line_height, root_vertical = is_vertical(style.writing_mode); // rem, rlh and vi resolve against these
             // A box that is never generated does no counter work, and neither
             // does anything inside it (§12.4.3). visibility: hidden is not
             // that — a hidden box is generated and counts.
@@ -9732,40 +9906,46 @@ struct Resolver {
     ComputedStyle compute_for(dom::Element const& element, ComputedStyle const& parent)
     {
         matching_rules(element);
+        if (record_before && previous_styles && set.settling == RuleSet::Settling::No && (set.reads_containers || set.reads_anchors))
+            keep_from_before(element);
         ComputedStyle style = cascade(0, element, parent, true);
         style.selector_features = selector_features(element);
-        give_position_tries(style, parent);
         return style;
     }
 
-    // The styles of the @position-try rules a box's fallbacks name
-    // (css-anchor-position-1 §4.3): its own with the rule's declarations
-    // over it, as an origin above the author's normal ones.
-    void give_position_tries(ComputedStyle& style, ComputedStyle const& parent)
+    // The @position-try rule a fallback names: the name is tree-scoped
+    // (css-scoping-1 §3.5), looked for in the tree whose sheet wrote it and
+    // then in each tree around that one.
+    std::vector<Declaration> const* position_try_named(std::string const& name, dom::Node const* tree) const
     {
-        if (!style.anchor || style.anchor->fallbacks.empty() || set.position_tries.empty() || !style.out_of_flow())
-            return;
+        if (name.empty())
+            return nullptr;
+        while (tree && tree->is_shadow_root()) {
+            auto const& root = static_cast<dom::ShadowRoot const&>(*tree);
+            if (RuleSet const* const own = set.scope_rules(root)) {
+                if (auto const found = own->position_tries.find(name); found != own->position_tries.end())
+                    return &found->second;
+            }
+            tree = &root.host().root();
+        }
+        auto const found = set.position_tries.find(name);
+        return found == set.position_tries.end() ? nullptr : &found->second;
+    }
+
+    // The styles of the @position-try rules a box's fallbacks name
+    // (css-anchor-position-1 §4.3): its cascade with the rule's declarations
+    // in it, as an origin above the author's normal ones.
+    void give_position_tries(std::size_t target, dom::Element const& element, ComputedStyle& style, ComputedStyle const& parent,
+        bool with_style_attribute)
+    {
+        AnchorStyle const& own = anchor_style_of(style);
         std::vector<std::shared_ptr<ComputedStyle const>> tries;
         bool any = false;
-        for (AnchorStyle::Fallback const& fallback : style.anchor->fallbacks) {
-            auto const found = fallback.name.empty() ? set.position_tries.end() : set.position_tries.find(fallback.name);
-            if (found == set.position_tries.end()) {
-                tries.push_back(nullptr);
-                continue;
-            }
-            ComputedStyle tried = style;
-            // The area and the default anchor stay the box's own unless the rule says.
-            PositionArea const own_area = style.anchor->area;
-            std::string const own_anchor = style.anchor->position_anchor;
-            tried.anchor = nullptr;
-            edit_anchor_style(tried, [&](AnchorStyle& s) {
-                s.area = own_area;
-                s.position_anchor = own_anchor;
-            });
-            for (Declaration const& declaration : found->second)
-                tried = compute_declaration(tried, parent, declaration);
-            tries.push_back(std::make_shared<ComputedStyle const>(std::move(tried)));
-            any = true;
+        for (AnchorStyle::Fallback const& fallback : own.fallbacks) {
+            std::vector<Declaration> const* const rule = position_try_named(fallback.name, own.fallbacks_tree);
+            tries.push_back(rule ? std::make_shared<ComputedStyle const>(cascade_with(target, element, parent, with_style_attribute, nullptr, false, rule))
+                                 : nullptr);
+            any = any || rule;
         }
         if (any)
             edit_anchor_style(style, [&](AnchorStyle& s) { s.tries = std::move(tries); });
@@ -9831,16 +10011,31 @@ struct Resolver {
     {
         if (!previous_styles)
             return nullptr;
-        auto const found = previous_styles->find(&element);
-        if (found == previous_styles->end())
-            return nullptr;
-        if (target == 0)
-            return &found->second;
-        GeneratedContent const* const generated = found->second.generated.get();
+        ComputedStyle const* own = nullptr;
+        // Between the layouts of one exchange, the style from before it.
+        auto const kept = set.settling != RuleSet::Settling::No ? set.before_exchange.find(&element) : set.before_exchange.end();
+        if (kept != set.before_exchange.end())
+            own = kept->second.get();
+        else if (auto const found = previous_styles->find(&element); found != previous_styles->end())
+            own = &found->second;
+        if (!own || target == 0)
+            return own;
+        GeneratedContent const* const generated = own->generated.get();
         if (!generated)
             return nullptr;
         std::optional<GeneratedBox> const& box = target == 1 ? generated->before : target == 9 ? generated->backdrop : generated->after;
         return box ? &box->style : nullptr;
+    }
+
+    // Whether this is an update of the page's own styles, which keeps those
+    // it replaces for the exchange with layout that follows.
+    bool record_before = false;
+    void keep_from_before(dom::Element const& element) const
+    {
+        if (set.before_exchange.contains(&element))
+            return;
+        auto const found = previous_styles->find(&element);
+        set.before_exchange.emplace(&element, found == previous_styles->end() ? nullptr : std::make_shared<ComputedStyle const>(found->second));
     }
 
     // The @keyframes rule a name finds for an element: its own shadow tree's
@@ -10347,9 +10542,20 @@ struct Resolver {
         return out;
     }
 
-    ComputedStyle cascade(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
+    ComputedStyle cascade(std::size_t target, dom::Element const& element, ComputedStyle const& given_parent,
         bool with_style_attribute)
     {
+        // What an anchored parent's lengths came to is what a child inherits.
+        std::optional<ComputedStyle> settled_parent;
+        if (set.reads_anchors && given_parent.out_of_flow() && style_reads_anchor(given_parent)) {
+            dom::Node const* const above = target == 0 ? dom::flat_parent(element) : &element;
+            AnchorResult const* const at = above && above->is_element() ? set.anchor_result(static_cast<dom::Element const&>(*above), 0) : nullptr;
+            if (at && at->used) {
+                settled_parent = given_parent;
+                write_settled(*settled_parent, *at->used);
+            }
+        }
+        ComputedStyle const& parent = settled_parent ? *settled_parent : given_parent;
         ComputedStyle base = cascade_with(target, element, parent, with_style_attribute, nullptr);
         if (target > 2 && target != 9)
             return base;
@@ -10370,6 +10576,35 @@ struct Resolver {
                 }
             }
         }
+        // An anchored box: the styles of its fallbacks, and its own with the
+        // one layout chose in it (css-anchor-position-1 §6.5).
+        int const box = target == 9 ? 3 : static_cast<int>(target);
+        bool const anchored = base.out_of_flow() && (!anchor_style_of(base).fallbacks.empty() || style_reads_anchor(base));
+        std::shared_ptr<ComputedStyle const> judged;
+        AnchorResult const* const placed = anchored ? set.anchor_result(element, box) : nullptr;
+        AnchorStyle::Fallback fallback;
+        std::vector<Declaration> const* option = nullptr;
+        if (anchored) {
+            set.reads_anchors = true;
+            give_position_tries(target, element, base, parent, with_style_attribute);
+            if (previous_styles && target == 0 && set.settling == RuleSet::Settling::No && record_before)
+                keep_from_before(element);
+            AnchorStyle const& own = anchor_style_of(base);
+            if (placed && placed->option >= 0 && static_cast<std::size_t>(placed->option) < own.fallbacks.size()) {
+                std::size_t const i = static_cast<std::size_t>(placed->option);
+                fallback = own.fallbacks[i];
+                ComputedStyle const* const tried = i < own.tries.size() ? own.tries[i].get() : nullptr;
+                if (fallback.name.empty() || tried) {
+                    option = position_try_named(fallback.name, own.fallbacks_tree);
+                    judged = std::make_shared<ComputedStyle const>(base);
+                    base = *position_option_style(tried ? *tried : base, base, fallback, placed->cb_mode, placed->cb_rtl);
+                    edit_anchor_style(base, [&](AnchorStyle& s) {
+                        s.applied = placed->option;
+                        s.base = judged;
+                    });
+                }
+            }
+        }
         DocumentAnimations* animations = DocumentAnimations::find(element.document());
         PseudoElement const pseudo = target == 1 ? PseudoElement::Before
             : target == 2                       ? PseudoElement::After
@@ -10386,8 +10621,45 @@ struct Resolver {
         // (css-transitions-1 §3).
         if (base.transition || (animations && animations->has_transitions(element, pseudo))) {
             animations = &DocumentAnimations::of(element.document());
-            KeyframeContext names(*this, base, parent, target, element);
-            animations->update_transitions(const_cast<dom::Element&>(element), pseudo, previous_style(element, target), base, names);
+            ComputedStyle const* before = previous_style(element, target);
+            // A box that had no style before, or was not displayed, starts
+            // from its starting style (css-transitions-2 §3.3), where a rule
+            // gives it one.
+            std::optional<ComputedStyle> first;
+            if (set.has_starting && base.transition && !base.undisplayed && base.display != Display::None
+                && (!before || before->undisplayed || before->display == Display::None)
+                && std::any_of(matched_rules[target].begin(), matched_rules[target].end(),
+                    [](MatchedRule const& matched) { return matched.rules->rules[matched.rule].starting; })) {
+                starting = true;
+                first = cascade_with(target, element, parent, with_style_attribute, nullptr, false, option);
+                starting = false;
+                before = &*first;
+            }
+            // An anchored box's lengths, and which fallback it is in, are
+            // known once it is laid out: its transitions wait for that.
+            if (anchored && set.settling != RuleSet::Settling::Commit && !base.undisplayed && base.display != Display::None && !parent.undisplayed) {
+                auto const own_of = [](ComputedStyle const& style) -> ComputedStyle const& {
+                    return style.anchor && style.anchor->base ? *style.anchor->base : style;
+                };
+                if (before && first_style_difference(own_of(*before), judged ? *judged : base))
+                    set.transitions_waiting.insert(&element);
+            } else {
+                std::optional<ComputedStyle> settled_before;
+                std::optional<ComputedStyle> settled_after;
+                if (AnchorResult const* const was = before && set.reads_anchors ? set.anchor_result(element, box, true) : nullptr;
+                    was && was->used && style_reads_anchor(*before)) {
+                    settled_before = *before;
+                    write_settled(*settled_before, *was->used);
+                    before = &*settled_before;
+                }
+                if (placed && placed->settled && style_reads_anchor(base)) {
+                    settled_after = base;
+                    write_settled(*settled_after, *placed->settled);
+                }
+                KeyframeContext names(*this, base, parent, target, element);
+                animations->update_transitions(const_cast<dom::Element&>(element), pseudo, before, settled_after ? *settled_after : base, names,
+                    !parent.undisplayed);
+            }
         }
         if (!animations || !animations->animates(element, pseudo))
             return base;
@@ -10397,7 +10669,27 @@ struct Resolver {
         if (animated.empty() && transitioned.empty())
             return base;
         AnimatedLayers const layers { &animated, &transitioned, smil.empty() ? nullptr : &smil };
-        ComputedStyle style = cascade_with(target, element, parent, with_style_attribute, &layers);
+        ComputedStyle style = cascade_with(target, element, parent, with_style_attribute, &layers, false, option);
+        if (anchored) {
+            if (judged) {
+                // The fallback flips what is under the animations, not them.
+                ComputedStyle turned = *position_option_style(style, style, fallback, placed->cb_mode, placed->cb_rtl);
+                for (std::vector<AnimatedProperty> const* const list : { std::as_const(layers.animations), std::as_const(layers.transitions) }) {
+                    for (AnimatedProperty const& property : *list) {
+                        if (!property.custom)
+                            copy_longhand(property.name, turned, style);
+                    }
+                }
+                style = std::move(turned);
+            }
+            AnchorStyle const& own = anchor_style_of(judged ? *judged : base);
+            std::shared_ptr<ComputedStyle const> const without = judged ? judged : std::make_shared<ComputedStyle const>(base);
+            edit_anchor_style(style, [&](AnchorStyle& s) {
+                s.tries = own.tries;
+                s.applied = judged ? placed->option : -1;
+                s.base = without;
+            });
+        }
         // A keyframe may read the parent (inherit, em, currentColor): a box
         // that animates is computed again whenever its parent is.
         style.inherits_explicitly = true;
@@ -10511,8 +10803,13 @@ struct Resolver {
     // `user_agent_alone`: the cascade of the built-in sheet's declarations
     // and no others, as they stand before anything follows from them — what
     // `revert` in a keyframe rolls back to.
+    // Whether the rules inside @starting-style are in the cascade: while the
+    // style a box starts its first transitions from is made.
+    bool starting = false;
+
     ComputedStyle cascade_with(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
-        bool with_style_attribute, AnimatedLayers const* layers, bool user_agent_alone = false)
+        bool with_style_attribute, AnimatedLayers const* layers, bool user_agent_alone = false,
+        std::vector<Declaration> const* position_option = nullptr)
     {
         styling = &element;
         styling_pseudo = target != 0;
@@ -10525,6 +10822,8 @@ struct Resolver {
         for (MatchedRule const& matched_rule : matched_rules[target]) {
             CompiledRule const& rule = matched_rule.rules->rules[matched_rule.rule];
             if (user_agent_alone && !rule.user_agent)
+                continue;
+            if (rule.starting && !starting)
                 continue;
             Specificity const specificity = scratch_of(*matched_rule.rules).best[target][matched_rule.rule];
             for (Declaration const& declaration : *rule.declarations) {
@@ -10602,6 +10901,18 @@ struct Resolver {
                     entry.rank = static_cast<int>(CascadeRank::AuthorNormal);
                     matched.push_back(entry);
                 }
+            }
+        }
+
+        if (position_option) {
+            int order = 0;
+            for (Declaration const& declaration : *position_option) {
+                MatchedDeclaration entry;
+                entry.declaration = &declaration;
+                entry.rule = position_option;
+                entry.order = order++;
+                entry.rank = static_cast<int>(CascadeRank::PositionTry);
+                matched.push_back(entry);
             }
         }
 
@@ -10685,7 +10996,7 @@ struct Resolver {
         // A style another element's cascade already came to is taken, where
         // this one's would read nothing that one's did not (SharedStyles).
         Unshared why = Unshared::Shared;
-        if (g_style_sharing == 0 || user_agent_alone || layers || target > 2 || matched.empty())
+        if (g_style_sharing == 0 || user_agent_alone || layers || position_option || target > 2 || matched.empty())
             why = Unshared::NotAsked;
         else if (!element.parent() || element.parent()->type() == dom::NodeType::Document)
             why = Unshared::Root;
@@ -10711,10 +11022,11 @@ struct Resolver {
                     shared.registrations = registrations;
                 }
             }
-            if (shared.root_font_size != root_font_size || !(shared.root_line == root_line)) {
+            if (shared.root_font_size != root_font_size || !(shared.root_line == root_line) || shared.root_vertical != root_vertical) {
                 shared.forget();
                 shared.root_font_size = root_font_size;
                 shared.root_line = root_line;
+                shared.root_vertical = root_vertical;
             }
             // What a control's cascade reads of the element: whether it is
             // one (the page's say on its look), and whether it takes text.
@@ -10831,6 +11143,8 @@ struct Resolver {
         case CascadeRank::StyleAttributeNormal:
         case CascadeRank::StyleAttributeImportant:
             return { 1, entry.context, 1, 0 };
+        case CascadeRank::PositionTry:
+            return { 2, -1, 0, 0 };
         case CascadeRank::Animation:
             return { 2, 0, 0, 0 };
         case CascadeRank::Transition:
@@ -11389,8 +11703,9 @@ struct Resolver {
                 style.display = Display::None;
         }
         // css-display-3 §2.7: the root element's box is blockified, as an
-        // absolutely positioned one's is below.
-        if (target == 0 && root) {
+        // absolutely positioned one's is below. So is a legend's, in every
+        // style it has (HTML §15.3.13).
+        if (target == 0 && (root || element.is_html("legend"))) {
             switch (style.display) {
             case Display::Inline:
             case Display::InlineBlock:
@@ -11724,7 +12039,9 @@ struct Resolver {
         // every property that takes one takes calc(1 - .3).
         if (!name.starts_with("--") && std::any_of(values.begin(), values.end(), [](ComponentValue const* value) { return value->is_function(); })) {
             Declaration settled = declaration;
-            if (settle_numbers(settled.value, length_context(style, own_ratios))) {
+            LengthContext const lengths = length_context(style, own_ratios);
+            bool const tokens = settle_token_functions(settled.value, lengths, [this](bool count) { return sibling_place(count); });
+            if (settle_numbers(settled.value, lengths) || tokens) {
                 apply(style, settled, base, border_top_color_set, border_right_color_set, border_bottom_color_set,
                     border_left_color_set);
                 return;
@@ -11760,6 +12077,7 @@ struct Resolver {
         // The anchor functions, where the property takes them.
         struct AnchorFunctions {
             unsigned before = t_anchor_functions;
+            AnchorTree tree_before = t_anchor_tree;
             explicit AnchorFunctions(std::string const& property)
             {
                 bool const inset = property == "top" || property == "right" || property == "bottom" || property == "left" || property == "inset";
@@ -11771,8 +12089,13 @@ struct Resolver {
                 bool const height = property == "height" || property == "max-height";
                 t_anchor_functions = (inset ? 3u : 0u) | (sized ? 2u : 0u) | (height ? 4u : 0u);
             }
-            ~AnchorFunctions() { t_anchor_functions = before; }
+            ~AnchorFunctions()
+            {
+                t_anchor_functions = before;
+                t_anchor_tree = tree_before;
+            }
         } const anchor_functions(name);
+        t_anchor_tree = { [](void const* of) { return static_cast<std::remove_cvref_t<decltype(*this)> const*>(of)->declaration_tree(); }, this };
 
         auto const one_length = [&](LengthPercent& out, bool allow_auto) {
             if (values.size() != 1)
@@ -12004,6 +12327,8 @@ struct Resolver {
                     return;
             } else if (ascii_ci_equals(keyword, "math")) {
                 keyword = "inline"; // `math` alone is `inline math`
+            } else if (ascii_ci_equals(keyword, "flow")) {
+                keyword = "block"; // and `flow` alone is `block flow`
             }
             // The parts of a ruby (css-ruby-1 §2.1): `ruby` alone or with its
             // outer type, the others by themselves.
@@ -12715,7 +13040,7 @@ struct Resolver {
             return;
         }
         if (name == "container-type" || name == "container-name" || name == "container") {
-            // container-type: normal | [ [ size | inline-size ] || scroll-state ];
+            // container-type: normal | [ [ size | inline-size ] || scroll-state || anchored ];
             // container-name: none | <custom-ident>+; container: the name,
             // then a slash and the type (css-conditional-5 §6).
             auto const parse_type = [](std::span<ComponentValue const* const> words) -> std::optional<std::uint8_t> {
@@ -12730,6 +13055,8 @@ struct Resolver {
                         bit = ComputedStyle::container_inline_size;
                     else if (is_ident(word, "scroll-state"))
                         bit = ComputedStyle::container_scroll_state;
+                    else if (is_ident(word, "anchored"))
+                        bit = ComputedStyle::container_anchored;
                     if (bit == 0 || (type & bit) != 0)
                         return std::nullopt;
                     type |= bit;
@@ -15997,7 +16324,7 @@ struct Resolver {
                 return;
         }
         if (name.starts_with("anchor-") || name.starts_with("position-")) {
-            if (apply_anchor_property(style, name, values))
+            if (apply_anchor_property(style, name, values, declaration_tree()))
                 return;
         }
         if (name.ends_with("timeline") || name.find("timeline-") != std::string::npos) {
@@ -17539,7 +17866,8 @@ struct Updater {
             root = static_cast<dom::Element const*>(child);
         }
         if (root && resolver.map.contains(root))
-            resolver.root_font_size = kept_style(*root).font_size, resolver.root_line = kept_style(*root).line_height;
+            resolver.root_font_size = kept_style(*root).font_size, resolver.root_line = kept_style(*root).line_height,
+            resolver.root_vertical = is_vertical(kept_style(*root).writing_mode);
         ComputedStyle initial;
         resolver.begin_with_preferences(initial);
         update_children(document, initial, Redo::None, false, {});
@@ -17633,6 +17961,8 @@ struct Updater {
         bool places_every = false;
         std::size_t first_start = none; // which element children a change starts at: the first and the last
         std::size_t last_start = 0;
+        if (!all && resolver.set.counts_siblings && changed(holder->style_marks().children))
+            all = true, all_why = RestyleWhy::ChildrenAll;
         if (!all && changed(holder->style_marks().children) && (uses.sibling_combinators || uses.positional)) {
             if (holder != &parent && !holder->is_shadow_root()) {
                 if (uses.places_reach_any)
@@ -17900,6 +18230,7 @@ struct Updater {
             }
             resolver.root_font_size = style.font_size;
             resolver.root_line = style.line_height;
+            resolver.root_vertical = is_vertical(style.writing_mode);
         }
         GeneratedContent* const generated = resolver.dress(element, style);
         // Counters and quotation marks run through the document in tree
@@ -18104,17 +18435,27 @@ struct Restyler {
         }
         if (!chain.empty()) {
             if (auto const root = styles.find(chain.back()); root != styles.end())
-                resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
+                resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height,
+                resolver.root_vertical = is_vertical(root->second.writing_mode);
         }
     }
 
     static StyleMap resolve_whole(dom::Document const& document, StyleSet const& set, StyleRecord* record, StyleMap const* previous = nullptr)
     {
         set.m_rules->viewport_lengths = 0; // said again by this resolution
-        set.m_rules->reads_containers = false;
+        bool const read_containers = std::exchange(set.m_rules->reads_containers, false);
         set.m_rules->shared.forget(); // and every style cascaded again
         Resolver resolver(*set.m_rules);
         resolver.previous_styles = previous;
+        // (Kept as it goes: the whole resolution says anew whether any
+        // container is asked, and it is too late for the first by then.)
+        if (record && previous) {
+            resolver.record_before = true;
+            if (read_containers && set.m_rules->settling == RuleSet::Settling::No) {
+                for (auto const& [element, style] : *previous)
+                    set.m_rules->before_exchange.try_emplace(element, std::make_shared<ComputedStyle const>(style));
+            }
+        }
         if (record) {
             record->first_style_owners.clear();
             resolver.first_style_owners = &record->first_style_owners;
@@ -18153,6 +18494,10 @@ struct Restyler {
     static RestyleOutcome update(dom::Document const& document, StyleSet const& set, StyleMap& styles, StyleRecord& record)
     {
         RuleSet const& rules = *set.m_rules;
+        if (rules.settling == RuleSet::Settling::No && rules.transitions_waiting.empty()) {
+            rules.before_exchange.clear();
+            rules.anchor_results_before = rules.anchor_results;
+        }
         std::string_view reason;
         if (record.read_at == 0 || record.document != &document)
             reason = "nothing computed before";
@@ -18174,6 +18519,7 @@ struct Restyler {
             Resolver resolver(rules);
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
+            resolver.record_before = true;
             resolver.first_style_owners = &record.first_style_owners;
             Updater updater { resolver, rules.uses, record, since, {}, {}, {}, 0, {}, false, false, {}, {}, false, nullptr, {}, 0, {}, {}, false };
             updater.run(document);
@@ -19072,6 +19418,59 @@ bool StyleSet::set_container_sizes(ContainerSizes sizes)
     return changed;
 }
 
+bool StyleSet::reads_anchors() const { return m_rules->reads_anchors; }
+
+AnchorResult const* StyleSet::anchor_result(dom::Element const& element, int box) const { return m_rules->anchor_result(element, box); }
+
+bool StyleSet::set_anchor_results(AnchorResults results)
+{
+    auto const same = [](std::shared_ptr<AnchorSettled const> const& a, std::shared_ptr<AnchorSettled const> const& b) {
+        return a == b || (a && b && *a == *b);
+    };
+    bool changed = false;
+    for (auto const& [key, result] : results) {
+        AnchorResult const* const was = m_rules->anchor_result(*key.first, key.second);
+        bool const moved = !same(was ? was->settled : nullptr, result.settled) || !same(was ? was->used : nullptr, result.used);
+        bool const other = (was ? was->option : -1) != result.option
+            || (result.option >= 0 && (was->cb_mode != result.cb_mode || was->cb_rtl != result.cb_rtl));
+        if (!other && !(moved && (result.transitions || result.inherited)))
+            continue;
+        auto* const element = const_cast<dom::Element*>(key.first);
+        // What is in the box may ask which fallback it is in.
+        other ? element->mark_style_subtree() : element->mark_style_self();
+        if (result.transitions)
+            m_rules->transitions_waiting.insert(element);
+        changed = true;
+    }
+    m_rules->anchor_results = std::make_shared<AnchorResults const>(std::move(results));
+    return changed;
+}
+
+void StyleSet::set_settling(bool settling)
+{
+    m_rules->settling = settling ? RuleSet::Settling::Rounds : RuleSet::Settling::No;
+}
+
+bool StyleSet::commit_anchored()
+{
+    bool any = false;
+    for (dom::Element const* const waiting : m_rules->transitions_waiting) {
+        // (Only one the last layout has a box of: any other has none to
+        // transition, and may be gone.)
+        for (int box = 0; box < 4; ++box) {
+            if (m_rules->anchor_result(*waiting, box)) {
+                const_cast<dom::Element*>(waiting)->mark_style_self();
+                any = true;
+                break;
+            }
+        }
+    }
+    m_rules->transitions_waiting.clear();
+    if (any)
+        m_rules->settling = RuleSet::Settling::Commit;
+    return any;
+}
+
 bool StyleSet::viewport_lengths() const { return m_rules->viewport_lengths != 0; }
 bool StyleSet::viewport_width_lengths() const { return (m_rules->viewport_lengths & 1u) != 0; }
 bool StyleSet::viewport_height_lengths() const { return (m_rules->viewport_lengths & 2u) != 0; }
@@ -19199,7 +19598,8 @@ std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, Style
         }
     }
     if (auto const root = styles.find(chain.back()); root != styles.end())
-        resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
+        resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height,
+                resolver.root_vertical = is_vertical(root->second.writing_mode);
     resolver.matching_rules(element);
     ComputedStyle const base = resolver.cascade_with(0, element, parent->second, true, nullptr);
     Resolver::KeyframeContext context(resolver, base, parent->second, 0, element);

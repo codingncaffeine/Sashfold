@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <iostream>
 #include <algorithm>
 #include <functional>
@@ -1750,6 +1751,8 @@ struct OutOfFlowRecord {
     // All three tracks of an axis: `normal` centres the box on the anchor.
     bool area_anchor_center_x = false;
     bool area_anchor_center_y = false;
+    // The area above is a position-area's, not a grid's.
+    bool in_position_area = false;
     // A child of a grid container stands, while its insets are auto,
     // as the sole item of an area whose edges are the container's
     // content edges, and is aligned in it by its own self-alignment
@@ -2591,6 +2594,60 @@ struct Layouter {
         }
         box.transform = std::make_shared<css::PlaneTransform const>(css::PlaneTransform::of(matrix));
         box.back_hidden = transforms.backface_hidden && matrix.shows_back();
+        if (keeps_depth(style))
+            give_depth(box, *box.element, matrix, box.x, box.y, *box.transform);
+    }
+
+    // transform-style: preserve-3d as used (css-transforms-2 §7.1): what
+    // paints a box as one flat picture flattens it.
+    static bool keeps_depth(ComputedStyle const& style)
+    {
+        return style.transforms && style.transforms->preserve_3d && (style.transforms->frame & css::Transforms::frame_turned) == 0
+            && !style.paints_through_effects() && style.opacity >= 1 && !style.isolate
+            && (!style.overflow_applies || style.overflow == css::Overflow::Visible);
+    }
+
+    // The transforms of the boxes in one that keeps its depth, worked out in
+    // the space they share: `seen` is what that box's matrix comes to there,
+    // about (x, y), and `flat` what it is drawn with. Each child is drawn
+    // inside it, so its own transform is what `flat` leaves to be done.
+    static void give_depth(Box& within, dom::Element const& parent, css::Matrix4 const& seen, float x, float y, css::PlaneTransform const& flat)
+    {
+        std::optional<css::PlaneTransform> const undo = flat.inverse();
+        if (!undo)
+            return;
+        for (std::size_t i = 0; i < within.children.size(); ++i) {
+            if (!within.children[i].element || !within.children[i].style || !within.children[i].transform
+                || !within.children[i].style->transformed() || dom::flat_parent(*within.children[i].element) != &parent)
+                continue;
+            Box& child = within.children.edit(i);
+            css::Transforms const& transforms = *child.style->transforms;
+            if ((transforms.frame & css::Transforms::frame_turned) != 0)
+                continue;
+            auto const dx = static_cast<double>(child.x - x);
+            auto const dy = static_cast<double>(child.y - y);
+            css::Matrix4 const own = seen * css::Matrix4::translation(dx, dy) * transform_matrix(child, *child.style, within.width);
+            css::PlaneTransform const drawn = css::PlaneTransform::of(own);
+            child.transform = std::make_shared<css::PlaneTransform const>(
+                css::PlaneTransform::translation(-dx, -dy) * *undo * drawn);
+            child.back_hidden = transforms.backface_hidden && own.shows_back();
+            if (keeps_depth(*child.style))
+                give_depth(child, *child.element, own, child.x, child.y, drawn);
+        }
+    }
+
+    // A transformed box broken between columns turns each of its pieces
+    // about that piece's own origin (css-transforms-1 §3).
+    static void transform_pieces(Box& within, float containing_width)
+    {
+        for (std::size_t i = 0; i < within.children.size(); ++i) {
+            Box& child = within.children.edit(i);
+            if (child.slice && child.transform && child.style && child.style->transformed()) {
+                css::Matrix4 const matrix = transform_matrix(child, *child.style, containing_width);
+                child.transform = std::make_shared<css::PlaneTransform const>(css::PlaneTransform::of(matrix));
+            }
+            transform_pieces(child, containing_width);
+        }
     }
 
     // perspective (css-transforms-2 §9): a box with one shows its child
@@ -2751,51 +2808,217 @@ struct Layouter {
 
     // --- Anchor positioning (css-anchor-position-1) ------------------------------------
 
-    // A box that is an anchor, where it was laid out.
+    // A box that is an anchor, where it was laid out: the box around all its
+    // pieces, when a line or a column broke it, as the transforms between it
+    // and the box the anchors were gathered under show it.
     struct AnchorBox {
-        std::string name;
         float x = 0;
         float y = 0;
         float width = 0;
         float height = 0;
         dom::Element const* element = nullptr;
         ComputedStyle const* style = nullptr;
+        css::AnchorStyle const* named = nullptr; // what it says of anchors; null when nothing
+        bool own = false; // the element's own box, not one it generates
         // The boxes that scroll between it and the box the anchors were
         // gathered under, outermost first; null when none does.
         std::shared_ptr<std::vector<dom::Element const*> const> scrollers;
         bool fixed = false; // in a box held to the viewport
+        // How far what is between has moved it, as things are scrolled now:
+        // a scroll offset, along the page's axes.
+        ScrollOffset scrolled;
+        // Where it is in the tree, once asked (AnchorPlacing::later).
+        mutable std::shared_ptr<std::vector<long> const> place;
     };
     using AnchorBoxes = std::vector<AnchorBox>;
 
-    // The anchors among what `root` holds, in tree order (the last of a
-    // name is the one it names, §2.1): what a box placed in it can anchor
-    // to, the box's containing block being `root`.
-    static AnchorBoxes anchor_boxes(Box const& root)
+    // What stands between a box and the one the anchors are gathered under.
+    struct AnchorPath {
+        std::vector<dom::Element const*> scrollers;
+        bool fixed = false;
+        std::optional<css::PlaneTransform> through;
+        ScrollOffset scrolled;
+    };
+
+    // The elements whose boxes are wanted as anchors though they have no
+    // name: the implicit anchors of the boxes about to be placed.
+    using ImplicitAnchors = std::unordered_set<dom::Element const*>;
+
+    // The anchors among what `root` holds, in the order they were laid out:
+    // what a box placed in it can anchor to, the box's containing block
+    // being `root`.
+    AnchorBoxes anchor_boxes(Box const& root, ImplicitAnchors const& implicit) const
     {
         AnchorBoxes found;
-        std::vector<dom::Element const*> scrollers;
+        AnchorPath path;
         for (Box const& child : root.children)
-            add_anchor_boxes(found, child, scrollers, false);
+            add_anchor_boxes(found, child, path, implicit);
         return found;
+    }
+
+    // A scroll offset's move of a box, seen through what it is drawn through.
+    static ScrollOffset seen_offset(std::optional<css::PlaneTransform> const& through, Box const& at, ScrollOffset offset)
+    {
+        if (!through || (offset.x == 0 && offset.y == 0))
+            return offset;
+        auto const x = static_cast<double>(at.x);
+        auto const y = static_cast<double>(at.y);
+        double from_x = 0;
+        double from_y = 0;
+        double to_x = 0;
+        double to_y = 0;
+        if (!through->map(x, y, from_x, from_y) || !through->map(x + static_cast<double>(offset.x), y + static_cast<double>(offset.y), to_x, to_y))
+            return offset;
+        return { static_cast<float>(to_x - from_x), static_cast<float>(to_y - from_y) };
     }
 
     // The same of one box and what it holds: a box out of the flow, once
     // placed, is an anchor to the ones after it.
-    static void add_anchor_boxes(AnchorBoxes& found, Box const& box, std::vector<dom::Element const*>& scrollers, bool fixed)
+    void add_anchor_boxes(AnchorBoxes& found, Box const& box, AnchorPath const& around, ImplicitAnchors const& implicit) const
     {
-        fixed = fixed || box.fixed;
-        if (box.element && box.style && box.style->anchor && !box.style->anchor->names.empty()) {
-            auto const between = scrollers.empty() ? nullptr : std::make_shared<std::vector<dom::Element const*> const>(scrollers);
-            for (std::string const& name : box.style->anchor->names)
-                found.push_back({ name, box.x, box.y, box.width, box.height, box.element, box.style, between, fixed });
+        AnchorPath const* path = &around;
+        AnchorPath inner;
+        auto const change = [&]() -> AnchorPath& {
+            if (path != &inner) {
+                inner = around;
+                path = &inner;
+            }
+            return inner;
+        };
+        if (box.fixed && !around.fixed)
+            change().fixed = true;
+        // One that follows an anchor of its own has gone where that has.
+        if (box.anchor_follow && (box.anchor_follow->scrolled.x != 0 || box.anchor_follow->scrolled.y != 0)) {
+            ScrollOffset const by = seen_offset(around.through, box, box.anchor_follow->scrolled);
+            change().scrolled.x += by.x;
+            inner.scrolled.y += by.y;
+        }
+        if (box.transform) {
+            css::PlaneTransform const own = box.transform->about(static_cast<double>(box.x), static_cast<double>(box.y));
+            change().through = around.through ? *around.through * own : own;
+        }
+        if (box.element && box.style) {
+            bool const own = is_own_box(box);
+            css::AnchorStyle const* const named = box.style->anchor && !box.style->anchor->names.empty() ? box.style->anchor.get() : nullptr;
+            if (named || (own && implicit.contains(box.element)))
+                add_anchor_box(found, box, *path, named, own);
         }
         bool const scrolls = box.element && box.style && box.style->overflow_applies && (css::scrolls(box.style->overflow_x) || css::scrolls(box.style->overflow_y));
-        if (scrolls)
-            scrollers.push_back(box.element);
+        if (scrolls) {
+            change().scrollers.push_back(box.element);
+            if (laid_out_scrolls && laid_out_scrolls->boxes) {
+                if (auto const at = laid_out_scrolls->boxes->find(box.element); at != laid_out_scrolls->boxes->end()) {
+                    ScrollOffset const by = seen_offset(inner.through, box, at->second);
+                    inner.scrolled.x += by.x;
+                    inner.scrolled.y += by.y;
+                }
+            }
+        }
         for (Box const& child : box.children)
-            add_anchor_boxes(found, child, scrollers, fixed);
-        if (scrolls)
-            scrollers.pop_back();
+            add_anchor_boxes(found, child, *path, implicit);
+    }
+
+    // Whether a box is its element's own, or a piece of it, and not one the
+    // element generates.
+    bool is_own_box(Box const& box) const
+    {
+        ComputedStyle const* const own = style_of(*box.element);
+        if (box.style == own || physical(box.style) == physical(own))
+            return true;
+        // (A piece of a broken inline box has a style of its own.)
+        return own && !box.out_of_flow && box.style->display == Display::Inline && own->display == Display::Inline;
+    }
+
+    static void add_anchor_box(AnchorBoxes& found, Box const& box, AnchorPath const& path, css::AnchorStyle const* named, bool own)
+    {
+        float left = box.x;
+        float top = box.y;
+        float right = box.x + box.width;
+        float bottom = box.y + box.height;
+        if (path.through) {
+            double l = 0;
+            double t = 0;
+            double r = 0;
+            double b = 0;
+            if (path.through->map_rect(static_cast<double>(left), static_cast<double>(top), static_cast<double>(box.width), static_cast<double>(box.height), l, t, r, b)) {
+                left = static_cast<float>(l);
+                top = static_cast<float>(t);
+                right = static_cast<float>(r);
+                bottom = static_cast<float>(b);
+            }
+        }
+        // Another piece of a box broken over lines or columns.
+        if (box.style->display == Display::Inline || box.slice) {
+            for (auto before = found.rbegin(); before != found.rend(); ++before) {
+                if (before->element != box.element || before->own != own)
+                    continue;
+                float const low_x = std::min(before->x, left);
+                float const low_y = std::min(before->y, top);
+                before->width = std::max(before->x + before->width, right) - low_x;
+                before->height = std::max(before->y + before->height, bottom) - low_y;
+                before->x = low_x;
+                before->y = low_y;
+                return;
+            }
+        }
+        AnchorBox made;
+        made.x = left;
+        made.y = top;
+        made.width = right - left;
+        made.height = bottom - top;
+        made.element = box.element;
+        made.style = box.style;
+        made.named = named;
+        made.own = own;
+        if (!path.scrollers.empty())
+            made.scrollers = std::make_shared<std::vector<dom::Element const*> const>(path.scrollers);
+        made.fixed = path.fixed;
+        made.scrolled = path.scrolled;
+        found.push_back(std::move(made));
+    }
+
+    // What a box's default anchor is looked up by (css-anchor-position-1
+    // §2.4): an element, or a name as `asker` sees it.
+    struct AnchorSpecifier {
+        dom::Element const* element = nullptr;
+        std::string name;
+        dom::Node const* tree = nullptr;
+        dom::Element const* asker = nullptr;
+        bool generated = false; // the asker's ::before, ::after or ::backdrop asks
+        bool none() const { return element == nullptr && name.empty(); }
+    };
+
+    // An element's implicit anchor (§2.4.1): what opened a popover.
+    static dom::Element const* implicit_anchor(dom::Element const& element)
+    {
+        if (!element.popover_open())
+            return nullptr;
+        auto const& opened = element.document().opened_from;
+        auto const from = opened.find(&element);
+        return from == opened.end() ? nullptr : from->second;
+    }
+
+    AnchorSpecifier default_anchor(dom::Element const& element, bool generated, ComputedStyle const& style, int depth = 0) const
+    {
+        css::AnchorStyle const& s = css::anchor_style_of(style);
+        AnchorSpecifier asked;
+        asked.asker = &element;
+        asked.generated = generated;
+        if (s.position_anchor == "none" || (s.position_anchor.empty() && s.area.none()))
+            return asked;
+        if (s.position_anchor.empty() || s.position_anchor == "auto") {
+            asked.element = generated ? &element : implicit_anchor(element);
+            return asked;
+        }
+        if (s.position_anchor == "match-parent") {
+            // The parent's own, or the element's that a pseudo-element is of.
+            dom::Node const* const up = generated ? &element : dom::flat_parent(element);
+            ComputedStyle const* const from = up && up->is_element() && depth < 256 ? style_of(static_cast<dom::Element const&>(*up)) : nullptr;
+            return from ? default_anchor(static_cast<dom::Element const&>(*up), false, *from, depth + 1) : asked;
+        }
+        asked.name = s.position_anchor;
+        asked.tree = s.position_anchor_tree;
+        return asked;
     }
 
     // Whether a style's insets, sizes or margins ask an anchor anything.
@@ -2841,6 +3064,8 @@ struct Layouter {
         mutable int side = -1;
         // 0 for none, 1 across, 2 down: the axis of the property read.
         mutable int axis = 0;
+        // Whether an anchor has answered a query since this was cleared.
+        mutable bool answered = false;
         // The style the box is being placed by: its own, or a fallback's.
         mutable ComputedStyle const* placed_style = nullptr;
         // The writing mode of the block that contains the box: what the
@@ -2851,6 +3076,9 @@ struct Layouter {
         // axes: what overflows its end there can be scrolled to.
         bool cb_scrolls_across = false;
         bool cb_scrolls_down = false;
+        // And whether the page does, for a box placed against the viewport.
+        bool page_scrolls_across = false;
+        bool page_scrolls_down = false;
         css::WritingMode own_mode() const { return m_layouter.physical(placed_style ? placed_style : m_box.style)->writing_mode; }
         bool own_rtl() const { return (placed_style ? placed_style : m_box.style)->direction == css::Direction::Rtl; }
         // Whether a mode's start along one of the frame's axes is at that
@@ -2869,25 +3097,125 @@ struct Layouter {
         // anchor stood from where the layout has it when the box was last
         // placed afresh (css-anchor-position-1 §3.4, the remembered scroll
         // offset): it answers from there.
-        mutable dom::Element const* shifted = nullptr;
+        mutable AnchorBox const* shifted = nullptr;
         mutable float shift_x = 0;
         mutable float shift_y = 0;
-        float x_of(AnchorBox const& target) const { return target.x + (target.element == shifted ? shift_x : 0.0f); }
-        float y_of(AnchorBox const& target) const { return target.y + (target.element == shifted ? shift_y : 0.0f); }
+        // (An anchor in the same scrollers has moved as far.)
+        bool shares_shift(AnchorBox const& target, bool) const
+        {
+            if (!shifted)
+                return false;
+            if (&target == shifted)
+                return true;
+            bool const alike = static_cast<bool>(target.scrollers) == static_cast<bool>(shifted->scrollers) && target.fixed == shifted->fixed;
+            return alike && (!target.scrollers || *target.scrollers == *shifted->scrollers);
+        }
+        float x_of(AnchorBox const& target) const { return target.x + (shares_shift(target, true) ? shift_x : 0.0f); }
+        float y_of(AnchorBox const& target) const { return target.y + (shares_shift(target, false) ? shift_y : 0.0f); }
 
-        AnchorBox const* anchor(std::string const& name) const
+        // The box's default anchor.
+        AnchorBox const* anchor() const
         {
             if (!m_anchors)
                 return nullptr;
-            std::string const& wanted = name.empty() ? css::anchor_style_of(placed_style ? *placed_style : *m_box.style).position_anchor : name;
-            if (wanted.empty() || wanted == "none")
-                return nullptr;
-            for (auto it = m_anchors->rbegin(); it != m_anchors->rend(); ++it) {
-                if (it->name != wanted || it->element == m_box.element || !acceptable(*it))
-                    continue;
-                return &*it;
+            ComputedStyle const* const style = placed_style ? placed_style : m_box.style;
+            if (default_of != style) {
+                default_of = style;
+                default_found = find(m_layouter.default_anchor(*m_box.element, m_box.generated != 0, *style));
             }
-            return nullptr;
+            return default_found;
+        }
+
+        // The one an anchor function asks: by its name, or the default one.
+        AnchorBox const* anchor(css::AnchorQuery const& query) const
+        {
+            if (query.name.empty())
+                return anchor();
+            if (!m_anchors)
+                return nullptr;
+            AnchorSpecifier asked;
+            asked.name = query.name;
+            asked.tree = static_cast<dom::Node const*>(query.tree);
+            asked.asker = m_box.element;
+            asked.generated = m_box.generated != 0;
+            return find(asked);
+        }
+
+        // Finding an anchor (§2.3): the last in the tree that has the name,
+        // of those the box may use.
+        AnchorBox const* find(AnchorSpecifier const& asked) const
+        {
+            if (!m_anchors || asked.none())
+                return nullptr;
+            if (asked.element) {
+                for (AnchorBox const& candidate : *m_anchors) {
+                    if (candidate.element == asked.element && candidate.own)
+                        return acceptable(candidate) ? &candidate : nullptr;
+                }
+                return nullptr;
+            }
+            AnchorBox const* best = nullptr;
+            for (AnchorBox const& candidate : *m_anchors) {
+                if (!candidate.named || std::find(candidate.named->names.begin(), candidate.named->names.end(), asked.name) == candidate.named->names.end())
+                    continue;
+                if (!sees_tree(asked.tree, candidate.named->names_tree) || !acceptable(candidate) || !in_scope(asked, candidate))
+                    continue;
+                if (!best || later(candidate, *best))
+                    best = &candidate;
+            }
+            return best;
+        }
+
+        // A name from a tree is seen in that tree and the shadow trees
+        // under it (css-scoping-1 §3.5, a loosely matched tree-scoped name).
+        static bool sees_tree(dom::Node const* from, dom::Node const* names)
+        {
+            while (from != names) {
+                if (!from)
+                    return false;
+                dom::Node const& outside = static_cast<dom::ShadowRoot const*>(from)->host().root();
+                from = outside.is_shadow_root() ? &outside : nullptr;
+            }
+            return true;
+        }
+
+        // anchor-scope (§2.2): the nearest element around the anchor (it
+        // too) that keeps the name to what is inside it is the nearest one
+        // around what asks for it.
+        bool in_scope(AnchorSpecifier const& asked, AnchorBox const& candidate) const
+        {
+            auto const scope_of = [&](dom::Node const* node) -> dom::Node const* {
+                for (; node; node = dom::flat_parent(*node)) {
+                    if (!node->is_element())
+                        continue;
+                    ComputedStyle const* const style = m_layouter.style_of(static_cast<dom::Element const&>(*node));
+                    if (!style || !style->anchor || style->anchor->scope == css::AnchorStyle::Scope::None || style->anchor->scope_tree != candidate.named->names_tree)
+                        continue;
+                    std::vector<std::string> const& names = style->anchor->scope_names;
+                    if (style->anchor->scope == css::AnchorStyle::Scope::All || std::find(names.begin(), names.end(), asked.name) != names.end())
+                        return node;
+                }
+                return nullptr;
+            };
+            return scope_of(candidate.element) == scope_of(asked.generated ? asked.asker : dom::flat_parent(*asked.asker));
+        }
+
+        // Whether an anchor comes after another in the tree.
+        bool later(AnchorBox const& one, AnchorBox const& other) const
+        {
+            auto const place_of = [&](AnchorBox const& of) -> std::vector<long> const& {
+                if (!of.place) {
+                    OutOfFlow record;
+                    record.element = of.element;
+                    if (!of.own) {
+                        css::GeneratedBox const* const before = before_of(m_layouter.style_of(*of.element));
+                        record.generated = before && m_layouter.physical(&before->style) == m_layouter.physical(of.style) ? 1 : 2;
+                    }
+                    of.place = std::make_shared<std::vector<long> const>(m_layouter.tree_key(record));
+                }
+                return *of.place;
+            };
+            return !(place_of(one) < place_of(other));
         }
 
         // An inset in px from its containing block's edge, or nullopt for
@@ -2909,7 +3237,13 @@ struct Layouter {
 
         std::optional<float> answer(css::AnchorQuery const& query, bool size) const override
         {
-            AnchorBox const* const target = anchor(query.name);
+            std::optional<float> const found = measured(query, size);
+            answered = answered || found;
+            return found;
+        }
+        std::optional<float> measured(css::AnchorQuery const& query, bool size) const
+        {
+            AnchorBox const* const target = anchor(query);
             if (!target)
                 return std::nullopt;
             bool const vertical_frame = css::is_vertical(m_layouter.frame_mode);
@@ -2996,10 +3330,20 @@ struct Layouter {
         // The centre of the default anchor on one axis, for anchor-center.
         std::optional<float> default_center(bool across) const
         {
-            AnchorBox const* const target = anchor({});
+            AnchorBox const* const target = anchor();
             if (!target)
                 return std::nullopt;
             return across ? x_of(*target) + target->width / 2 : y_of(*target) + target->height / 2;
+        }
+
+        // What contains the box, once a grid area or a position area is known
+        // to: anchor functions answer from its edges.
+        void contain(OutOfFlow const& box, float x, float y, float width, float height)
+        {
+            m_cb_x = box.area_left.value_or(x);
+            m_cb_y = box.area_top.value_or(y);
+            m_cb_width = std::max(0.0f, box.area_right.value_or(x + width) - m_cb_x);
+            m_cb_height = std::max(0.0f, box.area_bottom.value_or(y + height) - m_cb_y);
         }
 
         // position-area (§3.1): the area of the grid the default anchor
@@ -3010,7 +3354,7 @@ struct Layouter {
             css::PositionArea const& area = css::anchor_style_of(s).area;
             if (area.none())
                 return;
-            AnchorBox const* const unmoved = anchor({});
+            AnchorBox const* const unmoved = anchor();
             if (!unmoved)
                 return;
             AnchorBox moved = *unmoved;
@@ -3144,6 +3488,7 @@ struct Layouter {
                     return static_cast<std::uint8_t>(SelfPlace::Center);
                 return static_cast<std::uint8_t>(toward);
             };
+            box.in_position_area = true;
             box.area_place_x = place(across);
             box.area_place_y = place(down);
             box.area_anchor_center_x = across[0] == 0 && across[1] == 2;
@@ -3151,9 +3496,20 @@ struct Layouter {
         }
 
     private:
-        // §2.1's acceptable anchor: not the box itself or inside it.
+        // §2.3's acceptable anchor, of those laid out before the box: not
+        // the box itself or inside it, and in the inline box that contains
+        // it, when one does.
         bool acceptable(AnchorBox const& candidate) const
         {
+            if (m_box.inline_holder) {
+                dom::Node const* up = candidate.own ? dom::flat_parent(*candidate.element) : candidate.element;
+                while (up && up != m_box.inline_holder)
+                    up = dom::flat_parent(*up);
+                if (!up)
+                    return false;
+            }
+            if (m_box.generated != 0)
+                return candidate.own || candidate.element != m_box.element || m_layouter.physical(candidate.style) != m_layouter.physical(m_box.style);
             for (dom::Node const* node = candidate.element; node != nullptr; node = node->parent()) {
                 if (node == m_box.element)
                     return false;
@@ -3164,6 +3520,8 @@ struct Layouter {
         Layouter const& m_layouter;
         OutOfFlow const& m_box;
         AnchorBoxes const* m_anchors;
+        mutable ComputedStyle const* default_of = nullptr; // the style `default_found` answers for
+        mutable AnchorBox const* default_found = nullptr;
         float m_cb_x;
         float m_cb_y;
         float m_cb_width;
@@ -3199,240 +3557,6 @@ struct Layouter {
         return text;
     }
 
-    // A fallback's style (§4.2): its @position-try rule's, or the box's own,
-    // flipped as its tactics say, or with its position area.
-    // Both styles are the page's own, not a frame's; `cb_mode` and `cb_rtl`
-    // are the containing block's, which is whose block and inline axes the
-    // tactics flip.
-    std::shared_ptr<ComputedStyle const> fallback_style(ComputedStyle const& from, ComputedStyle const& own,
-        css::AnchorStyle::Fallback const& fallback, css::WritingMode cb_mode, bool cb_rtl) const
-    {
-        auto made = std::make_shared<ComputedStyle>(from);
-        // The rule may name another anchor or area; the rest of what the
-        // box says of anchors is its own.
-        css::PositionArea const rule_area = css::anchor_style_of(from).area;
-        std::string const rule_anchor = css::anchor_style_of(from).position_anchor;
-        made->anchor = own.anchor;
-        css::edit_anchor_style(*made, [&](css::AnchorStyle& s) {
-            s.area = rule_area;
-            s.position_anchor = rule_anchor;
-        });
-        if (!fallback.area.none()) {
-            css::edit_anchor_style(*made, [&](css::AnchorStyle& s) { s.area = fallback.area; });
-            return made;
-        }
-        bool const vertical = css::is_vertical(cb_mode);
-        using Side = css::AnchorQuery::Side;
-        auto const flip_length = [](LengthPercent length, std::function<css::AnchorQuery(css::AnchorQuery)> const& change) {
-            if (length.kind == LengthPercent::Kind::Math)
-                length.expression = css::expression_with_queries(length.expression, change);
-            return length;
-        };
-        // Which axis of the page a word of a position area names — 1 its x,
-        // 2 its y, 0 either — as the word stands in its slot of the pair.
-        css::WritingMode const own_mode = own.writing_mode;
-        auto const word_axis = [&](std::string_view w, int slot) {
-            if (w.starts_with("span-"))
-                w.remove_prefix(5);
-            if (w == "center" || w == "all")
-                return 0;
-            if (w == "left" || w == "right")
-                return 1;
-            if (w == "top" || w == "bottom")
-                return 2;
-            bool const self = w.starts_with("self-");
-            if (self)
-                w.remove_prefix(5);
-            css::WritingMode const mode = self ? own_mode : cb_mode;
-            if (w.starts_with("x-"))
-                return 1;
-            if (w.starts_with("y-"))
-                return 2;
-            bool const block = w.starts_with("block-") || (!w.starts_with("inline-") && slot == 0);
-            return css::is_vertical(mode) == block ? 1 : 2;
-        };
-        auto const swap_in = [](std::string& word, char const* a, char const* b) {
-            std::size_t at = word.find(a);
-            if (at != std::string::npos) {
-                word.replace(at, std::string_view(a).size(), b);
-                return true;
-            }
-            at = word.find(b);
-            if (at != std::string::npos) {
-                word.replace(at, std::string_view(b).size(), a);
-                return true;
-            }
-            return false;
-        };
-        for (std::uint8_t const tactic : fallback.order) {
-            bool const swap_y = tactic == css::AnchorStyle::flip_y || (tactic == css::AnchorStyle::flip_block && !vertical)
-                || (tactic == css::AnchorStyle::flip_inline && vertical);
-            bool const swap_x = tactic == css::AnchorStyle::flip_x || (tactic == css::AnchorStyle::flip_inline && !vertical)
-                || (tactic == css::AnchorStyle::flip_block && vertical);
-            if (swap_y || swap_x) {
-                auto const change = [swap_x, swap_y](css::AnchorQuery query) {
-                    if (swap_y && query.side == Side::Top)
-                        query.side = Side::Bottom;
-                    else if (swap_y && query.side == Side::Bottom)
-                        query.side = Side::Top;
-                    if (swap_x && query.side == Side::Left)
-                        query.side = Side::Right;
-                    else if (swap_x && query.side == Side::Right)
-                        query.side = Side::Left;
-                    if (query.side == Side::Start)
-                        query.side = Side::End;
-                    else if (query.side == Side::End)
-                        query.side = Side::Start;
-                    else if (query.side == Side::SelfStart)
-                        query.side = Side::SelfEnd;
-                    else if (query.side == Side::SelfEnd)
-                        query.side = Side::SelfStart;
-                    else if (query.side == Side::Percent)
-                        query.percent = 100 - query.percent;
-                    return query;
-                };
-                if (swap_y) {
-                    std::swap(made->top, made->bottom);
-                    std::swap(made->margin_top, made->margin_bottom);
-                    made->top = flip_length(made->top, change);
-                    made->bottom = flip_length(made->bottom, change);
-                }
-                if (swap_x) {
-                    std::swap(made->left, made->right);
-                    std::swap(made->margin_left, made->margin_right);
-                    made->left = flip_length(made->left, change);
-                    made->right = flip_length(made->right, change);
-                }
-                auto const flip_place = [](css::AlignmentKeyword& word, css::AlignItems& items) {
-                    if (word == css::AlignmentKeyword::Start || word == css::AlignmentKeyword::SelfStart || word == css::AlignmentKeyword::FlexStart
-                        || word == css::AlignmentKeyword::Left) {
-                        word = css::AlignmentKeyword::End;
-                        items = css::AlignItems::FlexEnd;
-                    } else if (word == css::AlignmentKeyword::End || word == css::AlignmentKeyword::SelfEnd || word == css::AlignmentKeyword::FlexEnd
-                        || word == css::AlignmentKeyword::Right) {
-                        word = css::AlignmentKeyword::Start;
-                        items = css::AlignItems::FlexStart;
-                    }
-                };
-                // align-self runs along the box's block axis, justify-self
-                // along its inline one.
-                bool const align_is_y = !css::is_vertical(own_mode);
-                if (swap_y)
-                    align_is_y ? flip_place(made->align_self_word.keyword, made->align_self) : flip_place(made->justify_self_word.keyword, made->justify_self);
-                if (swap_x)
-                    align_is_y ? flip_place(made->justify_self_word.keyword, made->justify_self) : flip_place(made->align_self_word.keyword, made->align_self);
-                // The area too: each word that names a flipped axis.
-                css::PositionArea area = css::anchor_style_of(*made).area;
-                if (!area.none()) {
-                    bool const pair = !area.second.empty();
-                    int axes[2] = { word_axis(area.first, 0), pair ? word_axis(area.second, 1) : 0 };
-                    if (pair && axes[0] == 0 && axes[1] != 0)
-                        axes[0] = 3 - axes[1];
-                    if (pair && axes[1] == 0 && axes[0] != 0)
-                        axes[1] = 3 - axes[0];
-                    auto const flip_word = [&](std::string& word, int axis) {
-                        bool const flipped = (axis == 1 && swap_x) || (axis == 2 && swap_y);
-                        if (!flipped)
-                            return;
-                        if (!swap_in(word, "top", "bottom") && !swap_in(word, "left", "right"))
-                            swap_in(word, "start", "end");
-                    };
-                    std::string_view const first = area.first;
-                    bool const bare_single = !pair && axes[0] != 0 && first.find("x-") == std::string_view::npos && first.find("y-") == std::string_view::npos
-                        && first.find("block") == std::string_view::npos && first.find("inline") == std::string_view::npos
-                        && first.find("top") == std::string_view::npos && first.find("bottom") == std::string_view::npos
-                        && first.find("left") == std::string_view::npos && first.find("right") == std::string_view::npos;
-                    if (bare_single) {
-                        // A bare start or end alone is both axes: written out as the pair, one of them flipped.
-                        area.second = area.first;
-                        flip_word(area.first, word_axis(area.first, 0));
-                        flip_word(area.second, word_axis(area.second, 1));
-                        if (area.first == area.second)
-                            area.second.clear();
-                    } else {
-                        flip_word(area.first, axes[0]);
-                        if (pair)
-                            flip_word(area.second, axes[1]);
-                    }
-                    css::edit_anchor_style(*made, [&](css::AnchorStyle& s) { s.area = area; });
-                }
-            }
-            if (tactic == css::AnchorStyle::flip_start) {
-                // The block-start side changes places with the inline-start
-                // one, and the two ends likewise: the sides by number, 0 top,
-                // 1 right, 2 bottom, 3 left.
-                int const block = block_start_side(cb_mode);
-                int const inline_side = inline_start_side(cb_mode, cb_rtl);
-                int to[4];
-                to[block] = inline_side;
-                to[inline_side] = block;
-                to[(block + 2) % 4] = (inline_side + 2) % 4;
-                to[(inline_side + 2) % 4] = (block + 2) % 4;
-                LengthPercent ComputedStyle::* const insets[4] = { &ComputedStyle::top, &ComputedStyle::right, &ComputedStyle::bottom, &ComputedStyle::left };
-                LengthPercent ComputedStyle::* const margins[4] = { &ComputedStyle::margin_top, &ComputedStyle::margin_right,
-                    &ComputedStyle::margin_bottom, &ComputedStyle::margin_left };
-                ComputedStyle const before = *made;
-                for (int side = 0; side < 4; ++side) {
-                    (*made).*insets[to[side]] = before.*insets[side];
-                    (*made).*margins[to[side]] = before.*margins[side];
-                }
-                std::swap(made->width, made->height);
-                std::swap(made->min_width, made->min_height);
-                std::swap(made->max_width, made->max_height);
-                // left and right are the inline axis's own: on their way to
-                // the block axis they are the start or the end they name.
-                if (css::AlignmentKeyword& word = made->justify_self_word.keyword;
-                    word == css::AlignmentKeyword::Left || word == css::AlignmentKeyword::Right) {
-                    bool const at_end = (word == css::AlignmentKeyword::Right) != cb_rtl;
-                    word = at_end ? css::AlignmentKeyword::End : css::AlignmentKeyword::Start;
-                    made->justify_self = at_end ? css::AlignItems::FlexEnd : css::AlignItems::FlexStart;
-                }
-                std::swap(made->align_self, made->justify_self);
-                std::swap(made->align_self_word, made->justify_self_word);
-                auto const change = [&to](css::AnchorQuery query) {
-                    static constexpr Side sides[4] = { Side::Top, Side::Right, Side::Bottom, Side::Left };
-                    for (int side = 0; side < 4; ++side) {
-                        if (query.side == sides[side]) {
-                            query.side = sides[to[side]];
-                            break;
-                        }
-                    }
-                    using Size = css::AnchorQuery::Size;
-                    if (query.size == Size::Width)
-                        query.size = Size::Height;
-                    else if (query.size == Size::Height)
-                        query.size = Size::Width;
-                    return query;
-                };
-                for (LengthPercent* length : { &made->top, &made->left, &made->bottom, &made->right, &made->width, &made->height })
-                    *length = flip_length(*length, change);
-                // The area's two words name the other axis each.
-                css::PositionArea area = css::anchor_style_of(*made).area;
-                if (!area.none()) {
-                    static constexpr char const* names[4] = { "top", "right", "bottom", "left" };
-                    auto const turn_word = [&](std::string& word) {
-                        for (int side = 0; side < 4; ++side) {
-                            std::size_t const at = word.find(names[side]);
-                            if (at != std::string::npos) {
-                                word.replace(at, std::string_view(names[side]).size(), names[to[side]]);
-                                return;
-                            }
-                        }
-                        if (!swap_in(word, "x-", "y-"))
-                            swap_in(word, "block", "inline");
-                    };
-                    turn_word(area.first);
-                    if (!area.second.empty()) {
-                        turn_word(area.second);
-                        std::swap(area.first, area.second);
-                    }
-                    css::edit_anchor_style(*made, [&](css::AnchorStyle& s) { s.area = area; });
-                }
-            }
-        }
-        return made;
-    }
-
     void place_out_of_flow(std::vector<OutOfFlow> const& unordered, float outer_x, float outer_y, float outer_width,
         float outer_height, Box& parent, int list_depth, bool cb_rtl, bool viewport = false) const
     {
@@ -3450,8 +3574,25 @@ struct Layouter {
                 keyed.emplace_back(tree_key(*box), box);
             std::stable_sort(keyed.begin(), keyed.end(),
                 [](auto const& a, auto const& b) { return a.first < b.first; });
+            // The top layer comes after everything under it, in its own
+            // order; and what an inline box contains before what is
+            // contained around that box (css-anchor-position-1 §2.3).
+            std::vector<std::pair<int, int>> after(keyed.size());
+            bool apart = false;
+            for (std::size_t i = 0; i < keyed.size(); ++i) {
+                OutOfFlow const& one = *keyed[i].second;
+                if (in_top_layer(*one.element) && (one.generated == 0 || one.generated == 3))
+                    after[i].first = top_layer(*one.element, false); // its backdrop with it
+                for (dom::Node const* up = one.inline_holder; up; up = dom::flat_parent(*up))
+                    --after[i].second;
+                apart = apart || after[i] != after[0];
+            }
+            std::vector<std::size_t> order(keyed.size());
+            std::iota(order.begin(), order.end(), std::size_t { 0 });
+            if (apart)
+                std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return after[a] < after[b]; });
             for (std::size_t i = 0; i < keyed.size(); ++i)
-                boxes[i] = keyed[i].second;
+                boxes[i] = keyed[order[i]].second;
         }
         // The boxes of the page laid out so far that are anchors, by name:
         // what anchor() and position-area read (css-anchor-position-1 §2).
@@ -3459,13 +3600,31 @@ struct Layouter {
         std::optional<Edges> scrollable;
         // The containing block's own writing mode, whichever frame it is laid out in.
         css::WritingMode const cb_mode = parent.style ? physical(parent.style)->writing_mode : frame_mode;
-        for (OutOfFlow const* const box_at : boxes) {
-            OutOfFlow const& box = *box_at;
-            if (box.style->display == Display::TableColumn)
+        bool any_anchored = false;
+        ImplicitAnchors implicit;
+        for (OutOfFlow const* const box : boxes) {
+            if (!box->style->anchor && !reads_anchor(*box->style))
+                continue;
+            any_anchored = true;
+            note_implicit_anchors(implicit, *box);
+        }
+        // Boxes held to the viewport that placing one of these found.
+        std::deque<OutOfFlow> met;
+        for (std::size_t box_index = 0; box_index < boxes.size(); ++box_index) {
+            OutOfFlow const& drawn = *boxes[box_index];
+            if (drawn.style->display == Display::TableColumn)
                 continue; // a column box renders nothing, positioned or not
+            // The options are judged by its style without the one it is in
+            // and without what animates; it is drawn with all of that.
+            OutOfFlow box = drawn;
+            std::shared_ptr<ComputedStyle const> const without = css::anchor_style_of(*physical(drawn.style)).base;
+            if (without) {
+                owned_styles.push_back(without);
+                box.style = &turned(*without);
+            }
             bool const anchored = box.style->anchor || reads_anchor(*box.style);
             if (anchored && !anchors)
-                anchors = anchor_boxes(parent);
+                anchors = anchor_boxes(parent, implicit);
             // A box with a default anchor whose containing block scrolls is
             // placed in all that block scrolls over, not its padding box
             // alone (css-anchor-position-1 §2, the scrollable containing
@@ -3488,12 +3647,18 @@ struct Layouter {
                     aside = holder_set_aside(parent, *box.inline_holder);
                 }
             }
-            if (anchored && parent.style && parent.style->overflow_applies
-                && (css::scrolls(parent.style->overflow_x) || css::scrolls(parent.style->overflow_y))) {
+            // (So is one on the page, which scrolls, when it is placed by
+            // the anchor itself; plain insets are the viewport's.)
+            css::AnchorStyle const& asks = css::anchor_style_of(*physical(box.style));
+            bool const on_page = viewport && drawn.style->position != css::Position::Fixed && !box.inline_holder
+                && (!asks.area.none() || !asks.fallbacks.empty() || reads_anchor(*box.style));
+            if (anchored && (on_page || (parent.style && parent.style->overflow_applies
+                && (css::scrolls(parent.style->overflow_x) || css::scrolls(parent.style->overflow_y))))) {
                 AnchorPlacing const asking(*this, box, &*anchors, outer_x, outer_y, outer_width, outer_height, cb_rtl);
-                if (asking.anchor({})) {
+                if (asking.anchor()) {
                     if (!scrollable)
-                        scrollable = scrollable_block(parent, outer_x, outer_y, outer_width, outer_height, cb_rtl);
+                        scrollable = on_page ? page_block(parent, outer_width, outer_height)
+                                             : scrollable_block(parent, outer_x, outer_y, outer_width, outer_height, cb_rtl);
                     in_x = scrollable->left;
                     in_y = scrollable->top;
                     in_width = scrollable->width();
@@ -3505,6 +3670,15 @@ struct Layouter {
             auto const scrolls = [](css::Overflow overflow) { return overflow != css::Overflow::Visible && overflow != css::Overflow::Clip; };
             placing.cb_scrolls_across = parent.style && scrolls(parent.style->overflow_x);
             placing.cb_scrolls_down = parent.style && scrolls(parent.style->overflow_y);
+            if (viewport && anchored) {
+                // A box held to the viewport is moved by the page only as
+                // far as the page goes on past it; any other is on the page.
+                bool const held = box.style->position == css::Position::Fixed;
+                PageReach const page = held ? page_reach(parent) : PageReach {};
+                placing.page_scrolls_across = !held
+                    || (cb_rtl ? page.left < outer_x - 0.01f : page.right > outer_x + outer_width + 0.01f);
+                placing.page_scrolls_down = !held || page.bottom > outer_y + outer_height + 0.01f;
+            }
             // The option it stands in keeps the scroll offset it was placed
             // afresh at; another is placed at where things are scrolled now
             // (§3.4's anchor recalculation points). -1 is its own styles.
@@ -3512,6 +3686,7 @@ struct Layouter {
                 = anchored && laid_out_scrolls && box.generated == 0 ? box.element->anchor_remembered : std::nullopt;
             auto const offset_of = [&before](int option) { return before && before->option == option ? &*before : nullptr; };
             int option = -1;
+            bool moved_afresh = false;
             std::optional<PlacedOutOfFlow> placed = place_one(box, *box.style, placing, in_x, in_y, in_width, in_height, list_depth,
                 cb_rtl, viewport, offset_of(-1));
             if (!placed)
@@ -3533,12 +3708,15 @@ struct Layouter {
             }
             if (!anchoring.fallbacks.empty()) {
                 // One of its fallbacks, tried.
-                auto const try_one = [&](std::size_t i) -> std::optional<PlacedOutOfFlow> {
+                auto const try_one = [&](std::size_t i, bool afresh = false) -> std::optional<PlacedOutOfFlow> {
                     std::shared_ptr<ComputedStyle const> const rule = i < anchoring.tries.size() ? anchoring.tries[i] : nullptr;
+                    // A name no @position-try rule has makes no option.
+                    if (!rule && !anchoring.fallbacks[i].name.empty())
+                        return std::nullopt;
                     // Made of the page's own styles, then turned into the frame.
                     ComputedStyle const& own = *physical(box.style);
                     std::shared_ptr<ComputedStyle const> const candidate
-                        = fallback_style(rule ? *rule : own, own, anchoring.fallbacks[i], cb_mode, cb_rtl);
+                        = css::position_option_style(rule ? *rule : own, own, anchoring.fallbacks[i], cb_mode, cb_rtl);
                     if (!candidate)
                         return std::nullopt;
                     owned_styles.push_back(candidate);
@@ -3546,17 +3724,24 @@ struct Layouter {
                     trying.cb_mode = cb_mode;
                     trying.cb_scrolls_across = placing.cb_scrolls_across;
                     trying.cb_scrolls_down = placing.cb_scrolls_down;
+                    trying.page_scrolls_across = placing.page_scrolls_across;
+                    trying.page_scrolls_down = placing.page_scrolls_down;
                     return place_one(box, turned(*candidate), trying, in_x, in_y, in_width, in_height, list_depth, cb_rtl, viewport,
-                        offset_of(static_cast<int>(i)));
+                        afresh ? nullptr : offset_of(static_cast<int>(i)));
                 };
                 // The option it last fit in is kept while it still fits, and
                 // is the one it takes when none does (§4.2's last successful
                 // position option): -1 is its own styles.
                 std::string signature = try_signature(anchoring);
-                std::optional<dom::Element::LastTry> const& last = box.element->last_try;
-                bool const remembered = box.generated == 0 && last && last->signature == signature && last->option >= 0
-                    && static_cast<std::size_t>(last->option) < anchoring.fallbacks.size();
-                bool settled = false;
+                auto const& tries = box.element->document().last_tries;
+                auto const found = tries.find({ box.element, box.generated });
+                dom::Element::LastTry const* const last = found == tries.end() ? nullptr : &found->second;
+                bool const kept = last && last->signature == signature;
+                bool const remembered = kept && last->option >= 0 && static_cast<std::size_t>(last->option) < anchoring.fallbacks.size();
+                // In an order of their own (position-try-order), its own
+                // styles are one option among the others.
+                bool const ordered = anchoring.try_order != css::AnchorStyle::TryOrder::Normal;
+                bool settled = kept && last->option == -1 && !placed->overflows;
                 std::optional<PlacedOutOfFlow> last_placed;
                 if (remembered) {
                     last_placed = try_one(static_cast<std::size_t>(last->option));
@@ -3566,17 +3751,30 @@ struct Layouter {
                         settled = true;
                     }
                 }
-                if (!settled && placed->overflows) {
+                if (!settled && placed->overflows && before) {
+                    // Every option is tried from where things are scrolled
+                    // now (§6.5.2), the one it stands in too.
+                    moved_afresh = true;
+                    if (before->option == -1) {
+                        if (std::optional<PlacedOutOfFlow> own = place_one(box, *box.style, placing, in_x, in_y, in_width, in_height,
+                                list_depth, cb_rtl, viewport, nullptr))
+                            placed = std::move(own);
+                    } else if (last_placed && last->option == before->option) {
+                        last_placed = try_one(static_cast<std::size_t>(last->option), true);
+                    }
+                }
+                if (!settled && (placed->overflows || ordered)) {
                     std::vector<std::pair<std::size_t, PlacedOutOfFlow>> fitting;
                     for (std::size_t i = 0; i < anchoring.fallbacks.size(); ++i) {
-                        std::optional<PlacedOutOfFlow> tried = try_one(i);
+                        std::optional<PlacedOutOfFlow> tried = try_one(i, moved_afresh);
                         if (tried && !tried->overflows) {
                             fitting.emplace_back(i, std::move(*tried));
                             if (anchoring.try_order == css::AnchorStyle::TryOrder::Normal)
                                 break;
                         }
                     }
-                    if (!fitting.empty()) {
+                    float const own_room = order_room(anchoring.try_order, *placed);
+                    if (!fitting.empty() && (placed->overflows || std::any_of(fitting.begin(), fitting.end(), [&](auto const& one) { return order_room(anchoring.try_order, one.second) > own_room; }))) {
                         // position-try-order: the one with the most room that way.
                         std::size_t best = 0;
                         for (std::size_t i = 1; i < fitting.size(); ++i) {
@@ -3586,21 +3784,53 @@ struct Layouter {
                         }
                         option = static_cast<int>(fitting[best].first);
                         placed = std::move(fitting[best].second);
-                    } else if (last_placed) {
+                    } else if (last_placed && placed->overflows) {
                         option = last->option;
                         placed = std::move(last_placed);
                     }
                 }
-                if (box.generated == 0)
-                    try_candidates.push_back({ box.element, { option, std::move(signature) }, !placed->overflows });
+                try_candidates.push_back({ box.element, box.generated, { option, std::move(signature) }, !placed->overflows });
             }
+            if (anchored) {
+                auto result = std::make_shared<css::AnchorResult>();
+                result->option = option;
+                result->cb_mode = cb_mode;
+                result->cb_rtl = cb_rtl;
+                result->settled = placed->fragment.anchored;
+                // Drawn with the style it has, where that has this option in
+                // it already (it is restyled and laid out again otherwise).
+                if (without && css::anchor_style_of(*physical(drawn.style)).applied == option) {
+                    AnchorPlacing drawing(*this, drawn, &*anchors, in_x, in_y, in_width, in_height, cb_rtl);
+                    drawing.cb_mode = cb_mode;
+                    drawing.cb_scrolls_across = placing.cb_scrolls_across;
+                    drawing.cb_scrolls_down = placing.cb_scrolls_down;
+                    drawing.page_scrolls_across = placing.page_scrolls_across;
+                    drawing.page_scrolls_down = placing.page_scrolls_down;
+                    bool const overflows = placed->overflows;
+                    if (std::optional<PlacedOutOfFlow> own = place_one(drawn, *drawn.style, drawing, in_x, in_y, in_width, in_height,
+                            list_depth, cb_rtl, viewport, moved_afresh ? nullptr : offset_of(option))) {
+                        placed = std::move(own);
+                        placed->overflows = overflows;
+                    }
+                }
+                result->used = placed->fragment.anchored;
+                bool const sideways = css::is_vertical(frame_mode);
+                result->open_across = sideways ? placed->open_down : placed->open_across;
+                result->open_down = sideways ? placed->open_across : placed->open_down;
+                placed->fragment.anchor_result = std::move(result);
+            }
+            // position-visibility (§6.6): not shown where it overflows, or
+            // where the default anchor it goes by is not there.
             if (placed->overflows && (anchoring.visibility & css::AnchorStyle::no_overflow) != 0)
-                placed->fragment.back_hidden = true;
+                placed->fragment.force_hidden = true;
+            if ((anchoring.visibility & css::AnchorStyle::anchors_valid) != 0 && !placing.anchor() && names_default_anchor(*box.style))
+                placed->fragment.force_hidden = true;
+            placed->fragment.anchor_hidden = placed->fragment.force_hidden;
             if (anchored && laid_out_scrolls && box.generated == 0) {
                 // Placed afresh — its first box, or another option — it
                 // remembers where things were scrolled to.
                 if (placed->fragment.anchor_follow) {
-                    if (!before || before->option != option)
+                    if (!before || before->option != option || moved_afresh)
                         box.element->anchor_remembered = dom::Element::AnchorRemembered { placed->scrolled_x, placed->scrolled_y, option };
                     anchors_remembered.push_back(box.element);
                 } else {
@@ -3612,11 +3842,59 @@ struct Layouter {
                 continue;
             }
             parent.children.push_back(std::move(placed->fragment));
-            if (anchors) {
-                std::vector<dom::Element const*> scrollers;
-                add_anchor_boxes(*anchors, parent.children.back(), scrollers, false);
+            if (anchors)
+                add_anchor_boxes(*anchors, parent.children.back(), AnchorPath {}, implicit);
+            // A fixed box in a fixed box is an anchor to those after both,
+            // so it is placed before them.
+            if (viewport && any_anchored && !fixed_boxes.empty() && box_index + 1 < boxes.size()) {
+                std::vector<OutOfFlow const*> now;
+                for (OutOfFlow& one : fixed_boxes) {
+                    if (in_top_layer(*one.element))
+                        continue;
+                    met.push_back(one);
+                    now.push_back(&met.back());
+                    if (one.style->anchor || reads_anchor(*one.style))
+                        note_implicit_anchors(implicit, one);
+                }
+                std::erase_if(fixed_boxes, [&](OutOfFlow const& one) { return !in_top_layer(*one.element); });
+                boxes.insert(boxes.begin() + static_cast<std::ptrdiff_t>(box_index) + 1, now.begin(), now.end());
             }
         }
+    }
+
+    // The elements that a box may have as its anchor by no name.
+    void note_implicit_anchors(ImplicitAnchors& implicit, OutOfFlow const& box) const
+    {
+        auto const note = [&](ComputedStyle const& style) {
+            if (AnchorSpecifier const asked = default_anchor(*box.element, box.generated != 0, style); asked.element)
+                implicit.insert(asked.element);
+        };
+        note(*box.style);
+        css::AnchorStyle const& s = css::anchor_style_of(*box.style);
+        for (std::shared_ptr<ComputedStyle const> const& tried : s.tries) {
+            if (tried)
+                note(*tried);
+        }
+        // (An area among its fallbacks makes `normal` the implicit one.)
+        if (s.position_anchor.empty() && std::any_of(s.fallbacks.begin(), s.fallbacks.end(), [](auto const& one) { return !one.area.none(); })) {
+            if (dom::Element const* const one = box.generated != 0 ? box.element : implicit_anchor(*box.element))
+                implicit.insert(one);
+        }
+    }
+
+    // Whether a style goes by its default anchor in any way.
+    static bool names_default_anchor(ComputedStyle const& style)
+    {
+        if (!css::anchor_style_of(style).area.none() || style.justify_self_word.keyword == css::AlignmentKeyword::AnchorCenter
+            || style.align_self_word.keyword == css::AlignmentKeyword::AnchorCenter)
+            return true;
+        bool found = false;
+        for (LengthPercent const* length : { &style.top, &style.right, &style.bottom, &style.left, &style.width, &style.height, &style.min_width,
+                 &style.max_width, &style.min_height, &style.max_height, &style.margin_top, &style.margin_right, &style.margin_bottom, &style.margin_left }) {
+            if (length->kind == LengthPercent::Kind::Math)
+                css::expression_queries(length->expression, [&](css::AnchorQuery const& query, bool) { found = found || query.name.empty(); });
+        }
+        return found;
     }
 
     // A box out of the flow as one style places it: the fragment, and
@@ -3624,6 +3902,9 @@ struct Layouter {
     struct PlacedOutOfFlow {
         Box fragment;
         bool overflows = false;
+        // Whether an auto inset or margin is none at all along an axis.
+        bool open_across = false;
+        bool open_down = false;
         float room_width = 0;
         float room_height = 0;
         // How far the scrollers its anchor is in stood as it was placed.
@@ -3676,11 +3957,14 @@ struct Layouter {
             placing.side = i < 4 ? i : -1;
             placing.axis = across ? 1 : 2;
             static_cast<void>(css::anchor_failed());
+            placing.answered = false;
             bool const of_height = i < 4 ? !across : (i == 5 || i == 8 || i == 9);
             float const value = resolve(length, of_height ? cb_height : cb_width);
             bool const failed = css::anchor_failed();
             auto const bit = static_cast<std::uint16_t>(1u << page_property[i]);
             values->asked |= bit;
+            if (placing.answered)
+                values->answered |= bit;
             if (failed)
                 values->failed |= bit;
             else
@@ -3692,6 +3976,59 @@ struct Layouter {
         physical_styles.emplace(made.get(), physical(&from));
         owned_styles.push_back(made);
         record = std::move(values);
+        return *made;
+    }
+
+    // How far what is on the page so far reaches, but for what is held to the
+    // viewport.
+    struct PageReach {
+        float left = 0;
+        float right = 0;
+        float bottom = 0;
+    };
+    static PageReach page_reach(Box const& box)
+    {
+        PageReach reach { box.x, box.x + box.width, box.y + box.height };
+        if (box.style && box.style->overflow_applies && box.element && !box.element->is_html("html") && !box.element->is_html("body")
+            && box.style->overflow != css::Overflow::Visible)
+            return reach;
+        for (Box const& child : box.children) {
+            if (child.fixed)
+                continue;
+            PageReach const inner = page_reach(child);
+            reach.left = std::min(reach.left, inner.left);
+            reach.right = std::max(reach.right, inner.right);
+            reach.bottom = std::max(reach.bottom, inner.bottom);
+        }
+        return reach;
+    }
+
+    // A box placed in an area of the block that contains it, its paddings'
+    // percentages worked out: whoever paints it knows that block's width, and
+    // not the area's.
+    ComputedStyle const& settle_padding(OutOfFlow const& box, float outer_width, ComputedStyle const& from) const
+    {
+        if (!box.area_left && !box.area_right)
+            return from;
+        float const width = std::max(0.0f, box.area_right.value_or(box.area_left.value_or(0.0f) + outer_width) - box.area_left.value_or(0.0f));
+        static constexpr LengthPercent ComputedStyle::* sides[4]
+            = { &ComputedStyle::padding_top, &ComputedStyle::padding_right, &ComputedStyle::padding_bottom, &ComputedStyle::padding_left };
+        if (std::none_of(std::begin(sides), std::end(sides), [&](auto side) { return (from.*side).kind == LengthPercent::Kind::Percent || (from.*side).kind == LengthPercent::Kind::Math; }))
+            return from;
+        auto made = std::make_shared<ComputedStyle>(from);
+        for (auto const side : sides)
+            (*made).*side = LengthPercent::px(resolve(from.*side, width));
+        // The page's own copy as well: that is the one painted.
+        ComputedStyle const* page_style = physical(&from);
+        if (page_style != &from) {
+            auto settled = std::make_shared<ComputedStyle>(*page_style);
+            for (auto const side : sides)
+                (*settled).*side = LengthPercent::px(resolve(page_style->*side, width));
+            owned_styles.push_back(settled);
+            page_style = settled.get();
+        }
+        physical_styles.emplace(made.get(), page_style);
+        owned_styles.push_back(made);
         return *made;
     }
 
@@ -3716,78 +4053,101 @@ struct Layouter {
         ScrollOffset scrolled_now;
         placing.shifted = nullptr;
         placing.shift_x = placing.shift_y = 0;
-        if (AnchorBox const* const followed = placing.anchor({})) {
+        if (AnchorBox const* const followed = placing.anchor()) {
             // The page's scroll comes between a box held to the viewport
             // and an anchor that is not, either way round.
             bool const held = viewport && unsettled.position == css::Position::Fixed;
             int const with_page = held == followed->fixed ? 0 : held ? 1 : -1;
-            if (followed->scrollers || with_page != 0) {
-                auto const asks = [&](LengthPercent const& inset) {
-                    bool found = false;
-                    if (inset.kind == LengthPercent::Kind::Math) {
-                        css::expression_queries(inset.expression, [&](css::AnchorQuery const& query, bool size) {
-                            if (size)
-                                return;
-                            AnchorBox const* const asked = placing.anchor(query.name);
-                            found = found || (asked && asked->element == followed->element);
-                        });
-                    }
-                    return found;
+            bool const turned = css::is_vertical(frame_mode);
+            // An inset's anchor() of an anchor in the same scroll container
+            // as the default one, along the inset's own axis.
+            auto const scroller_of = [&](AnchorBox const& of, bool page_x) -> dom::Element const* {
+                if (!of.scrollers)
+                    return nullptr;
+                for (auto at = of.scrollers->rbegin(); at != of.scrollers->rend(); ++at) {
+                    ComputedStyle const* const own = physical(style_of(**at));
+                    if (own && (page_x ? own->overflow_x : own->overflow_y) != css::Overflow::Clip)
+                        return *at;
+                }
+                return nullptr;
+            };
+            auto const asks = [&](LengthPercent const& inset, bool in_x) {
+                bool found = false;
+                if (inset.kind == LengthPercent::Kind::Math) {
+                    css::expression_queries(inset.expression, [&](css::AnchorQuery const& query, bool size) {
+                        if (size || found)
+                            return;
+                        AnchorBox const* const asked = placing.anchor(query);
+                        found = asked && asked->fixed == followed->fixed && scroller_of(*asked, in_x != turned) == scroller_of(*followed, in_x != turned);
+                    });
+                }
+                return found;
+            };
+            css::AnchorStyle const& anchoring = css::anchor_style_of(unsettled);
+            bool const area = !anchoring.area.none();
+            bool const centered_across = unsettled.justify_self_word.keyword == css::AlignmentKeyword::AnchorCenter;
+            bool const centered_down = unsettled.align_self_word.keyword == css::AlignmentKeyword::AnchorCenter;
+            // An area of all three tracks along an axis has nothing of the
+            // anchor in it there, unless the box is centered on it.
+            bool area_across = area;
+            bool area_down = area;
+            if (area) {
+                OutOfFlow asked = box;
+                placing.contain(asked, outer_x, outer_y, outer_width, outer_height);
+                placing.area(asked, unsettled);
+                auto const by_default = [](css::AlignmentWord const& word, LengthPercent const& low, LengthPercent const& high) {
+                    return (word.keyword == css::AlignmentKeyword::Normal || word.keyword == css::AlignmentKeyword::Auto) && low.is_auto() == high.is_auto();
                 };
-                css::AnchorStyle const& anchoring = css::anchor_style_of(unsettled);
-                bool const area = !anchoring.area.none();
-                bool const across = area || asks(unsettled.left) || asks(unsettled.right)
-                    || (unsettled.justify_self_word.keyword == css::AlignmentKeyword::AnchorCenter && unsettled.left.is_auto() && unsettled.right.is_auto());
-                bool const down = area || asks(unsettled.top) || asks(unsettled.bottom)
-                    || (unsettled.align_self_word.keyword == css::AlignmentKeyword::AnchorCenter && unsettled.top.is_auto() && unsettled.bottom.is_auto());
-                if (across || down) {
-                    bool const turned = css::is_vertical(frame_mode);
-                    follow = std::make_shared<FragmentData::AnchorFollow>();
-                    if (followed->scrollers)
-                        follow->scrollers = *followed->scrollers;
-                    follow->page = static_cast<std::int8_t>(with_page);
-                    follow->across = turned ? down : across;
-                    follow->down = turned ? across : down;
-                    follow->anchor = followed->element;
-                    follow->hides = (anchoring.visibility & css::AnchorStyle::anchors_visible) != 0;
-                    // Where it is put depends on more than the anchor's place.
-                    follow->placed = area || unsettled.justify_self_word.keyword == css::AlignmentKeyword::AnchorCenter
-                        || unsettled.align_self_word.keyword == css::AlignmentKeyword::AnchorCenter;
-                    if (laid_out_scrolls) {
-                        ScrollOffset total { static_cast<float>(with_page) * laid_out_scrolls->page.x,
-                            static_cast<float>(with_page) * laid_out_scrolls->page.y };
-                        if (laid_out_scrolls->boxes) {
-                            for (dom::Element const* const scroller : follow->scrollers) {
-                                auto const at = laid_out_scrolls->boxes->find(scroller);
-                                if (at != laid_out_scrolls->boxes->end()) {
-                                    total.x += at->second.x;
-                                    total.y += at->second.y;
-                                }
-                            }
-                        }
-                        scrolled_now = total;
-                        ScrollOffset const then = remembered ? ScrollOffset { remembered->x, remembered->y } : total;
-                        // A scroll offset as how far the anchor has moved, in the frame.
-                        auto const moved = [&](ScrollOffset const& offset, float& x, float& y) {
-                            float const page_dx = follow->across ? -offset.x : 0.0f;
-                            float const page_dy = follow->down ? -offset.y : 0.0f;
-                            x = !turned ? page_dx : css::inline_runs_up(frame_mode) ? -page_dy : page_dy;
-                            y = !turned ? page_dy : css::blocks_run_left(frame_mode) ? -page_dx : page_dx;
-                        };
-                        float now_x = 0;
-                        float now_y = 0;
-                        moved(total, now_x, now_y);
-                        moved(then, remembered_x, remembered_y);
-                        followed_x = now_x - remembered_x;
-                        followed_y = now_y - remembered_y;
-                        placing.shifted = followed->element;
-                        placing.shift_x = remembered_x;
-                        placing.shift_y = remembered_y;
-                    }
+                area_across = !asked.area_anchor_center_x || by_default(unsettled.justify_self_word, unsettled.left, unsettled.right);
+                area_down = !asked.area_anchor_center_y || by_default(unsettled.align_self_word, unsettled.top, unsettled.bottom);
+            }
+            bool const across = area_across || centered_across || asks(unsettled.left, true) || asks(unsettled.right, true);
+            bool const down = area_down || centered_down || asks(unsettled.top, false) || asks(unsettled.bottom, false);
+            follow = std::make_shared<FragmentData::AnchorFollow>();
+            follow->anchor = followed->element;
+            follow->anchor_style = followed->style;
+            follow->hides = (anchoring.visibility & css::AnchorStyle::anchors_visible) != 0;
+            if (across || down) {
+                if (followed->scrollers)
+                    follow->scrollers = *followed->scrollers;
+                follow->page = static_cast<std::int8_t>(with_page);
+                follow->across = turned ? down : across;
+                follow->down = turned ? across : down;
+                // Where it is put depends on more than the anchor's place.
+                follow->placed = area || centered_across || centered_down;
+                if (laid_out_scrolls) {
+                    ScrollOffset const total { followed->scrolled.x + static_cast<float>(with_page) * laid_out_scrolls->page.x,
+                        followed->scrolled.y + static_cast<float>(with_page) * laid_out_scrolls->page.y };
+                    scrolled_now = total;
+                    follow->scrolled = { follow->across ? total.x : 0.0f, follow->down ? total.y : 0.0f };
+                    ScrollOffset const then = remembered ? ScrollOffset { remembered->x, remembered->y } : total;
+                    // A scroll offset as how far the anchor has moved, in the frame.
+                    auto const moved = [&](ScrollOffset const& offset, float& x, float& y) {
+                        float const page_dx = follow->across ? -offset.x : 0.0f;
+                        float const page_dy = follow->down ? -offset.y : 0.0f;
+                        x = !turned ? page_dx : css::inline_runs_up(frame_mode) ? -page_dy : page_dy;
+                        y = !turned ? page_dy : css::blocks_run_left(frame_mode) ? -page_dx : page_dx;
+                    };
+                    float now_x = 0;
+                    float now_y = 0;
+                    moved(total, now_x, now_y);
+                    moved(then, remembered_x, remembered_y);
+                    followed_x = now_x - remembered_x;
+                    followed_y = now_y - remembered_y;
+                    placing.shifted = followed;
+                    placing.shift_x = remembered_x;
+                    placing.shift_y = remembered_y;
                 }
             }
         }
+        // The block that contains it before a position area does.
+        placing.contain(box, outer_x, outer_y, outer_width, outer_height);
+        float const base_left = box.area_left.value_or(outer_x);
+        float const base_right = box.area_right.value_or(outer_x + outer_width);
+        float const base_top = box.area_top.value_or(outer_y);
+        float const base_bottom = box.area_bottom.value_or(outer_y + outer_height);
         placing.area(box, unsettled);
+        placing.contain(box, outer_x, outer_y, outer_width, outer_height);
         css::AnchorAnswers const* const answers_before = css::anchor_answers();
         css::set_anchor_answers(&placing);
         struct Restore {
@@ -3795,9 +4155,9 @@ struct Layouter {
             ~Restore() { css::set_anchor_answers(before); }
         } const restore { answers_before };
         std::shared_ptr<css::AnchorSettled const> settled;
-        ComputedStyle const& s = settle_anchors(unsettled, placing,
+        ComputedStyle const& s = settle_padding(box, outer_width, settle_anchors(unsettled, placing,
             std::max(0.0f, box.area_right.value_or(outer_x + outer_width) - box.area_left.value_or(outer_x)),
-            std::max(0.0f, box.area_bottom.value_or(outer_y + outer_height) - box.area_top.value_or(outer_y)), settled);
+            std::max(0.0f, box.area_bottom.value_or(outer_y + outer_height) - box.area_top.value_or(outer_y)), settled));
         {
             // The padding box of the box that contains it — or, inside a
             // grid, the area its placement named, edge by edge.
@@ -3816,9 +4176,14 @@ struct Layouter {
             std::optional<float> const inset_right = placing.inset(s.right, cb_width, 1);
             std::optional<float> const inset_top = placing.inset(s.top, cb_height, 0);
             std::optional<float> const inset_bottom = placing.inset(s.bottom, cb_height, 2);
-            // Inside a position area an inset left auto is none at all (§3.1).
-            bool const in_position_area = !css::anchor_style_of(s).area.none() && box.area_left.has_value();
-            bool const has_left = inset_left.has_value() || (in_position_area && s.left.is_auto() && false);
+            // Inside a position area, and along an axis an anchor-center is
+            // for, an auto inset or margin is none at all (§3.1, §4.2), and
+            // the box is aligned in the room there is.
+            bool const in_position_area = box.in_position_area;
+            bool const has_anchor = placing.anchor() != nullptr;
+            bool const anchored_across = in_position_area || (has_anchor && s.justify_self_word.keyword == css::AlignmentKeyword::AnchorCenter);
+            bool const anchored_down = in_position_area || (has_anchor && s.align_self_word.keyword == css::AlignmentKeyword::AnchorCenter);
+            bool const has_left = inset_left.has_value();
             bool const has_right = inset_right.has_value();
             bool const has_top = inset_top.has_value();
             bool const has_bottom = inset_bottom.has_value();
@@ -3846,7 +4211,7 @@ struct Layouter {
             // in what the offsets leave; normal and stretch fill that room.
             auto const names_place = [](css::AlignmentWord const& word) {
                 return word.keyword != css::AlignmentKeyword::Auto && word.keyword != css::AlignmentKeyword::Normal
-                    && word.keyword != css::AlignmentKeyword::Stretch && word.keyword != css::AlignmentKeyword::AnchorCenter
+                    && word.keyword != css::AlignmentKeyword::Stretch
                     && word.keyword != css::AlignmentKeyword::Legacy;
             };
             bool const placed_across = has_left && has_right && names_place(s.justify_self_word);
@@ -3854,21 +4219,33 @@ struct Layouter {
             // A table is as large as what it holds between two offsets,
             // and fills the room only when told to stretch.
             bool const table_box = s.display == Display::Table || s.display == Display::InlineTable;
-            bool const fills_across = table_box ? s.justify_self_word.keyword == css::AlignmentKeyword::Stretch : !placed_across;
-            bool const fills_down = table_box ? s.align_self_word.keyword == css::AlignmentKeyword::Stretch : !placed_down;
+            bool const fills_across = table_box || anchored_across ? s.justify_self_word.keyword == css::AlignmentKeyword::Stretch : !placed_across;
+            bool const fills_down = table_box || anchored_down ? s.align_self_word.keyword == css::AlignmentKeyword::Stretch : !placed_down;
             bool const stretched_across
-                = has_left && has_right && s.width.is_auto() && !replaced && !s.width.is_content_size() && fills_across;
+                = ((has_left && has_right) || anchored_across) && s.width.is_auto() && !replaced && !s.width.is_content_size() && fills_across;
             float const vertical_edges = resolve(s.padding_top, cb_width) + resolve(s.padding_bottom, cb_width)
                 + s.border_top.width + s.border_bottom.width;
             // A content keyword (fit-content, min-, max-content) sizes it
             // from its content, as across: the offsets place it.
             bool const stretched_down
-                = s.height.is_auto() && !s.height.is_content_size() && has_top && has_bottom && !replaced && fills_down;
+                = s.height.is_auto() && !s.height.is_content_size() && ((has_top && has_bottom) || anchored_down) && !replaced && fills_down;
             // The height two offsets settle is known before the width is:
             // an aspect ratio, and what is inside, read it.
-            std::optional<float> const settled_height = stretched_down
-                ? std::optional(std::max(0.0f, cb_height - top - bottom - margin_top - margin_bottom - vertical_edges))
-                : std::nullopt;
+            float const settled_height = stretched_down
+                ? std::max(0.0f, cb_height - top - bottom - margin_top - margin_bottom - vertical_edges)
+                : 0.0f;
+            // A box whose lines run down the page has the room the offsets
+            // leave for them, and no more than its content fills.
+            std::optional<float> lines_height;
+            if (anchored_down && !stretched_down && s.aspect_ratio.ratio <= 0 && s.height.is_auto() && !s.height.is_content_size() && !replaced && box.generated == 0
+                && css::is_vertical(physical(&s)->writing_mode) != css::is_vertical(frame_mode) && style_of(*box.element)) {
+                float const available = std::max(0.0f, cb_height - top - bottom - margin_top - margin_bottom - vertical_edges);
+                css::WritingMode const outer_mode = frame_mode;
+                frame_mode = physical(&s)->writing_mode;
+                Intrinsic const measure = intrinsic_widths(*box.element, *style_of(*box.element));
+                frame_mode = outer_mode;
+                lines_height = clamp_height(s, std::min(std::max(measure.min, available), measure.max), cb_height, vertical_edges);
+            }
             if (s.width.is_auto() && !replaced) {
                 // A content keyword is a definite width, so two offsets do
                 // not stretch the box: it takes its content's size and the
@@ -3876,11 +4253,11 @@ struct Layouter {
                 if (stretched_across) {
                     options.content_width = std::max(0.0f,
                         cb_width - left - right - margin_left - margin_right - horizontal_edges);
-                } else if (settled_height && s.aspect_ratio.ratio > 0 && !s.width.is_content_size()) {
+                } else if (stretched_down && s.aspect_ratio.ratio > 0 && !s.width.is_content_size()) {
                     // The width its ratio makes of that height (css-sizing-4 §5.1).
                     float const width = sizes_border_box(s)
-                        ? (*settled_height + vertical_edges) * s.aspect_ratio.ratio - horizontal_edges
-                        : *settled_height * s.aspect_ratio.ratio;
+                        ? (settled_height + vertical_edges) * s.aspect_ratio.ratio - horizontal_edges
+                        : settled_height * s.aspect_ratio.ratio;
                     options.content_width = clamp_width(s, std::max(0.0f, width), cb_width, horizontal_edges);
                 } else {
                     float const available = std::max(0.0f, cb_width - left - right - margin_left - margin_right);
@@ -3889,8 +4266,10 @@ struct Layouter {
                         std::optional<std::pair<dom::Element const*, float>> saved;
                         ~Settled() { slot = saved; }
                     } const settled_scope { settled_height_of, settled_height_of };
-                    if (settled_height && box.generated == 0)
-                        settled_height_of = std::pair { box.element, *settled_height };
+                    if (stretched_down && box.generated == 0)
+                        settled_height_of = std::pair { box.element, settled_height };
+                    else if (lines_height && box.generated == 0)
+                        settled_height_of = std::pair { box.element, *lines_height };
                     FloatWidth const measure = float_width(*box.element, s, available);
                     if (measure.shrink)
                         options.content_width = *measure.shrink;
@@ -3899,11 +4278,11 @@ struct Layouter {
             // A replaced box keeps its own size between two offsets, unless
             // it is told to stretch (css-align-3 §6.1.2, §6.2.2): then it
             // fills the room, and a side not stretched follows its ratio.
-            if (replaced && has_left && has_right && s.width.is_auto() && s.justify_self_word.keyword == css::AlignmentKeyword::Stretch) {
+            if (replaced && ((has_left && has_right) || anchored_across) && s.width.is_auto() && s.justify_self_word.keyword == css::AlignmentKeyword::Stretch) {
                 options.content_width = std::max(0.0f, cb_width - left - right - margin_left - margin_right - horizontal_edges);
                 options.stretched_width = true;
             }
-            if (replaced && has_top && has_bottom && s.height.is_auto() && s.align_self_word.keyword == css::AlignmentKeyword::Stretch) {
+            if (replaced && ((has_top && has_bottom) || anchored_down) && s.height.is_auto() && s.align_self_word.keyword == css::AlignmentKeyword::Stretch) {
                 options.content_height = std::max(0.0f, cb_height - top - bottom - margin_top - margin_bottom - vertical_edges);
                 options.stretched_height = true;
             }
@@ -3911,8 +4290,12 @@ struct Layouter {
                 options.content_height = clamp_height(s,
                     as_content_size(s, s.height.value / 100.0f * cb_height, vertical_edges), cb_height,
                     vertical_edges);
-            if (settled_height)
-                options.content_height = *settled_height;
+            if (stretched_down) {
+                options.content_height = settled_height;
+            } else if (lines_height) {
+                options.content_height = *lines_height;
+                options.content_height_is_indefinite = true;
+            }
 
             // Where the box would have stood in flow — but a box laid out
             // in a grid area starts at that area's corner, wherever its
@@ -3926,20 +4309,15 @@ struct Layouter {
             float const static_y = box.static_known && !in_area_down ? box.static_y : cb_y;
             // Laid out at x = 0 first, then moved: a right-anchored box needs its width.
             FloatContext own_floats;
-            // `stretch` in a position area fills the area (css-anchor-position-1 §3.1.1).
-            if (in_position_area && !replaced) {
-                if (s.width.is_auto() && !s.width.is_content_size() && s.justify_self_word.keyword == css::AlignmentKeyword::Stretch && !has_left && !has_right)
-                    options.content_width = std::max(0.0f, cb_width - margin_left - margin_right - horizontal_edges);
-                if (s.height.is_auto() && !s.height.is_content_size() && s.align_self_word.keyword == css::AlignmentKeyword::Stretch && !has_top && !has_bottom)
-                    options.content_height = std::max(0.0f, cb_height - margin_top - margin_bottom - vertical_edges);
-            }
             // With breaks in view it is measured without them, and laid
             // out with them where it lands (below).
             bool const refragment = fragmenting() && !unbreakable(*box.element, s) && !viewport;
             std::optional<UnbrokenInside> measuring;
             if (refragment)
                 measuring.emplace(*this, true);
+            unsigned const inside_since = next_serial;
             Box fragment = layout_block(*box.element, s, 0, 0, cb_width, list_depth, own_floats, options);
+            unsigned const inside_until = next_serial;
             measuring.reset();
             fragment.anchored = settled;
             if (std::optional<float> const lowest = own_floats.lowest_bottom())
@@ -4063,10 +4441,6 @@ struct Layouter {
                 bool const last = justify ? s.justify_self_word.last : s.align_self_word.last;
                 bool const safe = honor_safe && (justify ? s.justify_self_word.safe : s.align_self_word.safe);
                 bool const item_reversed = justify ? reversed != (item_rtl != parent_rtl) : reversed;
-                // In a position area `normal` leans toward the anchor (§3.1.1).
-                std::optional<std::uint8_t> const area_place = justify ? box.area_place_x : box.area_place_y;
-                if (area_place && (word == css::AlignmentKeyword::Normal || word == css::AlignmentKeyword::Auto))
-                    return aligned_offset(static_cast<SelfPlace>(*area_place), safe, false, true, free);
                 return aligned_offset(self_place(word, folded, last, reversed, item_reversed), safe, reversed,
                     insets_auto, free);
             };
@@ -4137,13 +4511,68 @@ struct Layouter {
                 return inset.kind == LengthPercent::Kind::Math && css::expression_reads_anchor(inset.expression);
             };
             auto const apart = [](std::optional<float> const& line, float edge) { return line && std::fabs(*line - edge) > 0.01f; };
-            bool const left_moves = (has_left && asks_anchor(unsettled.left)) || apart(box.area_left, outer_x);
-            bool const right_moves = (has_right && asks_anchor(unsettled.right)) || apart(box.area_right, outer_x + outer_width);
-            bool const top_moves = (has_top && asks_anchor(unsettled.top)) || apart(box.area_top, outer_y);
-            bool const bottom_moves = (has_bottom && asks_anchor(unsettled.bottom)) || apart(box.area_bottom, outer_y + outer_height);
+            bool const left_moves = (has_left && asks_anchor(unsettled.left)) || apart(box.area_left, base_left);
+            bool const right_moves = (has_right && asks_anchor(unsettled.right)) || apart(box.area_right, base_right);
+            bool const top_moves = (has_top && asks_anchor(unsettled.top)) || apart(box.area_top, base_top);
+            bool const bottom_moves = (has_bottom && asks_anchor(unsettled.bottom)) || apart(box.area_bottom, base_bottom);
+            // Aligned by the anchor along an axis (§4): the margin box's low
+            // edge in the room from `low` to `high`, held in it and in the
+            // block that contained the box to begin with.
+            auto const anchored_along = [&](bool across, float low, float high, float size, float cb_low, float cb_high) {
+                css::AlignmentWord const& word = across ? s.justify_self_word : s.align_self_word;
+                bool const start_high = across && cb_rtl;
+                bool const has_low = across ? has_left : has_top;
+                bool const has_high = across ? has_right : has_bottom;
+                SelfPlace const start = start_high ? SelfPlace::High : SelfPlace::Low;
+                bool unsafe = word.unsafe;
+                bool over_anchor = word.keyword == css::AlignmentKeyword::AnchorCenter;
+                SelfPlace place = SelfPlace::Center;
+                if (word.keyword == css::AlignmentKeyword::Normal || word.keyword == css::AlignmentKeyword::Auto) {
+                    // Toward the anchor (§4.1), or toward the one inset given.
+                    if (has_low != has_high) {
+                        place = has_low ? SelfPlace::Low : SelfPlace::High;
+                        unsafe = true;
+                    } else {
+                        over_anchor = across ? box.area_anchor_center_x : box.area_anchor_center_y;
+                        place = static_cast<SelfPlace>((across ? box.area_place_x : box.area_place_y).value_or(static_cast<std::uint8_t>(SelfPlace::Center)));
+                    }
+                } else if (!over_anchor) {
+                    place = self_place(word.keyword, across ? s.justify_self : s.align_self, word.last, start_high, own_start_high(s, across));
+                    if (place == SelfPlace::LastBaseline)
+                        place = start_high ? SelfPlace::Low : SelfPlace::High;
+                    else if (place != SelfPlace::Low && place != SelfPlace::High && place != SelfPlace::Center)
+                        place = start;
+                }
+                // Insets that cross leave no room, at the edge it is put to.
+                if (high < low) {
+                    float const at = place == SelfPlace::Low ? low : place == SelfPlace::High ? high : (low + high) / 2.0f;
+                    low = high = at;
+                }
+                float const free = high - low - size;
+                if (word.safe && free < 0) {
+                    over_anchor = false;
+                    place = start;
+                }
+                float edge = place == SelfPlace::Low ? low : place == SelfPlace::High ? high - size : low + free / 2.0f;
+                float const followed = across ? followed_x : followed_y;
+                if (over_anchor) {
+                    edge = placing.default_center(across).value_or((low + high) / 2.0f) - size / 2.0f;
+                    if (!unsafe && free >= 0)
+                        return std::clamp(edge, low, high - size);
+                }
+                if (unsafe || word.safe)
+                    return edge;
+                bool const end_scrolls = across ? placing.cb_scrolls_across || placing.page_scrolls_across
+                                                : placing.cb_scrolls_down || placing.page_scrolls_down;
+                return held_in(edge + followed, size, low + ((across ? left_moves : top_moves) ? followed : 0.0f),
+                           high + ((across ? right_moves : bottom_moves) ? followed : 0.0f), cb_low, cb_high, start_high, end_scrolls)
+                    - followed;
+            };
             bool const insets_auto_across = !has_left && !has_right;
             bool const in_static_area_across = !in_area_across && insets_auto_across && box.static_area_known;
-            if (in_static_area_across) {
+            if (anchored_across) {
+                x = anchored_along(true, cb_x + left, cb_x + cb_width - right, margin_left + fragment.width + margin_right, outer_x, outer_x + outer_width) + margin_left;
+            } else if (in_static_area_across) {
                 float const free = box.static_area_right - box.static_area_left - margin_left - fragment.width
                     - margin_right;
                 bool const justify = !box.static_area_flex && !box.static_area_turned;
@@ -4179,16 +4608,13 @@ struct Layouter {
                 float const free = room - margin_left - fragment.width - margin_right;
                 if (std::optional<float> const at = along(true, cb_rtl, insets_auto_across, free)) {
                     x = start + *at + margin_left;
-                    if (in_position_area && !s.justify_self_word.safe)
-                        x = held_in(x - margin_left + followed_x, margin_left + fragment.width + margin_right,
-                                start + (left_moves ? followed_x : 0.0f), start + room + (right_moves ? followed_x : 0.0f), outer_x,
-                                outer_x + outer_width, cb_rtl)
-                            - followed_x + margin_left;
                 }
             }
             bool const insets_auto_down = !has_top && !has_bottom;
             bool const in_static_area_down = !in_area_down && insets_auto_down && box.static_area_known;
-            if (in_static_area_down) {
+            if (anchored_down) {
+                y = anchored_along(false, cb_y + top, cb_y + cb_height - bottom, margin_top + fragment.height + margin_bottom, outer_y, outer_y + outer_height) + margin_top;
+            } else if (in_static_area_down) {
                 float const free = box.static_area_bottom - box.static_area_top - margin_top - fragment.height
                     - margin_bottom;
                 bool const justify = !box.static_area_flex && box.static_area_turned;
@@ -4222,46 +4648,6 @@ struct Layouter {
                 float const free = room - margin_top - fragment.height - margin_bottom;
                 if (std::optional<float> const at = along(false, false, insets_auto_down, free)) {
                     y = start + *at + margin_top;
-                    if (in_position_area && !s.align_self_word.safe)
-                        y = held_in(y - margin_top + followed_y, margin_top + fragment.height + margin_bottom,
-                                start + (top_moves ? followed_y : 0.0f), start + room + (bottom_moves ? followed_y : 0.0f), outer_y,
-                                outer_y + outer_height, false)
-                            - followed_y + margin_top;
-                }
-            }
-            // anchor-center (§5.1): centred over the anchor, in what the
-            // insets leave.
-            auto const unsaid = [&](bool justify) {
-                css::AlignmentKeyword const word = justify ? s.justify_self_word.keyword : s.align_self_word.keyword;
-                if (word == css::AlignmentKeyword::Normal)
-                    return true;
-                if (word != css::AlignmentKeyword::Auto)
-                    return false;
-                css::AlignmentKeyword const from = parent_style ? (justify ? parent_style->justify_items_word.keyword : parent_style->align_items_word.keyword)
-                                                                : css::AlignmentKeyword::Normal;
-                return from == css::AlignmentKeyword::Normal || from == css::AlignmentKeyword::Auto;
-            };
-            bool const center_across = s.justify_self_word.keyword == css::AlignmentKeyword::AnchorCenter
-                ? !has_left && !has_right : box.area_anchor_center_x && unsaid(true) && !s.margin_left.is_auto() && !s.margin_right.is_auto();
-            bool const center_down = s.align_self_word.keyword == css::AlignmentKeyword::AnchorCenter
-                ? !has_top && !has_bottom : box.area_anchor_center_y && unsaid(false) && !s.margin_top.is_auto() && !s.margin_bottom.is_auto();
-            if (center_across) {
-                if (std::optional<float> const center = placing.default_center(true)) {
-                    x = *center - (margin_left + fragment.width + margin_right) / 2 + margin_left;
-                    // Kept inside what the insets leave, where it fits there.
-                    float const low = cb_x + (has_left ? left : 0.0f) + margin_left;
-                    float const high = cb_x + cb_width - (has_right ? right : 0.0f) - margin_right - fragment.width;
-                    if (high >= low)
-                        x = std::clamp(x, low, high);
-                }
-            }
-            if (center_down) {
-                if (std::optional<float> const center = placing.default_center(false)) {
-                    y = *center - (margin_top + fragment.height + margin_bottom) / 2 + margin_top;
-                    float const low = cb_y + (has_top ? top : 0.0f) + margin_top;
-                    float const high = cb_y + cb_height - (has_bottom ? bottom : 0.0f) - margin_bottom - fragment.height;
-                    if (high >= low)
-                        y = std::clamp(y, low, high);
                 }
             }
             if (refragment) {
@@ -4276,10 +4662,13 @@ struct Layouter {
                 landed.height = std::max(landed.height, fragment.height);
                 fragment = std::move(landed);
             } else {
+                // (With where the boxes fixed inside it would have stood.)
+                shift_recorded(inside_since, inside_until, x - fragment.x, y - fragment.y);
                 shift_fragment(fragment, x - fragment.x, y - fragment.y);
             }
             fragment.positioned = true;
             fragment.out_of_flow = true;
+            fragment.anchor_box = box.generated;
             fragment.fixed = viewport && s.position == css::Position::Fixed;
             fragment.z_index = page_layer(s.z_index.value_or(0));
             fragment.stacking_context = s.z_index.has_value() || s.effects_stack() || s.position == css::Position::Fixed;
@@ -4298,6 +4687,8 @@ struct Layouter {
             float const room_top = cb_y + (has_top ? top : 0.0f);
             float const room_bottom = cb_y + cb_height - (has_bottom ? bottom : 0.0f);
             placed.room_width = room_right - room_left;
+            placed.open_across = in_position_area || anchored_across;
+            placed.open_down = in_position_area || anchored_down;
             placed.room_height = room_bottom - room_top;
             float const box_left = x - margin_left;
             float const box_top = y - margin_top;
@@ -4376,6 +4767,19 @@ struct Layouter {
             all.right = std::max(all.right, x + child.width + margin_right + pad_right);
             all.bottom = std::max(all.bottom, y + child.height + margin_bottom + pad_bottom);
         }
+        return all;
+    }
+
+    // The same of the page: the initial containing block, out to the margin
+    // edges of the root element.
+    static Edges page_block(Box const& root, float width, float height)
+    {
+        Edges all { 0, 0, width, height };
+        if (!root.style)
+            return all;
+        all.left = std::min(all.left, root.x - resolve(root.style->margin_left, width));
+        all.right = std::max(all.right, root.x + root.width + resolve(root.style->margin_right, width));
+        all.bottom = std::max(all.bottom, root.y + root.height + resolve(root.style->margin_bottom, width));
         return all;
     }
 
@@ -4685,7 +5089,11 @@ struct Layouter {
             in_flow.take(run_reach(run));
         }
         Reach subtree = own;
-        subtree.take(inside);
+        // What overflows a box with layout containment is ink, and nothing
+        // to scroll to (css-contain-2 §3.2).
+        if (!box.style || box.style->display == css::Display::Inline || is_scroll_container(box)
+            || (box.style->used_contain() & ComputedStyle::contain_layout) == 0)
+            subtree.take(inside);
         if (!box.style || !box.style->overflow_applies)
             return subtree;
         ComputedStyle const& s = *box.style;
@@ -6489,6 +6897,11 @@ struct Layouter {
         // one out there, so it does not survive the turn.
         fragment.first_baseline.reset();
         fragment.last_baseline.reset();
+        if (fragment.slice) {
+            FragmentData::Slice& slice = *fragment.slice;
+            slice.backwards = slice.backwards != (slice.across ? t.flip_inline : t.flip_block);
+            slice.across = !slice.across;
+        }
         // Nor do the lines' own records, but for what the painter ends the
         // lines of a block with text-overflow by.
         if (Fragment::Elision* const edges = fragment.elision ? &*fragment.elision : nullptr) {
@@ -6645,12 +7058,13 @@ struct Layouter {
             }
             if (is_space || is_newline) {
                 flush_word();
-                // A space after a space collapses, and neither a float
-                // between them — out of the flow — nor the edge of an inline
-                // box keeps them apart.
+                // A space after a space collapses, and neither a float or a
+                // positioned box between them — out of the flow — nor the
+                // edge of an inline box keeps them apart.
                 std::size_t back = items.size();
                 while (back > 0
                     && (items[back - 1].kind == InlineItem::Kind::Float
+                        || items[back - 1].kind == InlineItem::Kind::Absolute
                         || items[back - 1].kind == InlineItem::Kind::BoxStart
                         || items[back - 1].kind == InlineItem::Kind::BoxEnd))
                     --back;
@@ -6706,6 +7120,22 @@ struct Layouter {
         return style.background_color.a != 0 || style.background_images || draws(style.border_top)
             || draws(style.border_right) || draws(style.border_bottom) || draws(style.border_left) || outlined
             || (style.box_shadow && !style.box_shadow->empty());
+    }
+
+    // Whether an inline box may be an anchor: by a name, to a box it
+    // generates, or as what opened a popover.
+    bool anchors_something(ComputedStyle const& style, dom::Element const* element) const
+    {
+        if (style.anchor && !style.anchor->names.empty())
+            return true;
+        if (!element)
+            return false;
+        for (css::GeneratedBox const* const one : { before_of(&style), after_of(&style) }) {
+            if (one && one->style.out_of_flow() && (one->style.anchor || reads_anchor(one->style)))
+                return true;
+        }
+        auto const& opened = element->document().opened_from;
+        return !opened.empty() && std::any_of(opened.begin(), opened.end(), [&](auto const& entry) { return entry.second == element && entry.first->popover_open(); });
     }
 
     // Whether an inline box has to be painted as a unit of its own rather
@@ -10320,7 +10750,8 @@ struct Layouter {
                 // (An element's box with nothing in it is kept as well: it has
                 // no words to be found by, and a script asks where it is.)
                 bool const bare = run.opened_here && run.closed_here && run.from == run.to && run.element && style_of(*run.element) == run.style;
-                if (!bare && !paints_anything(s) && !inline_box_makes_layer(s) && !holds_absolute_inline(s))
+                // (An anchor's pieces are what is placed by it asks for.)
+                if (!bare && !paints_anything(s) && !inline_box_makes_layer(s) && !holds_absolute_inline(s) && !anchors_something(s, run.element))
                     continue; // nothing to draw, and nothing to hold: no box at all
                 // The room the entries inside the box actually occupy. In
                 // one direction they are contiguous and this is where the
@@ -14218,6 +14649,7 @@ struct Layouter {
             std::cerr << "\n";
         }
         columns::distribute(flow, placements);
+        transform_pieces(flow, column_width);
         for (BoxLink& child : flow.children.links())
             fragment.children.push_back(std::move(child));
         for (TextRun& run : flow.runs)
@@ -21262,6 +21694,9 @@ struct Layouter {
                         item.cross = std::max(0.0f,
                             height_of_line - item.margin_cross_start - item.margin_cross_end
                                 - item.edges_cross);
+                    if (item.cross_is_auto && item.element)
+                        item.cross = horizontal ? clamp_height(*item.style, item.cross, cross_size, item.edges_cross)
+                                                : clamp_width(*item.style, item.cross, content_width, item.edges_cross);
                     break;
                 case AlignItems::FlexEnd:
                     cross_pos = height_of_line - item.outer_cross();
@@ -21904,7 +22339,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     ImageMap const* images, ControlStates const* controls, float viewport_height, float device_scale,
     EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes, LayoutCache* cache,
     LaidOutScrolls const* scrolls, ContentWidths* widths = nullptr);
-void follow_anchors(Fragment& root, ScrollOffsets const* box_scrolls, ScrollOffset const* page);
+void follow_anchors(Fragment& root);
 
 // SASHFOLD_TRACE_LAYOUT: the elements marked since the page's layout before
 // this one, by the kind of mark each carries itself (0 itself, 1 its
@@ -22456,6 +22891,17 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     // there — so a body that hides its overflow still holds the page still.
     if (!vertical)
         frame_block_extent = std::max(frame_block_extent, reach.bottom);
+    // And across the page, from the edge its content starts at.
+    auto const reach_across = [&](Layouter::Reach const& at, bool from_right) {
+        if (html_style->viewport_overflow_x == css::Overflow::Clip)
+            return;
+        if (from_right)
+            result.page_least_x = std::min(0.0f, at.left);
+        else
+            result.page_range_x = std::max(0.0f, at.right - viewport_width);
+    };
+    if (!vertical)
+        reach_across(reach, html_style->direction == css::Direction::Rtl);
     // What sticks, sticks — against the viewport, or against whatever box
     // between it and the sticky one scrolls or clips.
     {
@@ -22482,6 +22928,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         Layouter::Reach const on_page = layouter.settle_scroll(result.root, viewport_width);
         result.page_height = std::max(on_page.bottom,
             result.root.y + result.root.height + resolve(physical_root->margin_bottom, viewport_width));
+        reach_across(on_page, css::blocks_run_left(page_mode));
     }
     Layouter::apply_perspectives(result.root);
     {
@@ -22509,8 +22956,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     result.scroll_placed = std::move(layouter.scroll_placed);
     {
         // Which anchored boxes show at all, with nothing scrolled yet.
-        ScrollOffsets const none;
-        follow_anchors(result.root, &none, nullptr);
+        follow_anchors(result.root);
     }
     return result;
 }
@@ -22893,10 +23339,16 @@ ClipInsets clip_insets(Fragment const& fragment)
         side(3, style.border_left.width, style.padding_left, picture.x - fragment.x, across),
     };
     // A box broken between columns has no border and no padding at the break.
-    if (fragment.slice && fragment.slice->index > 0)
-        edges.top = std::min(edges.top, 0.0f);
-    if (fragment.slice && fragment.slice->before + fragment.height < fragment.slice->whole_height - 0.01f)
-        edges.bottom = std::min(edges.bottom, 0.0f);
+    if (fragment.slice) {
+        FragmentData::Slice const& slice = *fragment.slice;
+        float const extent = slice.across ? fragment.width : fragment.height;
+        float& start = slice.across ? (slice.backwards ? edges.right : edges.left) : (slice.backwards ? edges.bottom : edges.top);
+        float& end = slice.across ? (slice.backwards ? edges.left : edges.right) : (slice.backwards ? edges.top : edges.bottom);
+        if (slice.index > 0)
+            start = std::min(start, 0.0f);
+        if (slice.before + extent < slice.whole_height - 0.01f)
+            end = std::min(end, 0.0f);
+    }
     return edges;
 }
 
@@ -22964,6 +23416,8 @@ void apply_scroll_in(Fragment& root, ScrollOffsets const& offsets, ScrollOffsets
         // Content moves the other way from the offset: scrolling down by
         // twenty shows what was twenty below, so it comes up by twenty.
         shift_contents(root, have.x - want.x, have.y - want.y);
+        root.contents_dx = -want.x;
+        root.contents_dy = -want.y;
         if (root.control)
             root.control->scrolled = want.x != 0;
         applied[root.element] = want;
@@ -22974,121 +23428,246 @@ void apply_scroll_in(Fragment& root, ScrollOffsets const& offsets, ScrollOffsets
         apply_scroll_in(child, offsets, applied);
 }
 
-// The boxes that follow an anchor's scrolling, moved to where the scrollers
-// now stand (css-anchor-position-1 §3.4): by the boxes that scroll where
-// `box_scrolls` says how far each has been moved, by the page where `page`
-// does. A box is moved before the ones in it, which travel with it. The
-// ones that hide with their anchor are gathered into `hiders`.
-void follow_scrollers(Fragment& box, ScrollOffsets const* box_scrolls, ScrollOffset const* page, std::vector<Fragment*>& hiders)
-{
-    for (auto* const list : { &box.children, &box.skipped }) {
-        for (Fragment& child : *list) {
-            if (child.anchor_follow) {
-                FragmentData::AnchorFollow const& follow = *child.anchor_follow;
-                if (box_scrolls) {
-                    float dx = 0;
-                    float dy = 0;
-                    for (dom::Element const* const scroller : follow.scrollers) {
-                        auto const at = box_scrolls->find(scroller);
-                        if (at == box_scrolls->end())
-                            continue;
-                        dx -= at->second.x;
-                        dy -= at->second.y;
-                    }
-                    dx = follow.across ? dx : 0.0f;
-                    dy = follow.down ? dy : 0.0f;
-                    if (dx != child.follow_dx || dy != child.follow_dy)
-                        Layouter::shift_fragment(child, dx - child.follow_dx, dy - child.follow_dy);
-                    child.follow_dx = dx;
-                    child.follow_dy = dy;
-                }
-                if (page && follow.page != 0) {
-                    float const dx = follow.across ? -page->x * static_cast<float>(follow.page) : 0.0f;
-                    float const dy = follow.down ? -page->y * static_cast<float>(follow.page) : 0.0f;
-                    if (dx != child.follow_page_dx || dy != child.follow_page_dy)
-                        Layouter::shift_fragment(child, dx - child.follow_page_dx, dy - child.follow_page_dy);
-                    child.follow_page_dx = dx;
-                    child.follow_page_dy = dy;
-                }
-                if (follow.hides && !follow.scrollers.empty())
-                    hiders.push_back(&child);
-            }
-            follow_scrollers(child, box_scrolls, page, hiders);
-        }
-    }
-}
+// The boxes of a page that follow an anchor or hide with it, and what each is
+// in, found in one walk.
+struct AnchorFollowers {
+    std::unordered_map<Fragment const*, Fragment*> parents;
+    std::vector<Fragment*> boxes; // the followers, in the page's order
+    std::unordered_map<dom::Element const*, std::vector<Fragment*>> anchors;
 
-void find_fragments(Fragment const& box, std::unordered_map<dom::Element const*, Fragment const*>& wanted, std::size_t& missing)
-{
-    if (missing == 0)
-        return;
-    if (box.element) {
-        auto const at = wanted.find(box.element);
-        if (at != wanted.end() && !at->second) {
-            at->second = &box;
-            --missing;
-        }
+    static bool any(Fragment const& box)
+    {
+        if (box.anchor_follow)
+            return true;
+        return std::any_of(box.children.begin(), box.children.end(), [](Fragment const& child) { return any(child); })
+            || std::any_of(box.skipped.begin(), box.skipped.end(), [](Fragment const& child) { return any(child); });
     }
-    for (Fragment const& child : box.children)
-        find_fragments(child, wanted, missing);
-    for (Fragment const& child : box.skipped)
-        find_fragments(child, wanted, missing);
-}
-
-// position-visibility: anchors-visible (§4.4): a box is not shown while the
-// scrollers between its anchor and its containing block leave none of the
-// anchor in view.
-void hide_with_anchors(Fragment const& root, std::vector<Fragment*> const& hiders)
-{
-    if (hiders.empty())
-        return;
-    std::unordered_map<dom::Element const*, Fragment const*> where;
-    for (Fragment const* const box : hiders) {
-        where.emplace(box->anchor_follow->anchor, nullptr);
-        for (dom::Element const* const scroller : box->anchor_follow->scrollers)
-            where.emplace(scroller, nullptr);
-    }
-    std::size_t missing = where.size();
-    find_fragments(root, where, missing);
-    for (Fragment* const box : hiders) {
-        FragmentData::AnchorFollow const& follow = *box->anchor_follow;
-        Fragment const* const anchor = where[follow.anchor];
-        bool hidden = false;
-        if (anchor) {
-            float left = anchor->x;
-            float top = anchor->y;
-            float right = anchor->x + anchor->width;
-            float bottom = anchor->y + anchor->height;
-            bool const empty = anchor->width <= 0 || anchor->height <= 0;
-            for (auto scroller = follow.scrollers.rbegin(); scroller != follow.scrollers.rend() && !hidden; ++scroller) {
-                Fragment const* const port = where[*scroller];
-                if (!port || !port->style)
-                    continue;
-                css::ComputedStyle const& s = *port->style;
-                left = std::max(left, port->x + s.border_left.width);
-                top = std::max(top, port->y + s.border_top.width);
-                right = std::min(right, port->x + port->width - s.border_right.width);
-                bottom = std::min(bottom, port->y + port->height - s.border_bottom.width);
-                hidden = empty ? (right < left || bottom < top) : (right <= left || bottom <= top);
+    void find(Fragment& box)
+    {
+        for (auto* const list : { &box.children, &box.skipped }) {
+            for (Fragment& child : *list) {
+                parents.emplace(&child, &box);
+                if (child.anchor_follow) {
+                    boxes.push_back(&child);
+                    anchors.try_emplace(child.anchor_follow->anchor);
+                }
+                find(child);
             }
         }
-        box->anchor_hidden = hidden;
+    }
+    void find_anchors(Fragment& box)
+    {
+        if (box.element) {
+            if (auto const at = anchors.find(box.element); at != anchors.end())
+                at->second.push_back(&box);
+        }
+        for (Fragment& child : box.children)
+            find_anchors(child);
+        for (Fragment& child : box.skipped)
+            find_anchors(child);
+    }
+    Fragment* parent_of(Fragment const& box) const
+    {
+        auto const at = parents.find(&box);
+        return at == parents.end() ? nullptr : at->second;
+    }
+    Fragment* anchor_of(Fragment const& follower) const
+    {
+        std::vector<Fragment*> const& found = anchors.at(follower.anchor_follow->anchor);
+        for (Fragment* const one : found) {
+            if (one->style == follower.anchor_follow->anchor_style)
+                return one;
+        }
+        return found.empty() ? nullptr : found.front();
+    }
+};
+
+struct Moved {
+    double x = 0;
+    double y = 0;
+};
+
+// How far `box` stands from where the layout put it, by all that has been
+// scrolled, stuck and followed since between it and what `within` holds (or
+// the page, where that is not around it), as seen from there. `reached`:
+// whether `within` was met.
+Moved moved_within(AnchorFollowers const& all, Fragment const& box, Fragment const* within, ScrollOffset const& page, bool& reached)
+{
+    Moved by;
+    reached = false;
+    for (Fragment const* at = &box;;) {
+        by.x += static_cast<double>(at->sticky_dx + at->follow_dx);
+        by.y += static_cast<double>(at->sticky_dy + at->follow_dy);
+        if (at->fixed) {
+            by.x += static_cast<double>(page.x);
+            by.y += static_cast<double>(page.y);
+            return by;
+        }
+        Fragment const* const up = all.parent_of(*at);
+        if (!up)
+            return by;
+        if (up == within) {
+            reached = true;
+            return by;
+        }
+        by.x += static_cast<double>(up->contents_dx);
+        by.y += static_cast<double>(up->contents_dy);
+        if (up->transform && (by.x != 0 || by.y != 0)) {
+            css::PlaneTransform const through = up->transform->about(static_cast<double>(up->x), static_cast<double>(up->y));
+            auto const x = static_cast<double>(at->x);
+            auto const y = static_cast<double>(at->y);
+            double to_x = 0;
+            double to_y = 0;
+            double from_x = 0;
+            double from_y = 0;
+            if (through.map(x, y, to_x, to_y) && through.map(x - by.x, y - by.y, from_x, from_y))
+                by = { to_x - from_x, to_y - from_y };
+        }
+        at = up;
     }
 }
 
-void follow_anchors(Fragment& root, ScrollOffsets const* box_scrolls, ScrollOffset const* page)
+// position-visibility: anchors-visible (css-anchor-position-1 §6.6): whether
+// what is between an anchor and the box that holds the box placed by it
+// leaves none of the anchor in view.
+bool anchor_out_of_view(AnchorFollowers const& all, Fragment const& anchor, Fragment const* within)
 {
-    std::vector<Fragment*> hiders;
-    follow_scrollers(root, box_scrolls, page, hiders);
-    hide_with_anchors(root, hiders);
+    if (anchor.style && anchor.style->visibility != css::Visibility::Visible)
+        return true;
+    double left = static_cast<double>(anchor.x);
+    double top = static_cast<double>(anchor.y);
+    double right = left + static_cast<double>(anchor.width);
+    double bottom = top + static_cast<double>(anchor.height);
+    if (anchor.transform)
+        (void)anchor.transform->about(left, top).map_rect(left, top, right - left, bottom - top, left, top, right, bottom);
+    bool const empty = anchor.width <= 0 || anchor.height <= 0;
+    bool out_of_flow = false; // let out of what does not contain it
+    for (Fragment const* at = &anchor; at; at = all.parent_of(*at)) {
+        if (at->anchor_hidden)
+            return true;
+        if (at != &anchor) {
+            if (at == within)
+                return false;
+            css::ComputedStyle const* const s = at->style;
+            if (s && !out_of_flow) {
+                bool const cuts_x = s->overflow_applies && s->overflow_x != css::Overflow::Visible;
+                bool const cuts_y = s->overflow_applies && s->overflow_y != css::Overflow::Visible;
+                if (cuts_x) {
+                    left = std::max(left, static_cast<double>(at->x + s->border_left.width));
+                    right = std::min(right, static_cast<double>(at->x + at->width - s->border_right.width));
+                }
+                if (cuts_y) {
+                    top = std::max(top, static_cast<double>(at->y + s->border_top.width));
+                    bottom = std::min(bottom, static_cast<double>(at->y + at->height - s->border_bottom.width));
+                }
+                if ((cuts_x || cuts_y) && (empty ? (right < left || bottom < top) : (right <= left || bottom <= top)))
+                    return true;
+            }
+            if (at->transform)
+                (void)at->transform->about(static_cast<double>(at->x), static_cast<double>(at->y)).map_rect(left, top, right - left, bottom - top, left, top, right, bottom);
+        }
+    }
+    return false;
+}
+
+// Moves a box that follows its anchor, and all in it but what is held to the
+// viewport.
+void shift_fixed(Fragment& box, float dx, float dy);
+void shift_follower(Fragment& box, float dx, float dy)
+{
+    Layouter::shift_fragment(box, dx, dy);
+    if (!box.transform)
+        shift_fixed(box, -dx, -dy);
+}
+
+// The boxes placed by an anchor, moved as far as their anchors have gone
+// since the page was laid out (css-anchor-position-1 §3.3, the default scroll
+// shift), and hidden where their anchors are out of view: by what has been
+// scrolled, by what sticks, and by an anchor that follows one itself.
+void follow_anchors(Fragment& root)
+{
+    if (!AnchorFollowers::any(root))
+        return;
+    AnchorFollowers all;
+    all.find(root);
+    all.find_anchors(root);
+    ScrollOffset const page { root.page_scroll_x, root.page_scroll_y };
+    // One may follow another found after it: until none moves.
+    for (int round = 0; round < 16; ++round) {
+        bool again = false;
+        for (Fragment* const box : all.boxes) {
+            FragmentData::AnchorFollow const& follow = *box->anchor_follow;
+            Fragment* const anchor = all.anchor_of(*box);
+            if (!anchor || (!follow.across && !follow.down))
+                continue;
+            Fragment const* const within = all.parent_of(*box);
+            bool reached = false;
+            Moved by = moved_within(all, *anchor, box->fixed ? nullptr : within, page, reached);
+            if (box->fixed) {
+                by.x -= static_cast<double>(page.x);
+                by.y -= static_cast<double>(page.y);
+            } else if (!reached && within) {
+                bool top = false;
+                Moved const own = moved_within(all, *within, nullptr, page, top);
+                by.x -= own.x + static_cast<double>(within->contents_dx);
+                by.y -= own.y + static_cast<double>(within->contents_dy);
+            }
+            float const dx = follow.across ? static_cast<float>(by.x) : 0.0f;
+            float const dy = follow.down ? static_cast<float>(by.y) : 0.0f;
+            if (dx == box->follow_dx && dy == box->follow_dy)
+                continue;
+            shift_follower(*box, dx - box->follow_dx, dy - box->follow_dy);
+            box->follow_dx = dx;
+            box->follow_dy = dy;
+            again = true;
+        }
+        if (!again)
+            break;
+    }
+    for (Fragment* const box : all.boxes)
+        box->anchor_hidden = box->force_hidden;
+    for (int round = 0; round < 16; ++round) {
+        bool again = false;
+        for (Fragment* const box : all.boxes) {
+            if (box->anchor_hidden || !box->anchor_follow->hides)
+                continue;
+            Fragment const* const anchor = all.anchor_of(*box);
+            if (anchor && anchor_out_of_view(all, *anchor, box->fixed ? nullptr : all.parent_of(*box))) {
+                box->anchor_hidden = true;
+                again = true;
+            }
+        }
+        if (!again)
+            break;
+    }
 }
 
 } // namespace
 
+std::pair<bool, bool> follows_page(Fragment const& root, dom::Element const& element)
+{
+    std::pair<bool, bool> found { false, false };
+    if (!AnchorFollowers::any(root))
+        return found;
+    std::unordered_set<dom::Node const*> around;
+    for (dom::Node const* up = &element; up; up = dom::flat_parent(*up))
+        around.insert(up);
+    std::function<void(Fragment const&)> const walk = [&](Fragment const& box) {
+        if (box.fixed && box.anchor_follow && box.anchor_follow->page == 1 && around.contains(box.element)) {
+            found.first = found.first || box.anchor_follow->across;
+            found.second = found.second || box.anchor_follow->down;
+        }
+        for (Fragment const& child : box.children)
+            walk(child);
+    };
+    walk(root);
+    return found;
+}
+
 void apply_scroll(Fragment& root, ScrollOffsets const& offsets, ScrollOffsets& applied)
 {
     apply_scroll_in(root, offsets, applied);
-    follow_anchors(root, &applied, nullptr);
+    follow_anchors(root);
 }
 
 namespace {
@@ -23099,6 +23678,8 @@ namespace {
 // any case, so the walk does not go inside.
 void shift_fixed(Fragment& box, float dx, float dy)
 {
+    if (dx == 0 && dy == 0)
+        return;
     for (Fragment& child : box.children) {
         if (child.fixed)
             Layouter::shift_fragment(child, dx, dy);
@@ -23116,7 +23697,12 @@ void apply_page_scroll(LayoutResult& page, float viewport_width, float viewport_
     applied = scroll;
     page.viewport_x = scroll.x;
     page.viewport_y = scroll.y;
-    follow_anchors(page.root, box_scrolls, &scroll);
+    page.root.page_scroll_x = scroll.x;
+    page.root.page_scroll_y = scroll.y;
+    struct Follow {
+        Fragment& root;
+        ~Follow() { follow_anchors(root); }
+    } const after_sticky { page.root };
     // The sticky pass reads the styles' physical offsets against the
     // fragments, which is only right in the frame they were laid out in: a
     // page in a vertical mode has been turned since, and keeps what the
@@ -23228,14 +23814,44 @@ css::ContainerSizes container_sizes(LayoutResult const& page)
     return sizes;
 }
 
+namespace {
+
+void gather_anchor_results(Fragment const& fragment, css::AnchorResults& out)
+{
+    if (fragment.anchor_result && fragment.element && fragment.style) {
+        css::AnchorResult result = *fragment.anchor_result;
+        result.transitions = fragment.style->transition != nullptr;
+        result.inherited = std::any_of(fragment.children.begin(), fragment.children.end(),
+            [](Fragment const& child) { return child.style && child.style->inherits_explicitly; });
+        out.try_emplace({ fragment.element, fragment.anchor_box }, std::move(result));
+    }
+    for (Fragment const& child : fragment.children)
+        gather_anchor_results(child, out);
+    for (Fragment const& child : fragment.skipped)
+        gather_anchor_results(child, out);
+}
+
+}
+
 void settle_containers(css::StyleSet& set, LayoutResult const& page, std::function<void()> const& again)
 {
     constexpr int most_rounds = 8;
+    set.set_settling(true);
     for (int round = 0; round < most_rounds; ++round) {
-        if (!set.reads_containers() || !set.set_container_sizes(container_sizes(page)))
-            return;
+        bool changed = set.reads_containers() && set.set_container_sizes(container_sizes(page));
+        if (set.reads_anchors()) {
+            css::AnchorResults results;
+            gather_anchor_results(page.root, results);
+            changed = set.set_anchor_results(std::move(results)) || changed;
+        }
+        // Once nothing changes any more the transitions that waited start,
+        // and what they move is laid out.
+        if (!changed && !set.commit_anchored())
+            break;
         again();
+        set.set_settling(true);
     }
+    set.set_settling(false);
 }
 
 Fragment::ControlBox::Span side_button_box(Fragment::ControlBox const& control, bool rtl, float scale)

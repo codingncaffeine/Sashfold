@@ -6,6 +6,7 @@
 // query's: a feature the container cannot answer is unknown, and a rule
 // applies only when its condition is true.
 
+#include "css/AnchorStyle.h"
 #include "css/Parser.h"
 
 #include <cstdint>
@@ -40,6 +41,7 @@ struct ContainerQuery {
         Size, // a size feature: (width > 40em), (min-width: 300px), (orientation: portrait)
         Style, // a style feature inside style(): (--theme: dark), (--flag)
         ScrollState, // scroll-state(...): not answered
+        Anchored, // inside anchored(): (fallback), (fallback: flip-block)
         Unknown, // <general-enclosed>: always unknown
     };
     enum class Op : std::uint8_t { Lt, Le, Gt, Ge, Eq };
@@ -57,6 +59,8 @@ struct ContainerQuery {
     std::string feature;
     std::vector<Comparison> comparisons;
     std::optional<std::vector<ComponentValue>> style_value;
+    // Anchored: the fallback asked for; none in a boolean context.
+    std::optional<FallbackQuery> fallback = std::nullopt;
 };
 
 // One <container-condition>: an optional name, then the query.
@@ -71,6 +75,7 @@ struct ContainerCondition {
     // the other.
     bool needs_size = false;
     bool needs_scroll_state = false;
+    bool needs_anchored = false;
     enum : std::uint8_t {
         reads_width = 1,
         reads_height = 2,
@@ -107,6 +112,8 @@ struct ContainerProbe {
     // property equals the value given, or, with none given, is not the
     // property's initial value.
     std::function<QueryTruth(std::string const& property, std::vector<ComponentValue> const* value)> style;
+    // Whether the container is in the fallback asked for, or in any.
+    std::function<QueryTruth(FallbackQuery const* query)> anchored = nullptr;
 };
 
 QueryTruth evaluate(ContainerQuery const& query, ContainerProbe const& probe);

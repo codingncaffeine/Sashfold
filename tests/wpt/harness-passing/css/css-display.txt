@@ -121,6 +121,11 @@ css/css-display/animations/display-interpolation-none.html
 	CSS Animations: property <display> from [none] to [flex] at (0.5) should be [flex]
 	CSS Animations: property <display> from [none] to [flex] at (1) should be [flex]
 	CSS Animations: property <display> from [none] to [flex] at (2) should be [flex]
+	CSS Transitions: property <display> from [flex] to [none] at (-1) should be [flex]
+	CSS Transitions: property <display> from [flex] to [none] at (0) should be [flex]
+	CSS Transitions: property <display> from [flex] to [none] at (0.3) should be [flex]
+	CSS Transitions: property <display> from [flex] to [none] at (0.5) should be [flex]
+	CSS Transitions: property <display> from [flex] to [none] at (0.7) should be [flex]
 	CSS Transitions: property <display> from [flex] to [none] at (1) should be [none]
 	CSS Transitions: property <display> from [none] to [flex] at (-0.3) should be [flex]
 	CSS Transitions: property <display> from [none] to [flex] at (0) should be [flex]
@@ -250,6 +255,7 @@ css/css-display/parsing/display-computed.html
 	Property display value 'flex'
 	Property display value 'flow block'
 	Property display value 'flow inline'
+	Property display value 'flow'
 	Property display value 'flow-root block'
 	Property display value 'flow-root inline'
 	Property display value 'flow-root'

@@ -581,7 +581,7 @@ public:
     // a transition started, reversed or cancelled by the specification's
     // rules. Called again with the same styles, it changes nothing.
     void update_transitions(dom::Element& element, PseudoElement pseudo, ComputedStyle const* before,
-        ComputedStyle const& after, KeyframeComputer& names);
+        ComputedStyle const& after, KeyframeComputer& names, bool parent_displayed);
     // The events a CSS animation owes for where it is now against where
     // it was (css-animations-2 §4.2).
     void queue_css_animation_events(Animation& animation);

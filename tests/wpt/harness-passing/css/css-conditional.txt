@@ -194,6 +194,8 @@ css/css-conditional/container-queries/at-container-serialization.html
 css/css-conditional/container-queries/auto-scrollbars.html
 	Initial layout - expecting a scrollbar without overflowing content instead of overflowing content without a scrollbar
 	Same result after a reflow
+css/css-conditional/container-queries/backdrop-invalidation.html
+	Pseudo-element ::backdrop responds to container size changes
 css/css-conditional/container-queries/calc-evaluation.html
 	em relative inline-size
 css/css-conditional/container-queries/canvas-as-container-005.html
@@ -246,6 +248,11 @@ css/css-conditional/container-queries/container-for-shadow-dom.html
 	Search flat tree anchestors of the originating element of ::before
 	Should match container inside shadow tree for ::part()
 	The originating element should be the first container candidate of ::before
+css/css-conditional/container-queries/container-ident-function.html
+	Property container value '--c ident("--myident" calc(42 * sign(1em - 1px))) / size'
+	Property container value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property container-name value '--c ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property container-name value 'ident("--myident" calc(42 * sign(1em - 1px)))'
 css/css-conditional/container-queries/container-inheritance.html
 	Property container-name does not inherit
 	Property container-name has initial value none
@@ -851,6 +858,7 @@ css/css-conditional/container-queries/scroll-state/container-type-scroll-state-c
 css/css-conditional/container-queries/scroll-state/container-type-scroll-state-parsing.html
 	e.style['container-type'] = "inline-size block-size scroll-state" should not set the property value
 	e.style['container-type'] = "normal scroll-state" should not set the property value
+	e.style['container-type'] = "scroll-state inline-size" should set the property value
 	e.style['container-type'] = "scroll-state scroll-state" should not set the property value
 	e.style['container-type'] = "scroll-state" should set the property value
 	e.style['container-type'] = "size scroll-state" should set the property value

@@ -665,9 +665,8 @@ void Document::adopt(Node& node)
             if (element->last_remembered_size)
                 remembering.push_back(element);
             // A last successful position option is not: it is forgotten.
-            std::erase(old.trying, element);
+            std::erase_if(old.last_tries, [element](auto const& kept) { return kept.first.first == element; });
             std::erase_if(old.try_candidates, [element](TryCandidate const& candidate) { return candidate.element == element; });
-            element->last_try.reset();
             std::erase(old.anchor_remembering, element);
             element->anchor_remembered.reset();
         }

@@ -200,7 +200,29 @@ bool holds_unknown(ContainerQuery const& query)
 struct Reader {
     bool needs_size = false;
     bool needs_scroll_state = false;
+    bool needs_anchored = false;
     std::uint8_t reads = 0;
+    enum class In : std::uint8_t { Container, Style, Anchored };
+
+    // <anchored-feature> (css-anchor-position-2 §2.3): fallback, alone or
+    // with what it is to be.
+    static std::optional<ContainerQuery> anchored_feature(Values inside)
+    {
+        std::vector<ComponentValue const*> const items = significant(inside);
+        if (items.empty() || !is_ident(*items[0], "fallback"))
+            return std::nullopt;
+        ContainerQuery query;
+        query.kind = Kind::Anchored;
+        query.feature = "fallback";
+        if (items.size() == 1)
+            return query;
+        if (!items[1]->is_token(Token::Type::Colon))
+            return std::nullopt;
+        query.fallback = parse_fallback_query({ items.begin() + 2, items.end() });
+        if (!query.fallback)
+            return std::nullopt;
+        return query;
+    }
 
     // <style-feature>: a declaration, or a property's name alone.
     static std::optional<ContainerQuery> style_feature(Values inside)
@@ -233,20 +255,27 @@ struct Reader {
     }
 
     // A query-in-parens (or a style-in-parens, inside style()).
-    std::optional<ContainerQuery> in_parens(ComponentValue const& value, bool style)
+    std::optional<ContainerQuery> in_parens(ComponentValue const& value, In in)
     {
         if (value.is_function()) {
             FunctionValue const& function = value.function();
-            if (!style && ascii_ci_equal(function.name, "style")) {
+            if (in == In::Container && ascii_ci_equal(function.name, "anchored")) {
+                std::optional<ContainerQuery> inner = query(function.values, In::Anchored);
+                if (!inner || holds_unknown(*inner))
+                    return unknown();
+                needs_anchored = true;
+                return inner;
+            }
+            if (in == In::Container && ascii_ci_equal(function.name, "style")) {
                 // A style() with anything in it that is no style feature is
                 // <general-enclosed> whole, as the shipping engines read it:
                 // unknown, whatever an `or` beside the stranger says.
-                std::optional<ContainerQuery> inner = query(function.values, true);
+                std::optional<ContainerQuery> inner = query(function.values, In::Style);
                 if (inner && !holds_unknown(*inner))
                     return inner;
                 return unknown();
             }
-            if (!style && ascii_ci_equal(function.name, "scroll-state")) {
+            if (in == In::Container && ascii_ci_equal(function.name, "scroll-state")) {
                 needs_scroll_state = true;
                 return ContainerQuery { Kind::ScrollState, {}, {}, {}, {} };
             }
@@ -257,9 +286,14 @@ struct Reader {
         Values const inside(value.block().values);
         // A condition in parentheses, or (inside style()) a bare feature;
         // else a feature of its own.
-        if (std::optional<ContainerQuery> nested = query(inside, style))
+        if (std::optional<ContainerQuery> nested = query(inside, in))
             return nested;
-        if (style) {
+        if (in == In::Anchored) {
+            if (std::optional<ContainerQuery> feature = anchored_feature(inside))
+                return feature;
+            return unknown();
+        }
+        if (in == In::Style) {
             if (std::optional<ContainerQuery> feature = style_feature(inside))
                 return feature;
             return unknown();
@@ -281,7 +315,7 @@ struct Reader {
 
     // not <in-parens> | <in-parens> [ and <in-parens> ]* | <in-parens> [ or <in-parens> ]*;
     // inside style(), a lone <style-feature> too.
-    std::optional<ContainerQuery> query(Values values, bool style)
+    std::optional<ContainerQuery> query(Values values, In in)
     {
         std::vector<ComponentValue const*> const items = significant(values);
         if (items.empty())
@@ -289,7 +323,7 @@ struct Reader {
         if (is_ident(*items[0], "not")) {
             if (items.size() != 2)
                 return std::nullopt;
-            std::optional<ContainerQuery> inner = in_parens(*items[1], style);
+            std::optional<ContainerQuery> inner = in_parens(*items[1], in);
             if (!inner)
                 return std::nullopt;
             ContainerQuery query;
@@ -298,8 +332,8 @@ struct Reader {
             return query;
         }
         if (!items[0]->is_function() && !is_paren_block(*items[0]))
-            return style ? style_feature(values) : std::nullopt;
-        std::optional<ContainerQuery> first = in_parens(*items[0], style);
+            return in == In::Style ? style_feature(values) : in == In::Anchored ? anchored_feature(values) : std::nullopt;
+        std::optional<ContainerQuery> first = in_parens(*items[0], in);
         if (!first)
             return std::nullopt;
         if (items.size() == 1)
@@ -315,7 +349,7 @@ struct Reader {
         for (std::size_t i = 1; i < items.size(); i += 2) {
             if (!is_ident(*items[i], all_and ? "and" : "or"))
                 return std::nullopt;
-            std::optional<ContainerQuery> next = in_parens(*items[i + 1], style);
+            std::optional<ContainerQuery> next = in_parens(*items[i + 1], in);
             if (!next)
                 return std::nullopt;
             joined.parts.push_back(std::move(*next));
@@ -353,12 +387,13 @@ std::optional<ContainerCondition> condition(Values values)
         ++from;
     }
     Reader reader;
-    std::optional<ContainerQuery> query = reader.query(values.subspan(from), false);
+    std::optional<ContainerQuery> query = reader.query(values.subspan(from), Reader::In::Container);
     if (!query)
         return std::nullopt;
     condition.query = std::move(*query);
     condition.needs_size = reader.needs_size;
     condition.needs_scroll_state = reader.needs_scroll_state;
+    condition.needs_anchored = reader.needs_anchored;
     condition.reads = reader.reads;
     return condition;
 }
@@ -504,6 +539,8 @@ QueryTruth evaluate(ContainerQuery const& query, ContainerProbe const& probe)
         return size(query, probe);
     case Kind::Style:
         return probe.style ? probe.style(query.feature, query.style_value ? &*query.style_value : nullptr) : QueryTruth::Unknown;
+    case Kind::Anchored:
+        return probe.anchored ? probe.anchored(query.fallback ? &*query.fallback : nullptr) : QueryTruth::Unknown;
     case Kind::ScrollState:
     case Kind::Unknown:
         return QueryTruth::Unknown;

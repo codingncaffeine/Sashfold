@@ -341,7 +341,7 @@ bool same(GeneratedBox const& a, GeneratedBox const& b)
 
 bool same(GeneratedContent const& a, GeneratedContent const& b)
 {
-    return same(a.before, b.before) && same(a.after, b.after) && same(a.marker, b.marker);
+    return same(a.before, b.before) && same(a.after, b.after) && same(a.marker, b.marker) && same(a.backdrop, b.backdrop);
 }
 
 bool same(ChosenColor const& a, ChosenColor const& b) { return a == b; }

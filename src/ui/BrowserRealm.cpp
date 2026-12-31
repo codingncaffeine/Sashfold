@@ -238,12 +238,12 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     };
     hooks.layout_pseudo_box = [this, document](dom::Element const& element, std::string_view pseudo) -> std::optional<bindings::LayoutBox> {
         Tab* const owner = tab_of(document);
-        if (!owner || (pseudo != "before" && pseudo != "after"))
+        if (!owner)
             return std::nullopt;
         ensure_fresh(*owner);
         FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, element.document()));
         std::optional<bindings::LayoutBox> box = bindings::find_generated_box(
-            view ? view->layout.root : owner->layout.root, element, view ? view->styles : owner->styles, pseudo == "before");
+            view ? view->layout.root : owner->layout.root, element, view ? view->styles : owner->styles, pseudo);
         if (box && page_scale(*owner) != 1) {
             box->x = static_cast<float>(to_css_px(*owner, box->x));
             box->y = static_cast<float>(to_css_px(*owner, box->y));
@@ -571,6 +571,14 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     };
     // The boxes that scroll, as a script reads and moves them: the page's
     // own; a frame's are read but not yet moved from here.
+    hooks.follows_page = [this, document](dom::Element const& element) -> std::pair<bool, bool> {
+        Tab* const owner = tab_of(document);
+        if (!owner)
+            return { false, false };
+        ensure_fresh(*owner);
+        FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, element.document()));
+        return layout::follows_page(view ? view->layout.root : owner->layout.root, element);
+    };
     hooks.element_scroll = [this, document](dom::Element const& element) -> std::optional<bindings::ElementScroll> {
         Tab* const owner = tab_of(document);
         if (!owner)

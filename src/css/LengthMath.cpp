@@ -214,6 +214,60 @@ std::uint32_t expression_with_queries(std::uint32_t id, std::function<AnchorQuer
     return keep_expression(std::move(e)).value_or(id);
 }
 
+std::uint32_t expression_without_queries(std::uint32_t id)
+{
+    if (id == 0 || !expression_reads_anchor(id))
+        return id;
+    LengthExpression e = expression_at(id);
+    if (e.op == Op::Anchor || e.op == Op::AnchorSize)
+        return e.arguments.empty() ? 0 : expression_without_queries(e.arguments[0]);
+    for (std::uint32_t& argument : e.arguments)
+        argument = expression_without_queries(argument);
+    return keep_expression(std::move(e)).value_or(id);
+}
+
+std::optional<std::pair<float, float>> plain_expression(std::uint32_t id)
+{
+    if (id == 0)
+        return std::pair { 0.0f, 0.0f };
+    LengthExpression const& e = expression_at(id);
+    if (e.op == Op::Leaf)
+        return std::pair { e.px, e.percent };
+    if (e.op != Op::Sum && e.op != Op::Scale)
+        return std::nullopt;
+    std::pair<float, float> all { 0.0f, 0.0f };
+    for (std::uint32_t const argument : e.arguments) {
+        std::optional<std::pair<float, float>> const one = plain_expression(argument);
+        if (!one)
+            return std::nullopt;
+        float const times = e.op == Op::Scale ? e.factor : 1.0f;
+        all.first += one->first * times;
+        all.second += one->second * times;
+    }
+    return all;
+}
+
+std::optional<std::uint32_t> mixed_expression(std::uint32_t a, float of_a, std::uint32_t b, float of_b)
+{
+    // In steps fine enough that none is seen, so that a value which goes
+    // from one to the other makes only so many expressions.
+    auto const stepped = [](float factor) { return std::round(factor * 4096.0f) / 4096.0f; };
+    auto const times = [&](std::uint32_t id, float factor) -> std::optional<std::uint32_t> {
+        if (factor == 1)
+            return id;
+        return keep_expression({ Op::Scale, 0, 0, factor, { id } });
+    };
+    of_a = stepped(of_a);
+    of_b = stepped(of_b);
+    if (of_a == 0)
+        return times(b, of_b);
+    if (of_b == 0)
+        return times(a, of_a);
+    std::optional<std::uint32_t> const left = times(a, of_a);
+    std::optional<std::uint32_t> const right = times(b, of_b);
+    return left && right ? keep_expression({ Op::Sum, 0, 0, 1, { *left, *right } }) : std::nullopt;
+}
+
 float resolve_expression(std::uint32_t id, float base)
 {
     if (id == 0)

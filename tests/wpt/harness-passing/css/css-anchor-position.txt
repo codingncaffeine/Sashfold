@@ -1,8 +1,14 @@
 # The testharness subtests under css/css-anchor-position that pass: each test's path, then its passing subtests,
 # one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-anchor-position/anchor-animation-dynamic-default.html
+	Animation with anchor() responds to position-anchor change
+css/css-anchor-position/anchor-animation-dynamic-name.html
+	Animation with anchor() responds to anchor-name change
 css/css-anchor-position/anchor-animation-iacvt.html
 	Animation of invalid anchor() with no fallback
+css/css-anchor-position/anchor-animation.html
+	Animation with anchor()
 css/css-anchor-position/anchor-center-001.html
 	Property align-self value 'anchor-center'
 	Property justify-self value 'anchor-center'
@@ -22,20 +28,33 @@ css/css-anchor-position/anchor-center-htb-htb.html
 	.target 3
 	.target 4
 	.target 5
+	.target 6
 	.target 7
 	.target 8
 	.target 9
 css/css-anchor-position/anchor-center-htb-vrl.html
+	.target 1
 	.target 10
 	.target 2
+	.target 3
+	.target 4
+	.target 5
+	.target 6
+	.target 7
 	.target 8
 	.target 9
 css/css-anchor-position/anchor-center-offset-change.html
 	Anchored initially have the same width as the anchor
 	Increase the height of the anchor to move the anchor-center offset
 css/css-anchor-position/anchor-center-vrl-htb.html
+	.target 1
 	.target 10
 	.target 2
+	.target 3
+	.target 4
+	.target 5
+	.target 6
+	.target 7
 	.target 8
 	.target 9
 css/css-anchor-position/anchor-center-vrl-vrl.html
@@ -45,6 +64,7 @@ css/css-anchor-position/anchor-center-vrl-vrl.html
 	.target 3
 	.target 4
 	.target 5
+	.target 6
 	.target 7
 	.target 8
 	.target 9
@@ -58,24 +78,50 @@ css/css-anchor-position/anchor-function-chain.html
 	.target 3
 	.target 4
 	.target 5
+css/css-anchor-position/anchor-function-pseudo-element-basic.html
+	Anchored position after moving
+	Initial anchored position
+css/css-anchor-position/anchor-function-pseudo-element-implicit-anchor.html
+	Anchored position after moving
+	The implicit anchor element of a pseudo-element is its originating element
 css/css-anchor-position/anchor-function-zero-fallback.html
+	e.style['height'] = "anchor-size(height, max(0))" should not set the property value
+	e.style['left'] = "anchor(left, calc(0))" should not set the property value
 	e.style['width'] = "anchor-size(width, 0)" should set the property value
 	e.style['width'] = "anchor-size(width, 10px)" should set the property value
+	e.style['width'] = "anchor-size(width, calc(0))" should not set the property value
+	e.style['width'] = "anchor-size(width, min(0, 0))" should not set the property value
 css/css-anchor-position/anchor-getComputedStyle-001.html
 	Basic case
 	Mixed writing modes and directions
 	With containing block padding
+css/css-anchor-position/anchor-getComputedStyle-002.html
+	getComputedStyle() with fragmented containing block in inline layout
+	getComputedStyle() with fragmented containing block in multicolumn layout
+css/css-anchor-position/anchor-getComputedStyle-003.html
+	getComputedStyle() should return and absolutize the first @try rule style for target1
+	getComputedStyle() should return and absolutize the second @try rule style for target2
 css/css-anchor-position/anchor-getComputedStyle-004.html
 	'auto' inset properties resolve to 0px when position-area is non-initial
 	position-area does not affect resolved inset properties
 css/css-anchor-position/anchor-ident-function.html
+	Property anchor-name value '--tl, ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property anchor-name value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property anchor-name value 'ident("--myident" calc(42 * sign(1em - 1px))), ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property anchor-scope value '--tl, ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property anchor-scope value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property anchor-scope value 'ident("--myident" calc(42 * sign(1em - 1px))), ident("--myident" calc(42 * sign(1em - 1px)))'
 	Property left value 'anchor(--a1 left)'
 	Property left value 'anchor(--a2 left)'
 	Property left value 'anchor(--a3 left)'
 	Property left value 'calc(anchor(--a1 left)*4)'
+	Property position-anchor value 'ident("--myident" calc(42 * sign(1em - 1px)))'
 	Property width value 'anchor-size(--a1)'
 	Property width value 'calc(anchor-size(--a1)*2)'
 css/css-anchor-position/anchor-in-anchor-positioned.html
+	.target 1
+	.target 2
+css/css-anchor-position/anchor-in-popover.html
 	.target 1
 	.target 2
 css/css-anchor-position/anchor-in-scroller-with-left-side-scrollbar.html
@@ -83,6 +129,8 @@ css/css-anchor-position/anchor-in-scroller-with-left-side-scrollbar.html
 	anchor-positioned element using anchor() in vertical-rl scroller
 	anchor-positioned element using position-area in horizontal, right-to-left scroller
 	anchor-positioned element using position-area in vertical-rl scroller
+css/css-anchor-position/anchor-inherited.html
+	.child 1
 css/css-anchor-position/anchor-inside-outside.html
 	.target 1
 	.target 10
@@ -103,8 +151,10 @@ css/css-anchor-position/anchor-inside-outside.html
 css/css-anchor-position/anchor-invalid-fallback.html
 	Element can be anchor positioned
 	Element can use <length> fallback for margin with percentage
+	Element can use <length> fallback for max size with percentage
 	Element can use <length> fallback if present
 	Element can use <length> fallback with percentage
+	Flip to invalid anchor()
 	Invalid anchor function,  cross-axis query (horizontal)
 	Invalid anchor function, --unknown left
 	Invalid anchor function, --unknown width
@@ -167,14 +217,22 @@ css/css-anchor-position/anchor-name-003.html
 	.target 22
 	.target 23
 	.target 24
+	.target 25
 	.target 26
+	.target 27
 	.target 28
 	.target 29
 	.target 3
+	.target 30
+	.target 31
 	.target 32
 	.target 33
 	.target 34
 	.target 35
+	.target 36
+	.target 37
+	.target 38
+	.target 39
 	.target 4
 	.target 5
 	.target 6
@@ -245,9 +303,13 @@ css/css-anchor-position/anchor-name-basics.html
 css/css-anchor-position/anchor-name-cross-shadow.html
 	Should be able to set anchor-name to a shadow DOM part and anchor to it
 	Should be able to set anchor-name to the shadow host and anchor to it
+css/css-anchor-position/anchor-name-in-shadow-002.html
+	Anchor names in different tree scopes should not be confused
 css/css-anchor-position/anchor-name-in-shadow.html
 	anchor-name should not leak out of a shadow tree
 css/css-anchor-position/anchor-name-inline-001.html
+	.target 1
+	.target 2
 	.target 3
 	.target 4
 	.target 5
@@ -275,6 +337,8 @@ css/css-anchor-position/anchor-name-mutation.html
 	Tests when an anchor-name moves from one element to another positioned-using-position-area
 css/css-anchor-position/anchor-name-shadow-higher-tree.html
 	anchor() inside a shadow tree can reference an anchor-name defined in a higher tree
+css/css-anchor-position/anchor-name-shadow-lower-tree.html
+	anchor() outside a shadow tree cannot reference an anchor-name defined in a lower shadow tree
 css/css-anchor-position/anchor-parse-invalid.html
 	e.style['font-size'] = "anchor(--foo top)" should not set the property value
 	e.style['height'] = "anchor(--foo top)" should not set the property value
@@ -2656,7 +2720,10 @@ css/css-anchor-position/anchor-parse-valid.html
 	e.style['top'] = "anchor(top, anchor(--bar left, anchor(--baz right)))" should set the property value
 	e.style['top'] = "anchor(top, anchor(left))" should set the property value
 	e.style['top'] = "anchor(top, calc(50% + 1px))" should set the property value
+	e.style['top'] = "calc((anchor(--foo top) + anchor(--bar bottom)) / 2)" should set the property value
+	e.style['top'] = "calc(0.5 * (anchor(--foo top) + anchor(--bar bottom)))" should set the property value
 	e.style['top'] = "calc(anchor(--foo left, 0))" should set the property value
+	e.style['top'] = "calc(anchor(--foo left, 1px) + 10%)" should set the property value
 	e.style['top'] = "min(100px, 10%, anchor(--foo top), anchor(--bar bottom))" should set the property value
 css/css-anchor-position/anchor-position-001.html
 	#target 1
@@ -2746,20 +2813,34 @@ css/css-anchor-position/anchor-position-dynamic-003.html
 	.target 5
 css/css-anchor-position/anchor-position-dynamic-004.html
 	.target 1
+css/css-anchor-position/anchor-position-flip-sibling-index.html
+	Percentage based top anchor() position with sibling-index() flipped to bottom
 css/css-anchor-position/anchor-position-inline-001.html
+	.target 1
+	.target 2
+	.target 3
 	.target 4
 css/css-anchor-position/anchor-position-inline-002.html
 	.target 1
-	.target 4
-css/css-anchor-position/anchor-position-inline-003.html
-	.target 4
-css/css-anchor-position/anchor-position-multicol-001.html
 	.target 2
 	.target 3
+	.target 4
+css/css-anchor-position/anchor-position-inline-003.html
+	.target 1
+	.target 2
+	.target 3
+	.target 4
+css/css-anchor-position/anchor-position-multicol-001.html
+	.target 1
+	.target 2
+	.target 3
+	.target 4
 css/css-anchor-position/anchor-position-multicol-005.html
 	.target 1
 css/css-anchor-position/anchor-position-multicol-006.html
+	.target 1
 	.target 2
+	.target 3
 	.target 4
 css/css-anchor-position/anchor-position-multicol-colspan-001.html
 	.target 1
@@ -2767,6 +2848,8 @@ css/css-anchor-position/anchor-position-multicol-colspan-001.html
 	.target 5
 css/css-anchor-position/anchor-position-principal-box.html
 	anchor-name should only apply to elements which generate a principal box
+css/css-anchor-position/anchor-position-sibling-index.html
+	Percentage based anchor() position with sibling-index()
 css/css-anchor-position/anchor-position-top-layer-007.html
 	#target 1
 css/css-anchor-position/anchor-position-writing-modes-001.html
@@ -4142,19 +4225,41 @@ css/css-anchor-position/anchor-query-fallback.html
 	.target 9
 css/css-anchor-position/anchor-scope-basic.html
 	Can anchor to a name both defined and scoped by the same element
-	anchor-scope:--a on common ancestor
-	anchor-scope:--a scopes only --a (both out-of-flow and in-flow anchors, reverse)
-	anchor-scope:all on common ancestor
-css/css-anchor-position/anchor-scope-display-contents.tentative.html
 	Sibling can not anchor into anchor-scope, even when anchor-name present
 	anchor-scope:--a on common ancestor
+	anchor-scope:--a scopes only --a
+	anchor-scope:--a scopes only --a (both out-of-flow and in-flow anchors)
 	anchor-scope:--a scopes only --a (both out-of-flow and in-flow anchors, reverse)
+	anchor-scope:--a scopes only --a (out-of-flow anchors)
+	anchor-scope:--a,--b scopes --a and --b
+	anchor-scope:--b scopes only --b
 	anchor-scope:all on common ancestor
+	anchor-scope:all on sibling
+	anchor-scope:all scopes multiple names
+css/css-anchor-position/anchor-scope-display-contents.tentative.html
+	Can anchor to a name both defined and scoped by the same element
+	Sibling can not anchor into anchor-scope, even when anchor-name present
+	anchor-scope:--a on common ancestor
+	anchor-scope:--a scopes only --a
+	anchor-scope:--a scopes only --a (both out-of-flow and in-flow anchors)
+	anchor-scope:--a scopes only --a (both out-of-flow and in-flow anchors, reverse)
+	anchor-scope:--a scopes only --a (out-of-flow anchors)
+	anchor-scope:--a,--b scopes --a and --b
+	anchor-scope:--b scopes only --b
+	anchor-scope:all on common ancestor
+	anchor-scope:all on sibling
+	anchor-scope:all scopes multiple names
 css/css-anchor-position/anchor-scope-dynamic.html
+	anchor-scope:--a appearing dynamically
+	anchor-scope:--a appearing dynamically scopes only --a
 	anchor-scope:--b appearing dynamically (--b never referenced)
+	anchor-scope:all appearing dynamically
 css/css-anchor-position/anchor-scope-shadow-all.html
 	anchor-scope:all is tree-scoped
+css/css-anchor-position/anchor-scope-shadow-flat-tree.html
+	anchor-scope scopes to the flat tree
 css/css-anchor-position/anchor-scope-shadow-names.html
+	anchor-scope in ::part() affects slotted-in element
 	anchor-scope in ::slotted() rule does not affect anchoring outside
 	anchor-scope in shadow does not affect slotted-in element
 	anchor-scope in shadow does not affected slotted-in element (:host)
@@ -4165,12 +4270,18 @@ css/css-anchor-position/anchor-scroll-002.html
 	target3 should scroll with anchor3
 css/css-anchor-position/anchor-scroll-003.html
 	Scrolling should work in fragmented containing block
+css/css-anchor-position/anchor-scroll-004.html
+	#target1 should scroll with #anchor1
+	#target2 should scroll with #anchor2
+	Initial position of the targets
 css/css-anchor-position/anchor-scroll-005.html
 	Target should not scroll with viewport when anchor is in fixed-positioned scroller
 css/css-anchor-position/anchor-scroll-006.html
 	#target1 is scroll-adjusted in x axis only
 	#target2 is scroll-adjusted in y axis only
 	#target3 is scroll-adjusted in neither axis
+css/css-anchor-position/anchor-scroll-007.html
+	#target3 is scroll-adjusted in both axises
 css/css-anchor-position/anchor-scroll-cleanup.html
 	Changing to a non-matching anchor-name should restore the box to its normal position.
 	Changing to a non-matching position-anchor should restore the box to its normal position.
@@ -4179,6 +4290,7 @@ css/css-anchor-position/anchor-scroll-js-expose.html
 	Element.getBoundingClientRect() returns the actual rendered location
 	Element.offset* return adjusted offsets
 	IntersectionObserver should fire when anchored element is moved into visible area
+	Range.getBoundingClientRect() returns the actual rendered location
 css/css-anchor-position/anchor-scroll-position-try-001.html
 	Scroll back up so that both the first and second options fit.
 	Scroll bottom-right to make the first two options overflow
@@ -4188,6 +4300,7 @@ css/css-anchor-position/anchor-scroll-position-try-001.html
 	Should be above the anchor when at initial scroll position
 css/css-anchor-position/anchor-scroll-position-try-002.html
 	Should use the first fallback position at the initial scroll offset
+	Should use the second fallback position after scrolling left
 css/css-anchor-position/anchor-scroll-position-try-003.html
 	Should use the first fallback position at the initial scroll offset
 	Should use the second fallback position after scrolling up
@@ -4197,20 +4310,35 @@ css/css-anchor-position/anchor-scroll-position-try-004.html
 	Should use the third fallback position after scrolling the vrl scroller left
 css/css-anchor-position/anchor-scroll-position-try-005.html
 	Should use the first fallback position at the initial scroll offset
+	Should use the second fallback position after scrolling left
 css/css-anchor-position/anchor-scroll-position-try-006.html
 	Should still use the last position option as long as it fits.
+	Should still use the second position option as long as it fits
+	Should use the first position option with enough space below and right
 	Should use the last (fourth) position option initially
+	Should use the second position option with enough space right
 	Should use the third position option with enough space below, and not enough above
 css/css-anchor-position/anchor-scroll-position-try-007.html
+	Should stay at initial position, since it still fits
+	Should use the first position option with enough space left and below
+	Should use the last position option initially
+	Should use the second position option with enough space below (and not enough above)
 	Should use the third position option with enough space left
 css/css-anchor-position/anchor-scroll-position-try-008.html
+	Should use the last fallback position initially
 	Should use the third fallback position with enough space left
 css/css-anchor-position/anchor-scroll-position-try-009.html
+	Should use the first fallback position with enough space right and below
+	Should use the last fallback position initially
+	Should use the second fallback position with enough space below
 	Should use the third fallback position with enough space right
 css/css-anchor-position/anchor-scroll-position-try-010.html
+	Should use the last fallback position initially
 	Should use the third fallback position with enough space right
 css/css-anchor-position/anchor-scroll-position-try-011.html
+	Should use the first fallback position with enough space above and right
 	Should use the last fallback position initially
+	Should use the second fallback position with enough space right
 	Should use the third fallback position with enough space above
 css/css-anchor-position/anchor-scroll-position-try-013.html
 	anchor-scroll-position-try-013
@@ -4231,8 +4359,11 @@ css/css-anchor-position/anchor-scroll-single-axis-default-anchor.html
 css/css-anchor-position/anchor-scroll-single-axis-mixed-anchor.html
 	inner scrollable in both axes: anchors have different nearest x scroll containers; only y scroll is compensated
 	inner scrollable in x only: anchors have different nearest x scroll containers; only y scroll is compensated
+	inner scrollable in y only: anchors share outer for x; both axes are compensated
 css/css-anchor-position/anchor-scroll-single-axis.html
 	inner scrollable in both axes: anchors have different nearest scroll containers; no scroll compensation
+	inner scrollable in x only: anchors share outer for y; y scroll is compensated
+	inner scrollable in y only: anchors share outer for x; x scroll is compensated
 css/css-anchor-position/anchor-size-001.html
 	.target 1
 	.target 10
@@ -4262,6 +4393,8 @@ css/css-anchor-position/anchor-size-001.html
 	.target 7
 	.target 8
 	.target 9
+css/css-anchor-position/anchor-size-animation.html
+	Animation with anchor-size()
 css/css-anchor-position/anchor-size-function-chain.html
 	.target 1
 	.target 2
@@ -6944,6 +7077,9 @@ css/css-anchor-position/anchor-size-parse-valid.html
 	e.style['margin-left'] = "anchor-size(width, anchor-size(--bar block, anchor-size(--baz inline)))" should set the property value
 	e.style['margin-left'] = "anchor-size(width, anchor-size(block))" should set the property value
 	e.style['margin-left'] = "anchor-size(width, calc(50% + 1px))" should set the property value
+	e.style['margin-left'] = "calc((anchor-size(--foo width) + anchor-size(--bar height)) / 2)" should set the property value
+	e.style['margin-left'] = "calc(0.5 * (anchor-size(--foo width) + anchor-size(--bar height)))" should set the property value
+	e.style['margin-left'] = "calc(anchor-size(--foo width, 1px) + 10%)" should set the property value
 	e.style['margin-left'] = "min(100px, 10%, anchor-size(--foo width), anchor-size(--bar height))" should set the property value
 	e.style['margin-right'] = "anchor-size(--foo block)" should set the property value
 	e.style['margin-right'] = "anchor-size(--foo block, 1px)" should set the property value
@@ -7702,6 +7838,9 @@ css/css-anchor-position/anchor-size-parse-valid.html
 	e.style['max-width'] = "anchor-size(width, anchor-size(--bar block, anchor-size(--baz inline)))" should set the property value
 	e.style['max-width'] = "anchor-size(width, anchor-size(block))" should set the property value
 	e.style['max-width'] = "anchor-size(width, calc(50% + 1px))" should set the property value
+	e.style['max-width'] = "calc((anchor-size(--foo width) + anchor-size(--bar height)) / 2)" should set the property value
+	e.style['max-width'] = "calc(0.5 * (anchor-size(--foo width) + anchor-size(--bar height)))" should set the property value
+	e.style['max-width'] = "calc(anchor-size(--foo width, 1px) + 10%)" should set the property value
 	e.style['max-width'] = "min(100px, 10%, anchor-size(--foo width), anchor-size(--bar height))" should set the property value
 	e.style['min-block-size'] = "anchor-size(--foo block)" should set the property value
 	e.style['min-block-size'] = "anchor-size(--foo block, 1px)" should set the property value
@@ -8506,6 +8645,7 @@ css/css-anchor-position/anchor-size-parse-valid.html
 	e.style['width'] = "anchor-size(--foo width, calc(50% + 1px))" should set the property value
 	e.style['width'] = "anchor-size(--foo)" should set the property value
 	e.style['width'] = "anchor-size(--foo, 10px)" should set the property value
+	e.style['width'] = "anchor-size(10px)" should set the property value
 	e.style['width'] = "anchor-size(block --foo)" should set the property value
 	e.style['width'] = "anchor-size(block --foo, 1px)" should set the property value
 	e.style['width'] = "anchor-size(block --foo, 50%)" should set the property value
@@ -8590,7 +8730,10 @@ css/css-anchor-position/anchor-size-parse-valid.html
 	e.style['width'] = "anchor-size(width, anchor-size(--bar block, anchor-size(--baz inline)))" should set the property value
 	e.style['width'] = "anchor-size(width, anchor-size(block))" should set the property value
 	e.style['width'] = "anchor-size(width, calc(50% + 1px))" should set the property value
+	e.style['width'] = "calc((anchor-size(--foo width) + anchor-size(--bar height)) / 2)" should set the property value
+	e.style['width'] = "calc(0.5 * (anchor-size(--foo width) + anchor-size(--bar height)))" should set the property value
 	e.style['width'] = "calc(anchor-size(--foo width, 0))" should set the property value
+	e.style['width'] = "calc(anchor-size(--foo width, 1px) + 10%)" should set the property value
 	e.style['width'] = "min(100px, 10%, anchor-size(--foo width), anchor-size(--bar height))" should set the property value
 css/css-anchor-position/anchor-size-replaced-001.html
 	.target 1
@@ -8624,10 +8767,24 @@ css/css-anchor-position/anchor-size-writing-modes-001.html
 	.target 9
 css/css-anchor-position/anchor-sticky-fixed-drift.html
 	Fixed anchored element with sticky anchor
+css/css-anchor-position/anchor-transition-001.html
+	Transition of anchor() when changing target anchor element name
+	Transition of anchor-size() when changing target anchor element name
+css/css-anchor-position/anchor-transition-002.html
+	Transition with anchor names defined in different tree scopes
+css/css-anchor-position/anchor-transition-003.html
+	Transition with anchor names defined in three different tree scopes
 css/css-anchor-position/anchor-transition-004.html
 	getComputedStyle should not affect whether an anchor positioned element transitions from display:none
+css/css-anchor-position/anchor-transition-default.html
+	Transition when position-anchor changes
+css/css-anchor-position/anchor-transition-eval.html
+	Transition when the result of anchor() changes
+	Transition when the result of anchor-size() changes
 css/css-anchor-position/anchor-transition-focus.html
 	Transition insets with focus()/blur() and unused position-anchor
+css/css-anchor-position/anchor-transition-name.html
+	Transition when the dereferenced anchor name changes
 css/css-anchor-position/anchored-child-transition-with-selection.html
 	Should transition scale property on anchored child
 css/css-anchor-position/at-position-try-allowed-declarations.html
@@ -8975,22 +9132,63 @@ css/css-anchor-position/at-position-try-parse.html
 	@position-try foo { } should be an invalid rule
 	@position-try { } should be an invalid rule
 css/css-anchor-position/auto-inset-margin-getComputedStyle.html
+	align-self: anchor-center  with valid anchor sets insets to zero
+	align-self: anchor-center  with valid anchor sets margins to zero
 	align-self: anchor-center with invalid anchor does not set insets to zero
 	align-self: anchor-center with invalid anchor does not set margins to zero
+	justify-self: anchor-center  with valid anchor sets insets to zero
+	justify-self: anchor-center  with valid anchor sets margins to zero
 	justify-self: anchor-center with invalid anchor does not set insets to zero
 	justify-self: anchor-center with invalid anchor does not set margins to zero
+	position-area with invalid anchor does not set insets to zero
 	position-area with invalid anchor does not set margins to zero
 	position-area with valid anchor sets insets to zero
+	position-area with valid anchor sets margins to zero
 css/css-anchor-position/base-style-invalidation.html
 	The chosen position fallbacks changes when the base style differs
+css/css-anchor-position/chained-anchor-scrolled.html
+	#b top should be at #a bottom
 css/css-anchor-position/chrome-443261872.html
 	Changing inline style color does not change tree-scope for anchor-name
 css/css-anchor-position/container-queries/anchored-child-transition.html
 	Initial scale is 1
-css/css-anchor-position/container-queries/anchored-fallback-display-change.html
+	Start transition of scale property on anchored child
+css/css-anchor-position/container-queries/anchored-fallback-basic.html
+	@container anchored() with fallback applied
 	@container anchored() without applied fallback
+css/css-anchor-position/container-queries/anchored-fallback-display-change.html
+	@container anchored() with fallback applied
+	@container anchored() without applied fallback
+css/css-anchor-position/container-queries/anchored-fallback-implicit-any.html
+	@container anchored(fallback: <position-area>) querying single axis with implicit 'any'
+css/css-anchor-position/container-queries/anchored-fallback-name.html
+	@container anchored(fallback) matching name
+	@container anchored(fallback) matching name with tactics, but not name
+css/css-anchor-position/container-queries/anchored-fallback-position-area-any.html
+	@container anchored(fallback: <position-area>) querying 'any'
+css/css-anchor-position/container-queries/anchored-fallback-position-area-wm.html
+	@container anchored(fallback) with 'block-end inline-end' fallback applied
+	@container anchored(fallback) with 'self-block-end self-inline-start' fallback applied
+css/css-anchor-position/container-queries/anchored-fallback-position-area.html
+	@container anchored(fallback) with <position-area> fallback applied
+css/css-anchor-position/container-queries/anchored-fallback-scroll.html
+	@container anchored() applies fallback after scrolling down
+	@container anchored() without applied fallback at initial scroll position
+css/css-anchor-position/container-queries/anchored-fallback-tree-scope.html
+	Inner scope query should match fallback set in outer scope for :host
+	Outer scope query should match fallback set in inner scope via ::part
+css/css-anchor-position/container-queries/anchored-fallback-try-tactic.html
+	@container anchored(fallback) matching flip-block
+	@container anchored(fallback) matching flip-inline flip-block
+	@container anchored(fallback) matching flip-x flip-y
 css/css-anchor-position/container-queries/at-container-anchored-parsing-any.html
 	Query condition should be valid but unknown: anchored(fallback: any none)
+	Query condition should be valid: anchored(fallback: any any)
+	Query condition should be valid: anchored(fallback: any self-start)
+	Query condition should be valid: anchored(fallback: any top)
+	Query condition should be valid: anchored(fallback: any)
+	Query condition should be valid: anchored(fallback: center any)
+	Query condition should be valid: anchored(fallback: inline-end any)
 css/css-anchor-position/container-queries/at-container-anchored-parsing.html
 	Query condition should be valid but unknown: anchored((fallback = none))
 	Query condition should be valid but unknown: anchored(fallback < none)
@@ -9000,11 +9198,26 @@ css/css-anchor-position/container-queries/at-container-anchored-parsing.html
 	Query condition should be valid but unknown: anchored(fallback:)
 	Query condition should be valid but unknown: anchored(style(fallback: top left))
 	Query condition should be valid but unknown: style(anchored(fallback: --foo))
+	Query condition should be valid: (anchored(fallback: inline-start block-end))
+	Query condition should be valid: anchored(fallback)
+	Query condition should be valid: anchored(fallback: flip-x flip-y flip-start flip-block flip-inline)
+	Query condition should be valid: anchored(fallback: none)
+	Query condition should be valid: anchored(not ((fallback: --foo) or (fallback: --bar flip-inline)))
 css/css-anchor-position/container-queries/at-container-anchored-serialization.html
+	Boolean context
+	Logical with 'or'
+	Normalize spaces
 	Not an anchored() function with space before '('
+css/css-anchor-position/container-queries/container-type-anchored-computed.html
+	Property container-type value 'anchored size'
+	Property container-type value 'anchored'
+	Property container-type value 'inline-size anchored'
 css/css-anchor-position/container-queries/container-type-anchored-parsing.html
 	e.style['container-type'] = "anchored anchored" should not set the property value
+	e.style['container-type'] = "anchored inline-size" should set the property value
+	e.style['container-type'] = "anchored" should set the property value
 	e.style['container-type'] = "normal anchored" should not set the property value
+	e.style['container-type'] = "size anchored" should set the property value
 css/css-anchor-position/idlharness.html
 	CSSPositionTryDescriptors interface object length
 	CSSPositionTryDescriptors interface object name
@@ -9123,6 +9336,14 @@ css/css-anchor-position/last-successful-iframe.html
 css/css-anchor-position/last-successful-intermediate-ignored.html
 	No successful position (with intermediate successful), keep flip-block
 	Starts rendering with flip-block
+css/css-anchor-position/last-successful-pseudo-element-basic.html
+	Base position without fallback now successful
+	No successful position, keep flip-block
+	Starts rendering with flip-block
+css/css-anchor-position/last-successful-pseudo-element-fallbacks.html
+	No successful position, keep flip-block
+	No successful position, last successful invalidated by position-try-fallbacks change
+	Starts rendering with flip-block
 css/css-anchor-position/mixed-dependency-chain.html
 	.target 1
 	.target 10
@@ -9222,6 +9443,7 @@ css/css-anchor-position/parsing/position-try-fallbacks-parsing.html
 	e.style['position-try-fallbacks'] = "flip-block" should set the property value
 	e.style['position-try-fallbacks'] = "flip-block, --foo" should set the property value
 	e.style['position-try-fallbacks'] = "flip-block, flip-inline flip-inline" should not set the property value
+	e.style['position-try-fallbacks'] = "flip-inline --bar flip-block" should not set the property value
 	e.style['position-try-fallbacks'] = "flip-inline --foo" should set the property value
 	e.style['position-try-fallbacks'] = "flip-inline flip-start --foo" should set the property value
 	e.style['position-try-fallbacks'] = "flip-start 123" should not set the property value
@@ -9363,6 +9585,10 @@ css/css-anchor-position/parsing/position-visibility-parsing.html
 	e.style['position-visibility'] = "no-overflow" should set the property value
 	e.style['position-visibility'] = "revert" should set the property value
 	e.style['position-visibility'] = "unset" should set the property value
+css/css-anchor-position/popover-anchor-backdrop-transition.html
+	Anchored popover ::backdrop transitioning opacity with @starting-style
+css/css-anchor-position/popover-implicit-anchor.html
+	Popover invokers form an implicit anchor reference
 css/css-anchor-position/position-anchor-003.html
 	Layout is updated on `position-anchor` changes
 css/css-anchor-position/position-anchor-basics.html
@@ -9402,9 +9628,12 @@ css/css-anchor-position/position-anchor-basics.html
 	CSS Transitions: property <position-anchor> from [--foo] to [auto] at (1) should be [auto]
 	CSS Transitions: property <position-anchor> from [--foo] to [auto] at (1.5) should be [auto]
 	Property position-anchor does not inherit
+	Property position-anchor has initial value normal
+	Property position-anchor has initial value normal in popovers
 	Property position-anchor value '--foo'
 	Property position-anchor value 'auto'
 	Property position-anchor value 'none'
+	Property position-anchor value 'normal'
 	Web Animations: property <position-anchor> from [--foo] to [auto] at (-0.3) should be [--foo]
 	Web Animations: property <position-anchor> from [--foo] to [auto] at (0) should be [--foo]
 	Web Animations: property <position-anchor> from [--foo] to [auto] at (0.3) should be [--foo]
@@ -9420,6 +9649,10 @@ css/css-anchor-position/position-anchor-basics.html
 	e.style['position-anchor'] = "auto" should set the property value
 	e.style['position-anchor'] = "foo-bar" should not set the property value
 	e.style['position-anchor'] = "none" should set the property value
+	e.style['position-anchor'] = "normal" should set the property value
+css/css-anchor-position/position-anchor-match-parent.html
+	Property position-anchor value 'match-parent'
+	e.style['position-anchor'] = "match-parent" should set the property value
 css/css-anchor-position/position-area-align-justify-wm-dir.html
 	Offsets for: self-start self-start with writing-mode / direction: containing-block: horizontal-tb / rtl
 	Offsets for: self-start self-start with writing-mode / direction: containing-block: sideways-lr / ltr
@@ -9494,6 +9727,11 @@ css/css-anchor-position/position-area-align-justify.html
 	Offsets for position-area: top span-right
 css/css-anchor-position/position-area-ambiguous-self.html
 	'self-end self-start' of horizontal-tb/rtl is physically 'bottom right'
+css/css-anchor-position/position-area-anchor-getComputedStyle.html
+	Offsets for bottom left positioned
+	Offsets for bottom right positioned
+	Offsets for top left positioned
+	Offsets for top right positioned
 css/css-anchor-position/position-area-anchor-outside.html
 	Offsets for position-area: bottom span-all
 	Offsets for position-area: center span-all
@@ -10214,6 +10452,9 @@ css/css-anchor-position/position-area-fixed.html
 	Offsets for: position-area: span-all for basic ICB
 	Offsets for: position-area: span-all for in-flow overflowing ICB
 	Offsets for: position-area: span-all for root overflowing ICB
+css/css-anchor-position/position-area-in-grid.html
+	Offsets for position-area: span-bottom span-left and insets: {"left":"10px","right":"10px","top":"10px","bottom":"10px"}
+	Offsets for position-area: span-bottom span-left and insets: {"left":"auto","right":"auto","top":"auto","bottom":"auto"}
 css/css-anchor-position/position-area-in-position-try.html
 	Placement: --bottom flip-block
 	Placement: --bottom flip-y
@@ -12458,13 +12699,28 @@ css/css-anchor-position/position-area-scrolling-002.tentative.html
 	Redisplay at 40,60
 	Scroll to 0,0 and relayout
 	Scroll to 40,60
+css/css-anchor-position/position-area-scrolling-003.tentative.html
+	Initial scroll position
+	Redisplay at 40,60
+	Scroll to 40,60
 css/css-anchor-position/position-area-scrolling-005.html
 	Initial scroll position
 	Redisplay at 0,0
 	Scroll to 0,0
+	Scroll to 100,200
+	Scroll to 200,100
+	Scroll to 200,200
+	Scroll to 40,60
 css/css-anchor-position/position-area-scrolling-006.html
 	Initial scroll position
+	Scroll to 100
+	Scroll to 150
+	Scroll to 500
+	Scroll to the bottom
 css/css-anchor-position/position-area-scrolling-007.html
+	Scroll down to 0,150
+	Scroll right to 50,150
+	Scroll up to 50,0
 	initial position
 css/css-anchor-position/position-area-value.html
 	center start
@@ -12479,6 +12735,7 @@ css/css-anchor-position/position-area-with-insets.html
 	Offsets for position-area: center center and insets: {"top":"10px","bottom":"40px","left":"5px","right":"15px"}
 	Offsets for position-area: left bottom and insets: {"top":"10px","bottom":"40px","left":"5px","right":"15px"}
 	Offsets for position-area: span-all and insets: {"top":"5px","bottom":"5px","left":"5px","right":"5px"}
+	Offsets for position-area: span-right center and insets: {"top":"20%","bottom":"auto","left":"auto","right":"25%"}
 css/css-anchor-position/position-area-wm-dir.html
 	Offsets for: inline-start block-end with writing-mode / direction: containing-block: horizontal-tb / rtl
 	Offsets for: inline-start block-end with writing-mode / direction: containing-block: vertical-lr / ltr
@@ -12539,12 +12796,22 @@ css/css-anchor-position/position-try-003.html
 	.anchored 3
 css/css-anchor-position/position-try-004.html
 	.target 1
+	.target 2
+css/css-anchor-position/position-try-backdrop.html
+	::backdrop can use position-try-fallbacks
 css/css-anchor-position/position-try-cascade-layer-reorder.html
+	When in different layers, the rule of each name in the highest layer wins
 	When in the same layer, the last rule of each name wins
 css/css-anchor-position/position-try-cascade.html
 	@position-try revert / revert-layer reverts to user / author origin
 	@position-try rule applies
+	@position-try rule does not win over !important
+	@position-try rule does not win over animations
+	@position-try rule does not win over transitions
 	@position-try rule wins over inline style
+css/css-anchor-position/position-try-container-query.html
+	Size container query responds to fallback width
+	Size container query responds to fallback width and applies height to not fit the first fallback
 css/css-anchor-position/position-try-custom-property.html
 	.target 1
 	.target 2
@@ -12553,10 +12820,25 @@ css/css-anchor-position/position-try-dynamic.html
 	Left position set to right edge of anchor with @position-try
 css/css-anchor-position/position-try-fallbacks-003.html
 	initial position
+	redisplay at 100
 	scroll back to 0
+	scroll back to 100
+	scroll to 100
+	scroll to 101
+	scroll to 200
+	scroll to 300
 css/css-anchor-position/position-try-fallbacks-limit.html
 	Must support At least five try fallbacks
 	Try fallbacks which are not found are not part of the limit
+css/css-anchor-position/position-try-grid-001.html
+	.target 1
+css/css-anchor-position/position-try-ident-function.html
+	Property position-try value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property position-try value 'most-width ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property position-try-fallbacks value 'flip-block, ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property position-try-fallbacks value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+css/css-anchor-position/position-try-initial-transition.html
+	No transition for initial style with @position-try
 css/css-anchor-position/position-try-order-basic.html
 	--bottom | --bottom
 	--left | --left
@@ -12620,17 +12902,31 @@ css/css-anchor-position/position-try-order-position-area.html
 	normal --top, --left, --bottom, --right | --top
 css/css-anchor-position/position-try-position-anchor.html
 	#anchored 1
+css/css-anchor-position/position-try-pseudo-element.html
+	::after using first fallback
+	::before using second fallback
 css/css-anchor-position/position-try-rule-caching-001.html
 	Modifying one sheet containing @position-try rule doesn't affect another sheet
 css/css-anchor-position/position-try-rule-caching-002.html
 	Modifying one sheet containing @position-try rule doesn't affect another sheet
+css/css-anchor-position/position-try-transition-basic.html
+	Transition when @position-try is applied
+	Transition when @position-try is unapplied
+css/css-anchor-position/position-try-transition-flip.html
+	Transition to a flipped state
+	Transition to an unflipped state
 css/css-anchor-position/position-try-tree-scoped.html
 	@position-try from same scope as ::part() rule
+	@position-try from same scope as ::slotted() rule
+	@position-try from same scope as :host rule
 	Document position-try-fallbacks does not match @position-try in #inner_host scope
 	Document position-try-fallbacks does not match @position-try in #outer_host scope
 	Document position-try-fallbacks matches @position-try in document scope
+	Inner position-try-fallbacks matches @position-try in #inner_host scope
+	Inner position-try-fallbacks matches @position-try in #outer_host scope
 	Inner position-try-fallbacks matches @position-try in document scope
 	Outer position-try-fallbacks does not match @position-try in #inner_host scope
+	Outer position-try-fallbacks matches @position-try in #outer_host scope
 	Outer position-try-fallbacks matches @position-try in document scope
 css/css-anchor-position/property-interpolations.html
 	CSS Animations: property <anchor-name> from [--foo] to [--bar] at (-0.3) should be [--foo]
@@ -13206,9 +13502,14 @@ css/css-anchor-position/scrollable-containing-block-position-area.html
 css/css-anchor-position/scrollable-containing-block-size.html
 	.target 1
 	.target 10
+	.target 11
+	.target 12
 	.target 13
 	.target 2
 	.target 3
+	.target 4
+	.target 5
+	.target 6
 	.target 7
 	.target 8
 	.target 9
@@ -13231,6 +13532,12 @@ css/css-anchor-position/transform-016.html
 	Animation being updated
 css/css-anchor-position/transform-017.html
 	Animation being updated
+css/css-anchor-position/transform-019.html
+	Scrolled transformed scroller with anchor inside
+css/css-anchor-position/transform-021.html
+	Scrolled transformed scroller with anchor inside
+css/css-anchor-position/transform-023.html
+	Chained anchors
 css/css-anchor-position/try-tactic-alignment.html
 	, align-self:end
 	, align-self:flex-end
@@ -13343,6 +13650,10 @@ css/css-anchor-position/try-tactic-back-to-base.html
 	Should use base values when nothing fits
 css/css-anchor-position/try-tactic-base.html
 	flip-start affects base values
+css/css-anchor-position/try-tactic-basic-anchor.html
+	Uses flip-block
+	Uses flip-block flip-inline
+	Uses flip-inline
 css/css-anchor-position/try-tactic-basic.html
 	CSS Anchor Positioning: try-tactic
 	flip-block
@@ -13552,6 +13863,10 @@ css/css-anchor-position/try-tactic-position-area.html
 	flip-start, position-area:x-end y-start, ltr horizontal-tb
 	flip-start, position-area:x-start y-end, ltr horizontal-tb
 	flip-start, position-area:x-start y-start, ltr horizontal-tb
+css/css-anchor-position/try-tactic-sizing.html
+	flip-block does not affect sizing
+	flip-inline does not affect sizing
+	flip-start affects sizing
 css/css-anchor-position/try-tactic-wm.html
 	 horizontal-tb ltr
 	flip-block sideways-rl ltr

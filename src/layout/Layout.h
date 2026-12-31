@@ -116,6 +116,12 @@ struct TextRun {
     std::shared_ptr<RunDecor const> decor = nullptr;
 };
 
+// How far something is scrolled, in px along each axis.
+struct ScrollOffset {
+    float x = 0;
+    float y = 0;
+};
+
 // Everything a box holds but its children: shared by the tree readers get
 // (`Fragment`) and the tree layout builds (`Box`, layout/Box.h), whose
 // children are shared, immutable boxes.
@@ -343,6 +349,12 @@ struct FragmentData {
     // What the anchor functions of a box out of the flow came to, for the
     // style a script reads back; null where it asked none.
     std::shared_ptr<css::AnchorSettled const> anchored;
+    // Where an anchored box was put, for the cascade (settle_containers),
+    // and which of its element's boxes it is.
+    std::shared_ptr<css::AnchorResult const> anchor_result;
+    std::uint8_t anchor_box = 0;
+    // The ::backdrop of its element, which is not the element's own box.
+    bool is_backdrop() const { return anchor_box == 3; }
     // A box placed by an anchor that scrolls (css-anchor-position-1 §3.4):
     // it follows its default anchor as the boxes between that anchor and
     // its own containing block are scrolled — and the page, for a box held
@@ -357,20 +369,30 @@ struct FragmentData {
         // position-visibility: anchors-visible: not shown while the
         // scrollers leave none of the anchor in view.
         dom::Element const* anchor = nullptr;
+        css::ComputedStyle const* anchor_style = nullptr; // which of its boxes
+        // How far its anchor was scrolled as it was laid out, along the
+        // axes it follows: an anchor to other boxes, it has gone as far.
+        ScrollOffset scrolled;
         bool hides = false;
         // Placed by more than where the anchor stands (a position area, an
         // anchor-center): laid out again when the anchor is scrolled.
         bool placed = false;
     };
     std::shared_ptr<AnchorFollow const> anchor_follow;
-    // How far following has moved the box from where the layout put it:
-    // for the boxes that scroll, and for the page.
+    // How far following has moved the box from where the layout put it.
     float follow_dx = 0;
     float follow_dy = 0;
-    float follow_page_dx = 0;
-    float follow_page_dy = 0;
-    // Its anchor is scrolled out of view: none of it is drawn or answers
-    // the pointer.
+    // How far what it holds has been scrolled from where the layout put it.
+    float contents_dx = 0;
+    float contents_dy = 0;
+    // On the page's root: where the page is scrolled to.
+    float page_scroll_x = 0;
+    float page_scroll_y = 0;
+    // position-visibility (css-anchor-position-1 §6.6): none of it is drawn
+    // or answers the pointer. `force_hidden` as the layout settled it (it
+    // overflows, or has no anchor), `anchor_hidden` that or an anchor out
+    // of view as things stand.
+    bool force_hidden = false;
     bool anchor_hidden = false;
     // How far the sticky pass has moved this box from where the flow put
     // it, so that it can be stuck again against a scrollport that has since
@@ -398,6 +420,14 @@ struct FragmentData {
         float whole_height = 0;
         std::uint32_t index = 0;
         bool bare = false; // beside a spanner: the piece paints nothing of its own
+        // Turned onto the page from a vertical writing mode: the cuts are
+        // across the page, not down it, and the pieces may run backwards
+        // along that axis (`before` is then on the far side).
+        bool across = false;
+        bool backwards = false;
+        // How far the whole box's near edge is before the piece's, for a
+        // piece `extent` long along the axis it was cut on.
+        float near(float extent) const { return backwards ? whole_height - before - extent : before; }
     };
     std::optional<Slice> slice;
     // A multi-column container inside another one whose columns were laid
@@ -517,6 +547,11 @@ struct LayoutResult {
     // How far down the viewport can be scrolled to: the bottom of the root's
     // box or of whatever reaches out of it, whichever is lower.
     float page_height = 0;
+    // How far across it the viewport can be scrolled: from `least` (below
+    // zero when the page starts at its right edge) to `range`. What the
+    // root itself clips is not there to be scrolled to.
+    float page_least_x = 0;
+    float page_range_x = 0;
     // The overflow the viewport took from the root element or from body.
     // `hidden` and `clip` down the page mean the reader's wheel, keys and
     // bar do not move it; a script's scrollTo still does under `hidden`.
@@ -595,10 +630,6 @@ using EmbeddedStates = std::unordered_map<dom::Element const*, Embedded>;
 // numbers are read back against the fragment's own `scroll_range_*`, so an
 // offset left over from a page that has since changed shape can never move
 // content further than there is content to reach.
-struct ScrollOffset {
-    float x = 0;
-    float y = 0;
-};
 using ScrollOffsets = std::unordered_map<dom::Element const*, ScrollOffset>;
 
 // Which edges a box's content starts at: where it is scrolled from, and the
@@ -706,6 +737,10 @@ struct LaidOutScrolls {
     ScrollOffsets const* boxes = nullptr;
     ScrollOffset page;
 };
+
+// Whether an element is in a box that is held to the viewport and moves with
+// the page all the same, following an anchor in it: across, and down.
+std::pair<bool, bool> follows_page(Fragment const& root, dom::Element const& element);
 
 // The narrowest a document can be laid out without anything in it sticking
 // out, and the width at which nothing in it has to wrap: the min-content and

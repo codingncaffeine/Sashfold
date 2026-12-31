@@ -2180,6 +2180,9 @@ dom::Element* offset_parent_of(Realm::Internals& in, dom::Element& element)
     css::ComputedStyle const* const own = in.hooks.computed_style(element);
     if (own == nullptr || own->display == css::Display::Contents || own->position == css::Position::Fixed)
         return nullptr;
+    // A box in the top layer is in none of its ancestors' boxes.
+    if (element.in_top_layer() && own->position == css::Position::Absolute)
+        return nullptr;
     // Nothing in a display: none subtree has a box, and nothing outside the
     // flat tree (a host's child no slot takes).
     for (dom::Node const* at = &element; at != nullptr && at->type() != dom::NodeType::Document; at = dom::flat_parent(*at)) {
@@ -2892,16 +2895,23 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             float y = box->pieces.empty() ? box->y : box->pieces.front()[1];
             dom::Element* const offset_parent = offset_parent_of(internals, e);
             // As laid out: what the boxes between the two have scrolled by is
-            // no part of it.
+            // no part of it. (What a box out of the flow is not in, though its
+            // element is, does not scroll it.)
+            css::ComputedStyle const* of = internals.hooks.computed_style ? internals.hooks.computed_style(e) : nullptr;
             if (internals.hooks.element_scroll) {
                 for (dom::Node* node = dom::flat_parent(e); node != nullptr && node->is_element(); node = dom::flat_parent(*node)) {
                     auto& ancestor = static_cast<dom::Element&>(*node);
                     if (ancestor.parent() && ancestor.parent()->type() == dom::NodeType::Document)
                         break;
-                    if (std::optional<ElementScroll> const at = internals.hooks.element_scroll(ancestor); at && at->scrolls) {
+                    css::ComputedStyle const* const around = of ? internals.hooks.computed_style(ancestor) : nullptr;
+                    bool const holds = !of || !around || !of->out_of_flow()
+                        || (of->position == css::Position::Fixed ? around->contains_fixed() : around->contains_absolute());
+                    if (std::optional<ElementScroll> const at = holds ? internals.hooks.element_scroll(ancestor) : std::nullopt; at && at->scrolls) {
                         x += at->x;
                         y += at->y;
                     }
+                    if (holds && around)
+                        of = around;
                     if (&ancestor == offset_parent)
                         break;
                 }

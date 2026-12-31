@@ -3240,12 +3240,18 @@ void paint_box_background(Context& context, Fragment const& fragment, bool skip_
         whole.style = fragment.style;
         whole.x = fragment.x;
         whole.width = fragment.width;
-        whole.y = fragment.y - fragment.slice->before;
-        whole.height = fragment.slice->whole_height;
+        whole.y = fragment.y;
+        whole.height = fragment.height;
+        bool const across = fragment.slice->across;
+        (across ? whole.x : whole.y) -= fragment.slice->near(across ? fragment.width : fragment.height);
+        (across ? whole.width : whole.height) = fragment.slice->whole_height;
         std::optional<Rect> const before = context.target.clip();
         int const top = round_px(fragment.y + context.dy);
         int const bottom = round_px(fragment.y + fragment.height + context.dy);
-        Rect cut { -(1 << 24), top, 1 << 25, std::max(0, bottom - top) };
+        int const left = round_px(fragment.x + context.dx);
+        int const right = round_px(fragment.x + fragment.width + context.dx);
+        Rect const cut = across ? Rect { left, -(1 << 24), std::max(0, right - left), 1 << 25 }
+                                : Rect { -(1 << 24), top, 1 << 25, std::max(0, bottom - top) };
         context.target.set_clip(before ? intersect(*before, cut) : cut);
         paint_background_and_borders(context, whole, skip_background);
         context.target.set_clip(before);
@@ -4474,6 +4480,8 @@ void collect_positioned(Context const& context, Fragment const& fragment, Clips 
     if (context.apart != nullptr && context.apart->scrollers != nullptr && context.apart->scrollers->contains(&fragment))
         return;
     for (Fragment const& child : fragment.children) {
+        if (child.anchor_hidden)
+            continue; // nor the positioned boxes in it
         std::optional<Rect> const own_clip = clip_rect_of(context, child);
         // A block that ends its lines in an ellipsis is read here, before
         // anything of the context is painted: what it hides may paint at
@@ -5095,6 +5103,23 @@ void play_effects(Bitmap& target, DisplayList const& list, std::size_t opened_by
     draw_blended(target, bitmap_of(layer), area.x - left, area.y - top, group.blend);
 }
 
+// Whether a transformed box keeps its children's depth and is nothing but
+// their holder: no paint of its own, and every child a transformed box.
+bool only_holds_depth(Fragment const& root)
+{
+    css::ComputedStyle const* const s = root.style;
+    if (!s || !root.transform || !s->transforms || !s->transforms->preserve_3d || s->paints_through_effects() || s->opacity < 1 || s->isolate
+        || (s->overflow_applies && s->overflow != css::Overflow::Visible) || root.children.empty() || !root.runs.empty()
+        || root.image || root.control || root.background || root.background_style || !root.column_rules.empty() || !root.skipped.empty()
+        || s->background_color.a != 0 || s->background_images || s->border_image || s->box_shadow || (s->outline.width > 0 && s->outline.style != css::BorderStyle::None)
+        || s->border_top.width > 0 || s->border_right.width > 0 || s->border_bottom.width > 0 || s->border_left.width > 0)
+        return false;
+    return std::all_of(root.children.begin(), root.children.end(), [&](Fragment const& child) {
+        return child.element && child.style && child.transform && child.style->transformed() && !child.style->z_index
+            && !child.style->paints_through_effects() && child.element->parent() == root.element;
+    });
+}
+
 // A box with a transform that does more than move it (css-transforms-1
 // §3): it and everything in it are painted flat, as one picture with
 // transparency of its own, in the plane the box was laid out in, and the
@@ -5105,8 +5130,21 @@ void play_effects(Bitmap& target, DisplayList const& list, std::size_t opened_by
 // too. A picture drawn at less than half its size along an axis is halved
 // along it first, as often as that takes, so that every pixel of it has
 // its say.
-void paint_transformed(Context& context, Fragment const& root, bool is_canvas_background_owner)
+// (`around`: the transform of a box whose plane this one does not share.)
+void paint_transformed(Context& context, Fragment const& root, bool is_canvas_background_owner, css::PlaneTransform const* around = nullptr)
 {
+    // Boxes in a space of their own (transform-style: preserve-3d), when
+    // what holds them there shows nothing itself: each goes onto the page at
+    // once, and not by way of that box's plane, where it may stand edge on.
+    if (only_holds_depth(root)) {
+        css::PlaneTransform const own = root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
+        css::PlaneTransform const through = around ? *around * own : own;
+        for (Fragment const& child : root.children) {
+            if (!child.back_hidden && !child.anchor_hidden && child.style->opacity > 0)
+                paint_transformed(context, child, is_canvas_background_owner, &through);
+        }
+        return;
+    }
     float left = std::numeric_limits<float>::max();
     float top = left;
     float right = std::numeric_limits<float>::lowest();
@@ -5122,7 +5160,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     if (!(right > left) || !(bottom > top))
         return;
     css::PlaneTransform const to_target = css::PlaneTransform::translation(static_cast<double>(context.dx), static_cast<double>(context.dy))
-        * root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
+        * (around ? *around : css::PlaneTransform {}) * root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
     std::optional<css::PlaneTransform> const from_target = to_target.inverse();
     if (!from_target)
         return; // flattened to a line or a point: nothing of it shows
@@ -5991,6 +6029,8 @@ void collect_hit_layers(Fragment const& fragment, Probe at, bool in_flow, bool o
     std::vector<HitLayer>& out)
 {
     for (Fragment const& child : fragment.children) {
+        if (child.anchor_hidden)
+            continue;
         if (paints_as_layer(child))
             out.push_back(HitLayer { &child, child.fixed ? true : child.out_of_flow ? out_of_flow : in_flow });
         if (child.stacking_context)
@@ -6969,7 +7009,8 @@ struct Signer {
             h = mix(h, static_cast<std::uint64_t>(box.background->r) << 24 | static_cast<std::uint64_t>(box.background->g) << 16
                     | static_cast<std::uint64_t>(box.background->b) << 8 | box.background->a);
         if (box.slice)
-            h = mix(h, bits(box.slice->before) << 32 | bits(box.slice->whole_height) | (box.slice->bare ? 1ull << 63 : 0));
+            h = mix(mix(h, bits(box.slice->before) << 32 | bits(box.slice->whole_height) | (box.slice->bare ? 1ull << 63 : 0)),
+                (box.slice->across ? 1u : 0u) | (box.slice->backwards ? 2u : 0u));
         for (Fragment::ColumnRule const& rule : box.column_rules)
             h = mix(h, bits(rule.x - ox) ^ bits(rule.top - oy) << 20 ^ bits(rule.bottom - oy) << 40);
         if (box.elision)

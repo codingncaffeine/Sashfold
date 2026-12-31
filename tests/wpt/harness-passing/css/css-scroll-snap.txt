@@ -55,6 +55,8 @@ css/css-scroll-snap/multicol-001.html
 css/css-scroll-snap/multicol-002.html
 	end
 	start
+css/css-scroll-snap/nested-scrollIntoView-snaps.html
+	All the scrollers affected by scrollIntoView should land on a snap position if one exists. Otherwise, land according to the specified alignment
 css/css-scroll-snap/no-snap-position.html
 	No snapping occurs if there is no valid snap position
 	No snapping occurs if there is no valid snap position matches scroll-snap-type
@@ -577,10 +579,14 @@ css/css-scroll-snap/scroll-snap-stop-002.html
 	`scroll-snap-stop: always` snap point is preferred even if the snap area entire snapport
 css/css-scroll-snap/scroll-snap-stop-change.html
 	scroll-snap-stop for areas on DIV should control snapping behavior and changing it takes effect
+	scroll-snap-stop for areas on HTML should control snapping behavior and changing it takes effect
 css/css-scroll-snap/scroll-snap-type-change.html
 	scroll-snap-type on DIV should control snapping behavior and changing it takes effect
+	scroll-snap-type on HTML should control snapping behavior and changing it takes effect
 css/css-scroll-snap/scroll-snap-type-on-root-element.html
 	The scroll-snap-type on the root element is applied
+	The writing-mode (horizontal-tb) on the body is used 
+	The writing-mode (vertical-lr) on the body is used
 css/css-scroll-snap/scroll-snap-type.html
 	mandatory scroll-snap-type should snap as long as the element is visible.
 	none scroll-snap-type shouldn't snap.
@@ -592,22 +598,42 @@ css/css-scroll-snap/scroll-target-margin-006.html
 	scroll-margin is taken into account when scrolling an inline element into view
 css/css-scroll-snap/scrollTo-scrollBy-snaps.html
 	assign scrollLeft and scrollTop for {left: 10000, top: -100} on div lands on (1000, 0)
+	assign scrollLeft and scrollTop for {left: 10000, top: -100} on viewport-defining element lands on (1000, 0)
 	assign scrollLeft and scrollTop for {left: 800, top: -100} on div lands on (1000, 0)
+	assign scrollLeft and scrollTop for {left: 800, top: -100} on viewport-defining element lands on (1000, 0)
 	assign scrollLeft and scrollTop for {left: 800} on div lands on (1000, 0)
+	assign scrollLeft and scrollTop for {left: 800} on viewport-defining element lands on (1000, 0)
 	assign scrollLeft and scrollTop for {left: 900, top: 800} on div lands on (1000, 1000)
+	assign scrollLeft and scrollTop for {left: 900, top: 800} on viewport-defining element lands on (1000, 1000)
 	assign scrollLeft and scrollTop for {top: 900} on div lands on (0, 1000)
 	assign scrollLeft and scrollTop for {top: 900} on viewport-defining element lands on (0, 1000)
 	scrollBy({left: 10000, top: -100}) on div lands on (1000, 0)
+	scrollBy({left: 10000, top: -100}) on viewport-defining element lands on (1000, 0)
+	scrollBy({left: 10000, top: -100}) on window lands on (1000, 0)
 	scrollBy({left: 800, top: -100}) on div lands on (1000, 0)
+	scrollBy({left: 800, top: -100}) on viewport-defining element lands on (1000, 0)
+	scrollBy({left: 800, top: -100}) on window lands on (1000, 0)
 	scrollBy({left: 800}) on div lands on (1000, 0)
+	scrollBy({left: 800}) on viewport-defining element lands on (1000, 0)
+	scrollBy({left: 800}) on window lands on (1000, 0)
 	scrollBy({left: 900, top: 800}) on div lands on (1000, 1000)
+	scrollBy({left: 900, top: 800}) on viewport-defining element lands on (1000, 1000)
+	scrollBy({left: 900, top: 800}) on window lands on (1000, 1000)
 	scrollBy({top: 900}) on div lands on (0, 1000)
 	scrollBy({top: 900}) on viewport-defining element lands on (0, 1000)
 	scrollBy({top: 900}) on window lands on (0, 1000)
 	scrollTo({left: 10000, top: -100}) on div lands on (1000, 0)
+	scrollTo({left: 10000, top: -100}) on viewport-defining element lands on (1000, 0)
+	scrollTo({left: 10000, top: -100}) on window lands on (1000, 0)
 	scrollTo({left: 800, top: -100}) on div lands on (1000, 0)
+	scrollTo({left: 800, top: -100}) on viewport-defining element lands on (1000, 0)
+	scrollTo({left: 800, top: -100}) on window lands on (1000, 0)
 	scrollTo({left: 800}) on div lands on (1000, 0)
+	scrollTo({left: 800}) on viewport-defining element lands on (1000, 0)
+	scrollTo({left: 800}) on window lands on (1000, 0)
 	scrollTo({left: 900, top: 800}) on div lands on (1000, 1000)
+	scrollTo({left: 900, top: 800}) on viewport-defining element lands on (1000, 1000)
+	scrollTo({left: 900, top: 800}) on window lands on (1000, 1000)
 	scrollTo({top: 900}) on div lands on (0, 1000)
 	scrollTo({top: 900}) on viewport-defining element lands on (0, 1000)
 	scrollTo({top: 900}) on window lands on (0, 1000)
@@ -624,6 +650,8 @@ css/css-scroll-snap/snap-after-relayout/changing-scroll-snap-align.html
 	Changing an element snap alignment from none to start by adding a class should make the scroller resnap.
 	Changing an element snap alignment from none to start should make thescroller resnap.
 css/css-scroll-snap/snap-after-relayout/changing-scroll-snap-type-on-root-element.html
+	Changing the scroller's snap type axis should make it resnap.
+	Changing the scroller's snap type to x should make it resnap on the x-axis.
 	Changing the scroller's snap type to y should make it resnap on the y-axis.
 css/css-scroll-snap/snap-after-relayout/changing-scroll-snap-type.html
 	Changing the scroller's snap type axis should make it resnap.
@@ -679,6 +707,8 @@ css/css-scroll-snap/snap-area-capturing-add-scroll-container.html
 	Making an element scrollable should make it capture the correct descendant snap areas' snap points.
 css/css-scroll-snap/snap-area-capturing-remove-scroll-container.html
 	Making a snap container not scrollable should promote the next scrollable ancestor to become a snap container.
+css/css-scroll-snap/snap-at-user-scroll-end.html
+	Tests that window should snap at user scroll end.
 css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-on-interrupted-scroll.tentative.html
 	scrollsnapchange doesn't fire if interrupting scroll cancels snap
 css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-same-targets-after-layout-changed.html

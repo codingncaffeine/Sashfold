@@ -509,6 +509,17 @@ scroll-animations/css/scroll-timeline-shorthand.html
 	e.style['scroll-timeline'] = "inline --abc" should not set the property value
 	e.style['scroll-timeline'] = "none block" should set the property value
 	e.style['scroll-timeline'] = "none inline" should set the property value
+scroll-animations/css/timeline-names-ident-function.html
+	Property animation-timeline value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property scroll-timeline-name value '--tl, ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property scroll-timeline-name value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property scroll-timeline-name value 'ident("--myident" calc(42 * sign(1em - 1px))), ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property timeline-scope value '--tl, ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property timeline-scope value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property timeline-scope value 'ident("--myident" calc(42 * sign(1em - 1px))), ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property view-timeline-name value '--tl, ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property view-timeline-name value 'ident("--myident" calc(42 * sign(1em - 1px)))'
+	Property view-timeline-name value 'ident("--myident" calc(42 * sign(1em - 1px))), ident("--myident" calc(42 * sign(1em - 1px)))'
 scroll-animations/css/timeline-scope-computed.html
 	Property timeline-scope value '--a, --b, --c, --D, --e'
 	Property timeline-scope value '--bar, --foo'
@@ -766,6 +777,8 @@ scroll-animations/scroll-timelines/current-time-nan.html
 	currentTime should be null for a display: none source
 	currentTime should be null for an unattached source
 	currentTime should be null when the source is not a scroller
+scroll-animations/scroll-timelines/current-time-root-scroller.html
+	currentTime calculates the correct time for a document.scrollingElement source
 scroll-animations/scroll-timelines/current-time-writing-modes.html
 	currentTime handles direction: rtl correctly
 	currentTime handles writing-mode: sideways-lr correctly

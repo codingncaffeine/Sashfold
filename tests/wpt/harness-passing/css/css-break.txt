@@ -694,6 +694,8 @@ css/css-break/table/table-parts-offsets.tentative.html
 	table
 css/css-break/transform-010.html
 	Changing a transformed element should update overflow area.
+css/css-break/transform-011.html
+	Rotating 180 degrees with transform origin at the center
 css/css-break/widows-orphans-005.html
 	[data-offset-x] 1
 	[data-offset-x] 2

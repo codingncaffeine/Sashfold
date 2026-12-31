@@ -76,6 +76,7 @@ html/semantics/popovers/popover-anchor-display-none.tentative.html
 	Tests that a popover can be anchored to an unrendered element.
 html/semantics/popovers/popover-anchor-multicol-display.html
 	.target 1
+	.target 2
 html/semantics/popovers/popover-anchor-nesting.tentative.html
 	Nested popovers (inside anchor elements) do not affect light dismiss
 html/semantics/popovers/popover-anchor-transition.tentative.tentative.html

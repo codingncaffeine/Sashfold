@@ -28,7 +28,7 @@ float padding_px(css::LengthPercent const& length, float base)
 
 Fragment const* fragment_of(Fragment const& box, dom::Element const& element)
 {
-    if (box.element == &element)
+    if (box.element == &element && !box.is_backdrop())
         return &box;
     for (Fragment const& child : box.children) {
         if (Fragment const* const found = fragment_of(child, element))
@@ -199,6 +199,8 @@ std::optional<SnapContainer> snap_container(LayoutResult const& page, dom::Eleme
         container.port[1] = viewport_height;
         container.range[1]
             = page.viewport_overflow_y == css::Overflow::Clip ? 0 : std::max(0.0f, page.page_height - viewport_height);
+        container.least[0] = page.page_least_x;
+        container.range[0] = page.page_range_x;
         container.now = page_scroll;
         if (!page.root.style)
             return container;
