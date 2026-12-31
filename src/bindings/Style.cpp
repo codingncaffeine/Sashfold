@@ -5141,6 +5141,18 @@ void write_inline_declaration(Realm::Internals& in, dom::Element& element, std::
 
 namespace sashfold::bindings {
 
+std::vector<std::pair<std::string, std::string>> Realm::computed_values(dom::Element const& element, css::ComputedStyle const& style)
+{
+    std::vector<std::pair<std::string, std::string>> values;
+    auto& of = const_cast<dom::Element&>(element);
+    for (std::string_view const name : computed_longhands) {
+        if (std::string text = computed_value_text(*m_internals, of, style, std::string(name)); !text.empty())
+            values.emplace_back(name, std::move(text));
+    }
+    std::sort(values.begin(), values.end());
+    return values;
+}
+
 js::Value make_rule_style_declaration(Realm::Internals& in, std::shared_ptr<DeclarationStore> store, js::Object* owner_rule, bool position_try)
 {
     js::Interpreter::Roots const roots(in.interpreter);

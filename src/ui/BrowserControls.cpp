@@ -1320,6 +1320,8 @@ void Browser::Impl::forget_documents(Tab& tab, dom::Element const& container, st
         tab.scroller = nullptr;
     if (going(tab.inspected))
         tab.inspected = nullptr;
+    if (going(devtools.pointed))
+        devtools.pointed = nullptr;
     if (going(tab.focus_frame))
         tab.focus_frame = nullptr;
     if (going(tab.scroller_frame))

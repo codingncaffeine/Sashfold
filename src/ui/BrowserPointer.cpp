@@ -54,7 +54,7 @@ std::optional<Browser::Impl::PageHit> Browser::Impl::page_hit(int x, int y)
 
 void Browser::Impl::tell_page_pointer(int x, int y)
 {
-    if (pages_in_engines)
+    if (pages_in_engines || devtools.picking)
         return;
     Tab* const tab = active_tab();
     if (!tab || !tab->document)
@@ -382,10 +382,12 @@ void Browser::Impl::update_hover(int x, int y)
             next = Hover::PermissionBar;
         else if (find_open && c.find_box.contains(x, y))
             next = Hover::FindBox;
+        else if (devtools_open && c.devtools.contains(x, y) && y < c.devtools.y + devtools_px(4))
+            next = Hover::DevtoolsEdge;
         else if (devtools_open && c.devtools_tree.contains(x, y))
             next = Hover::DevtoolsTree;
         else if (devtools_open && c.devtools.contains(x, y))
-            next = Hover::DevtoolsStyles;
+            next = Hover::DevtoolsPanel;
         else if (c.content.contains(x, y)) {
             next = Hover::Content;
             // (In a shell that keeps the chrome alone, what is under the
@@ -471,6 +473,10 @@ void Browser::Impl::update_hover(int x, int y)
         else
             dirty.mark();
     }
+    // What is lit in the panel follows the pointer.
+    if (devtools_open && !pages_in_engines && (x != from_x || y != from_y) && (hover == Hover::DevtoolsTree || hover == Hover::DevtoolsPanel))
+        dirty.mark();
+    point_devtools(x, y);
     if (!menus.empty())
         follow_pointer_in_menus(from_x, from_y);
     tell_page_pointer(x, y);

@@ -41,6 +41,10 @@ enum class Icon {
     Home, // a house: its roof, its walls and its door
     Pause, // two upright bars: a download held up
     Play, // a triangle pointing right: gone on with
+    Pick, // a frame with an arrow at its corner: choose an element of the page
+    Inspect, // two angle brackets: the page as it was written
+    Prompt, // a window with a prompt in it: the console
+    Trash, // a bin with its lid
 };
 
 // The icon `size` device px square, centered in `box`, in `color`.

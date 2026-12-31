@@ -67,15 +67,13 @@ ChromeLayout Browser::Impl::layout_chrome() const
         c.content.width -= wide;
     }
     if (devtools_open && !pages_in_engines) {
-        // The panel takes the bottom of the content: the tree left, the
-        // inspected element's box and style right.
-        int const tools = std::min(t.devtools_height, c.content.height / 2);
+        // The panel takes the bottom of the content.
+        int const tools = devtools_height_in(c.content.height);
         c.devtools = Rect { 0, c.content.bottom() - tools, width, tools };
         c.content.height -= tools;
-        int const tree_width = width * 55 / 100;
-        c.devtools_tree = Rect { 0, c.devtools.y + t.border_width, tree_width, tools - t.border_width };
-        c.devtools_styles = Rect { tree_width + t.padding, c.devtools.y + t.border_width + t.padding / 2,
-            std::max(0, width - tree_width - 2 * t.padding), tools - t.border_width };
+        DevtoolsPlaces const places = devtools_places(c.devtools);
+        c.devtools_tree = places.tree;
+        c.devtools_styles = places.rules;
     }
     // (Where the pages are in engines, the words at a page's foot are
     // its engine's to say, in the page's picture.)
@@ -2248,32 +2246,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                     size, t.hint_text, true);
             }
         }
-        if (devtools_open && tab->inspected) {
-            // The inspected element's box, or the runs of an inline one.
-            if (dom::Element const* const element = element_of(tab->inspected)) {
-                if (layout::Fragment const* const box = fragment_for(tab->layout.root, element)) {
-                    top().fill_rect(Rect { static_cast<int>(box->x + 0.5f),
-                                          static_cast<int>(box->y - static_cast<float>(tab->scroll_y) + 0.5f),
-                                          static_cast<int>(box->width + 0.5f),
-                                          static_cast<int>(box->height + 0.5f) },
-                        t.selection);
-                } else {
-                    for (std::size_t i = 0; i < tab->runs.size(); ++i) {
-                        layout::TextRun const& run = *tab->runs[i];
-                        bool inside = false;
-                        for (dom::Node const* node = run.element; node; node = node->parent()) {
-                            if (node == element) {
-                                inside = true;
-                                break;
-                            }
-                        }
-                        if (inside)
-                            paint_bands(top(), *tab, TextPosition { i, 0 },
-                                TextPosition { i, run.text.size() }, t.selection);
-                    }
-                }
-            }
-        }
+        paint_devtools_overlay(top(), *tab);
         int const page_height = static_cast<int>(tab->layout.page_height + 0.5f);
         std::optional<Rect> thumb_rect;
         Color thumb_paint;
@@ -2443,6 +2416,8 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             scrolled->max_scroll = reach;
             scrolled->wheels_applied = wheels_applied;
             wheel_regions(*tab, scrolled->wheel_regions, scrolled->wheel_everywhere);
+            if (!c.devtools.is_empty())
+                scrolled->page_foot = c.content.height;
             painted_scroll = std::move(scrolled);
             painted_in_parts = painter != nullptr;
         }
@@ -2450,48 +2425,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             frame.blit(content, c.content.x, c.content.y);
     }
 
-    // Devtools panel: the tree on the left, the inspected element's box
-    // and style on the right.
-    if (devtools_open && !pages_in_engines) {
-        frame.fill_rect(c.devtools, t.chrome_background);
-        frame.fill_rect(Rect { 0, c.devtools.y, width, t.border_width }, t.chrome_border);
-        frame.fill_rect(Rect { c.devtools_styles.x - t.padding, c.devtools.y, t.border_width,
-                            c.devtools.height },
-            t.chrome_border);
-        float const size = t.status_font_size;
-        if (tab && tab->document) {
-            std::vector<TreeLine> lines;
-            build_tree(*tab->document, 0, lines);
-            int const visible = std::max(0, c.devtools_tree.height / tree_line_height);
-            for (int i = 0; i < visible; ++i) {
-                auto const index = static_cast<std::size_t>(tab->tree_scroll + i);
-                if (index >= lines.size())
-                    break;
-                TreeLine const& line = lines[index];
-                Rect const row { c.devtools_tree.x, c.devtools_tree.y + i * tree_line_height,
-                    c.devtools_tree.width, tree_line_height };
-                if (line.node == tab->inspected)
-                    frame.fill_rect(row, t.tab_active_background);
-                float const x = static_cast<float>(row.x + t.padding + line.depth * 12);
-                float const room = static_cast<float>(row.right() - t.padding) - x;
-                draw_text(frame, ellipsize(decode_utf8(line.text), room, size), x,
-                    centered_baseline(row, size), size,
-                    line.node->is_element() ? t.chrome_text : t.chrome_text_muted);
-            }
-            std::vector<std::string> const details = style_lines(*tab);
-            for (std::size_t i = 0; i < details.size(); ++i) {
-                Rect const row { c.devtools_styles.x,
-                    c.devtools_styles.y + static_cast<int>(i) * tree_line_height,
-                    c.devtools_styles.width, tree_line_height };
-                if (row.bottom() > c.devtools.bottom())
-                    break;
-                draw_text(frame,
-                    ellipsize(decode_utf8(details[i]), static_cast<float>(row.width - t.padding), size),
-                    static_cast<float>(row.x), centered_baseline(row, size), size,
-                    i == 0 ? t.chrome_text : t.chrome_text_muted);
-            }
-        }
-    }
+    lay_out_devtools(&frame);
 
     // What the address bar offers, over the page under the bar: a row
     // each — what it is, by its icon; what it is called; and, dimmer,

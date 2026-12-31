@@ -402,6 +402,7 @@ add_library(sashfold_core STATIC
   src/ui/BrowserBookmarks.cpp
   src/ui/BrowserClipboard.cpp
   src/ui/BrowserControls.cpp
+  src/ui/BrowserDevtools.cpp
   src/ui/BrowserDownloads.cpp
   src/ui/BrowserDrag.cpp
   src/ui/BrowserEngines.cpp

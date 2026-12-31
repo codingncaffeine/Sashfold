@@ -821,6 +821,7 @@ struct Browser::Impl {
         std::size_t current_match = 0;
         dom::Node const* inspected = nullptr; // devtools: the node under inspection
         int tree_scroll = 0; // devtools: the first tree line shown
+        std::unordered_set<dom::Node const*> tree_toggled; // devtools: the elements folded or unfolded by hand
         bool images_owed = false; // pictures left for a later pass, taken on the next tick
         std::optional<Navigating> navigating; // a load on its way, the tab showing what it showed
         // How often the list of downloads had changed when this tab's
@@ -1150,6 +1151,9 @@ struct Browser::Impl {
         // or everywhere.
         std::vector<Rect> wheel_regions;
         bool wheel_everywhere = false;
+        // The view px at which the page ends and the developer tools begin,
+        // which scroll by their own.
+        int page_foot = std::numeric_limits<int>::max();
     };
 
     // The parts laid over one another, as the window lays them, where the page
@@ -1347,6 +1351,7 @@ struct Browser::Impl {
         std::optional<platform::CaretBlink> caret_blink_fixed;
         std::shared_ptr<SpellService> spell;
         bool devtools_open = false;
+        int devtools_height = 0;
         bool find_open = false;
         std::string find_query;
         Bookmarks bookmarks;
@@ -1575,7 +1580,8 @@ struct Browser::Impl {
         PermissionClose,
         PermissionBar, // the bar itself, off its buttons
         DevtoolsTree,
-        DevtoolsStyles,
+        DevtoolsPanel,
+        DevtoolsEdge, // its top edge, which is dragged
         Content,
         Minimize,
         Maximize,
@@ -6097,51 +6103,111 @@ struct Browser::Impl {
 
     void paste_content(platform::ClipboardContent const& pasted);
 
-    // --- Devtools --------------------------------------------------------------------
+    // --- Devtools (BrowserDevtools.cpp) ----------------------------------------------
 
-    static constexpr int tree_line_height = 16;
+    enum class DevtoolsPane : std::uint8_t { Inspector, Console };
+    enum class DevtoolsSide : std::uint8_t { Styles, Layout, Computed };
+    enum class DevtoolsFocus : std::uint8_t { None, Tree, Search, Filter, Input };
+    struct DevtoolsField {
+        std::string text;
+        std::size_t caret = 0; // bytes into it
+        bool select_all = false;
+    };
+    struct Devtools {
+        DevtoolsPane pane = DevtoolsPane::Inspector;
+        DevtoolsSide side = DevtoolsSide::Styles;
+        DevtoolsFocus focus = DevtoolsFocus::None; // what of the panel has the keyboard
+        int height = 0; // as the reader dragged it, CSS px; 0 is the theme's
+        bool resizing = false;
+        int held = 0; // how far under the edge the drag took hold, so that the edge does not jump to the pointer
+        bool picking = false; // the next press on the page inspects what is there
+        dom::Node const* pointed = nullptr; // what the page shows an outline of: only while it is pointed at
+        DevtoolsField search; // the tree's
+        DevtoolsField filter; // the console's
+        DevtoolsField input;
+        std::vector<std::string> said; // the lines run, oldest first
+        std::size_t said_at = 0;
+        int tree_travel = 0; // px turned that made no whole line yet
+        int styles_scroll = 0, styles_reach = 0;
+        int side_scroll = 0, side_reach = 0;
+        int console_back = 0, console_reach = 0; // px up from the last line
+    };
+    Devtools devtools;
 
+    enum class TreeInk : std::uint8_t { Mark, Tag, Attribute, Value, Words, Quiet };
     struct TreeLine {
         int depth;
         dom::Node const* node;
-        std::string text;
+        std::vector<std::pair<std::string, TreeInk>> parts;
+        bool holds; // it has lines of its own, shown or folded away
+        bool open;
+        bool closes; // the closing tag of an element that is open
+    };
+    // What a point of the panel is.
+    struct DevtoolsSpot {
+        enum class What : std::uint8_t {
+            Pick, Close, Pane, Side, WideSide, Search, Filter, Input, ClearConsole, ConsoleList, Line, Twisty, Crumb, Rules, SideBody,
+        };
+        Rect box;
+        What what;
+        std::size_t index = 0;
+        dom::Node const* node = nullptr;
+    };
+    std::vector<DevtoolsSpot> devtools_spots; // as last laid out, the uppermost last
+    struct DevtoolsPlaces {
+        Rect tabs, tools, tree, crumbs, rules_head, rules, side_head, side, list, input;
+        bool wide = false; // the rules in a column of their own
     };
 
-    // The document as an outline: elements with their id and class, text
-    // nodes as short quotes.
-    static void build_tree(dom::Node const& node, int depth, std::vector<TreeLine>& lines);
+    // The parts of a box as the page's outline and the panel's diagram color
+    // them. They lie over a page, which no theme colors.
+    static constexpr Color devtools_margin = Color::rgba(0xf2, 0x9a, 0x4a, 0x80);
+    static constexpr Color devtools_border = Color::rgba(0xf5, 0xcf, 0x5a, 0x90);
+    static constexpr Color devtools_padding = Color::rgba(0x7c, 0xc4, 0x7f, 0x80);
+    static constexpr Color devtools_content = Color::rgba(0x6a, 0xa6, 0xf0, 0x80);
+
+    // html and body are open until they are folded, all else the other way.
+    static bool tree_open(Tab const& tab, dom::Element const& element);
+    static void build_tree(Tab const& tab, dom::Node const& node, int depth, std::vector<TreeLine>& lines);
+    std::vector<TreeLine> tree_lines(Tab const& tab) const;
 
     // The nearest element: the node itself, or a text node's parent.
     static dom::Element const* element_of(dom::Node const* node);
-
     // "tag#id.class.class" for the nearest element.
     static std::string node_summary(dom::Node const* node);
-
-    static layout::Fragment const* fragment_for(layout::Fragment const& fragment,
-        dom::Element const* target);
-
+    static layout::Fragment const* fragment_for(layout::Fragment const& fragment, dom::Element const* target);
     static std::string number_text(float value);
 
-    static std::string length_text(css::LengthPercent const& length);
-
-    static std::string color_text(Color color);
-
-    static char const* overflow_text(css::Overflow overflow);
-
-    static char const* display_text(css::Display display);
-
-    // What the styles pane says about the inspected node.
-    std::vector<std::string> style_lines(Tab const& tab) const;
-
-    // Selects a node, keeping its line in view.
+    // Selects a node, opening what it is in and keeping its line in view.
     void inspect(Tab& tab, dom::Node const* node);
-
-    // The element under a window point: what is uppermost there.
-    void inspect_at(Tab& tab, int x, int y);
-
+    void inspect_body(Tab& tab);
     void inspect_page_point(Tab& tab, float px, float py);
+    // The press that ends picking: the element under a window point.
+    void pick_at(Tab& tab, int x, int y);
+    // The pointer moved: what it is over, on the page while picking or in
+    // the tree, is outlined on the page.
+    void point_devtools(int x, int y);
+    void start_picking();
 
-    void inspect_tree_line(Tab& tab, int y);
+    int devtools_px(int css) const;
+    int devtools_row() const;
+    int devtools_height_in(int content_height) const;
+    DevtoolsPlaces devtools_places(Rect const& panel) const;
+    // Lays the panel out into devtools_spots, drawing it when `onto` is given.
+    void lay_out_devtools(Bitmap* onto);
+    std::optional<DevtoolsSpot> devtools_spot(int x, int y);
+    void paint_devtools_overlay(Bitmap& page, Tab const& tab);
+    std::vector<std::size_t> console_shown(Tab const& tab) const;
+    std::vector<dom::Element const*> devtools_matches(Tab const& tab) const;
+    void devtools_search_step(Tab& tab, int by);
+
+    void press_devtools(int x, int y);
+    void drag_devtools(int y);
+    void scroll_devtools(int x, int y, int delta);
+    DevtoolsField* devtools_field(); // the one being typed in
+    bool type_into_devtools(std::string_view text);
+    bool devtools_key(KeyEvent const& key);
+    void run_console_input(Tab& tab);
 
     void toggle_devtools() { set_devtools(!devtools_open); }
 
@@ -6150,6 +6216,8 @@ struct Browser::Impl {
     // shell that keeps the chrome says which way it is, and a page that
     // opens it (Inspect, in its own menu) says so to the shell.
     void set_devtools(bool open);
+    // Its height and the pane shown, told to the shell and the other pages.
+    void share_devtools();
 
     // --- Keyboard link-hints ---------------------------------------------------------
 

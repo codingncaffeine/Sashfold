@@ -10,7 +10,7 @@ themes-folder
 themes-gallery ../fixtures/themes/amo-search.json
 open about:themes
 assert-title Themes
-assert-text Yours
+assert-text Your themes
 assert-text Solarized Dark
 assert-text Sample Fox
 assert-text by A Fox
@@ -23,7 +23,7 @@ assert-text Page 1 of 3
 assert-theme Sashfold
 
 # The first card's "Put on".
-click 100 540
+click-text Put
 assert-url about:themes
 assert-theme Sample Fox
 assert-pixel 759 0 #203040

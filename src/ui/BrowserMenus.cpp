@@ -1122,9 +1122,9 @@ void Browser::Impl::open_main_menu()
     items.push_back(std::move(settings));
     items.push_back(menu_item("Command palette", "Ctrl+Shift+P", [this] { open_palette({}); }));
     items.push_back({});
-    MenuItem devtools = menu_item("Developer tools", "F12", [this] { toggle_devtools(); });
-    devtools.checked = devtools_open;
-    items.push_back(std::move(devtools));
+    MenuItem tools_row = menu_item("Developer tools", "F12", [this] { toggle_devtools(); });
+    tools_row.checked = devtools_open;
+    items.push_back(std::move(tools_row));
     items.push_back(menu_item("View page source", "Ctrl+U", [this] { view_source(); }, can_view_source()));
     items.push_back({});
     items.push_back(menu_item("About Sashfold", {}, [this] {

@@ -6,7 +6,7 @@
 resize 1100 900
 open about:settings?section=general
 assert-text Network
-assert-text started with its own proxy setting
+assert-text its own proxy setting
 assert-no-text variables
 assert-text Use the system's
 

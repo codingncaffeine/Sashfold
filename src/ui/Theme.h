@@ -55,6 +55,16 @@ Color apply_tint(Color color, HslTint const& tint);
 // title bar. A theme that wants its frame the same either way names it so.
 Color inactive_frame_of(Color frame);
 
+// The colors code is written in, light ones for a dark ground and dark ones
+// for a light one.
+struct CodeColors {
+    Color tag;
+    Color attribute;
+    Color value;
+    Color warning;
+};
+CodeColors code_colors_on(Color ground);
+
 // How the tabs sit in their strip. Attached, a tab's foot runs into the
 // toolbar and only its top corners are round — the tab in front and the
 // toolbar are one surface, as Chrome draws them. Floating, a tab is a pill
@@ -119,6 +129,25 @@ struct Theme {
     Color side_panel_background = Color::rgb(0x1f, 0x22, 0x28); // chrome-background
     Color side_panel_text = Color::rgb(0xe6, 0xe8, 0xec); // chrome-text
     Color side_panel_border = Color::rgb(0x3a, 0x40, 0x4b); // address-border
+    // The developer tools under the page: their ground, the bars across it,
+    // their words, the line of the tree that is chosen and what the pointer
+    // is over.
+    Color devtools_background = Color::rgb(0x1f, 0x22, 0x28); // chrome-background
+    Color devtools_toolbar = Color::rgb(0x2c, 0x31, 0x3a); // tab-active-background
+    Color devtools_border = Color::rgb(0x3a, 0x40, 0x4b); // address-border
+    Color devtools_text = Color::rgb(0xe6, 0xe8, 0xec); // chrome-text
+    Color devtools_text_muted = Color::rgb(0x8f, 0x96, 0xa3); // chrome-text-muted
+    Color devtools_accent = Color::rgb(0x5b, 0x9c, 0xf6); // accent
+    Color devtools_selection = Color::rgba(0x5b, 0x9c, 0xf6, 0x66); // selection
+    Color devtools_hover = Color::rgb(0x33, 0x39, 0x44); // button-hover-background
+    Color devtools_error = Color::rgb(0xe0, 0x6c, 0x5c); // insecure-indicator
+    // And the colors code is written in there. Unsaid, they are the light set
+    // or the dark one of code_colors_on(devtools-background), so that code
+    // can be read on whatever ground a theme gives it.
+    Color devtools_tag = Color::rgb(0x7c, 0xb7, 0xff);
+    Color devtools_attribute = Color::rgb(0xd3, 0xa6, 0xff);
+    Color devtools_value = Color::rgb(0x8f, 0xd6, 0xa4);
+    Color devtools_warning = Color::rgb(0xf2, 0xc1, 0x4e);
     // The toolbar apart from the tab that is in front, and its buttons'
     // glyphs apart from the chrome's text: toolbar and icons (Chrome's
     // toolbar and toolbar_button_icon).
@@ -198,7 +227,7 @@ struct Theme {
     int border_width = 1;
     int status_height = 22;
     int find_height = 36;
-    int devtools_height = 220;
+    int devtools_height = 320;
     int scroll_step = 60;
     int tab_icon_size = 16; // a page's icon in its tab, drawn before the title
 

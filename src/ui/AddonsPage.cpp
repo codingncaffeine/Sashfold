@@ -12,9 +12,14 @@ std::string escaped(std::string_view text)
 }
 
 constexpr std::string_view piece_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M6.2 2.5h3.6v2.1a1.4 1.4 0 1 0 2.2 1.2h1.5v7.7h-11v-3.2a1.5 1.5 0 1 0 0-2.9V4.6h3.7z" fill="none" stroke="#5a6f96" stroke-width="1.2" stroke-linejoin="round"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M6.2 2.5h3.6v2.1a1.4 1.4 0 1 0 2.2 1.2h1.5v7.7h-11v-3.2a1.5 1.5 0 1 0 0-2.9V4.6h3.7z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>)";
 constexpr std::string_view large_piece
-    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M6.2 2.5h3.6v2.1a1.4 1.4 0 1 0 2.2 1.2h1.5v7.7h-11v-3.2a1.5 1.5 0 1 0 0-2.9V4.6h3.7z" fill="none" stroke="#c3c9d4" stroke-width="0.8" stroke-linejoin="round"/></svg>)";
+    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M6.2 2.5h3.6v2.1a1.4 1.4 0 1 0 2.2 1.2h1.5v7.7h-11v-3.2a1.5 1.5 0 1 0 0-2.9V4.6h3.7z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round"/></svg>)";
+constexpr std::string_view plain_face
+    = R"(<svg class="face" width="36" height="36" viewBox="0 0 16 16"><path d="M6.2 2.5h3.6v2.1a1.4 1.4 0 1 0 2.2 1.2h1.5v7.7h-11v-3.2a1.5 1.5 0 1 0 0-2.9V4.6h3.7z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round"/></svg>)";
+
+constexpr std::string_view brush_icon
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M13.8 2.200L7 9M13.800 2.200c-3 1-6 3.300-8 5.600l1.700 1.700c2.300-2 5.300-4.300 6.300-7.300zM5.300 8.600c-1.700 0-2.500 1-2.700 2.400c-.1 1-.4 1.700-1.100 2.300c2.200.6 5-.1 5.300-2.900"/></svg>)";
 
 std::string asking(std::string_view what, std::string_view id)
 {
@@ -42,6 +47,20 @@ std::string origin_words(ext::Installed const& entry)
         break;
     }
     return words;
+}
+
+// Its own picture, or the piece that stands for one that brings none.
+std::string picture_of(AddonsPageContent const& content, std::string const& id)
+{
+    if (auto const found = content.icons.find(id); found != content.icons.end())
+        return "<img class=\"face\" alt=\"\" src=\"" + escaped(found->second) + "\">";
+    return std::string(plain_face);
+}
+
+std::string toggle(bool on, std::string const& label, std::string const& address)
+{
+    return "<a class=\"switch" + std::string(on ? " on" : "") + "\" role=\"switch\" aria-checked=\"" + (on ? "true" : "false") + "\" aria-label=\""
+        + escaped(label) + "\" href=\"" + escaped(address) + "\"><span class=\"knob\"></span></a>";
 }
 
 }
@@ -86,6 +105,9 @@ AddonsRequest addons_request_of(std::optional<std::string> const& url_query)
     return request;
 }
 
+std::string addons_piece_icon() { return std::string(piece_icon); }
+std::string addons_brush_icon() { return std::string(brush_icon); }
+
 std::string addons_install_address(std::string_view path)
 {
     return "about:addons?install=" + encode_query_value(path);
@@ -127,56 +149,37 @@ std::string addons_page(AddonsPageContent const& content)
         body += "<p><a class=\"button primary\" href=\"about:addons?accept=" + token + "\">Add</a> <a class=\"button\" href=\"about:addons?decline="
             + token + "\">Cancel</a></p></div>\n";
     }
-    if (!content.runs) {
-        body += "<p class=\"notice\">Extensions run here: their background, their toolbar buttons, their own pages, and their scripts in "
-                "the pages you visit. They can also block and change what those pages load.</p>\n";
-    }
-
     std::size_t on = 0;
     for (ext::Installed const& entry : content.extensions)
         on += entry.enabled ? 1 : 0;
     body += "<div class=\"panes\">\n<div class=\"side\"><div class=\"card places\">\n";
     body += "<a class=\"place here\" href=\"about:addons\">" + std::string(piece_icon)
         + "<span class=\"label\">Extensions</span><span class=\"count\">" + std::to_string(content.extensions.size()) + "</span></a>\n";
-    body += "<a class=\"place\" href=\"about:themes\"><span class=\"label\">Themes</span></a>\n</div>\n";
-    body += "<div class=\"card pad\"><h3>Add one</h3>"
-            "<p class=\"hint\" style=\"margin: 0\">Extensions made for Firefox (.xpi) and for Chrome (.crx) both install here.</p>"
-            "<form action=\"about:addons\"><input name=\"from\" placeholder=\"An add-on\xE2\x80\x99s address at either store\">"
-            "<button>Get it</button></form>"
-            "<p class=\"hint\">Paste the address of its page at addons.mozilla.org or at the Chrome Web Store.</p>"
-            "<p><a class=\"button\" href=\"about:addons?choose=file\">Install from a file\xE2\x80\xA6</a></p>"
-            "<p><a href=\"about:addons?choose=folder\">Load a folder, for development\xE2\x80\xA6</a></p>"
-            "<p class=\"hint\">A Chrome package's signature is checked before it is installed. "
-            "A package that was changed after it was signed is refused.</p></div>\n"
-            "<div class=\"card pad\"><h3>Private tabs</h3><p class=\"hint\" style=\"margin: 0\">An extension stays out of private tabs "
-            "until you allow it there. One that is allowed can see what you do in them.</p></div>\n</div>\n";
+    body += "<a class=\"place\" href=\"about:themes\">" + std::string(brush_icon) + "<span class=\"label\">Themes</span></a>\n</div>\n</div>\n";
 
-    body += "<div class=\"main card\">\n";
+    body += "<div class=\"main\">\n<div class=\"card add\"><h3>Add an extension</h3>"
+            "<form action=\"about:addons\"><input name=\"from\" aria-label=\"The address of an extension\" "
+            "placeholder=\"Paste its address from addons.mozilla.org or the Chrome Web Store\"><button class=\"primary\">Get it</button></form>"
+            "<div class=\"hint\">Extensions made for Firefox and for Chrome both work here.</div>"
+            "<div class=\"ways\"><a class=\"button\" href=\"about:addons?choose=file\">Install from a file\xE2\x80\xA6</a>"
+            "<a class=\"button\" href=\"about:addons?choose=folder\">Load a folder\xE2\x80\xA6</a></div></div>\n";
     if (!content.extensions.empty()) {
-        body += "<div class=\"head\"><h2>" + std::string(piece_icon) + " Extensions</h2><span class=\"tools\"><span class=\"muted\">"
-            + std::to_string(on) + " of " + std::to_string(content.extensions.size()) + " on</span></span></div>\n";
+        body += "<div class=\"head\"><h2>Installed</h2><span class=\"tools\"><span class=\"muted\">" + std::to_string(on) + " of "
+            + std::to_string(content.extensions.size()) + " on</span></span></div>\n";
     } else {
-        body += "<div class=\"empty\">" + std::string(large_piece)
-            + "<p>No extensions are installed.</p><p class=\"muted\">Install one from a file you have downloaded, or load a folder you are working on.</p></div>\n";
+        body += "<div class=\"card empty\">" + std::string(large_piece)
+            + "<p>No extensions are installed.</p><p class=\"muted\">The ones you add are listed here.</p></div>\n";
     }
     for (ext::Installed const& entry : content.extensions) {
         bool const asked = content.removing && content.removing->id == entry.id;
-        body += "<div class=\"item addon" + std::string(asked ? " asked" : "") + "\">" + std::string(piece_icon) + "<div class=\"what\">";
-        body += "<div class=\"line\"><span class=\"name" + std::string(entry.enabled ? "" : " gone") + "\">" + escaped(entry.name)
-            + "</span> <span class=\"muted\">" + escaped(entry.version) + "</span><span class=\"state" + std::string(entry.enabled ? " on" : "")
-            + "\">" + (entry.enabled ? "On" : "Off") + "</span></div>";
+        body += "<div class=\"card addon" + std::string(asked ? " asked" : "") + std::string(entry.enabled ? "" : " off") + "\"><div class=\"about\">"
+            + picture_of(content, entry.id) + "<div class=\"what\"><div class=\"line\"><span class=\"name\">" + escaped(entry.name)
+            + "</span><span class=\"version\">" + escaped(entry.version) + "</span></div>";
         if (!entry.description.empty())
             body += "<div class=\"sub\">" + escaped(entry.description) + "</div>";
         body += "<div class=\"sub path\">" + escaped(origin_words(entry));
         if (entry.unpacked())
             body += " \xC2\xB7 " + escaped(entry.path);
-        body += "</div><div class=\"sub path\">";
-        if (entry.private_refused)
-            body += "Does not work in private tabs: its maker rules them out.";
-        else if (entry.private_allowed)
-            body += "Works in private tabs too.";
-        else
-            body += "Kept out of private tabs.";
         body += "</div>";
         // What the reader let it have since, where that is anything they were asked about.
         if (std::vector<std::string> const since = ext::access_warnings(entry.granted); !since.empty()) {
@@ -185,46 +188,51 @@ std::string addons_page(AddonsPageContent const& content)
                 body += (i ? "; " : "") + escaped(since[i]);
             body += ". <a href=\"" + escaped(asking("take-back", entry.id)) + "\">Take that back</a></div>";
         }
+        body += "</div>" + toggle(entry.enabled, "Use " + entry.name, asking(entry.enabled ? "off" : "on", entry.id)) + "</div>";
         if (asked) {
-            body += "<div class=\"acts\"><span class=\"sure\">Remove " + escaped(entry.name) + "? What it has stored goes with it.</span> "
+            body += "<div class=\"acts\"><span class=\"sure\">Remove " + escaped(entry.name) + "? What it has stored goes with it.</span>"
                 "<a class=\"button danger\" href=\"" + escaped(asking("remove", entry.id) + "&sure=1") + "\">Remove</a>"
                 "<a class=\"button\" href=\"about:addons\">Cancel</a></div>";
         } else {
-            body += "<div class=\"acts\">";
-            body += entry.enabled ? "<a class=\"button\" href=\"" + escaped(asking("off", entry.id)) + "\">Turn off</a>"
-                                  : "<a class=\"button\" href=\"" + escaped(asking("on", entry.id)) + "\">Turn on</a>";
-            if (!entry.private_refused) {
-                body += entry.private_allowed
-                    ? "<a class=\"button\" href=\"" + escaped(asking("private-off", entry.id)) + "\">Keep out of private tabs</a>"
-                    : "<a class=\"button\" href=\"" + escaped(asking("private-on", entry.id)) + "\">Allow in private tabs</a>";
-            }
+            body += "<div class=\"acts\"><span class=\"private\">";
+            if (entry.private_refused)
+                body += "Does not work in private tabs: its maker rules them out.";
+            else
+                body += toggle(entry.private_allowed, "Allow in private tabs", asking(entry.private_allowed ? "private-off" : "private-on", entry.id))
+                    + "<span>Allow in private tabs</span>";
+            body += "</span>";
             if (entry.enabled && !entry.options_page.empty())
                 body += "<a class=\"button\" href=\"" + escaped(entry.base_address() + entry.options_page) + "\">Options</a>";
             if (entry.unpacked())
                 body += "<a class=\"button\" href=\"" + escaped(addons_install_address(entry.path) + "&sure=1") + "\">Reload</a>";
             body += "<a class=\"button danger\" href=\"" + escaped(asking("remove", entry.id)) + "\">Remove</a></div>";
         }
-        body += "</div></div>\n";
+        body += "</div>\n";
     }
     body += "</div>\n</div>\n";
-    // The list's rows here are taller than the other managers': what is said
-    // of an extension wraps, and what can be done with it sits under it.
     static constexpr std::string_view own_style = R"(<style>
-.item.addon { align-items: flex-start; padding: 16px 20px 16px 20px }
-.item.addon .ico { margin-top: 3px }
-.addon .line { display: flex; align-items: baseline; gap: 8px }
-.addon .name { display: inline; overflow: visible; font-weight: 600 }
+.main > .head { padding: 0 4px 12px 4px; border-bottom: 0 }
+.addon .about { display: flex; align-items: flex-start; gap: 16px; padding: 18px 20px 16px 20px }
+.addon .face { flex: none; width: 36px; height: 36px }
+.addon svg.face { color: var(--faint) }
+.addon.off .face, .addon.off .what { opacity: 0.6 }
+.addon .line { display: flex; align-items: baseline; gap: 8px; margin: 0 }
+.addon .name { font-size: 15px; font-weight: 600 }
+.addon .version { font-size: 12px; color: var(--faint) }
 .addon .sub { white-space: normal; margin-top: 2px }
-.addon .state { margin-left: auto; font-size: 12px; padding: 1px 9px; border-radius: 10px; background-color: #eceef2; color: #5d6470 }
-.addon .state.on { background-color: #e3f1e3; color: #2c6b2c }
-.addon .acts { margin-top: 10px }
-.addon .acts a.button { padding: 4px 11px; font-size: 13px; margin: 0 8px 0 0 }
-.addon .sure { font-size: 13px; color: #a5342a; margin-right: 8px }
-.offer { margin: 0 0 20px 0; border-color: #1f5fbf }
+.addon .acts { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line) }
+.addon .acts a.button { padding: 4px 12px; font-size: 13px }
+.addon .private { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted) }
+.addon .sure { flex: 1; min-width: 0 }
+.addon.asked { border-color: var(--bad-line) }
+.addon.asked .acts { background-color: var(--bad-soft) }
+.add { padding: 20px }
+.add form { display: flex; gap: 8px; margin: 0 0 8px 0 }
+.add form input { flex: 1; min-width: 0 }
+.add .ways { display: flex; gap: 8px; margin: 16px 0 0 0 }
+.offer { padding: 20px 24px; border-color: var(--accent) }
 .offer h2 { margin: 0 0 4px 0 }
 .offer ul { margin: 4px 0 12px 0 }
-.side form { display: flex; gap: 6px; margin: 0 0 6px 0 }
-.side form input { flex: 1; min-width: 0 }
 </style>
 )";
     return internal_page("Add-ons", body, std::string(manager_page_style()) + std::string(own_style));

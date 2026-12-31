@@ -38,11 +38,11 @@ std::optional<std::uint64_t> number_of(std::string const& text)
 // The page's own drawings: a tray with an arrow into it, a sheet for a
 // file, and a large tray for a list with nothing in it.
 constexpr std::string_view tray_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v7.5M5 6.8l3 3 3-3M2.5 10.5v3h11v-3" fill="none" stroke="#5a6f96" stroke-width="1.3"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v7.5M5 6.8l3 3 3-3M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>)";
 constexpr std::string_view file_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="#ffffff" stroke="#8a919e" stroke-width="1.2"/><path d="M9.5 1.5v3h3" fill="none" stroke="#8a919e" stroke-width="1.2"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9.5 1.5v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>)";
 constexpr std::string_view large_tray
-    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M8 2v7.5M5 6.8l3 3 3-3M2.5 10.5v3h11v-3" fill="none" stroke="#c3c9d4" stroke-width="0.8"/></svg>)";
+    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M8 2v7.5M5 6.8l3 3 3-3M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>)";
 
 std::string view_query(DownloadsRequest const& view)
 {
@@ -252,12 +252,12 @@ std::string downloads_page(DownloadsPageContent const& content)
     body += "</div>\n</div>\n";
 
     static constexpr std::string_view more_style = R"(<style>
-.name.gone { color: #5d6470 }
+.name.gone { color: var(--muted) }
 .sub.path .sure { font-size: 13px }
-.bar { height: 6px; margin-top: 8px; max-width: 420px; border-radius: 3px; background: #e3e7ee; overflow: hidden }
-.bar .done { height: 6px; border-radius: 3px; background: #3b6fd4 }
-.bar .done.unknown { background: #b9c6e2 }
-.bar .done.held { background: #8a919e }
+.bar { height: 6px; margin-top: 8px; max-width: 420px; border-radius: 3px; background: var(--line); overflow: hidden }
+.bar .done { height: 6px; border-radius: 3px; background: var(--accent) }
+.bar .done.unknown { background: var(--chosen) }
+.bar .done.held { background: var(--faint) }
 </style>)";
     return internal_page("Downloads", body, std::string(manager_page_style()) + std::string(more_style));
 }

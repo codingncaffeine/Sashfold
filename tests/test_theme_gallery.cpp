@@ -121,7 +121,7 @@ int main(int argc, char** argv)
         CHECK(html.find("<script>") == std::string::npos);
         CHECK(html.find("by B&amp;B") != std::string::npos);
         CHECK(html.find("1,234,567 users") != std::string::npos);
-        CHECK(html.find("<a class=puton href=\"https://f.example/a.xpi?x=1&amp;y=2\">Put on</a>") != std::string::npos);
+        CHECK(html.find("<a class=\"button\" href=\"https://f.example/a.xpi?x=1&amp;y=2\">Put on</a>") != std::string::npos);
         CHECK(html.find("value=\"&quot;quoted&quot;\"") != std::string::npos);
         // The sort in use is said; the others, and the pages either side, keep the words.
         CHECK(html.find("<b>Top rated</b>") != std::string::npos);
@@ -132,7 +132,7 @@ int main(int argc, char** argv)
         // Both stores are named, and Chrome's has its box.
         CHECK(html.find("https://addons.mozilla.org/en-US/firefox/themes/") != std::string::npos);
         CHECK(html.find("https://chromewebstore.google.com/category/themes") != std::string::npos);
-        CHECK(html.find("name=crx") != std::string::npos);
+        CHECK(html.find("name=\"crx\"") != std::string::npos);
 
         ThemesPage none;
         none.gallery_error = "could not connect <now>";

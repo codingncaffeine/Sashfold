@@ -126,7 +126,7 @@ std::string search_choice_page(SearchRequest const& view, std::string_view curre
         body += "<div class=\"item\"><div class=\"what\"><span class=\"name\">" + html_escape(engine.name) + "</span><div class=\"sub\">"
             + html_escape(engine.url) + "</div></div><div class=\"do\">";
         if (chosen)
-            body += "<span class=\"sure\" style=\"color: #174a99\">In use</span>";
+            body += "<span class=\"sure\" style=\"color: var(--chosen-text)\">In use</span>";
         else
             body += "<a class=\"button\" href=\"about:search?use=" + std::string(engine.id) + html_escape(words_field) + "\">Use "
                 + html_escape(engine.name) + "</a>";
@@ -134,7 +134,7 @@ std::string search_choice_page(SearchRequest const& view, std::string_view curre
     }
     if (!current_url.empty() && !listed) {
         body += "<div class=\"item\"><div class=\"what\"><span class=\"name\">" + html_escape(current_name) + "</span><div class=\"sub\">"
-            + html_escape(current_url) + "</div></div><div class=\"do\"><span class=\"sure\" style=\"color: #174a99\">In use</span></div></div>\n";
+            + html_escape(current_url) + "</div></div><div class=\"do\"><span class=\"sure\" style=\"color: var(--chosen-text)\">In use</span></div></div>\n";
     }
     body += "<div class=\"foot\"><p class=\"explain\">";
     body += offered.empty() ? "Your search engine: its name, and the address a search goes to, with <b>%s</b> where the words go. "

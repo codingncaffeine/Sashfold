@@ -8,7 +8,7 @@ extensions-folder
 open about:addons
 assert-title Add-ons
 assert-text No extensions are installed.
-assert-text Extensions run here: their background, their toolbar buttons
+assert-text Paste its address
 
 # A Chrome package: its signature is checked, and the page says who it is.
 install-extension ../fixtures/extensions/sample.crx
@@ -70,22 +70,23 @@ assert-text no extension is installed at that address
 open about:addons
 
 # Out of private tabs until it is let in.
-assert-text Kept out of private tabs.
-click-text Allow
+assert-switch off Allow in private tabs
+click-label Allow in private tabs
 assert-text Sample Notes now works in private tabs too.
-assert-text Works in private tabs too.
+assert-switch on Allow in private tabs
 assert-url about:addons
-# (The first "Keep" on the page is the description's "Keeps".)
-click-text-nth 2 Keep
+click-label Allow in private tabs
 assert-text Sample Notes is kept out of private tabs.
-assert-text Kept out of private tabs.
-click-text Allow
+assert-switch off Allow in private tabs
+click-label Allow in private tabs
 
 # Off and on.
-click-text Turn
+assert-switch on Use Sample Notes
+click-label Use Sample Notes
 assert-text Turned off Sample Notes.
+assert-switch off Use Sample Notes
 assert-text 0 of 1 on
-click-text-nth 2 Turn
+click-label Use Sample Notes
 assert-text Turned on Sample Notes.
 assert-text 1 of 1 on
 
@@ -199,7 +200,7 @@ assert-text 2 of 2 on
 profile-restore extensions.json
 open about:addons
 assert-text 2 of 2 on
-assert-text Works in private tabs too.
+assert-switch on Allow in private tabs
 
 # A developer's folder read again is reloaded where it stands, however its
 # path is written: it is not a second install.

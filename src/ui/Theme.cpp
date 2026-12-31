@@ -53,6 +53,19 @@ constexpr Token<Color> color_tokens[] = {
     { "side-panel-background", &Theme::side_panel_background },
     { "side-panel-text", &Theme::side_panel_text },
     { "side-panel-border", &Theme::side_panel_border },
+    { "devtools-background", &Theme::devtools_background },
+    { "devtools-toolbar", &Theme::devtools_toolbar },
+    { "devtools-border", &Theme::devtools_border },
+    { "devtools-text", &Theme::devtools_text },
+    { "devtools-text-muted", &Theme::devtools_text_muted },
+    { "devtools-accent", &Theme::devtools_accent },
+    { "devtools-selection", &Theme::devtools_selection },
+    { "devtools-hover", &Theme::devtools_hover },
+    { "devtools-error", &Theme::devtools_error },
+    { "devtools-tag", &Theme::devtools_tag },
+    { "devtools-attribute", &Theme::devtools_attribute },
+    { "devtools-value", &Theme::devtools_value },
+    { "devtools-warning", &Theme::devtools_warning },
     { "toolbar-background", &Theme::toolbar_background },
     { "toolbar-icon", &Theme::toolbar_icon },
     { "toolbar-text", &Theme::toolbar_text },
@@ -93,6 +106,15 @@ constexpr Derived derived_colors[] = {
     { "side-panel-background", &Theme::side_panel_background, &Theme::chrome_background },
     { "side-panel-text", &Theme::side_panel_text, &Theme::chrome_text },
     { "side-panel-border", &Theme::side_panel_border, &Theme::address_border },
+    { "devtools-background", &Theme::devtools_background, &Theme::chrome_background },
+    { "devtools-toolbar", &Theme::devtools_toolbar, &Theme::tab_active_background },
+    { "devtools-border", &Theme::devtools_border, &Theme::address_border },
+    { "devtools-text", &Theme::devtools_text, &Theme::chrome_text },
+    { "devtools-text-muted", &Theme::devtools_text_muted, &Theme::chrome_text_muted },
+    { "devtools-accent", &Theme::devtools_accent, &Theme::accent },
+    { "devtools-selection", &Theme::devtools_selection, &Theme::selection },
+    { "devtools-hover", &Theme::devtools_hover, &Theme::button_hover_background },
+    { "devtools-error", &Theme::devtools_error, &Theme::insecure_indicator },
     { "toolbar-background", &Theme::toolbar_background, &Theme::tab_active_background },
     { "toolbar-icon", &Theme::toolbar_icon, &Theme::chrome_text },
     { "toolbar-text", &Theme::toolbar_text, &Theme::chrome_text },
@@ -456,6 +478,14 @@ Color apply_tint(Color color, HslTint const& tint)
     return color;
 }
 
+CodeColors code_colors_on(Color ground)
+{
+    // Whole numbers, so that every machine picks the same set.
+    if (299 * ground.r + 587 * ground.g + 114 * ground.b < 128000)
+        return { Color::rgb(0x7c, 0xb7, 0xff), Color::rgb(0xd3, 0xa6, 0xff), Color::rgb(0x8f, 0xd6, 0xa4), Color::rgb(0xf2, 0xc1, 0x4e) };
+    return { Color::rgb(0x1c, 0x55, 0xb8), Color::rgb(0x84, 0x36, 0xb0), Color::rgb(0x1d, 0x6b, 0x38), Color::rgb(0x8a, 0x58, 0x00) };
+}
+
 Color inactive_frame_of(Color frame)
 {
     // Chrome's own defaults for the frame of a window not in front: for a
@@ -543,6 +573,15 @@ Theme Theme::from_json(std::string_view text, std::vector<std::string>* problems
     // frame of a window not in front is the frame, dimmed.
     if (!names_a_color("chrome-background-inactive"))
         theme.chrome_background_inactive = inactive_frame_of(theme.chrome_background);
+    CodeColors const code = code_colors_on(theme.devtools_background);
+    if (!names_a_color("devtools-tag"))
+        theme.devtools_tag = code.tag;
+    if (!names_a_color("devtools-attribute"))
+        theme.devtools_attribute = code.attribute;
+    if (!names_a_color("devtools-value"))
+        theme.devtools_value = code.value;
+    if (!names_a_color("devtools-warning"))
+        theme.devtools_warning = code.warning;
     read_section(*root, "metrics", metric_tokens,
         [](JsonValue const& value, int& target) -> std::optional<std::string> {
             std::optional<int> const pixels = integer_in(value, 0, 4096);

@@ -3454,6 +3454,19 @@ js::Outcome Realm::run(std::string_view utf8_source, std::string name)
     return outcome;
 }
 
+std::pair<bool, std::string> Realm::run_console_line(std::string_view utf8_source)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::Roots const roots(in.interpreter);
+    Internals::Entry const entry(in);
+    js::Outcome const outcome = in.interpreter.run_script(utf8_source, "console");
+    in.interpreter.root(outcome.value);
+    return { outcome.ok, in.interpreter.describe(outcome.value) };
+}
+
+std::string Realm::css_text(std::vector<css::ComponentValue> const& values) { return css_values_text(values); }
+
 std::optional<std::string> Realm::run_module(std::string_view utf8_source, std::string const& name)
 {
     Internals& in = *m_internals;

@@ -1078,7 +1078,7 @@ bool Browser::Impl::may_scroll_ahead(int px, int py) const
 {
     if (!shown_scroll)
         return true;
-    if (shown_scroll->wheel_everywhere)
+    if (shown_scroll->wheel_everywhere || py >= shown_scroll->page_foot)
         return false;
     int const page_y = py + scrolled_to().value_or(shown_scroll->scroll_y);
     for (Rect const& region : shown_scroll->wheel_regions) {

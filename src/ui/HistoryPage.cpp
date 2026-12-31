@@ -43,13 +43,13 @@ std::string counted(std::size_t count, char const* one, char const* many)
 // The page's own drawings: a clock for the list, a brush for clearing, a
 // sheet for a page, and a large clock for a list with nothing in it.
 constexpr std::string_view clock_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#e8edf6" stroke="#5a6f96" stroke-width="1.2"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#5a6f96" stroke-width="1.2"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>)";
 constexpr std::string_view clear_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.7 9h5.6l.7-9" fill="none" stroke="#5a6f96" stroke-width="1.2"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.7 9h5.6l.7-9" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>)";
 constexpr std::string_view page_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="#ffffff" stroke="#8a919e" stroke-width="1.2"/><path d="M9.5 1.5v3h3" fill="none" stroke="#8a919e" stroke-width="1.2"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9.5 1.5v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>)";
 constexpr std::string_view large_clock
-    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#eef1f6" stroke="#c3c9d4" stroke-width="0.7"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#c3c9d4" stroke-width="0.7"/></svg>)";
+    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="0.7"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="0.7"/></svg>)";
 
 // The list's part of a view's query: its search and its page.
 std::string view_query(HistoryRequest const& view, std::size_t page)
@@ -272,12 +272,12 @@ std::string history_page(HistoryPageContent const& content)
     body += "</div>\n</div>\n";
 
     static constexpr std::string_view more_style = R"(<style>
-.day { padding: 16px 20px 8px 20px; font-size: 14px; font-weight: bold; color: #1d1f24; background-color: #fafbfc; border-bottom: 1px solid #ececf0 }
-.when { flex: none; width: 70px; font-size: 13px; color: #5d6470 }
+.day { padding: 16px 20px 8px 20px; font-size: 14px; font-weight: bold; color: var(--text); background-color: var(--card); border-bottom: 1px solid var(--line) }
+.when { flex: none; width: 70px; font-size: 13px; color: var(--muted) }
 .pages { display: flex; align-items: center; gap: 8px }
 .pages .muted { font-size: 13px; margin: 0 0 0 8px }
 .clear { padding: 18px 20px 20px 20px; border-bottom: 0 }
-.range { display: block; font-size: 14px; color: #1d1f24; margin: 0 0 16px 0 }
+.range { display: block; font-size: 14px; color: var(--text); margin: 0 0 16px 0 }
 .range select { margin: 0 0 0 8px }
 .check { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px 0; font-size: 15px }
 .check input { flex: none; width: 16px; height: 16px; padding: 0; margin: 3px 0 0 0; border-radius: 3px }

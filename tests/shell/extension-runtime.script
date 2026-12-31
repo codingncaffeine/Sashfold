@@ -171,14 +171,14 @@ assert-console elsewhere:{}
 
 # Turned off, its background is gone and its pages answer for nothing.
 open about:addons
-click-text Turn
+click-label Use Runner
 assert-text Turned off Runner.
 open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
 assert-text Runner is turned off
 # Turned on again it starts again, with what it stored still there, and is
 # not told it was installed a second time.
 open about:addons
-click-text Turn
+click-label Use Runner
 assert-text Turned on Runner.
 open chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html
 page-script chrome.storage.local.set({installed: "cleared"}).then(() => chrome.runtime.sendMessage({kind: "echo", text: "again"})).then(r => chrome.storage.local.get(null).then(v => console.log("again:" + r.echo + ":" + v.installed + ":" + v.note)))

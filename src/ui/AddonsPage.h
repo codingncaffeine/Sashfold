@@ -11,6 +11,7 @@
 
 #include "ext/Store.h"
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -55,11 +56,13 @@ struct AddonsPageContent {
     // An extension whose removal is asked and not yet confirmed: its row
     // asks once more, in place of what can be done with it.
     std::optional<ext::Installed> removing;
-    // Whether everything an extension may do is built; while it is not, the
-    // page says above the list what is still missing.
-    bool runs = false;
+    // Their pictures, by identity: the data: address of each that has one.
+    std::map<std::string, std::string> icons;
 };
 
 std::string addons_page(AddonsPageContent const& content);
+// The signs of the two lists beside each other, for the page of themes too.
+std::string addons_piece_icon();
+std::string addons_brush_icon();
 
 }

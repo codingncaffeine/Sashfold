@@ -1449,6 +1449,14 @@ public:
     // its content moved, in CSS px; zero when the point is in no such box.
     std::pair<int, int> box_scroll_at(int x, int y) const;
     std::optional<net::Url> link_at(int x, int y) const;
+    // The page's first box whose element has this aria-label: its center in
+    // the window, and what its aria-checked says.
+    struct Labeled {
+        int x = 0;
+        int y = 0;
+        std::string checked;
+    };
+    std::optional<Labeled> find_labeled(std::string const& label) const;
     // The window-coordinate center of the first text run containing `text`,
     // or, with `nth`, of the one that many such runs after it.
     std::optional<std::pair<int, int>> find_text(std::string const& text, std::size_t nth = 0) const;

@@ -92,13 +92,13 @@ std::string counted(std::size_t count, char const* one, char const* many)
 // The page's own drawings: a folder, a sheet for a page with no icon of its
 // own, a lens, a star.
 constexpr std::string_view folder_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4.5h4.6l1.4 1.5h7v7.5h-13z" fill="#e8edf6" stroke="#5a6f96" stroke-width="1.2"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4.5h4.6l1.4 1.5h7v7.5h-13z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>)";
 constexpr std::string_view page_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="#ffffff" stroke="#8a919e" stroke-width="1.2"/><path d="M9.5 1.5v3h3" fill="none" stroke="#8a919e" stroke-width="1.2"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9.5 1.5v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>)";
 constexpr std::string_view transfer_icon
-    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M4.5 2v9M1.8 8.3l2.7 2.7 2.7-2.7M11.5 14V5M8.8 7.7l2.7-2.7 2.7 2.7" fill="none" stroke="#5a6f96" stroke-width="1.3"/></svg>)";
+    = R"(<svg class="ico" width="16" height="16" viewBox="0 0 16 16"><path d="M4.5 2v9M1.8 8.3l2.7 2.7 2.7-2.7M11.5 14V5M8.8 7.7l2.7-2.7 2.7 2.7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>)";
 constexpr std::string_view star_icon
-    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M8 2.2l1.7 3.9 4.2.4-3.2 2.8 1 4.1L8 11.2l-3.7 2.2 1-4.1L2.1 6.5l4.2-.4z" fill="#eef1f6" stroke="#c3c9d4" stroke-width="0.7"/></svg>)";
+    = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M8 2.2l1.7 3.9 4.2.4-3.2 2.8 1 4.1L8 11.2l-3.7 2.2 1-4.1L2.1 6.5l4.2-.4z" fill="none" stroke="currentColor" stroke-width="0.7"/></svg>)";
 
 char const* order_word(BookmarkOrder order)
 {
@@ -670,10 +670,10 @@ std::string bookmarks_page(Bookmarks const& bookmarks, BookmarksRequest const& v
     // The look the pages that manage something share (ui/InternalPages.h),
     // and a row of choices set side by side, which this page has two of.
     static constexpr std::string_view more_style = R"(<style>
-.inline-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 20px; font-size: 14px; border-bottom: 1px solid #eceef2 }
+.inline-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 20px; font-size: 14px; border-bottom: 1px solid var(--line) }
 .inline-choices.plain { padding: 6px 0 10px; border-bottom: 0 }
 .inline-choices b { font-weight: 600 }
-.item.separator hr { border: 0; border-top: 1px solid #c3c9d4; margin: 6px 0 4px }
+.item.separator hr { border: 0; border-top: 1px solid var(--control-line); margin: 6px 0 4px }
 </style>)";
     return internal_page("Bookmarks", body, std::string(manager_page_style()) + std::string(more_style));
 }

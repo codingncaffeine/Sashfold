@@ -12,15 +12,16 @@ namespace {
 struct Section {
     std::string_view id;
     std::string_view name;
+    std::string_view icon; // what is drawn in a 16 by 16 square, in lines
 };
 constexpr std::array<Section, 7> sections { {
-    { "general", "General" },
-    { "appearance", "Appearance" },
-    { "search", "Search" },
-    { "privacy", "Privacy and security" },
-    { "sites", "Sites" },
-    { "containers", "Containers" },
-    { "profile", "Profile" },
+    { "general", "General", R"(<path d="M2 4.5h6.5M12.5 4.5h1.5M2 11.5h1.5M7.5 11.5H14"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/>)" },
+    { "appearance", "Appearance", R"(<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>)" },
+    { "search", "Search", R"(<circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4L14 14"/>)" },
+    { "privacy", "Privacy and security", R"(<path d="M8 1.8l5.2 2v3.7c0 3.2-2.1 5.6-5.2 6.7c-3.1-1.1-5.2-3.5-5.2-6.7V3.8z"/>)" },
+    { "sites", "Sites", R"(<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c4 3.6 4 8.4 0 12c-4-3.6-4-8.4 0-12"/>)" },
+    { "containers", "Containers", R"(<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>)" },
+    { "profile", "Profile", R"(<circle cx="8" cy="5.2" r="2.9"/><path d="M2.4 14c.5-3 2.7-4.4 5.6-4.4s5.100 1.4 5.600 4.4"/>)" },
 } };
 
 constexpr std::array<std::string_view, 8> colors { "#3b82f6", "#f59e0b", "#22c55e", "#ec4899", "#8b5cf6", "#ef4444", "#14b8a6", "#64748b" };
@@ -120,8 +121,7 @@ public:
     {
         return "<a class=\"switch" + std::string(on ? " on" : "") + "\" role=\"switch\" aria-checked=\"" + (on ? "true" : "false")
             + "\" aria-label=\"" + escaped(label) + "\" href=\""
-            + escaped(asking(m_view, "set=" + std::string(key) + "&to=" + (on ? "off" : "on"))) + "\"><span class=\"knob\"></span><span class=\"state\">"
-            + (on ? "On" : "Off") + "</span></a>";
+            + escaped(asking(m_view, "set=" + std::string(key) + "&to=" + (on ? "off" : "on"))) + "\"><span class=\"knob\"></span></a>";
     }
 
     void add_switch(std::string_view key, bool on, std::string const& name, std::string const& detail, std::string const& more_words = {})
@@ -328,7 +328,7 @@ void general_rows(Page& page, SettingsPageContent const& content)
             "<a class=\"switch" + std::string(content.spelling_on ? " on" : "") + "\" role=\"switch\" aria-checked=\""
                 + (content.spelling_on ? "true" : "false") + "\" aria-label=\"Check spelling as I type\" href=\""
                 + escaped(asking(view, std::string("spelling=") + (content.spelling_on ? "off" : "on")))
-                + "\"><span class=\"knob\"></span><span class=\"state\">" + (content.spelling_on ? "On" : "Off") + "</span></a>",
+                + "\"><span class=\"knob\"></span></a>",
             "spell dictionary");
         if (content.spelling_languages.size() > 1) {
             std::vector<std::pair<std::string, std::string>> languages;
@@ -664,30 +664,20 @@ constexpr std::string_view settings_style = R"(<style>
 .item.tall { display: block }
 .item.tall .do { justify-content: flex-start; max-width: none; margin: 10px 0 2px 0 }
 .sub.wrap { white-space: normal; overflow: visible }
-.group { padding: 14px 20px 8px 20px; font-size: 14px; font-weight: bold; color: #1d1f24; background-color: #fafbfc; border-bottom: 1px solid #ececf0 }
-.note { padding: 12px 20px 12px 20px; font-size: 14px; color: #5d6470; border-bottom: 1px solid #f0f1f4 }
-.switch { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #5d6470; font-size: 13px }
-.switch .knob { display: inline-block; box-sizing: border-box; width: 38px; height: 22px; border-radius: 11px; background-color: #c9ccd3; border: 3px solid #c9ccd3; border-right-width: 19px }
-.switch .knob::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 8px; background-color: #ffffff }
-.switch.on .knob { background-color: #1f5fbf; border-color: #1f5fbf; border-right-width: 3px; border-left-width: 19px }
-.switch.on { color: #174a99 }
-.switch .state { width: 22px }
-.seg { display: flex; flex-wrap: wrap; gap: 6px }
-.seg a, .seg b { display: inline-block; padding: 5px 11px; border: 1px solid #c9ccd3; border-radius: 6px; font-size: 13px; font-weight: normal; text-decoration: none; color: #1d1f24; background-color: #ffffff }
-.item .do .seg a { color: #1d1f24; font-size: 13px }
-.seg a:hover { background-color: #f0f2f6; text-decoration: none }
-.seg b { border-color: #1f5fbf; color: #174a99; background-color: #e6eefb }
+.group { margin: 0 0 8px 0; padding: 0 4px; font-size: 15px; line-height: 24px; font-weight: 600; color: var(--text) }
+.note { padding: 12px 20px; font-size: 13px; line-height: 18px; color: var(--muted); border-bottom: 1px solid var(--line) }
+.note:last-child { border-bottom: 0 }
 .write { display: flex; gap: 8px; margin: 0 }
 .write input { width: 320px }
 .write input.short { width: 150px }
-.inuse { font-size: 13px; color: #174a99 }
-.muted { font-size: 13px; color: #5d6470 }
+.inuse { font-size: 13px; color: var(--chosen-text) }
+.muted { font-size: 13px; color: var(--muted) }
 .swatch { display: inline-block; flex: none; border-radius: 50%; vertical-align: middle }
 .swatches { display: inline-flex; gap: 6px; align-items: center }
 .swatches a, .swatches b { display: inline-block; padding: 2px; border: 2px solid transparent; border-radius: 50%; line-height: 0 }
-.swatches b { border-color: #1d1f24 }
-.swatches a:hover { border-color: #c9ccd3 }
-.notice.problem { background-color: #fdf3f2; border-color: #e6b8b3 }
+.swatches b { border-color: var(--text) }
+.swatches a:hover { border-color: var(--control-line) }
+.notice.problem { background-color: var(--bad-soft); border-color: var(--bad-line) }
 </style>)";
 
 }
@@ -802,11 +792,11 @@ std::string settings_page(SettingsPageContent const& content)
     for (Section const& section : sections) {
         bool const here = !searching && view.section == section.id;
         body += "<a class=\"place" + std::string(here ? " here" : "") + "\" href=\"about:settings"
-            + (section.id == "general" ? std::string() : "?section=" + std::string(section.id)) + "\"><span class=\"label\">" + std::string(section.name)
+            + (section.id == "general" ? std::string() : "?section=" + std::string(section.id)) + "\"><svg class=\"ico\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
+            + std::string(section.icon) + "</svg><span class=\"label\">" + std::string(section.name)
             + "</span></a>\n";
     }
-    body += "</div>\n<div class=\"card pad\"><h3>About settings</h3><p class=\"hint\" style=\"margin: 0\">A change takes effect at once and is "
-            "kept in the profile's settings.json, which stays readable text. Ctrl+, opens this page.</p></div>\n</div>\n";
+    body += "</div>\n</div>\n";
 
     // The words looked for: a row answers when it holds every one of them.
     std::vector<std::string> wanted;
@@ -823,7 +813,7 @@ std::string settings_page(SettingsPageContent const& content)
         }
     }
 
-    body += "<div class=\"main card\">\n";
+    body += "<div class=\"main\">\n";
     std::size_t found = 0;
     std::string listed;
     std::string_view section_shown;
@@ -846,15 +836,19 @@ std::string settings_page(SettingsPageContent const& content)
                         heading = std::string(section.name) + " \xE2\x80\xBA " + heading;
                 }
             }
-            listed += "<div class=\"group\">" + heading + "</div>\n";
+            listed += (listed.empty() ? "" : "</div>\n");
+            listed += "<h2 class=\"group\">" + heading + "</h2>\n<div class=\"card\">\n";
         }
         listed += row.html;
     }
+    if (!listed.empty())
+        listed += "</div>\n";
     if (searching) {
-        body += "<div class=\"head\"><h2>\xE2\x80\x9C" + escaped(view.search) + "\xE2\x80\x9D</h2><span class=\"tools\"><span class=\"muted\">"
+        body += "<div class=\"card\"><div class=\"head\"><h2>\xE2\x80\x9C" + escaped(view.search) + "\xE2\x80\x9D</h2><span class=\"tools\"><span class=\"muted\">"
             + counted(found, "setting", "settings") + " found</span><a href=\"about:settings\">Clear the search</a></span></div>\n";
         if (found == 0)
             body += "<div class=\"empty\"><p>No setting's name or description holds those words.</p></div>\n";
+        body += "</div>\n";
     }
     body += listed;
     body += "</div>\n</div>\n";

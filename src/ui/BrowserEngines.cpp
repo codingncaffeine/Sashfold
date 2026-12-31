@@ -483,6 +483,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         page.caret_blink_fixed = setup->caret_blink_fixed;
         page.spell = setup->spell;
         page.devtools_open = setup->devtools_open;
+        page.devtools.height = setup->devtools_height;
         page.find_open = setup->find_open;
         page.find_query = setup->find_query;
         page.bookmarks = std::move(setup->bookmarks);

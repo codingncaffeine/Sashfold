@@ -145,7 +145,7 @@ assert-profile-file settings.json "search": null
 click-text Privacy
 assert-url about:settings?section=privacy
 assert-profile-file settings.json "global-privacy-control": true
-click-text-nth 1 On
+click-label Tell sites not to sell or share my data
 assert-url about:settings?section=privacy
 assert-profile-file settings.json "global-privacy-control": false
 main-menu
@@ -175,7 +175,7 @@ assert-suggestions again => data:text/html,<title>Again</title>again
 # suggestions off, a visited page is not offered.
 select-tab 1
 click-text-nth 3 Search
-click-text-nth 1 On
+click-label Suggest pages from history
 assert-profile-file settings.json "suggest-history": false
 select-tab 0
 key ctrl+l
@@ -184,7 +184,7 @@ assert-offers [search: agai — Search the web]
 key Escape
 key Escape
 select-tab 1
-click-text-nth 1 Off
+click-label Suggest pages from history
 select-tab 0
 key ctrl+l
 type agai
@@ -276,7 +276,7 @@ menu Settings
 menu Tell sites not to sell or share my data
 assert-profile-file settings.json "global-privacy-control": false
 assert-url about:settings?section=privacy
-click-text-nth 1 Off
+click-label Tell sites not to sell or share my data
 assert-profile-file settings.json "global-privacy-control": true
 
 # The languages pages are asked for: none named, the system's own (a script

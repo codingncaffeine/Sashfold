@@ -1,5 +1,7 @@
 #include "ui/BrowserImpl.h"
 
+#include "core/Base64.h"
+
 namespace sashfold::ui {
 
 std::string Browser::Impl::download_when(std::int64_t at, std::int64_t now) const
@@ -129,6 +131,15 @@ std::string Browser::Impl::addons_document(net::Url const& url, HistoryEntry& en
         }
     }
     content.extensions = extensions->list();
+    for (ext::Installed const& one : content.extensions) {
+        std::shared_ptr<ext::Loaded const> const loaded = extensions->open(one.id);
+        std::string const icon = loaded ? ext::pick_icon(loaded->manifest.icons, 64) : std::string();
+        std::optional<std::vector<std::uint8_t>> const bytes = icon.empty() ? std::nullopt : loaded->package.read(icon, 256u << 10);
+        if (!bytes || bytes->empty())
+            continue;
+        bool const drawn = icon.ends_with(".svg");
+        content.icons[one.id] = std::string(drawn ? "data:image/svg+xml;base64," : "data:image/png;base64,") + base64_encode(*bytes);
+    }
     return addons_page(content);
 }
 

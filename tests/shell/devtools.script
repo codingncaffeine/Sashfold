@@ -1,20 +1,73 @@
-# Devtools: F12 opens a panel under the content with the document's tree
-# and the inspected element's box and style; while it is open a click in
-# the page inspects the element there instead of following links, and the
-# tree names the node. F12 again closes it and clicks navigate once more.
-resize 800 500
-open data:text/html,<title>Devtools</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}</style><div id="main" class="wide box"><p>A paragraph with <a href="data:text/html,Gone">a link</a> inside.</p><ul><li>Item one</li></ul></div>
+# Devtools: F12 opens a panel under the content with the document's tree, the
+# rules of the inspected element, its box and its computed style. The page goes
+# on working beside it: a click follows a link unless the picker is on, which
+# Ctrl+Shift+C or its button turns on for one press. F12 again closes it.
+resize 1100 640
+open data:text/html,<title>Devtools</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}.box{padding:4px 12px;border:2px solid rgb(90,120,200);margin:10px}p{color:teal}div p{color:rgb(120,40,40);margin:6px 0 !important}</style><div id="main" class="wide box"><p style="font-weight:bold">A paragraph with <a href="data:text/html,Gone">a link</a> inside.</p><ul><li>Item one</li></ul></div>
 assert-title Devtools
 assert-inspected
 key f12
+# Opened with nothing picked, it shows the body.
+assert-inspected body
 inspect-text paragraph
 assert-inspected p
 inspect-text Item
 assert-inspected li
+inspect-text paragraph
 assert-golden goldens/devtools.png
+
+# The picker: what is under the pointer is outlined in its parts, and the
+# press inspects it and goes no further.
+key ctrl+shift+c
+move 300 112
+assert-golden goldens/devtools-pick.png 0 76 1100 240
 click-text link
 assert-inspected a
 assert-title Devtools
-key ctrl+shift+i
+
+# The tree from the keyboard: out to what holds the element, folded, and on.
+key left
+assert-inspected p
+key left
+key down
+assert-inspected ul
+key right
+key right
+assert-inspected li
+key escape
+
+# The console: what the page said, and lines run in it.
+page-script console.log("hello from the page"); console.warn("careful"); document.title = "Devtools"
+click 190 374
+type 6 * 7
+key enter
+assert-console input: 6 * 7
+assert-console result: 42
+type document.querySelector("li").textContent = "Changed"
+key enter
+assert-text Changed
+type nothing.here
+key enter
+assert-console error: ReferenceError
+key up
+key up
+key up
+key enter
+assert-console result: 42
+assert-golden goldens/devtools-console.png 0 358 1100 282
+
+# With the picker off a click is the page's again.
 click-text link
 assert-text Gone
+key ctrl+shift+i
+
+# Its top edge is dragged, and the next page has the panel as it was left.
+key f12
+page-script console.log("room " + innerHeight)
+assert-console room 282
+drag 500 359 500 239
+page-script console.log("room " + innerHeight)
+assert-console room 162
+open data:text/html,<title>Next</title>next
+page-script console.log("room " + innerHeight)
+assert-console room 162

@@ -56,7 +56,11 @@ std::string link(SiteRequest const& view, std::string const& what, std::string c
     return "<a class=\"" + std::string(classes) + "\" href=\"" + escaped(asking(view, what)) + "\">" + escaped(label) + "</a>";
 }
 
-std::string group(std::string_view name) { return "<div class=\"group\">" + escaped(name) + "</div>\n"; }
+// A heading, and the card its rows stand in; the card before it is closed.
+std::string group(std::string_view name, bool first = false)
+{
+    return std::string(first ? "" : "</div>\n") + "<h2 class=\"group\">" + escaped(name) + "</h2>\n<div class=\"card\">\n";
+}
 
 std::string note(std::string const& words) { return "<div class=\"note\">" + escaped(words) + "</div>\n"; }
 
@@ -87,7 +91,7 @@ std::string choices(SiteRequest const& view, std::vector<std::pair<std::string, 
 
 std::string connection_rows(SitePageContent::Site const& site, SiteRequest const& view)
 {
-    std::string html = group("Connection");
+    std::string html = group("Connection", true);
     std::string words;
     std::vector<std::string> lines;
     if (site.connection == "secure") {
@@ -361,11 +365,11 @@ std::string site_page(SitePageContent const& content)
         return list_page(content);
     SitePageContent::Site const& site = *content.site;
     SiteRequest const& view = content.view;
-    std::string body = "<div class=\"top\"><h1>" + escaped(site_shown(site.origin))
+    std::string body = "<div class=\"top one\"><h1>" + escaped(site_shown(site.origin))
         + "</h1><span><a class=\"button\" href=\"about:site\">All sites</a></span></div>\n";
     if (!content.notice.empty())
         body += "<p class=\"notice" + std::string(content.problem ? " problem" : "") + "\">" + escaped(content.notice) + "</p>\n";
-    body += "<div class=\"main card\">\n";
+    body += "<div class=\"main\">\n";
     body += connection_rows(site, view);
     body += permission_rows(site, view);
     body += data_rows(site, view);
@@ -375,7 +379,7 @@ std::string site_page(SitePageContent const& content)
                                              + (site.blocked == 1 ? "was" : "were") + " refused by your filter lists since Sashfold started." },
             "<a href=\"about:settings?section=privacy\">Settings</a>");
     }
-    body += "</div>\n";
+    body += "</div></div>\n";
     return internal_page(site_shown(site.origin), body, std::string(manager_page_style()) + std::string(settings_page_style()));
 }
 

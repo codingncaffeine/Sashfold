@@ -528,6 +528,9 @@ struct CompiledRule {
     // In a prepared sheet, which the rule set keeps for as long as it lives.
     SelectorList const* selectors = nullptr;
     std::vector<Declaration> const* declarations = nullptr;
+    // The selector as it was written; none for a run of declarations nested
+    // in another rule.
+    std::vector<ComponentValue> const* prelude = nullptr;
     bool user_agent = false;
     bool user = false; // of the user origin
     int order = 0; // rule order across all sheets
@@ -6664,11 +6667,12 @@ struct RuleSet {
     };
 
     void add_rule(SelectorList const* selectors, std::vector<Declaration> const* declarations, Context const& context,
-        int& order)
+        int& order, std::vector<ComponentValue> const* prelude = nullptr)
     {
         CompiledRule compiled;
         compiled.selectors = selectors;
         compiled.declarations = declarations;
+        compiled.prelude = prelude;
         compiled.user_agent = context.user_agent;
         compiled.user = context.user;
         compiled.order = order++;
@@ -6825,7 +6829,7 @@ struct RuleSet {
                     note_refused_value(declaration);
             }
             if (!qualified.declarations.empty() || qualified.child_rules.empty())
-                add_rule(&*read->second, &qualified.declarations, context, order);
+                add_rule(&*read->second, &qualified.declarations, context, order, &qualified.prelude);
             // css-nesting-1 §3: the nested rules follow their parent's own
             // declarations, in the order written.
             if (!qualified.child_rules.empty())
@@ -19533,6 +19537,61 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
     if ((target == 1 || target == 2) && style.content.kind == Content::Kind::Normal)
         style.content.kind = Content::Kind::None;
     return style;
+}
+
+std::vector<AppliedRule> applied_rules(dom::Element const& element, StyleSet const& set, StyleMap const& styles)
+{
+    StylesBeingComputed const computing;
+    if (!styles.contains(&element))
+        return {};
+    Resolver resolver(*set.m_rules);
+    Restyler::prepare_for_one(resolver, element, styles);
+    resolver.matching_rules(element);
+    struct Placed {
+        AppliedRule rule;
+        int origin;
+        int context;
+        int layer;
+        Specificity specificity;
+        int proximity;
+        int order;
+    };
+    std::vector<Placed> placed;
+    for (Resolver::MatchedRule const& matched : resolver.matched_rules[0]) {
+        CompiledRule const& rule = matched.rules->rules[matched.rule];
+        if (rule.starting)
+            continue;
+        AppliedRule applied;
+        if (rule.prelude)
+            applied.selector = *rule.prelude;
+        applied.declarations = *rule.declarations;
+        applied.user_agent = rule.user_agent;
+        applied.user = rule.user;
+        if (rule.base)
+            applied.sheet = *rule.base;
+        auto const& marks = resolver.scratch_of(*matched.rules);
+        placed.push_back({ std::move(applied), rule.user_agent ? 0 : rule.user ? 1 : 2, matched.context, rule.layer,
+            marks.best[0][matched.rule], marks.proximity[0][matched.rule], rule.order });
+    }
+    // The strongest first, by what decides between normal declarations.
+    std::stable_sort(placed.begin(), placed.end(), [](Placed const& a, Placed const& b) {
+        if (a.origin != b.origin)
+            return a.origin > b.origin;
+        if (a.context != b.context)
+            return a.context > b.context;
+        if (a.layer != b.layer)
+            return a.layer > b.layer;
+        if (a.specificity != b.specificity)
+            return a.specificity > b.specificity;
+        if (a.proximity != b.proximity)
+            return a.proximity < b.proximity;
+        return a.order > b.order;
+    });
+    std::vector<AppliedRule> rules;
+    rules.reserve(placed.size());
+    for (Placed& one : placed)
+        rules.push_back(std::move(one.rule));
+    return rules;
 }
 
 std::optional<HighlightStyle> resolve_selection_style(dom::Element const& element, StyleSet const& set, StyleMap const& styles)

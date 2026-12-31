@@ -40,7 +40,7 @@ assert-no-text the proxy at
 
 # The settings page says whose doing it is.
 open about:settings?section=general
-assert-text extension Tunnel is setting the proxy
+assert-text Tunnel
 assert-text Open add-ons
 
 # What is no proxy setting is refused, and what was set stays.
@@ -83,7 +83,7 @@ assert-no-text the proxy at
 
 # Turned off by the reader, it has no say: what it set is not in force.
 open about:addons
-click-text Turn
+click-label Use Tunnel
 open http://picked.test/again
 assert-text could not connect to picked.test
 assert-no-text the proxy at

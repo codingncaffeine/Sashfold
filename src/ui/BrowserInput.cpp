@@ -138,6 +138,10 @@ void Browser::Impl::mouse_move(int x, int y)
         }
         return;
     }
+    if (devtools.resizing) {
+        drag_devtools(y);
+        return;
+    }
     if (bar_drag) {
         Tab* const tab = active_tab();
         ChromeLayout const c = layout_chrome();
@@ -348,6 +352,11 @@ void Browser::Impl::mouse_up(int button)
     if (button == 1) {
         selecting = false;
         editing_drag = false;
+        if (devtools.resizing) {
+            devtools.resizing = false;
+            share_devtools();
+            dirty.mark();
+        }
         bar_drag.reset();
         if (pressed != Hover::None) {
             pressed = Hover::None;
@@ -680,11 +689,15 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
         case Hover::PermissionBlock: answer_question(false); break;
         case Hover::PermissionClose: answer_question(std::nullopt); break;
         case Hover::PermissionBar: break;
-        case Hover::DevtoolsTree:
-            if (Tab* const tab = active_tab())
-                inspect_tree_line(*tab, y);
+        case Hover::DevtoolsEdge:
+            devtools.resizing = true;
+            devtools.held = y - layout_chrome().devtools.y;
             break;
-        case Hover::DevtoolsStyles:
+        case Hover::DevtoolsTree:
+        case Hover::DevtoolsPanel:
+            blur_address();
+            blur_find();
+            press_devtools(x, y);
             break;
         case Hover::Content:
             blur_address();
@@ -710,10 +723,11 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
                     break;
                 }
             }
-            if (devtools_open) {
-                // With the panel open a click inspects instead of navigating.
+            devtools.focus = DevtoolsFocus::None;
+            if (devtools_open && devtools.picking) {
+                // The press says which element to inspect, and nothing to the page.
                 if (Tab* const tab = active_tab())
-                    inspect_at(*tab, x, y);
+                    pick_at(*tab, x, y);
                 break;
             }
             // The page hears the click first — the frame's document, for
@@ -1025,6 +1039,10 @@ void Browser::Impl::scroll_pixels_at(int x, int y, int delta)
 {
     if (delta == 0)
         return;
+    if (devtools_open && !pages_in_engines && layout_chrome().devtools.contains(x, y)) {
+        scroll_devtools(x, y, delta);
+        return;
+    }
     Tab* const tab = active_tab();
     std::optional<std::pair<float, float>> const point = page_point(x, y);
     // A list box with rows out of sight scrolls by them.
@@ -1185,6 +1203,13 @@ void Browser::Impl::key_down(KeyEvent const& key)
         toggle_devtools();
         return;
     }
+    // Ctrl+Shift+C: the panel, with the next press on the page picking an element.
+    if (key.ctrl && key.shift && !key.alt && key.key == Key::Letter && key.letter == U'C' && !address_focus && !find_focus) {
+        start_picking();
+        return;
+    }
+    if (!address_focus && !find_focus && !palette_open && devtools_key(key))
+        return;
     // The palette takes every key while it is open.
     if (palette_open) {
         edit_palette(key);
@@ -1558,6 +1583,8 @@ void Browser::Impl::commit_text(std::string const& text)
 {
     if (text.empty())
         return;
+    if (!address_focus && !find_focus && !palette_open && menus.empty() && type_into_devtools(text))
+        return;
     if (pages_in_engines && !address_focus && !find_focus && !palette_open && menus.empty() && !hints_active) {
         ask_front([text](Browser& shell) { shell.commit_text(text); });
         return;
@@ -1815,6 +1842,12 @@ void Browser::Impl::text_input(char32_t code_point)
     }
     if (!address_focus && pages_in_engines) {
         ask_front([code_point](Browser& shell) { shell.text_input(code_point); });
+        return;
+    }
+    if (!address_focus && devtools_field()) {
+        std::string typed;
+        append_utf8(typed, code_point);
+        type_into_devtools(typed);
         return;
     }
     if (!address_focus) {

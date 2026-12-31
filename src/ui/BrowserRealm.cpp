@@ -876,6 +876,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             if (owner->console.size() >= 500)
                 owner->console.erase(owner->console.begin());
             owner->console.push_back(line);
+            if (devtools_open)
+                dirty.mark();
             if (timeline_on() && (owner->side || !owner->content_worlds.empty() || level == "error"))
                 timeline((owner->side ? "side tab " : "tab ") + std::to_string(tab_id(*owner)), "console " + timeline_text(line));
         }
@@ -1232,6 +1234,7 @@ void Browser::Impl::render(Tab& tab)
         tab.applied.clear();
         tab.scroller = nullptr;
         tab.inspected = nullptr;
+        devtools.pointed = nullptr;
         forget_page(tab);
         tab.frames.clear();
         return;
@@ -1275,6 +1278,8 @@ void Browser::Impl::render(Tab& tab)
     tab.inspected = nullptr;
     forget_page(tab);
     tab.tree_scroll = 0;
+    tab.tree_toggled.clear();
+    devtools.pointed = nullptr;
     tab.images.clear();
     tab.image_sources.clear();
     // (Its moving pictures shown apart are layers no longer: the places
@@ -1335,6 +1340,8 @@ void Browser::Impl::render(Tab& tab)
             if (owner->console.size() >= 500)
                 owner->console.erase(owner->console.begin());
             owner->console.push_back("error: " + std::string(message));
+            if (devtools_open)
+                dirty.mark();
         }
     });
     for (std::string const& header : entry->csp_headers)

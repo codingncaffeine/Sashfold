@@ -1134,6 +1134,8 @@ void Browser::Impl::paste_content(platform::ClipboardContent const& pasted)
     std::optional<platform::ClipboardContent> const content = pasted;
     if (content->text.empty() && content->html.empty() && content->png.empty())
         return;
+    if (!address_focus && type_into_devtools(content->text))
+        return;
     if (!address_focus) {
         // Into a rich editor: what the reader's Ctrl+V does, by the menu.
         Tab* const tab = active_tab();

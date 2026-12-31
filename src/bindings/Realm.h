@@ -1000,6 +1000,15 @@ public:
     // Runs global code in this realm; an uncaught exception goes to the
     // console and is counted. `name` is for messages.
     js::Outcome run(std::string_view utf8_source, std::string name);
+    // A line typed into the developer tools' console: run as a script of the
+    // page, its value described in words. False when it threw, which the page
+    // does not hear of: the words are then the error.
+    std::pair<bool, std::string> run_console_line(std::string_view utf8_source);
+    // Every property of a computed style as getComputedStyle writes it, by
+    // name.
+    std::vector<std::pair<std::string, std::string>> computed_values(dom::Element const& element, css::ComputedStyle const& style);
+    // A declaration's value, or a rule's selector, written out.
+    static std::string css_text(std::vector<css::ComponentValue> const& values);
     // The script world of that name over this document, made the first time
     // it is asked for with the hooks `make` gives it: where an extension's
     // scripts run in the page, apart from the page's own and from every

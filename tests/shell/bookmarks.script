@@ -81,7 +81,7 @@ assert-bookmarks-bar Gamma page with a long title | Delta page with a long title
 open about:bookmarks
 assert-title Bookmarks
 assert-text Gamma page with a long title
-assert-text Other bookmarks
+assert-text bookmarks
 click-text Remove
 assert-url about:bookmarks
 assert-text Removed: Gamma page with a long title

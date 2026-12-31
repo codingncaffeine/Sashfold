@@ -165,6 +165,21 @@ int main(int argc, char** argv)
         CHECK(broken.popup_background == Color::rgb(0xf1, 0xf2, 0xf4));
         problems.clear();
 
+        // The developer tools wear the theme's colors, and code in them is
+        // written in the set that reads on their ground.
+        Theme const pale = Theme::from_json(
+            "{ \"colors\": { \"chrome-background\": \"#f1f2f4\", \"chrome-text\": \"#202124\", \"devtools-value\": \"#123456\" } }", &problems);
+        CHECK_EQ(problems.size(), std::size_t { 0 });
+        CHECK(pale.devtools_background == Color::rgb(0xf1, 0xf2, 0xf4));
+        CHECK(pale.devtools_text == Color::rgb(0x20, 0x21, 0x24));
+        CHECK(pale.devtools_tag == ui::code_colors_on(Color::rgb(0xff, 0xff, 0xff)).tag);
+        CHECK(pale.devtools_tag != Theme {}.devtools_tag);
+        CHECK(pale.devtools_value == Color::rgb(0x12, 0x34, 0x56));
+        CHECK(Theme {}.devtools_tag == ui::code_colors_on(Theme {}.devtools_background).tag);
+        CHECK(Theme {}.devtools_attribute == ui::code_colors_on(Theme {}.devtools_background).attribute);
+        CHECK(Theme {}.devtools_value == ui::code_colors_on(Theme {}.devtools_background).value);
+        CHECK(Theme {}.devtools_warning == ui::code_colors_on(Theme {}.devtools_background).warning);
+
         // The frame of a window that is not in front is the theme's frame
         // dimmed, until the theme says otherwise — by the rule Chrome dims
         // its own by: a light frame 28.4% of the way to white, which takes

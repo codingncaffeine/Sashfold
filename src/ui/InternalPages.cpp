@@ -10,20 +10,37 @@ namespace sashfold::ui {
 namespace {
 
 // The style every internal page shares — the supported property set only, so it
-// renders exactly on today's engine. Content colors are not themed: these
-// are pages, not chrome.
+// renders exactly on today's engine. The colors have names, each with a value for light
+// pages and one for dark, by the choice the reader made for every page.
 constexpr std::string_view page_style = R"(<style>
-html { background-color: #f7f7f5 }
-body { margin: 0; padding: 48px 56px; color: #1d1f24; font-size: 16px; line-height: 1.5 }
+:root {
+color-scheme: light dark;
+--page: #f5f6f8; --card: #ffffff; --line: #e4e7ec; --control-line: #c8cdd6; --hover: #eef1f5;
+--text: #1b1e24; --muted: #5c6573; --faint: #858d9a;
+--accent: #2360d1; --accent-hover: #1b4fb0; --on-accent: #ffffff; --chosen: #e4ecfb; --chosen-text: #1c4ea8;
+--good: #20683a; --good-soft: #e9f5ec; --good-line: #b9dcc3; --bad: #b3352b; --bad-soft: #fcefed; --bad-line: #ecbdb7;
+--off: #aab1bd; --knob: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+:root {
+--page: #17191e; --card: #20232a; --line: #2f333c; --control-line: #484e5a; --hover: #2a2e37;
+--text: #e8eaef; --muted: #a2a9b6; --faint: #7d8592;
+--accent: #7eaaf8; --accent-hover: #9bbdfa; --on-accent: #10141c; --chosen: #283650; --chosen-text: #a9c6fb;
+--good: #8fd6a4; --good-soft: #1f3026; --good-line: #33553f; --bad: #f29a91; --bad-soft: #38221f; --bad-line: #6b3a35;
+--off: #5b6270; --knob: #ffffff;
+}
+}
+html { background-color: var(--page) }
+body { margin: 0; padding: 48px 56px; color: var(--text); font-size: 16px; line-height: 1.5 }
 h1 { font-size: 28px; margin: 0 0 16px 0 }
 h2 { font-size: 18px; margin: 28px 0 8px 0 }
 p { margin: 0 0 12px 0 }
-.url { color: #5d6470; font-size: 14px; word-break: break-all }
-.box { background-color: #ffffff; border: 1px solid #d9dbe0; padding: 20px 24px; margin: 0 0 20px 0 }
-.warn { background-color: #fbeeed; border: 1px solid #e8b4ae; padding: 20px 24px; margin: 0 0 20px 0 }
-.muted { color: #5d6470 }
+.url { color: var(--muted); font-size: 14px; word-break: break-all }
+.box { background-color: var(--card); border: 1px solid var(--line); padding: 20px 24px; margin: 0 0 20px 0; border-radius: 12px }
+.warn { background-color: var(--bad-soft); border: 1px solid var(--bad-line); padding: 20px 24px; margin: 0 0 20px 0; border-radius: 12px }
+.muted { color: var(--muted) }
 pre { font-size: 13px; line-height: 1.4; white-space: pre-wrap; margin: 0 }
-a { color: #1f5fbf }
+a { color: var(--accent) }
 </style>)";
 
 std::string wrap(std::string_view title, std::string_view body)
@@ -95,79 +112,102 @@ std::string_view manager_page_style()
     // A <style> element, as internal_page asks for one: what is handed over
     // goes into the head as it is.
     static constexpr std::string_view style = R"(<style>
-body { padding: 36px 48px; font-family: sans-serif }
-.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 0 0 20px 0 }
-.top h1 { margin: 0 }
-.search { display: flex; gap: 8px }
-.search input { width: 320px }
-input, select { box-sizing: border-box; padding: 7px 10px; font-size: 15px; border: 1px solid #c9ccd3; border-radius: 6px; background-color: #ffffff; color: #1d1f24 }
-button, a.button { display: inline-block; box-sizing: border-box; padding: 7px 14px; font-size: 14px; border: 1px solid #c9ccd3; border-radius: 6px; background-color: #ffffff; color: #1d1f24; text-decoration: none }
-button:hover, a.button:hover { background-color: #f0f2f6 }
-button.primary, a.button.primary { background-color: #1f5fbf; border-color: #1f5fbf; color: #ffffff }
-a.button.danger { border-color: #c4463a; color: #a5342a }
-.notice { background-color: #eef6ee; border: 1px solid #b7d8b7; border-radius: 8px; padding: 10px 16px; margin: 0 0 20px 0 }
-.panes { display: flex; gap: 24px; align-items: flex-start }
-.side { width: 290px; flex: none }
+body { max-width: 1080px; margin: 0 auto; padding: 32px 40px 48px 40px; font-family: sans-serif; font-size: 15px }
+.top { display: flex; gap: 32px; align-items: center; margin: 0 0 24px 0 }
+.top h1 { flex: none; width: 220px; box-sizing: border-box; padding: 0 0 0 12px; margin: 0; font-size: 24px; line-height: 36px; font-weight: 600 }
+.search { flex: 1; min-width: 0; display: flex; gap: 8px; margin: 0 }
+.search input { flex: 1; min-width: 0; padding: 8px 14px }
+input, select { box-sizing: border-box; padding: 7px 10px; font-size: 14px; border: 1px solid var(--control-line); border-radius: 8px; background-color: var(--card); color: var(--text) }
+input:focus, select:focus { border-color: var(--accent); outline: 1px solid var(--accent) }
+button, a.button { flex: none; display: inline-block; white-space: nowrap; box-sizing: border-box; padding: 7px 14px; font-size: 14px; line-height: 20px; border: 1px solid var(--control-line); border-radius: 8px; background-color: var(--card); color: var(--text); text-decoration: none; font-family: sans-serif }
+button:hover, a.button:hover { background-color: var(--hover) }
+button.primary, a.button.primary { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+button.primary:hover, a.button.primary:hover { background-color: var(--accent-hover); border-color: var(--accent-hover) }
+a.button.danger { color: var(--bad) }
+a.button.danger:hover { background-color: var(--bad-soft); border-color: var(--bad-line) }
+.notice { background-color: var(--good-soft); border: 1px solid var(--good-line); border-radius: 10px; padding: 10px 16px; margin: 0 0 20px 0; font-size: 14px }
+.panes { display: flex; gap: 32px; align-items: flex-start }
+.side { width: 220px; flex: none }
 .main { flex: 1; min-width: 0 }
-.card { background-color: #ffffff; border: 1px solid #d9dbe0; border-radius: 10px; margin: 0 0 20px 0; overflow: hidden }
-.card.pad { padding: 16px }
-h3 { font-size: 14px; margin: 0 0 10px 0; color: #1d1f24 }
-.places { padding: 8px }
-.place { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 12px; border-radius: 6px; color: #1d1f24; text-decoration: none; font-size: 15px }
-.place:hover { background-color: #f0f2f6 }
-.place.here { background-color: #e6eefb; color: #174a99; font-weight: bold }
+.card { background-color: var(--card); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 24px 0; overflow: hidden }
+.card.pad { padding: 16px 20px }
+.side .card { background-color: transparent; border: 0; border-radius: 0; overflow: visible }
+.side .card.pad { padding: 16px 12px 0 12px; border-top: 1px solid var(--line) }
+h3 { font-size: 13px; line-height: 18px; margin: 0 0 8px 0; color: var(--text); font-weight: 600 }
+.places { padding: 0 }
+.place { display: flex; align-items: center; gap: 10px; min-height: 20px; padding: 8px 12px; margin: 0 0 2px 0; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 20px }
+.place .ico { color: var(--muted) }
+.place:hover { background-color: var(--hover) }
+.place.here { background-color: var(--chosen); color: var(--chosen-text); font-weight: 600 }
+.place.here .ico { color: var(--chosen-text) }
 .place .label { flex: 1; min-width: 0 }
-.place .count { color: #5d6470; font-size: 13px; font-weight: normal }
-.rule { height: 1px; background-color: #ececf0; margin: 8px 4px 8px 4px }
-.choices a, .choices b { display: block; padding: 7px 10px; margin: 0 0 4px 0; border: 1px solid #d9dbe0; border-radius: 6px; font-size: 14px; font-weight: normal; text-decoration: none; color: #1d1f24 }
-.choices a:hover { background-color: #f0f2f6 }
-.choices b { border-color: #1f5fbf; color: #174a99; background-color: #e6eefb }
-.hint { font-size: 13px; color: #5d6470; margin: 10px 0 0 0 }
-.head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 14px 20px; border-bottom: 1px solid #ececf0 }
-.head h2 { flex: 1; min-width: 0; margin: 0; font-size: 19px; white-space: nowrap; overflow: hidden }
+.place .count { color: var(--muted); font-size: 12px; font-weight: normal }
+.rule { height: 1px; background-color: var(--line); margin: 10px 12px }
+.choices a, .choices b { display: block; padding: 5px 10px; margin: 0 -10px 2px -10px; border-radius: 6px; font-size: 13px; font-weight: normal; text-decoration: none; color: var(--text) }
+.choices a:hover { background-color: var(--hover) }
+.choices b { color: var(--chosen-text); background-color: var(--chosen); font-weight: 600 }
+.hint { font-size: 12px; line-height: 18px; color: var(--muted); margin: 10px 0 0 0 }
+.head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding: 12px 20px; border-bottom: 1px solid var(--line) }
+.head:last-child { border-bottom: 0 }
+.top.one h1 { flex: 1; width: auto; min-width: 0; overflow-wrap: anywhere }
+.head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden }
 .tools { flex: none; white-space: nowrap }
-.head .ico { margin: 0 4px 0 0 }
-.tools a, .tools .muted { margin: 0 0 0 18px; font-size: 14px }
-.crumbs { padding: 10px 20px 0 20px; font-size: 13px; color: #5d6470 }
-.ico { flex: none; vertical-align: middle }
-.item { display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 20px; border-bottom: 1px solid #f0f1f4 }
-.item:hover { background-color: #f7f8fb }
-.item.asked { background-color: #fdf3f2 }
+.head .ico { margin: 0 6px 0 0; color: var(--muted) }
+.tools a, .tools .muted { margin: 0 0 0 16px; font-size: 13px }
+.crumbs { padding: 10px 20px 0 20px; font-size: 13px; color: var(--muted) }
+.ico { flex: none; vertical-align: middle; color: var(--muted) }
+.item { display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-bottom: 1px solid var(--line) }
+.item:last-child { border-bottom: 0 }
+.item + .foot { border-top: 0 }
+.item.asked { background-color: var(--bad-soft) }
 .what { flex: 1; min-width: 0 }
-.name { display: block; font-size: 15px; color: #1d1f24; text-decoration: none; white-space: nowrap; overflow: hidden }
-a.name:hover { color: #1f5fbf; text-decoration: underline }
-.sub { font-size: 13px; color: #5d6470; white-space: nowrap; overflow: hidden }
-.sub.path { color: #8a919e }
+.name { display: block; font-size: 14px; line-height: 20px; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden }
+a.name:hover { color: var(--accent); text-decoration: underline }
+.sub { font-size: 13px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden }
+.sub.path { color: var(--faint) }
 .do { flex: none }
-.do a { margin: 0 0 0 14px; font-size: 13px; color: #5d6470; text-decoration: none }
-.do a:hover { color: #1f5fbf; text-decoration: underline }
-.do a.danger:hover { color: #a5342a }
-.do a.button { color: #1d1f24; font-size: 14px }
-.do a.button.danger { color: #a5342a }
-.sure { font-size: 13px; color: #a5342a }
-.item.editing { display: block; background-color: #f7f8fb }
+.do a { margin: 0 0 0 14px; font-size: 13px; color: var(--muted); text-decoration: none }
+.do a:hover { color: var(--accent) }
+.do a.danger:hover { color: var(--bad) }
+.do a.button { color: var(--text); font-size: 13px }
+.do a.button.danger { color: var(--bad) }
+.sure { font-size: 13px; color: var(--bad) }
+.switch { display: inline-flex; align-items: center; flex: none; text-decoration: none }
+.switch .knob { display: inline-block; box-sizing: border-box; width: 36px; height: 20px; border-radius: 10px; background-color: var(--off); padding: 3px }
+.switch .knob::before { content: ""; display: block; width: 14px; height: 14px; border-radius: 7px; background-color: var(--knob) }
+.switch.on .knob { background-color: var(--accent); padding-left: 19px }
+.switch:hover .knob { background-color: var(--muted) }
+.switch.on:hover .knob { background-color: var(--accent-hover) }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 9px; background-color: var(--hover) }
+.seg a, .seg b { display: inline-block; padding: 4px 12px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; line-height: 18px; font-weight: normal; text-decoration: none; color: var(--muted) }
+.item .do .seg a { color: var(--muted); font-size: 13px; margin: 0 }
+.item .do .seg a:hover { color: var(--text) }
+.seg b { border-color: var(--line); color: var(--text); background-color: var(--card); font-weight: 600 }
+.item.editing { display: block; background-color: var(--hover) }
 .fields { display: flex; gap: 12px }
-.fields label { flex: 1; min-width: 0; font-size: 13px; color: #5d6470 }
+.fields label { flex: 1; min-width: 0; font-size: 13px; color: var(--muted) }
 .fields label.long { flex: 2 }
 .fields input, .fields select { display: block; width: 100%; margin: 4px 0 0 0 }
 .buttons { margin: 12px 0 0 0 }
 .buttons a.button { margin: 0 0 0 8px }
-.empty { padding: 44px 20px 40px 20px; text-align: center; color: #1d1f24 }
-.empty p { margin: 10px 0 0 0 }
-.foot { padding: 16px 20px 16px 20px; background-color: #fafbfc }
+.empty { padding: 56px 24px; text-align: center; color: var(--text) }
+.empty svg { color: var(--control-line) }
+.empty p { margin: 12px 0 0 0; font-weight: 600 }
+.empty p.muted { margin: 4px 0 0 0; font-weight: normal; font-size: 14px }
+.foot { padding: 14px 20px; border-top: 1px solid var(--line) }
 .line { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px 0 }
 .line input { width: 220px }
 .line input.wide { flex: 1 1 180px; min-width: 180px; width: auto }
-.section { padding: 18px 20px 6px 20px; border-bottom: 1px solid #ececf0 }
-.section .item { padding: 10px 0 10px 0 }
-.section .line { margin: 12px 0 12px 0 }
-.explain { font-size: 14px; color: #5d6470; margin: 0 0 8px 0 }
-.none { font-size: 14px; color: #5d6470; margin: 0 0 12px 0 }
-@media (max-width: 960px) {
+.section { padding: 18px 20px 6px 20px; border-bottom: 1px solid var(--line) }
+.section .item { padding: 10px 0 }
+.section .line { margin: 12px 0 }
+.section .item + p { margin: 12px 0 }
+.explain { font-size: 13px; color: var(--muted); margin: 0 0 8px 0 }
+.none { font-size: 13px; color: var(--muted); margin: 0 0 12px 0 }
+@media (max-width: 860px) {
 body { padding: 24px 20px }
-.panes { gap: 16px }
-.side { width: 230px }
-.search input { width: 240px }
+.panes, .top { gap: 16px }
+.side, .top h1 { width: 180px }
 }
 </style>)";
     return style;

@@ -711,6 +711,20 @@ struct Runner {
             if (!at)
                 return fail("click-text: no text run contains \"" + argument + "\"");
             click(at->first, at->second, 1);
+        } else if (command == "click-label") {
+            // `click-label <label>`: the center of the element whose aria-label it is.
+            std::optional<Browser::Labeled> const at = browser.find_labeled(argument);
+            if (!at)
+                return fail("click-label: nothing on the page is labeled \"" + argument + "\"");
+            click(at->x, at->y, 1);
+        } else if (command == "assert-switch") {
+            // `assert-switch <on|off> <label>`: which way the switch of that label is.
+            std::size_t const gap = argument.find(' ');
+            std::string const label = gap == std::string::npos ? std::string() : argument.substr(gap + 1);
+            std::optional<Browser::Labeled> const at = browser.find_labeled(label);
+            if (!at)
+                return fail("assert-switch: nothing on the page is labeled \"" + label + "\"");
+            expect_equal("assert-switch", at->checked == "true" ? "on" : at->checked == "false" ? "off" : "no switch", argument.substr(0, gap));
         } else if (command == "click-text-nth") {
             // `click-text-nth <n> <text>`: the nth run holding the text, from
             // 1, in the page's order — for a page that says a word more than once.

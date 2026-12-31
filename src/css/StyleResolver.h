@@ -190,6 +190,7 @@ private:
     friend StyleMap resolve_styles(dom::Document const& document, StyleSet const& set);
     friend std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
         StyleMap const& styles, std::string_view pseudo);
+    friend std::vector<struct AppliedRule> applied_rules(dom::Element const& element, StyleSet const& set, StyleMap const& styles);
     friend std::optional<struct HighlightStyle> resolve_selection_style(dom::Element const& element, StyleSet const& set, StyleMap const& styles);
     friend std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,
         std::span<double const> times);
@@ -357,6 +358,19 @@ struct HighlightStyle {
     bool sets_shadow = false;
 };
 std::optional<HighlightStyle> resolve_selection_style(dom::Element const& element, StyleSet const& set, StyleMap const& styles);
+
+// One style rule that applies to an element, as its sheet wrote it.
+struct AppliedRule {
+    std::vector<ComponentValue> selector; // empty for declarations nested in another rule
+    std::vector<Declaration> declarations;
+    bool user_agent = false;
+    bool user = false;
+    std::optional<net::Url> sheet;
+};
+// The rules that apply to an element itself, not to its pseudo-elements, the
+// strongest first. Its style attribute is not among them. Nothing is computed
+// again and nothing kept: it is what a reader is shown.
+std::vector<AppliedRule> applied_rules(dom::Element const& element, StyleSet const& set, StyleMap const& styles);
 
 // What an element's animations and transitions make of its style at other
 // times: for each of `times` (its document's frame time, in ms as its

@@ -98,6 +98,8 @@ select-tab 1
 navigate about:settings?section=appearance&set=page-colors&to=dark
 assert-text Saved.
 assert-profile-file settings.json "page-colors": "dark"
+# The shell's own pages are dark with the rest: the ground beside the cards.
+assert-pixel 8 200 #17191e
 select-tab 0
 assert-text darkly
 assert-pixel 50 130 #ff0000
@@ -109,6 +111,7 @@ open data:text/html,<title>Unsaid</title><body style="margin:0">a page that name
 assert-pixel 600 400 #ffffff
 select-tab 1
 navigate about:settings?section=appearance&set=page-colors&to=light
+assert-pixel 8 200 #f5f6f8
 select-tab 0
 back
 assert-no-text darkly

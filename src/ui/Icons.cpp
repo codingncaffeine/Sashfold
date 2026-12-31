@@ -122,9 +122,28 @@ std::vector<Stroke> const& strokes_of(Icon icon)
     };
     static std::vector<Stroke> const pause = { line(5.75, 4, 5.75, 12), line(10.25, 4, 10.25, 12) };
     static std::vector<Stroke> const play = { line(5.5, 3.5, 5.5, 12.5), line(5.5, 12.5, 12.5, 8), line(12.5, 8, 5.5, 3.5) };
+    // Three sides of a frame, and an arrow that points into it.
+    static std::vector<Stroke> const pick = {
+        line(6, 12.5, 2.5, 12.5), line(2.5, 12.5, 2.5, 3), line(2.5, 3, 13.5, 3), line(13.5, 3, 13.5, 6),
+        line(7.5, 7.5, 13.5, 13.5), line(7.5, 7.5, 7.5, 11.5), line(7.5, 7.5, 11.5, 7.5),
+    };
+    static std::vector<Stroke> const inspect
+        = { line(5.5, 4, 1.75, 8), line(1.75, 8, 5.5, 12), line(10.5, 4, 14.25, 8), line(14.25, 8, 10.5, 12) };
+    static std::vector<Stroke> const prompt = {
+        line(2, 3, 14, 3), line(14, 3, 14, 13), line(14, 13, 2, 13), line(2, 13, 2, 3),
+        line(4.75, 6, 7, 8), line(7, 8, 4.75, 10), line(8.5, 10.5, 11, 10.5),
+    };
+    static std::vector<Stroke> const trash = {
+        line(3, 4.5, 13, 4.5), line(6, 4.5, 6, 2.5), line(6, 2.5, 10, 2.5), line(10, 2.5, 10, 4.5),
+        line(4.25, 4.5, 5, 13.5), line(5, 13.5, 11, 13.5), line(11, 13.5, 11.75, 4.5),
+    };
     switch (icon) {
     case Icon::Pause: return pause;
     case Icon::Play: return play;
+    case Icon::Pick: return pick;
+    case Icon::Inspect: return inspect;
+    case Icon::Prompt: return prompt;
+    case Icon::Trash: return trash;
     case Icon::Home: return home;
     case Icon::Download: return download;
     case Icon::Search: return search;

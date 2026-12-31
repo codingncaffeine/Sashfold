@@ -14,6 +14,8 @@
 //   click <x> <y>        left click at window coordinates
 //   middle-click <x> <y>
 //   click-text <text>    click the center of the first run containing text
+//   click-label <label>  click the center of the element with that aria-label
+//   assert-switch <on|off> <label>   which way the switch of that label is
 //   move <x> <y>         hover
 //   wheel <notches>      scroll the content (positive rolls up)
 //   wheel-at <x> <y> <notches>   the same, over one window point

@@ -2,6 +2,7 @@
 
 #include "core/Json.h"
 #include "net/Url.h"
+#include "ui/AddonsPage.h"
 #include "ui/InternalPages.h"
 
 #include <algorithm>
@@ -107,19 +108,22 @@ std::string thousands(long count)
 }
 
 constexpr std::string_view gallery_style = R"(<style>
-.notice { background-color: #eef6ee; border: 1px solid #b7d8b7; padding: 12px 16px; margin: 0 0 20px 0 }
-.own a, .own b { display: inline-block; margin: 0 8px 8px 0; padding: 6px 12px; border: 1px solid #d9dbe0; background-color: #ffffff; text-decoration: none }
-.own b { border-color: #1f5fbf; color: #1f5fbf }
-.sorts a { margin: 0 12px 0 0 }
-.card { display: inline-block; vertical-align: top; width: 300px; margin: 0 16px 20px 0; background-color: #ffffff; border: 1px solid #d9dbe0 }
-.card img { display: block; width: 300px; height: 46px; background-color: #e9eaee }
-.card .words { padding: 10px 12px 12px 12px }
-.card .name { font-size: 15px; margin: 0 0 2px 0 }
-.card .by { font-size: 13px; color: #5d6470; margin: 0 0 8px 0 }
-.puton { display: inline-block; padding: 5px 14px; background-color: #1f5fbf; color: #ffffff; text-decoration: none }
-input[type=text] { width: 420px; padding: 6px 8px; font-size: 15px }
-input[type=submit] { padding: 6px 14px; font-size: 15px }
-.pages a, .pages b { margin: 0 10px 0 0 }
+.group { margin: 0 0 8px 0; padding: 0 4px; font-size: 15px; line-height: 24px; font-weight: 600 }
+.own { display: flex; flex-wrap: wrap; gap: 8px }
+.own a, .own b { padding: 5px 14px; border: 1px solid var(--control-line); border-radius: 16px; font-size: 13px; font-weight: normal; line-height: 20px; color: var(--text); text-decoration: none }
+.own a:hover { background-color: var(--hover) }
+.own b { border-color: var(--chosen); background-color: var(--chosen); color: var(--chosen-text); font-weight: 600 }
+.bar { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px 0 }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px }
+.theme { margin: 0 }
+.theme img { display: block; width: 100%; height: 56px; object-fit: cover; background-color: var(--hover) }
+.words { display: flex; align-items: center; gap: 12px; padding: 12px 16px }
+.words .name { font-weight: 600 }
+.words a.button { padding: 4px 12px; font-size: 13px }
+.pages { display: flex; align-items: center; gap: 12px; margin: 16px 0 0 0; font-size: 13px }
+.from { margin: 12px 4px 28px 4px }
+.write { display: flex; gap: 8px; margin: 0 }
+.write input { flex: 1; min-width: 0 }
 </style>)";
 
 }
@@ -259,11 +263,17 @@ std::string chrome_crx_url(std::string_view id)
 
 std::string themes_page(ThemesPage const& page)
 {
-    std::string body = "<h1>Themes</h1>";
+    std::string const words = page.query.words.empty() ? std::string() : "&q=" + query_encoded(page.query.words);
+    std::string body = "<div class=\"top\"><h1>Add-ons</h1><form class=\"search\" action=\"about:themes\"><input type=\"text\" name=\"q\" "
+                       "aria-label=\"Search themes\" placeholder=\"Search Firefox themes\" value=\""
+        + html_escape(page.query.words) + "\"><button>Search themes</button></form></div>\n";
     if (!page.notice.empty())
-        body += "<p class=notice>" + html_escape(page.notice) + "</p>";
+        body += "<p class=\"notice\">" + html_escape(page.notice) + "</p>\n";
+    body += "<div class=\"panes\">\n<div class=\"side\"><div class=\"card places\">\n<a class=\"place\" href=\"about:addons\">" + addons_piece_icon()
+        + "<span class=\"label\">Extensions</span></a>\n<a class=\"place here\" href=\"about:themes\">" + addons_brush_icon()
+        + "<span class=\"label\">Themes</span></a>\n</div>\n</div>\n<div class=\"main\">\n";
 
-    body += "<h2>Yours</h2><p class=own>";
+    body += "<h2 class=\"group\">Your themes</h2>\n<div class=\"card pad own\">";
     for (std::size_t i = 0; i < page.own.size(); ++i) {
         ThemesPage::Own const& own = page.own[i];
         if (own.current)
@@ -271,62 +281,54 @@ std::string themes_page(ThemesPage const& page)
         else
             body += "<a href=\"about:themes?use=" + std::to_string(i) + "\">" + html_escape(own.name) + "</a>";
     }
-    body += "</p>";
     if (page.own.empty())
-        body += "<p class=muted>None yet.</p>";
+        body += "<span class=\"muted\">None yet.</span>";
+    body += "</div>\n";
 
-    body += "<h2>Firefox themes</h2>";
-    if (!page.can_adopt)
-        body += "<p class=muted>This window has no profile folder to keep a theme in, so themes here can be looked at but not put on.</p>";
-    body += "<form action=\"about:themes\"><p><input type=text name=q value=\"" + html_escape(page.query.words)
-        + "\"> <input type=submit value=\"Search themes\"></p></form>";
-    std::string const words = page.query.words.empty() ? std::string() : "&q=" + query_encoded(page.query.words);
-    body += "<p class=sorts>";
+    body += "<div class=\"bar\"><h2 class=\"group\">Firefox themes</h2><span class=\"seg\">";
     static constexpr std::pair<std::string_view, std::string_view> sorts[]
         = { { "users", "Most used" }, { "rating", "Top rated" }, { "created", "Newest" } };
     for (auto const& [sort, label] : sorts) {
         if (page.query.sort == sort)
-            body += "<b>" + std::string(label) + "</b> &nbsp; ";
+            body += "<b>" + std::string(label) + "</b>";
         else
             body += "<a href=\"about:themes?sort=" + std::string(sort) + words + "\">" + std::string(label) + "</a>";
     }
-    body += "</p>";
+    body += "</span></div>\n";
+    if (!page.can_adopt)
+        body += "<p class=\"hint\">This window has no profile folder to keep a theme in, so themes here can be looked at but not put on.</p>";
     if (!page.gallery) {
-        body += "<div class=warn><p>The gallery could not be read"
-            + (page.gallery_error.empty() ? std::string(".") : ": " + html_escape(page.gallery_error) + ".")
-            + "</p></div>";
+        body += "<div class=\"card empty\"><p>The gallery could not be read"
+            + (page.gallery_error.empty() ? std::string(".") : ": " + html_escape(page.gallery_error) + ".") + "</p></div>\n";
     } else if (page.gallery->themes.empty()) {
-        body += "<p class=muted>No themes by those words.</p>";
+        body += "<div class=\"card empty\"><p>No themes by those words.</p></div>\n";
     } else {
-        body += "<div>";
+        body += "<div class=\"gallery\">\n";
         for (GalleryTheme const& theme : page.gallery->themes) {
-            body += "<div class=card>";
+            body += "<div class=\"card theme\">";
             if (!theme.preview_url.empty())
                 body += "<img src=\"" + html_escape(theme.preview_url) + "\" alt=\"\">";
-            body += "<div class=words><p class=name>" + html_escape(theme.name) + "</p><p class=by>"
-                + (theme.author.empty() ? std::string() : "by " + html_escape(theme.author) + " &middot; ")
-                + thousands(theme.users) + " users</p><a class=puton href=\"" + html_escape(theme.file_url)
-                + "\">Put on</a></div></div>";
+            body += "<div class=\"words\"><div class=\"what\"><span class=\"name\">" + html_escape(theme.name) + "</span><div class=\"sub\">"
+                + (theme.author.empty() ? std::string() : "by " + html_escape(theme.author) + " &middot; ") + thousands(theme.users)
+                + " users</div></div><a class=\"button\" href=\"" + html_escape(theme.file_url) + "\">Put on</a></div></div>\n";
         }
-        body += "</div><p class=pages>";
+        body += "</div>\n<p class=\"pages\">";
         std::string const sorted = "about:themes?sort=" + page.query.sort + words + "&page=";
         if (page.query.page > 1)
-            body += "<a href=\"" + sorted + std::to_string(page.query.page - 1) + "\">&larr; Earlier</a>";
-        body += "<b>Page " + std::to_string(page.query.page) + " of " + std::to_string(page.gallery->pages) + "</b>";
+            body += "<a class=\"button\" href=\"" + sorted + std::to_string(page.query.page - 1) + "\">&larr; Earlier</a>";
+        body += "<span class=\"muted\">Page " + std::to_string(page.query.page) + " of " + std::to_string(page.gallery->pages) + "</span>";
         if (page.query.page < page.gallery->pages)
-            body += "<a href=\"" + sorted + std::to_string(page.query.page + 1) + "\">More &rarr;</a>";
-        body += "</p>";
+            body += "<a class=\"button\" href=\"" + sorted + std::to_string(page.query.page + 1) + "\">More &rarr;</a>";
+        body += "</p>\n";
     }
-    body += "<p class=muted>Read from the public catalogue of <a href=\"https://addons.mozilla.org/en-US/firefox/themes/\">"
-            "addons.mozilla.org</a> when this page is opened, and at no other time.</p>";
+    body += "<p class=\"hint from\">These come from <a href=\"https://addons.mozilla.org/en-US/firefox/themes/\">addons.mozilla.org</a>, "
+            "which is only asked when you open this page.</p>\n";
 
-    body += "<h2>Chrome themes</h2>";
-    body += "<p>The Chrome Web Store publishes no catalogue to read, so its themes cannot be listed here. "
-            "Find one in <a href=\"https://chromewebstore.google.com/category/themes\">the store</a>, and paste "
-            "its address (or its id) here:</p>";
-    body += "<form action=\"about:themes\"><p><input type=text name=crx value=\"\"> "
-            "<input type=submit value=\"Put on\"></p></form>";
-    return internal_page("Themes", body, gallery_style);
+    body += "<h2 class=\"group\">Chrome themes</h2>\n<div class=\"card pad\"><p class=\"explain\">Find one in "
+            "<a href=\"https://chromewebstore.google.com/category/themes\">the Chrome Web Store</a> and paste its address here.</p>"
+            "<form class=\"write\" action=\"about:themes\"><input type=\"text\" name=\"crx\" aria-label=\"The address of a Chrome theme\" value=\"\">"
+            "<button>Put on</button></form></div>\n</div>\n</div>\n";
+    return internal_page("Themes", body, std::string(manager_page_style()) + std::string(gallery_style));
 }
 
 }

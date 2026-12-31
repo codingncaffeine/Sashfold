@@ -190,6 +190,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->caret_blink_fixed = caret_blink_fixed;
         setup->spell = spell;
         setup->devtools_open = devtools_open;
+        setup->devtools_height = devtools.height;
         setup->find_open = find_open;
         setup->find_query = find_query;
         setup->bookmarks = bookmarks;
@@ -260,6 +261,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.caret_blink_fixed = caret_blink_fixed;
     page.spell = spell;
     page.devtools_open = devtools_open;
+    page.devtools.height = devtools.height;
     page.find_open = find_open;
     page.find_query = find_query;
     page.bookmarks = bookmarks;
@@ -2063,6 +2065,10 @@ platform::Cursor Browser::cursor() const
             return page->cursor();
         return Cursor::Arrow;
     }
+    if (m_impl->hover == Impl::Hover::DevtoolsEdge || m_impl->devtools.resizing)
+        return Cursor::ResizeRow;
+    if (m_impl->hover == Impl::Hover::Content && m_impl->devtools.picking)
+        return Cursor::Crosshair;
     if (m_impl->hover == Impl::Hover::Content) {
         // The page's own word first (CSS UI 4 `cursor`); `auto` is by what
         // is there, as in every engine: an I-beam in a text field and over
@@ -2330,6 +2336,36 @@ std::optional<net::Url> Browser::link_at(int x, int y) const
         return page->link_at(px, py);
     }
     return m_impl->link_at(x, y);
+}
+
+std::optional<Browser::Labeled> Browser::find_labeled(std::string const& label) const
+{
+    if (Impl::FrontPage const page = m_impl->front_page()) {
+        std::optional<Labeled> found = page->find_labeled(label);
+        if (found) {
+            Rect const rect = m_impl->page_rect();
+            found->x += rect.x;
+            found->y += rect.y;
+        }
+        return found;
+    }
+    Impl::Tab const* const tab = m_impl->active_tab();
+    if (!tab || !tab->document)
+        return std::nullopt;
+    Rect const content = m_impl->layout_chrome().content;
+    std::function<std::optional<Labeled>(layout::Fragment const&)> const search = [&](layout::Fragment const& box) -> std::optional<Labeled> {
+        if (dom::Attr const* const named = box.element ? box.element->find_attribute("aria-label") : nullptr; named && named->value == label) {
+            dom::Attr const* const checked = box.element->find_attribute("aria-checked");
+            return Labeled { content.x + static_cast<int>(box.x + box.width / 2), content.y + static_cast<int>(box.y + box.height / 2) - tab->scroll_y,
+                checked ? checked->value : std::string() };
+        }
+        for (layout::Fragment const& child : box.children) {
+            if (std::optional<Labeled> const found = search(child))
+                return found;
+        }
+        return std::nullopt;
+    };
+    return search(tab->layout.root);
 }
 
 std::optional<std::pair<int, int>> Browser::find_text(std::string const& text, std::size_t nth) const
