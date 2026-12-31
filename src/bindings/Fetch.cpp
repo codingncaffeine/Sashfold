@@ -1633,6 +1633,14 @@ FetchCredentials fetch_credentials_of(std::string_view credentials)
 
 namespace {
 
+// What a fetch that came to nothing says: the words every page is given, and
+// Firefox's own for an extension that was written for it, which may look for them.
+char const* fetch_failure(Realm::Internals const& in)
+{
+    return in.url.scheme == "moz-extension" ? "NetworkError when attempting to fetch resource." : "Failed to fetch";
+}
+
+
 // A Response over what a fetch answered.
 ResponseObject* response_from(Realm::Internals& in, FetchOutcome const& outcome)
 {
@@ -1718,7 +1726,7 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
         std::size_t const keepalive_bytes = pending.keepalive && pending.body ? pending.body->size() : 0;
         if (!take_keepalive_room(internals, keepalive_bytes)) {
             internals.console("warn", "fetch " + pending.url.serialize() + ": over 64 KiB on its way with keepalive");
-            settle(reject->value(), js::Value::object(interp_inner.new_error(js::ErrorType::TypeError, "Failed to fetch")));
+            settle(reject->value(), js::Value::object(interp_inner.new_error(js::ErrorType::TypeError, fetch_failure(internals))));
             return;
         }
         // The answer comes in a task of its own, the network's wait off
@@ -1742,7 +1750,7 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
             }
             if (!outcome.ok) {
                 internals.console("warn", "fetch " + asked.url.serialize() + ": " + outcome.error);
-                settle_answer(reject->value(), js::Value::object(interp_answer.new_error(js::ErrorType::TypeError, "Failed to fetch")));
+                settle_answer(reject->value(), js::Value::object(interp_answer.new_error(js::ErrorType::TypeError, fetch_failure(internals))));
                 return;
             }
             ResponseObject* response = response_from(internals, outcome);

@@ -682,11 +682,17 @@ void test_exports_and_the_origin_clean_flag()
         CHECK(decoded->pixel(3, 2) == Color::rgb(255, 0, 0));
     }
     CHECK(page->string("c.toDataURL('image/webp', 0.5)").starts_with("data:image/png;base64,"));
+    // A JPEG where one is asked for, better and larger at a higher quality.
+    CHECK(page->string("c.toDataURL('image/JPEG')").starts_with("data:image/jpeg;base64,/9j/"));
+    CHECK(page->string("String(c.toDataURL('image/jpeg', 1).length > c.toDataURL('image/jpeg', 0).length)") == "true");
+    CHECK(page->string("String(c.toDataURL('image/jpeg', 'high') === c.toDataURL('image/jpeg'))") == "true");
+    page->eval("var asJpeg = 'no'; c.toBlob(b => { asJpeg = b.type; }, 'image/jpeg', 0.5);");
     // toBlob answers through a task, with a PNG.
     page->eval("var blobbed = 'no'; c.toBlob(b => { blobbed = b.type + ':' + (b.size > 0); });");
     CHECK_EQ(page->string("blobbed"), "no");
     page->realm->run_pending();
     CHECK_EQ(page->string("blobbed"), "image/png:true");
+    CHECK_EQ(page->string("asJpeg"), "image/jpeg");
     // A picture from another origin taints the canvas for good.
     CHECK(page->eval("x.drawImage(document.getElementById('far'), 0, 0);").ok);
     CHECK_EQ(page->throws("x.getImageData(0, 0, 1, 1)"), "SecurityError: The canvas has been tainted by cross-origin data.");

@@ -815,5 +815,57 @@ int main(int argc, char** argv)
         }
     }
 
+    // --- Written, and read back ---------------------------------------------------------------
+    {
+        // A smooth picture with a hard edge, of a size that is no whole
+        // number of blocks, with a corner that is half see-through.
+        Bitmap drawn(53, 37);
+        for (int y = 0; y < 37; ++y) {
+            for (int x = 0; x < 53; ++x)
+                drawn.set_pixel(x, y, x < 32 ? Color::rgb(static_cast<std::uint8_t>(x * 7), static_cast<std::uint8_t>(y * 6), 90) : y < 16 ? Color::rgb(200, 30, 40) : Color::rgba(255, 255, 255, 128));
+        }
+        auto const furthest = [&](Bitmap const& back) {
+            int far = 0;
+            for (int y = 0; y < 37; ++y) {
+                for (int x = 0; x < 53; ++x) {
+                    Color const was = drawn.pixel(x, y);
+                    Color const is = back.pixel(x, y);
+                    for (auto const& [a, b] : { std::pair { was.r, is.r }, std::pair { was.g, is.g }, std::pair { was.b, is.b } })
+                        far = std::max(far, std::abs(a * was.a / 255 - b));
+                }
+            }
+            return far;
+        };
+        std::size_t before = 0;
+        for (int const quality : { 0, 30, 75, 92, 100 }) {
+            std::vector<std::uint8_t> const file = encode_jpeg(drawn, quality);
+            CHECK(looks_like_jpeg(file));
+            CHECK(file.size() > before); // better is larger
+            before = file.size();
+            std::optional<Bitmap> const back = decode_jpeg(file);
+            CHECK(back && back->width() == 53 && back->height() == 37);
+            if (back && quality == 100)
+                CHECK(furthest(*back) <= 4);
+            if (back && quality == 92) {
+                Color const flat = back->pixel(45, 5);
+                CHECK(std::abs(flat.r - 200) <= 3 && std::abs(flat.g - 30) <= 3 && std::abs(flat.b - 40) <= 3);
+            }
+        }
+        // Noise uses every length of code there is.
+        Bitmap noise(64, 64);
+        unsigned seed = 1;
+        for (int i = 0; i < 64 * 64; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            noise.set_pixel(i % 64, i / 64, Color::rgb(static_cast<std::uint8_t>(seed >> 16), static_cast<std::uint8_t>(seed >> 8), static_cast<std::uint8_t>(seed >> 24)));
+        }
+        std::optional<Bitmap> const back = decode_jpeg(encode_jpeg(noise, 100));
+        CHECK(back.has_value());
+        int far = 0;
+        for (int i = 0; back && i < 64 * 64; ++i)
+            far = std::max(far, std::abs(noise.pixel(i % 64, i / 64).g - back->pixel(i % 64, i / 64).g));
+        CHECK(far <= 6);
+        CHECK(encode_jpeg(Bitmap(65536, 1), 50).empty());
+    }
+
     return test::report("jpeg");
 }

@@ -15,6 +15,7 @@
 // their pictures out and paints them as it does a video's frames, written
 // again in place as the canvas changes.
 
+#include "core/Ascii.h"
 #include "core/Base64.h"
 #include "core/Bitmap.h"
 #include "core/Bmp.h"
@@ -1319,9 +1320,33 @@ Native draw_text(Realm::Internals& in, ContextObject& context, Args args, bool s
 
 // --- Encoding ------------------------------------------------------------------------
 
-std::vector<std::uint8_t> encode_canvas(Surface const& surface)
+// The kind of file a canvas is written as: a JPEG where one is asked for,
+// and a PNG for every other name, as the specification has it for a kind an
+// engine does not write.
+struct CanvasFormat {
+    bool jpeg = false;
+    int quality = 92;
+
+    char const* type() const { return jpeg ? "image/jpeg" : "image/png"; }
+};
+std::optional<CanvasFormat> canvas_format(Realm::Internals& in, js::Value const& type, js::Value const& quality)
 {
-    return encode_png(surface.to_bitmap());
+    CanvasFormat format;
+    if (!type.is_undefined()) {
+        std::optional<std::string> const name = in.to_utf8(type);
+        if (!name)
+            return std::nullopt;
+        format.jpeg = ascii_ci_equals(*name, "image/jpeg");
+    }
+    if (quality.is_number() && quality.as_number() >= 0 && quality.as_number() <= 1)
+        format.quality = static_cast<int>(std::lround(quality.as_number() * 100));
+    return format;
+}
+
+// Empty for a picture the format has no room for.
+std::vector<std::uint8_t> encode_canvas(Bitmap const& picture, CanvasFormat const& format)
+{
+    return format.jpeg ? encode_jpeg(picture, format.quality) : encode_png(picture);
 }
 
 // --- Styles --------------------------------------------------------------------------
@@ -3116,8 +3141,11 @@ Native context_of(Realm::Internals& in, CanvasStateObject& state, std::string_vi
     return js::Value::object(made);
 }
 
-Native to_data_url(Realm::Internals& in, dom::Element& element, Args)
+Native to_data_url(Realm::Internals& in, dom::Element& element, Args args)
 {
+    std::optional<CanvasFormat> const format = canvas_format(in, js::argument(args, 0), js::argument(args, 1));
+    if (!format)
+        return std::nullopt;
     CanvasStateObject& state = state_of(in, element);
     if (!state.origin_clean)
         return in.throw_dom_exception("SecurityError", "Tainted canvases may not be exported.");
@@ -3125,10 +3153,10 @@ Native to_data_url(Realm::Internals& in, dom::Element& element, Args)
     Surface const& surface = surface_of(state);
     if (surface.width == 0 || surface.height == 0)
         return in.string("data:,");
-    // PNG whatever was asked: the engine encodes no other type, which the
-    // specification allows.
-    std::vector<std::uint8_t> const png = state.webgl && state.webgl_straight ? encode_png(*state.webgl_straight) : encode_canvas(surface);
-    return in.string("data:image/png;base64," + base64_encode(png));
+    std::vector<std::uint8_t> const file = state.webgl && state.webgl_straight ? encode_canvas(*state.webgl_straight, *format) : encode_canvas(surface.to_bitmap(), *format);
+    if (file.empty())
+        return in.string("data:,");
+    return in.string(std::string("data:") + format->type() + ";base64," + base64_encode(file));
 }
 
 Native to_blob(Realm::Internals& in, dom::Element& element, Args args)
@@ -3138,21 +3166,24 @@ Native to_blob(Realm::Internals& in, dom::Element& element, Args args)
         return not_enough(interp, "toBlob", "HTMLCanvasElement", 1, 0);
     if (!js::Interpreter::is_callable(args[0]))
         return interp.throw_type_error("Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'BlobCallback'.");
+    std::optional<CanvasFormat> const format = canvas_format(in, js::argument(args, 1), js::argument(args, 2));
+    if (!format)
+        return std::nullopt;
     CanvasStateObject& state = state_of(in, element);
     if (!state.origin_clean)
         return in.throw_dom_exception("SecurityError", "Tainted canvases may not be exported.");
     bring_webgl(in, state);
     Surface const& surface = surface_of(state);
-    std::optional<std::vector<std::uint8_t>> png;
+    std::vector<std::uint8_t> file;
     if (surface.width > 0 && surface.height > 0)
-        png = state.webgl && state.webgl_straight ? encode_png(*state.webgl_straight) : encode_canvas(surface);
+        file = state.webgl && state.webgl_straight ? encode_canvas(*state.webgl_straight, *format) : encode_canvas(surface.to_bitmap(), *format);
     auto callback = std::make_shared<js::Persistent>(interp.heap(), args[0]);
-    in.post_task([&in, callback, png = std::move(png)]() mutable {
+    in.post_task([&in, callback, type = format->type(), file = std::move(file)]() mutable {
         Realm::Internals::Entry const entry(in);
         js::Interpreter::Roots const roots(in.interpreter);
         js::Value blob = js::Value::null();
-        if (png) {
-            blob = js::Value::object(new_blob(in, std::move(*png), "image/png"));
+        if (!file.empty()) {
+            blob = js::Value::object(new_blob(in, std::move(file), type));
             in.interpreter.root(blob);
         }
         js::Value const arguments[] = { blob };
@@ -3342,17 +3373,27 @@ void install_offscreen(Realm::Internals& in)
         auto* const self = object_as<OffscreenCanvasObject>(this_value);
         if (!self)
             return interp.throw_type_error("Illegal invocation");
-        // ImageEncodeOptions' members, read in order; PNG whatever is asked,
-        // which the specification allows an engine that encodes no other.
+        // ImageEncodeOptions' members, read in order.
         js::Value const options = js::argument(args, 0);
         if (!options.is_nullish() && !options.is_object())
             return interp.throw_type_error("Failed to execute 'convertToBlob' on 'OffscreenCanvas': The provided value is not of type 'ImageEncodeOptions'.");
+        CanvasFormat format;
         if (options.is_object()) {
-            for (char const* const name : { "quality", "type" }) {
-                std::optional<js::Value> const got = interp.get(*options.as_object(), interp.key(name));
-                if (!got || (!got->is_undefined() && (name[0] == 'q' ? !interp.to_number(*got) : !internals.to_utf8(*got))))
+            js::Value quality = js::Value::undefined();
+            std::optional<js::Value> const asked = interp.get(*options.as_object(), interp.key("quality"));
+            if (!asked)
+                return std::nullopt;
+            if (!asked->is_undefined()) {
+                std::optional<double> const number = interp.to_number(*asked);
+                if (!number)
                     return std::nullopt;
+                quality = js::Value::number(*number);
             }
+            std::optional<js::Value> const type = interp.get(*options.as_object(), interp.key("type"));
+            std::optional<CanvasFormat> const wanted = type ? canvas_format(internals, *type, quality) : std::nullopt;
+            if (!wanted)
+                return std::nullopt;
+            format = *wanted;
         }
         if (self->detached)
             return internals.throw_dom_exception("InvalidStateError", "OffscreenCanvas object is detached.");
@@ -3361,7 +3402,9 @@ void install_offscreen(Realm::Internals& in)
         Surface const& surface = surface_of(*self->state);
         if (surface.width == 0 || surface.height == 0)
             return internals.throw_dom_exception("IndexSizeError", "The size of the OffscreenCanvas is zero.");
-        std::vector<std::uint8_t> png = encode_canvas(surface);
+        std::vector<std::uint8_t> file = encode_canvas(surface.to_bitmap(), format);
+        if (file.empty())
+            return internals.throw_dom_exception("EncodingError", "The OffscreenCanvas could not be encoded.");
         js::Interpreter::Roots const roots(interp);
         std::optional<js::PromiseCapability> const capability
             = js::new_promise_capability(interp, js::Value::object(interp.intrinsics().promise_constructor));
@@ -3369,10 +3412,10 @@ void install_offscreen(Realm::Internals& in)
             return std::nullopt;
         interp.root(capability->promise);
         auto resolve = std::make_shared<js::Persistent>(interp.heap(), capability->resolve);
-        internals.post_task([&internals, resolve, png = std::move(png)]() mutable {
+        internals.post_task([&internals, resolve, type = format.type(), file = std::move(file)]() mutable {
             Realm::Internals::Entry const entry(internals);
             js::Interpreter::Roots const task_roots(internals.interpreter);
-            js::Value const arguments[1] = { js::Value::object(new_blob(internals, std::move(png), "image/png")) };
+            js::Value const arguments[1] = { js::Value::object(new_blob(internals, std::move(file), type)) };
             internals.interpreter.root(arguments[0]);
             (void)internals.interpreter.call(resolve->value(), js::Value::undefined(), arguments);
         });

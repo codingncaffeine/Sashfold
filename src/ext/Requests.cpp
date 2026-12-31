@@ -2026,8 +2026,12 @@ ApiAnswer Requests::rules_call(Context const& caller, std::string_view method, J
             };
             if (decision.rule)
                 say(*decision.rule, decision.ruleset);
-            for (auto const& [rule, ruleset] : decision.header_rules)
-                say(*rule, ruleset);
+            // (A request that is stopped, or goes elsewhere, has no headers to change.)
+            bool const goes = !decision.rule || decision.rule->action == RuleAction::Allow || decision.rule->action == RuleAction::AllowAllRequests;
+            if (goes) {
+                for (auto const& [rule, ruleset] : decision.header_rules)
+                    say(*rule, ruleset);
+            }
         }
         answer.json += "]}";
     } else {

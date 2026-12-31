@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 
 namespace sashfold {
 
@@ -868,4 +869,274 @@ std::optional<Bitmap> decode_jpeg(std::vector<std::uint8_t> const& bytes, std::s
     return oriented(std::move(out), jpeg_orientation(bytes));
 }
 
+
+// --- Writing ------------------------------------------------------------------------
+
+namespace {
+
+// The quantization tables of the specification's Annex K, for quality 50,
+// in natural order; and its Huffman tables, whose codes are in the file.
+constexpr std::array<std::uint8_t, 64> luma_steps { 16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
+    14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77,
+    24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99 };
+constexpr std::array<std::uint8_t, 64> chroma_steps { 17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99,
+    24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99 };
+
+struct CodeTable {
+    std::array<std::uint8_t, 16> counts;
+    std::vector<std::uint8_t> symbols;
+};
+CodeTable const code_tables[4] = {
+    { { 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } },
+    { { 0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7D },
+        { 0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+            0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0,
+            0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28,
+            0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+            0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+            0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+            0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
+            0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5,
+            0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2,
+            0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+            0xF9, 0xFA } },
+    { { 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } },
+    { { 0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77 },
+        { 0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+            0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0,
+            0x15, 0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26,
+            0x27, 0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+            0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+            0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+            0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5,
+            0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3,
+            0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA,
+            0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+            0xF9, 0xFA } },
+};
+
+struct Codes {
+    std::array<std::uint16_t, 256> code {};
+    std::array<std::uint8_t, 256> length {};
+
+    explicit Codes(CodeTable const& table)
+    {
+        unsigned next = 0;
+        std::size_t at = 0;
+        for (std::size_t bits = 0; bits < 16; ++bits, next <<= 1) {
+            for (int i = 0; i < table.counts[bits]; ++i, ++next, ++at) {
+                code[table.symbols[at]] = static_cast<std::uint16_t>(next);
+                length[table.symbols[at]] = static_cast<std::uint8_t>(bits + 1);
+            }
+        }
+    }
+};
+
+struct BitWriter {
+    std::vector<std::uint8_t>& out;
+    std::uint32_t held = 0;
+    int count = 0;
+
+    void put(std::uint32_t bits, int length)
+    {
+        held = (held << length) | (bits & ((1u << length) - 1u));
+        count += length;
+        while (count >= 8) {
+            count -= 8;
+            std::uint8_t const byte = static_cast<std::uint8_t>(held >> count);
+            out.push_back(byte);
+            if (byte == 0xFF)
+                out.push_back(0); // so that it is no marker
+        }
+        held &= (1u << count) - 1u;
+    }
+    void finish()
+    {
+        if (count > 0)
+            put(0x7F, 8 - count);
+    }
+};
+
+// The cosine transform's factors, times 8192.
+constexpr std::array<std::array<int, 8>, 8> wave_factors = [] {
+    constexpr int cosines[9] = { 4096, 4017, 3784, 3406, 2896, 2276, 1567, 799, 0 }; // half of cos(n pi / 16)
+    std::array<std::array<int, 8>, 8> out {};
+    for (int wave = 0; wave < 8; ++wave) {
+        for (int x = 0; x < 8; ++x) {
+            int turn = (2 * x + 1) * wave % 32;
+            if (turn > 16)
+                turn = 32 - turn;
+            out[static_cast<std::size_t>(wave)][static_cast<std::size_t>(x)] = wave == 0 ? 2896 : turn <= 8 ? cosines[turn] : -cosines[16 - turn];
+        }
+    }
+    return out;
+}();
+
+// One block of samples, less 128, as its quantized waves in natural order.
+void transform(std::array<int, 64> const& samples, std::array<int, 64> const& steps, std::array<int, 64>& out)
+{
+    std::array<int, 64> rows;
+    for (std::size_t y = 0; y < 8; ++y) {
+        for (std::size_t wave = 0; wave < 8; ++wave) {
+            int sum = 0;
+            for (std::size_t x = 0; x < 8; ++x)
+                sum += samples[y * 8 + x] * wave_factors[wave][x];
+            rows[y * 8 + wave] = (sum + 512) >> 10;
+        }
+    }
+    for (std::size_t wave = 0; wave < 8; ++wave) {
+        for (std::size_t x = 0; x < 8; ++x) {
+            int sum = 0;
+            for (std::size_t y = 0; y < 8; ++y)
+                sum += rows[y * 8 + x] * wave_factors[wave][y];
+            int const step = steps[wave * 8 + x] << 16;
+            out[wave * 8 + x] = sum >= 0 ? (sum + step / 2) / step : -((step / 2 - sum) / step);
+        }
+    }
+}
+
+int bit_length(int value)
+{
+    int length = 0;
+    for (unsigned rest = static_cast<unsigned>(std::abs(value)); rest != 0; rest >>= 1)
+        ++length;
+    return length;
+}
+
+} // namespace
+
+std::vector<std::uint8_t> encode_jpeg(Bitmap const& bitmap, int quality)
+{
+    int const width = bitmap.width();
+    int const height = bitmap.height();
+    if (width <= 0 || height <= 0 || width > 65535 || height > 65535)
+        return {};
+    quality = std::clamp(quality, 1, 100);
+    int const scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
+    std::array<std::array<int, 64>, 2> steps;
+    for (std::size_t i = 0; i < 64; ++i) {
+        steps[0][i] = std::clamp((luma_steps[i] * scale + 50) / 100, 1, 255);
+        steps[1][i] = std::clamp((chroma_steps[i] * scale + 50) / 100, 1, 255);
+    }
+    int const spread = quality == 100 ? 1 : 2; // pixels to a sample of color, each way
+
+    std::vector<std::uint8_t> out;
+    auto const byte = [&out](int value) { out.push_back(static_cast<std::uint8_t>(value)); };
+    auto const word = [&](int value) { byte(value >> 8), byte(value & 0xFF); };
+    word(0xFFD8);
+    word(0xFFE0);
+    word(16);
+    for (int const one : { 0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 }) // "JFIF", 1.1, square pixels
+        byte(one);
+    for (int table = 0; table < 2; ++table) {
+        word(0xFFDB);
+        word(67);
+        byte(table);
+        for (std::size_t k = 0; k < 64; ++k)
+            byte(steps[static_cast<std::size_t>(table)][zigzag_to_natural[k]]);
+    }
+    word(0xFFC0);
+    word(17);
+    byte(8);
+    word(height);
+    word(width);
+    byte(3);
+    for (int component = 0; component < 3; ++component) {
+        byte(component + 1);
+        byte(component == 0 ? spread * 0x11 : 0x11);
+        byte(component == 0 ? 0 : 1);
+    }
+    for (int table = 0; table < 4; ++table) {
+        CodeTable const& codes = code_tables[table];
+        word(0xFFC4);
+        word(19 + static_cast<int>(codes.symbols.size()));
+        byte((table % 2) * 16 + table / 2);
+        out.insert(out.end(), codes.counts.begin(), codes.counts.end());
+        out.insert(out.end(), codes.symbols.begin(), codes.symbols.end());
+    }
+    word(0xFFDA);
+    word(12);
+    byte(3);
+    for (int component = 0; component < 3; ++component) {
+        byte(component + 1);
+        byte(component == 0 ? 0 : 0x11);
+    }
+    byte(0);
+    byte(63);
+    byte(0);
+
+    static Codes const codes[4] = { Codes(code_tables[0]), Codes(code_tables[1]), Codes(code_tables[2]), Codes(code_tables[3]) };
+    BitWriter bits { out };
+    std::array<int, 3> before { 0, 0, 0 };
+    auto const write_block = [&](std::array<int, 64> const& samples, std::size_t component) {
+        std::size_t const kind = component == 0 ? 0 : 1;
+        Codes const& first = codes[kind * 2];
+        Codes const& rest = codes[kind * 2 + 1];
+        std::array<int, 64> waves;
+        transform(samples, steps[kind], waves);
+        auto const put = [&](Codes const& table, int zeros, int value) {
+            int const length = bit_length(value);
+            std::size_t const symbol = static_cast<std::size_t>(zeros * 16 + length);
+            bits.put(table.code[symbol], table.length[symbol]);
+            if (length > 0)
+                bits.put(static_cast<std::uint32_t>(value > 0 ? value : value + (1 << length) - 1), length);
+        };
+        put(first, 0, waves[0] - before[component]);
+        before[component] = waves[0];
+        int zeros = 0;
+        for (std::size_t k = 1; k < 64; ++k) {
+            int const value = std::clamp(waves[zigzag_to_natural[k]], -1023, 1023);
+            if (value == 0) {
+                ++zeros;
+                continue;
+            }
+            for (; zeros > 15; zeros -= 16)
+                put(rest, 15, 0);
+            put(rest, zeros, value);
+            zeros = 0;
+        }
+        if (zeros > 0)
+            put(rest, 0, 0);
+    };
+
+    // A square of blocks at a time; past the edges the last pixel goes on.
+    std::size_t const side = static_cast<std::size_t>(spread) * 8;
+    std::array<std::array<int, 256>, 3> square {};
+    std::array<int, 64> block;
+    for (int top = 0; top < height; top += static_cast<int>(side)) {
+        for (int left = 0; left < width; left += static_cast<int>(side)) {
+            for (std::size_t y = 0; y < side; ++y) {
+                for (std::size_t x = 0; x < side; ++x) {
+                    Color const color = bitmap.pixel(std::min(left + static_cast<int>(x), width - 1), std::min(top + static_cast<int>(y), height - 1));
+                    int const r = color.a == 255 ? color.r : (color.r * color.a + 127) / 255;
+                    int const g = color.a == 255 ? color.g : (color.g * color.a + 127) / 255;
+                    int const b = color.a == 255 ? color.b : (color.b * color.a + 127) / 255;
+                    std::size_t const at = y * side + x;
+                    square[0][at] = ((19595 * r + 38470 * g + 7471 * b + 32768) >> 16) - 128;
+                    square[1][at] = (-11059 * r - 21709 * g + 32768 * b + 32767) >> 16;
+                    square[2][at] = (32768 * r - 27439 * g - 5329 * b + 32767) >> 16;
+                }
+            }
+            for (std::size_t from_y = 0; from_y < side; from_y += 8) {
+                for (std::size_t from_x = 0; from_x < side; from_x += 8) {
+                    for (std::size_t i = 0; i < 64; ++i)
+                        block[i] = square[0][(from_y + i / 8) * side + from_x + i % 8];
+                    write_block(block, 0);
+                }
+            }
+            for (std::size_t component = 1; component < 3; ++component) {
+                std::array<int, 256> const& all = square[component];
+                for (std::size_t i = 0; i < 64; ++i) {
+                    std::size_t const at = i / 8 * static_cast<std::size_t>(spread) * side + i % 8 * static_cast<std::size_t>(spread);
+                    block[i] = spread == 1 ? all[at] : (all[at] + all[at + 1] + all[at + side] + all[at + side + 1] + 2) >> 2;
+                }
+                write_block(block, component);
+            }
+        }
+    }
+    bits.finish();
+    word(0xFFD9);
+    return out;
+}
 }

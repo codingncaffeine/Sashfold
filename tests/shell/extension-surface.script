@@ -157,9 +157,12 @@ page-script Promise.all([{ origins: ["file:///somewhere/else.html"] }, { origins
 assert-console has:true,false,true,false (end)
 
 # A picture of the page in front, which here is the extension's own page.
-page-script chrome.tabs.captureVisibleTab().then(address => { const picture = new Image(); picture.onload = () => console.log("captured:" + address.slice(0, 22) + ":" + (picture.naturalWidth > 500) + ":" + (picture.naturalHeight > 300) + " (end)"); picture.src = address; })
+page-script chrome.tabs.captureVisibleTab().then(address => { const picture = new Image(); picture.onload = () => console.log("captured:" + address.slice(0, 23) + ":" + (picture.naturalWidth > 500) + ":" + (picture.naturalHeight > 300) + " (end)"); picture.src = address; })
 advance 50
-assert-console captured:data:image/png;base64,:true:true (end)
+assert-console captured:data:image/jpeg;base64,:true:true (end)
+page-script chrome.tabs.captureVisibleTab({ format: "png" }).then(address => console.log("asked:" + address.slice(0, 22) + " (end)"))
+advance 50
+assert-console asked:data:image/png;base64, (end)
 
 # An extension that is a button and a popup, with no background, has its
 # button as soon as it is installed; and its popup is as wide as the box

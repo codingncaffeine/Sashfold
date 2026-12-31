@@ -35,6 +35,12 @@ std::optional<JpegSamples> decode_jpeg_samples(std::vector<std::uint8_t> const& 
 std::optional<Bitmap> decode_jpeg(std::vector<std::uint8_t> const& bytes,
     std::size_t max_pixels = 32u * 1024u * 1024u);
 
+// The picture as a baseline JPEG file, its quality from 0 to 100. What is
+// see-through is as it looks over black. Color is kept for every second
+// pixel each way, and for every pixel at quality 100. Empty for a picture
+// the format has no room for (more than 65535 pixels along a side).
+std::vector<std::uint8_t> encode_jpeg(Bitmap const& bitmap, int quality);
+
 bool looks_like_jpeg(std::vector<std::uint8_t> const& bytes);
 
 }

@@ -2054,8 +2054,7 @@ ObjectAssign(tabs, {
     ZoomSettingsScope: names("per-origin", "per-tab"),
     MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
     TAB_INDEX_NONE: -1,
-    // A picture of the page in front, as the address of a PNG. (A PNG
-    // whichever format is asked for: nothing here writes another.)
+    // A picture of the page in front, as the address of a PNG or a JPEG.
     captureVisibleTab: method(function (first, second) {
         const options = first !== null && typeof first === "object" ? first : second;
         return ask("tabs.captureVisibleTab", { window: typeof first === "number" ? first : undefined, options: options === null || options === undefined ? {} : options });
@@ -2084,6 +2083,16 @@ ObjectAssign(tabs, {
         return undefined;
     }),
 });
+// (In Firefox a tab's picture is only for an extension that may read every
+// page, and the one of the tab in front also for one the reader presses.)
+if (gecko) {
+    const from = manifest();
+    const everywhere = [from.permissions, from.host_permissions].some(function (list) { return ArrayIsArray(list) && list.indexOf("<all_urls>") >= 0; });
+    if (!everywhere)
+        delete tabs.captureTab;
+    if (!everywhere && !asksFor("activeTab"))
+        delete tabs.captureVisibleTab;
+}
 ObjectAssign(windows, {
     WindowType: names("normal", "popup", "panel", "app", "devtools"),
     WindowState: names("normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"),

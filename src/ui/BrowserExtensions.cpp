@@ -1,5 +1,6 @@
 #include "ui/BrowserImpl.h"
 
+#include "core/Jpeg.h"
 #include "core/Timeline.h"
 
 namespace sashfold::ui {
@@ -1153,9 +1154,14 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
         std::shared_ptr<Bitmap const> const picture = tab_picture(*tab);
         if (!picture || picture->width() <= 0 || picture->height() <= 0)
             return failed("Failed to capture tab: there is no picture of the page yet.");
-        // (As a PNG, whichever format was asked for: what it is is said.)
-        std::vector<std::uint8_t> const png = encode_png(*picture);
-        answer.json = ext::json_quoted("data:image/png;base64," + base64_encode(png));
+        // (Chrome's is a JPEG unless a PNG is asked for, Firefox's a PNG
+        // unless a JPEG is.)
+        JsonValue const* const options = args->get("options");
+        bool const of_chrome = extension->entry.flavor == ext::Flavor::Chrome;
+        std::string const format = text(options, "format").value_or(of_chrome ? "jpeg" : "png");
+        int const quality = static_cast<int>(std::clamp(number(options, "quality").value_or(of_chrome ? 90 : 92), 0.0, 100.0));
+        std::vector<std::uint8_t> const file = format == "jpeg" ? encode_jpeg(*picture, quality) : encode_png(*picture);
+        answer.json = ext::json_quoted((format == "jpeg" ? "data:image/jpeg;base64," : "data:image/png;base64,") + base64_encode(file));
         return answer;
     }
     if (method.starts_with("notifications.")) {
