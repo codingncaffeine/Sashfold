@@ -186,6 +186,41 @@ void check_damage(std::string const& folder)
     CHECK(!refuses.append(not_flac));
 }
 
+// A stream that ends in silence: its frames are eleven bytes each, shorter
+// than the longest header. None of them is lost, however the bytes come.
+void check_silent_end()
+{
+    int const blocks = 5, block = 4096;
+    int const total = blocks * block;
+    Bytes file = { 'f', 'L', 'a', 'C', 0x80, 0, 0, 34, 0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0 };
+    // 44,100 Hz, one channel, 16 bits, and the number of samples.
+    for (int const byte : { 0x0A, 0xC4, 0x40, 0xF0, 0, 0, total >> 8, total & 0xFF })
+        file.push_back(static_cast<std::uint8_t>(byte));
+    file.resize(file.size() + 16); // no MD5
+    for (int n = 0; n < blocks; ++n) {
+        Bytes frame = { 0xFF, 0xF8, 0xC9, 0x08, static_cast<std::uint8_t>(n) };
+        int crc = 0; // the header's CRC-8
+        for (std::uint8_t const byte : frame) {
+            crc ^= byte;
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc & 0x80) != 0 ? ((crc << 1) ^ 0x07) & 0xFF : crc << 1;
+        }
+        frame.push_back(static_cast<std::uint8_t>(crc));
+        frame.insert(frame.end(), { 0x00, 0x00, 0x00 }); // one constant subframe: 0
+        std::uint16_t const sum = media::flac_crc16(frame);
+        frame.push_back(static_cast<std::uint8_t>(sum >> 8));
+        frame.push_back(static_cast<std::uint8_t>(sum & 0xFF));
+        file.insert(file.end(), frame.begin(), frame.end());
+    }
+    for (std::size_t const step : { file.size(), std::size_t(1), std::size_t(7) }) {
+        media::FlacParser parser;
+        std::vector<media::WebmFrame> const frames = frames_of(file, step, parser);
+        CHECK_EQ(frames.size(), std::size_t(blocks));
+        for (media::WebmFrame const& f : frames)
+            CHECK_EQ(f.data.size(), std::size_t(11));
+    }
+}
+
 }
 
 int main(int argc, char** argv)
@@ -200,5 +235,6 @@ int main(int argc, char** argv)
     check_file(folder, "small-blocks", 2, 16, 44100);
     check_mp4(folder);
     check_damage(folder);
+    check_silent_end();
     return test::report("flac");
 }

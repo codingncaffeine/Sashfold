@@ -382,11 +382,12 @@ bool FlacParser::step()
             m_metadata_done = true;
         return true;
     }
-    // A frame: its header here, and then where the next begins.
-    if (available < 16)
-        return false;
+    // A frame: its header here, and then where the next begins. A header is
+    // 16 bytes at most, but a whole frame of silence can be shorter than that.
     std::optional<FlacFrameHeader> const header = parse_flac_frame_header(std::span(p, std::min<std::size_t>(available, 16)), &*m_info);
     if (!header) {
+        if (available < 16)
+            return false; // perhaps not all here yet
         ++m_at;
         restart_search();
         if (++m_scanned > 1024 * 1024)
@@ -405,13 +406,12 @@ bool FlacParser::step()
             break;
         if (p[at] != 0xFF || (p[at + 1] & 0xFE) != 0xF8)
             continue;
-        if (available - at < 16) {
-            m_search = at; // the next header is not all here: wait, and look again from it
-            return false;
-        }
-        std::optional<FlacFrameHeader> const next = parse_flac_frame_header(std::span(p + at, 16), &*m_info);
-        if (!next)
+        std::optional<FlacFrameHeader> const next = parse_flac_frame_header(std::span(p + at, std::min<std::size_t>(available - at, 16)), &*m_info);
+        if (!next) {
+            if (available - at < 16)
+                break; // perhaps not all here yet: looked at again from it
             continue;
+        }
         // The CRC of the bytes before the candidate's last two, carried on.
         m_crc = crc16_more(m_crc, std::span(p + m_crc_at, at - 2 - m_crc_at));
         m_crc_at = at - 2;
