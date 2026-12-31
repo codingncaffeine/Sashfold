@@ -1,0 +1,12 @@
+{
+  "manifest_version": 2,
+  "name": "Insider",
+  "version": "1.0",
+  "description": "A fixture whose content script reaches the objects the page's own scripts made.",
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [
+    { "matches": ["file:///*"], "js": ["content.js"], "run_at": "document_end" }
+  ],
+  "permissions": ["file:///*"],
+  "browser_specific_settings": { "gecko": { "id": "insider@fixtures.test" } }
+}

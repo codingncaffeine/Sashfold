@@ -428,6 +428,23 @@ struct Runner {
         bool pending = false;
     };
     std::shared_ptr<Wake> accessibility_wake = std::make_shared<Wake>();
+    // Where a program that drives the browser reads what test extensions
+    // say, a line of JSON each (`extension-tests`).
+    struct TestLines {
+        std::mutex lock;
+        std::ofstream file;
+        std::string said;
+        void say(std::string const& line)
+        {
+            std::lock_guard<std::mutex> const hold(lock);
+            said += line + "\n";
+            if (!file.is_open())
+                return;
+            file << line << "\n";
+            file.flush();
+        }
+    };
+    std::shared_ptr<TestLines> test_lines {};
 
     // Commands a tool appends to a file while the script waits, each run as a
     // script line once its line is whole; how many have run is written to the
@@ -1261,6 +1278,80 @@ struct Runner {
                 return fail("install-extension: not a path: " + argument);
             browser.open(*url);
             settle();
+        } else if (command == "extension-tests") {
+            // `extension-tests <file>`: extensions have the test API from
+            // here on (browser.test), and each thing one says through it is
+            // a line of the file: {"extension":"<id>","said":{…}}. (`-` for
+            // no file: the lines are for assert-test-said.)
+            auto lines = std::make_shared<TestLines>();
+            if (argument != "-") {
+                lines->file.open(resolve(argument), std::ios::binary | std::ios::trunc);
+                if (!lines->file)
+                    return fail("extension-tests: cannot write " + argument);
+            }
+            test_lines = lines;
+            browser.extension_store()->set_test_listener([lines](std::string const& id, std::string const& json) {
+                lines->say("{\"extension\":" + ext::json_quoted(id) + ",\"said\":" + json + "}");
+            });
+        } else if (command == "test-extension") {
+            // `test-extension <private|normal> <path>`: a folder or package
+            // installed as it is, no page asked and no tab taken for it;
+            // a line of the tests' file says how it went.
+            if (!test_lines || args.size() < 2)
+                return fail("test-extension: after extension-tests, with private or normal and a path");
+            std::string const path = resolve(argument.substr(argument.find(' ') + 1)).string();
+            std::vector<std::string> problems;
+            std::shared_ptr<ext::Store> const store = browser.extension_store();
+            std::int64_t const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            std::optional<std::string> const id = store->install(path, now, &problems);
+            if (id && args[0] == "private")
+                store->set_private_allowed(*id, true);
+            std::optional<ext::Installed> const installed = id ? store->find(*id) : std::nullopt;
+            std::string words;
+            for (std::string const& problem : problems)
+                words += (words.empty() ? "" : ",") + ext::json_quoted(problem);
+            test_lines->say("{\"installed\":" + ext::json_quoted(path) + ",\"id\":" + (installed ? ext::json_quoted(installed->id) : "null") + ",\"base\":"
+                + (installed ? ext::json_quoted(installed->base_address()) : "null") + ",\"problems\":[" + words + "]}");
+        } else if (command == "assert-test-said" || command == "assert-test-unsaid") {
+            // Whether a line said since `extension-tests` has this text in it.
+            if (!test_lines)
+                return fail(command + ": after extension-tests");
+            std::lock_guard<std::mutex> const hold(test_lines->lock);
+            if ((test_lines->said.find(argument) != std::string::npos) != (command == "assert-test-said"))
+                fail(command + ": \"" + argument + "\" in:\n" + test_lines->said);
+        } else if (command == "test-extension-state") {
+            // `test-extension-state <on|off|remove> <id>`
+            std::string const id = argument.substr(std::min(argument.size(), argument.find(' ') + 1));
+            std::shared_ptr<ext::Store> const store = browser.extension_store();
+            bool const done = args.size() < 2 ? false : args[0] == "remove" ? store->remove(id) : store->set_enabled(id, args[0] == "on");
+            if (!done)
+                return fail("test-extension-state: " + argument);
+        } else if (command == "test-extension-message") {
+            // `test-extension-message <id> <arguments as a JSON array>`:
+            // heard by the extension's scripts as test.onMessage.
+            std::size_t const gap = argument.find(' ');
+            if (gap == std::string::npos)
+                return fail("test-extension-message: needs an id and arguments");
+            browser.extension_store()->bus().post_all(argument.substr(0, gap),
+                "{\"type\":\"event\",\"name\":\"test.onMessage\",\"args\":" + argument.substr(gap + 1) + "}");
+        } else if (command == "page-answer") {
+            // `page-answer <name> <source>`: the source run in the page, and
+            // what it comes to — a promise's outcome — a line of the tests'
+            // file: {"page":"<name>","answer":…}.
+            std::size_t const gap = argument.find(' ');
+            if (!test_lines || gap == std::string::npos)
+                return fail("page-answer: after extension-tests, with a name and a source");
+            std::string const name = argument.substr(0, gap);
+            // (`@<file>` for one of many lines.)
+            std::string source = argument.substr(gap + 1);
+            if (source.starts_with("@")) {
+                std::ifstream in(resolve(source.substr(1)), std::ios::binary);
+                source.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            if (!browser.run_page_script(source, [lines = test_lines, name](std::string const& json) {
+                    lines->say("{\"page\":" + ext::json_quoted(name) + ",\"answer\":" + json + "}");
+                }))
+                test_lines->say("{\"page\":" + ext::json_quoted(name) + ",\"answer\":{\"error\":\"the page has no realm\"}}");
         } else if (command == "themes-gallery") {
             // `themes-gallery <file>`: about:themes reads Firefox's themes
             // from this file, named relative to the script, in the place of

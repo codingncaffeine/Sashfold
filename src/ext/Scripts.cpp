@@ -189,7 +189,7 @@ std::optional<std::string> read_script(JsonValue const& from, Kind kind, Loaded 
     flag("allFrames", how.all_frames);
     flag("matchOriginAsFallback", how.match_origin_as_fallback);
     flag("matchAboutBlank", how.match_about_blank);
-    if (how.match_origin_as_fallback && std::any_of(how.matches.begin(), how.matches.end(), [](MatchPattern const& one) { return !one.is_all_urls() && one.path() != "/*"; }))
+    if (loaded.entry.flavor == Flavor::Chrome && how.match_origin_as_fallback && std::any_of(how.matches.begin(), how.matches.end(), [](MatchPattern const& one) { return !one.is_all_urls() && one.path() != "/*"; }))
         return "The path component for scripts with 'match_origin_as_fallback' must be '*'.";
     if (JsonValue const* const when = from.get("runAt"); when && when->is_string()) {
         std::string const& name = when->as_string();

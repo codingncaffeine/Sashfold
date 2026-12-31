@@ -1,5 +1,7 @@
 #include "ext/Messages.h"
 
+#include <algorithm>
+
 #include "core/Json.h"
 
 namespace sashfold::ext {
@@ -30,7 +32,9 @@ bool name_character(char c)
 }
 
 // `$1`…`$9` and `$$` in a text, from the caller's substitutions.
-std::string with_substitutions(std::string_view text, std::vector<std::string> const& substitutions)
+// Of several `$` in a row the first is dropped and the rest stay. Firefox
+// takes any number of substitutions ("$14"), Chrome nine.
+std::string with_substitutions(std::string_view text, std::vector<std::string> const& substitutions, bool many)
 {
     std::string out;
     for (std::size_t i = 0; i < text.size(); ++i) {
@@ -40,13 +44,19 @@ std::string with_substitutions(std::string_view text, std::vector<std::string> c
         }
         char const next = text[i + 1];
         if (next == '$') {
-            out.push_back('$');
-            ++i;
+            while (i + 1 < text.size() && text[i + 1] == '$') {
+                out.push_back('$');
+                ++i;
+            }
         } else if (next >= '1' && next <= '9') {
-            std::size_t const index = static_cast<std::size_t>(next - '1');
-            if (index < substitutions.size())
-                out += substitutions[index];
+            std::size_t number = static_cast<std::size_t>(next - '0');
             ++i;
+            while (many && i + 1 < text.size() && text[i + 1] >= '0' && text[i + 1] <= '9') {
+                number = std::min<std::size_t>(number * 10 + static_cast<std::size_t>(text[i + 1] - '0'), 1'000'000);
+                ++i;
+            }
+            if (number <= substitutions.size())
+                out += substitutions[number - 1];
         } else {
             out.push_back('$');
         }
@@ -87,9 +97,10 @@ std::optional<Messages::Catalog> Messages::read_catalog(Package const& package, 
 }
 
 Messages Messages::load(Package const& package, std::string_view default_locale, std::string_view ui_locale,
-    std::string_view extension_id)
+    std::string_view extension_id, bool firefox)
 {
     Messages messages;
+    messages.m_firefox = firefox;
     messages.m_extension_id = std::string(extension_id);
     // "en-US" for the API, "en_US" for the folder.
     std::string folder(ui_locale.empty() ? std::string_view("en-US") : ui_locale);
@@ -159,8 +170,11 @@ std::optional<std::string> Messages::get(std::string_view name, std::vector<std:
         std::string_view const text = message.text;
         for (std::size_t i = 0; i < text.size(); ++i) {
             if (text[i] == '$' && i + 1 < text.size() && text[i + 1] == '$') {
-                filled += "$$";
-                ++i;
+                while (i < text.size() && text[i] == '$') {
+                    filled.push_back('$');
+                    ++i;
+                }
+                --i;
                 continue;
             }
             if (text[i] == '$') {
@@ -178,7 +192,7 @@ std::optional<std::string> Messages::get(std::string_view name, std::vector<std:
             }
             filled.push_back(text[i]);
         }
-        return with_substitutions(filled, substitutions);
+        return with_substitutions(filled, substitutions, m_firefox);
     }
     return std::nullopt;
 }

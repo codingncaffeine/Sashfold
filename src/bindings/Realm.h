@@ -243,6 +243,7 @@ struct ExtensionContext {
     // "sidebar", or empty for one shown nowhere; and the tab it is in.
     std::string view;
     std::uint64_t tab = 0;
+    bool testing = false; // a harness listens: its scripts have the test API
 };
 
 // The host's answer to one call of the extension API: a result as JSON, or
@@ -647,6 +648,10 @@ struct HostHooks {
     // method of the API with its arguments as JSON.
     std::function<std::optional<ExtensionContext>()> extension;
     std::function<std::optional<std::string>(std::string_view name, std::vector<std::string> const& substitutions)> extension_message;
+    // Of the page the extension's script is in: the number the extension API
+    // knows a frame by, and its document's name there; the page itself by no
+    // element. The number is -1 for an element with no frame.
+    std::function<std::pair<std::int64_t, std::string>(dom::Element const* holder)> extension_frame;
     std::function<ExtensionAnswer(std::string_view method, std::string_view arguments_json)> extension_call;
     // Whether the extension whose page this is has been given access to the
     // site at that address (its host permissions): what its pages fetch

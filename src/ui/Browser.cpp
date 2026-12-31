@@ -1787,6 +1787,24 @@ bool Browser::run_page_script(std::string const& source)
     return true;
 }
 
+bool Browser::run_page_script(std::string const& source, std::function<void(std::string const& json)> done)
+{
+    if (m_impl->front_page()) {
+        bool ran = false;
+        m_impl->call_front([&ran, &source, &done](Browser& page) { ran = page.run_page_script(source, done); });
+        return ran;
+    }
+    Impl::Tab* const tab = m_impl->active_tab();
+    if (!tab || !tab->realm)
+        return false;
+    m_impl->script_started = std::chrono::steady_clock::now();
+    tab->realm->run_injected({ { source, "sashfold-driver" } }, false, true,
+        [done = std::move(done)](std::string const& result, std::string const&) { done(result); });
+    m_impl->ensure_fresh(*tab);
+    m_impl->dirty.mark();
+    return true;
+}
+
 std::string Browser::console_text() const
 {
     if (Impl::FrontPage const page = m_impl->front_page())

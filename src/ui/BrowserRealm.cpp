@@ -384,6 +384,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     tab.extension_member.reset();
     tab.injections.clear();
     tab.content_worlds.clear();
+    tab.scripted.clear();
+    tab.extension_stops.clear();
     tab.frame_numbers.clear();
     tab.frame_of_document.clear();
     tab.frames_seen.clear();

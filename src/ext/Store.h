@@ -218,6 +218,14 @@ public:
     // storage, its rules); empty with nowhere to keep extensions.
     std::string folder_of(std::string_view id) const;
 
+    // For a test harness: what extensions say through the test API
+    // (browser.test), which their scripts have only while someone listens
+    // here. Called on the thread of the script that says it, with the
+    // extension's identity and the words as JSON.
+    void set_test_listener(std::function<void(std::string const& id, std::string const& json)> listener);
+    bool testing() const;
+    void test_said(std::string const& id, std::string const& json) const;
+
     std::string json() const;
     bool restore(std::string_view json);
     std::uint64_t changes() const;
@@ -261,6 +269,7 @@ private:
     std::unique_ptr<Names> m_names;
     std::function<net::CookieJar*(bool private_tabs, std::string_view container)> m_cookie_jars;
     std::vector<ContainerRef> m_containers;
+    std::function<void(std::string const& id, std::string const& json)> m_test_listener;
 };
 
 }

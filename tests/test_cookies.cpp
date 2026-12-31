@@ -173,6 +173,26 @@ int main()
         CHECK_EQ(copy.size(), std::size_t { 3 });
     }
 
+    // What a cookie says of requests from other sites is kept, and through
+    // the file; a word that is none of the three is nothing said.
+    {
+        CookieJar jar;
+        Url const site = url_of("https://example.com/");
+        jar.store(site, nullptr, set_cookie({ "a=1; Path=/; SameSite=Lax" }), now);
+        jar.store(site, nullptr, set_cookie({ "b=1; Path=/; SameSite=None; Secure" }), now);
+        jar.store(site, nullptr, set_cookie({ "c=1; Path=/; SameSite=sometimes" }), now);
+        jar.store(site, nullptr, set_cookie({ "d=1; Path=/" }), now);
+        CookieJar copy;
+        copy.load(jar.serialize(), now);
+        CHECK_EQ(copy.serialize(), jar.serialize());
+        for (CookieJar const* const one : { &jar, &copy }) {
+            std::string modes;
+            for (Cookie const& cookie : one->list())
+                modes += cookie.name + ":" + cookie.same_site + " ";
+            CHECK_EQ(modes, std::string("a:lax b:none c: d: "));
+        }
+    }
+
     // When a cookie was first set is kept — through being set again, and
     // through the file — and cookies are dropped by it: those first set at
     // or after a moment, or all of them.

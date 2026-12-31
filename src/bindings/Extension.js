@@ -791,7 +791,7 @@ function message(name, substitutions)
         list = substitutions.map(String);
     else if (substitutions !== undefined && substitutions !== null)
         list = [String(substitutions)];
-    if (list.length > 9)
+    if (list.length > 9 && !gecko)
         return undefined;
     const text = bridge.message(name, ...list);
     return text === undefined ? "" : text;
@@ -819,8 +819,14 @@ function localized(value)
 let manifestText;
 function manifest()
 {
-    if (manifestText === undefined)
-        manifestText = JSONStringify(localized(JSONParse(bridge.manifest)));
+    if (manifestText === undefined) {
+        const read = localized(JSONParse(bridge.manifest));
+        // (Firefox's older name for the key answers as well.)
+        const settings = read.browser_specific_settings;
+        if (gecko && settings !== null && typeof settings === "object" && settings.gecko)
+            read.applications = settings;
+        manifestText = JSONStringify(read);
+    }
     // A copy for every asker: one page's changes are not another's.
     return JSONParse(manifestText);
 }
@@ -869,11 +875,14 @@ function packed(value)
 // what they are, and refuses a function. `unanswered` is a message's answer
 // when it was heard and nobody answers.
 const unanswered = {};
+// (What a content script holds of the page's objects is a copy of them by the
+// time it is cloned: see pageAccess.)
+let settled = function (value) { return value; };
 const largestMessage = 64 * 1024 * 1024;
 function crossing(value)
 {
     if (gecko)
-        return JSONStringify(bridge.clone(value));
+        return JSONStringify(bridge.clone(settled(value)));
     let text;
     try {
         text = value === undefined ? "null" : JSONStringify(value);
@@ -1113,7 +1122,7 @@ if (gecko)
 ObjectDefineProperty(runtime, "lastError", {
     get() {
         lastErrorRead = true;
-        return lastError;
+        return gecko && lastError === undefined ? null : lastError;
     },
     enumerable: true,
     configurable: true,
@@ -1199,8 +1208,11 @@ function makeArea(area)
             if (items === null || typeof items !== "object" || ArrayIsArray(items))
                 throw new TypeError_("storage." + area + ".set: the items must be an object");
             const list = [];
+            // (Firefox refuses what cannot be cloned, with nothing stored.)
+            if (gecko)
+                bridge.clone(settled(items));
             for (const key of ObjectKeys(items)) {
-                const text = JSONStringify(items[key]);
+                const text = JSONStringify(settled(items[key]));
                 if (text === undefined)
                     continue; // a function, or undefined: nothing to store
                 list.push([key, text]);
@@ -1632,8 +1644,9 @@ function dropAlarm(name)
 }
 const alarms = {
     create: method(function (first, second) {
+        const unnamed = (first === null || first === undefined) && second !== undefined;
         const name = typeof first === "string" ? first : "";
-        const info = typeof first === "string" ? second : first;
+        const info = typeof first === "string" || unnamed ? second : first;
         if (info === null || typeof info !== "object")
             throw new TypeError_("alarms.create: the alarm has no time");
         dropAlarm(name);
@@ -1655,11 +1668,12 @@ const alarms = {
     }),
     getAll: method(function () { return Array.from(alarmsSet.values(), alarmAsTold); }),
     clear: method(function (name) { return dropAlarm(typeof name === "string" ? name : ""); }),
+    // (Firefox says nothing of whether there were any.)
     clearAll: method(function () {
         const any = alarmsSet.size > 0;
         for (const name of Array.from(alarmsSet.keys()))
             dropAlarm(name);
-        return any;
+        return gecko ? undefined : any;
     }),
     onAlarm: alarmFired.event,
 };
@@ -1707,6 +1721,8 @@ function silentEvents(names)
     return out;
 }
 const waiting_namespaces = {};
+if (asksFor("alarms"))
+    waiting_namespaces.alarms = alarms;
 if (asksFor("webRequest")) {
     const requests = {
         MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
@@ -2626,7 +2642,7 @@ const api = bridge.userScript
     ? { runtime: userRuntime }
     : bridge.content
     ? { runtime, i18n, storage, dom, extension: { getURL: urlOf, inIncognitoContext: bridge.privateTab } }
-    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, alarms, management, dom };
+    : { runtime, i18n, storage, permissions, extension, tabs, windows, action, browserAction: action, pageAction, scripting, management, dom };
 if (!bridge.content)
     ObjectAssign(api, waiting_namespaces);
 if (bridge.content) {
@@ -2670,6 +2686,489 @@ if (bridge.serviceWorker) {
         }
     }, { once: true });
 }
+
+// --- The page's own objects --------------------------------------------------------
+// Firefox lets a content script past its own view of the page, at what the
+// page's scripts made (js/xpconnect in its source is the model): `node.wrappedJSObject`
+// and `window.wrappedJSObject`, and back by XPCNativeWrapper(value); objects
+// made for the page by cloneInto and createObjectIn; functions the page may
+// call by exportFunction.
+//
+// The page must never come by an object of the extension's: with one it has
+// that object's constructor, and by it a script that runs as the extension.
+// So neither side holds the other's. The content script has a proxy
+// (`waived`) for each of the page's objects; what it hands the page through
+// one is the page's own already, or a node, or nothing but an empty object.
+function pageAccess()
+{
+    const WeakMap_ = WeakMap;
+    const ReflectOwnKeys = Reflect.ownKeys;
+    const ReflectSet = Reflect.set;
+    const ReflectHas = Reflect.has;
+    const ReflectDelete = Reflect.deleteProperty;
+    const ReflectConstruct = Reflect.construct;
+    const ReflectGetPrototypeOf = Reflect.getPrototypeOf;
+    const ReflectSetPrototypeOf = Reflect.setPrototypeOf;
+    const ReflectDefineProperty = Reflect.defineProperty;
+    const ReflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
+    const ObjectPrototype = Object.prototype;
+    const ArrayPrototype = Array.prototype;
+    const { get: weakGet, set: weakSet, has: weakHas } = WeakMap.prototype;
+    const bind = Function.prototype.bind;
+    const kept = function () {
+        const map = new WeakMap_();
+        return {
+            get(key) { return ReflectApply(weakGet, map, [key]); },
+            set(key, value) { ReflectApply(weakSet, map, [key, value]); },
+            has(key) { return ReflectApply(weakHas, map, [key]); },
+        };
+    };
+    const proxies = kept(); // the page's object -> the content script's proxy for it
+    const raws = kept(); // and back
+    const opaques = kept(); // an object of ours -> the empty one the page was given for it
+    const hidden = kept(); // and back
+    const isObject = function (value) { return (typeof value === "object" && value !== null) || typeof value === "function"; };
+
+    // A value of ours as the page may have it.
+    const expose = function (value) {
+        if (!isObject(value))
+            return value;
+        if (raws.has(value))
+            return raws.get(value);
+        const theirs = bridge.toPage(value);
+        if (theirs !== value)
+            return theirs;
+        if (!opaques.has(value)) {
+            const empty = ObjectFreeze(bridge.newInPage(false));
+            opaques.set(value, empty);
+            hidden.set(empty, value);
+        }
+        return opaques.get(value);
+    };
+    const exposeAll = function (list) {
+        const out = [];
+        for (let i = 0; i < list.length; ++i)
+            ObjectDefineProperty(out, i, { value: expose(list[i]), writable: true, enumerable: true, configurable: true });
+        return out;
+    };
+    // Whether an error is one of this world's own: the engine's, thrown on
+    // the way to the page (too deep a call, say). No object of the page's
+    // has this world's Object.prototype above it.
+    const isOurs = function (error) {
+        try {
+            for (let at = error, steps = 0; isObject(at) && steps < 100; at = ReflectGetPrototypeOf(at), ++steps) {
+                if (at === ObjectPrototype)
+                    return true;
+            }
+        } catch (thrown) {
+            return false;
+        }
+        return false;
+    };
+    // What the page's code throws is the page's too.
+    const inPage = function (act) {
+        try {
+            return act();
+        } catch (error) {
+            throw isOurs(error) ? error : waive(error);
+        }
+    };
+    const described = function (found) {
+        if (found === undefined)
+            return undefined;
+        const out = { __proto__: null, enumerable: found.enumerable, configurable: true };
+        if ("value" in found) {
+            out.value = waive(found.value);
+            out.writable = found.writable;
+        } else {
+            out.get = waive(found.get);
+            out.set = waive(found.set);
+        }
+        return out;
+    };
+    const handlerFor = function (raw) {
+        return {
+            __proto__: null,
+            get(target, key, receiver) {
+                if (key === "wrappedJSObject")
+                    return receiver;
+                return waive(inPage(function () { return ReflectGet(raw, key, raw); }));
+            },
+            set(target, key, value) {
+                const theirs = expose(value);
+                return inPage(function () { return ReflectSet(raw, key, theirs, raw); });
+            },
+            has(target, key) { return inPage(function () { return ReflectHas(raw, key); }); },
+            deleteProperty(target, key) { return inPage(function () { return ReflectDelete(raw, key); }); },
+            ownKeys() { return inPage(function () { return ReflectOwnKeys(raw); }); },
+            getPrototypeOf() { return waive(inPage(function () { return ReflectGetPrototypeOf(raw); })); },
+            setPrototypeOf(target, prototype) {
+                const theirs = expose(prototype);
+                return inPage(function () { return ReflectSetPrototypeOf(raw, theirs); });
+            },
+            isExtensible() { return true; },
+            preventExtensions() { return false; },
+            getOwnPropertyDescriptor(target, key) {
+                const found = described(inPage(function () { return ReflectGetOwnPropertyDescriptor(raw, key); }));
+                // (The proxy's own array has a length that cannot be taken away.)
+                if (found !== undefined && key === "length" && ArrayIsArray(target))
+                    found.configurable = false;
+                return found;
+            },
+            defineProperty(target, key, wanted) {
+                const theirs = { __proto__: null };
+                for (const part of ["enumerable", "configurable", "writable"]) {
+                    if (part in wanted)
+                        theirs[part] = wanted[part];
+                }
+                for (const part of ["value", "get", "set"]) {
+                    if (part in wanted)
+                        theirs[part] = expose(wanted[part]);
+                }
+                return inPage(function () { return ReflectDefineProperty(raw, key, theirs); });
+            },
+            apply(target, on, list) {
+                const self = expose(on);
+                const theirs = exposeAll(list);
+                return waive(inPage(function () { return ReflectApply(raw, self, theirs); }));
+            },
+            construct(target, list) {
+                const theirs = exposeAll(list);
+                return waive(inPage(function () { return ReflectConstruct(raw, theirs); }));
+            },
+        };
+    };
+    // One of the page's values as the content script may have it.
+    function waive(raw)
+    {
+        if (!isObject(raw))
+            return raw;
+        if (hidden.has(raw))
+            return hidden.get(raw);
+        if (!proxies.has(raw)) {
+            const target = typeof raw === "function" ? ReflectApply(bind, function () {}, []) : ArrayIsArray(raw) ? [] : {};
+            const proxy = new Proxy_(target, handlerFor(raw));
+            proxies.set(raw, proxy);
+            raws.set(proxy, raw);
+        }
+        return proxies.get(raw);
+    }
+    // One of the page's values as a function of ours is handed it: a node or
+    // a window as this world has it.
+    const arrive = function (raw) {
+        if (!isObject(raw))
+            return raw;
+        const own = bridge.toOwn(raw);
+        return own !== raw ? own : waive(raw);
+    };
+    const functionForPage = function (call) {
+        return bridge.functionInPage(function (on, list) {
+            const with_ = [];
+            for (let i = 0; i < list.length; ++i)
+                ObjectDefineProperty(with_, i, { value: arrive(list[i]), writable: true, enumerable: true, configurable: true });
+            return expose(ReflectApply(call, arrive(on), with_));
+        }, call.length);
+    };
+    const rawTarget = function (target) {
+        if (!isObject(target))
+            throw new Error_("Permission denied: the target scope is not an object");
+        const raw = expose(target);
+        if (hidden.has(raw))
+            throw new Error_("Permission denied to create an object in the target scope");
+        return raw;
+    };
+    const defineIn = function (target, name, raw) {
+        const at = rawTarget(target);
+        inPage(function () { return ReflectDefineProperty(at, name, { __proto__: null, value: raw, writable: true, enumerable: true, configurable: true }); });
+    };
+    const plain = function (value) {
+        if (ArrayIsArray(value))
+            return true;
+        const above = ReflectGetPrototypeOf(value);
+        return above === ObjectPrototype || above === null;
+    };
+    const copied = function (value, options, seen) {
+        if (typeof value === "function" && !raws.has(value)) {
+            if (!options.cloneFunctions)
+                throw new Error_("Permission denied to pass a Function via structured clone");
+            return functionForPage(value);
+        }
+        if (!isObject(value))
+            return value;
+        if (raws.has(value))
+            return bridge.cloneToPage(raws.get(value));
+        if (seen.has(value))
+            return seen.get(value);
+        const theirs = bridge.toPage(value);
+        if (theirs !== value) {
+            if (!options.wrapReflectors)
+                throw new Error_("Encountered unsupported value type writing stack-scoped structured clone");
+            return theirs;
+        }
+        const list = ArrayIsArray(value);
+        const above = ReflectGetPrototypeOf(value);
+        if (!list && above !== ObjectPrototype && above !== null && ReflectApply(ObjectPrototype.toString, value, []) !== "[object Object]")
+            return bridge.cloneToPage(value);
+        const out = bridge.newInPage(list);
+        seen.set(value, out);
+        if (list)
+            ReflectSet(out, "length", value.length);
+        for (const key of ObjectKeys(value))
+            ReflectDefineProperty(out, key, { __proto__: null, value: copied(value[key], options, seen), writable: true, enumerable: true, configurable: true });
+        return out;
+    };
+    const define = function (name, value) {
+        ObjectDefineProperty(global, name, { value, writable: true, enumerable: false, configurable: true });
+    };
+    // A value on its way to be cloned, with a copy in the place of each of
+    // the page's objects: a proxy cannot be cloned.
+    settled = function (value) {
+        const seen = kept();
+        const holds = function (one) {
+            if (!isObject(one))
+                return false;
+            if (raws.has(one))
+                return true;
+            if (seen.has(one) || !plain(one))
+                return false;
+            seen.set(one, true);
+            for (const key of ObjectKeys(one)) {
+                if (holds(one[key]))
+                    return true;
+            }
+            return false;
+        };
+        if (!holds(value))
+            return value;
+        const made = kept();
+        const copy = function (one) {
+            if (!isObject(one))
+                return one;
+            if (raws.has(one))
+                return bridge.unclone(bridge.clone(raws.get(one)));
+            if (made.has(one) || !plain(one))
+                return made.has(one) ? made.get(one) : one;
+            const out = ArrayIsArray(one) ? [] : {};
+            made.set(one, out);
+            for (const key of ObjectKeys(one))
+                ObjectDefineProperty(out, key, { value: copy(one[key]), writable: true, enumerable: true, configurable: true });
+            return out;
+        };
+        return copy(value);
+    };
+    define("cloneInto", function cloneInto(value, target, options) {
+        rawTarget(target);
+        return waive(copied(value, options === null || typeof options !== "object" ? {} : options, kept()));
+    });
+    define("exportFunction", function exportFunction(call, target, options) {
+        if (typeof call !== "function")
+            throw new Error_("First argument must be a function");
+        rawTarget(target);
+        const made = raws.has(call) ? raws.get(call) : functionForPage(call);
+        if (options !== null && typeof options === "object" && options.defineAs !== undefined)
+            defineIn(target, options.defineAs, made);
+        return waive(made);
+    });
+    define("createObjectIn", function createObjectIn(target, options) {
+        rawTarget(target);
+        const made = bridge.newInPage(false);
+        if (options !== null && typeof options === "object" && options.defineAs !== undefined)
+            defineIn(target, options.defineAs, made);
+        return waive(made);
+    });
+    const native = function XPCNativeWrapper(value) { return isObject(value) && raws.has(value) ? arrive(raws.get(value)) : value; };
+    native.unwrap = function unwrap(value) {
+        const raw = isObject(value) && !raws.has(value) ? bridge.toPage(value) : value;
+        return raw === value ? value : waive(raw);
+    };
+    define("XPCNativeWrapper", native);
+    // (On everything this world has its own view of: nodes and windows are
+    // event targets, and events are not.)
+    const waived = {
+        get() {
+            const theirs = isObject(this) ? bridge.toPage(this) : this;
+            return theirs === this ? undefined : waive(theirs);
+        },
+        set(value) { ObjectDefineProperty(this, "wrappedJSObject", { value, writable: true, enumerable: true, configurable: true }); },
+        enumerable: false,
+        configurable: true,
+    };
+    ObjectDefineProperty(global.EventTarget.prototype, "wrappedJSObject", waived);
+    ObjectDefineProperty(global.Event.prototype, "wrappedJSObject", waived);
+    ObjectDefineProperty(global, "wrappedJSObject", { get() { return waive(bridge.pageWindow()); }, enumerable: false, configurable: true });
+}
+if (gecko && bridge.pageWindow !== undefined)
+    pageAccess();
+
+// A window's or a frame element's place, as the API names it elsewhere.
+if (!bridge.userScript) {
+    const frameOf = function (target) {
+        const frame = bridge.frameOf(target);
+        if (frame === undefined)
+            throw new Error_("Invalid argument: target is not a valid window or frame element.");
+        return frame;
+    };
+    runtime.getVersion = function getVersion() { return manifest().version; };
+    if (gecko) {
+        ObjectAssign(runtime, {
+            getFrameId(target) { return frameOf(target)[0]; },
+            getDocumentId(target) {
+                const name = frameOf(target)[1];
+                if (name === "")
+                    throw new Error_("Could not determine document for target.");
+                return name;
+            },
+        });
+    }
+}
+
+// The test API, which both browsers have in their test runs alone and which
+// is here only while a harness listens (Store::set_test_listener): what a
+// test extension finds out is said to the harness, and what the harness
+// says is heard as test.onMessage.
+function testApi()
+{
+    const strange = function (value) { return value === undefined || (typeof value === "number" && value - value !== 0); };
+    const kind = function (value) { return ReflectApply(Object.prototype.toString, value, []).slice(8, -1); };
+    const comparable = function (key, value) {
+        if (typeof value === "object" && value !== null && !ArrayIsArray(value)) {
+            if (kind(value) !== "Object")
+                throw new Error_("Unsupported obj type: " + kind(value));
+            const sorted = {};
+            for (const name of ObjectKeys(value).sort())
+                sorted[name] = value[name];
+            return sorted;
+        }
+        return strange(value) ? "#NOT_JSON_SERIALIZABLE#" + value : value;
+    };
+    const plain = function (value) {
+        return !strange(value) && (typeof value !== "object" || value === null || ArrayIsArray(value) || kind(value) === "Object");
+    };
+    const shownAs = function (value) {
+        try {
+            return plain(value) ? JSONStringify(value, function (key, held) { return plain(held) ? held : String_(held); }) : String_(value);
+        } catch (error) {
+            return "<unknown>";
+        }
+    };
+    // (JSON has no undefined; what a harness reads back as one is named.)
+    const crossing = function (key, value) { return value === undefined ? { "$undefined": true } : value; };
+    const say = function (what) {
+        bridge.call("test.say", JSONStringify(what, crossing));
+    };
+    let lastFailure;
+    const result = function (pass, message) {
+        const words = message === undefined || message === null ? "Assertion " + (pass ? "PASS" : "FAIL") : String_(message);
+        if (!pass)
+            lastFailure = words;
+        say({ kind: "result", pass: !!pass, message: words, where: pass ? "" : String_(new Error_().stack) });
+    };
+    const compared = function (pass, message, expected, actual) {
+        result(pass, message + " - Expected: " + expected + ", Actual: " + actual);
+    };
+    const matches = function (error, expected) {
+        if (typeof expected === "function")
+            return expected(error);
+        if (typeof error !== "object" || error === null || typeof error.message !== "string")
+            return false;
+        return typeof expected === "string" ? error.message === expected : !!expected && expected.test(error.message);
+    };
+    const heardFrom = namedEvent("test.onMessage");
+    const wrapped = new Map_();
+    const tasks = [];
+    let running = false;
+    let unnamed = 0;
+    if (bridge.background)
+        global.addEventListener("load", function () { say({ kind: "started" }); }, { once: true });
+    return {
+        withHandlingUserInput(callback) {
+            bridge.act();
+            bridge.call("test.act", "{}");
+            callback();
+        },
+        sendMessage(...args) { say({ kind: "message", args }); },
+        notifyPass(message) { say({ kind: "done", pass: true, message }); },
+        notifyFail(message) { say({ kind: "done", pass: false, message }); },
+        log(message) { say({ kind: "log", message: String_(message) }); },
+        fail(message) { result(false, message); },
+        succeed(message) { result(true, message); },
+        assertTrue(value, message) { result(value, message); },
+        assertFalse(value, message) { result(!value, message); },
+        assertDeepEq(expected, actual, message) {
+            bridge.clone(settled(expected));
+            bridge.clone(settled(actual));
+            compared(JSONStringify(actual, comparable) === JSONStringify(expected, comparable), message, shownAs(expected), shownAs(actual));
+        },
+        assertEq(expected, actual, message) {
+            const equal = expected === actual;
+            const wanted = String_(expected);
+            const had = String_(actual);
+            compared(equal, message, wanted, !equal && wanted === had ? had + " (different)" : had);
+        },
+        assertRejects(promise, expected, message) {
+            const more = message ? ": " + message : "";
+            return Promise_.resolve(promise).then(function () {
+                result(false, "Promise resolved, expected rejection '" + shownAs(expected) + "'" + more);
+            }, function (error) {
+                result(matches(error, expected), "Promise rejected, expecting rejection to match '" + shownAs(expected) + "', got '" + shownAs(error) + "'" + more);
+            });
+        },
+        assertThrows(call, expected, message) {
+            const more = message ? ": " + message : "";
+            if (!expected)
+                throw new Error_("Missing required expectedError");
+            try {
+                call();
+            } catch (error) {
+                result(matches(error, expected), "Function threw, expecting error to match '" + shownAs(expected) + "', got '" + shownAs(error) + "'" + more);
+                return;
+            }
+            result(false, "Function did not throw, expected error '" + shownAs(expected) + "'" + more);
+        },
+        async runTests(more) {
+            tasks.push(...more);
+            if (running)
+                return;
+            running = true;
+            try {
+                while (tasks.length > 0) {
+                    const task = tasks.shift();
+                    const name = task.name || "unnamed_test_" + ++unnamed;
+                    lastFailure = undefined;
+                    try {
+                        await task();
+                    } catch (error) {
+                        lastFailure = "Exception running " + name + ": " + (error && error.message);
+                    }
+                    say({ kind: "task", name, pass: lastFailure === undefined, message: lastFailure === undefined ? name + " PASS" : lastFailure, left: tasks.length });
+                }
+            } finally {
+                tasks.length = 0;
+                running = false;
+            }
+        },
+        onMessage: {
+            addListener(listener) {
+                const guarded = function (...args) {
+                    try {
+                        listener(...args);
+                    } catch (error) {
+                        result(false, error + "\n" + (error && error.stack));
+                    }
+                };
+                wrapped.set(listener, guarded);
+                heardFrom.addListener(guarded);
+            },
+            removeListener(listener) {
+                heardFrom.removeListener(wrapped.get(listener));
+                wrapped.delete(listener);
+            },
+            hasListener(listener) { return wrapped.has(listener); },
+        },
+    };
+}
+if (bridge.testing && !bridge.userScript)
+    api.test = testApi();
 
 // For whoever is finding out what an extension needs (SASHFOLD_EXT_TRACE,
 // SASHFOLD_EXT_TIMELINE):

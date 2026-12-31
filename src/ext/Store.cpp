@@ -270,11 +270,12 @@ std::optional<Store::Inspected> Store::inspect(Package const& package, std::stri
             say(problems, named + ": its manifest.json could not be read");
         return std::nullopt;
     }
-    if (manifest->background.present() == false && manifest->content_scripts.empty() && !manifest->action
-        && manifest->options_page.empty() && manifest->rule_resources.empty() && manifest->new_tab_page.empty()
-        && manifest->side_panel.empty() && manifest->devtools_page.empty()) {
-        // A theme, a language pack or a dictionary: a manifest with nothing
-        // in it that runs.
+    // A theme, a language pack or a dictionary says so by its key. (A
+    // manifest that names nothing that runs is an extension all the same, as
+    // in both browsers: its pages may be opened by their addresses.)
+    std::optional<JsonValue> const keys = JsonValue::parse(manifest_json_text(*text));
+    if (keys && (keys->get("theme") || keys->get("langpack_id") || keys->get("dictionaries")) && !manifest->background.present()
+        && manifest->content_scripts.empty() && !manifest->action) {
         say(problems, named + " holds nothing that runs: it is not an extension (a theme is put on from the themes page)");
         return std::nullopt;
     }
@@ -322,7 +323,7 @@ std::optional<Store::Inspected> Store::inspect(Package const& package, std::stri
         std::lock_guard lock(m_mutex);
         locale = m_locale;
     }
-    Messages const words = Messages::load(package, manifest->default_locale, locale, entry.id);
+    Messages const words = Messages::load(package, manifest->default_locale, locale, entry.host.empty() ? entry.id : entry.host, entry.flavor == Flavor::Firefox);
     entry.name = words.localize(manifest->name);
     entry.description = words.localize(manifest->description);
     if (entry.name.empty())
@@ -680,7 +681,7 @@ std::shared_ptr<Loaded const> Store::open(std::string_view id, std::vector<std::
     std::optional<Manifest> manifest = text ? parse_manifest(*text, problems) : std::nullopt;
     if (!manifest)
         return nullptr;
-    Messages words = Messages::load(*package, manifest->default_locale, m_locale, found->id);
+    Messages words = Messages::load(*package, manifest->default_locale, m_locale, found->host, found->flavor == Flavor::Firefox);
     // What the reader granted counts for as long as the manifest still says
     // the extension may ask for it: a later version may not.
     Access added;
@@ -715,6 +716,29 @@ std::shared_ptr<Storage> Store::storage(std::string_view id)
     auto storage = std::make_shared<Storage>(file.string());
     m_storages.emplace_back(std::string(id), storage);
     return storage;
+}
+
+void Store::set_test_listener(std::function<void(std::string const& id, std::string const& json)> listener)
+{
+    std::lock_guard<std::mutex> const hold(m_mutex);
+    m_test_listener = std::move(listener);
+}
+
+bool Store::testing() const
+{
+    std::lock_guard<std::mutex> const hold(m_mutex);
+    return static_cast<bool>(m_test_listener);
+}
+
+void Store::test_said(std::string const& id, std::string const& json) const
+{
+    std::function<void(std::string const& id, std::string const& json)> listener;
+    {
+        std::lock_guard<std::mutex> const hold(m_mutex);
+        listener = m_test_listener;
+    }
+    if (listener)
+        listener(id, json);
 }
 
 std::string Store::json() const

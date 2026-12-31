@@ -34,6 +34,9 @@ struct Cookie {
     bool host_only = true;
     bool secure = false;
     bool http_only = false;
+    // What the site said of requests from other sites: "none", "lax" or
+    // "strict"; empty when it said nothing.
+    std::string same_site;
     std::optional<std::int64_t> expires; // unix seconds; absent = session cookie
     std::int64_t created = 0; // insertion order for the §5.4 sort
     // When it was first set, in unix seconds; 0 when that is not known (a

@@ -256,14 +256,18 @@ ApiAnswer messaging_call(Store& store, Bus& bus, Context const& caller, std::str
 // --- cookies -----------------------------------------------------------------------
 
 // A cookie as the API describes one, with the name of the store it is in.
-std::string cookie_json(net::Cookie const& cookie, std::string_view store)
+std::string cookie_json(net::Cookie const& cookie, std::string_view store, bool firefox)
 {
+
     std::string out = "{\"name\":" + json_string(cookie.name) + ",\"value\":" + json_string(cookie.value) + ",\"domain\":"
         + json_string(cookie.host_only ? cookie.domain : "." + cookie.domain) + ",\"hostOnly\":" + (cookie.host_only ? "true" : "false")
         + ",\"path\":" + json_string(cookie.path) + ",\"secure\":" + (cookie.secure ? "true" : "false") + ",\"httpOnly\":"
-        + (cookie.http_only ? "true" : "false") + ",\"sameSite\":\"unspecified\",\"session\":" + (cookie.expires ? "false" : "true");
+        + (cookie.http_only ? "true" : "false") + ",\"sameSite\":\"" + (cookie.same_site.empty() ? "unspecified" : cookie.same_site == "none" ? "no_restriction" : cookie.same_site)
+        + "\",\"session\":" + (cookie.expires ? "false" : "true");
     if (cookie.expires)
         out += ",\"expirationDate\":" + std::to_string(*cookie.expires);
+    if (firefox)
+        out += ",\"firstPartyDomain\":\"\",\"partitionKey\":null";
     return out + ",\"storeId\":" + json_string(store) + "}";
 }
 
@@ -371,7 +375,7 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
             if ((url && !cookie_goes_to(cookie, *url)) || (named && cookie.name != name) || (!domain.empty() && !host_under(cookie.domain, domain))
                 || (!path.empty() && cookie.path != path) || (by_secure && cookie.secure != secure) || (by_session && cookie.expires.has_value() == session))
                 continue;
-            answer.json += (answer.json.size() > 1 ? "," : "") + cookie_json(cookie, store_id);
+            answer.json += (answer.json.size() > 1 ? "," : "") + cookie_json(cookie, store_id, firefox);
         }
         answer.json += "]";
         return answer;
@@ -392,7 +396,7 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
     };
     if (verb == "get") {
         std::optional<net::Cookie> const found = find();
-        answer.json = found ? cookie_json(*found, store_id) : std::string("null");
+        answer.json = found ? cookie_json(*found, store_id, firefox) : std::string("null");
     } else if (verb == "remove") {
         std::optional<net::Cookie> const found = find();
         if (found) {
@@ -408,8 +412,12 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
         std::string line = name + "=" + text_of(*details, "value");
         if (std::string const domain = text_of(*details, "domain"); !domain.empty())
             line += "; Domain=" + domain;
-        std::string const path = text_of(*details, "path");
-        line += "; Path=" + (path.empty() ? std::string("/") : path);
+        // (With no path it is the address's own folder, as for the site.)
+        if (std::string const path = text_of(*details, "path"); !path.empty())
+            line += "; Path=" + path;
+        std::string const same_site = text_of(*details, "sameSite");
+        if (same_site == "no_restriction" || same_site == "lax" || same_site == "strict")
+            line += "; SameSite=" + (same_site == "no_restriction" ? std::string("None") : same_site);
         bool flag = false;
         if (flag_of(*details, "secure", flag) && flag)
             line += "; Secure";
@@ -422,7 +430,7 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
         std::optional<net::Cookie> const found = find();
         if (!found)
             return failed("Failed to parse or set cookie named \"" + name + "\".");
-        answer.json = cookie_json(*found, store_id);
+        answer.json = cookie_json(*found, store_id, firefox);
     } else {
         return failed("cookies." + std::string(verb) + " is not supported yet.");
     }
@@ -558,7 +566,7 @@ void tell_cookie_changed(Store& store, bool private_tabs, std::string_view conta
             continue;
         store.bus().post_all(entry.id,
             "{\"type\":\"event\",\"name\":\"cookies.onChanged\",\"args\":[{\"removed\":" + std::string(change.removed ? "true" : "false") + ",\"cookie\":"
-                + cookie_json(change.cookie, cookie_store_id(entry.flavor == Flavor::Firefox, in)) + ",\"cause\":\"" + std::string(change.cause) + "\"}]}");
+                + cookie_json(change.cookie, cookie_store_id(entry.flavor == Flavor::Firefox, in), entry.flavor == Flavor::Firefox) + ",\"cause\":\"" + std::string(change.cause) + "\"}]}");
     }
 }
 
@@ -773,7 +781,7 @@ bool is_shell_method(std::string_view method)
     if (Scripts::answers(method))
         return false; // the scripts an extension registers: the store's
     if (method.starts_with("downloads.") || method.starts_with("offscreen.") || method.starts_with("notifications.")
-        || method.starts_with("sidePanel.") || method.starts_with("omnibox.") || method.starts_with("identity.") || method == "permissions.request" || method == "permissions.remove")
+        || method.starts_with("sidePanel.") || method.starts_with("omnibox.") || method.starts_with("identity.") || method == "permissions.request" || method == "permissions.remove" || method == "test.act")
         return true; // the downloads are the shell's, the pages shown nowhere, the desktop's notices and what the reader is asked
     return method.starts_with("tabs.") || method.starts_with("windows.") || method.starts_with("action.") || method.starts_with("scripting.");
 }
@@ -824,6 +832,10 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
     std::optional<JsonValue> const args = JsonValue::parse(args_json);
     if (!args || !args->is_object())
         return failed("The call's arguments could not be read.");
+    if (method == "test.say") {
+        store.test_said(caller->extension, std::string(args_json));
+        return ApiAnswer {};
+    }
     if (method.starts_with("storage.")) {
         std::shared_ptr<Storage> const storage = store.storage(caller->extension);
         if (!storage)

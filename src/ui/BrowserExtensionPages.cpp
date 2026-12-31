@@ -357,6 +357,44 @@ void Browser::Impl::sync_extension_pages()
         }
         return !stays;
     });
+    // The extensions for Firefox that have stopped or started since: the
+    // pages there already are told (extension_started_over_page).
+    std::map<std::string, std::uint64_t> running;
+    for (ext::Installed const& entry : list) {
+        if (entry.enabled && entry.flavor == ext::Flavor::Firefox)
+            running.emplace(entry.id, entry.revision);
+    }
+    // (Told where the page is: in its engine, or in this shell.)
+    auto const over_page = [this](Tab& tab, std::string const& id, bool starts) {
+        auto const tell = [id, starts](Impl& page, Tab& its_tab) {
+            if (starts)
+                page.extension_started_over_page(its_tab, id);
+            else
+                page.extension_stopped_over_page(its_tab, id);
+        };
+        if (!engine_of(tab)) {
+            tell(*this, tab);
+            return;
+        }
+        ask(tab, [tell](Browser& its_page) {
+            if (!its_page.m_impl->tabs.empty())
+                tell(*its_page.m_impl, its_page.m_impl->tabs.front());
+        });
+    };
+    std::vector<std::string> started;
+    if (!first) {
+        for (auto const& [id, revision] : extensions_running) {
+            if (auto const still = running.find(id); still == running.end() || still->second != revision) {
+                for (Tab& tab : tabs)
+                    over_page(tab, id, false);
+            }
+        }
+        for (auto const& [id, revision] : running) {
+            if (auto const before = extensions_running.find(id); before == extensions_running.end() || before->second != revision)
+                started.push_back(id);
+        }
+    }
+    extensions_running = std::move(running);
     for (ext::Installed const& entry : list) {
         if (!entry.enabled
             || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.dock && !page.offscreen && page.flow == 0 && page.extension == entry.id; }))
@@ -386,6 +424,10 @@ void Browser::Impl::sync_extension_pages()
         Tab& tab = *page.tab;
         side_pages.push_back(std::move(page));
         ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+    }
+    for (std::string const& id : started) {
+        for (Tab& tab : tabs)
+            over_page(tab, id, true);
     }
 }
 
@@ -923,7 +965,9 @@ ext::ApiAnswer Browser::Impl::access_call(ext::Installed const& installed, ext::
     // (The press that opened a popup is not one in it: a page asks from
     // what the reader did since it was there.)
     std::optional<ext::Context> const asking = extensions->bus().context(caller);
-    bool const acted = planned_access || (std::chrono::steady_clock::now() < activation_until
+    // (Under a harness the answer is planned and the act is not: it has the
+    // test API to act with.)
+    bool const acted = (planned_access && !extensions->testing()) || (std::chrono::steady_clock::now() < activation_until
         && (!asking || asking->kind != ext::ContextKind::Page || activation_until - activation_lasts >= asking->joined));
     if (!acted) {
         answer.error = firefox ? "permissions.request may only be called from a user input handler"

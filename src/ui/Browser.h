@@ -1329,6 +1329,9 @@ public:
     // browser does (WebDriver's Execute Script), then brings the page up to
     // date; false when the page has no realm to run it in.
     bool run_page_script(std::string const& source);
+    // The same, with what the script comes to — a promise's outcome once it
+    // has one — handed as JSON to `done`, on the page's thread.
+    bool run_page_script(std::string const& source, std::function<void(std::string const& json)> done);
 
     // --- Output -------------------------------------------------------------
     Bitmap const& frame(); // paints when something changed

@@ -467,6 +467,12 @@ struct Browser::Impl {
             bindings::Realm* frame = nullptr; // the frame whose document it is over; null: the page's own
         };
         std::vector<ContentWorld> content_worlds;
+        // The documents of the page that extensions' own scripts have gone
+        // into since each extension started (the extension, the document),
+        // and how often one that was there has stopped since the page came:
+        // what it runs once started again is a world of its own.
+        std::set<std::pair<std::string, std::string>> scripted;
+        std::map<std::string, int, std::less<>> extension_stops;
         // The page's frames as extensions know them: each by a number of
         // its own from 1 — the page's own document is frame 0 — which it
         // keeps through every document it shows; and the frame each of
@@ -2523,6 +2529,7 @@ struct Browser::Impl {
     };
     std::vector<SidePage> side_pages;
     std::uint64_t extensions_seen = ~std::uint64_t { 0 };
+    std::map<std::string, std::uint64_t> extensions_running; // those for Firefox, with their revisions
     bool startup_greeted = false;
     // The room a page that is shown nowhere is laid out in.
     static Rect side_page_rect() { return Rect { 0, 0, 1024, 768 }; }
@@ -3249,7 +3256,13 @@ struct Browser::Impl {
     // among the page's own); and at the first point, their style sheets.
     // `inner` and `holder` name one of the page's frames — its realm, and
     // the element it is in — in place of the page's own document.
-    void run_content_scripts(Tab& tab, ext::RunAt when, bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr);
+    void run_content_scripts(Tab& tab, ext::RunAt when, bindings::Realm* inner = nullptr, dom::Element const* holder = nullptr,
+        std::string const* only = nullptr);
+    // An extension for Firefox that starts runs its scripts in the pages
+    // there already, as Firefox does and Chrome does not; one that stops has
+    // no more to do with them. (In the page's own shell.)
+    void extension_started_over_page(Tab& tab, std::string const& id);
+    void extension_stopped_over_page(Tab& tab, std::string const& id);
     std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect);
     // The shell that is an engine's page, made from what the engine was set
     // up with: on the engine's own thread.
@@ -4003,6 +4016,7 @@ struct Browser::Impl {
     // The tab a document belongs to. Tabs move when the vector grows, so a
     // hook keeps the document and looks its tab up each time.
     Tab* tab_of(dom::Document const* document);
+    std::function<std::pair<std::int64_t, std::string>(dom::Element const*)> frame_of_document(dom::Document const* page);
 
     // The page in front has an element shown full screen.
     bool page_fullscreen() const;

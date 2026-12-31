@@ -204,6 +204,74 @@ void install_extension_api(Realm::Internals& in)
         dom::ShadowRoot* const shadow = static_cast<dom::Element&>(wrapper->node()).shadow_root();
         return shadow ? js::Value::object(internals.wrap(*shadow)) : js::Value::null();
     })));
+    // What Firefox's page-access helpers are made of (wrappedJSObject,
+    // cloneInto, exportFunction): the page's own objects, handed to the
+    // script of the API alone, which lets a content script at them only
+    // through proxies of its own (Extension.js, "The page's own objects").
+    if (context->content && !context->user_script && in.world_of != nullptr) {
+        // pageWindow(): the page's window, as the page's scripts have it.
+        put("pageWindow", js::Value::object(interpreter.new_native("", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            return js::Value::object(internals_of(interp).main_world().window_proxy());
+        })));
+        // toPage(value), toOwn(value): a node, an event or a window as the
+        // page has it, or as this world has it; any other value, itself.
+        put("toPage", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            return internals_of(interp).main_world().to_world(js::argument(args, 0));
+        })));
+        put("toOwn", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            return internals_of(interp).to_world(js::argument(args, 0));
+        })));
+        // cloneToPage(value): a structured clone made of the page's objects.
+        put("cloneToPage", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            js::Interpreter::Roots const kept(interp);
+            std::shared_ptr<SerializedMessage const> const held = structured_serialize(internals, js::argument(args, 0), {});
+            if (!held)
+                return std::nullopt;
+            std::optional<Deserialized> const made = structured_deserialize(internals.main_world(), *held);
+            return made ? Native(made->value) : std::nullopt;
+        })));
+        // newInPage(array): an empty array, or an empty object, of the page's.
+        put("newInPage", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            js::Interpreter::RealmScope const there(interp, internals_of(interp).main_world().realm_record);
+            if (interp.to_boolean(js::argument(args, 0)))
+                return js::Value::object(interp.new_array());
+            return js::Value::object(interp.new_object());
+        })));
+        // functionInPage(function, length): a function of the page's that
+        // calls this one with what it was called on and a list of what it
+        // was called with. What this one throws the page is not shown: it
+        // gets an error of its own, unless the thing thrown is no object.
+        put("functionInPage", js::Value::object(interpreter.new_native("", 2, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            js::Value const length = js::argument(args, 1);
+            js::Interpreter::RealmScope const there(interp, internals_of(interp).main_world().realm_record);
+            js::ClosureFunction* const made = interp.new_closure("", length.is_number() ? static_cast<int>(length.as_number()) : 0, { js::argument(args, 0) },
+                [](js::Interpreter& called, js::ClosureFunction& self, js::Value const& on, std::span<js::Value const> with) -> std::optional<js::Value> {
+                    // (The realms by the functions, which keep them: the page
+                    // may hold this one after the world it is from has ended.)
+                    js::RealmRecord* const page = self.realm();
+                    js::RealmRecord* const here = static_cast<js::Function*>(self.slot(0).as_object())->realm();
+                    js::Interpreter::Roots const held(called);
+                    std::optional<js::Value> answer;
+                    js::Value thrown = js::Value::undefined();
+                    {
+                        js::Interpreter::RealmScope const at_home(called, here);
+                        js::Value const handed[] = { on, called.root(js::Value::object(called.new_array(with))) };
+                        answer = called.call(self.slot(0), js::Value::undefined(), handed);
+                        if (answer)
+                            return answer;
+                        if (called.terminated() || called.out_of_memory())
+                            return std::nullopt;
+                        thrown = called.root(called.take_exception());
+                    }
+                    js::Interpreter::RealmScope const back(called, page);
+                    if (!thrown.is_object())
+                        return called.throw_value(thrown);
+                    return called.throw_error(js::ErrorType::Error, "An exception was thrown");
+                });
+            return js::Value::object(made);
+        })));
+    }
     // clone(value): the value as a structured clone, in base64; what cannot
     // be cloned is thrown as structuredClone throws it. unclone(text): the
     // value again, made in this realm.
@@ -228,6 +296,43 @@ void install_extension_api(Realm::Internals& in)
         return made ? Native(made->value) : std::nullopt;
     })));
     put("background", js::Value::boolean(context->background));
+    put("testing", js::Value::boolean(context->testing));
+    // frameOf(target): [number, document name] of the frame that a window or
+    // an element holding one is; nothing for any other value.
+    put("frameOf", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        js::Value const target = js::argument(args, 0);
+        dom::Element const* holder = nullptr;
+        bool there = true;
+        if (WindowProxyObject* const proxy = as_window_proxy(target)) {
+            if (proxy->record().host_defined == nullptr) {
+                there = false;
+            } else {
+                Realm::Internals const& window = proxy->internals();
+                holder = window.frame_element;
+                there = holder == nullptr || holder->is_connected();
+            }
+        } else if (NodeWrapper* const wrapper = internals.wrapper_of(target); wrapper != nullptr && wrapper->node().is_element()) {
+            auto const& element = static_cast<dom::Element const&>(wrapper->node());
+            if (!element.is_html("iframe") && !element.is_html("frame") && !element.is_html("embed") && !element.is_html("object"))
+                return js::Value::undefined();
+            holder = &element;
+            there = element.is_connected();
+        } else {
+            return js::Value::undefined();
+        }
+        std::pair<std::int64_t, std::string> frame { -1, {} };
+        if (there && internals.hooks.extension_frame)
+            frame = internals.hooks.extension_frame(holder);
+        js::Interpreter::Roots const kept(interp);
+        js::Value const parts[] = { js::Value::number(static_cast<double>(frame.first)), interp.root(internals.string(frame.second)) };
+        return js::Value::object(interp.new_array(parts));
+    })));
+    // act(): the reader has just acted on this page, as the test API has it.
+    put("act", js::Value::object(interpreter.new_native("", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        internals_of(interp).realm.reader_acted();
+        return js::Value::undefined();
+    })));
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
     put("userScript", js::Value::boolean(context->user_script));

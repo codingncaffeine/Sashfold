@@ -25,7 +25,7 @@ public:
     Messages() = default;
     // `ui_locale` as the system gives it: "en-US", "en_US" and "en" all do.
     static Messages load(Package const& package, std::string_view default_locale, std::string_view ui_locale,
-        std::string_view extension_id);
+        std::string_view extension_id, bool firefox = false);
 
     // The message of that name with its placeholders filled; nullopt when
     // no catalog has it. The names beginning `@@` are the predefined ones
@@ -49,6 +49,7 @@ private:
     std::vector<Catalog> m_catalogs; // the most fitting first
     std::string m_ui_locale = "en-US";
     std::string m_extension_id;
+    bool m_firefox = false;
 };
 
 }

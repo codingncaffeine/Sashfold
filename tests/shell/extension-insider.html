@@ -1,0 +1,25 @@
+<!doctype html>
+<title>Reached page</title>
+<p>A page whose own objects an extension's content script reaches.</p>
+<script>
+    var settings = { color: "red", list: ["one"] };
+    document.body.expando = "set by the page";
+    function add(a, b) { return a + b; }
+    function fail() { throw new Error("from the page"); }
+    // What the page can see of what it was given. Everything it holds must be
+    // its own: an object with another Object above it leads to the extension.
+    function look() {
+        const seen = [];
+        const own = value => value instanceof Object && value.constructor.constructor === Function;
+        seen.push(settings.color, times(6, 7), own(times), readWanted({ wanted: "read" }));
+        seen.push(given.deep.numbers.length, given.call(), own(given), own(given.deep.numbers), own(given.call));
+        seen.push(own(empty), own(leaked), Object.keys(leaked).length);
+        try {
+            broken();
+        } catch (error) {
+            seen.push(error.message, own(error));
+        }
+        seen.push(typeof browser, typeof cloneInto);
+        document.documentElement.setAttribute("data-seen", seen.join(","));
+    }
+</script>

@@ -1,0 +1,51 @@
+# A content script that reaches the objects the page's own scripts made, and
+# hands the page functions and objects of its own making; and the test API
+# extensions have while a harness listens. The fixture is
+# tests/fixtures/extensions/insider.
+resize 1000 700
+extensions-folder
+extension-tests -
+test-extension normal ../fixtures/extensions/insider
+assert-test-said "problems":[]}
+settle
+assert-test-said "kind":"started"
+test-extension-message insider@fixtures.test ["greeting",41]
+settle
+assert-test-said "heard",42
+
+open extension-insider.html
+assert-title Reached page
+assert-test-said own=undefined theirs=red list=one+two node=true expando=undefined:set by the page added=5 thrown=from the page place=0:0:-1:true refused=Permission denied to pass a Function via structured clone back=kept page=green,42,true,read,3,called,true,true,true,true,true,0,An exception was thrown,true,undefined,undefined
+# Neither of the background's own assertions failed.
+assert-test-unsaid "pass":false
+page-answer sum Promise.resolve(40 + 2)
+settle
+assert-test-said {"page":"sum","answer":
+
+# Turned off, it reaches no page that comes; turned on, it runs in the page
+# that is there already, and once more after another turn, each time in a
+# world of its own (its script's declarations would be refused in one it had
+# run in before).
+test-extension-state off insider@fixtures.test
+settle
+reload
+page-script console.log("off:" + typeof times)
+assert-console off:undefined
+test-extension-state on insider@fixtures.test
+settle
+page-script console.log("on:" + times(6, 7))
+assert-console on:42
+test-extension-state off insider@fixtures.test
+settle
+page-script times = null
+test-extension-state on insider@fixtures.test
+settle
+page-script console.log("again:" + times(5, 5))
+assert-console again:25
+
+# Taken away, it reaches no page.
+test-extension-state remove insider@fixtures.test
+settle
+reload
+page-script console.log("after:" + typeof times)
+assert-console after:undefined

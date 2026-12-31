@@ -758,7 +758,8 @@ std::optional<net::Url> Browser::Impl::extension_destination(ext::Loaded const& 
         refused = "JavaScript URLs are not allowed in API based extension navigations. Use chrome.scripting.executeScript instead.";
     else if (chrome && url->scheme == "file")
         refused = "Cannot navigate to a file URL without local file access.";
-    bool const own = ext::is_extension_scheme(url->scheme) && url->host == extension.entry.host;
+    // (In Firefox another extension's page as well.)
+    bool const own = ext::is_extension_scheme(url->scheme) && (url->host == extension.entry.host || (!chrome && url->scheme == "moz-extension"));
     if (!own && !is_about_blank(*url) && !is_about_newtab(*url) && !is_web_scheme(url->scheme) && !(chrome && url->scheme == "data"))
         return std::nullopt;
     return url;
@@ -1074,6 +1075,10 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
         return browsing_data_call(*extension, method, *args);
     if (method.starts_with("proxy."))
         return proxy_call(*extension, method, *args);
+    if (method == "test.act" && extensions->testing()) {
+        note_activation();
+        return answer;
+    }
     if (method.starts_with("permissions."))
         return access_call(*installed, *extension, caller_id, method, *args);
     if (method == "cookies.getAllCookieStores") {
@@ -2636,6 +2641,7 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
     context.ui_locale = loaded->messages.ui_locale();
     context.private_tab = is_private(tab.container);
     context.private_allowed = installed->private_allowed;
+    context.testing = extensions->testing();
     bool const background = !holder && tab.side && !tab.panel && !tab.offscreen && tab.flow == 0;
     context.background = background;
     context.service_worker = background && !manifest.background.service_worker.empty()
@@ -2659,6 +2665,7 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
     hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
         return loaded->messages.get(name, substitutions);
     };
+    hooks.extension_frame = frame_of_document(tab.document.get());
     hooks.extension_host_access = [store = extensions, id = installed->id](net::Url const& target) {
         return (target.scheme == "http" || target.scheme == "https") && store->may_reach(id, target);
     };
@@ -2680,6 +2687,23 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
         return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
     };
     return member;
+}
+
+// HostHooks::extension_frame for the scripts of one page.
+std::function<std::pair<std::int64_t, std::string>(dom::Element const*)> Browser::Impl::frame_of_document(dom::Document const* page)
+{
+    return [this, page](dom::Element const* holder) -> std::pair<std::int64_t, std::string> {
+        Tab* const tab = tab_of(page);
+        if (tab == nullptr)
+            return { -1, {} };
+        if (holder == nullptr)
+            return { 0, tab->document_id };
+        auto const numbered = tab->frame_numbers.find(holder);
+        if (numbered == tab->frame_numbers.end())
+            return { -1, {} };
+        auto const shown = tab->frames_seen.find(numbered->second);
+        return { static_cast<std::int64_t>(numbered->second), shown == tab->frames_seen.end() ? std::string() : shown->second.document_id };
+    };
 }
 
 bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& installed, std::shared_ptr<ext::Loaded const> const& loaded,
@@ -2732,8 +2756,11 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
     context.ui_locale = loaded->messages.ui_locale();
     context.private_tab = is_private(tab.container);
     context.private_allowed = installed.private_allowed;
+    context.testing = extensions->testing();
     context.content = true;
-    bindings::Realm& world = over.world(named, [&] {
+    auto const stops = tab.extension_stops.find(installed.id);
+    std::string const realm_name = stops == tab.extension_stops.end() ? named : named + "#" + std::to_string(stops->second);
+    bindings::Realm& world = over.world(realm_name, [&] {
         bindings::HostHooks hooks = over.hooks();
         // (frame_point stays: a frame the script puts in the page is one of
         // the page's, with its own place among the extensions' parts.)
@@ -2772,10 +2799,12 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
         if (!speaks) {
             hooks.extension = nullptr;
             hooks.extension_message = nullptr;
+            hooks.extension_frame = nullptr;
             hooks.extension_call = nullptr;
             return hooks;
         }
         hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
+        hooks.extension_frame = frame_of_document(tab.document.get());
         hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
             return loaded->messages.get(name, substitutions);
         };
@@ -2813,7 +2842,51 @@ void Browser::Impl::note_content_script(Tab& tab, dom::Element const* holder, ex
             + timeline_text(name, 200) + (main_world ? " in the page's own world" : ""));
 }
 
-void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Realm* inner, dom::Element const* holder)
+void Browser::Impl::extension_started_over_page(Tab& tab, std::string const& id)
+{
+    if (!tab.realm)
+        return;
+    // (Not where the page's own coming has seen to it since the start.)
+    if (!tab.scripted.contains({ id, tab.document_id })) {
+        for (ext::RunAt const when : { ext::RunAt::DocumentStart, ext::RunAt::DocumentEnd, ext::RunAt::DocumentIdle })
+            run_content_scripts(tab, when, nullptr, nullptr, &id);
+    }
+    // (By number: a script may take a frame away, or make one, which has
+    // the scripts by itself.)
+    std::vector<std::uint64_t> numbers;
+    for (auto const& [number, seen] : tab.frames_seen) {
+        if (!tab.scripted.contains({ id, seen.document_id }))
+            numbers.push_back(number);
+    }
+    for (std::uint64_t const number : numbers) {
+        for (ext::RunAt const when : { ext::RunAt::DocumentStart, ext::RunAt::DocumentEnd, ext::RunAt::DocumentIdle }) {
+            auto const seen = tab.frames_seen.find(number);
+            if (!tab.realm || seen == tab.frames_seen.end() || seen->second.realm == nullptr || seen->second.failed)
+                break;
+            run_content_scripts(tab, when, seen->second.realm, seen->second.holder, &id);
+        }
+    }
+    refresh_page(tab);
+}
+
+void Browser::Impl::extension_stopped_over_page(Tab& tab, std::string const& id)
+{
+    std::erase_if(tab.scripted, [&id](std::pair<std::string, std::string> const& one) { return one.first == id; });
+    std::string const users = id + "/user/";
+    bool any = false;
+    for (Tab::ContentWorld& content : tab.content_worlds) {
+        if (content.extension != id && !content.extension.starts_with(users))
+            continue;
+        any = true;
+        content.extension = "stopped/" + content.extension;
+        if (content.member)
+            extensions->bus().leave(content.member->id);
+    }
+    if (any)
+        ++tab.extension_stops[id];
+}
+
+void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Realm* inner, dom::Element const* holder, std::string const* only)
 {
     if (!tab.realm || tab.side)
         return;
@@ -2821,12 +2894,36 @@ void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Rea
     // A inner the page wrote itself (about:blank, srcdoc) has no address
     // to be chosen by: it is its page's, for a script that asks for such.
     bool const written = inner != nullptr && url.scheme == "about";
-    if (!written && !is_web_scheme(url.scheme) && url.scheme != "file")
+    // One made of a data: or a blob: address is its page's for a script that
+    // asks for those as well (match_origin_as_fallback).
+    bool const made = inner != nullptr && (url.scheme == "data" || url.scheme == "blob");
+    // An empty tab is no site's: in Firefox a script for every site that asks
+    // for such documents runs there too.
+    bool const empty = inner == nullptr && is_about_blank(url);
+    if (!written && !made && !empty && !is_web_scheme(url.scheme) && url.scheme != "file")
         return;
+    bool const by_page = written || made;
+    auto const fits = [&](ext::ContentScript const& script, bool firefox, auto const& applies) {
+        if (empty) {
+            auto const all_of = [&](std::string_view scheme) {
+                return std::any_of(script.matches.begin(), script.matches.end(), [scheme](ext::MatchPattern const& one) {
+                    return one.covers_all_hosts() && (one.is_all_urls() || one.path() == "/*") && one.matches(*net::parse_url(std::string(scheme) + "://a.test/"));
+                });
+            };
+            return firefox && (script.match_about_blank || script.match_origin_as_fallback) && script.include_globs.empty() && all_of("http") && all_of("https");
+        }
+        if (!by_page)
+            return applies(url, inner == nullptr);
+        return (script.match_origin_as_fallback || (written && script.match_about_blank)) && applies(tab.content_url, false);
+    };
     bool const private_tab = is_private(tab.container);
+    auto const numbered = holder ? tab.frames_seen.find(frame_number(tab, *holder)) : tab.frames_seen.end();
+    std::string const document = holder && numbered != tab.frames_seen.end() ? numbered->second.document_id : tab.document_id;
     for (ext::Installed const& installed : extensions->list()) {
-        if (!installed.works_in(private_tab))
+        if (!installed.works_in(private_tab) || (only != nullptr && installed.id != *only))
             continue;
+        if (when == ext::RunAt::DocumentStart)
+            tab.scripted.insert({ installed.id, document });
         std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
         if (!loaded)
             continue;
@@ -2838,7 +2935,7 @@ void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Rea
         for (ext::ContentScript const& script : loaded->manifest.content_scripts) {
             if (!tab.realm)
                 return; // a script sent the page elsewhere
-            if (written ? !(script.match_about_blank && script.applies_to(tab.content_url, false)) : !script.applies_to(url, inner == nullptr))
+            if (!fits(script, installed.flavor == ext::Flavor::Firefox, [&](net::Url const& at, bool top) { return script.applies_to(at, top); }))
                 continue;
             if (when == ext::RunAt::DocumentStart) {
                 for (std::string const& path : script.css) {
@@ -2870,10 +2967,10 @@ void Browser::Impl::run_content_scripts(Tab& tab, ext::RunAt when, bindings::Rea
             if (!tab.realm)
                 return;
             ext::ContentScript const& script = registered.script;
-            if (written ? !(script.match_about_blank && registered.applies_to(tab.content_url, false)) : !registered.applies_to(url, inner == nullptr))
+            if (!fits(script, installed.flavor == ext::Flavor::Firefox, [&](net::Url const& at, bool top) { return registered.applies_to(at, top); }))
                 continue;
             // (The manifest's are leave enough of themselves; these are not.)
-            if (!loaded->manifest.has_host_access(written ? tab.content_url : url))
+            if (!empty && !loaded->manifest.has_host_access(by_page ? tab.content_url : url))
                 continue;
             std::optional<std::string> const user_world = registered.own_world ? std::optional<std::string>(registered.world_id) : std::nullopt;
             auto const text_of = [&](ext::RegisteredScript::Part const& part, bool sheet) -> std::optional<std::string> {

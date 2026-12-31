@@ -298,9 +298,12 @@ std::vector<CookieChange> CookieJar::store_held(Url const& url, std::vector<Head
                 cookie.secure = true;
             } else if (ascii_ci_equals(attr_name, "httponly")) {
                 cookie.http_only = true;
+            } else if (ascii_ci_equals(attr_name, "samesite")) {
+                // (Kept and told, and not judged by: the blanket third-party
+                // policy above is stricter than any of the modes.)
+                std::string const mode = ascii_lowercase(attr_value);
+                cookie.same_site = mode == "none" || mode == "lax" || mode == "strict" ? mode : std::string();
             }
-            // SameSite parses as an unknown attribute for now: the blanket
-            // third-party policy above is stricter than any SameSite mode.
         }
 
         // Max-Age beats Expires (§5.3 step 3).
@@ -425,6 +428,8 @@ std::string CookieJar::serialize() const
         if (cookie->stored != 0) {
             out += "#Stored\t" + std::to_string(cookie->stored) + '\t' + cookie->domain + '\t' + cookie->path + '\t' + cookie->name + '\n';
         }
+        if (!cookie->same_site.empty())
+            out += "#SameSite\t" + cookie->same_site + '\t' + cookie->domain + '\t' + cookie->path + '\t' + cookie->name + '\n';
     }
     return out;
 }
@@ -445,25 +450,34 @@ void CookieJar::load(std::string_view text, std::int64_t now)
         if (line.starts_with("#HttpOnly_")) {
             cookie.http_only = true;
             line.remove_prefix(10);
-        } else if (line.starts_with("#Stored\t")) {
-            // When the cookie on the line before was first set: the moment,
-            // then its domain, path and name.
-            line.remove_prefix(8);
+        } else if (line.starts_with("#Stored\t") || line.starts_with("#SameSite\t")) {
+            // When the cookie on the line before was first set, or what it
+            // says of other sites; then its domain, path and name.
+            bool const moment = line.starts_with("#Stored\t");
+            line.remove_prefix(moment ? 8 : 10);
             std::size_t const first = line.find('\t');
             std::size_t const second = first == std::string_view::npos ? first : line.find('\t', first + 1);
             std::size_t const third = second == std::string_view::npos ? second : line.find('\t', second + 1);
             std::int64_t stored = 0;
             if (third == std::string_view::npos)
                 continue;
+            std::string_view const mode = line.substr(0, first);
             auto const [end_of, failed] = std::from_chars(line.data(), line.data() + first, stored);
-            if (failed != std::errc {} || end_of != line.data() + first || stored <= 0)
+            if (!moment) {
+                if (mode != "none" && mode != "lax" && mode != "strict")
+                    continue;
+            } else if (failed != std::errc {} || end_of != line.data() + first || stored <= 0)
                 continue;
             std::string_view const domain = line.substr(first + 1, second - first - 1);
             std::string_view const path = line.substr(second + 1, third - second - 1);
             std::string_view const name = line.substr(third + 1);
             for (Cookie& held : m_cookies) {
-                if (held.name == name && held.domain == domain && held.path == path)
-                    held.stored = stored;
+                if (held.name == name && held.domain == domain && held.path == path) {
+                    if (moment)
+                        held.stored = stored;
+                    else
+                        held.same_site = std::string(mode);
+                }
             }
             continue;
         } else if (line.empty() || line.front() == '#') {
