@@ -3117,6 +3117,12 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             show(); // the "Loading" frame, before a fetch that is made here
             browser.tick();
         }
+        // The shell's own steps, with the pages on threads of their own: a page
+        // wakes this loop when it has something to say, and whatever hangs on
+        // that — an extension's popup that has its picture now, what the
+        // extensions are told of the tabs — has its turn whether or not a page
+        // asked for anything.
+        bool const stepped = !loaded && browser.page_threads() && browser.tick();
         auto const load_done = clock::now();
         browser.run_scripts(); // the pages' timers that came due
         accessibility.turn(browser, browser.window_active()); // the chrome, while a tool is there
@@ -3312,7 +3318,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             }
         }
         bool const profile_owed = save_profile(false);
-        if (!browser.load_ready()) {
+        if (!stepped && !browser.load_ready()) {
             // Sleep until input, the theme check, the next page timer, or
             // the profile write that is owed — and, while a fetch is on its
             // way, a moment at most: its arrival is looked for again then.
