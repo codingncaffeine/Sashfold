@@ -2952,6 +2952,8 @@ void terminate_workers(Realm::Internals&);
 void abort_websockets(Realm::Internals&);
 void install_websockets(Realm::Internals&); // WebSockets.cpp: WebSocket
 // BroadcastChannel.cpp: BroadcastChannel, and the open channels a collection keeps.
+// ExtensionPosts.cpp: what an extension's pages and its service worker write to each other by.
+void add_extension_posts(js::Interpreter&, js::Object& bridge);
 void install_clipboard(Realm::Internals&); // Clipboard.cpp: Clipboard, ClipboardItem
 void install_web_locks(Realm::Internals&); // WebLocks.cpp: LockManager, Lock
 void trace_web_locks(Realm::Internals const&, js::Tracer&);

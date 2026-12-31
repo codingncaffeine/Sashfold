@@ -1,0 +1,37 @@
+# An extension's popup and its service worker: the popup's own files are asked
+# of the worker first, which answers for addresses the package has no file
+# for, and the two write to each other, with ports. The fixture is
+# tests/fixtures/extensions/courier.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/courier
+open extension-pressed.html
+press-extension 0
+wait 500
+in-panel assert-console given:hello true late
+in-panel assert-console ready:true activated
+
+# A message with a port, answered through the port; and one answered to
+# whoever sent it.
+in-panel page-script (() => { const { port1, port2 } = new MessageChannel(); port1.onmessage = e => console.log("port:" + JSON.stringify(e.data.back.word) + " " + e.data.sum); worker.postMessage({ word: "sent", bytes: new Uint8Array([1, 2, 3]).buffer }, [port2]); })()
+wait 200
+in-panel assert-console port:"sent" 6
+in-panel page-script worker.postMessage("clients")
+wait 200
+in-panel assert-console told:"popup.html" true
+in-panel page-script worker.postMessage("seen")
+wait 200
+in-panel assert-console told:["popup.html:document","data:script","moved.js:script","popup.js:script"] true
+
+# What the worker leaves alone is the package's; what it fails, fails; and it
+# is given what a request sends.
+in-panel page-script fetch("late.js").then(r => r.text()).then(t => console.log("left:" + t.includes("late")))
+in-panel page-script fetch("nothing.js").then(r => console.log("nothing:" + r.status), e => console.log("nothing:refused"))
+in-panel page-script fetch("bad").then(r => console.log("bad:" + r.status), e => console.log("bad:refused"))
+in-panel page-script fetch("echo", { method: "POST", body: "words" }).then(async r => console.log("echo:" + r.status + " " + r.headers.get("x-kind") + " " + await r.text()))
+wait 500
+in-panel assert-console left:true
+in-panel assert-console nothing:refused
+in-panel assert-console bad:refused
+in-panel assert-console echo:201 echo POST words

@@ -889,6 +889,11 @@ add_test(NAME shell_addons
 add_test(NAME shell_extension_runtime
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-runtime.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_worker
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-worker.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_extension_worker PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_extension_requests
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-requests.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

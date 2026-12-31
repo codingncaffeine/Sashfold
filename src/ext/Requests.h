@@ -226,6 +226,29 @@ public:
     // hold every request up in turn.
     void set_patience(std::chrono::milliseconds patience);
 
+    // A request for one of an extension's own addresses, put to its service
+    // worker first (the `fetch` event, Service Workers §4.6) where the worker
+    // listens for them: what it answered with, or nothing where it left the
+    // request to the package. A worker that does not answer in time is not
+    // waited for again until it does.
+    struct WorkerRequest {
+        net::Url const* url = nullptr;
+        std::string_view method = "GET";
+        std::string_view destination; // as Request.destination names it
+        std::vector<net::Header> const* headers = nullptr;
+        std::vector<std::uint8_t> const* body = nullptr;
+    };
+    struct WorkerResponse {
+        bool failed = false; // it answered with an error, or could not
+        int status = 200;
+        std::string status_text;
+        std::vector<net::Header> headers;
+        std::vector<std::uint8_t> body;
+    };
+    std::optional<WorkerResponse> ask_worker(WorkerRequest const& request);
+    // The calls of the worker's side: that it listens, and its answers.
+    ApiAnswer worker_call(Context const& caller, std::string_view method, JsonValue const& args);
+
     // The declarativeNetRequest API, called by one of an extension's parts.
     ApiAnswer rules_call(Context const& caller, std::string_view method, JsonValue const& args);
 
@@ -397,6 +420,12 @@ private:
     std::vector<Listener> m_listeners; // under the lock
     std::uint64_t m_listeners_seen = 0; // the store's changes they were last brought in line with
     std::atomic<std::size_t> m_listener_count { 0 };
+    struct Worker {
+        std::uint64_t context = 0;
+        std::thread::id thread; // where it runs
+    };
+    std::map<std::string, Worker, std::less<>> m_workers; // those that listen for requests, by extension; under the lock
+    std::atomic<std::size_t> m_worker_count { 0 };
     std::map<std::uint64_t, Wait> m_waits; // by the reply's number; under the lock
     std::condition_variable m_answered;
     std::atomic<std::size_t> m_waiting { 0 };

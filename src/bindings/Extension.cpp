@@ -355,6 +355,8 @@ void install_extension_api(Realm::Internals& in)
     })));
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
+    if (!context->content && !context->user_script)
+        add_extension_posts(interpreter, *bridge);
     put("userScript", js::Value::boolean(context->user_script));
     put("alone", js::Value::boolean(context->alone));
     // hearUserScripts(function): what hears of each user script that is about

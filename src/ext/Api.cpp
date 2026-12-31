@@ -890,6 +890,8 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             return failed("The extension's manifest does not ask for dns.");
         return store.names().resolve(*caller, *args);
     }
+    if (method.starts_with("worker."))
+        return store.requests().worker_call(*caller, method.substr(7), *args);
     if (method.starts_with("webRequest."))
         return store.requests().listeners_call(*caller, method.substr(11), *args);
     if (Scripts::answers(method)) {

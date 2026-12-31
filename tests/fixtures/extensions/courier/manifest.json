@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Courier",
+  "version": "1.0",
+  "description": "A fixture whose popup is made with what its service worker answers.",
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Courier", "default_popup": "popup.html" }
+}

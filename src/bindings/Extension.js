@@ -38,6 +38,8 @@ const queueMicrotask_ = global.queueMicrotask;
 const console_ = global.console;
 const URL_ = global.URL;
 const Event_ = global.Event;
+const MessageEvent_ = global.MessageEvent;
+const Request_ = global.Request;
 const atob_ = global.atob;
 const Uint8Array_ = Uint8Array;
 const ArrayBuffer_ = ArrayBuffer;
@@ -632,6 +634,9 @@ function act(event)
         return;
     case "webRequest":
         deliverRequest(event);
+        return;
+    case "fetch":
+        deliverFetch(event);
         return;
     case "filter": {
         const filter = filters.get(event.filter);
@@ -2782,6 +2787,86 @@ if (bridge.content) {
         "onInstalled", "onStartup", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onConnectExternal", "onMessageExternal"])
         delete runtime[name];
 }
+// The extension's service worker and its pages, as each has the other
+// (Service Workers §3 and §4): messages go by the host's posts
+// (bindings/ExtensionPosts.cpp), and the pages' requests for the extension's
+// own addresses are put to the worker as `fetch` events (ext/Requests.h).
+const clientName = global.crypto !== undefined && global.crypto.randomUUID !== undefined ? global.crypto.randomUUID() : String(Math.random());
+function hasServiceWorker()
+{
+    const background = manifest().background;
+    return background !== null && typeof background === "object" && typeof background.service_worker === "string";
+}
+function workerFace(scriptURL)
+{
+    const face = new EventTarget_();
+    return ObjectAssign(face, {
+        scriptURL, state: "activated", onstatechange: null, onerror: null,
+        postMessage(message, transfer) { bridge.post("worker", clientName, message, transfer); },
+    });
+}
+function registrationOf(worker)
+{
+    return ObjectAssign(new EventTarget_(), {
+        scope: base, active: worker, installing: null, waiting: null, updateViaCache: "imports", onupdatefound: null,
+        update() { return Promise_.resolve(this); },
+        unregister() { return Promise_.resolve(false); },
+    });
+}
+// `message` is the value and its ports, or nothing for one that could not
+// be read.
+function deliverPost(target, source, message)
+{
+    const event = message.length === 0 ? new MessageEvent_("messageerror") : new MessageEvent_("message", { data: message[0], ports: message[1], origin: base.slice(0, -1) });
+    ObjectDefineProperty(event, "source", { value: source, configurable: true });
+    event.waitUntil = function () {};
+    target.dispatchEvent(event);
+}
+function deliverFetch(asked)
+{
+    const answer = function (response) { tell("worker.answer", { reply: asked.reply, response }); };
+    const init = { method: asked.method, headers: asked.headers };
+    if (asked.body !== undefined && asked.method !== "GET" && asked.method !== "HEAD")
+        init.body = bytesFromBase64(asked.body);
+    let given;
+    try {
+        const request = new Request_(asked.url, init);
+        const own = function (object, name, value) { ObjectDefineProperty(object, name, { value, enumerable: true, configurable: true }); };
+        own(request, "destination", asked.destination);
+        // (The fragment, which the address a script gives a Request keeps too.)
+        own(request, "url", asked.url);
+        if (asked.destination === "document" || asked.destination === "iframe")
+            own(request, "mode", "navigate");
+        const event = new Event_("fetch", { cancelable: true });
+        own(event, "request", request);
+        own(event, "clientId", "");
+        own(event, "resultingClientId", "");
+        own(event, "preloadResponse", Promise_.resolve(undefined));
+        event.waitUntil = function () {};
+        event.respondWith = function (response) {
+            if (given !== undefined)
+                throw new global.DOMException("The fetch event has already been responded to.", "InvalidStateError");
+            given = Promise_.resolve(response);
+            event.stopImmediatePropagation();
+        };
+        global.dispatchEvent(event);
+    } catch (error) {
+        console_.error(error);
+    }
+    if (given === undefined) {
+        answer(null); // the package's to answer
+        return;
+    }
+    given.then(async function (response) {
+        const bytes = new Uint8Array_(await response.arrayBuffer());
+        answer({ status: response.type === "error" ? 0 : response.status, statusText: response.statusText, headers: [...response.headers],
+            body: ReflectApply(bytesToBase64, bytes, []) });
+    }).catch(function (error) {
+        console_.error(error);
+        answer({ status: 0 });
+    });
+}
+
 // A service worker's script runs here in a page: what such a script has
 // that a page has not is given to it. importScripts fetches and runs each
 // script, in order, before it returns; the worker is installed and
@@ -2796,13 +2881,29 @@ if (bridge.serviceWorker) {
             bridge.run(new URL_(String(address), workerAddress).href);
     });
     define("skipWaiting", function skipWaiting() { return Promise_.resolve(); });
+    // The extension's pages, as the worker writes to them.
+    const clientOf = function (name, url) {
+        return {
+            id: name, url, type: "window", frameType: "top-level", focused: false, visibilityState: "visible",
+            postMessage(message, transfer) { bridge.post(name, "worker", message, transfer); },
+            focus() { return Promise_.resolve(this); },
+        };
+    };
     define("clients", {
         claim() { return Promise_.resolve(); },
-        matchAll() { return Promise_.resolve([]); },
-        get() { return Promise_.resolve(undefined); },
+        matchAll(wanted) {
+            const windows = wanted === undefined || wanted === null || wanted.type === undefined || wanted.type === "window" || wanted.type === "all";
+            return Promise_.resolve(windows ? bridge.clients().map(function (one) { return clientOf(one[0], one[1]); }) : []);
+        },
+        get(name) {
+            const found = bridge.clients().filter(function (one) { return one[0] === String(name); })[0];
+            return Promise_.resolve(found === undefined ? undefined : clientOf(found[0], found[1]));
+        },
         openWindow(address) { return ask("tabs.create", { props: { url: String(address) } }).then(function () { return null; }); },
     });
-    define("registration", { scope: base, active: null, installing: null, waiting: null, update() { return Promise_.resolve(); } });
+    const self_ = workerFace(workerAddress);
+    define("serviceWorker", self_);
+    define("registration", registrationOf(self_));
     // A worker has no storage of the page's kind, and scripts written for
     // one put their own in its place: the names are theirs to give.
     define("localStorage", undefined);
@@ -2810,13 +2911,76 @@ if (bridge.serviceWorker) {
     // What a script asks to find out that it is in a service worker.
     define("ServiceWorkerGlobalScope", global.constructor);
     define("WorkerGlobalScope", global.constructor);
+    // The events a page's global has no handlers for. The host puts requests
+    // to the worker only once it listens for them.
+    const listen = global.addEventListener;
+    let listening = false;
+    const hearFetch = function () {
+        if (!listening) {
+            listening = true;
+            tell("worker.listen", {});
+        }
+    };
+    define("addEventListener", function addEventListener(type, ...rest) {
+        if (String(type) === "fetch")
+            hearFetch();
+        return ReflectApply(listen, global, [type, ...rest]);
+    });
+    for (const name of ["install", "activate", "fetch"]) {
+        let handler = null;
+        ReflectApply(listen, global, [name, function (event) {
+            if (handler !== null)
+                ReflectApply(handler, global, [event]);
+        }]);
+        ObjectDefineProperty(global, "on" + name, {
+            get() { return handler; },
+            set(value) {
+                handler = typeof value === "function" ? value : null;
+                if (handler !== null && name === "fetch")
+                    hearFetch();
+            },
+            enumerable: true, configurable: true,
+        });
+    }
     global.addEventListener("load", function () {
         for (const name of ["install", "activate"]) {
             const event = new Event_(name);
             event.waitUntil = function () {};
+            // (Which requests never need the worker: every one is put to it.)
+            if (name === "install")
+                event.addRoutes = function () { return Promise_.resolve(); };
             global.dispatchEvent(event);
         }
+        bridge.receive("worker", workerAddress, function (from, ...message) {
+            deliverPost(global, clientOf(from, (bridge.clients().filter(function (one) { return one[0] === from; })[0] || ["", ""])[1]), message);
+        });
     }, { once: true });
+} else if (!bridge.content && !bridge.userScript && !bridge.background && !gecko && hasServiceWorker()) {
+    // A page of an extension with a service worker is that worker's from the
+    // start.
+    const worker = workerFace(urlOf(String(manifest().background.service_worker)));
+    const registration = registrationOf(worker);
+    const ready = Promise_.resolve(registration);
+    const container = new EventTarget_();
+    let onmessage = null;
+    container.addEventListener("message", function (event) {
+        if (onmessage !== null)
+            ReflectApply(onmessage, container, [event]);
+    });
+    ObjectDefineProperty(container, "onmessage", {
+        get() { return onmessage; },
+        set(value) { onmessage = typeof value === "function" ? value : null; },
+        enumerable: true, configurable: true,
+    });
+    ObjectAssign(container, {
+        controller: worker, ready, oncontrollerchange: null, onmessageerror: null,
+        startMessages() {},
+        register() { return Promise_.resolve(registration); },
+        getRegistration() { return Promise_.resolve(registration); },
+        getRegistrations() { return Promise_.resolve([registration]); },
+    });
+    ObjectDefineProperty(global.navigator, "serviceWorker", { value: container, enumerable: true, configurable: true });
+    bridge.receive(clientName, String(global.location.href), function (from, ...message) { deliverPost(container, worker, message); });
 }
 
 // --- The page's own objects --------------------------------------------------------

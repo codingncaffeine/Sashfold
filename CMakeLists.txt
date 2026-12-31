@@ -120,6 +120,7 @@ add_library(sashfold_core STATIC
   src/bindings/SvgElements.cpp
   src/bindings/WebSockets.cpp
   src/bindings/BroadcastChannel.cpp
+  src/bindings/ExtensionPosts.cpp
   src/bindings/Clipboard.cpp
   src/bindings/WebApis.cpp
   src/bindings/WebLocks.cpp

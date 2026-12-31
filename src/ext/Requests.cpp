@@ -1014,6 +1014,114 @@ ApiAnswer Requests::listeners_call(Context const& caller, std::string_view metho
     return {};
 }
 
+ApiAnswer Requests::worker_call(Context const& caller, std::string_view method, JsonValue const& args)
+{
+    if (caller.kind != ContextKind::Background)
+        return failed("Only a service worker listens for requests.");
+    if (method == "answer")
+        return listeners_call(caller, method, args);
+    if (method != "listen")
+        return failed("worker." + std::string(method) + " is not supported.");
+    std::lock_guard lock(m_mutex);
+    m_workers[caller.extension] = { caller.id, std::this_thread::get_id() };
+    m_worker_count.store(m_workers.size());
+    return {};
+}
+
+std::optional<Requests::WorkerResponse> Requests::ask_worker(WorkerRequest const& request)
+{
+    if (m_worker_count.load() == 0)
+        return std::nullopt;
+    std::optional<Installed> const entry = m_store.find_host(request.url->host);
+    if (!entry)
+        return std::nullopt;
+    Bus& bus = m_store.bus();
+    std::uint64_t context = 0;
+    std::uint64_t reply = 0;
+    bool pumps = false;
+    {
+        std::lock_guard lock(m_mutex);
+        auto const found = m_workers.find(entry->id);
+        if (found == m_workers.end())
+            return std::nullopt;
+        context = found->second.context;
+        if (!bus.context(context).has_value()) {
+            m_workers.erase(found);
+            m_worker_count.store(m_workers.size());
+            return std::nullopt;
+        }
+        pumps = m_pump && std::this_thread::get_id() == m_pump_thread;
+        if (m_unanswering.contains(context) || (!pumps && found->second.thread == std::this_thread::get_id()))
+            return std::nullopt;
+        reply = bus.new_id();
+        m_waits[reply] = Wait { context, entry->name, false, {} };
+        ++m_waiting;
+    }
+    std::string event = "{\"type\":\"fetch\",\"reply\":" + std::to_string(reply) + ",\"url\":" + json_quoted(request.url->serialize()) + ",\"method\":"
+        + json_quoted(request.method) + ",\"destination\":" + json_quoted(request.destination) + ",\"headers\":[";
+    if (request.headers) {
+        bool first = true;
+        for (net::Header const& header : *request.headers) {
+            event += std::string(first ? "" : ",") + "[" + json_quoted(header.name) + "," + json_quoted(header.value) + "]";
+            first = false;
+        }
+    }
+    event += "]";
+    if (request.body && !request.body->empty())
+        event += ",\"body\":\"" + base64_encode(*request.body) + "\"";
+    bus.post(context, event + "}");
+
+    std::unique_lock lock(m_mutex);
+    auto const until = std::chrono::steady_clock::now() + m_patience;
+    std::shared_ptr<net::Stopper> const stop = net::current_request_owner().stop;
+    bool given_up = false;
+    int turns = 0;
+    while (!m_waits[reply].done) {
+        if (pumps) {
+            std::function<bool()> const pump = m_pump;
+            lock.unlock();
+            bool const ran = pump();
+            lock.lock();
+            if (!ran || ++turns >= 64)
+                break;
+            continue;
+        }
+        m_answered.wait_for(lock, std::chrono::milliseconds(50), [&] { return m_waits[reply].done; });
+        given_up = (stop && stop->stopped()) || !bus.context(context).has_value();
+        if (given_up || std::chrono::steady_clock::now() >= until)
+            break;
+    }
+    Wait const wait = std::move(m_waits[reply]);
+    m_waits.erase(reply);
+    --m_waiting;
+    if (!wait.done && !pumps && !given_up)
+        m_unanswering.insert(context);
+    lock.unlock();
+    std::optional<JsonValue> const said = wait.response.empty() ? std::nullopt : JsonValue::parse(wait.response);
+    if (!said)
+        return std::nullopt;
+    WorkerResponse response;
+    JsonValue const* const status = said->get("status");
+    if (!status || !status->is_number() || status->as_number() < 200 || status->as_number() > 599) {
+        response.failed = true;
+        return response;
+    }
+    response.status = static_cast<int>(status->as_number());
+    if (JsonValue const* const text = said->get("statusText"); text && text->is_string())
+        response.status_text = text->as_string();
+    if (JsonValue const* const headers = said->get("headers"); headers && headers->is_array()) {
+        for (JsonValue const& pair : headers->as_array()) {
+            if (pair.is_array() && pair.as_array().size() == 2 && pair.as_array()[0].is_string() && pair.as_array()[1].is_string())
+                response.headers.push_back({ pair.as_array()[0].as_string(), pair.as_array()[1].as_string() });
+        }
+    }
+    if (JsonValue const* const body = said->get("body"); body && body->is_string()) {
+        if (std::optional<std::vector<std::uint8_t>> bytes = base64_decode(body->as_string()))
+            response.body = std::move(*bytes);
+    }
+    return response;
+}
+
 // How many of the extensions were installed after this one.
 std::size_t Requests::rank_of(std::string_view id) const
 {

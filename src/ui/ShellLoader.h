@@ -180,6 +180,10 @@ public:
 private:
     std::shared_ptr<ext::Store> m_extensions;
     net::FetchResult load_extension(net::Url const& url, net::Url const* requester) const;
+    // The same, put to the extension's service worker first where it may
+    // answer: for the extension's own pages, and the reader's navigations.
+    net::FetchResult load_extension_by_worker(net::Url const& url, net::Url const* requester, net::ResourceKind kind, std::string_view method,
+        std::vector<net::Header> const* headers, std::vector<std::uint8_t> const* body) const;
     // The same for a request made of the loader: the extension whose file
     // it is may be listening for it.
     net::FetchResult load_extension_told(net::Url const& url, net::Url const* requester, net::Url const* first_party,

@@ -722,6 +722,76 @@ net::FetchResult ShellLoader::load_extension(net::Url const& url, net::Url const
     return { std::move(response), "" };
 }
 
+net::FetchResult ShellLoader::load_extension_by_worker(net::Url const& url, net::Url const* requester, net::ResourceKind kind,
+    std::string_view method, std::vector<net::Header> const* headers, std::vector<std::uint8_t> const* body) const
+{
+    // (What the worker itself asks for is never put to it.)
+    std::string const worker = "/" + std::string(ext::generated_background_page);
+    bool const own = !requester || (requester->scheme == url.scheme && requester->host == url.host && requester->serialize_path() != worker);
+    // (A form may be sent to a page of the package's; a script's request with
+    // anything but GET is the worker's alone to answer.)
+    auto const of_the_package = [&]() -> net::FetchResult {
+        if (kind == net::ResourceKind::Xhr && method != "GET" && method != "HEAD")
+            return { std::nullopt, "an extension's file takes no " + std::string(method) };
+        return load_extension(url, requester);
+    };
+    if (!m_extensions || !own || url.serialize_path() == worker)
+        return of_the_package();
+    auto const destination = [&]() -> std::string_view {
+        switch (kind) {
+        case net::ResourceKind::Document:
+            return "document";
+        case net::ResourceKind::Subdocument:
+            return "iframe";
+        case net::ResourceKind::Object:
+            return "object";
+        case net::ResourceKind::Stylesheet:
+            return "style";
+        case net::ResourceKind::Script:
+            return "script";
+        case net::ResourceKind::Worker:
+            return "worker";
+        case net::ResourceKind::Image:
+            return "image";
+        case net::ResourceKind::Font:
+            return "font";
+        default:
+            return "";
+        }
+    };
+    std::optional<ext::Requests::WorkerResponse> answer = m_extensions->requests().ask_worker({ &url, method, destination(), headers, body });
+    if (!answer)
+        return of_the_package();
+    if (answer->failed)
+        return { std::nullopt, "the extension's service worker answered with an error" };
+    if (answer->status >= 300 && answer->status < 400) {
+        for (net::Header const& header : answer->headers) {
+            if (!ascii_ci_equals(header.name, "location"))
+                continue;
+            // (To the extension's own files alone: nothing here goes to the network.)
+            std::optional<net::Url> const to = net::parse_url(header.value, &url);
+            if (to && to->scheme == url.scheme && to->host == url.host)
+                return load_extension(*to, requester);
+            return { std::nullopt, "the extension's service worker sent the request elsewhere" };
+        }
+    }
+    net::FetchResponse response;
+    response.status = answer->status;
+    response.status_text = std::move(answer->status_text);
+    response.headers = std::move(answer->headers);
+    // A page it makes is held to the policy the extension's pages are.
+    if (kind == net::ResourceKind::Document || kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object) {
+        std::optional<ext::Installed> const entry = m_extensions->find_host(url.host);
+        std::shared_ptr<ext::Loaded const> const loaded = entry ? m_extensions->open(entry->id) : nullptr;
+        if (!loaded)
+            return { std::nullopt, "no extension is installed at that address" };
+        response.headers.push_back({ "Content-Security-Policy", loaded->manifest.effective_pages_policy() });
+    }
+    response.body = std::move(answer->body);
+    response.final_url = url;
+    return { std::move(response), "" };
+}
+
 net::FetchResult ShellLoader::load(net::Url const& url, std::string const& referrer,
     bool bypass_cache, std::string_view container)
 {
@@ -1096,7 +1166,7 @@ net::FetchResult ShellLoader::load_extension_told(net::Url const& url, net::Url 
 {
     std::shared_ptr<ExtensionWatch> const watch = extension_watch(first_party, guard, kind, method, container, headers, body);
     if (!watch)
-        return load_extension(url, requester);
+        return load_extension_by_worker(url, requester, kind, method, headers, body);
     net::Url at = url;
     if (std::optional<std::string> refused = extension_say(*watch, at))
         return { std::nullopt, std::move(*refused) };
@@ -1105,7 +1175,7 @@ net::FetchResult ShellLoader::load_extension_told(net::Url const& url, net::Url 
             return net::fetch(at, net::FetchOptions {});
         return { std::nullopt, "an extension sent the request for its file to " + at.serialize().substr(0, 200) };
     }
-    net::FetchResult result = load_extension(at, requester);
+    net::FetchResult result = load_extension_by_worker(at, requester, kind, method, headers, body);
     if (watch->pass)
         m_extensions->requests().served(*watch->pass, at, result.response ? &result.response->headers : nullptr);
     return result;
@@ -1554,9 +1624,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
         return load_file(url);
     }
     if (ext::is_extension_scheme(url.scheme)) {
-        if (request.method != "GET" && request.method != "HEAD")
-            return { std::nullopt, "an extension's file takes no " + request.method };
-        return load_extension_told(url, requester_of(&first_party, guard), &first_party, guard, kind, request.method, container); // by the frame that asks, not the page it is in
+        return load_extension_told(url, requester_of(&first_party, guard), &first_party, guard, kind, request.method, container, &request.headers, &request.body); // by the frame that asks, not the page it is in
     }
     // A script asked for ahead of the parse or of its module graph — a
     // plain GET with the page's cookies, which is what was asked; the Accept
