@@ -70,6 +70,7 @@ html/semantics/embedded-content/the-img-element/delay-load-event-detached.html
 	setting img.src is async
 html/semantics/embedded-content/the-img-element/delay-load-event.html
 	DOMContentLoaded doesn't wait for images
+	Image element delays window's load event
 	script execution doesn't wait for the image to load
 html/semantics/embedded-content/the-img-element/disconnected-image-loading-lazy.html
 	loading=auto for disconnected image
@@ -108,6 +109,10 @@ html/semantics/embedded-content/the-img-element/environment-changes/viewport-cha
 html/semantics/embedded-content/the-img-element/historical-progress-event.window.html
 	<img> does not support ProgressEvent or loadstart/progress/loadend
 	onloadend is not exposed
+html/semantics/embedded-content/the-img-element/image-loading-eager.html
+	Test that images with loading='eager' load immediately regardless of their position with respect to the viewport.
+html/semantics/embedded-content/the-img-element/image-loading-lazy-available.html
+	The list of available images gets checked before deciding to make a load lazy
 html/semantics/embedded-content/the-img-element/image-loading-lazy-in-cross-origin-iframe-002.sub.html
 	A loading=lazy image in a below-viewport cross-origin iframe loads only\n       when the cross-origin iframe is scrolled into view
 html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html
@@ -149,6 +154,8 @@ html/semantics/embedded-content/the-img-element/img.complete.html
 	not loadable
 html/semantics/embedded-content/the-img-element/invalid-src.html
 	src="http://["
+html/semantics/embedded-content/the-img-element/invisible-image.html
+	Test that below-viewport invisible images that are not marked loading=lazy still load, and block the window load event
 html/semantics/embedded-content/the-img-element/move-element-and-scroll.html
 	Test that <img> below viewport is not loaded when moved to another document and then scrolled to
 html/semantics/embedded-content/the-img-element/natural-size-orientation.html
@@ -156,15 +163,34 @@ html/semantics/embedded-content/the-img-element/natural-size-orientation.html
 	naturalWidth and naturalHeight return re-oriented values for an image with orientation metadata
 	naturalWidth and naturalHeight return re-oriented values for an image with orientation metadata even with image-orientation:none
 html/semantics/embedded-content/the-img-element/naturalWidth-naturalHeight-width-height.html
+	SVG image with height attr, no natural dimensions (when not rendered)
+	SVG image with width attr, no natural dimensions (when not rendered)
+	SVG image with width/height attrs, no natural dimensions (when not rendered)
+	SVG image, negative percengage natural dimensions (when not rendered)
+	SVG image, no natural dimensions (when not rendered)
+	SVG image, percengage natural dimensions (when not rendered)
+	SVG image, with natural height (when not rendered)
+	SVG image, with natural height being negative (when not rendered)
+	SVG image, with natural height matching default concrete object size (when not rendered)
+	SVG image, with natural height matching default concrete object size, and aspect ratio from viewBox (when not rendered)
 	SVG image, with natural height of 0, and aspect ratio from viewBox (when not rendered)
 	SVG image, with natural height of 0, and aspect ratio from viewBox (with srcset/1x) (when not rendered)
 	SVG image, with natural height of 0, and aspect ratio from viewBox (with srcset/2x) (when not rendered)
+	SVG image, with natural height, and aspect ratio from viewBox (when not rendered)
+	SVG image, with natural width (when not rendered)
+	SVG image, with natural width and height (when not rendered)
+	SVG image, with natural width and height matching default concrete object size (when not rendered)
 	SVG image, with natural width and height of 0, and aspect ratio from viewBox (when not rendered)
 	SVG image, with natural width and height of 0, and aspect ratio from viewBox (with srcset/1x) (when not rendered)
 	SVG image, with natural width and height of 0, and aspect ratio from viewBox (with srcset/2x) (when not rendered)
+	SVG image, with natural width and height, and aspect ratio from viewBox (when not rendered)
+	SVG image, with natural width being negative (when not rendered)
+	SVG image, with natural width matching default concrete object size (when not rendered)
+	SVG image, with natural width matching default concrete object size, and aspect ratio from viewBox (when not rendered)
 	SVG image, with natural width of 0, and aspect ratio from viewBox (when not rendered)
 	SVG image, with natural width of 0, and aspect ratio from viewBox (with srcset/1x) (when not rendered)
 	SVG image, with natural width of 0, and aspect ratio from viewBox (with srcset/2x) (when not rendered)
+	SVG image, with natural width, and aspect ratio from viewBox (when not rendered)
 	non existent image with width/height attributes, no natural dimensions (when not rendered)
 	non existent image with width/height attributes, no natural dimensions (with srcset/1x) (when not rendered)
 	non existent image with width/height attributes, no natural dimensions (with srcset/2x) (when not rendered)
@@ -174,6 +200,8 @@ html/semantics/embedded-content/the-img-element/naturalWidth-naturalHeight-width
 	non existent image, no natural dimensions (with srcset/1x) (when not rendered)
 	non existent image, no natural dimensions (with srcset/2x)
 	non existent image, no natural dimensions (with srcset/2x) (when not rendered)
+	raster image (when not rendered)
+	raster image with width/height attributes (when not rendered)
 html/semantics/embedded-content/the-img-element/non-active-document.html
 	DOMParser
 	createHTMLDocument
@@ -188,6 +216,8 @@ html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.
 html/semantics/embedded-content/the-img-element/null-image-source.html
 	img with empty srcset
 	img with picture parent
+html/semantics/embedded-content/the-img-element/picture-loading-lazy.html
+	Test that eager <picture> element was loaded
 html/semantics/embedded-content/the-img-element/relevant-mutations-lazy.html
 	being rendered changes
 	display property changes to inline-block
@@ -272,6 +302,8 @@ html/semantics/embedded-content/the-img-element/relevant-mutations.html
 	srcset removed
 	srcset set
 	type on img set
+html/semantics/embedded-content/the-img-element/remove-element-and-scroll.html
+	Test that <img> below viewport is not loaded when removed from the document and then scrolled to
 html/semantics/embedded-content/the-img-element/srcset/parse-a-srcset-attribute.html
 	""
 	","

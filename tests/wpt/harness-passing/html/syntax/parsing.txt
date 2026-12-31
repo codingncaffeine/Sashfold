@@ -7955,6 +7955,9 @@ html/syntax/parsing/truncated-markup-declaration-at-eof.html
 	An incomplete markup declaration at the end of a navigated document becomes a bogus comment
 html/syntax/parsing/unclosed-svg-script.html
 	SVG scripts ended by HTML breakout should not run
+	SVG scripts with bogus end tag inside should run
+	SVG scripts with end tag should run
+	SVG scripts with self-closing start tag should run
 	SVG scripts without end tag should not run
 html/syntax/parsing/zero.html
 	U+0000 should be dropped in body

@@ -622,6 +622,7 @@ css/css-cascade/all-prop-revert-layer.html
 	fill
 	fill-opacity
 	fill-rule
+	filter
 	flex-basis
 	flex-direction
 	flex-grow

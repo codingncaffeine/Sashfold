@@ -364,10 +364,15 @@ ComputedStyle inherited_style(ComputedStyle const& parent);
 // rest of what a declaration's value may hold — from text that is nothing
 // else; nullopt for anything more or less. For what reads colors outside a
 // stylesheet: a browser theme's manifest writes its colors this way.
-std::optional<Color> parse_color_text(std::string_view text);
+std::optional<Color> parse_color_text(std::string_view text, Color current = Color { 0, 0, 0, 255 });
 // The same color with what sRGB cannot hold kept: sRGB-encoded components
 // that may run past 0..1.
-std::optional<ColorF> parse_color_text_wide(std::string_view text);
+std::optional<ColorF> parse_color_text_wide(std::string_view text, Color current = Color { 0, 0, 0, 255 });
+// Whether the color is written past the legacy sRGB syntaxes
+// (is_non_legacy_color).
+bool is_non_legacy_color_text(std::string_view text);
+// Whether a name is one of the system colors (css-color-4 §6.2).
+bool is_system_color_name(std::string_view name);
 
 // A number, or a percentage (0 to 100 for 0% to 100%), as a value may write
 // one: the token, or calc(), min(), max() or clamp() coming to one. For the
@@ -389,7 +394,13 @@ struct FontShorthandValue {
     int stretch = 100;
     std::vector<std::string> families;
 };
-std::optional<FontShorthandValue> parse_font_shorthand_text(std::string_view text, float parent_font_size);
+std::optional<FontShorthandValue> parse_font_shorthand_text(std::string_view text, float parent_font_size, ComputedStyle const* around = nullptr);
+
+// A `filter` value written as text (the canvas's filter attribute), its
+// relative lengths measured by a font size and `current` its currentcolor;
+// an empty list for `none`, nullopt for a value the cascade would drop and
+// for the CSS-wide keywords.
+std::optional<FilterList> parse_filter_text(std::string_view text, float font_size, Color current);
 
 // css-conditional-3 §6: whether a @supports prelude's <supports-condition>
 // holds, over its already-parsed component values — `not`/`and`/`or` of

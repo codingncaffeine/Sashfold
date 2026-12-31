@@ -1568,6 +1568,7 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 	fill-rule uses discrete animation when animating between "evenodd" and "nonzero" with keyframe easing
 	fill-rule uses discrete animation when animating between "evenodd" and "nonzero" with linear easing
 	filter (type: filterList) has testInterpolation function
+	filter: url function (interpoalte as discrete)
 	flex-basis (type: discrete) has testInterpolation function
 	flex-basis (type: lengthPercentageOrCalc) has testInterpolation function
 	flex-basis supports animating as a calc

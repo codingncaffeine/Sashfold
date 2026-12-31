@@ -8,6 +8,7 @@
 #include "core/Ascii.h"
 #include "css/Easing.h"
 #include "css/Parser.h"
+#include "css/StyleResolver.h"
 
 #include <algorithm>
 #include <array>
@@ -921,6 +922,282 @@ std::optional<std::pair<double, std::string>> unit_value_of(js::Value const& val
     return std::nullopt;
 }
 
+namespace {
+
+// --- Colors (§4.6) ------------------------------------------------------------------------
+
+// A CSSKeywordValue: a word.
+class KeywordObject final : public js::Object {
+public:
+    KeywordObject(js::Object* prototype, std::string the_word)
+        : Object(prototype, Class::Host)
+        , word(std::move(the_word))
+    {
+    }
+    std::string word;
+};
+
+// What a channel of a color takes: a plain number is short for a
+// percentage (a hundredth of one), for an angle in degrees, or for itself.
+enum class ChannelKind : std::uint8_t { NumberOrPercent, Percent, Number, Angle, AngleValue };
+
+struct ColorInterface {
+    std::string_view name;
+    std::string_view function;
+    struct Channel {
+        std::string_view name;
+        ChannelKind kind;
+    };
+    std::array<Channel, 4> channels;
+};
+
+constexpr ColorInterface::Channel alpha_channel { "alpha", ChannelKind::Percent };
+constexpr ColorInterface color_interfaces[] = {
+    { "CSSRGB", "rgb", { { { "r", ChannelKind::NumberOrPercent }, { "g", ChannelKind::NumberOrPercent }, { "b", ChannelKind::NumberOrPercent }, alpha_channel } } },
+    { "CSSHSL", "hsl", { { { "h", ChannelKind::Angle }, { "s", ChannelKind::Percent }, { "l", ChannelKind::Percent }, alpha_channel } } },
+    { "CSSHWB", "hwb", { { { "h", ChannelKind::AngleValue }, { "w", ChannelKind::Percent }, { "b", ChannelKind::Percent }, alpha_channel } } },
+    { "CSSLab", "lab", { { { "l", ChannelKind::Percent }, { "a", ChannelKind::Number }, { "b", ChannelKind::Number }, alpha_channel } } },
+    { "CSSLCH", "lch", { { { "l", ChannelKind::Percent }, { "c", ChannelKind::Percent }, { "h", ChannelKind::Angle }, alpha_channel } } },
+    { "CSSOKLab", "oklab", { { { "l", ChannelKind::Percent }, { "a", ChannelKind::Number }, { "b", ChannelKind::Number }, alpha_channel } } },
+    { "CSSOKLCH", "oklch", { { { "l", ChannelKind::Percent }, { "c", ChannelKind::Percent }, { "h", ChannelKind::Angle }, alpha_channel } } },
+};
+
+// A color as its function writes it: three channels and an alpha, each a
+// CSSNumericValue or a word (`none`).
+class ColorObject final : public js::Object {
+public:
+    ColorObject(js::Object* prototype, ColorInterface const& the_kind)
+        : Object(prototype, Class::Host)
+        , kind(&the_kind)
+    {
+    }
+    void trace(js::Tracer& tracer) override
+    {
+        Object::trace(tracer);
+        for (js::Object* const channel : channels)
+            tracer.visit(channel);
+    }
+    ColorInterface const* kind;
+    std::array<js::Object*, 4> channels {};
+};
+
+template<typename T>
+T* host_object(js::Value const& value)
+{
+    return value.is_object() ? dynamic_cast<T*>(value.as_object()) : nullptr;
+}
+
+// A channel's value from what a script gives for it. Null having thrown.
+js::Object* color_channel(Realm::Internals& in, js::Value const& value, ChannelKind kind)
+{
+    auto const wrong = [&]() -> js::Object* {
+        in.throw_dom_exception("SyntaxError", "The value is not one this color channel takes.");
+        return nullptr;
+    };
+    NumericObject* numeric = this_numeric(value);
+    if (!numeric) {
+        if (kind == ChannelKind::AngleValue) {
+            in.interpreter.throw_type_error("The provided value is not of type 'CSSNumericValue'.");
+            return nullptr;
+        }
+        if (auto* const word = host_object<KeywordObject>(value))
+            return word;
+        if (!value.is_number()) {
+            // Text is a word; only the hue of an hsl() keeps one that means nothing.
+            std::optional<std::string> const text = in.to_utf8(value);
+            if (!text)
+                return nullptr;
+            if (*text != "none" && kind != ChannelKind::Angle)
+                return wrong();
+            return in.interpreter.heap().allocate<KeywordObject>(in.prototype("CSSKeywordValue"), *text);
+        }
+        double const number = value.as_number();
+        if (!std::isfinite(number)) {
+            in.interpreter.throw_type_error("The provided double value is non-finite.");
+            return nullptr;
+        }
+        if (kind == ChannelKind::Number)
+            return make_unit(in, number, "number");
+        return kind == ChannelKind::Angle ? make_unit(in, number, "deg") : make_unit(in, number * 100, "percent");
+    }
+    std::optional<Type> const type = type_of(*numeric);
+    if (!type)
+        return wrong();
+    Type percent;
+    percent.power[k_percent] = 1;
+    Type angle;
+    angle.power[k_angle] = 1;
+    bool const is_number = type->power == Type {}.power;
+    bool const is_percent = type->power == percent.power;
+    bool const fits = kind == ChannelKind::Percent ? is_percent
+        : kind == ChannelKind::Angle || kind == ChannelKind::AngleValue ? type->power == angle.power
+                                                                        : is_number || is_percent;
+    return fits ? numeric : wrong();
+}
+
+std::string color_text(ColorObject const& color)
+{
+    auto const channel = [&](std::size_t i) {
+        if (auto const* const numeric = dynamic_cast<NumericObject const*>(color.channels[i]))
+            return serialize(*numeric, false, false);
+        auto const* const word = dynamic_cast<KeywordObject const*>(color.channels[i]);
+        return word ? word->word : std::string("none");
+    };
+    std::string text = std::string(color.kind->function) + "(" + channel(0) + " " + channel(1) + " " + channel(2);
+    auto const* const alpha = dynamic_cast<NumericObject const*>(color.channels[3]);
+    if (!alpha || alpha->kind != Kind::Unit || alpha->value != 100)
+        text += " / " + channel(3);
+    return text + ")";
+}
+
+Native make_color(Realm::Internals& in, ColorInterface const& kind, Args args)
+{
+    js::Heap::NoCollect const guard(in.interpreter.heap());
+    auto* const color = in.interpreter.heap().allocate<ColorObject>(in.prototype(kind.name), kind);
+    for (std::size_t i = 0; i < 4; ++i) {
+        js::Value const given = js::argument(args, i);
+        color->channels[i] = i == 3 && given.is_undefined() ? make_unit(in, 100, "percent") : color_channel(in, given, kind.channels[i].kind);
+        if (!color->channels[i])
+            return std::nullopt;
+    }
+    return js::Value::object(color);
+}
+
+// CSSColorValue.parse: a color in the function it is written in, a name or
+// a hex color as rgb(), a system color as the word it is.
+Native parse_color(Realm::Internals& in, js::Value const& value)
+{
+    std::optional<std::string> const given = in.to_utf8(value);
+    if (!given)
+        return std::nullopt;
+    std::string text = ascii_lower(*given);
+    std::optional<Color> const color = css::parse_color_text(text);
+    if (!color)
+        return in.throw_dom_exception("SyntaxError", "'" + *given + "' is not a color.");
+    js::Heap::NoCollect const guard(in.interpreter.heap());
+    std::size_t const open = text.find('(');
+    std::string const function = open == std::string::npos ? std::string() : text.substr(0, open);
+    if (css::is_system_color_name(text))
+        return js::Value::object(in.interpreter.heap().allocate<KeywordObject>(in.prototype("CSSKeywordValue"), text));
+    for (ColorInterface const& kind : color_interfaces) {
+        if (kind.function == "rgb" || (kind.function != function && !(kind.function == "hsl" && function == "hsla")))
+            continue;
+        auto* const made = in.interpreter.heap().allocate<ColorObject>(in.prototype(kind.name), kind);
+        std::size_t at = 0;
+        for (css::ComponentValue const& outer : css::parse_component_value_list(text)) {
+            if (!outer.is_function())
+                continue;
+            for (css::ComponentValue const& item : outer.function().values) {
+                bool const number = item.is_token(css::Token::Type::Number);
+                bool const percent = item.is_token(css::Token::Type::Percentage);
+                bool const dimension = item.is_token(css::Token::Type::Dimension);
+                if (at >= 4 || (!number && !percent && !dimension && !item.is_token(css::Token::Type::Ident)))
+                    continue;
+                ChannelKind const channel = kind.channels[at].kind;
+                double const amount = item.is_token(css::Token::Type::Ident) ? 0 : static_cast<double>(item.token().numeric_value);
+                if (item.is_token(css::Token::Type::Ident))
+                    made->channels[at] = in.interpreter.heap().allocate<KeywordObject>(in.prototype("CSSKeywordValue"), item.token().value);
+                else if (dimension)
+                    made->channels[at] = make_unit(in, amount, ascii_lower(item.token().unit));
+                else if (percent)
+                    made->channels[at] = make_unit(in, amount, "percent");
+                else if (channel == ChannelKind::Angle || channel == ChannelKind::AngleValue)
+                    made->channels[at] = make_unit(in, amount, "deg");
+                else if (channel == ChannelKind::Percent)
+                    made->channels[at] = make_unit(in, at == 3 ? amount * 100 : amount, "percent");
+                else
+                    made->channels[at] = make_unit(in, amount, "number");
+                ++at;
+            }
+        }
+        if (at == 3)
+            made->channels[3] = make_unit(in, 100, "percent");
+        if (at >= 3)
+            return js::Value::object(made);
+    }
+    auto* const made = in.interpreter.heap().allocate<ColorObject>(in.prototype("CSSRGB"), color_interfaces[0]);
+    made->channels = { make_unit(in, color->r, "number"), make_unit(in, color->g, "number"), make_unit(in, color->b, "number"),
+        make_unit(in, std::round(color->a / 255.0 * 1000) / 10, "percent") };
+    return js::Value::object(made);
+}
+
+void install_color_values(Realm::Internals& in, js::Object& style_value)
+{
+    js::Object* const keyword = define_interface(in, "CSSKeywordValue", &style_value, [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        if (args.empty())
+            return interp.throw_type_error("Failed to construct 'CSSKeywordValue': 1 argument required, but only 0 present.");
+        std::optional<std::string> const word = internals.to_utf8(args[0]);
+        if (!word)
+            return std::nullopt;
+        if (word->empty())
+            return interp.throw_type_error("Failed to construct 'CSSKeywordValue': a keyword is not empty.");
+        return js::Value::object(interp.heap().allocate<KeywordObject>(internals.prototype("CSSKeywordValue"), *word));
+    }, 1);
+    define_getter(in, *keyword, "value",
+        [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            auto const* const self = host_object<KeywordObject>(this_value);
+            return self ? Native(internals_of(interp).string(self->word)) : interp.throw_type_error("Illegal invocation");
+        },
+        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            auto* const self = host_object<KeywordObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            std::optional<std::string> const word = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!word)
+                return std::nullopt;
+            if (word->empty())
+                return interp.throw_type_error("Failed to set the 'value' property on 'CSSKeywordValue': a keyword is not empty.");
+            self->word = *word;
+            return js::Value::undefined();
+        });
+
+    js::Object* const base = define_interface(in, "CSSColorValue", &style_value);
+    std::optional<js::Value> const constructor = base->get(in.interpreter, in.interpreter.key("constructor"), js::Value::object(base));
+    if (constructor && constructor->is_object()) {
+        define_operation(in.interpreter, *constructor->as_object(), "parse", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            if (args.empty())
+                return interp.throw_type_error("Failed to execute 'parse' on 'CSSColorValue': 1 argument required, but only 0 present.");
+            return parse_color(internals_of(interp), args[0]);
+        });
+    }
+    for (ColorInterface const& kind : color_interfaces) {
+        js::Object* const prototype = define_interface(in, kind.name, base, js::NativeFunction::ConstructCallback([&kind](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            if (args.size() < 3)
+                return interp.throw_type_error("Failed to construct '" + std::string(kind.name) + "': 3 arguments required, but only " + std::to_string(args.size()) + " present.");
+            return make_color(internals_of(interp), kind, args);
+        }), 3);
+        for (std::size_t i = 0; i < 4; ++i) {
+            define_getter(in, *prototype, kind.channels[i].name,
+                js::NativeFunction::Callback([&kind, i](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+                    auto const* const self = host_object<ColorObject>(this_value);
+                    if (!self || self->kind != &kind)
+                        return interp.throw_type_error("Illegal invocation");
+                    return js::Value::object(self->channels[i]);
+                }),
+                js::NativeFunction::Callback([&kind, i](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                    auto* const self = host_object<ColorObject>(this_value);
+                    if (!self || self->kind != &kind)
+                        return interp.throw_type_error("Illegal invocation");
+                    js::Object* const channel = color_channel(internals_of(interp), js::argument(args, 0), kind.channels[i].kind);
+                    if (!channel)
+                        return std::nullopt;
+                    self->channels[i] = channel;
+                    return js::Value::undefined();
+                }));
+        }
+    }
+}
+
+} // namespace
+
+std::optional<std::string> color_value_text(js::Value const& value)
+{
+    if (auto const* const color = host_object<ColorObject>(value))
+        return color_text(*color);
+    return std::nullopt;
+}
+
 std::optional<std::string> numeric_value_text(js::Value const& value)
 {
     if (NumericObject const* const object = this_numeric(value))
@@ -970,11 +1247,16 @@ void install_typed_om(Realm::Internals& in)
         return internals_of(interp).string(object->unit);
     });
     define_operation(interpreter, *style_value, "toString", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        if (std::optional<std::string> const color = color_value_text(this_value))
+            return internals_of(interp).string(*color);
+        if (auto const* const word = host_object<KeywordObject>(this_value))
+            return internals_of(interp).string(word->word);
         NumericObject* const object = this_numeric(this_value);
         if (!object)
             return interp.throw_type_error("Illegal invocation");
         return internals_of(interp).string(serialize(*object, false, false));
     });
+    install_color_values(in, *style_value);
 
     // The arithmetic of every numeric value (§4.3.1).
     define_operation(interpreter, *numeric, "add", 0, &combine_operation<Kind::Sum>);

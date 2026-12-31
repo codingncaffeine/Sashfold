@@ -317,10 +317,17 @@ struct Work {
     {
         Face const& face = builtin_face();
         std::size_t const from = out.size();
+        std::size_t cluster = start;
         for (std::size_t i = start; i < end; ++i) {
             char32_t const c = rtl ? bidi_mirrored(text[i]) : text[i];
-            out.push_back(Set { &face, static_cast<std::uint32_t>(c), static_cast<std::uint32_t>(i),
-                face.advance(static_cast<std::uint32_t>(c), shaping.size), 0, 0 });
+            // (What only directs the text takes no room, and an ideographic
+            // space takes an em.)
+            float const advance = shaping.own_line && is_default_ignorable(c) ? 0
+                : shaping.own_line && c == 0x3000                             ? shaping.size
+                                                                              : face.advance(static_cast<std::uint32_t>(c), shaping.size);
+            if (i == start || !shaping.own_line || !continues_cluster(text[i], text[i - 1]))
+                cluster = i;
+            out.push_back(Set { &face, static_cast<std::uint32_t>(c), static_cast<std::uint32_t>(cluster), advance, 0, 0 });
         }
         if (rtl)
             std::reverse(out.begin() + static_cast<std::ptrdiff_t>(from), out.end());
@@ -737,7 +744,9 @@ void place(std::vector<Set> const& set, std::u32string_view text, TextShaping co
         placed.x_offset = g.x_offset;
         placed.y_offset = g.y_offset;
         placed.scale = g.scale;
-        placed.advance = last_of_cluster ? g.advance + shaping.letter_spacing : g.advance;
+        // (Characters that only direct the text have nothing to space.)
+        bool const spaced = last_of_cluster && !(shaping.own_line && g.advance == 0 && g.cluster < text.size() && is_default_ignorable(text[g.cluster]));
+        placed.advance = spaced ? g.advance + shaping.letter_spacing : g.advance;
         x += placed.advance;
         if (last_of_cluster && shaping.word_spacing != 0 && g.cluster < text.size() && is_word_separator(text[g.cluster])) {
             placed.word_space = shaping.word_spacing;
@@ -805,8 +814,11 @@ std::shared_ptr<ShapedText const> FontStack::shape(std::u32string_view text, Tex
     // times one advance, exact where a running sum would drift. A run of
     // one right-to-left level is drawn last character first, mirrored; a
     // paragraph keeps the order it is written in, as text in this face
-    // always has been outside a line's own reordering.
-    if (builtin_alone()) {
+    // always has been outside a line's own reordering. A line of its own with anything in it to reorder, to join in a cluster or to
+    // draw as small capitals goes the long way.
+    bool const plain = !shaping.own_line
+        || (!rtl_base && shaping.caps == CapsVariant::Normal && std::ranges::none_of(text, [](char32_t c) { return c >= 0x0300; }));
+    if (builtin_alone() && plain) {
         bool const reversed = rtl_base && !shaping.paragraph;
         {
             Face const& face = *m_faces[0];
@@ -864,7 +876,7 @@ std::shared_ptr<ShapedText const> FontStack::shape(std::u32string_view text, Tex
         append_float(key, shaping.size);
         append_float(key, shaping.letter_spacing);
         append_float(key, shaping.word_spacing);
-        key.push_back(static_cast<char32_t>((rtl_base ? 1u : 0u) | (shaping.paragraph ? 2u : 0u)
+        key.push_back(static_cast<char32_t>((rtl_base ? 1u : 0u) | (shaping.paragraph ? 2u : 0u) | (shaping.own_line ? 1u << 20 : 0u)
             | (shaping.synthesize_small_caps ? 4u : 0u) | (shaping.synthesize_position ? 8u : 0u)
             | static_cast<unsigned>(shaping.caps) << 4 | static_cast<unsigned>(shaping.position) << 8));
         for (char const c : shaping.language)

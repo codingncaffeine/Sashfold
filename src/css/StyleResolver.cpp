@@ -3028,13 +3028,13 @@ std::optional<Shadows> parse_shadows(Values const& values, LengthContext const& 
 }
 
 std::optional<float> parse_angle(ComponentValue const& value);
+std::optional<std::string> url_of(ComponentValue const& value);
 std::optional<BackgroundPosition> parse_background_position(Values const& values, std::size_t from,
     LengthContext const& context, std::size_t& taken, bool three_values = true);
 
 // A <filter-value-list> (filter-effects-1 §11): `none`, or the filter
-// functions in a row. Nullopt when the declaration is not one — a
-// reference to an SVG filter among them, which nothing here draws; an
-// empty list for none. An amount left out is the function's default, and
+// functions and references to SVG filters in a row. Nullopt when the
+// declaration is not one; an empty list for none. An amount left out is the function's default, and
 // one past the function's range is clamped where the standard says so.
 std::optional<FilterList> parse_filter_list(Values const& values, LengthContext const& context, Color current)
 {
@@ -3042,12 +3042,18 @@ std::optional<FilterList> parse_filter_list(Values const& values, LengthContext 
         return FilterList {};
     FilterList list;
     for (ComponentValue const* value : values) {
+        FilterFunction function;
+        using Kind = FilterFunction::Kind;
+        if (std::optional<std::string> url = url_of(*value)) {
+            function.kind = Kind::Reference;
+            function.reference = std::move(*url);
+            list.push_back(std::move(function));
+            continue;
+        }
         if (!value->is_function())
             return std::nullopt;
         std::string const name = lowercase_name(value->function().name);
         Values const arguments = significant(value->function().values);
-        FilterFunction function;
-        using Kind = FilterFunction::Kind;
         // <number> | <percentage>, never negative; the default when absent.
         auto const amount = [&](float missing, bool clamp_to_one) -> std::optional<float> {
             if (arguments.empty())
@@ -18362,7 +18368,7 @@ std::optional<double> parse_percentage_value(ComponentValue const& value)
     return std::isnan(result->percent) ? 0.0 : static_cast<double>(result->percent);
 }
 
-std::optional<Color> parse_color_text(std::string_view text)
+std::optional<Color> parse_color_text(std::string_view text, Color current)
 {
     // One component value and the white space around it; currentcolor has
     // nothing to be current against here, so it is no color.
@@ -18377,10 +18383,10 @@ std::optional<Color> parse_color_text(std::string_view text)
     }
     if (!only || (only->is_token(Token::Type::Ident) && ascii_ci_equals(only->token().value, "currentcolor")))
         return std::nullopt;
-    return parse_color_component(*only, Color { 0, 0, 0, 255 });
+    return parse_color_component(*only, current);
 }
 
-std::optional<ColorF> parse_color_text_wide(std::string_view text)
+std::optional<ColorF> parse_color_text_wide(std::string_view text, Color current)
 {
     ComponentValue const* only = nullptr;
     std::vector<ComponentValue> const values = parse_component_value_list(text);
@@ -18393,10 +18399,54 @@ std::optional<ColorF> parse_color_text_wide(std::string_view text)
     }
     if (!only || (only->is_token(Token::Type::Ident) && ascii_ci_equals(only->token().value, "currentcolor")))
         return std::nullopt;
-    return parse_color_component_wide(*only, Color { 0, 0, 0, 255 });
+    return parse_color_component_wide(*only, current);
 }
 
-std::optional<FontShorthandValue> parse_font_shorthand_text(std::string_view text, float parent_font_size)
+bool is_system_color_name(std::string_view name)
+{
+    std::vector<ComponentValue> const values = parse_component_value_list(name);
+    if (values.size() != 1 || !values.front().is_token(Token::Type::Ident) || ascii_ci_equals(name, "transparent") || ascii_ci_equals(name, "currentcolor"))
+        return false;
+    for (NamedColor const& entry : named_colors) {
+        if (ascii_ci_equals(name, entry.name))
+            return false;
+    }
+    return parse_color_component(values.front(), Color {}).has_value();
+}
+
+bool is_non_legacy_color_text(std::string_view text)
+{
+    std::vector<ComponentValue> const values = parse_component_value_list(text);
+    return std::ranges::any_of(values, [](ComponentValue const& value) { return is_non_legacy_color(value); });
+}
+
+
+std::optional<FilterList> parse_filter_text(std::string_view text, float font_size, Color current)
+{
+    std::vector<ComponentValue> const values = parse_component_value_list(text);
+    std::vector<ComponentValue const*> const parts = significant(values);
+    if (parts.empty() || Resolver::wide_keyword(parts) || Resolver::contains_var(values))
+        return std::nullopt;
+    RuleSet const scratch;
+    Resolver resolver(scratch);
+    ComputedStyle style;
+    style.font_size = font_size;
+    style.color = current;
+    // Something the declaration has to replace: one that is dropped leaves
+    // it where it was.
+    auto const unset = std::make_shared<FilterList const>();
+    style.filter = unset;
+    Declaration filter;
+    filter.name = "filter";
+    filter.value = values;
+    bool a = false, b = false, c = false, d = false;
+    resolver.apply(style, filter, nullptr, a, b, c, d);
+    if (style.filter == unset)
+        return std::nullopt;
+    return style.filter ? *style.filter : FilterList {};
+}
+
+std::optional<FontShorthandValue> parse_font_shorthand_text(std::string_view text, float parent_font_size, ComputedStyle const* around)
 {
     std::vector<ComponentValue> const values = parse_component_value_list(text);
     std::vector<ComponentValue const*> const parts_list = significant(values);
@@ -18408,7 +18458,14 @@ std::optional<FontShorthandValue> parse_font_shorthand_text(std::string_view tex
     RuleSet const scratch;
     Resolver resolver(scratch);
     ComputedStyle parent;
+    if (around)
+        parent = inherited_style(*around);
     parent.font_size = parent_font_size;
+    if (around) {
+        // `lh` in the size is a line of the element around.
+        resolver.styled_line = resolver.outer_line = around->line_height;
+        resolver.styled_line_font_size = resolver.outer_line_font_size = around->font_size;
+    }
     ComputedStyle style = inherited_style(parent);
     // The size first, as the cascade takes it; a size it refuses leaves the
     // sentinel, and the whole value is refused.

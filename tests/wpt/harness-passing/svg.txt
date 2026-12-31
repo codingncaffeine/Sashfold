@@ -671,6 +671,11 @@ svg/coordinate-systems/svgtransformlist-replaceitem.html
 	Dynamic update of transform; replaceItem()
 svg/coordinate-systems/transform-translate-single-parameter.html
 	Dynamic update of transform; setAttribute()
+svg/embedded/image-crossorigin.sub.html
+	Can get pixels of canvas with CORS enabled cross origin image drawn
+	Can get pixels of canvas with same origin image drawn
+	Can't get pixels of canvas with CORS enabled cross origin image drawn from non-CORS element
+	Can't get pixels of canvas with non-CORS enabled cross origin image drawn
 svg/extensibility/foreignObject/foreign-object-circular-filter-reference-crash.html
 	Should not crash on circular filter reference containing a foreignObject.
 svg/extensibility/foreignObject/foreign-object-under-clip-path-crash.html
@@ -2984,6 +2989,11 @@ svg/interact/focus-inside-hidden-svg-containers-02.html
 	Hidden SVG Tab focus test
 svg/interact/focus-inside-hidden-svg-containers-03.html
 	Hidden SVG Tab focus test
+svg/interact/image-load-error-events.html
+	'load' and 'error' events for SVG <image>, external data: URL reference, existing
+	'load' and 'error' events for SVG <image>, external reference, existing
+	'load' and 'error' events for SVG <image>, external reference, non-existing
+	'load' and 'error' events for SVG <image>, external reference, non-existing, detached
 svg/interact/inheritance.svg
 	Property pointer-events has initial value auto
 	Property pointer-events inherits
@@ -3009,12 +3019,20 @@ svg/interact/parsing/pointer-events-valid.svg
 	e.style['pointer-events'] = "painted" should set the property value
 	e.style['pointer-events'] = "stroke" should set the property value
 	e.style['pointer-events'] = "visible" should set the property value
+svg/interact/script-common.html
+	The same scripts work on both HTML and SVG elements
 svg/interact/script-content.svg
 	script element is in elements' content model
+svg/interact/scripted/async-02.html
+	Inline async module script vs. onload
+svg/interact/scripted/async-03.html
+	Inline async script vs. onload
 svg/interact/scripted/composed.window.svg
 	Focus events are composed
 svg/interact/scripted/defer-01.svg
 	defer script runs later
+svg/interact/scripted/defer-02.html
+	Inline defer module script vs. onload
 svg/interact/scripted/ellipse-hittest.html
 	elementFromPoint(...) on <ellipse>s with continuous strokes, element at (130, 180)
 	elementFromPoint(...) on <ellipse>s with continuous strokes, element at (130, 295)
@@ -3097,6 +3115,8 @@ svg/interact/scripted/focus-tabindex-invalid-value.svg
 	trailing garbage after the digits of text's tabindex is ignored
 svg/interact/scripted/module-01.svg
 	module script in SVG documents should be evaluated.
+svg/interact/scripted/module-02.html
+	Inline module script vs. onload
 svg/interact/scripted/rect-hittest-001.html
 	elementFromPoint(...) on <rect>s, element at (40, 40)
 	elementFromPoint(...) on <rect>s, element at (50, 30)
@@ -3244,6 +3264,8 @@ svg/linking/scripted/href-animate-element.html
 svg/linking/scripted/href-mpath-element.html
 	Test for mpath when removing xlink:href but we still have href
 	Test for mpath when setting both href and xlink:href
+svg/linking/scripted/href-script-element-markup.html
+	Test for loading external script by markup when setting both href and xlink:href
 svg/linking/scripted/xlink-href-compat.html
 	XLink 'href' backwards compatibility, IDL href backed by "href" after baseVal setter.
 	XLink 'href' backwards compatibility, IDL href backed by "href" after setAttribute(href).
@@ -4428,6 +4450,7 @@ svg/pservers/radial-gradient-undefined-fx-fy.html
 	radialGradient fx and fy remain 50% when cx and cy are set to different values
 	radialGradient fx and fy return to 50% when explicitly set then removed
 svg/pservers/reftests/percent-encoded-fragment-refs.html
+	filter: url(#%66%31) resolves to filter id="f1"
 	mask: url(#%6d%31) resolves to mask id="m1"
 svg/pservers/scripted/svg-fill-currentcolor-visited-getcomputedstyle.html
 	Property fill value 'currentColor' should not leak :visited for SVG fill with currentColor
@@ -4561,6 +4584,7 @@ svg/styling/presentation-attributes-irrelevant.html
 	fill presentation attribute supported on an irrelevant element
 	fill-opacity presentation attribute supported on an irrelevant element
 	fill-rule presentation attribute supported on an irrelevant element
+	filter presentation attribute supported on an irrelevant element
 	flood-color presentation attribute supported on an irrelevant element
 	flood-opacity presentation attribute supported on an irrelevant element
 	font-family presentation attribute supported on an irrelevant element
@@ -4619,6 +4643,7 @@ svg/styling/presentation-attributes-relevant.html
 	fill presentation attribute supported on a relevant element
 	fill-opacity presentation attribute supported on a relevant element
 	fill-rule presentation attribute supported on a relevant element
+	filter presentation attribute supported on a relevant element
 	flood-color presentation attribute supported on a relevant element
 	flood-opacity presentation attribute supported on a relevant element
 	font-family presentation attribute supported on a relevant element
@@ -4699,6 +4724,7 @@ svg/styling/presentation-attributes-unknown.html
 	fill presentation attribute supported on an unknown SVG element
 	fill-opacity presentation attribute supported on an unknown SVG element
 	fill-rule presentation attribute supported on an unknown SVG element
+	filter presentation attribute supported on an unknown SVG element
 	flood-color presentation attribute supported on an unknown SVG element
 	flood-opacity presentation attribute supported on an unknown SVG element
 	font-family presentation attribute supported on an unknown SVG element

@@ -470,6 +470,135 @@ Native from_point(Realm::Internals& in, dom::Node& scope, Args args, bool all)
     return js::Value::object(list);
 }
 
+namespace {
+
+// A CaretPosition (CSSOM View §5.4): a place in the document, and the box a
+// caret there has.
+class CaretPositionObject final : public js::Object {
+public:
+    CaretPositionObject(js::Object* prototype, js::Value the_node, dom::Node& the_place, std::uint32_t the_offset)
+        : Object(prototype, Class::Host)
+        , node(the_node)
+        , place(&the_place)
+        , offset(the_offset)
+    {
+    }
+    void trace(js::Tracer& tracer) override
+    {
+        Object::trace(tracer);
+        tracer.visit(node);
+    }
+    js::Value node; // keeps the place alive
+    dom::Node* place;
+    std::uint32_t offset;
+};
+
+std::uint32_t index_among_siblings(dom::Node const& node)
+{
+    std::uint32_t index = 0;
+    if (node.parent()) {
+        for (dom::Node const* child : node.parent()->children()) {
+            if (child == &node)
+                break;
+            ++index;
+        }
+    }
+    return index;
+}
+
+// caretPositionFromPoint and caretRangeFromPoint (CSSOM View §5): the place
+// a caret put at a viewport point goes, in text where text is found, else
+// at the start of the element there. A place in a shadow tree the caller
+// was not given is the one just before its host.
+Native caret_from_point(Realm::Internals& in, dom::Document& document, Args args, bool as_range)
+{
+    js::Interpreter& interp = in.interpreter;
+    std::vector<js::Value> point { js::argument(args, 0), js::argument(args, 1) };
+    if (as_range) {
+        for (js::Value& value : point) {
+            if (value.is_undefined())
+                value = js::Value::number(0);
+        }
+    }
+    std::vector<dom::Node const*> open;
+    js::Value const options = js::argument(args, 2);
+    if (!as_range && !options.is_nullish()) {
+        if (!options.is_object())
+            return interp.throw_type_error("Failed to execute 'caretPositionFromPoint' on 'Document': The provided value is not of type 'CaretPositionFromPointOptions'.");
+        std::optional<js::Value> const roots = interp.get(*options.as_object(), interp.key("shadowRoots"));
+        if (!roots)
+            return std::nullopt;
+        if (!roots->is_undefined()) {
+            interp.root(*roots);
+            std::optional<std::vector<js::Value>> const list = interp.iterable_to_list(*roots);
+            if (!list)
+                return std::nullopt;
+            for (js::Value const& one : *list) {
+                dom::Node* const root = in.realm.node_of(one);
+                if (!root || !root->is_shadow_root())
+                    return interp.throw_type_error("Failed to execute 'caretPositionFromPoint' on 'Document': Failed to convert value to 'ShadowRoot'.");
+                open.push_back(root);
+            }
+        }
+    }
+    std::optional<dom::Element const*> const hit = element_at_point(in, point);
+    if (!hit)
+        return std::nullopt;
+    if (!*hit || &document != in.document)
+        return js::Value::null();
+    dom::Node* node = const_cast<dom::Element*>(*hit);
+    std::uint32_t offset = 0;
+    dom::Element const& element = **hit;
+    bool const holds_no_text = element.is_html("input") || element.is_html("textarea") || element.is_html("select") || element.is_html("canvas")
+        || element.is_html("img") || element.is_html("video") || element.is_html("audio") || element.namespace_uri() == dom::ns::svg;
+    if (!holds_no_text && in.hooks.caret_from_point) {
+        std::optional<double> const x = interp.to_number(point[0]);
+        std::optional<double> const y = interp.to_number(point[1]);
+        if (x && y) {
+            if (std::optional<std::pair<dom::Node*, std::uint32_t>> const found = in.hooks.caret_from_point(static_cast<float>(*x), static_cast<float>(*y)))
+                std::tie(node, offset) = *found;
+        }
+    }
+    while (true) {
+        dom::Node const& root = node->root();
+        if (!root.is_shadow_root() || std::ranges::find(open, &root) != open.end())
+            break;
+        dom::Element& host = static_cast<dom::ShadowRoot const&>(root).host();
+        if (!host.parent())
+            return js::Value::null();
+        offset = index_among_siblings(host);
+        node = host.parent();
+    }
+    if (as_range)
+        return collapsed_range(in, *node, offset);
+    return js::Value::object(interp.heap().allocate<CaretPositionObject>(in.prototype("CaretPosition"), js::Value::object(in.wrap(*node)), *node, offset));
+}
+
+void install_caret_position(Realm::Internals& in)
+{
+    js::Object* const position = define_interface(in, "CaretPosition", nullptr);
+    auto const this_position = [](js::Interpreter& interp, js::Value const& value) -> CaretPositionObject* {
+        auto* const found = value.is_object() ? dynamic_cast<CaretPositionObject*>(value.as_object()) : nullptr;
+        if (!found)
+            interp.throw_type_error("Illegal invocation");
+        return found;
+    };
+    define_getter(in, *position, "offsetNode", [this_position](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        CaretPositionObject const* const self = this_position(interp, this_value);
+        return self ? Native(self->node) : std::nullopt;
+    });
+    define_getter(in, *position, "offset", [this_position](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        CaretPositionObject const* const self = this_position(interp, this_value);
+        return self ? Native(js::Value::number(self->offset)) : std::nullopt;
+    });
+    define_operation(in.interpreter, *position, "getClientRect", 0, [this_position](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        CaretPositionObject const* const self = this_position(interp, this_value);
+        return self ? Native(caret_box(internals_of(interp), *self->place, self->offset)) : std::nullopt;
+    });
+}
+
+} // namespace
+
 // A script-created parser (HTML §8.4.1): the tokenizer over what has been
 // written so far, open until document.close(), and the tree builder it feeds.
 struct ScriptedParser {
@@ -1198,7 +1327,13 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     document_method(in, *document, "elementsFromPoint", 2, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
         return from_point(internals, d, args, true);
     });
-    document_method(in, *document, "caretRangeFromPoint", 0, [](Realm::Internals&, dom::Document&, Args) -> Native { return js::Value::null(); });
+    document_method(in, *document, "caretRangeFromPoint", 0, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
+        return caret_from_point(internals, d, args, true);
+    });
+    document_method(in, *document, "caretPositionFromPoint", 2, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
+        return caret_from_point(internals, d, args, false);
+    });
+    install_caret_position(in);
     // hasFocus() (HTML §6.6.6): the focus is in this document, or in a frame
     // of it; a document made by a script and shown nowhere has none.
     document_method(in, *document, "hasFocus", 0, [](Realm::Internals& internals, dom::Document& d, Args) -> Native {

@@ -41,6 +41,8 @@ std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::E
 // code units) as laid out: one for each run that draws some of it, as wide
 // as that part of the run, as tall as its font's ascent and descent — what
 // Range.getClientRects() gives for text.
+// The place in a laid-out page's text nearest a point of it (LayoutOracle::caret_at).
+std::optional<std::pair<dom::Node*, std::uint32_t>> find_caret(layout::Fragment const& root, float x, float y, dom::Node const* within = nullptr);
 std::vector<LayoutBox> find_text_boxes(layout::Fragment const& root, dom::Node const& text, std::uint32_t from, std::uint32_t to);
 // The element's own fragment in a laid-out tree, or null.
 layout::Fragment const* find_element_fragment(layout::Fragment const& root, dom::Element const& element);

@@ -226,9 +226,31 @@ css/cssom/border-shorthand-serialization.html
 	Border shorthand is serialized correctly if all border-image-* are set to their initial specified values.
 	Declaration with border longhands and border-image is not serialized to a border shorthand declaration.
 	Declaration with border longhands is not serialized to a border shorthand declaration.
+css/cssom/caretPositionFromPoint-in-flex-container.html
+	caretPositionFromPoint inside the short flex child resolves correctly
+	caretPositionFromPoint just inside a tall flex child resolves to that child
+	caretPositionFromPoint well inside a tall flex child resolves to that child
+css/cssom/caretPositionFromPoint-with-transformation.html
+	iframe's with equal content should report the same caret offset
 css/cssom/caretPositionFromPoint.html
+	CaretRange.getClientRect() should return a DOMRect that matches one obtained from a manually constructed Range
+	document.caretPositionFromPoint() should return a CaretPosition at the specified location
+	document.caretPositionFromPoint() should return a CaretPosition over SVG elements
+	document.caretPositionFromPoint() should return a CaretPosition over elements with `user-select: none`
+	document.caretPositionFromPoint() should return null for a document with no viewport
+	document.caretPositionFromPoint() should return null if given coordinates outside of the viewport
 	document.caretPositionFromPoint() throws when called without the correct parameters
+css/cssom/caretRangeFromPoint-replace-document.tentative.html
+	document.caretRangeFromPoint(0, 0)
+css/cssom/caretRangeFromPoint-textarea-transform.tentative.html
+	document.caretRangeFromPoint(0, 0)
+	document.caretRangeFromPoint(10, 10)
 css/cssom/caretRangeFromPoint.tentative.html
+	document.caretRangeFromPoint() (no supplied coordinates) returns Range with 0 0 values
+	document.caretRangeFromPoint() on a canvas should return a Range pointing at canvas
+	document.caretRangeFromPoint() on a shadow should return a Range pointing at the same node as caretPositionFromPoint
+	document.caretRangeFromPoint() on an input should return a Range pointing at input with offset 0
+	document.caretRangeFromPoint() should return a Range at the specified location
 	document.caretRangeFromPoint() should return null for a document with no viewport
 	document.caretRangeFromPoint() should return null if given coordinates outside of the viewport
 css/cssom/computed-style-001.html

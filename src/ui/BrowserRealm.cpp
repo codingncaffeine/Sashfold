@@ -267,6 +267,16 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             return target_at(view->layout.root, px, static_cast<float>(y) * per + static_cast<float>(view->scroll_y), view->styles);
         return target_at(owner->layout.root, px, static_cast<float>(y) * per + static_cast<float>(owner->scroll_y), owner->styles);
     };
+    hooks.caret_from_point = [this, document](float x, float y) -> std::optional<std::pair<dom::Node*, std::uint32_t>> {
+        Tab* const owner = tab_of(document);
+        if (!owner)
+            return std::nullopt;
+        ensure_fresh(*owner);
+        float const per = page_scale(*owner);
+        FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, *document));
+        return bindings::find_caret(view ? view->layout.root : owner->layout.root, x * per,
+            y * per + static_cast<float>(view ? view->scroll_y : owner->scroll_y));
+    };
     hooks.navigate = [this, document, page_url](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post,
                          bindings::NavigationManner const& how) {
         if (Tab* const owner = tab_of(document)) {

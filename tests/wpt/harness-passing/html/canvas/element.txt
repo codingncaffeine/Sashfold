@@ -495,6 +495,18 @@ html/canvas/element/drawing-rectangles-to-the-canvas/2d.strokeRect.zero.4.html
 	strokeRect of Nx0 pixels draws a closed line with no caps
 html/canvas/element/drawing-rectangles-to-the-canvas/2d.strokeRect.zero.5.html
 	strokeRect of Nx0 pixels draws a closed line with joins
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.CSSHSL.html
+	CSSHSL works as color input
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.CSSRGB.html
+	CSSRGB works as color input
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.colorObject.html
+	ctx.fillStyle works with color objects
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.colorObject.transparency.html
+	ctx.fillStyle with color objects has transparency
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.colormix.currentcolor.html
+	color-mix works as color input with currentcolor
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.colormix.html
+	color-mix works as color input
 html/canvas/element/fill-and-stroke-styles/2d.fillStyle.default.html
 	Canvas test: 2d.fillStyle.default
 html/canvas/element/fill-and-stroke-styles/2d.fillStyle.get.halftransparent.html
@@ -753,8 +765,14 @@ html/canvas/element/fill-and-stroke-styles/2d.fillStyle.parse.transparent-1.html
 	Canvas test: 2d.fillStyle.parse.transparent-1
 html/canvas/element/fill-and-stroke-styles/2d.fillStyle.parse.transparent-2.html
 	Canvas test: 2d.fillStyle.parse.transparent-2
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.relativecolor.currentcolor.html
+	Relative color works as color input with currentcolor
+html/canvas/element/fill-and-stroke-styles/2d.fillStyle.relativecolor.html
+	Relative color works as color input
 html/canvas/element/fill-and-stroke-styles/2d.fillStyle.toStringFunctionCallback.html
 	Passing a function in to ctx.fillStyle or ctx.strokeStyle with a toString callback works as specified
+html/canvas/element/fill-and-stroke-styles/2d.gradient.colormix.html
+	color-mix works as CanvasGradient color input
 html/canvas/element/fill-and-stroke-styles/2d.gradient.conic.invalid.inputs.html
 	Conic gradient function with invalid inputs
 html/canvas/element/fill-and-stroke-styles/2d.gradient.conic.negative.rotation.html
@@ -863,6 +881,8 @@ html/canvas/element/fill-and-stroke-styles/2d.gradient.radial.transform.2.html
 	Radial gradient coordinates are relative to the coordinate space at the time of filling
 html/canvas/element/fill-and-stroke-styles/2d.gradient.radial.transform.3.html
 	Radial gradient transforms do not experience broken caching effects
+html/canvas/element/fill-and-stroke-styles/2d.gradient.relativecolor.html
+	Relative color works as CanvasGradient color input
 html/canvas/element/fill-and-stroke-styles/2d.pattern.animated.gif.html
 	createPattern() of an animated GIF draws the first frame
 html/canvas/element/fill-and-stroke-styles/2d.pattern.basic.canvas.html
@@ -963,6 +983,8 @@ html/canvas/element/fill-and-stroke-styles/2d.pattern.repeat.unrecognised.html
 	Canvas test: 2d.pattern.repeat.unrecognised
 html/canvas/element/fill-and-stroke-styles/2d.pattern.repeat.unrecognisednull.html
 	Canvas test: 2d.pattern.repeat.unrecognisednull
+html/canvas/element/fill-and-stroke-styles/2d.pattern.svgimage.nonexistent.html
+	Canvas test: 2d.pattern.svgimage.nonexistent
 html/canvas/element/fill-and-stroke-styles/2d.pattern.svgimage.zeroheight.html
 	Canvas test: 2d.pattern.svgimage.zeroheight
 html/canvas/element/fill-and-stroke-styles/2d.pattern.svgimage.zerowidth.html
@@ -973,10 +995,40 @@ html/canvas/element/fill-and-stroke-styles/2d.pattern.transform.infinity.html
 	Canvas test: 2d.pattern.transform.infinity
 html/canvas/element/fill-and-stroke-styles/2d.pattern.transform.invalid.html
 	Canvas test: 2d.pattern.transform.invalid
+html/canvas/element/fill-and-stroke-styles/2d.strokeStyle.colorObject.html
+	ctx.strokeStyle works with color objects
+html/canvas/element/fill-and-stroke-styles/2d.strokeStyle.colorObject.transparency.html
+	ctx.strokeStyle with color objects has transparency
+html/canvas/element/fill-and-stroke-styles/2d.strokeStyle.colormix.html
+	color-mix works as color input
 html/canvas/element/fill-and-stroke-styles/2d.strokeStyle.default.html
 	Canvas test: 2d.strokeStyle.default
+html/canvas/element/fill-and-stroke-styles/2d.strokeStyle.relativecolor.html
+	Relative color works as color input
+html/canvas/element/filters/2d.filter.canvasFilterObject.blur.exceptions.tentative.html
+	Test exceptions on gaussianBlur filter
+html/canvas/element/filters/2d.filter.canvasFilterObject.colorMatrix.tentative.html
+	Test the functionality of ColorMatrix filters
+html/canvas/element/filters/2d.filter.canvasFilterObject.convolveMatrix.exceptions.tentative.html
+	Test exceptions on CanvasFilter() convolveMatrix
+html/canvas/element/filters/2d.filter.canvasFilterObject.dropShadow.exceptions.tentative.html
+	Test exceptions on CanvasFilter() dropShadow object
+html/canvas/element/filters/2d.filter.canvasFilterObject.tentative.html
+	Test CanvasFilter() object
+html/canvas/element/filters/2d.filter.canvasFilterObject.turbulence.inputTypes.tentative.html
+	Test exceptions on CanvasFilter() turbulence object
 html/canvas/element/filters/2d.filter.layers.blur.exceptions.tentative.html
 	Test exceptions on gaussianBlur filter
+html/canvas/element/filters/2d.filter.layers.colorMatrix.tentative.html
+	Test the functionality of ColorMatrix filters
+html/canvas/element/filters/2d.filter.layers.convolveMatrix.exceptions.tentative.html
+	Test exceptions on CanvasFilter() convolveMatrix
+html/canvas/element/filters/2d.filter.layers.dropShadow.exceptions.tentative.html
+	Test exceptions on CanvasFilter() dropShadow object
+html/canvas/element/filters/2d.filter.layers.turbulence.inputTypes.tentative.html
+	Test exceptions on CanvasFilter() turbulence object
+html/canvas/element/filters/2d.filter.value.html
+	test if ctx.filter works correctly
 html/canvas/element/global-hdr-headroom/attribute.html
 	attribute
 html/canvas/element/global-hdr-headroom/clli-mdcv-png.html
@@ -990,8 +1042,45 @@ html/canvas/element/global-hdr-headroom/iso21496-1-jpg.html
 	base Rec2100 PQ, use base primaries
 	base sRGB, alternate Rec2020, use alternate primaries
 	base sRGB, use base primaries
+html/canvas/element/layers/2d.layer.beginLayer-options.tentative.html
+	Checks beginLayer works for different option parameter values
+html/canvas/element/layers/2d.layer.ctm.getTransform.html
+	Tests getTransform inside layers.
+html/canvas/element/layers/2d.layer.exceptions-are-no-op.tentative.html
+	Checks that the context state is left unchanged if beginLayer throws.
+html/canvas/element/layers/2d.layer.invalid-calls.beginLayer-reset-endLayer.html
+	Raises exception on beginLayer() + reset() + endLayer().
+html/canvas/element/layers/2d.layer.invalid-calls.beginLayer-restore.html
+	Raises exception on beginLayer() + restore().
+html/canvas/element/layers/2d.layer.invalid-calls.beginLayer-save-endLayer.html
+	Raises exception on beginLayer() + save() + endLayer().
+html/canvas/element/layers/2d.layer.invalid-calls.endLayer.html
+	Raises exception on lone endLayer calls.
+html/canvas/element/layers/2d.layer.invalid-calls.save-beginLayer-restore.html
+	Raises exception on save() + beginLayer() + restore().
+html/canvas/element/layers/2d.layer.invalid-calls.save-endLayer.html
+	Raises exception on save() + endLayer().
+html/canvas/element/layers/2d.layer.layer-rendering-state-reset-in-layer.html
+	Tests that rendering states are reset in layers and restored after.
+html/canvas/element/layers/2d.layer.malformed-operations-with-promises.html
+	Throws if createImageBitmap is called while layers are open.
+	Throws if toBlob is called while layers are open.
+html/canvas/element/layers/2d.layer.malformed-operations.html
+	Throws if createPattern is called while layers are open.
+	Throws if drawImage is called while layers are open.
+	Throws if getImageData is called while layers are open.
+	Throws if putImageData is called while layers are open.
+	Throws if toDataURL is called while layers are open.
+html/canvas/element/layers/2d.layer.valid-calls.beginLayer-endLayer.html
+	No exception raised on beginLayer() + endLayer().
+html/canvas/element/layers/2d.layer.valid-calls.beginLayer-save.html
+	No exception raised on beginLayer() + save().
+html/canvas/element/layers/2d.layer.valid-calls.beginLayer.html
+	No exception raised on lone beginLayer() calls.
 html/canvas/element/layers/2d.layer.valid-calls.restore.html
 	No exception raised on lone restore() calls.
+html/canvas/element/layers/2d.layer.valid-calls.save-beginLayer.html
+	No exception raised on save() + beginLayer().
 html/canvas/element/layers/2d.layer.valid-calls.save.html
 	No exception raised on lone save() calls.
 html/canvas/element/layers/2d.layer.valid-calls.save_reset_restore.html
@@ -1380,6 +1469,8 @@ html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_html_image.htm
 	Test scenario 9: sx = 32, sy = 32, sw = 32, sh = 32, dx = 32, dy = 32, dw = -32, dh = -32 --- Pixel 32,32 should be red.
 	Test scenario 9: sx = 32, sy = 32, sw = 32, sh = 32, dx = 32, dy = 32, dw = -32, dh = -32 --- Pixel 99,99 should be red.
 	Test scenario 9: sx = 32, sy = 32, sw = 32, sh = 32, dx = 32, dy = 32, dw = -32, dh = -32 --- Pixel outside canvas should be transparent black.\n
+html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_svg_image_1.html
+	Load a 100x100 image to a SVG image and draw it to a 100x100 canvas.
 html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_svg_image_with_foreign_object_does_not_taint.html
 	Canvas should not be tainted after drawing SVG including <foreignObject>
 html/canvas/element/manual/drawing-paths-to-the-canvas/canvas_complexshapes_ispointInpath_001.htm
@@ -1394,8 +1485,12 @@ html/canvas/element/manual/fill-and-stroke-styles/canvas_colorsandstyles_createl
 	linear gradient from point to self draws nothing
 html/canvas/element/manual/fill-and-stroke-styles/pattern-from-canvas-cross-origin-taint.https.sub.html
 	Tainting check for a tainted canvas in canvas pattern
+html/canvas/element/manual/fill-and-stroke-styles/pattern-from-image-cross-origin-taint.https.sub.html
+	Tainting check for cross origin image in canvas pattern
 html/canvas/element/manual/fill-and-stroke-styles/pattern-from-img-cross-origin-taint.https.sub.html
 	Tainting check for cross origin image in canvas pattern
+html/canvas/element/manual/filters/tentative/idl-conversions/canvas-filter-sequence-conversion.html
+	Test pixels on CanvasFilter() various inputs to tableValues (which is a sequence)
 html/canvas/element/manual/image-smoothing/imagesmoothing.html
 	On getting imageSmoothingEnabled, the user agent must return the last value it was set to.
 	Test that image smoothing is actually on by default and just the attribute value.
@@ -1430,21 +1525,51 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-colorSpaceConversion.ht
 html/canvas/element/manual/imagebitmap/createImageBitmap-drawImage-closed.html
 	attempt to draw a closed ImageBitmap to a 2d canvas throws INVALID_STATE_ERR
 html/canvas/element/manual/imagebitmap/createImageBitmap-drawImage.html
+	createImageBitmap from a Blob resized, and drawImage on the created ImageBitmap
+	createImageBitmap from a Blob scaled down, and drawImage on the created ImageBitmap
+	createImageBitmap from a Blob scaled up, and drawImage on the created ImageBitmap
+	createImageBitmap from a Blob with negative sw/sh, and drawImage on the created ImageBitmap
+	createImageBitmap from a Blob, and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement resized, and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement scaled down, and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement scaled up, and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement with negative sw/sh, and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement, and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement resized, and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement scaled down, and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement scaled up, and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement with negative sw/sh, and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement, and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement resized, and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement scaled down, and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement scaled up, and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement with negative sw/sh, and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement, and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement resized, and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement scaled down, and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement scaled up, and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement with negative sw/sh, and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement, and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement resized, and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement scaled down, and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement scaled up, and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement with negative sw/sh, and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap resized, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap scaled down, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap scaled up, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap with negative sw/sh, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData resized, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData scaled down, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData scaled up, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData with negative sw/sh, and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData, and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas resized, and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas scaled down, and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas scaled up, and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas with negative sw/sh, and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas, and drawImage on the created ImageBitmap
 html/canvas/element/manual/imagebitmap/createImageBitmap-exif-orientation.html
 	createImageBitmap with EXIF rotation, imageOrientation flipY, and cropping
 	createImageBitmap with EXIF rotation, imageOrientation flipY, and no cropping
@@ -1463,15 +1588,38 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-exif-orientation_none.h
 	createImageBitmap with Orientation 7
 	createImageBitmap with Orientation 8
 html/canvas/element/manual/imagebitmap/createImageBitmap-flipY.html
+	createImageBitmap from a Blob imageOrientation: "flipY", and drawImage on the created ImageBitmap
+	createImageBitmap from a Blob imageOrientation: "from-image", and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement imageOrientation: "flipY", and drawImage on the created ImageBitmap
 	createImageBitmap from a bitmap HTMLImageElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement imageOrientation: "flipY", and drawImage on the created ImageBitmap
+	createImageBitmap from a bitmap SVGImageElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement imageOrientation: "flipY", and drawImage on the created ImageBitmap
 	createImageBitmap from a vector HTMLImageElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement imageOrientation: "flipY", and drawImage on the created ImageBitmap
+	createImageBitmap from a vector SVGImageElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement imageOrientation: "flipY", and drawImage on the created ImageBitmap
 	createImageBitmap from an HTMLCanvasElement imageOrientation: "from-image", and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap imageOrientation: "flipY", and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageBitmap imageOrientation: "from-image", and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData imageOrientation: "flipY", and drawImage on the created ImageBitmap
+	createImageBitmap from an ImageData imageOrientation: "from-image", and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas imageOrientation: "flipY", and drawImage on the created ImageBitmap
+	createImageBitmap from an OffscreenCanvas imageOrientation: "from-image", and drawImage on the created ImageBitmap
 html/canvas/element/manual/imagebitmap/createImageBitmap-in-worker-transfer.html
 	Transfer ImageBitmap created in worker
 html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html
+	createImageBitmap with ArrayBuffer image source.
+	createImageBitmap with CanvasRenderingContext2D image source.
+	createImageBitmap with Uint8Array image source.
+	createImageBitmap with WebGLRenderingContext image source.
+	createImageBitmap with a Blob source and a value between 0 and 1 in resizeHeight
+	createImageBitmap with a Blob source and a value between 0 and 1 in resizeWidth
+	createImageBitmap with a Blob source and a value of 0 in resizeHeight
+	createImageBitmap with a Blob source and a value of 0 int resizeWidth
+	createImageBitmap with a Blob source and oversized (unallocatable) crop region
+	createImageBitmap with a Blob source and sh set to 0
+	createImageBitmap with a Blob source and sw set to 0
 	createImageBitmap with a bitmap HTMLImageElement source and a value between 0 and 1 in resizeHeight
 	createImageBitmap with a bitmap HTMLImageElement source and a value between 0 and 1 in resizeWidth
 	createImageBitmap with a bitmap HTMLImageElement source and a value of 0 in resizeHeight
@@ -1479,6 +1627,15 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html
 	createImageBitmap with a bitmap HTMLImageElement source and oversized (unallocatable) crop region
 	createImageBitmap with a bitmap HTMLImageElement source and sh set to 0
 	createImageBitmap with a bitmap HTMLImageElement source and sw set to 0
+	createImageBitmap with a bitmap SVGImageElement source and a value between 0 and 1 in resizeHeight
+	createImageBitmap with a bitmap SVGImageElement source and a value between 0 and 1 in resizeWidth
+	createImageBitmap with a bitmap SVGImageElement source and a value of 0 in resizeHeight
+	createImageBitmap with a bitmap SVGImageElement source and a value of 0 int resizeWidth
+	createImageBitmap with a bitmap SVGImageElement source and oversized (unallocatable) crop region
+	createImageBitmap with a bitmap SVGImageElement source and sh set to 0
+	createImageBitmap with a bitmap SVGImageElement source and sw set to 0
+	createImageBitmap with a broken image source.
+	createImageBitmap with a closed ImageBitmap.
 	createImageBitmap with a vector HTMLImageElement source and a value between 0 and 1 in resizeHeight
 	createImageBitmap with a vector HTMLImageElement source and a value between 0 and 1 in resizeWidth
 	createImageBitmap with a vector HTMLImageElement source and a value of 0 in resizeHeight
@@ -1486,6 +1643,13 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html
 	createImageBitmap with a vector HTMLImageElement source and oversized (unallocatable) crop region
 	createImageBitmap with a vector HTMLImageElement source and sh set to 0
 	createImageBitmap with a vector HTMLImageElement source and sw set to 0
+	createImageBitmap with a vector SVGImageElement source and a value between 0 and 1 in resizeHeight
+	createImageBitmap with a vector SVGImageElement source and a value between 0 and 1 in resizeWidth
+	createImageBitmap with a vector SVGImageElement source and a value of 0 in resizeHeight
+	createImageBitmap with a vector SVGImageElement source and a value of 0 int resizeWidth
+	createImageBitmap with a vector SVGImageElement source and oversized (unallocatable) crop region
+	createImageBitmap with a vector SVGImageElement source and sh set to 0
+	createImageBitmap with a vector SVGImageElement source and sw set to 0
 	createImageBitmap with an HTMLCanvasElement source and a value between 0 and 1 in resizeHeight
 	createImageBitmap with an HTMLCanvasElement source and a value between 0 and 1 in resizeWidth
 	createImageBitmap with an HTMLCanvasElement source and a value of 0 in resizeHeight
@@ -1503,10 +1667,49 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html
 	createImageBitmap with an HTMLVideoElement source and a value of 0 in resizeHeight
 	createImageBitmap with an HTMLVideoElement source and a value of 0 int resizeWidth
 	createImageBitmap with an HTMLVideoElement source and oversized (unallocatable) crop region
+	createImageBitmap with an ImageBitmap source and a value between 0 and 1 in resizeHeight
+	createImageBitmap with an ImageBitmap source and a value between 0 and 1 in resizeWidth
+	createImageBitmap with an ImageBitmap source and a value of 0 in resizeHeight
+	createImageBitmap with an ImageBitmap source and a value of 0 int resizeWidth
+	createImageBitmap with an ImageBitmap source and oversized (unallocatable) crop region
+	createImageBitmap with an ImageBitmap source and sh set to 0
+	createImageBitmap with an ImageBitmap source and sw set to 0
+	createImageBitmap with an ImageData source and a value between 0 and 1 in resizeHeight
+	createImageBitmap with an ImageData source and a value between 0 and 1 in resizeWidth
+	createImageBitmap with an ImageData source and a value of 0 in resizeHeight
+	createImageBitmap with an ImageData source and a value of 0 int resizeWidth
+	createImageBitmap with an ImageData source and oversized (unallocatable) crop region
+	createImageBitmap with an ImageData source and sh set to 0
+	createImageBitmap with an ImageData source and sw set to 0
+	createImageBitmap with an OffscreenCanvas source and a value between 0 and 1 in resizeHeight
+	createImageBitmap with an OffscreenCanvas source and a value between 0 and 1 in resizeWidth
+	createImageBitmap with an OffscreenCanvas source and a value of 0 in resizeHeight
+	createImageBitmap with an OffscreenCanvas source and a value of 0 int resizeWidth
+	createImageBitmap with an OffscreenCanvas source and oversized (unallocatable) crop region
+	createImageBitmap with an OffscreenCanvas source and sh set to 0
+	createImageBitmap with an OffscreenCanvas source and sw set to 0
+	createImageBitmap with an available but zero height image source.
+	createImageBitmap with an available but zero width image source.
+	createImageBitmap with an invalid OffscreenCanvas source.
+	createImageBitmap with an oversized canvas source.
+	createImageBitmap with an undecodable blob source.
+	createImageBitmap with empty image source.
+	createImageBitmap with empty video source.
+	createImageBitmap with null image source.
+	createImageBitmap with undefined image source.
 html/canvas/element/manual/imagebitmap/createImageBitmap-origin.sub.html
 	cross-origin HTMLImageElement: origin unclear 2dContext.drawImage
 	cross-origin HTMLImageElement: origin unclear bitmaprenderer.transferFromImageBitmap
 	cross-origin HTMLImageElement: origin unclear getImageData
+	cross-origin SVGImageElement: origin unclear 2dContext.drawImage
+	cross-origin SVGImageElement: origin unclear bitmaprenderer.transferFromImageBitmap
+	cross-origin SVGImageElement: origin unclear getImageData
+	unclean HTMLCanvasElement: origin unclear 2dContext.drawImage
+	unclean HTMLCanvasElement: origin unclear bitmaprenderer.transferFromImageBitmap
+	unclean HTMLCanvasElement: origin unclear getImageData
+	unclean ImageBitmap: origin unclear 2dContext.drawImage
+	unclean ImageBitmap: origin unclear bitmaprenderer.transferFromImageBitmap
+	unclean ImageBitmap: origin unclear getImageData
 html/canvas/element/manual/imagebitmap/createImageBitmap-premultiplyAlpha.html
 	createImageBitmap: from Canvas2D willReadFrequently:false, default, drawn to canvas
 	createImageBitmap: from Canvas2D willReadFrequently:false, premultiplied, drawn to canvas
@@ -1521,12 +1724,21 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-premultiplyAlpha.html
 	createImageBitmap: from ImageData, premultiplied, drawn to canvas
 	createImageBitmap: from ImageData, unpremultiplied, drawn to canvas
 html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.html
+	createImageBitmap with a Blob source and invalid cropHeight should reject sync
+	createImageBitmap with a Blob source and invalid resizeHeight should reject sync
+	createImageBitmap with a Blob source should resolve async
 	createImageBitmap with a bitmap HTMLImageElement source and invalid cropHeight should reject sync
 	createImageBitmap with a bitmap HTMLImageElement source and invalid resizeHeight should reject sync
 	createImageBitmap with a bitmap HTMLImageElement source should resolve async
+	createImageBitmap with a bitmap SVGImageElement source and invalid cropHeight should reject sync
+	createImageBitmap with a bitmap SVGImageElement source and invalid resizeHeight should reject sync
+	createImageBitmap with a bitmap SVGImageElement source should resolve async
 	createImageBitmap with a vector HTMLImageElement source and invalid cropHeight should reject sync
 	createImageBitmap with a vector HTMLImageElement source and invalid resizeHeight should reject sync
 	createImageBitmap with a vector HTMLImageElement source should resolve async
+	createImageBitmap with a vector SVGImageElement source and invalid cropHeight should reject sync
+	createImageBitmap with a vector SVGImageElement source and invalid resizeHeight should reject sync
+	createImageBitmap with a vector SVGImageElement source should resolve async
 	createImageBitmap with an HTMLCanvasElement source and invalid cropHeight should reject sync
 	createImageBitmap with an HTMLCanvasElement source and invalid resizeHeight should reject sync
 	createImageBitmap with an HTMLCanvasElement source should resolve async
@@ -1534,10 +1746,26 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.ht
 	createImageBitmap with an HTMLVideoElement from a data URL source and invalid resizeHeight should reject sync
 	createImageBitmap with an HTMLVideoElement source and invalid cropHeight should reject sync
 	createImageBitmap with an HTMLVideoElement source and invalid resizeHeight should reject sync
+	createImageBitmap with an ImageBitmap source and invalid cropHeight should reject sync
+	createImageBitmap with an ImageBitmap source and invalid resizeHeight should reject sync
+	createImageBitmap with an ImageBitmap source should resolve async
+	createImageBitmap with an ImageData source and invalid cropHeight should reject sync
+	createImageBitmap with an ImageData source and invalid resizeHeight should reject sync
+	createImageBitmap with an ImageData source should resolve async
+	createImageBitmap with an OffscreenCanvas source and invalid cropHeight should reject sync
+	createImageBitmap with an OffscreenCanvas source and invalid resizeHeight should reject sync
+	createImageBitmap with an OffscreenCanvas source should resolve async
 html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html
+	Serialize ImageBitmap created from a Blob
 	Serialize ImageBitmap created from a bitmap HTMLImageElement
+	Serialize ImageBitmap created from a bitmap SVGImageElement
 	Serialize ImageBitmap created from a vector HTMLImageElement
+	Serialize ImageBitmap created from a vector SVGImageElement
 	Serialize ImageBitmap created from an HTMLCanvasElement
+	Serialize ImageBitmap created from an ImageBitmap
+	Serialize ImageBitmap created from an ImageData
+	Serialize ImageBitmap created from an OffscreenCanvas
+	Serializing a non-origin-clean ImageBitmap throws.
 html/canvas/element/manual/imagebitmap/createImageBitmap-sizeOverflow.html
 	createImageBitmap does not crash or reject the promise when passing very large sh
 	createImageBitmap does not crash or reject the promise when passing very large sw
@@ -1547,9 +1775,16 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-sizeOverflow.html
 	createImageBitmap throws an InvalidStateError error with big imageBitmap scaled up in big height
 	createImageBitmap throws an InvalidStateError error with big imageBitmap scaled up in big width
 html/canvas/element/manual/imagebitmap/createImageBitmap-transfer.html
+	Transfer ImageBitmap created from a Blob
 	Transfer ImageBitmap created from a bitmap HTMLImageElement
+	Transfer ImageBitmap created from a bitmap SVGImageElement
 	Transfer ImageBitmap created from a vector HTMLImageElement
+	Transfer ImageBitmap created from a vector SVGImageElement
 	Transfer ImageBitmap created from an HTMLCanvasElement
+	Transfer ImageBitmap created from an ImageBitmap
+	Transfer ImageBitmap created from an ImageData
+	Transfer ImageBitmap created from an OffscreenCanvas
+	Transferring a non-origin-clean ImageBitmap throws.
 html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html
 	ImageBitmap from file with EXIF rotation, duplicated via createImageBitmap
 	ImageBitmap from file with EXIF rotation, duplicated via structuredClone
@@ -3595,6 +3830,10 @@ html/canvas/element/text/2d.text.draw.baseline.alphabetic.html
 	Canvas test: 2d.text.draw.baseline.alphabetic
 html/canvas/element/text/2d.text.draw.baseline.bottom.html
 	textBaseline bottom is the bottom of the em square (not the bounding box)
+html/canvas/element/text/2d.text.draw.baseline.hanging.html
+	Canvas test: 2d.text.draw.baseline.hanging
+html/canvas/element/text/2d.text.draw.baseline.ideographic.html
+	Canvas test: 2d.text.draw.baseline.ideographic
 html/canvas/element/text/2d.text.draw.baseline.middle.html
 	textBaseline middle is the middle of the em square (not the bounding box)
 html/canvas/element/text/2d.text.draw.baseline.top.html
@@ -3623,6 +3862,8 @@ html/canvas/element/text/2d.text.draw.space.basic.html
 	U+0020 is rendered the correct size (1em wide)
 html/canvas/element/text/2d.text.draw.space.collapse.end.html
 	Space characters at the end of a line are NOT collapsed
+html/canvas/element/text/2d.text.draw.space.collapse.nonspace.html
+	Non-space characters are not converted to U+0020 and collapsed
 html/canvas/element/text/2d.text.draw.space.collapse.other.html
 	Space characters are converted to U+0020, and are NOT collapsed
 html/canvas/element/text/2d.text.draw.space.collapse.space.html
@@ -3635,6 +3876,8 @@ html/canvas/element/text/2d.text.drawing.style.absolute.spacing.html
 	Testing letter spacing and word spacing with absolute length
 html/canvas/element/text/2d.text.drawing.style.font-relative.spacing.html
 	Testing letter spacing and word spacing with font-relative length
+html/canvas/element/text/2d.text.drawing.style.fontKerning.html
+	Testing basic functionalities of fontKerning for canvas
 html/canvas/element/text/2d.text.drawing.style.fontKerning.with.uppercase.html
 	Testing basic functionalities of fontKerning for canvas
 html/canvas/element/text/2d.text.drawing.style.fontStretch.settings.html
@@ -3689,16 +3932,30 @@ html/canvas/element/text/2d.text.font.relative_size.html
 	Canvas test: 2d.text.font.relative_size
 html/canvas/element/text/2d.text.font.weight.html
 	Canvas test: 2d.text.font.weight
+html/canvas/element/text/2d.text.fontVariantCaps2.html
+	Testing small caps setting in fontVariant
 html/canvas/element/text/2d.text.lang.default.html
 	Canvas test: 2d.text.lang.default
 html/canvas/element/text/2d.text.lang.valid.html
 	Canvas test: 2d.text.lang.valid
+html/canvas/element/text/2d.text.measure.actualBoundingBox.html
+	Testing actualBoundingBox
+html/canvas/element/text/2d.text.measure.actualBoundingBox.small-font.html
+	Testing that actualBoundingBox metrics are precise at small font sizes
+html/canvas/element/text/2d.text.measure.actualBoundingBox.whitespace.html
+	Testing actualBoundingBox with leading/trailing whitespace
+html/canvas/element/text/2d.text.measure.baselines.html
+	Testing baselines
 html/canvas/element/text/2d.text.measure.emHeights-low-ascent.html
 	Testing emHeights with reduced ascent metric
 html/canvas/element/text/2d.text.measure.emHeights-zero-descent.html
 	Testing emHeights with zero descent metric
 html/canvas/element/text/2d.text.measure.emHeights.html
 	Testing emHeights
+html/canvas/element/text/2d.text.measure.fillTextCluster-options.tentative.html
+	Test that fillTextCluster() correctly applies the options passed as a dictionary.
+html/canvas/element/text/2d.text.measure.fillTextCluster-range.tentative.html
+	Test that getTextClusters() and fillTextCluster() correctly render different ranges of the input text.
 html/canvas/element/text/2d.text.measure.fontBoundingBox-reduced-ascent.html
 	Testing fontBoundingBox for OffscreenCanvas with reduced ascent metric
 html/canvas/element/text/2d.text.measure.fontBoundingBox-zero-descent.html
@@ -3707,6 +3964,82 @@ html/canvas/element/text/2d.text.measure.fontBoundingBox.ahem.html
 	Testing fontBoundingBox for font ahem
 html/canvas/element/text/2d.text.measure.fontBoundingBox.html
 	Testing fontBoundingBox measurements
+html/canvas/element/text/2d.text.measure.getActualBoundingBox-exceptions.tentative.html
+	Check that TextMetrics::getActualBoundingBox() throws when using invalid indexes.
+html/canvas/element/text/2d.text.measure.getActualBoundingBox-full-text.tentative.html
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction ltr and directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction ltr and no-directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction rtl and directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction rtl and no-directional-override
+html/canvas/element/text/2d.text.measure.getActualBoundingBox.tentative.html
+	Test TextMetrics::getActualBoundingBox(), with text align center , and 0px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align center , and 10px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align left , and 0px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align left , and 10px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align right , and 0px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align right , and 10px letter spacing.
+html/canvas/element/text/2d.text.measure.index-from-offset-edge-cases.tentative.html
+	Test the edge cases for getIndexFromOffset, where the point is at the edge of glyph and at the midpoint.
+html/canvas/element/text/2d.text.measure.index-from-offset-edges.tentative.html
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align center.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align end.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align left.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align right.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align start.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align center.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align end.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align left.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align right.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align start.
+html/canvas/element/text/2d.text.measure.index-from-offset.tentative.html
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align center, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align center, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align end, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align end, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align left, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align left, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align right, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align right, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align start, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align start, 10px letter spacing and no-directional-override.
+html/canvas/element/text/2d.text.measure.lang.html
+	Testing the lang attribute
+html/canvas/element/text/2d.text.measure.lang.inherit.html
+	Testing the lang attribute
+html/canvas/element/text/2d.text.measure.selection-rects-baselines.tentative.html
+	Check that TextMetrics::getSelectionRects() works correctly with textBaseline.
+html/canvas/element/text/2d.text.measure.selection-rects-exceptions.tentative.html
+	Check that TextMetrics::getSelectionRects() throws when using invalid indexes.
+html/canvas/element/text/2d.text.measure.strokeTextCluster-options.tentative.html
+	Test that strokeTextCluster() correctly applies the options passed as a dictionary.
+html/canvas/element/text/2d.text.measure.strokeTextCluster-range.tentative.html
+	Test that getTextClusters() and strokeTextCluster() correctly render different ranges of the input text.
+html/canvas/element/text/2d.text.measure.text-clusters-exceptions.tentative.html
+	Check that TextMetrics::getTextClusters() throws when using invalid indexes.
+html/canvas/element/text/2d.text.measure.text-clusters-position.tentative.html
+	Test that TextMetrics::getTextClusters() returns clusters that are positioned according to the target align and baseline passed as options.
+html/canvas/element/text/2d.text.measure.text-clusters-split.tentative.html
+	Test that getTextClusters() splits the input correctly into the minimal clusters, keeping emojis together.
 html/canvas/element/text/2d.text.measure.width.basic.html
 	The width of character is same as font used
 html/canvas/element/text/2d.text.measure.width.empty.html
@@ -3719,6 +4052,7 @@ html/canvas/element/text/2d.text.setFont.mathFont.html
 	crbug.com/1212190, make sure offscreencanvas doesn't crash with Math Font
 html/canvas/element/text/parent-style-relative-units.html
 	Font-size based on canvas element font-size
+	Font-size based on canvas element line-height
 html/canvas/element/the-canvas-state/2d.state.saverestore.bitmap.html
 	save()/restore() does not affect the current bitmap
 html/canvas/element/the-canvas-state/2d.state.saverestore.clip.2.html

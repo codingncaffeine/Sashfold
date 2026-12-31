@@ -13,8 +13,11 @@
 // the time of drawing, which a gradient, a pattern and a stroke's pen are
 // measured in.
 
+#include "css/ColorSpaces.h"
+#include "text/ShapedText.h"
 #include "paint/PictureColor.h"
 #include "core/Bitmap.h"
+#include "paint/FilterGraph.h"
 #include "svg/Raster.h"
 
 #include <array>
@@ -74,6 +77,16 @@ struct Surface {
     // A picture's Display P3 copy, when its file held colors sRGB cannot
     // (Bitmap::wide): what a canvas that holds Display P3 draws from.
     std::shared_ptr<Surface const> wide;
+    // Where the first pixel lies in the canvas's coordinates: other than the
+    // origin only for a layer's bitmap, which holds what is drawn past the
+    // canvas's edges as well.
+    int left = 0;
+    int top = 0;
+    // Such a bitmap grows as it is drawn on, no further than `limit`; the
+    // canvas's own rectangle is what it keeps when it cannot hold more.
+    bool grows = false;
+    paint::PixelRect limit;
+    paint::PixelRect canvas;
 
     Surface() = default;
     Surface(int w, int h); // transparent black
@@ -84,8 +97,11 @@ struct Surface {
     Bitmap to_srgb_bitmap() const;
     std::size_t offset(int x, int y) const
     {
-        return (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+        return (static_cast<std::size_t>(y - top) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x - left)) * 4u;
     }
+    paint::PixelRect rect() const { return { left, top, left + width, top + height }; }
+    // Makes room for a rectangle, as far as the limit lets it.
+    void hold(paint::PixelRect const& wanted);
     // A copy of a rectangle of this one, transparent black where it reaches
     // past the edges.
     Surface crop(int x, int y, int w, int h) const;
@@ -129,6 +145,14 @@ std::string_view composite_name(Composite);
 // both straight colors with alpha: one pixel of a box with a blend mode.
 Color composite_colors(Composite op, Color over, Color under);
 
+// The same for one premultiplied pixel of `source` over `under`, RGBA from
+// 0 to 1.
+void composite_premultiplied(Composite op, float const source[4], float const under[4], float out[4]);
+
+// The color a premultiplied pixel reads back as from a Surface that holds
+// it, rounded as one is.
+Color stored_color(float const premultiplied[4]);
+
 // atan2 in radians, the same to the bit on every system.
 double portable_atan2(double y, double x);
 
@@ -150,7 +174,21 @@ struct Gradient {
     double r1 = 0;
     double angle = 0;
     std::vector<ColorStop> stops; // in offset order, those of one offset in the order added
-    void add_stop(double offset, Color color);
+    // Each stop's color with what sRGB cannot hold kept, in step with
+    // `stops`.
+    std::vector<css::ColorF> wide;
+    // The space the colors are mixed in and how a hue goes round there.
+    // While none is asked for, sRGB with its colors taken straight, or
+    // OKLab once a stop is written past the legacy sRGB syntaxes
+    // (css-color-4 section 12.2).
+    std::optional<css::InterpolationSpace> space;
+    css::HueInterpolation hue = css::HueInterpolation::Shorter;
+    bool modern = false;
+    // The stops the gradient is painted with: `stops`, and where the colors
+    // are mixed in another space the ones between that follow its curve.
+    std::vector<ColorStop> drawn;
+    void add_stop(double offset, Color color, css::ColorF const& exact, bool is_modern);
+    void settle();
 };
 
 // A CanvasPattern: a picture repeated along either axis, placed by its own
@@ -187,7 +225,26 @@ struct DrawState {
     double shadow_blur = 0;
     Color shadow_color { 0, 0, 0, 0 };
     std::shared_ptr<ClipMask const> clip; // null: nothing clipped
+    // The rectangle the clip's values are of, outside which nothing shows;
+    // none when they are of the whole bitmap drawn on.
+    std::optional<paint::PixelRect> clip_rect;
+    // What a shape is drawn through before its shadow is cast; null for
+    // nothing.
+    std::shared_ptr<paint::FilterGraph const> filter;
 };
+
+// A layer's bitmap (beginLayer): empty, and with as much room as what is
+// drawn on it could reach the surface under it from, through the layer's
+// own filter and the state it was opened with.
+Surface make_layer(Surface const& under, paint::FilterGraph const& filter, DrawState const& state);
+
+// A layer drawn through its filter onto the surface under it, by the state
+// it was opened with.
+void draw_layer(Surface& under, Surface const& layer, paint::FilterGraph const& filter, DrawState const& state);
+
+// The state's clip narrowed to a path, kept as no more than the pixels the
+// path covers.
+void narrow_clip(Surface const& surface, DrawState& state, svg::Path const& device_path, svg::FillRule rule);
 
 // Paints a coverage mask (device pixels) with a style: the shadow first,
 // then the shape, each composited over the whole clip region.
@@ -267,7 +324,11 @@ struct TextLayout {
     bool rtl = false;
     float letter_spacing = 0;
     float word_spacing = 0;
-    bool kerning = true;
+    enum class Kerning : std::uint8_t { Auto, Normal, None };
+    Kerning kerning = Kerning::Auto;
+    text::CapsVariant caps = text::CapsVariant::Normal;
+    // BCP 47: whose forms the fonts are asked for. Empty for the font's own.
+    std::string language;
 };
 
 // A run of text measured: the advance and the TextMetrics members, relative
@@ -289,11 +350,37 @@ struct TextMeasure {
 
 TextMeasure measure_text(std::u32string_view text, Font const& font, TextLayout const& layout);
 
+// Characters of a run, by index: [from, to).
+struct TextRange {
+    std::size_t from = 0;
+    std::size_t to = 0;
+};
+
+// The ink of some of a run's characters: actual_left, _right, _ascent and
+// _descent as measure_text gives them for the whole.
+TextMeasure measure_ink(std::u32string_view text, Font const& font, TextLayout const& layout, TextRange part);
+
+// Where a run's characters stand along its line, from the point the
+// alignment places the run by.
+struct TextEdges {
+    std::vector<double> left; // one of each per character
+    std::vector<double> right;
+    std::vector<bool> right_to_left;
+    // The characters a cluster begins at, ascending: what is drawn as one.
+    std::vector<std::size_t> cluster_starts;
+};
+
+TextEdges text_edges(std::u32string_view text, Font const& font, TextLayout const& layout);
+
+// How far up from the alphabetic baseline a textBaseline's line lies.
+double baseline_above_alphabetic(Font const& font, TextLayout::Baseline baseline);
+
 // The coverage of a run of text drawn at (x, y) of the current space, the
 // run squeezed to `max_width` when it is wider; stroked instead of filled
-// with a pen of `stroke_width` when that is given.
+// with a pen of `stroke_width` when that is given. `part` leaves out every
+// character but its own, which stay where the whole run puts them.
 svg::Mask text_coverage(Surface const& surface, std::u32string_view text, Font const& font, TextLayout const& layout,
     double x, double y, std::optional<double> max_width, Transform const& transform,
-    std::optional<double> stroke_width = std::nullopt);
+    std::optional<double> stroke_width = std::nullopt, DrawState const* state = nullptr, std::optional<TextRange> part = std::nullopt);
 
 }

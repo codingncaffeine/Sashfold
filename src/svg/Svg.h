@@ -10,6 +10,7 @@
 
 #include "core/Bitmap.h"
 #include "css/StyleResolver.h"
+#include "paint/FilterGraph.h"
 #include "svg/Raster.h"
 
 #include <array>
@@ -24,6 +25,7 @@
 #include <vector>
 
 namespace sashfold::dom {
+class Document;
 class Element;
 }
 
@@ -82,6 +84,20 @@ std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::si
 
 // The computed style of an element, from whoever holds the styles.
 using StyleOf = std::function<css::ComputedStyle const*(dom::Element const&)>;
+
+// A filter list as the steps it is drawn by, the SVG filters it refers to
+// found in `document` (null for none) and their styles by `style_of`. Boxes
+// are fractions of `bounds`, percentages are of the viewport, and user space
+// goes to pixels by `to_pixels`. A list naming no filter that is there is
+// empty; nullopt for one in error, which draws nothing.
+struct FilterPlace {
+    Box bounds;
+    Matrix to_pixels;
+    float viewport_width = 0;
+    float viewport_height = 0;
+};
+std::optional<paint::FilterGraph> filter_graph(css::FilterList const& filters, Color current, FilterPlace const& place, dom::Document const* document,
+    StyleOf const& style_of);
 
 // An element's user space: the matrix from it (its own transform applied,
 // and for an <svg> its viewBox) to the outermost <svg>'s box in CSS px, and

@@ -2,7 +2,7 @@
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-31",
   "viewport": [800, 600],
-  "passed": 19334,
+  "passed": 19494,
   "total": 24864,
   "directories": [
     { "path": "css/CSS2", "passed": 5646, "total": 6201 },
@@ -24,12 +24,12 @@
     { "path": "css/css-variables", "passed": 150, "total": 186 },
     { "path": "css/css-writing-modes", "passed": 920, "total": 1153 },
     { "path": "html/rendering", "passed": 211, "total": 324 },
-    { "path": "html/canvas/element", "passed": 125, "total": 280 },
+    { "path": "html/canvas/element", "passed": 203, "total": 280 },
     { "path": "css/css-nesting", "passed": 21, "total": 23 },
     { "path": "css/css-conditional", "passed": 217, "total": 235 },
     { "path": "css/css-text-decor", "passed": 316, "total": 316 },
     { "path": "css/css-transforms", "passed": 638, "total": 817 },
-    { "path": "css/css-masking", "passed": 300, "total": 500 },
+    { "path": "css/css-masking", "passed": 316, "total": 500 },
     { "path": "css/css-multicol", "passed": 483, "total": 626 },
     { "path": "css/css-sizing", "passed": 347, "total": 570 },
     { "path": "css/css-tables", "passed": 152, "total": 204 },
@@ -46,12 +46,12 @@
     { "path": "css/css-break", "passed": 825, "total": 1122 },
     { "path": "css/css-content", "passed": 16, "total": 69 },
     { "path": "css/css-ruby", "passed": 65, "total": 156 },
-    { "path": "css/filter-effects", "passed": 186, "total": 351 },
-    { "path": "css/compositing", "passed": 48, "total": 66 },
+    { "path": "css/filter-effects", "passed": 237, "total": 351 },
+    { "path": "css/compositing", "passed": 50, "total": 66 },
     { "path": "css/css-anchor-position", "passed": 134, "total": 260 },
     { "path": "css/css-overscroll-behavior", "passed": 0, "total": 0 },
     { "path": "css/css-properties-values-api", "passed": 13, "total": 14 },
     { "path": "scroll-animations", "passed": 33, "total": 48 },
-    { "path": "svg", "passed": 345, "total": 582 }
+    { "path": "svg", "passed": 358, "total": 582 }
   ]
 }

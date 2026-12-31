@@ -123,28 +123,34 @@ void box_columns(float const* in, float* out, int width, int height, int size, i
 // the rows each through two lines of working room, the columns all at once.
 void gaussian_plane(std::vector<float>& plane, int width, int height, double sigma)
 {
-    if (sigma <= 0 || width <= 0 || height <= 0)
+    gaussian_plane(plane, width, height, sigma, sigma);
+}
+
+void gaussian_plane(std::vector<float>& plane, int width, int height, double sigma_x, double sigma_y)
+{
+    if (width <= 0 || height <= 0)
         return;
-    BoxPasses const passes = passes_for(sigma);
-    if (passes.count == 0)
-        return;
+    BoxPasses const across = sigma_x > 0 ? passes_for(sigma_x) : BoxPasses {};
+    BoxPasses const down = sigma_y > 0 ? passes_for(sigma_y) : BoxPasses {};
     std::size_t const w = static_cast<std::size_t>(width);
     std::size_t const count = w * static_cast<std::size_t>(height);
-    {
+    if (across.count != 0) {
         std::vector<float> one(w);
         std::vector<float> two(w);
         for (int y = 0; y < height; ++y) {
             float* const row = plane.data() + static_cast<std::size_t>(y) * w;
-            box_row(row, one.data(), width, passes.size[0], passes.offset[0]);
-            box_row(one.data(), two.data(), width, passes.size[1], passes.offset[1]);
-            box_row(two.data(), row, width, passes.size[2], passes.offset[2]);
+            box_row(row, one.data(), width, across.size[0], across.offset[0]);
+            box_row(one.data(), two.data(), width, across.size[1], across.offset[1]);
+            box_row(two.data(), row, width, across.size[2], across.offset[2]);
         }
     }
+    if (down.count == 0)
+        return;
     std::vector<float> other(count);
     std::vector<double> sums;
-    box_columns(plane.data(), other.data(), width, height, passes.size[0], passes.offset[0], sums);
-    box_columns(other.data(), plane.data(), width, height, passes.size[1], passes.offset[1], sums);
-    box_columns(plane.data(), other.data(), width, height, passes.size[2], passes.offset[2], sums);
+    box_columns(plane.data(), other.data(), width, height, down.size[0], down.offset[0], sums);
+    box_columns(other.data(), plane.data(), width, height, down.size[1], down.offset[1], sums);
+    box_columns(plane.data(), other.data(), width, height, down.size[2], down.offset[2], sums);
     std::copy(other.begin(), other.end(), plane.begin());
 }
 

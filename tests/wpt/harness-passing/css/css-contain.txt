@@ -183,6 +183,8 @@ css/css-contain/content-visibility/content-visibility-072.html
 	one.getBoundingClientRect(): 
 css/css-contain/content-visibility/content-visibility-077.html
 	Content-visibility is animatable
+css/css-contain/content-visibility/content-visibility-080.html
+	Caret range from point
 css/css-contain/content-visibility/content-visibility-081.html
 	Scroll offset is restored when content-visibility hidden is removed
 css/css-contain/content-visibility/content-visibility-088.html

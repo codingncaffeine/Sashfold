@@ -611,6 +611,7 @@ html/dom/documents/dom-tree-accessors/Document.currentScript.html
 	Script nested
 	Script parse-inline
 	Script script-load-error
+	Script script-svg
 	Script script-window-error
 	Script timeout
 	Script xhr-test

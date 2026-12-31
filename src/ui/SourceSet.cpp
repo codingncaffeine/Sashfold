@@ -355,6 +355,20 @@ bool supports_image_type(std::string_view type)
 std::optional<ImageSource> select_image_source(dom::Element const& img, net::Url const* base,
     css::MediaContext const& media)
 {
+    // An SVG <image> has the one source its href names, or the older
+    // xlink:href where there is none.
+    if (img.is_svg("image")) {
+        dom::Attr const* href = nullptr;
+        for (dom::Attr const& attribute : img.attributes()) {
+            if (attribute.local_name == "href" && (!href || attribute.namespace_uri.empty()))
+                href = &attribute;
+        }
+        if (!href || href->value.empty())
+            return std::nullopt;
+        std::optional<net::Url> url = net::parse_url(href->value, base);
+        return url ? std::optional<ImageSource>(ImageSource { std::move(*url), 1 }) : std::nullopt;
+    }
+
     // A <picture> parent's <source> elements before the img, in order: the
     // first one with candidates whose media and type both pass decides.
     dom::Node const* parent = img.parent();

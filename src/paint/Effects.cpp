@@ -314,6 +314,7 @@ void apply_filters(EffectLayer& layer, css::FilterList const& filters, Color cur
             color_matrix(layer, m);
             break;
         }
+        case Kind::Reference: break;
         case Kind::DropShadow: drop_shadow(layer, function, function.current_color ? current : function.color); break;
         }
     }

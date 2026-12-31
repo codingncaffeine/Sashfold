@@ -140,10 +140,21 @@ struct ContextState {
     std::string text_rendering = "auto";
     std::string lang = "inherit";
     std::string filter = "none";
+    js::Value filter_object; // the CanvasFilter the attribute was given, else undefined
+    // Whether the state was pushed by beginLayer rather than save.
+    bool opens_layer = false;
     std::string smoothing_quality = "low";
     // The shadow's color as written when sRGB cannot hold it (Style::wide).
     bool shadow_wide = false;
     float shadow_wide_rgb[3] = { 0, 0, 0 };
+};
+
+// A layer that is open (beginLayer): what is drawn until it ends, and what
+// it goes through then.
+struct OpenLayer {
+    Surface surface;
+    paint::FilterGraph filter;
+    bool dropped = false; // opened under a transform nothing can be drawn through
 };
 
 class ContextObject final : public js::Object {
@@ -156,6 +167,7 @@ public:
     CanvasStateObject* owner;
     ContextState state;
     std::vector<ContextState> stack;
+    std::vector<OpenLayer> layers;
     canvas::PathBuilder path;
     bool alpha = true;
     bool will_read_frequently = false;
@@ -167,9 +179,11 @@ public:
         tracer.visit(owner);
         tracer.visit(state.fill_object);
         tracer.visit(state.stroke_object);
+        tracer.visit(state.filter_object);
         for (ContextState const& saved : stack) {
             tracer.visit(saved.fill_object);
             tracer.visit(saved.stroke_object);
+            tracer.visit(saved.filter_object);
         }
     }
 };
@@ -238,6 +252,17 @@ public:
     std::shared_ptr<canvas::Gradient> gradient;
 };
 
+// A CanvasFilter: the steps its constructor read.
+class CanvasFilterObject final : public js::Object {
+public:
+    CanvasFilterObject(js::Object* prototype, std::shared_ptr<paint::FilterGraph const> the_graph)
+        : Object(prototype, Class::Host)
+        , graph(std::move(the_graph))
+    {
+    }
+    std::shared_ptr<paint::FilterGraph const> graph;
+};
+
 class PatternObject final : public js::Object {
 public:
     PatternObject(js::Object* prototype, std::shared_ptr<canvas::Pattern> the_pattern, bool clean)
@@ -260,14 +285,66 @@ public:
     std::size_t size_in_bytes() const override { return sizeof(*this) + path.path.segments.capacity() * sizeof(svg::Path::Segment); }
 };
 
+// A text with what it was measured in: what its clusters are drawn from
+// later, whatever the context's font has become.
+struct MeasuredText {
+    std::u32string text;
+    canvas::Font font;
+    canvas::TextLayout layout;
+
+    // The text's length as a script counts it, and the character that
+    // starts at (or holds) one of its code units.
+    std::size_t units() const
+    {
+        return unit_of(text.size());
+    }
+    std::size_t unit_of(std::size_t character) const
+    {
+        std::size_t units = 0;
+        for (std::size_t i = 0; i < character && i < text.size(); ++i)
+            units += text[i] > 0xFFFF ? 2 : 1;
+        return units;
+    }
+    std::size_t character_at(std::size_t unit) const
+    {
+        std::size_t units = 0;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            units += text[i] > 0xFFFF ? 2 : 1;
+            if (units > unit)
+                return i;
+        }
+        return text.size();
+    }
+};
+
 class TextMetricsObject final : public js::Object {
 public:
-    TextMetricsObject(js::Object* prototype, canvas::TextMeasure the_measure)
+    TextMetricsObject(js::Object* prototype, canvas::TextMeasure the_measure, std::shared_ptr<MeasuredText const> the_text)
         : Object(prototype, Class::Host)
         , measure(the_measure)
+        , text(std::move(the_text))
     {
     }
     canvas::TextMeasure measure;
+    std::shared_ptr<MeasuredText const> text;
+};
+
+// Characters of a measured text that are drawn as one, and the point of
+// them that is placed: (x, y) from the point the text is drawn at.
+class TextClusterObject final : public js::Object {
+public:
+    explicit TextClusterObject(js::Object* prototype)
+        : Object(prototype, Class::Host)
+    {
+    }
+    std::shared_ptr<MeasuredText const> text;
+    canvas::TextRange part;
+    double left = 0; // its edges along the line, from the same point
+    double right = 0;
+    double x = 0;
+    double y = 0;
+    canvas::TextLayout::Align align = canvas::TextLayout::Align::Left;
+    canvas::TextLayout::Baseline baseline = canvas::TextLayout::Baseline::Alphabetic;
 };
 
 class ImageDataObject final : public js::Object {
@@ -425,6 +502,15 @@ dom::Element* canvas_element(CanvasStateObject const& state)
 
 // A color string as fillStyle, strokeStyle, shadowColor and addColorStop
 // take one; currentcolor is the canvas's own color, black without one.
+Color current_color(Realm::Internals& in, dom::Element const* element)
+{
+    if (element && in.hooks.computed_style && &element->root() == in.document) {
+        if (css::ComputedStyle const* style = in.hooks.computed_style(*element))
+            return style->color;
+    }
+    return Color { 0, 0, 0, 255 };
+}
+
 std::optional<Color> parse_canvas_color(Realm::Internals& in, std::string_view text, dom::Element const* element)
 {
     std::string trimmed(text);
@@ -434,13 +520,120 @@ std::optional<Color> parse_canvas_color(Realm::Internals& in, std::string_view t
     while (start < trimmed.size() && (trimmed[start] == ' ' || trimmed[start] == '\t' || trimmed[start] == '\n'))
         ++start;
     if (ascii_lower(std::string_view(trimmed).substr(start)) == "currentcolor") {
-        if (element && in.hooks.computed_style && &element->root() == in.document) {
-            if (css::ComputedStyle const* style = in.hooks.computed_style(*element))
-                return style->color;
-        }
-        return Color { 0, 0, 0, 255 };
+        return current_color(in, element);
     }
-    return css::parse_color_text(text);
+    bool const reads_current = ascii_lower(text).find("currentcolor") != std::string::npos;
+    return css::parse_color_text(text, reads_current ? current_color(in, element) : Color { 0, 0, 0, 255 });
+}
+
+// A color given for a style, with what its bytes leave out.
+struct CanvasColor {
+    Color color;
+    css::ColorF exact; // sRGB-encoded, past 0..1 where sRGB cannot hold it
+    bool modern = false; // written past the legacy sRGB syntaxes
+    std::string text; // how it is read back when it is
+};
+
+// The text of a color function: its channels to six places, `none` and a
+// full alpha left out.
+std::string modern_color_text(std::string_view text, css::ColorF const& color)
+{
+    std::string const lower = ascii_lower(text);
+    std::size_t const start = std::min(lower.find_first_not_of(" \t\n\r\f"), lower.size());
+    std::size_t const open = std::min(lower.find('(', start), lower.size());
+    std::string function = lower.substr(start, open - start);
+    // The space a color() names, or the one a color-mix() mixes in: the
+    // last word before the channels, or the one after `in`.
+    std::string space = "srgb";
+    std::vector<std::string> words;
+    std::string word;
+    for (std::size_t i = open + (open < lower.size() ? 1 : 0); i < lower.size(); ++i) {
+        char const c = lower[i];
+        if (is_ascii_alphanumeric(static_cast<unsigned char>(c)) || c == '-') {
+            word += c;
+            continue;
+        }
+        if (!word.empty())
+            words.push_back(std::exchange(word, {}));
+    }
+    constexpr std::string_view named[] = { "srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65", "xyz" };
+    constexpr std::string_view own[] = { "lab", "lch", "oklab", "oklch" };
+    auto const is_named = [&](std::string const& w) { return std::ranges::find(named, w) != std::end(named); };
+    if (function == "color") {
+        // A relative color's origin may be a color() too: the space is the
+        // first name after it, which is the last of the names.
+        for (std::string const& w : words) {
+            if (is_named(w))
+                space = w;
+        }
+    } else if (function == "color-mix") {
+        function = "color";
+        if (words.size() >= 2 && words[0] == "in") {
+            if (std::ranges::find(own, words[1]) != std::end(own))
+                function = words[1];
+            else if (is_named(words[1]))
+                space = words[1];
+        }
+    } else if (std::ranges::find(own, function) == std::end(own)) {
+        function = "color";
+    }
+    if (space == "xyz")
+        space = "xyz-d65";
+    std::optional<css::ColorChannels> const channels = css::channels_of(function, space, color);
+    if (!channels)
+        return {};
+    auto const number = [](double value) { return number_text(std::round(value * 1e6) / 1e6 + 0.0); };
+    std::string out = function + "(";
+    if (function == "color")
+        out += space + " ";
+    out += number(channels->values[0]) + " " + number(channels->values[1]) + " " + number(channels->values[2]);
+    if (color.alpha < 1)
+        out += " / " + number(color.alpha);
+    return out + ")";
+}
+
+std::optional<CanvasColor> parse_style_color(Realm::Internals& in, std::string const& text, dom::Element const* element)
+{
+    std::optional<Color> const color = parse_canvas_color(in, text, element);
+    if (!color)
+        return std::nullopt;
+    CanvasColor out { *color, css::to_color_f(*color), css::is_non_legacy_color_text(text), {} };
+    if (std::optional<css::ColorF> const exact = css::parse_color_text_wide(text, out.modern ? current_color(in, element) : Color { 0, 0, 0, 255 }))
+        out.exact = *exact;
+    if (out.modern)
+        out.text = modern_color_text(text, out.exact);
+    return out;
+}
+
+// What a script gives for a color, as CSS text: text, a CSSColorValue, or a
+// plain object with its components, `r`, `g`, `b` and `a`, from 0 to 1.
+// Nullopt having thrown.
+std::optional<std::string> color_input_text(Realm::Internals& in, js::Value const& value)
+{
+    if (std::optional<std::string> text = color_value_text(value))
+        return text;
+    if (value.is_object()) {
+        js::Object& object = *value.as_object();
+        if (object.has_property(in.interpreter.key("r"))) {
+            double parts[4] = { 0, 0, 0, 1 };
+            constexpr std::string_view names[4] = { "r", "g", "b", "a" };
+            for (std::size_t i = 0; i < 4; ++i) {
+                std::optional<js::Value> const part = object.get(in.interpreter, in.interpreter.key(names[i]), value);
+                if (!part)
+                    return std::nullopt;
+                if (part->is_undefined())
+                    continue;
+                std::optional<double> const number = in.interpreter.to_number(*part);
+                if (!number)
+                    return std::nullopt;
+                parts[i] = std::isfinite(*number) ? std::clamp(*number, 0.0, 1.0) : 0.0;
+            }
+            char text[160];
+            std::snprintf(text, sizeof text, "rgb(%.6f%% %.6f%% %.6f%% / %.6f)", parts[0] * 100, parts[1] * 100, parts[2] * 100, parts[3]);
+            return std::string(text);
+        }
+    }
+    return in.to_utf8(value);
 }
 
 // --- The canvas's state and bitmap -------------------------------------------------------
@@ -632,9 +825,20 @@ void bring_webgl(Realm::Internals& in, CanvasStateObject& state)
 
 void reset_context(ContextObject& context)
 {
-    context.state = ContextState {};
+    ContextState fresh;
+    context.state = std::move(fresh);
     context.stack.clear();
+    context.layers.clear();
     context.path = canvas::PathBuilder {};
+}
+
+// A canvas with a layer open has no picture to give yet: every use of its
+// pixels throws (HTML section 4.12.5.1.3).
+bool layers_open(CanvasStateObject const& state) { return state.context && !state.context->layers.empty(); }
+
+Native throw_layers_open(Realm::Internals& in, std::string_view method)
+{
+    return in.throw_dom_exception("InvalidStateError", "Failed to execute '" + std::string(method) + "': a layer is open: endLayer() has not been called for every beginLayer().");
 }
 
 // --- Picture sources ---------------------------------------------------------------------
@@ -820,16 +1024,34 @@ PictureObject& fetched_picture(Realm::Internals& in, dom::Element& image, net::U
     return keep_picture(in, image, url, bytes, cors, clean);
 }
 
+// Whether an image element names a picture at all.
+bool names_picture(dom::Element const& image)
+{
+    if (!image.is_svg("image")) {
+        dom::Attr const* const src = image.find_attribute("src");
+        return src && !src->value.empty();
+    }
+    return std::ranges::any_of(image.attributes(), [](dom::Attr const& one) { return one.local_name == "href" && !one.value.empty(); });
+}
+
 // An <img>'s picture: from the host when it holds it, else fetched and
 // decoded here the first time for its source.
 Native image_picture(Realm::Internals& in, dom::Element& image, SourcePicture& out)
 {
-    dom::Attr const* const src = image.find_attribute("src");
-    if (!src || src->value.empty()) {
-        // No picture named: nothing to draw.
-        return js::Value::undefined();
+    std::optional<net::Url> url;
+    if (image.is_svg("image")) {
+        if (!names_picture(image))
+            return js::Value::undefined();
+        if (std::optional<ui::ImageSource> chosen = ui::select_image_source(image, &in.base_url(), css::MediaContext {}))
+            url = std::move(chosen->url);
+    } else {
+        dom::Attr const* const src = image.find_attribute("src");
+        if (!src || src->value.empty()) {
+            // No picture named: nothing to draw.
+            return js::Value::undefined();
+        }
+        url = net::parse_url(src->value, &in.base_url());
     }
-    std::optional<net::Url> const url = net::parse_url(src->value, &in.base_url());
     if (!url)
         return in.throw_dom_exception("InvalidStateError", "The image is broken.");
     // The host's picture for an element it fetches (one in the document);
@@ -879,13 +1101,12 @@ Native source_picture(Realm::Internals& in, js::Value const& value, SourcePictur
     js::Interpreter& interp = in.interpreter;
     if (NodeWrapper* const wrapper = in.wrapper_of(value); wrapper && wrapper->node().is_element()) {
         auto& element = static_cast<dom::Element&>(wrapper->node());
-        if (element.is_html("img") || element.is_svg("image")) {
-            if (element.is_svg("image"))
-                return js::Value::undefined();
+        if (element.is_html("img") || element.is_svg("image"))
             return image_picture(in, element, out);
-        }
         if (element.is_html("canvas")) {
             CanvasStateObject& state = state_of(in, element);
+            if (layers_open(state))
+                return throw_layers_open(in, method);
             bring_webgl(in, state);
             Surface const& surface = surface_of(state);
             if (surface.width == 0 || surface.height == 0)
@@ -910,6 +1131,8 @@ Native source_picture(Realm::Internals& in, js::Value const& value, SourcePictur
     if (auto* canvas = object_as<OffscreenCanvasObject>(value)) {
         if (canvas->detached)
             return in.throw_dom_exception("InvalidStateError", "The OffscreenCanvas has been transferred.");
+        if (layers_open(*canvas->state))
+            return throw_layers_open(in, method);
         Surface const& surface = surface_of(*canvas->state);
         if (surface.width == 0 || surface.height == 0)
             return in.throw_dom_exception("InvalidStateError", "The canvas has no pixels.");
@@ -1015,9 +1238,391 @@ std::optional<svg::FillRule> fill_rule_of(Realm::Internals& in, js::Value const&
 
 canvas::Transform transform_of(Matrix2D const& m) { return canvas::Transform { m.a, m.b, m.c, m.d, m.e, m.f }; }
 
+// --- Filters ---------------------------------------------------------------------------
+
+// Reads the members of one filter primitive written as an object, each an
+// error (a TypeError left pending) when it is there and is not what it must
+// be.
+class PrimitiveReader {
+public:
+    PrimitiveReader(Realm::Internals& in, js::Object& object)
+        : m_in(in)
+        , m_object(object)
+    {
+    }
+
+    // The member's value; `there` is false when the object has none.
+    bool member(std::string_view name, js::Value& value, bool& there)
+    {
+        js::Interpreter& interp = m_in.interpreter;
+        std::optional<bool> const has = interp.has_property(m_object, interp.key(name));
+        if (!has)
+            return false;
+        there = *has;
+        if (!there)
+            return true;
+        std::optional<js::Value> const got = interp.get(m_object, interp.key(name));
+        if (!got)
+            return false;
+        value = *got;
+        interp.root(value);
+        return true;
+    }
+
+    bool wrong(std::string_view name)
+    {
+        m_in.interpreter.throw_type_error("The filter's '" + std::string(name) + "' is not a value it can take.");
+        return false;
+    }
+
+    bool number(std::string_view name, double& out, double lowest = -std::numeric_limits<double>::infinity())
+    {
+        js::Value value;
+        bool there = false;
+        if (!member(name, value, there))
+            return false;
+        return !there || finite(name, value, out, lowest);
+    }
+
+    bool real(std::string_view name, float& out)
+    {
+        double value = static_cast<double>(out);
+        if (!number(name, value))
+            return false;
+        out = static_cast<float>(value);
+        return true;
+    }
+
+    // One number for both axes, or a pair with one for each.
+    bool pair(std::string_view name, double& x, double& y, bool required = false, double lowest = -std::numeric_limits<double>::infinity())
+    {
+        js::Value value;
+        bool there = false;
+        if (!member(name, value, there))
+            return false;
+        if (!there)
+            return !required || wrong(name);
+        if (value.is_object() && js::Interpreter::is_array(value)) {
+            std::optional<std::vector<js::Value>> const both = m_in.interpreter.iterable_to_list(value);
+            if (!both)
+                return false;
+            if (both->size() == 2)
+                return finite(name, (*both)[0], x, lowest) && finite(name, (*both)[1], y, lowest);
+        }
+        if (!finite(name, value, x, lowest))
+            return false;
+        y = x;
+        return true;
+    }
+
+    // One of a few words.
+    bool word(std::string_view name, std::span<std::string_view const> words, std::size_t& which)
+    {
+        js::Value value;
+        bool there = false;
+        if (!member(name, value, there))
+            return false;
+        if (!there)
+            return true;
+        std::optional<std::string> const text = m_in.to_utf8(value);
+        if (!text)
+            return false;
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (words[i] == *text) {
+                which = i;
+                return true;
+            }
+        }
+        return wrong(name);
+    }
+
+    bool numbers(std::string_view name, js::Value const& value, std::vector<float>& out)
+    {
+        if (!value.is_object())
+            return wrong(name);
+        std::optional<std::vector<js::Value>> const list = m_in.interpreter.iterable_to_list(value);
+        if (!list)
+            return false;
+        for (js::Value const& one : *list) {
+            double number = 0;
+            if (!finite(name, one, number))
+                return false;
+            out.push_back(static_cast<float>(number));
+        }
+        return true;
+    }
+
+    bool finite(std::string_view name, js::Value const& value, double& out, double lowest = -std::numeric_limits<double>::infinity())
+    {
+        std::optional<double> const number = m_in.interpreter.to_number(value);
+        if (!number)
+            return false;
+        if (!std::isfinite(*number) || *number < lowest)
+            return wrong(name);
+        out = *number;
+        return true;
+    }
+
+private:
+    Realm::Internals& m_in;
+    js::Object& m_object;
+};
+
+bool read_transfer(Realm::Internals& in, PrimitiveReader& from, std::string_view name, paint::TransferFunction& out)
+{
+    js::Value value;
+    bool there = false;
+    if (!from.member(name, value, there))
+        return false;
+    if (!there || value.is_nullish())
+        return true;
+    if (!value.is_object())
+        return from.wrong(name);
+    PrimitiveReader function(in, *value.as_object());
+    static constexpr std::string_view kinds[] = { "identity", "table", "discrete", "linear", "gamma" };
+    std::size_t kind = 0;
+    if (!function.word("type", kinds, kind))
+        return false;
+    out.kind = static_cast<paint::TransferFunction::Kind>(kind);
+    js::Value table;
+    if (!function.member("tableValues", table, there) || (there && !function.numbers("tableValues", table, out.table)))
+        return false;
+    return function.real("slope", out.slope) && function.real("intercept", out.intercept) && function.real("amplitude", out.amplitude)
+        && function.real("exponent", out.exponent) && function.real("offset", out.offset);
+}
+
+// One primitive as a step of the graph; a name that is no primitive's adds
+// nothing.
+bool read_primitive(Realm::Internals& in, dom::Element const* element, js::Value const& value, paint::FilterGraph& graph)
+{
+    using Step = paint::FilterStep;
+    if (!value.is_object()) {
+        in.interpreter.throw_type_error("The provided value is not of type 'CanvasFilterPrimitive'.");
+        return false;
+    }
+    PrimitiveReader from(in, *value.as_object());
+    js::Value named;
+    bool there = false;
+    if (!from.member("name", named, there))
+        return false;
+    if (!there)
+        return true;
+    std::optional<std::string> const name = in.to_utf8(named);
+    if (!name)
+        return false;
+    Step step;
+    step.inputs = { graph.empty() ? Step::source_graphic : static_cast<int>(graph.size()) - 1 };
+    if (*name == "gaussianBlur") {
+        step.kind = Step::Kind::Blur;
+        if (!from.pair("stdDeviation", step.x_amount, step.y_amount, true))
+            return false;
+    } else if (*name == "dropShadow") {
+        step.kind = Step::Kind::DropShadow;
+        step.dx = step.dy = step.x_amount = step.y_amount = 2;
+        if (!from.number("dx", step.dx) || !from.number("dy", step.dy) || !from.pair("stdDeviation", step.x_amount, step.y_amount) || !from.real("floodOpacity", step.opacity))
+            return false;
+        js::Value color;
+        if (!from.member("floodColor", color, there))
+            return false;
+        if (there) {
+            std::optional<std::string> const text = in.to_utf8(color);
+            if (!text)
+                return false;
+            std::optional<Color> const parsed = parse_canvas_color(in, *text, element);
+            if (!parsed)
+                return from.wrong("floodColor");
+            step.color = *parsed;
+        }
+    } else if (*name == "colorMatrix") {
+        step.kind = Step::Kind::ColorMatrix;
+        static constexpr std::string_view kinds[] = { "matrix", "saturate", "hueRotate", "luminanceToAlpha" };
+        std::size_t kind = 0;
+        if (!from.word("type", kinds, kind))
+            return false;
+        if (kind == 0) {
+            js::Value values;
+            std::vector<float> matrix;
+            if (!from.member("values", values, there) || !from.numbers("values", values, matrix))
+                return false;
+            if (matrix.size() != step.matrix.size())
+                return from.wrong("values");
+            std::copy(matrix.begin(), matrix.end(), step.matrix.begin());
+        } else if (kind == 3) {
+            step.matrix = paint::luminance_to_alpha_matrix();
+        } else {
+            double amount = kind == 1 ? 1 : 0;
+            if (!from.number("values", amount))
+                return false;
+            step.matrix = kind == 1 ? paint::saturate_matrix(static_cast<float>(amount)) : paint::hue_rotate_matrix(static_cast<float>(amount));
+        }
+    } else if (*name == "componentTransfer") {
+        step.kind = Step::Kind::ComponentTransfer;
+        static constexpr std::string_view channels[] = { "funcR", "funcG", "funcB", "funcA" };
+        for (std::size_t k = 0; k < 4; ++k) {
+            if (!read_transfer(in, from, channels[k], step.functions[k]))
+                return false;
+        }
+    } else if (*name == "convolveMatrix") {
+        step.kind = Step::Kind::Convolve;
+        js::Value kernel;
+        if (!from.member("kernelMatrix", kernel, there))
+            return false;
+        if (!there || !kernel.is_object())
+            return from.wrong("kernelMatrix");
+        std::optional<std::vector<js::Value>> const rows = in.interpreter.iterable_to_list(kernel);
+        if (!rows)
+            return false;
+        std::size_t columns = 0;
+        for (std::size_t i = 0; i < rows->size(); ++i) {
+            std::size_t const before = step.kernel.size();
+            if (!from.numbers("kernelMatrix", (*rows)[i], step.kernel))
+                return false;
+            std::size_t const here = step.kernel.size() - before;
+            if (i > 0 && here != columns)
+                return from.wrong("kernelMatrix");
+            columns = here;
+        }
+        if (rows->empty() || (columns == 0 && rows->size() > 1) || columns > 64 || rows->size() > 64)
+            return from.wrong("kernelMatrix");
+        step.columns = static_cast<int>(columns);
+        step.rows = columns == 0 ? 0 : static_cast<int>(rows->size());
+        float sum = 0;
+        for (float const weight : step.kernel)
+            sum += weight;
+        step.divisor = sum != 0 ? sum : 1;
+        double target_x = step.columns / 2;
+        double target_y = step.rows / 2;
+        static constexpr std::string_view edges[] = { "none", "duplicate", "wrap" };
+        std::size_t edge = 1;
+        if (!from.real("divisor", step.divisor) || !from.real("bias", step.bias) || !from.number("targetX", target_x, 0) || !from.number("targetY", target_y, 0)
+            || !from.word("edgeMode", edges, edge))
+            return false;
+        step.edge = static_cast<Step::Edge>(edge);
+        step.target_x = static_cast<int>(std::min(target_x, 64.0));
+        step.target_y = static_cast<int>(std::min(target_y, 64.0));
+        js::Value preserve;
+        if (!from.member("preserveAlpha", preserve, there))
+            return false;
+        step.preserve_alpha = there && js::Interpreter::to_boolean(preserve);
+    } else if (*name == "turbulence") {
+        step.kind = Step::Kind::Turbulence;
+        step.inputs.clear();
+        double octaves = 1;
+        double seed = 0;
+        static constexpr std::string_view kinds[] = { "turbulence", "fractalNoise" };
+        static constexpr std::string_view stitches[] = { "noStitch", "stitch" };
+        std::size_t kind = 0;
+        std::size_t stitch = 0;
+        if (!from.pair("baseFrequency", step.frequency_x, step.frequency_y, false, 0) || !from.number("numOctaves", octaves, 0) || !from.number("seed", seed)
+            || !from.word("stitchTiles", stitches, stitch) || !from.word("type", kinds, kind))
+            return false;
+        step.octaves = static_cast<int>(std::min(octaves, 16.0));
+        step.seed = std::lround(std::clamp(seed, -2.0e9, 2.0e9));
+        step.linear = true; // the noise is a linear light's, as an SVG filter's is
+        step.stitch = stitch == 1;
+        step.fractal = kind == 1;
+    } else {
+        return true;
+    }
+    graph.push_back(std::move(step));
+    return true;
+}
+
+// One primitive, or a sequence of them, each drawing on the one before.
+bool read_primitives(Realm::Internals& in, dom::Element const* element, js::Value const& value, paint::FilterGraph& graph)
+{
+    if (!js::Interpreter::is_array(value))
+        return read_primitive(in, element, value, graph);
+    std::optional<std::vector<js::Value>> const list = in.interpreter.iterable_to_list(value);
+    if (!list)
+        return false;
+    for (js::Value const& one : *list) {
+        in.interpreter.root(one);
+        if (!read_primitive(in, element, one, graph))
+            return false;
+    }
+    return true;
+}
+
+// A filter written as text, as the steps it is drawn by. The boxes of an
+// SVG filter it refers to are fractions of the canvas.
+std::optional<paint::FilterGraph> written_filter(Realm::Internals& in, ContextObject& context, std::string const& text)
+{
+    dom::Element* const element = canvas_element(*context.owner);
+    Color const current = parse_canvas_color(in, "currentcolor", element).value_or(Color { 0, 0, 0, 255 });
+    std::optional<css::FilterList> const list = css::parse_filter_text(text, context.state.font.size, current);
+    if (!list)
+        return paint::FilterGraph {};
+    Surface const& surface = surface_of(*context.owner);
+    svg::FilterPlace place;
+    place.viewport_width = static_cast<float>(surface.width);
+    place.viewport_height = static_cast<float>(surface.height);
+    place.bounds = svg::Box { 0, 0, place.viewport_width, place.viewport_height };
+    svg::StyleOf const styles = [&in](dom::Element const& of) -> css::ComputedStyle const* {
+        return in.hooks.computed_style ? in.hooks.computed_style(of) : nullptr;
+    };
+    return svg::filter_graph(*list, current, place, element && &element->root() == in.document ? in.document : nullptr, styles);
+}
+
+// The state's filter as steps, when the attribute holds text: worked out
+// again for each shape, as its lengths follow the font and what it refers
+// to may have changed.
+void settle_filter(Realm::Internals& in, ContextObject& context)
+{
+    ContextState& state = context.state;
+    if (!state.filter_object.is_undefined())
+        return;
+    state.draw.filter = nullptr;
+    if (state.filter == "none")
+        return;
+    std::optional<paint::FilterGraph> graph = written_filter(in, context, state.filter);
+    if (graph && !graph->empty())
+        state.draw.filter = std::make_shared<paint::FilterGraph const>(std::move(*graph));
+}
+
+// beginLayer's filter: text, one primitive or a sequence of them.
+bool layer_filter(Realm::Internals& in, ContextObject& context, js::Value const& value, paint::FilterGraph& graph)
+{
+    if (value.is_nullish())
+        return true;
+    if (auto const* const object = object_as<CanvasFilterObject>(value)) {
+        graph = *object->graph;
+        return true;
+    }
+    if (value.is_object())
+        return read_primitives(in, canvas_element(*context.owner), value, graph);
+    std::optional<std::string> const text = in.to_utf8(value);
+    if (!text)
+        return false;
+    if (std::optional<paint::FilterGraph> made = written_filter(in, context, *text))
+        graph = std::move(*made);
+    return true;
+}
+
+// What the context draws on: the innermost open layer, else the canvas.
+Surface& target_of(ContextObject& context)
+{
+    Surface& base = surface_of(*context.owner);
+    return context.layers.empty() ? base : context.layers.back().surface;
+}
+
+// The same for a shape about to be drawn, the state's filter made ready.
+Surface& drawing_on(Realm::Internals& in, ContextObject& context)
+{
+    settle_filter(in, context);
+    return target_of(context);
+}
+
+// What was drawn shows, unless it is in a layer that is still open.
+void drawn_on(Realm::Internals& in, ContextObject& context)
+{
+    if (context.layers.empty())
+        touched(in, *context.owner);
+}
+
 void paint(Realm::Internals& in, ContextObject& context, svg::Mask const& coverage, canvas::Style const& style)
 {
-    Surface& surface = surface_of(*context.owner);
+    Surface& surface = target_of(context);
     // A pattern's picture in another space than the surface's (a canvas
     // of the other kind, a wide picture) is taken to it.
     bool const pattern_elsewhere = style.pattern && style.pattern->image
@@ -1030,7 +1635,7 @@ void paint(Realm::Internals& in, ContextObject& context, svg::Mask const& covera
         converted.color = color_in(surface.space, style.color, style.wide, style.wide_rgb);
         if (style.gradient && surface.space != PixelSpace::Srgb) {
             auto gradient = std::make_shared<canvas::Gradient>(*style.gradient);
-            for (canvas::ColorStop& stop : gradient->stops)
+            for (canvas::ColorStop& stop : gradient->drawn)
                 stop.color = color_in(surface.space, stop.color);
             converted.gradient = std::move(gradient);
         }
@@ -1041,7 +1646,7 @@ void paint(Realm::Internals& in, ContextObject& context, svg::Mask const& covera
         }
         canvas::paint_mask(surface, coverage, converted, draw_state_in(surface.space, context.state));
     }
-    touched(in, *context.owner);
+    drawn_on(in, context);
 }
 
 // The style's picture, if it has one, taints the canvas when it is of
@@ -1284,6 +1889,185 @@ bool resolved_rtl(Realm::Internals& in, ContextObject& context)
     return element && dom::directionality(*element) == dom::Directionality::Rtl;
 }
 
+constexpr std::pair<std::string_view, canvas::TextLayout::Align> align_names[] = {
+    { "start", canvas::TextLayout::Align::Start },
+    { "end", canvas::TextLayout::Align::End },
+    { "left", canvas::TextLayout::Align::Left },
+    { "right", canvas::TextLayout::Align::Right },
+    { "center", canvas::TextLayout::Align::Center },
+};
+constexpr std::pair<std::string_view, canvas::TextLayout::Baseline> baseline_names[] = {
+    { "top", canvas::TextLayout::Baseline::Top },
+    { "hanging", canvas::TextLayout::Baseline::Hanging },
+    { "middle", canvas::TextLayout::Baseline::Middle },
+    { "alphabetic", canvas::TextLayout::Baseline::Alphabetic },
+    { "ideographic", canvas::TextLayout::Baseline::Ideographic },
+    { "bottom", canvas::TextLayout::Baseline::Bottom },
+};
+
+template<typename Names, typename Value>
+std::string_view name_among(Names const& names, Value value)
+{
+    for (auto const& [name, one] : names) {
+        if (one == value)
+            return name;
+    }
+    return {};
+}
+
+// The state's text styles as a run is laid out in them now.
+canvas::TextLayout layout_of_state(Realm::Internals& in, ContextObject& context)
+{
+    canvas::TextLayout layout = context.state.text;
+    layout.rtl = resolved_rtl(in, context);
+    layout.language = context.state.lang;
+    if (layout.language == "inherit") {
+        layout.language.clear();
+        dom::Element* const element = canvas_element(*context.owner);
+        // The nearest lang around it; a canvas in no tree has the document's.
+        dom::Node const* node = element ? static_cast<dom::Node const*>(element) : in.document ? document_element(*in.document) : nullptr;
+        for (; node; node = node->parent_or_host()) {
+            dom::Attr const* const lang = node->is_element() ? static_cast<dom::Element const&>(*node).find_attribute("lang") : nullptr;
+            if (lang) {
+                layout.language = lang->value;
+                break;
+            }
+        }
+    }
+    return layout;
+}
+
+// A member of an options dictionary: its value, or undefined for one that
+// is not there. False with an exception pending.
+bool option_of(js::Interpreter& interp, js::Value const& options, std::string_view name, js::Value& value)
+{
+    if (!options.is_object())
+        return true;
+    std::optional<js::Value> const got = interp.get(*options.as_object(), interp.key(name));
+    if (!got)
+        return false;
+    value = *got;
+    interp.root(value);
+    return true;
+}
+
+// An option that is one of a few words; a TypeError for any other.
+template<typename Names, typename Value>
+bool word_option(Realm::Internals& in, js::Value const& options, std::string_view name, Names const& names, Value& value)
+{
+    js::Value given;
+    if (!option_of(in.interpreter, options, name, given))
+        return false;
+    if (given.is_undefined())
+        return true;
+    std::optional<std::string> const text = in.to_utf8(given);
+    if (!text)
+        return false;
+    for (auto const& [word, one] : names) {
+        if (word == *text) {
+            value = one;
+            return true;
+        }
+    }
+    in.interpreter.throw_type_error("The provided value '" + *text + "' is not a valid '" + std::string(name) + "'.");
+    return false;
+}
+
+bool number_option(Realm::Internals& in, js::Value const& options, std::string_view name, double& value)
+{
+    js::Value given;
+    if (!option_of(in.interpreter, options, name, given))
+        return false;
+    if (given.is_undefined())
+        return true;
+    std::optional<double> const number = in.interpreter.to_number(given);
+    if (!number)
+        return false;
+    if (!std::isfinite(*number)) {
+        in.interpreter.throw_type_error("The provided double value is non-finite.");
+        return false;
+    }
+    value = *number;
+    return true;
+}
+
+// How far right of a piece's left edge the point an alignment names is.
+double aligned_at(canvas::TextLayout::Align align, bool rtl, double width)
+{
+    using Align = canvas::TextLayout::Align;
+    if (align == Align::Center)
+        return width / 2;
+    return align == Align::Right || align == (rtl ? Align::Start : Align::End) ? width : 0;
+}
+
+// The two code unit indexes of a TextMetrics method, as characters of its
+// text: whole numbers no less than zero (a TypeError else) and within the
+// text (an IndexSizeError else), the start short of its end when `inside`.
+std::optional<canvas::TextRange> text_range(Realm::Internals& in, MeasuredText const& text, js::Value const& start, js::Value const& end, bool inside)
+{
+    std::size_t units[2] = {};
+    std::size_t i = 0;
+    for (js::Value const& value : { start, end }) {
+        std::optional<double> const number = in.interpreter.to_number(value);
+        if (!number)
+            return std::nullopt;
+        if (!std::isfinite(*number) || std::trunc(*number) < 0 || *number > 4294967295.0) {
+            in.interpreter.throw_type_error("The index is outside the range of an unsigned long.");
+            return std::nullopt;
+        }
+        units[i++] = static_cast<std::size_t>(*number);
+    }
+    std::size_t const length = text.units();
+    if (units[0] > length || units[1] > length || (inside && units[0] == length)) {
+        in.throw_dom_exception("IndexSizeError", "The index is not in the text.");
+        return std::nullopt;
+    }
+    canvas::TextRange range { text.character_at(units[0]), text.character_at(units[1]) };
+    // An end inside a character takes that character in.
+    if (units[1] > units[0] && text.unit_of(range.to) < units[1])
+        ++range.to;
+    return range;
+}
+
+Native draw_text_cluster(Realm::Internals& in, ContextObject& context, Args args, bool stroke, std::string_view method)
+{
+    js::Interpreter& interp = in.interpreter;
+    if (args.size() < 3)
+        return not_enough(interp, method, "CanvasRenderingContext2D", 3, args.size());
+    auto const* const cluster = object_as<TextClusterObject>(args[0]);
+    if (!cluster)
+        return interp.throw_type_error("Failed to execute '" + std::string(method) + "': parameter 1 is not of type 'TextCluster'.");
+    std::optional<std::vector<double>> const xy = numbers_of(interp, args, 1, 2);
+    if (!xy)
+        return std::nullopt;
+    js::Value const options = js::argument(args, 3);
+    if (!options.is_nullish() && !options.is_object())
+        return interp.throw_type_error("Failed to execute '" + std::string(method) + "': The provided value is not of type 'TextClusterOptions'.");
+    canvas::TextLayout::Align align = cluster->align;
+    canvas::TextLayout::Baseline baseline = cluster->baseline;
+    double x = cluster->x;
+    double y = cluster->y;
+    if (!word_option(in, options, "align", align_names, align) || !word_option(in, options, "baseline", baseline_names, baseline)
+        || !number_option(in, options, "x", x) || !number_option(in, options, "y", y))
+        return std::nullopt;
+    if (!all_finite(*xy))
+        return js::Value::undefined();
+    MeasuredText const& text = *cluster->text;
+    Surface& surface = drawing_on(in, context);
+    std::optional<double> const pen = stroke ? std::optional<double>(context.state.pen.width) : std::nullopt;
+    svg::Mask coverage;
+    with_page_fonts(in, [&] {
+        // The whole text put where this piece of it lands on its point.
+        double const across = x - aligned_at(align, text.layout.rtl, cluster->right - cluster->left) - cluster->left;
+        double const down = y + canvas::baseline_above_alphabetic(text.font, baseline) - canvas::baseline_above_alphabetic(text.font, text.layout.baseline);
+        coverage = canvas::text_coverage(surface, text.text, text.font, text.layout, (*xy)[0] + across, (*xy)[1] + down, std::nullopt,
+            context.state.draw.transform, pen, &context.state.draw, cluster->part);
+    });
+    paint(in, context, coverage, stroke ? context.state.stroke : context.state.fill);
+    note_style_origin(context, stroke ? context.state.stroke_object : context.state.fill_object);
+    return js::Value::undefined();
+}
+
 Native draw_text(Realm::Internals& in, ContextObject& context, Args args, bool stroke, std::string_view method)
 {
     js::Interpreter& interp = in.interpreter;
@@ -1304,14 +2088,13 @@ Native draw_text(Realm::Internals& in, ContextObject& context, Args args, bool s
     }
     if (!all_finite(*xy) || (max_width && !std::isfinite(*max_width)))
         return js::Value::undefined();
-    canvas::TextLayout layout = context.state.text;
-    layout.rtl = resolved_rtl(in, context);
-    Surface& surface = surface_of(*context.owner);
+    canvas::TextLayout const layout = layout_of_state(in, context);
+    Surface& surface = drawing_on(in, context);
     std::optional<double> const pen = stroke ? std::optional<double>(context.state.pen.width) : std::nullopt;
     svg::Mask coverage;
     with_page_fonts(in, [&] {
         coverage = canvas::text_coverage(surface, *text, context.state.font, layout, (*xy)[0], (*xy)[1], max_width,
-            context.state.draw.transform, pen);
+            context.state.draw.transform, pen, &context.state.draw);
     });
     paint(in, context, coverage, stroke ? context.state.stroke : context.state.fill);
     note_style_origin(context, stroke ? context.state.stroke_object : context.state.fill_object);
@@ -1374,25 +2157,24 @@ Native set_style(Realm::Internals& in, ContextObject& context, js::Value const& 
         object = value;
         return js::Value::undefined();
     }
-    std::optional<std::string> const text = in.to_utf8(value);
+    std::optional<std::string> const text = color_input_text(in, value);
     if (!text)
         return std::nullopt;
-    std::optional<Color> const color = parse_canvas_color(in, *text, canvas_element(*context.owner));
+    std::optional<CanvasColor> const color = parse_style_color(in, *text, canvas_element(*context.owner));
     if (!color)
         return js::Value::undefined();
     style = canvas::Style {};
-    style.color = *color;
+    style.color = color->color;
     // A color sRGB cannot hold keeps its components as written, for a
     // canvas whose bitmap can.
-    if (std::optional<css::ColorF> const wide = css::parse_color_text_wide(*text)) {
-        if (wide->r < 0 || wide->r > 1 || wide->g < 0 || wide->g > 1 || wide->b < 0 || wide->b > 1) {
-            style.wide = true;
-            style.wide_rgb[0] = static_cast<float>(wide->r);
-            style.wide_rgb[1] = static_cast<float>(wide->g);
-            style.wide_rgb[2] = static_cast<float>(wide->b);
-        }
+    css::ColorF const& exact = color->exact;
+    if (exact.r < 0 || exact.r > 1 || exact.g < 0 || exact.g > 1 || exact.b < 0 || exact.b > 1) {
+        style.wide = true;
+        style.wide_rgb[0] = static_cast<float>(exact.r);
+        style.wide_rgb[1] = static_cast<float>(exact.g);
+        style.wide_rgb[2] = static_cast<float>(exact.b);
     }
-    object = js::Value::undefined();
+    object = color->text.empty() ? js::Value::undefined() : in.string(color->text);
     return js::Value::undefined();
 }
 
@@ -1606,10 +2388,70 @@ void install_context(Realm::Internals& in, bool offscreen)
             c.stack.push_back(c.state);
         return js::Value::undefined();
     });
-    context_method(in, context, "restore", 0, [](Realm::Internals&, ContextObject& c, Args) -> Native {
+    context_method(in, context, "restore", 0, [](Realm::Internals& internals, ContextObject& c, Args) -> Native {
         if (!c.stack.empty()) {
+            if (c.stack.back().opens_layer)
+                return internals.throw_dom_exception("InvalidStateError", "Failed to execute 'restore' on 'CanvasRenderingContext2D': a layer was opened after the last save().");
             c.state = std::move(c.stack.back());
             c.stack.pop_back();
+        }
+        return js::Value::undefined();
+    });
+
+    // --- Layers ---
+    context_method(in, context, "beginLayer", 0, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
+        js::Interpreter& interp = internals.interpreter;
+        js::Value const options = js::argument(args, 0);
+        paint::FilterGraph filter;
+        if (options.is_object()) {
+            std::optional<js::Value> const given = interp.get(*options.as_object(), interp.key("filter"));
+            if (!given)
+                return std::nullopt;
+            interp.root(*given);
+            if (!layer_filter(internals, c, *given, filter))
+                return std::nullopt;
+        } else if (!options.is_nullish()) {
+            return interp.throw_type_error("Failed to execute 'beginLayer' on 'CanvasRenderingContext2D': The provided value is not of type 'BeginLayerOptions'.");
+        }
+        if (c.layers.size() >= 256)
+            return internals.throw_dom_exception("InvalidStateError", "Failed to execute 'beginLayer' on 'CanvasRenderingContext2D': too many layers are open.");
+        canvas::Transform const& t = c.state.draw.transform;
+        OpenLayer layer;
+        layer.dropped = !t.inverse();
+        layer.filter = paint::transformed(std::move(filter), t.a, t.b, t.c, t.d);
+        layer.surface = canvas::make_layer(drawing_on(internals, c), layer.filter, c.state.draw);
+        c.stack.push_back(c.state);
+        c.stack.back().opens_layer = true;
+        c.layers.push_back(std::move(layer));
+        // Inside, everything the layer is drawn by starts afresh.
+        c.state.filter = "none";
+        c.state.filter_object = js::Value::undefined();
+        c.state.shadow_wide = false;
+        canvas::DrawState& draw = c.state.draw;
+        canvas::DrawState const plain;
+        draw.global_alpha = plain.global_alpha;
+        draw.composite = plain.composite;
+        draw.shadow_offset_x = plain.shadow_offset_x;
+        draw.shadow_offset_y = plain.shadow_offset_y;
+        draw.shadow_blur = plain.shadow_blur;
+        draw.shadow_color = plain.shadow_color;
+        draw.clip = nullptr;
+        draw.clip_rect = std::nullopt;
+        draw.filter = nullptr;
+        return js::Value::undefined();
+    });
+    context_method(in, context, "endLayer", 0, [](Realm::Internals& internals, ContextObject& c, Args) -> Native {
+        if (c.layers.empty() || c.stack.empty() || !c.stack.back().opens_layer)
+            return internals.throw_dom_exception("InvalidStateError", "Failed to execute 'endLayer' on 'CanvasRenderingContext2D': no layer was opened after the last save().");
+        OpenLayer const layer = std::move(c.layers.back());
+        c.layers.pop_back();
+        c.state = std::move(c.stack.back());
+        c.stack.pop_back();
+        c.state.opens_layer = false;
+        if (!layer.dropped) {
+            Surface& under = drawing_on(internals, c);
+            canvas::draw_layer(under, layer.surface, layer.filter, draw_state_in(under.space, c.state));
+            drawn_on(internals, c);
         }
         return js::Value::undefined();
     });
@@ -1859,12 +2701,24 @@ void install_context(Realm::Internals& in, bool offscreen)
             return js::Value::undefined();
         });
     context_attribute(
-        in, context, "filter", [](Realm::Internals& internals, ContextObject& c) -> Native { return internals.string(c.state.filter); },
+        in, context, "filter", [](Realm::Internals& internals, ContextObject& c) -> Native {
+            return c.state.filter_object.is_undefined() ? Native(internals.string(c.state.filter)) : Native(c.state.filter_object);
+        },
         [](Realm::Internals& internals, ContextObject& c, js::Value const& value) -> Native {
+            if (auto const* const object = object_as<CanvasFilterObject>(value)) {
+                c.state.filter_object = value;
+                c.state.filter = "none";
+                c.state.draw.filter = object->graph;
+                return js::Value::undefined();
+            }
             std::optional<std::string> const text = internals.to_utf8(value);
             if (!text)
                 return std::nullopt;
+            // Kept as it was written; what is not a filter changes nothing.
+            if (!css::parse_filter_text(*text, c.state.font.size, Color { 0, 0, 0, 255 }))
+                return js::Value::undefined();
             c.state.filter = *text;
+            c.state.filter_object = js::Value::undefined();
             return js::Value::undefined();
         });
 
@@ -1885,15 +2739,15 @@ void install_context(Realm::Internals& in, bool offscreen)
     rect_method("clearRect", [](Realm::Internals& internals, ContextObject& c, double x, double y, double w, double h) {
         if (w == 0 || h == 0)
             return;
-        canvas::clear_rect(surface_of(*c.owner), x, y, w, h, c.state.draw);
-        touched(internals, *c.owner);
+        canvas::clear_rect(target_of(c), x, y, w, h, c.state.draw);
+        drawn_on(internals, c);
     });
     rect_method("fillRect", [](Realm::Internals& internals, ContextObject& c, double x, double y, double w, double h) {
         if (w == 0 || h == 0)
             return;
         canvas::PathBuilder rectangle;
         rectangle.rect(c.state.draw.transform, x, y, w, h);
-        paint(internals, c, canvas::fill_coverage(surface_of(*c.owner), rectangle.path, svg::FillRule::NonZero, &c.state.draw), c.state.fill);
+        paint(internals, c, canvas::fill_coverage(drawing_on(internals, c), rectangle.path, svg::FillRule::NonZero, &c.state.draw), c.state.fill);
         note_style_origin(c, c.state.fill_object);
     });
     rect_method("strokeRect", [](Realm::Internals& internals, ContextObject& c, double x, double y, double w, double h) {
@@ -1903,7 +2757,7 @@ void install_context(Realm::Internals& in, bool offscreen)
         // out and back, joined at both ends and never capped.
         canvas::PathBuilder rectangle;
         rectangle.rect(c.state.draw.transform, x, y, w, h);
-        paint(internals, c, canvas::stroke_coverage(surface_of(*c.owner), rectangle.path, c.state.pen, c.state.draw), c.state.stroke);
+        paint(internals, c, canvas::stroke_coverage(drawing_on(internals, c), rectangle.path, c.state.pen, c.state.draw), c.state.stroke);
         note_style_origin(c, c.state.stroke_object);
     });
 
@@ -1917,13 +2771,13 @@ void install_context(Realm::Internals& in, bool offscreen)
         std::optional<svg::FillRule> const rule = fill_rule_of(internals, js::argument(args, target.next));
         if (!rule)
             return std::nullopt;
-        paint(internals, c, canvas::fill_coverage(surface_of(*c.owner), *target.path, *rule, &c.state.draw), c.state.fill);
+        paint(internals, c, canvas::fill_coverage(drawing_on(internals, c), *target.path, *rule, &c.state.draw), c.state.fill);
         note_style_origin(c, c.state.fill_object);
         return js::Value::undefined();
     });
     context_method(in, context, "stroke", 0, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
         PathArgument const target = path_argument(c, args);
-        paint(internals, c, canvas::stroke_coverage(surface_of(*c.owner), *target.path, c.state.pen, c.state.draw), c.state.stroke);
+        paint(internals, c, canvas::stroke_coverage(drawing_on(internals, c), *target.path, c.state.pen, c.state.draw), c.state.stroke);
         note_style_origin(c, c.state.stroke_object);
         return js::Value::undefined();
     });
@@ -1932,7 +2786,7 @@ void install_context(Realm::Internals& in, bool offscreen)
         std::optional<svg::FillRule> const rule = fill_rule_of(internals, js::argument(args, target.next));
         if (!rule)
             return std::nullopt;
-        c.state.draw.clip = canvas::intersect_clip(surface_of(*c.owner), c.state.draw.clip, *target.path, *rule);
+        canvas::narrow_clip(target_of(c), c.state.draw, *target.path, *rule);
         return js::Value::undefined();
     });
     context_method(in, context, "isPointInPath", 2, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
@@ -2079,13 +2933,15 @@ void install_context(Realm::Internals& in, bool offscreen)
             // Relative sizes are against the canvas's own font size while it
             // is in the document, else against 10px (HTML section4.12.5.1.4).
             float parent_size = 10;
+            css::ComputedStyle const* around = nullptr;
             dom::Element* element = canvas_element(*c.owner);
             if (element && internals.hooks.computed_style && &element->root() == internals.document) {
-                if (css::ComputedStyle const* style = internals.hooks.computed_style(*element))
-                    parent_size = style->font_size;
+                around = internals.hooks.computed_style(*element);
+                if (around)
+                    parent_size = around->font_size;
             }
             std::optional<css::FontShorthandValue> parsed;
-            with_page_fonts(internals, [&] { parsed = css::parse_font_shorthand_text(*text, parent_size); });
+            with_page_fonts(internals, [&] { parsed = css::parse_font_shorthand_text(*text, parent_size, around); });
             if (!parsed)
                 return js::Value::undefined();
             for (std::string const& family : parsed->families) {
@@ -2147,7 +3003,8 @@ void install_context(Realm::Internals& in, bool offscreen)
         [](ContextObject const& c) { return c.state.font_kerning; },
         [](ContextObject& c, std::string const& v) {
             c.state.font_kerning = v;
-            c.state.text.kerning = v != "none";
+            using Kerning = canvas::TextLayout::Kerning;
+            c.state.text.kerning = v == "none" ? Kerning::None : v == "normal" ? Kerning::Normal : Kerning::Auto;
         });
     enum_attribute(in, context, "fontStretch",
         { "ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded" },
@@ -2165,7 +3022,13 @@ void install_context(Realm::Internals& in, bool offscreen)
     enum_attribute(in, context, "fontVariantCaps",
         { "normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps" },
         [](ContextObject const& c) { return c.state.font_variant_caps; },
-        [](ContextObject& c, std::string const& v) { c.state.font_variant_caps = v; });
+        [](ContextObject& c, std::string const& v) {
+            using Caps = text::CapsVariant;
+            c.state.font_variant_caps = v;
+            c.state.text.caps = v == "small-caps" ? Caps::SmallCaps : v == "all-small-caps" ? Caps::AllSmallCaps
+                : v == "petite-caps" ? Caps::PetiteCaps : v == "all-petite-caps" ? Caps::AllPetiteCaps
+                : v == "unicase" ? Caps::Unicase : v == "titling-caps" ? Caps::TitlingCaps : Caps::Normal;
+        });
     enum_attribute(in, context, "textRendering", { "auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision" },
         [](ContextObject const& c) { return c.state.text_rendering; },
         [](ContextObject& c, std::string const& v) { c.state.text_rendering = v; });
@@ -2213,11 +3076,16 @@ void install_context(Realm::Internals& in, bool offscreen)
         std::optional<std::u32string> const text = text_argument(internals, args[0]);
         if (!text)
             return std::nullopt;
-        canvas::TextLayout layout = c.state.text;
-        layout.rtl = resolved_rtl(internals, c);
+        auto measured = std::make_shared<MeasuredText const>(MeasuredText { *text, c.state.font, layout_of_state(internals, c) });
         canvas::TextMeasure measure;
-        with_page_fonts(internals, [&] { measure = canvas::measure_text(*text, c.state.font, layout); });
-        return js::Value::object(internals.interpreter.heap().allocate<TextMetricsObject>(internals.prototype("TextMetrics"), measure));
+        with_page_fonts(internals, [&] { measure = canvas::measure_text(measured->text, measured->font, measured->layout); });
+        return js::Value::object(internals.interpreter.heap().allocate<TextMetricsObject>(internals.prototype("TextMetrics"), measure, std::move(measured)));
+    });
+    context_method(in, context, "fillTextCluster", 3, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
+        return draw_text_cluster(internals, c, args, false, "fillTextCluster");
+    });
+    context_method(in, context, "strokeTextCluster", 3, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
+        return draw_text_cluster(internals, c, args, true, "strokeTextCluster");
     });
 
     // --- Images ---
@@ -2316,11 +3184,11 @@ void install_context(Realm::Internals& in, bool offscreen)
         }
         if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
             return js::Value::undefined();
-        canvas::draw_image(surface_of(*c.owner), source, sx, sy, sw, sh, dx, dy, dw, dh,
-            draw_state_in(surface_of(*c.owner).space, c.state));
+        Surface& onto = drawing_on(internals, c);
+        canvas::draw_image(onto, source, sx, sy, sw, sh, dx, dy, dw, dh, draw_state_in(onto.space, c.state));
         if (!picture.origin_clean)
             c.owner->origin_clean = false;
-        touched(internals, *c.owner);
+        drawn_on(internals, c);
         return js::Value::undefined();
     });
 
@@ -2382,6 +3250,8 @@ void install_context(Realm::Internals& in, bool offscreen)
             sy += sh;
             sh = -sh;
         }
+        if (!c.layers.empty())
+            return throw_layers_open(internals, "getImageData");
         std::optional<ImageDataObject*> const made = new_image_data(internals, static_cast<int>(sw), static_cast<int>(sh));
         if (!made)
             return std::nullopt;
@@ -2430,6 +3300,8 @@ void install_context(Realm::Internals& in, bool offscreen)
                 return std::nullopt;
             v[i - 1] = *n;
         }
+        if (!c.layers.empty())
+            return throw_layers_open(internals, "putImageData");
         std::size_t length = 0;
         std::uint8_t const* data = image_data_bytes(*image, length);
         if (!data && image->width * image->height > 0)
@@ -2516,12 +3388,61 @@ void install_gradient_pattern_path(Realm::Internals& in)
             return interp.throw_type_error("Failed to execute 'addColorStop' on 'CanvasGradient': The provided double value is non-finite.");
         if (*offset < 0 || *offset > 1)
             return internals.throw_dom_exception("IndexSizeError", "The provided value (" + number_text(*offset) + ") is outside the range (0.0, 1.0).");
-        std::optional<Color> const color = parse_canvas_color(internals, *text, nullptr);
+        std::optional<CanvasColor> const color = parse_style_color(internals, *text, nullptr);
         if (!color)
             return internals.throw_dom_exception("SyntaxError", "The value provided ('" + *text + "') could not be parsed as a color.");
-        self->gradient->add_stop(*offset, *color);
+        self->gradient->add_stop(*offset, color->color, color->exact, color->modern);
         return js::Value::undefined();
     });
+    // The space the stops' colors are mixed in, and how a hue goes round
+    // there. A name that is none of them changes nothing.
+    static constexpr std::string_view spaces[] = { "srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65",
+        "lab", "lch", "oklab", "oklch", "hsl", "hwb", "xyz" };
+    static constexpr std::string_view hues[] = { "shorter", "longer", "increasing", "decreasing" };
+    define_getter(in, *gradient, "colorInterpolationMethod",
+        [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            auto const* self = object_as<GradientObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            canvas::Gradient const& g = *self->gradient;
+            css::InterpolationSpace const space = g.space.value_or(g.modern ? css::InterpolationSpace::Oklab : css::InterpolationSpace::Srgb);
+            return internals_of(interp).string(spaces[static_cast<std::size_t>(space)]);
+        },
+        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            auto* self = object_as<GradientObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!name)
+                return std::nullopt;
+            auto const found = std::ranges::find(spaces, *name);
+            if (found != std::end(spaces)) {
+                self->gradient->space = *name == "xyz" ? css::InterpolationSpace::XyzD65 : static_cast<css::InterpolationSpace>(found - std::begin(spaces));
+                self->gradient->settle();
+            }
+            return js::Value::undefined();
+        });
+    define_getter(in, *gradient, "hueInterpolationMethod",
+        [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            auto const* self = object_as<GradientObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            return internals_of(interp).string(hues[static_cast<std::size_t>(self->gradient->hue)]);
+        },
+        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            auto* self = object_as<GradientObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!name)
+                return std::nullopt;
+            auto const found = std::ranges::find(hues, *name);
+            if (found != std::end(hues)) {
+                self->gradient->hue = static_cast<css::HueInterpolation>(found - std::begin(hues));
+                self->gradient->settle();
+            }
+            return js::Value::undefined();
+        });
 
     js::Object* pattern = define_interface(in, "CanvasPattern", nullptr);
     define_operation(interpreter, *pattern, "setTransform", 0, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
@@ -2536,6 +3457,20 @@ void install_gradient_pattern_path(Realm::Internals& in)
             self->pattern->transform = t;
         return js::Value::undefined();
     });
+
+    define_interface(in, "CanvasFilter", nullptr,
+        [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            if (args.empty())
+                return interp.throw_type_error("Failed to construct 'CanvasFilter': 1 argument required, but only 0 present.");
+            if (!args[0].is_object())
+                return interp.throw_type_error("Failed to construct 'CanvasFilter': The provided value is not of type '(CanvasFilterPrimitive or sequence)'.");
+            auto graph = std::make_shared<paint::FilterGraph>();
+            if (!read_primitives(internals, nullptr, args[0], *graph))
+                return std::nullopt;
+            return js::Value::object(interp.heap().allocate<CanvasFilterObject>(internals.prototype("CanvasFilter"), std::move(graph)));
+        },
+        1);
 
     js::Object* path = define_interface(in, "Path2D", nullptr,
         [](js::Interpreter& interp, Args args, js::Object*) -> Native {
@@ -2604,6 +3539,180 @@ void install_gradient_pattern_path(Realm::Internals& in)
             return js::Value::number(self->measure.*field);
         });
     }
+    auto const metrics_method = [&in, metrics](std::string_view name, int length, auto run) {
+        define_operation(in.interpreter, *metrics, name, length, [run](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            auto* self = object_as<TextMetricsObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            js::Interpreter::Roots const roots(interp);
+            return run(internals_of(interp), *self, args);
+        });
+    };
+    metrics_method("getSelectionRects", 2, [](Realm::Internals& internals, TextMetricsObject& self, Args args) -> Native {
+        if (args.size() < 2)
+            return not_enough(internals.interpreter, "getSelectionRects", "TextMetrics", 2, args.size());
+        std::optional<canvas::TextRange> const range = text_range(internals, *self.text, args[0], args[1], false);
+        if (!range)
+            return std::nullopt;
+        canvas::TextEdges edges;
+        with_page_fonts(internals, [&] { edges = canvas::text_edges(self.text->text, self.text->font, self.text->layout); });
+        js::ArrayObject* const rects = internals.interpreter.new_array();
+        internals.interpreter.root(js::Value::object(rects));
+        double const top = -self.measure.font_ascent;
+        double const height = self.measure.font_ascent + self.measure.font_descent;
+        std::size_t const count = edges.left.size();
+        if (range->from >= range->to) {
+            // Nothing selected: the caret's place. Between characters that
+            // only direct the text there is none.
+            std::u32string const& text = self.text->text;
+            if (range->to < text.size() && is_default_ignorable(text[range->to]) && (range->to == 0 || is_default_ignorable(text[range->to - 1])))
+                return js::Value::object(rects);
+            double at = 0;
+            if (count > 0) {
+                std::size_t const next = std::min(range->to, count - 1);
+                at = (range->to < count) != edges.right_to_left[next] ? edges.left[next] : edges.right[next];
+            }
+            rects->push(make_rect(internals, at, top, 0, height));
+            return js::Value::object(rects);
+        }
+        // One for each stretch that reads one way.
+        for (std::size_t from = range->from; from < range->to;) {
+            // What only says which way text goes has no place of its own.
+            if (edges.left[from] == edges.right[from] && is_default_ignorable(self.text->text[from])) {
+                ++from;
+                continue;
+            }
+            std::size_t to = from;
+            double left = edges.left[from];
+            double right = edges.right[from];
+            for (; to < range->to && edges.right_to_left[to] == edges.right_to_left[from]; ++to) {
+                left = std::min(left, edges.left[to]);
+                right = std::max(right, edges.right[to]);
+            }
+            rects->push(make_rect(internals, left, top, right - left, height));
+            from = to;
+        }
+        return js::Value::object(rects);
+    });
+    metrics_method("getActualBoundingBox", 2, [](Realm::Internals& internals, TextMetricsObject& self, Args args) -> Native {
+        if (args.size() < 2)
+            return not_enough(internals.interpreter, "getActualBoundingBox", "TextMetrics", 2, args.size());
+        std::optional<canvas::TextRange> const range = text_range(internals, *self.text, args[0], args[1], true);
+        if (!range)
+            return std::nullopt;
+        canvas::TextMeasure ink;
+        with_page_fonts(internals, [&] { ink = canvas::measure_ink(self.text->text, self.text->font, self.text->layout, *range); });
+        return make_rect(internals, -ink.actual_left, -ink.actual_ascent, ink.actual_left + ink.actual_right, ink.actual_ascent + ink.actual_descent);
+    });
+    metrics_method("getIndexFromOffset", 1, [](Realm::Internals& internals, TextMetricsObject& self, Args args) -> Native {
+        if (args.empty())
+            return not_enough(internals.interpreter, "getIndexFromOffset", "TextMetrics", 1, 0);
+        std::optional<double> const offset = internals.interpreter.to_number(args[0]);
+        if (!offset)
+            return std::nullopt;
+        if (!std::isfinite(*offset))
+            return internals.interpreter.throw_type_error("The provided double value is non-finite.");
+        canvas::TextEdges edges;
+        with_page_fonts(internals, [&] { edges = canvas::text_edges(self.text->text, self.text->font, self.text->layout); });
+        // The nearest place a caret stops at, the first of two as near.
+        std::size_t best = 0;
+        double nearest = std::numeric_limits<double>::infinity();
+        bool within = false;
+        std::vector<std::size_t> const& starts = edges.cluster_starts;
+        for (std::size_t i = 0; i < starts.size(); ++i) {
+            std::size_t const from = starts[i];
+            std::size_t const to = i + 1 < starts.size() ? starts[i + 1] : edges.left.size();
+            if (from >= edges.left.size() || to <= from)
+                continue;
+            double left = edges.left[from];
+            double right = edges.right[from];
+            for (std::size_t k = from; k < to; ++k) {
+                left = std::min(left, edges.left[k]);
+                right = std::max(right, edges.right[k]);
+            }
+            bool const rtl = edges.right_to_left[from];
+            for (auto const& [place, character] : { std::pair { rtl ? right : left, from }, std::pair { rtl ? left : right, to } }) {
+                // Of two as near, the one of the cluster the point is in.
+                double const distance = std::abs(place - *offset);
+                bool const inside = *offset >= left && *offset < right;
+                if (distance < nearest || (distance == nearest && inside && !within)) {
+                    within = inside;
+                    nearest = distance;
+                    best = character;
+                }
+            }
+        }
+        return js::Value::number(static_cast<double>(self.text->unit_of(best)));
+    });
+    metrics_method("getTextClusters", 0, [](Realm::Internals& internals, TextMetricsObject& self, Args args) -> Native {
+        js::Interpreter& interp = internals.interpreter;
+        canvas::TextRange range { 0, self.text->text.size() };
+        js::Value options = js::argument(args, 0);
+        if (args.size() >= 2) {
+            std::optional<canvas::TextRange> const asked = text_range(internals, *self.text, args[0], args[1], true);
+            if (!asked)
+                return std::nullopt;
+            range = *asked;
+            options = js::argument(args, 2);
+        }
+        if (!options.is_nullish() && !options.is_object())
+            return interp.throw_type_error("Failed to execute 'getTextClusters' on 'TextMetrics': The provided value is not of type 'TextClusterOptions'.");
+        canvas::TextLayout const& layout = self.text->layout;
+        canvas::TextLayout::Align align = layout.align;
+        canvas::TextLayout::Baseline baseline = layout.baseline;
+        if (!word_option(internals, options, "align", align_names, align) || !word_option(internals, options, "baseline", baseline_names, baseline))
+            return std::nullopt;
+        canvas::TextEdges edges;
+        double y = 0;
+        with_page_fonts(internals, [&] {
+            edges = canvas::text_edges(self.text->text, self.text->font, layout);
+            y = canvas::baseline_above_alphabetic(self.text->font, layout.baseline) - canvas::baseline_above_alphabetic(self.text->font, baseline);
+        });
+        js::ArrayObject* const clusters = interp.new_array();
+        interp.root(js::Value::object(clusters));
+        for (std::size_t i = 0; i < edges.cluster_starts.size(); ++i) {
+            canvas::TextRange const part { edges.cluster_starts[i], i + 1 < edges.cluster_starts.size() ? edges.cluster_starts[i + 1] : edges.left.size() };
+            if (part.to <= range.from || part.from >= range.to || part.to <= part.from)
+                continue;
+            auto* const cluster = interp.heap().allocate<TextClusterObject>(internals.prototype("TextCluster"));
+            clusters->push(js::Value::object(cluster));
+            cluster->text = self.text;
+            cluster->part = part;
+            cluster->left = edges.left[part.from];
+            cluster->right = edges.right[part.from];
+            for (std::size_t k = part.from; k < part.to; ++k) {
+                cluster->left = std::min(cluster->left, edges.left[k]);
+                cluster->right = std::max(cluster->right, edges.right[k]);
+            }
+            cluster->align = align;
+            cluster->baseline = baseline;
+            cluster->x = cluster->left + aligned_at(align, layout.rtl, cluster->right - cluster->left);
+            cluster->y = y;
+        }
+        return js::Value::object(clusters);
+    });
+
+    js::Object* cluster = define_interface(in, "TextCluster", nullptr);
+    auto const cluster_getter = [&in, cluster](char const* name, auto read) {
+        define_getter(in, *cluster, name, [read](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            auto const* const self = object_as<TextClusterObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            return read(internals_of(interp), *self);
+        });
+    };
+    cluster_getter("x", [](Realm::Internals&, TextClusterObject const& self) -> Native { return js::Value::number(self.x); });
+    cluster_getter("y", [](Realm::Internals&, TextClusterObject const& self) -> Native { return js::Value::number(self.y); });
+    cluster_getter("start", [](Realm::Internals&, TextClusterObject const& self) -> Native {
+        return js::Value::number(static_cast<double>(self.text->unit_of(self.part.from)));
+    });
+    cluster_getter("end", [](Realm::Internals&, TextClusterObject const& self) -> Native {
+        return js::Value::number(static_cast<double>(self.text->unit_of(self.part.to)));
+    });
+    cluster_getter("align", [](Realm::Internals& internals, TextClusterObject const& self) -> Native { return internals.string(name_among(align_names, self.align)); });
+    cluster_getter("baseline", [](Realm::Internals& internals, TextClusterObject const& self) -> Native {
+        return internals.string(name_among(baseline_names, self.baseline));
+    });
 }
 
 void install_image_data(Realm::Internals& in)
@@ -3149,6 +4258,8 @@ Native to_data_url(Realm::Internals& in, dom::Element& element, Args args)
     CanvasStateObject& state = state_of(in, element);
     if (!state.origin_clean)
         return in.throw_dom_exception("SecurityError", "Tainted canvases may not be exported.");
+    if (layers_open(state))
+        return throw_layers_open(in, "toDataURL");
     bring_webgl(in, state);
     Surface const& surface = surface_of(state);
     if (surface.width == 0 || surface.height == 0)
@@ -3172,6 +4283,8 @@ Native to_blob(Realm::Internals& in, dom::Element& element, Args args)
     CanvasStateObject& state = state_of(in, element);
     if (!state.origin_clean)
         return in.throw_dom_exception("SecurityError", "Tainted canvases may not be exported.");
+    if (layers_open(state))
+        return throw_layers_open(in, "toBlob");
     bring_webgl(in, state);
     Surface const& surface = surface_of(state);
     std::vector<std::uint8_t> file;
@@ -3361,6 +4474,8 @@ void install_offscreen(Realm::Internals& in)
         CanvasStateObject& state = *self->state;
         if (!state.context && !state.bitmap_renderer)
             return internals.throw_dom_exception("InvalidStateError", "Cannot transfer an ImageBitmap from an OffscreenCanvas with no context");
+        if (layers_open(state))
+            return throw_layers_open(internals, "transferToImageBitmap");
         surface_of(state);
         std::shared_ptr<Surface const> const taken = std::exchange(state.surface, nullptr);
         js::Value const bitmap = new_image_bitmap(internals, taken, state.origin_clean);
@@ -3399,6 +4514,8 @@ void install_offscreen(Realm::Internals& in)
             return internals.throw_dom_exception("InvalidStateError", "OffscreenCanvas object is detached.");
         if (!self->state->origin_clean)
             return internals.throw_dom_exception("SecurityError", "Tainted OffscreenCanvas may not be exported.");
+        if (layers_open(*self->state))
+            return throw_layers_open(internals, "convertToBlob");
         Surface const& surface = surface_of(*self->state);
         if (surface.width == 0 || surface.height == 0)
             return internals.throw_dom_exception("IndexSizeError", "The size of the OffscreenCanvas is zero.");
@@ -3727,11 +4844,8 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
     // The picture its src, srcset, sizes and <picture> sources choose for
     // this viewport, as the host chooses one in the document.
     std::optional<ui::ImageSource> const chosen = ui::select_image_source(image, &in.base_url(), media_context(in));
-    if (!chosen) {
-        dom::Attr const* const src = image.find_attribute("src");
-        if (!src || src->value.empty())
-            return;
-    }
+    if (!chosen && !names_picture(image))
+        return;
     std::string const key = chosen ? chosen->url.serialize() : std::string();
     NodeWrapper& wrapper = wrapper_for(in, image);
     auto* picture = static_cast<PictureObject*>(wrapper.same_object("canvas picture"));
@@ -3797,6 +4911,49 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
             settle_picture(in, held->value(), broken);
         });
     });
+}
+
+void load_parsed_images(Realm::Internals& in)
+{
+    if (in.hooks.image_state)
+        return;
+    std::vector<js::Persistent> images;
+    {
+        js::Heap::NoCollect const no_collect(in.interpreter.heap());
+        auto const visit = [&](auto const& self, dom::Node& node) -> void {
+            if (node.is_element()) {
+                auto& element = static_cast<dom::Element&>(node);
+                // One a script gave its source has its load on its way.
+                // (A lazy one waits until it is near what is seen.)
+                dom::Attr const* const loading = element.find_attribute("loading");
+                bool const lazy = element.is_html("img") && loading && ascii_ci_equals(loading->value, "lazy");
+                if (!lazy && (element.is_html("img") || element.is_svg("image")) && names_picture(element) && !wrapper_for(in, element).same_object("canvas picture"))
+                    images.emplace_back(in.interpreter.heap(), js::Value::object(&wrapper_for(in, element)));
+                if (dom::ShadowRoot* const shadow = element.shadow_root())
+                    self(self, *shadow);
+            }
+            for (dom::Node* const child : node.children())
+                self(self, *child);
+        };
+        visit(visit, *in.document);
+    }
+    for (js::Persistent const& held : images) {
+        if (in.interpreter.terminated())
+            return;
+        Realm::Internals::Entry const entry(in);
+        js::Interpreter::Roots const roots(in.interpreter);
+        auto& element = static_cast<dom::Element&>(in.wrapper_of(held.value())->node());
+        std::optional<ui::ImageSource> const chosen = ui::select_image_source(element, &in.base_url(), media_context(in));
+        if (!chosen)
+            continue;
+        if (in.hooks.image_picture) {
+            // A frame's, in a page whose host loads pictures: it comes while
+            // the page goes on.
+            image_source_changed(in, element);
+            continue;
+        }
+        settle_picture(in, held.value(), fetched_picture(in, element, chosen->url).broken);
+    }
 }
 
 std::optional<ImageDataCopy> image_data_copy(js::Object const& object)

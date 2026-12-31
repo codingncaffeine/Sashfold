@@ -140,7 +140,7 @@ using Shadows = std::vector<Shadow>;
 // One function of a filter list (filter-effects-1 §11): what `filter` and
 // `backdrop-filter` are made of, applied in the order written.
 struct FilterFunction {
-    enum class Kind : std::uint8_t { Blur, Brightness, Contrast, DropShadow, Grayscale, HueRotate, Invert, Opacity, Saturate, Sepia };
+    enum class Kind : std::uint8_t { Blur, Brightness, Contrast, DropShadow, Grayscale, HueRotate, Invert, Opacity, Saturate, Sepia, Reference };
     Kind kind = Kind::Blur;
     // Blur: the standard deviation in px. Hue-rotate: degrees. The others
     // but drop-shadow: the amount as a number, 1 for 100%.
@@ -150,6 +150,8 @@ struct FilterFunction {
     float y = 0;
     Color color;
     bool current_color = true;
+    // Reference: the URL of an SVG <filter> as written.
+    std::string reference;
 
     bool operator==(FilterFunction const&) const = default;
 };

@@ -418,6 +418,9 @@ struct HostHooks {
     // top left (elementFromPoint): what the pointer there would land on, an
     // inline <svg>'s shape included; null for none.
     std::function<dom::Element const*(float client_x, float client_y)> element_from_point;
+    // The place in the document's text a caret put there goes (the text
+    // node and the code unit in it), nothing where there is no text.
+    std::function<std::optional<std::pair<dom::Node*, std::uint32_t>>(float client_x, float client_y)> caret_from_point;
     // Runs the callback with the page's own fonts (its @font-face rules) in
     // the process's font manager, and nothing else laying out meanwhile: what
     // a canvas measures and draws text through. Without it the text is

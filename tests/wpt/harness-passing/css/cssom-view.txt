@@ -250,6 +250,19 @@ css/cssom-view/htmlelement-offset-width-001.html
 	CSSOM View - 7 - element.offsetWidth detatches correctly
 css/cssom-view/idlharness.html
 	CSSPseudoElement includes GeometryUtils: member names are unique
+	CaretPosition interface object length
+	CaretPosition interface object name
+	CaretPosition interface: attribute offset
+	CaretPosition interface: attribute offsetNode
+	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "getClientRect()" with the proper type
+	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "offset" with the proper type
+	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "offsetNode" with the proper type
+	CaretPosition interface: existence and properties of interface object
+	CaretPosition interface: existence and properties of interface prototype object
+	CaretPosition interface: existence and properties of interface prototype object's "constructor" property
+	CaretPosition interface: existence and properties of interface prototype object's @@unscopables property
+	CaretPosition interface: operation getClientRect()
+	CaretPosition must be primary interface of document.caretPositionFromPoint(5, 5)
 	CharacterData includes ChildNode: member names are unique
 	CharacterData includes NonDocumentTypeChildNode: member names are unique
 	Document includes DocumentOrShadowRoot: member names are unique
@@ -259,11 +272,14 @@ css/cssom-view/idlharness.html
 	Document includes ParentNode: member names are unique
 	Document includes XPathEvaluatorBase: member names are unique
 	Document interface: attribute scrollingElement
+	Document interface: calling caretPositionFromPoint(double, double, optional CaretPositionFromPointOptions) on document with too few arguments must throw TypeError
 	Document interface: calling elementFromPoint(double, double) on document with too few arguments must throw TypeError
 	Document interface: calling elementsFromPoint(double, double) on document with too few arguments must throw TypeError
+	Document interface: document must inherit property "caretPositionFromPoint(double, double, optional CaretPositionFromPointOptions)" with the proper type
 	Document interface: document must inherit property "elementFromPoint(double, double)" with the proper type
 	Document interface: document must inherit property "elementsFromPoint(double, double)" with the proper type
 	Document interface: document must inherit property "scrollingElement" with the proper type
+	Document interface: operation caretPositionFromPoint(double, double, optional CaretPositionFromPointOptions)
 	Document interface: operation elementFromPoint(double, double)
 	Document interface: operation elementsFromPoint(double, double)
 	Element includes ChildNode: member names are unique
@@ -473,6 +489,7 @@ css/cssom-view/idlharness.html
 	Screen interface: screen must inherit property "pixelDepth" with the proper type
 	Screen interface: screen must inherit property "width" with the proper type
 	Screen must be primary interface of screen
+	Stringification of document.caretPositionFromPoint(5, 5)
 	Stringification of matchMedia("all")
 	Stringification of new MediaQueryListEvent("change")
 	Stringification of screen

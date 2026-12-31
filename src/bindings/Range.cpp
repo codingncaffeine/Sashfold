@@ -1027,4 +1027,22 @@ bool range_contains_node(dom::Range const& range, dom::Node const& node, bool pa
         && position_of(*range.end_node, range.end_offset, node, 0) == Position::After;
 }
 
+
+js::Value collapsed_range(Realm::Internals& in, dom::Node& node, std::uint32_t offset)
+{
+    auto* const range = in.interpreter.heap().allocate<RangeObject>(in.prototype("Range"), true);
+    dom::set_range(range->range(), &node, offset, &node, offset);
+    return js::Value::object(range);
+}
+
+js::Value caret_box(Realm::Internals& in, dom::Node& node, std::uint32_t offset)
+{
+    dom::Range range;
+    range.live = false;
+    dom::set_range(range, &node, offset, &node, offset);
+    std::vector<LayoutBox> const boxes = range_boxes(in, range);
+    dom::release_range(range);
+    return boxes.empty() ? js::Value::null() : make_rect(in, boxes.front());
+}
+
 }

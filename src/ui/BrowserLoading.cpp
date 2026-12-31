@@ -477,7 +477,7 @@ void Browser::Impl::take_pictures(Tab& tab, layout::ImageMap& fresh)
     for (auto& [element, image] : fresh) {
         bool const available = image.bitmap != nullptr;
         tab.images[element] = std::move(image);
-        if (!base || !element->is_html("img"))
+        if (!base || (!element->is_html("img") && !element->is_svg("image")))
             continue;
         tab.image_sources[element] = image_source_key(tab, *element, *base);
         if (tab.realm)
@@ -495,7 +495,7 @@ void Browser::Impl::forget_changed_pictures(Tab& tab)
     auto const visit = [&](auto const& self, dom::Node const& node) -> void {
         if (node.is_element()) {
             auto const& element = static_cast<dom::Element const&>(node);
-            if (element.is_html("img")) {
+            if (element.is_html("img") || element.is_svg("image")) {
                 if (auto const it = tab.image_sources.find(&element);
                     it != tab.image_sources.end() && it->second != image_source_key(tab, element, *base)) {
                     tab.images.erase(&element);
@@ -543,7 +543,7 @@ bool Browser::Impl::has_unfetched_image(dom::Node const& node, layout::ImageMap 
         // An inline SVG's <image> that names a resource is fetched too.
         if (element.is_svg("image") && !images.contains(&element)) {
             for (dom::Attr const& attribute : element.attributes()) {
-                if (attribute.local_name == "href" && !attribute.value.empty() && !attribute.value.starts_with("data:"))
+                if (attribute.local_name == "href" && !attribute.value.empty())
                     return true;
             }
         }

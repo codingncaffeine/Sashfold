@@ -519,6 +519,13 @@ void collect_text_boxes(layout::Fragment const& fragment, dom::Node const& text,
             seen.take(box.x, box.y, box.width, box.height, through);
             if (seen.any)
                 box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };
+        } else if (run.source_reversed && !out.empty() && !out.back().seen && out.back().y == box.y && out.back().height == box.height
+            && std::abs(box.x + box.width - out.back().x) < 0.02f && box.width > 0) {
+            // Right-to-left text is laid a word at a time; one stretch of it
+            // is one box all the same.
+            out.back().width += out.back().x - box.x;
+            out.back().x = box.x;
+            continue;
         }
         out.push_back(box);
     }
@@ -552,7 +559,11 @@ std::vector<LayoutBox> find_text_boxes(layout::Fragment const& root, dom::Node c
     if (!text.is_text())
         return boxes;
     std::string const& data = static_cast<dom::Text const&>(text).data;
-    collect_text_boxes(root, text, code_points_before(data, from), code_points_before(data, to), boxes);
+    // A start in the middle of a surrogate pair takes in its character.
+    std::uint32_t first = code_points_before(data, from);
+    if (from < to && first > 0 && code_points_before(data, from + 1) == first)
+        --first;
+    collect_text_boxes(root, text, first, code_points_before(data, to), boxes);
     return boxes;
 }
 
@@ -838,6 +849,7 @@ void LayoutOracle::install(HostHooks& hooks)
     hooks.computed_pseudo_style = [this](dom::Element const& element, std::string_view pseudo) { return pseudo_style(element, pseudo); };
     hooks.layout_pseudo_box = [this](dom::Element const& element, std::string_view pseudo) { return pseudo_box(element, pseudo); };
     hooks.element_from_point = [this](float x, float y) { return element_at(x, y); };
+    hooks.caret_from_point = [this](float x, float y) { return caret_at(x, y); };
     hooks.with_fonts = [this](std::function<void()> const& use) { with_fonts(use); };
     hooks.element_scroll = [this](dom::Element const& element) { return element_scroll(element); };
     hooks.scroll_element = [this](dom::Element const& element, float x, float y) { scroll_element(element, x, y); };
@@ -1174,9 +1186,13 @@ void gather_runs(layout::Fragment const& fragment, std::vector<layout::TextRun c
 std::optional<std::pair<dom::Node*, std::uint32_t>> LayoutOracle::caret_at(float x, float y, dom::Node const* within)
 {
     ensure();
-    y += m_page_applied.y;
+    return find_caret(m_layout.root, x, y + m_page_applied.y, within);
+}
+
+std::optional<std::pair<dom::Node*, std::uint32_t>> find_caret(layout::Fragment const& root, float x, float y, dom::Node const* within)
+{
     std::vector<layout::TextRun const*> all;
-    gather_runs(m_layout.root, all);
+    gather_runs(root, all);
     layout::TextRun const* hit = nullptr;
     std::size_t hit_offset = 0;
     layout::TextRun const* same_line = nullptr;

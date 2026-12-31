@@ -537,8 +537,9 @@ bool TreeBuilder::process_foreign(Token& token)
             adjust_svg_tag_name(token.tag_name);
         Element* element = insert_foreign_element(token, target_namespace);
         if (token.self_closing) {
-            (void)element;
-            pop(); // (an svg <script/> would execute here; scripting is off)
+            pop();
+            if (element && element->is_svg("script"))
+                run_parsed_script(*element);
         }
         return false;
     }
@@ -558,6 +559,7 @@ bool TreeBuilder::process_foreign(Token& token)
         }
         if (token.tag_name == "script" && node && node->is_svg("script")) {
             pop();
+            run_parsed_script(*node);
             return false;
         }
         if (!node)
@@ -1277,30 +1279,38 @@ bool TreeBuilder::mode_text(Token& token)
     Element* const popped = current_node();
     pop();
     m_mode = m_original_mode;
-    if (m_runner && popped && popped->is_html("script")) {
-        // A script from a file that another script wrote waits for that
-        // script to finish (the pending parsing-blocking script): what was
-        // written after it stays unparsed until it has run.
-        if (m_pump_depth > 1 && popped->has_attribute("src")) {
-            m_pending_scripts.push_back(popped);
-            m_paused = true;
-            return false;
-        }
-        auto const run = [this](Element& script) {
-            InputStream::ScriptMark const mark = m_tokenizer ? m_tokenizer->input().begin_script() : InputStream::ScriptMark {};
-            m_runner->run_script(script, *this);
-            if (m_tokenizer)
-                m_tokenizer->input().end_script(mark);
-        };
-        run(*popped);
-        while (m_pump_depth == 1 && !m_pending_scripts.empty()) {
-            Element* const pending = m_pending_scripts.front();
-            m_pending_scripts.erase(m_pending_scripts.begin());
-            m_paused = !m_pending_scripts.empty();
-            run(*pending);
-        }
-    }
+    if (popped && popped->is_html("script"))
+        run_parsed_script(*popped);
     return false;
+}
+
+// A script element whose end the parser has just come to, run or put in
+// line to be.
+void TreeBuilder::run_parsed_script(Element& script)
+{
+    if (!m_runner)
+        return;
+    // A script from a file that another script wrote waits for that
+    // script to finish (the pending parsing-blocking script): what was
+    // written after it stays unparsed until it has run.
+    if (m_pump_depth > 1 && (script.is_html("script") ? script.has_attribute("src") : script.has_attribute("href") || script.has_attribute("xlink:href"))) {
+        m_pending_scripts.push_back(&script);
+        m_paused = true;
+        return;
+    }
+    auto const run = [this](Element& one) {
+        InputStream::ScriptMark const mark = m_tokenizer ? m_tokenizer->input().begin_script() : InputStream::ScriptMark {};
+        m_runner->run_script(one, *this);
+        if (m_tokenizer)
+            m_tokenizer->input().end_script(mark);
+    };
+    run(script);
+    while (m_pump_depth == 1 && !m_pending_scripts.empty()) {
+        Element* const pending = m_pending_scripts.front();
+        m_pending_scripts.erase(m_pending_scripts.begin());
+        m_paused = !m_pending_scripts.empty();
+        run(*pending);
+    }
 }
 
 // --- Tables -------------------------------------------------------------------

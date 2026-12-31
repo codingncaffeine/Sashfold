@@ -3714,6 +3714,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             case Kind::Saturate: out += "saturate(" + number() + ")"; break;
             case Kind::Sepia: out += "sepia(" + number() + ")"; break;
             case Kind::HueRotate: out += "hue-rotate(" + number() + "deg)"; break;
+            case Kind::Reference: out += "url(\"" + function.reference + "\")"; break;
             case Kind::DropShadow:
                 out += "drop-shadow(" + color_text(function.current_color ? style.color : function.color) + " " + px(function.x) + " "
                     + px(function.y) + " " + px(function.amount) + ")";

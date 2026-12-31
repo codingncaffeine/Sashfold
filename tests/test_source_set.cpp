@@ -262,8 +262,8 @@ int main()
 
     // The pictures an inline <svg> names with <image> are the page's to
     // fetch, by href or the older xlink:href, against the document's base;
-    // one written into the document as a `data:` URL is not fetched, and an
-    // <image> with no href names nothing.
+    // one written into the document as a `data:` URL is had the same way, and
+    // an <image> with no href names nothing.
     {
         constexpr std::string_view html = R"HTML(<!doctype html><html><body>
 <svg width="40" height="40"><image id="a" href="avatar.png" width="40" height="40"/></svg>
@@ -278,8 +278,8 @@ int main()
             return encode_png(Bitmap(4, 4, Color::rgb(255, 0, 0)));
         };
         layout::ImageMap const images = ui::collect_images(*document, &base, fetcher, css::MediaContext { 800, 600 });
-        CHECK(fetched == (std::vector<std::string> { "/dir/avatar.png", "/old.png" }));
-        CHECK_EQ(images.size(), std::size_t { 2 });
+        CHECK(fetched.size() == 3 && fetched[0] == "/dir/avatar.png" && fetched[1] == "/old.png");
+        CHECK_EQ(images.size(), std::size_t { 3 });
         for (auto const& [element, image] : images) {
             CHECK(element->is_svg("image"));
             CHECK(image.bitmap != nullptr && image.bitmap->width() == 4);

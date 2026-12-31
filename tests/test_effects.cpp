@@ -164,7 +164,7 @@ int main()
 <div id="webkit" style="-webkit-filter: blur(2px); -webkit-backdrop-filter: invert(1); -webkit-clip-path: inset(1px)"></div>
 <div id="off" style="filter: blur(2px); filter: none; clip-path: circle(); clip-path: none"></div>
 <div id="bad1" style="filter: blur(-1px)"></div><div id="bad2" style="filter: blur(10%)"></div>
-<div id="bad3" style="filter: brightness(-1)"></div><div id="bad4" style="filter: url(#f)"></div>
+<div id="bad3" style="filter: brightness(-1)"></div><div id="named" style="filter: url(#f)"></div>
 <div id="bad5" style="filter: blur(1px) nonsense(2)"></div><div id="bad6" style="clip-path: circle(-5px)"></div>
 <div id="bad7" style="clip-path: polygon(1px)"></div><div id="bad8" style="clip-path: url(#c)"></div>
 <div id="circle" style="clip-path: circle(40% at 10px 20%)"></div>
@@ -207,9 +207,13 @@ int main()
             CHECK(webkit->filter && webkit->backdrop_filter && webkit->clip_path);
         if (css::ComputedStyle const* const off = style_of(page, "off"); CHECK(off))
             CHECK(!off->filter && !off->clip_path);
-        for (std::string_view const id : { "bad1", "bad2", "bad3", "bad4", "bad5", "bad6", "bad7", "bad8" }) {
+        for (std::string_view const id : { "bad1", "bad2", "bad3", "bad5", "bad6", "bad7", "bad8" }) {
             css::ComputedStyle const* const bad = style_of(page, id);
             CHECK(bad && !bad->filter && !bad->clip_path);
+        }
+        if (css::ComputedStyle const* const named = style_of(page, "named"); CHECK(named && named->filter && named->filter->size() == 1)) {
+            CHECK(named->filter->front().kind == css::FilterFunction::Kind::Reference);
+            CHECK_EQ(named->filter->front().reference, std::string("#f"));
         }
         using Shape = css::ClipPath::Shape;
         if (css::ComputedStyle const* const circle = style_of(page, "circle"); CHECK(circle && circle->clip_path)) {

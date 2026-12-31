@@ -218,8 +218,10 @@ int main()
         // 615 with TimeEvent, which the SVG group makes.
         // 2026-12-30: 619 with OffscreenCanvas, its 2D context and
         // ImageBitmapRenderingContext.
+        // 2026-12-31: 631 with CSSKeywordValue, the Typed OM's colors,
+        // CaretPosition, CanvasFilter and TextCluster.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "every group installed", static_cast<unsigned long long>(census.natives_made_at_once));
-        CHECK(census.natives_made_at_once <= 620);
+        CHECK(census.natives_made_at_once <= 632);
     }
 
     // --- What a realm is born with.
@@ -235,7 +237,7 @@ int main()
         // 326 (287 when this was written; nine of them the Typed OM's math
         // values, 2026-12-21); four and a half thousand before.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "a realm at birth", static_cast<unsigned long long>(census.natives_made_at_once));
-        CHECK(census.natives_made_at_once <= 330);
+        CHECK(census.natives_made_at_once <= 338);
         // The parse of this page asked for a handful.
         CHECK(census.natives_made_later <= 120);
         // Twenty-four groups of interfaces are not installed (WebSocket, the
@@ -270,8 +272,9 @@ int main()
         // 2026-12-29: 3,454 with HTMLOptionsCollection.
         // 2026-12-30: 3,462 with the names of the popover and command members;
         // 3,473 later that day with the File System Standard's interfaces.
+        // 2026-12-31: 3,535 with the interfaces of the Typed OM's colors.
         std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
-        CHECK(heap.cell_count() <= 3479);
+        CHECK(heap.cell_count() <= 3541);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;

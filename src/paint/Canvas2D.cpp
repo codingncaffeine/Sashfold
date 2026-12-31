@@ -337,24 +337,7 @@ SineCosine sine_cosine(double radians)
 namespace {
 
 // A float image layer, premultiplied, over a rectangle of the surface.
-struct Layer {
-    int left = 0;
-    int top = 0;
-    int width = 0;
-    int height = 0;
-    std::vector<float> rgba;
-
-    bool empty() const { return width <= 0 || height <= 0; }
-    float* at(int x, int y)
-    {
-        return rgba.data() + (static_cast<std::size_t>(y - top) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x - left)) * 4u;
-    }
-    float const* at(int x, int y) const
-    {
-        return rgba.data() + (static_cast<std::size_t>(y - top) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x - left)) * 4u;
-    }
-    bool contains(int x, int y) const { return x >= left && y >= top && x < left + width && y < top + height; }
-};
+using Layer = paint::PlacedLayer;
 
 void premultiplied(Color color, float out[4])
 {
@@ -403,7 +386,7 @@ public:
 private:
     void prepare_stops(Gradient const& gradient)
     {
-        m_stops = gradient.stops;
+        m_stops = gradient.drawn;
     }
 
     // The color at an offset along the stops: the first before the first
@@ -747,32 +730,52 @@ void composite_pixel(Composite op, float const s[4], float const d[4], float out
         out[k] = s[k] * fa + d[k] * fb;
 }
 
+// The clip of a drawing state over a surface.
+class Clip {
+public:
+    Clip(Surface const& surface, DrawState const& state)
+        : m_mask(state.clip.get())
+        , m_rect(state.clip_rect.value_or(surface.rect()))
+    {
+    }
+    bool any() const { return m_mask != nullptr; }
+    paint::PixelRect const& rect() const { return m_rect; }
+    // For a pixel inside the rectangle.
+    std::uint8_t at(int x, int y) const
+    {
+        return (*m_mask)[static_cast<std::size_t>(y - m_rect.top) * static_cast<std::size_t>(m_rect.right - m_rect.left) + static_cast<std::size_t>(x - m_rect.left)];
+    }
+
+private:
+    ClipMask const* m_mask;
+    paint::PixelRect m_rect;
+};
+
 // The layer composited over the surface, within the clip: the shape's
 // rectangle for an operator that leaves the rest be, the whole surface for
 // one that clears what the source does not cover.
 void composite_layer(Surface& surface, Layer const& layer, DrawState const& state)
 {
     Composite const op = state.composite;
-    int left = 0;
-    int top = 0;
-    int right = surface.width;
-    int bottom = surface.height;
+    if (surface.grows && !layer.empty())
+        surface.hold(state.clip_rect ? layer.rect().intersected(*state.clip_rect) : layer.rect());
+    paint::PixelRect area = surface.rect();
     if (bounded(op)) {
         if (layer.empty())
             return;
-        left = std::max(left, layer.left);
-        top = std::max(top, layer.top);
-        right = std::min(right, layer.left + layer.width);
-        bottom = std::min(bottom, layer.top + layer.height);
+        area = area.intersected(layer.rect());
     }
-    ClipMask const* clip = state.clip.get();
+    Clip const clip(surface, state);
+    if (clip.any())
+        area = area.intersected(clip.rect());
+    auto const [left, top, right, bottom] = area;
     float const zero[4] = { 0, 0, 0, 0 };
     for (int y = top; y < bottom; ++y) {
         for (int x = left; x < right; ++x) {
             std::size_t const at = surface.offset(x, y);
             float c = 1;
-            if (clip) {
-                std::uint8_t const covered = (*clip)[at / 4];
+            if (clip.any()) {
+                std::uint8_t const covered = clip.at(x, y);
                 if (covered == 0)
                     continue;
                 c = to_unit(covered);
@@ -835,9 +838,40 @@ bool draws_shadow(DrawState const& state)
         && (state.shadow_blur > 0 || state.shadow_offset_x != 0 || state.shadow_offset_y != 0);
 }
 
-// The layer and its shadow onto the surface.
-void composite_with_shadow(Surface& surface, Layer const& layer, DrawState const& state)
+// What can show of anything drawn on the surface.
+paint::PixelRect showing(Surface const& surface) { return surface.grows ? surface.limit : surface.rect(); }
+
+// The pixels whose shadow, or which themselves, can land in `wanted`.
+paint::PixelRect casting(paint::PixelRect const& wanted, DrawState const& state)
 {
+    if (!draws_shadow(state) || wanted.empty())
+        return wanted;
+    double const reach = state.shadow_blur / 2 * 3 + 4;
+    auto const near = [](double v) { return static_cast<int>(std::clamp(v, -1.0e6, 1.0e6)); };
+    int const ox = near(std::floor(-state.shadow_offset_x));
+    int const oy = near(std::floor(-state.shadow_offset_y));
+    int const spread = near(std::ceil(reach)) + 1;
+    return wanted.united(wanted.moved(ox, oy).grown(spread, spread));
+}
+
+// The pixels a shape is made over: what shows, and as far beyond as its
+// filter or its shadow could bring back.
+paint::PixelRect raster_region(Surface const& surface, DrawState const* state)
+{
+    paint::PixelRect region = showing(surface);
+    if (!state)
+        return region;
+    region = casting(region, *state);
+    return state->filter ? region.united(paint::source_needed(*state->filter, region)) : region;
+}
+
+// The layer through the state's filter, and then it and its shadow onto
+// the surface.
+void composite_with_shadow(Surface& surface, Layer layer, DrawState const& state)
+{
+    if (state.filter && !layer.empty()) {
+        layer = paint::apply_graph(*state.filter, std::move(layer), casting(showing(surface), state));
+    }
     if (draws_shadow(state) && !layer.empty())
         composite_layer(surface, shadow_of(layer, state), state);
     composite_layer(surface, layer, state);
@@ -1053,6 +1087,37 @@ Surface::Surface(int w, int h)
 {
 }
 
+void Surface::hold(paint::PixelRect const& wanted)
+{
+    paint::PixelRect need = wanted.intersected(limit);
+    paint::PixelRect const now = width > 0 && height > 0 ? rect() : paint::PixelRect {};
+    if (need.empty() || now.united(need) == now)
+        return;
+    paint::PixelRect whole = now.united(need);
+    // Room for the canvas at once, when that is where the drawing is.
+    if (whole.united(canvas) == canvas)
+        whole = canvas;
+    auto const area = [](paint::PixelRect const& r) { return (static_cast<std::int64_t>(r.right) - r.left) * (static_cast<std::int64_t>(r.bottom) - r.top); };
+    constexpr std::int64_t most = 16 * 1024 * 1024;
+    if (area(whole) > most && area(whole) > area(canvas) * 4) {
+        need = need.intersected(canvas);
+        whole = now.united(need);
+        if (need.empty() || whole == now || area(whole) > static_cast<std::int64_t>(max_layer_pixels))
+            return;
+    }
+    std::vector<std::uint8_t> grown(static_cast<std::size_t>(area(whole)) * 4u, 0);
+    std::size_t const stride = static_cast<std::size_t>(whole.right - whole.left) * 4u;
+    for (int y = now.top; y < now.bottom; ++y) {
+        std::copy_n(pixels.data() + offset(now.left, y), static_cast<std::size_t>(width) * 4u,
+            grown.data() + static_cast<std::size_t>(y - whole.top) * stride + static_cast<std::size_t>(now.left - whole.left) * 4u);
+    }
+    pixels = std::move(grown);
+    left = whole.left;
+    top = whole.top;
+    width = whole.right - whole.left;
+    height = whole.bottom - whole.top;
+}
+
 Surface Surface::from_bitmap(Bitmap const& bitmap)
 {
     Surface out(bitmap.width(), bitmap.height());
@@ -1182,6 +1247,17 @@ Color composite_colors(Composite op, Color over, Color under)
     return Color::rgba(to_byte(r[0] / r[3]), to_byte(r[1] / r[3]), to_byte(r[2] / r[3]), to_byte(r[3]));
 }
 
+Color stored_color(float const premultiplied[4])
+{
+    unsigned const a = to_byte(premultiplied[3]);
+    if (a == 0)
+        return Color::rgba(0, 0, 0, 0);
+    auto const channel = [a](float v) { return static_cast<std::uint8_t>(std::min(255u, (std::min<unsigned>(to_byte(v), a) * 255u + a / 2) / a)); };
+    return Color::rgba(channel(premultiplied[0]), channel(premultiplied[1]), channel(premultiplied[2]), static_cast<std::uint8_t>(a));
+}
+
+void composite_premultiplied(Composite op, float const source[4], float const under[4], float out[4]) { composite_pixel(op, source, under, out); }
+
 double portable_atan2(double y, double x) { return arctangent2(y, x); }
 
 std::string_view composite_name(Composite op)
@@ -1193,11 +1269,35 @@ std::string_view composite_name(Composite op)
     return "source-over";
 }
 
-void Gradient::add_stop(double offset, Color color)
+void Gradient::add_stop(double offset, Color color, css::ColorF const& exact, bool is_modern)
 {
     auto const at = std::upper_bound(stops.begin(), stops.end(), offset,
         [](double value, ColorStop const& stop) { return value < stop.offset; });
+    wide.insert(wide.begin() + (at - stops.begin()), exact);
     stops.insert(at, ColorStop { offset, color });
+    modern = modern || is_modern;
+    settle();
+}
+
+void Gradient::settle()
+{
+    drawn.clear();
+    if (!space && !modern) {
+        drawn = stops;
+        return;
+    }
+    css::InterpolationMethod const method { space.value_or(css::InterpolationSpace::Oklab), hue };
+    constexpr int pieces = 512;
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+        drawn.push_back(stops[i]);
+        if (i + 1 == stops.size() || !(stops[i + 1].offset > stops[i].offset))
+            continue;
+        for (int k = 1; k < pieces; ++k) {
+            double const t = static_cast<double>(k) / pieces;
+            drawn.push_back({ stops[i].offset + (stops[i + 1].offset - stops[i].offset) * t,
+                css::to_display_color(css::interpolate_colors(wide[i], wide[i + 1], t, method)) });
+        }
+    }
 }
 
 // --- Drawing ----------------------------------------------------------------------
@@ -1211,11 +1311,13 @@ Layer layer_of(Surface const& surface, svg::Mask const& coverage, Shader const& 
     Layer layer;
     if (coverage.empty())
         return layer;
-    bool const whole = draws_shadow(state);
-    layer.left = whole ? coverage.left : std::max(0, coverage.left);
-    layer.top = whole ? coverage.top : std::max(0, coverage.top);
-    int const right = whole ? coverage.left + coverage.width : std::min(surface.width, coverage.left + coverage.width);
-    int const bottom = whole ? coverage.top + coverage.height : std::min(surface.height, coverage.top + coverage.height);
+    paint::PixelRect area { coverage.left, coverage.top, coverage.left + coverage.width, coverage.top + coverage.height };
+    if (!draws_shadow(state) && !state.filter)
+        area = area.intersected(showing(surface));
+    layer.left = area.left;
+    layer.top = area.top;
+    int const right = area.right;
+    int const bottom = area.bottom;
     double const global_alpha = state.global_alpha;
     layer.width = right - layer.left;
     layer.height = bottom - layer.top;
@@ -1244,45 +1346,16 @@ Layer layer_of(Surface const& surface, svg::Mask const& coverage, Shader const& 
 
 void paint_mask(Surface& surface, svg::Mask const& coverage, Style const& style, DrawState const& state)
 {
-    if (surface.width <= 0 || surface.height <= 0)
+    if (showing(surface).empty())
         return;
     Shader const shader(style, state.transform, state.smoothing);
-    Layer const layer = layer_of(surface, coverage, shader, state);
-    composite_with_shadow(surface, layer, state);
+    composite_with_shadow(surface, layer_of(surface, coverage, shader, state), state);
 }
-
-namespace {
-
-// The pixels a shape is scan-converted over: the bitmap, and with a shadow
-// cast, as far beyond it as the shadow could land back on it from.
-struct Region {
-    int left = 0;
-    int top = 0;
-    int right = 0;
-    int bottom = 0;
-};
-
-Region raster_region(Surface const& surface, DrawState const* state)
-{
-    Region region { 0, 0, surface.width, surface.height };
-    if (!state || !draws_shadow(*state))
-        return region;
-    double const reach = state->shadow_blur / 2 * 3 + 4;
-    double const ox = std::clamp(state->shadow_offset_x, -1e5, 1e5);
-    double const oy = std::clamp(state->shadow_offset_y, -1e5, 1e5);
-    region.left = std::min(0, static_cast<int>(std::floor(-ox - reach)));
-    region.top = std::min(0, static_cast<int>(std::floor(-oy - reach)));
-    region.right = std::max(surface.width, static_cast<int>(std::ceil(surface.width - ox + reach)));
-    region.bottom = std::max(surface.height, static_cast<int>(std::ceil(surface.height - oy + reach)));
-    return region;
-}
-
-} // namespace
 
 svg::Mask fill_coverage(Surface const& surface, svg::Path const& device_path, svg::FillRule rule, DrawState const* state,
     svg::Antialias antialias)
 {
-    Region const r = raster_region(surface, state);
+    paint::PixelRect const r = raster_region(surface, state);
     auto const polygons = polygons_of(svg::flatten(device_path, 0.1f));
     if (antialias == svg::Antialias::ExactArea)
         return svg::rasterize_exact(polygons, rule, r.left, r.top, r.right, r.bottom);
@@ -1292,7 +1365,7 @@ svg::Mask fill_coverage(Surface const& surface, svg::Path const& device_path, sv
 svg::Mask stroke_coverage(Surface const& surface, svg::Path const& device_path, svg::StrokeStyle const& pen,
     DrawState const& state, svg::Antialias antialias)
 {
-    Region const r = raster_region(surface, &state);
+    paint::PixelRect const r = raster_region(surface, &state);
     auto const polygons = stroke_polygons(device_path, pen, state.transform);
     if (antialias == svg::Antialias::ExactArea)
         return svg::rasterize_exact(polygons, svg::FillRule::NonZero, r.left, r.top, r.right, r.bottom);
@@ -1302,7 +1375,7 @@ svg::Mask stroke_coverage(Surface const& surface, svg::Path const& device_path, 
 void draw_image(Surface& surface, Surface const& source, double sx, double sy, double sw, double sh, double dx,
     double dy, double dw, double dh, DrawState const& state)
 {
-    if (surface.width <= 0 || surface.height <= 0 || sw <= 0 || sh <= 0 || dw == 0 || dh == 0)
+    if (showing(surface).empty() || sw <= 0 || sh <= 0 || dw == 0 || dh == 0)
         return;
     // The picture as a pattern drawn once, its source rectangle placed over
     // the destination rectangle; its edges held rather than faded.
@@ -1323,8 +1396,7 @@ void draw_image(Surface& surface, Surface const& source, double sx, double sy, d
     rectangle.rect(state.transform, dx, dy, dw, dh);
     svg::Mask const coverage = fill_coverage(surface, rectangle.path, svg::FillRule::NonZero, &state);
     Shader const shader(style, state.transform, state.smoothing, true);
-    Layer const layer = layer_of(surface, coverage, shader, state);
-    composite_with_shadow(surface, layer, state);
+    composite_with_shadow(surface, layer_of(surface, coverage, shader, state), state);
 }
 
 void clear_rect(Surface& surface, double x, double y, double w, double h, DrawState const& state)
@@ -1334,12 +1406,16 @@ void clear_rect(Surface& surface, double x, double y, double w, double h, DrawSt
     svg::Mask const coverage = fill_coverage(surface, rectangle.path, svg::FillRule::NonZero);
     if (coverage.empty())
         return;
-    for (int py = std::max(0, coverage.top); py < std::min(surface.height, coverage.top + coverage.height); ++py) {
-        for (int px = std::max(0, coverage.left); px < std::min(surface.width, coverage.left + coverage.width); ++px) {
+    paint::PixelRect area = surface.rect().intersected({ coverage.left, coverage.top, coverage.left + coverage.width, coverage.top + coverage.height });
+    Clip const clip(surface, state);
+    if (clip.any())
+        area = area.intersected(clip.rect());
+    for (int py = area.top; py < area.bottom; ++py) {
+        for (int px = area.left; px < area.right; ++px) {
             std::size_t const at = surface.offset(px, py);
             float k = to_unit(coverage.at(px, py));
-            if (state.clip)
-                k *= to_unit((*state.clip)[at / 4]);
+            if (clip.any())
+                k *= to_unit(clip.at(px, py));
             if (k <= 0)
                 continue;
             for (int i = 0; i < 4; ++i)
@@ -1366,6 +1442,59 @@ std::shared_ptr<ClipMask const> intersect_clip(Surface const& surface, std::shar
         }
     }
     return out;
+}
+
+void narrow_clip(Surface const& surface, DrawState& state, svg::Path const& device_path, svg::FillRule rule)
+{
+    svg::Mask coverage = fill_coverage(surface, device_path, rule);
+    paint::PixelRect rect = coverage.empty() ? paint::PixelRect {}
+                                             : paint::PixelRect { coverage.left, coverage.top, coverage.left + coverage.width, coverage.top + coverage.height };
+    Clip const before(surface, state);
+    if (before.any())
+        rect = rect.intersected(before.rect());
+    auto out = std::make_shared<ClipMask>();
+    out->reserve(static_cast<std::size_t>(rect.right - rect.left) * static_cast<std::size_t>(rect.bottom - rect.top));
+    for (int y = rect.top; y < rect.bottom; ++y) {
+        for (int x = rect.left; x < rect.right; ++x) {
+            unsigned value = coverage.at(x, y);
+            if (before.any())
+                value = (value * before.at(x, y) + 127) / 255;
+            out->push_back(static_cast<std::uint8_t>(value));
+        }
+    }
+    state.clip = std::move(out);
+    state.clip_rect = rect;
+}
+
+Surface make_layer(Surface const& under, paint::FilterGraph const& filter, DrawState const& state)
+{
+    Surface layer;
+    layer.space = under.space;
+    layer.grows = true;
+    layer.canvas = under.grows ? under.canvas : under.rect();
+    paint::PixelRect const region = raster_region(under, &state);
+    layer.limit = filter.empty() ? region : region.united(paint::source_needed(filter, region));
+    return layer;
+}
+
+void draw_layer(Surface& under, Surface const& layer, paint::FilterGraph const& filter, DrawState const& state)
+{
+    Layer picture;
+    picture.left = layer.left;
+    picture.top = layer.top;
+    picture.width = layer.width;
+    picture.height = layer.height;
+    picture.rgba.resize(layer.pixels.size());
+    for (std::size_t i = 0; i < layer.pixels.size(); ++i)
+        picture.rgba[i] = to_unit(layer.pixels[i]);
+    if (!filter.empty() && !picture.empty())
+        picture = paint::apply_graph(filter, std::move(picture), raster_region(under, &state));
+    if (state.global_alpha < 1) {
+        auto const alpha = static_cast<float>(state.global_alpha);
+        for (float& value : picture.rgba)
+            value *= alpha;
+    }
+    composite_with_shadow(under, std::move(picture), state);
 }
 
 bool point_in_path(svg::Path const& device_path, svg::FillRule rule, double x, double y)
@@ -1671,74 +1800,72 @@ text::FontStack const& stack_for(Font const& font)
 }
 
 struct PlacedGlyph {
-    text::FontStack::Glyph glyph;
+    text::Face const* face = nullptr;
+    std::uint32_t glyph = 0;
+    std::size_t character = 0; // the first character of its cluster
     double x = 0; // where it is drawn: its pen position and offset, text units
     double y = 0; // its offset down from the baseline, text units
+    double scale = 1; // its size as a part of the text's
 };
 
-// The glyphs of a run and their pen positions, and the advance of the whole.
-std::vector<PlacedGlyph> place(std::u32string_view text, Font const& font, TextLayout const& layout,
-    text::FontStack const& stack, double& advance)
+// A run shaped (text/ShapedText.h): one paragraph whose base direction is
+// the context's, its levels resolved, each piece in its face and script.
+struct PlacedRun {
+    std::vector<PlacedGlyph> glyphs;
+    double advance = 0;
+    std::shared_ptr<text::ShapedText const> shaped;
+    // The text's character for each one shaped; empty when they are the
+    // same ones. (A null character takes no room and draws nothing.)
+    std::vector<std::size_t> characters;
+
+    std::size_t character(std::size_t shaped_index) const { return characters.empty() ? shaped_index : characters[shaped_index]; }
+};
+
+PlacedRun place(std::u32string_view text, Font const& font, TextLayout const& layout, text::FontStack const& stack)
 {
-    std::vector<PlacedGlyph> placed;
+    PlacedRun run;
+    std::u32string kept;
+    if (text.find(U'\0') != std::u32string_view::npos) {
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == 0)
+                continue;
+            kept.push_back(text[i]);
+            run.characters.push_back(i);
+        }
+        text = kept;
+    }
+    text::TextShaping shaping;
+    shaping.size = font.size;
+    shaping.letter_spacing = layout.letter_spacing;
+    shaping.word_spacing = layout.word_spacing;
+    shaping.direction = layout.rtl ? text::TextDirection::RightToLeft : text::TextDirection::LeftToRight;
+    shaping.paragraph = true;
+    shaping.own_line = true;
+    shaping.language = layout.language;
+    shaping.caps = layout.caps == text::CapsVariant::Normal && font.small_caps ? text::CapsVariant::SmallCaps : layout.caps;
+    text::CssFontFeatures css;
+    switch (layout.kerning) {
+    case TextLayout::Kerning::Auto: css.kerning = text::CssFontFeatures::Kerning::Auto; break;
+    case TextLayout::Kerning::Normal: css.kerning = text::CssFontFeatures::Kerning::Normal; break;
+    case TextLayout::Kerning::None: css.kerning = text::CssFontFeatures::Kerning::None; break;
+    }
+    css.letter_spacing = layout.letter_spacing != 0;
+    text::shaping_features_for_css(css, shaping.features);
+    run.shaped = stack.shape(text, shaping);
     double x = 0;
-    if (!stack.builtin_alone()) {
-        // Shaped (text/ShapedText.h): one paragraph whose base direction
-        // is the context's, its levels resolved, each piece in its face
-        // and script; the control characters take no room and draw nothing.
-        std::u32string kept;
-        kept.reserve(text.size());
-        for (char32_t const c : text) {
-            if (!(c < 0x20 || (c >= 0x7f && c < 0xa0)))
-                kept.push_back(c);
-        }
-        text::TextShaping shaping;
-        shaping.size = font.size;
-        shaping.letter_spacing = layout.letter_spacing;
-        shaping.word_spacing = layout.word_spacing;
-        shaping.direction = layout.rtl ? text::TextDirection::RightToLeft : text::TextDirection::LeftToRight;
-        shaping.paragraph = true;
-        text::CssFontFeatures css;
-        css.kerning = layout.kerning ? text::CssFontFeatures::Kerning::Auto : text::CssFontFeatures::Kerning::None;
-        css.letter_spacing = layout.letter_spacing != 0;
-        text::shaping_features_for_css(css, shaping.features);
-        std::shared_ptr<text::ShapedText const> const shaped = stack.shape(kept, shaping);
-        for (text::PlacedGlyph const& g : shaped->glyphs) {
-            placed.push_back(PlacedGlyph { text::FontStack::Glyph { g.face, g.glyph }, x + static_cast<double>(g.x_offset),
-                static_cast<double>(g.y_offset) });
-            x += static_cast<double>(g.advance) + static_cast<double>(g.word_space);
-        }
-        advance = x;
-        return placed;
+    for (text::PlacedGlyph const& g : run.shaped->glyphs) {
+        run.glyphs.push_back(PlacedGlyph { g.face, g.glyph, run.character(g.cluster), x + static_cast<double>(g.x_offset),
+            static_cast<double>(g.y_offset), static_cast<double>(g.scale) });
+        x += static_cast<double>(g.advance) + static_cast<double>(g.word_space);
     }
-    text::FontStack::Glyph previous { nullptr, 0 };
-    // The run in the order it is drawn (UAX #9, one paragraph whose base
-    // direction is the context's), a right-to-left character mirrored.
-    std::u32string visual;
-    bool reorder = layout.rtl;
-    for (char32_t const c : text)
-        reorder = reorder || strong_direction(c) == StrongDirection::Rtl;
-    if (reorder) {
-        BidiParagraph const paragraph = bidi_resolve(text, static_cast<std::uint8_t>(layout.rtl ? 1 : 0));
-        for (std::size_t const index : bidi_visual_order(paragraph))
-            visual += paragraph.levels[index] % 2 == 1 ? bidi_mirrored(text[index]) : text[index];
-        text = visual;
-    }
-    for (char32_t const c : text) {
-        // A control character takes no room and draws nothing.
-        if (c < 0x20 || (c >= 0x7f && c < 0xa0))
-            continue;
-        text::FontStack::Glyph const glyph = stack.glyph_for(c);
-        if (layout.kerning && previous.face == glyph.face && previous.face)
-            x += static_cast<double>(glyph.face->kerning(previous.glyph, glyph.glyph, font.size));
-        placed.push_back(PlacedGlyph { glyph, x, 0 });
-        x += static_cast<double>(glyph.face->advance(glyph.glyph, font.size) + layout.letter_spacing);
-        if (c == U' ')
-            x += static_cast<double>(layout.word_spacing);
-        previous = glyph;
-    }
-    advance = x;
-    return placed;
+    run.advance = x;
+    return run;
+}
+
+// Leaves a run the glyphs of some of its characters, where they stand.
+void keep_part(PlacedRun& run, TextRange part)
+{
+    std::erase_if(run.glyphs, [&](PlacedGlyph const& g) { return g.character < part.from || g.character >= part.to; });
 }
 
 struct VerticalMetrics {
@@ -1746,6 +1873,8 @@ struct VerticalMetrics {
     double descent = 0;
     double em_ascent = 0;
     double em_descent = 0;
+    double hanging = 0; // both up from the alphabetic baseline
+    double ideographic = 0;
 };
 
 VerticalMetrics vertical_metrics(text::FontStack const& stack, Font const& font)
@@ -1758,6 +1887,8 @@ VerticalMetrics vertical_metrics(text::FontStack const& stack, Font const& font)
     double const total = v.ascent + v.descent;
     v.em_ascent = total > 0 ? size * v.ascent / total : size * 0.8;
     v.em_descent = size - v.em_ascent;
+    v.hanging = static_cast<double>(m.hanging);
+    v.ideographic = static_cast<double>(m.ideographic_under);
     return v;
 }
 
@@ -1769,12 +1900,13 @@ double baseline_height(TextLayout::Baseline baseline, VerticalMetrics const& v)
     case TextLayout::Baseline::Top:
         return v.em_ascent;
     case TextLayout::Baseline::Hanging:
-        return v.em_ascent * 0.8;
+        return v.hanging;
     case TextLayout::Baseline::Middle:
         return (v.em_ascent - v.em_descent) / 2;
     case TextLayout::Baseline::Alphabetic:
         return 0;
     case TextLayout::Baseline::Ideographic:
+        return v.ideographic;
     case TextLayout::Baseline::Bottom:
         return -v.em_descent;
     }
@@ -1805,10 +1937,9 @@ double align_offset(TextLayout const& layout, double width)
 void draw_run(Bitmap& target, std::vector<PlacedGlyph> const& placed, Font const& font, double scale, double origin_x,
     double baseline_y)
 {
-    auto const size = static_cast<float>(static_cast<double>(font.size) * scale);
     for (PlacedGlyph const& g : placed) {
-        g.glyph.face->draw_glyph(target, g.glyph.glyph, static_cast<float>(origin_x + g.x * scale),
-            static_cast<float>(baseline_y + g.y * scale), size, Color { 255, 255, 255, 255 }, font.weight >= 600, font.italic);
+        g.face->draw_glyph(target, g.glyph, static_cast<float>(origin_x + g.x * scale), static_cast<float>(baseline_y + g.y * scale),
+            static_cast<float>(static_cast<double>(font.size) * g.scale * scale), Color { 255, 255, 255, 255 }, font.weight >= 600, font.italic);
     }
 }
 
@@ -1853,85 +1984,140 @@ void outline_mask(std::vector<std::uint8_t>& alpha, int width, int height, int r
 
 } // namespace
 
+namespace {
+
+// Fills in the ink of a run's glyphs: drawn once, a small text magnified so
+// that a pixel is a small part of it, and looked at.
+void measure_ink(TextMeasure& m, PlacedRun const& run, Font const& font, TextLayout const& layout, VerticalMetrics const& v)
+{
+    double const b = baseline_height(layout.baseline, v);
+    double const start = align_offset(layout, run.advance);
+    m.actual_left = start;
+    m.actual_right = -start;
+    m.actual_ascent = -b;
+    m.actual_descent = b;
+    double const size = static_cast<double>(font.size);
+    if (run.glyphs.empty() || run.glyphs.size() > 4096 || !(size > 0))
+        return;
+    double const pad = 2 * size + 2;
+    double const across = run.advance + 2 * pad;
+    double const down = v.ascent + v.descent + 2 * pad;
+    double const most = static_cast<double>(max_layer_pixels / 4);
+    double scale = std::clamp(64 / size, 1.0, 64.0);
+    if (across * down * scale * scale > most)
+        scale = 1;
+    if (!std::isfinite(across * down) || across * down * scale * scale > most)
+        return;
+    int const w = static_cast<int>(std::ceil(across * scale));
+    int const h = static_cast<int>(std::ceil(down * scale));
+    double const origin = std::ceil(pad * scale);
+    double const baseline = std::ceil((pad + v.ascent) * scale);
+    Bitmap scratch(w, h, Color { 0, 0, 0, 0 });
+    draw_run(scratch, run.glyphs, font, scale, origin, baseline);
+    int min_x = w;
+    int max_x = -1;
+    int min_y = h;
+    int max_y = -1;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (scratch.pixels()[(static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4u + 3u] == 0)
+                continue;
+            min_x = std::min(min_x, x);
+            max_x = std::max(max_x, x);
+            min_y = std::min(min_y, y);
+            max_y = std::max(max_y, y);
+        }
+    }
+    if (max_x < 0)
+        return;
+    m.actual_left = start - (min_x - origin) / scale;
+    m.actual_right = (max_x + 1 - origin) / scale - start;
+    m.actual_ascent = (baseline - min_y) / scale - b;
+    m.actual_descent = (max_y + 1 - baseline) / scale + b;
+}
+
+} // namespace
+
 TextMeasure measure_text(std::u32string_view text, Font const& font, TextLayout const& layout)
 {
     text::FontStack const& stack = stack_for(font);
-    double advance = 0;
-    std::vector<PlacedGlyph> const placed = place(text, font, layout, stack, advance);
+    PlacedRun const run = place(text, font, layout, stack);
     VerticalMetrics const v = vertical_metrics(stack, font);
     double const b = baseline_height(layout.baseline, v);
     TextMeasure m;
-    m.width = advance;
+    m.width = run.advance;
     m.font_ascent = v.ascent - b;
     m.font_descent = v.descent + b;
     m.em_ascent = v.em_ascent - b;
     m.em_descent = v.em_descent + b;
-    // The baselines are measured down from the textBaseline's line.
-    m.hanging_baseline = b - v.em_ascent * 0.8;
-    m.alphabetic_baseline = b;
-    m.ideographic_baseline = b + v.em_descent;
-    double const start = align_offset(layout, advance);
-    // The ink: the glyphs drawn once and looked at.
-    double ink_left = 0;
-    double ink_right = 0;
-    double ink_top = 0;
-    double ink_bottom = 0;
-    bool inked = false;
-    double const room = (advance + 2 * static_cast<double>(font.size) + 8) * (v.ascent + v.descent + 2 * static_cast<double>(font.size) + 8);
-    if (!placed.empty() && text.size() <= 4096 && std::isfinite(room) && room < static_cast<double>(max_layer_pixels / 4)) {
-        int const pad = static_cast<int>(std::ceil(font.size)) + 2;
-        int const w = static_cast<int>(std::ceil(advance)) + 2 * pad;
-        int const h = static_cast<int>(std::ceil(v.ascent + v.descent)) + 2 * pad;
-        if (w > 0 && h > 0 && static_cast<std::size_t>(w) * static_cast<std::size_t>(h) < max_layer_pixels / 4) {
-            Bitmap scratch(w, h, Color { 0, 0, 0, 0 });
-            double const baseline_y = pad + v.ascent;
-            draw_run(scratch, placed, font, 1, pad, baseline_y);
-            int min_x = w;
-            int max_x = -1;
-            int min_y = h;
-            int max_y = -1;
-            for (int y = 0; y < h; ++y) {
-                for (int x = 0; x < w; ++x) {
-                    if (scratch.pixels()[(static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4u + 3u] == 0)
-                        continue;
-                    min_x = std::min(min_x, x);
-                    max_x = std::max(max_x, x);
-                    min_y = std::min(min_y, y);
-                    max_y = std::max(max_y, y);
-                }
-            }
-            if (max_x >= 0) {
-                inked = true;
-                ink_left = min_x - pad;
-                ink_right = max_x + 1 - pad;
-                ink_top = baseline_y - min_y;
-                ink_bottom = max_y + 1 - baseline_y;
-            }
-        }
-    }
-    if (inked) {
-        m.actual_left = start - ink_left;
-        m.actual_right = ink_right - start;
-        m.actual_ascent = ink_top - b;
-        m.actual_descent = ink_bottom + b;
-    } else {
-        m.actual_left = start;
-        m.actual_right = -start;
-        m.actual_ascent = -b;
-        m.actual_descent = b;
-    }
+    // The baselines are measured up from the textBaseline's line.
+    m.hanging_baseline = v.hanging - b;
+    m.alphabetic_baseline = -b;
+    m.ideographic_baseline = v.ideographic - b;
+    measure_ink(m, run, font, layout, v);
     return m;
 }
 
+TextMeasure measure_ink(std::u32string_view text, Font const& font, TextLayout const& layout, TextRange part)
+{
+    text::FontStack const& stack = stack_for(font);
+    PlacedRun run = place(text, font, layout, stack);
+    keep_part(run, part);
+    TextMeasure m;
+    measure_ink(m, run, font, layout, vertical_metrics(stack, font));
+    return m;
+}
+
+TextEdges text_edges(std::u32string_view text, Font const& font, TextLayout const& layout)
+{
+    PlacedRun const run = place(text, font, layout, stack_for(font));
+    double const start = align_offset(layout, run.advance);
+    std::vector<float> left;
+    std::vector<float> right;
+    run.shaped->character_edges(left, right);
+    TextEdges edges;
+    edges.left.resize(text.size());
+    edges.right.resize(text.size());
+    edges.right_to_left.assign(text.size(), layout.rtl);
+    std::size_t next = 0;
+    // A character that was left out stands where the one before it ends.
+    double at = layout.rtl ? run.advance : 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (next < left.size() && run.character(next) == i) {
+            bool const rtl = !run.shaped->right_to_left.empty() && run.shaped->right_to_left[next];
+            edges.left[i] = static_cast<double>(left[next]) - start;
+            edges.right[i] = static_cast<double>(right[next]) - start;
+            edges.right_to_left[i] = rtl;
+            at = static_cast<double>(rtl ? left[next] : right[next]);
+            ++next;
+        } else {
+            edges.left[i] = edges.right[i] = at - start;
+        }
+    }
+    for (std::uint32_t const first : run.shaped->cluster_starts)
+        edges.cluster_starts.push_back(run.character(first));
+    return edges;
+}
+
+double baseline_above_alphabetic(Font const& font, TextLayout::Baseline baseline)
+{
+    return baseline_height(baseline, vertical_metrics(stack_for(font), font));
+}
+
 svg::Mask text_coverage(Surface const& surface, std::u32string_view text, Font const& font, TextLayout const& layout,
-    double x, double y, std::optional<double> max_width, Transform const& transform, std::optional<double> stroke_width)
+    double x, double y, std::optional<double> max_width, Transform const& transform, std::optional<double> stroke_width,
+    DrawState const* state, std::optional<TextRange> part)
 {
     svg::Mask mask;
-    if (text.empty() || surface.width <= 0 || surface.height <= 0 || !(font.size > 0))
+    paint::PixelRect const region = raster_region(surface, state);
+    if (text.empty() || region.empty() || !(font.size > 0))
         return mask;
     text::FontStack const& stack = stack_for(font);
-    double advance = 0;
-    std::vector<PlacedGlyph> const placed = place(text, font, layout, stack, advance);
+    PlacedRun shaped_run = place(text, font, layout, stack);
+    if (part)
+        keep_part(shaped_run, *part);
+    std::vector<PlacedGlyph> const& placed = shaped_run.glyphs;
+    double const advance = shaped_run.advance;
     VerticalMetrics const v = vertical_metrics(stack, font);
     double squeeze = 1;
     if (max_width) {
@@ -1971,7 +2157,7 @@ svg::Mask text_coverage(Surface const& surface, std::u32string_view text, Font c
         int const h = bottom - top;
         if (w <= 0 || h <= 0 || static_cast<std::size_t>(w) * static_cast<std::size_t>(h) > max_layer_pixels / 4)
             return mask;
-        if (right < 0 || bottom < 0 || left > surface.width || top > surface.height)
+        if (right < region.left || bottom < region.top || left > region.right || top > region.bottom)
             return mask;
         Bitmap scratch(w, h, Color { 0, 0, 0, 0 });
         draw_run(scratch, placed, font, scale, run.e - left, run.f - top);
@@ -2016,11 +2202,12 @@ svg::Mask text_coverage(Surface const& surface, std::u32string_view text, Font c
         max_x = std::max(max_x, dx);
         max_y = std::max(max_y, dy);
     }
-    int const left = std::max(0, static_cast<int>(std::floor(min_x)));
-    int const top = std::max(0, static_cast<int>(std::floor(min_y)));
-    int const right = std::min(surface.width, static_cast<int>(std::ceil(max_x)));
-    int const bottom = std::min(surface.height, static_cast<int>(std::ceil(max_y)));
-    if (right <= left || bottom <= top)
+    int const left = std::max(region.left, static_cast<int>(std::floor(min_x)));
+    int const top = std::max(region.top, static_cast<int>(std::floor(min_y)));
+    int const right = std::min(region.right, static_cast<int>(std::ceil(max_x)));
+    int const bottom = std::min(region.bottom, static_cast<int>(std::ceil(max_y)));
+    if (right <= left || bottom <= top
+        || (static_cast<std::int64_t>(right) - left) * (static_cast<std::int64_t>(bottom) - top) > static_cast<std::int64_t>(max_layer_pixels))
         return mask;
     mask.left = left;
     mask.top = top;

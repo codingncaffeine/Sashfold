@@ -877,6 +877,14 @@ html/canvas/offscreen/drawing-rectangles-to-the-canvas/2d.strokeRect.zero.5.html
 	strokeRect of Nx0 pixels draws a closed line with joins
 html/canvas/offscreen/drawing-rectangles-to-the-canvas/2d.strokeRect.zero.5.worker.html
 	strokeRect of Nx0 pixels draws a closed line with joins
+html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.CSSHSL.html
+	CSSHSL works as color input
+html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.CSSRGB.html
+	CSSRGB works as color input
+html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.colormix.html
+	color-mix works as color input
+html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.colormix.worker.html
+	color-mix works as color input
 html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.default.html
 	OffscreenCanvas test: 2d.fillStyle.default
 html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.default.worker.html
@@ -1421,6 +1429,10 @@ html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.parse.transparent-2.ht
 	OffscreenCanvas test: 2d.fillStyle.parse.transparent-2
 html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.parse.transparent-2.worker.html
 	2d
+html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.relativecolor.html
+	Relative color works as color input
+html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.relativecolor.worker.html
+	Relative color works as color input
 html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.toStringFunctionCallback.html
 	Passing a function in to ctx.fillStyle or ctx.strokeStyle with a toString callback works as specified
 html/canvas/offscreen/fill-and-stroke-styles/2d.fillStyle.toStringFunctionCallback.worker.html
@@ -1637,6 +1649,10 @@ html/canvas/offscreen/fill-and-stroke-styles/2d.gradient.radial.transform.3.html
 	Radial gradient transforms do not experience broken caching effects
 html/canvas/offscreen/fill-and-stroke-styles/2d.gradient.radial.transform.3.worker.html
 	Radial gradient transforms do not experience broken caching effects
+html/canvas/offscreen/fill-and-stroke-styles/2d.gradient.relativecolor.html
+	Relative color works as CanvasGradient color input
+html/canvas/offscreen/fill-and-stroke-styles/2d.gradient.relativecolor.worker.html
+	Relative color works as CanvasGradient color input
 html/canvas/offscreen/fill-and-stroke-styles/2d.pattern.basic.canvas.html
 	OffscreenCanvas test: 2d.pattern.basic.canvas
 html/canvas/offscreen/fill-and-stroke-styles/2d.pattern.basic.canvas.worker.html
@@ -1797,18 +1813,142 @@ html/canvas/offscreen/fill-and-stroke-styles/2d.pattern.transform.invalid.html
 	OffscreenCanvas test: 2d.pattern.transform.invalid
 html/canvas/offscreen/fill-and-stroke-styles/2d.pattern.transform.invalid.worker.html
 	2d
+html/canvas/offscreen/fill-and-stroke-styles/2d.strokeStyle.colormix.html
+	color-mix works as color input
 html/canvas/offscreen/fill-and-stroke-styles/2d.strokeStyle.default.html
 	OffscreenCanvas test: 2d.strokeStyle.default
 html/canvas/offscreen/fill-and-stroke-styles/2d.strokeStyle.default.worker.html
 	2d
+html/canvas/offscreen/fill-and-stroke-styles/2d.strokeStyle.relativecolor.html
+	Relative color works as color input
+html/canvas/offscreen/fill-and-stroke-styles/2d.strokeStyle.relativecolor.worker.html
+	Relative color works as color input
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.blur.exceptions.tentative.html
+	Test exceptions on gaussianBlur filter
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.blur.exceptions.tentative.worker.html
+	Test exceptions on gaussianBlur filter
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.colorMatrix.tentative.html
+	Test the functionality of ColorMatrix filters
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.colorMatrix.tentative.worker.html
+	Test the functionality of ColorMatrix filters
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.convolveMatrix.exceptions.tentative.html
+	Test exceptions on CanvasFilter() convolveMatrix
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.convolveMatrix.exceptions.tentative.worker.html
+	Test exceptions on CanvasFilter() convolveMatrix
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.dropShadow.exceptions.tentative.html
+	Test exceptions on CanvasFilter() dropShadow object
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.dropShadow.exceptions.tentative.worker.html
+	Test exceptions on CanvasFilter() dropShadow object
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.tentative.html
+	Test CanvasFilter() object
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.tentative.worker.html
+	Test CanvasFilter() object
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.turbulence.inputTypes.tentative.html
+	Test exceptions on CanvasFilter() turbulence object
+html/canvas/offscreen/filters/2d.filter.canvasFilterObject.turbulence.inputTypes.tentative.worker.html
+	Test exceptions on CanvasFilter() turbulence object
 html/canvas/offscreen/filters/2d.filter.layers.blur.exceptions.tentative.html
 	Test exceptions on gaussianBlur filter
 html/canvas/offscreen/filters/2d.filter.layers.blur.exceptions.tentative.worker.html
 	Test exceptions on gaussianBlur filter
+html/canvas/offscreen/filters/2d.filter.layers.colorMatrix.tentative.html
+	Test the functionality of ColorMatrix filters
+html/canvas/offscreen/filters/2d.filter.layers.colorMatrix.tentative.worker.html
+	Test the functionality of ColorMatrix filters
+html/canvas/offscreen/filters/2d.filter.layers.convolveMatrix.exceptions.tentative.html
+	Test exceptions on CanvasFilter() convolveMatrix
+html/canvas/offscreen/filters/2d.filter.layers.convolveMatrix.exceptions.tentative.worker.html
+	Test exceptions on CanvasFilter() convolveMatrix
+html/canvas/offscreen/filters/2d.filter.layers.dropShadow.exceptions.tentative.html
+	Test exceptions on CanvasFilter() dropShadow object
+html/canvas/offscreen/filters/2d.filter.layers.dropShadow.exceptions.tentative.worker.html
+	Test exceptions on CanvasFilter() dropShadow object
+html/canvas/offscreen/filters/2d.filter.layers.turbulence.inputTypes.tentative.html
+	Test exceptions on CanvasFilter() turbulence object
+html/canvas/offscreen/filters/2d.filter.layers.turbulence.inputTypes.tentative.worker.html
+	Test exceptions on CanvasFilter() turbulence object
+html/canvas/offscreen/filters/2d.filter.value.html
+	test if ctx.filter works correctly
+html/canvas/offscreen/filters/2d.filter.value.worker.html
+	test if ctx.filter works correctly
+html/canvas/offscreen/layers/2d.layer.beginLayer-options.tentative.html
+	Checks beginLayer works for different option parameter values
+html/canvas/offscreen/layers/2d.layer.beginLayer-options.tentative.worker.html
+	Checks beginLayer works for different option parameter values
+html/canvas/offscreen/layers/2d.layer.ctm.getTransform.html
+	Tests getTransform inside layers.
+html/canvas/offscreen/layers/2d.layer.ctm.getTransform.worker.html
+	Tests getTransform inside layers.
+html/canvas/offscreen/layers/2d.layer.exceptions-are-no-op.tentative.html
+	Checks that the context state is left unchanged if beginLayer throws.
+html/canvas/offscreen/layers/2d.layer.exceptions-are-no-op.tentative.worker.html
+	Checks that the context state is left unchanged if beginLayer throws.
+html/canvas/offscreen/layers/2d.layer.invalid-calls.beginLayer-reset-endLayer.html
+	Raises exception on beginLayer() + reset() + endLayer().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.beginLayer-reset-endLayer.worker.html
+	Raises exception on beginLayer() + reset() + endLayer().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.beginLayer-restore.html
+	Raises exception on beginLayer() + restore().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.beginLayer-restore.worker.html
+	Raises exception on beginLayer() + restore().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.beginLayer-save-endLayer.html
+	Raises exception on beginLayer() + save() + endLayer().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.beginLayer-save-endLayer.worker.html
+	Raises exception on beginLayer() + save() + endLayer().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.endLayer.html
+	Raises exception on lone endLayer calls.
+html/canvas/offscreen/layers/2d.layer.invalid-calls.endLayer.worker.html
+	Raises exception on lone endLayer calls.
+html/canvas/offscreen/layers/2d.layer.invalid-calls.save-beginLayer-restore.html
+	Raises exception on save() + beginLayer() + restore().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.save-beginLayer-restore.worker.html
+	Raises exception on save() + beginLayer() + restore().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.save-endLayer.html
+	Raises exception on save() + endLayer().
+html/canvas/offscreen/layers/2d.layer.invalid-calls.save-endLayer.worker.html
+	Raises exception on save() + endLayer().
+html/canvas/offscreen/layers/2d.layer.layer-rendering-state-reset-in-layer.html
+	Tests that rendering states are reset in layers and restored after.
+html/canvas/offscreen/layers/2d.layer.layer-rendering-state-reset-in-layer.worker.html
+	Tests that rendering states are reset in layers and restored after.
+html/canvas/offscreen/layers/2d.layer.malformed-operations-with-promises.html
+	Throws if convertToBlob is called while layers are open.
+	Throws if createImageBitmap is called while layers are open.
+html/canvas/offscreen/layers/2d.layer.malformed-operations-with-promises.worker.html
+	Throws if convertToBlob is called while layers are open.
+	Throws if createImageBitmap is called while layers are open.
+html/canvas/offscreen/layers/2d.layer.malformed-operations.html
+	Throws if createPattern is called while layers are open.
+	Throws if drawImage is called while layers are open.
+	Throws if getImageData is called while layers are open.
+	Throws if putImageData is called while layers are open.
+	Throws if transferToImageBitmap is called while layers are open.
+html/canvas/offscreen/layers/2d.layer.malformed-operations.worker.html
+	Throws if createPattern is called while layers are open.
+	Throws if drawImage is called while layers are open.
+	Throws if getImageData is called while layers are open.
+	Throws if putImageData is called while layers are open.
+	Throws if transferToImageBitmap is called while layers are open.
+html/canvas/offscreen/layers/2d.layer.valid-calls.beginLayer-endLayer.html
+	No exception raised on beginLayer() + endLayer().
+html/canvas/offscreen/layers/2d.layer.valid-calls.beginLayer-endLayer.worker.html
+	No exception raised on beginLayer() + endLayer().
+html/canvas/offscreen/layers/2d.layer.valid-calls.beginLayer-save.html
+	No exception raised on beginLayer() + save().
+html/canvas/offscreen/layers/2d.layer.valid-calls.beginLayer-save.worker.html
+	No exception raised on beginLayer() + save().
+html/canvas/offscreen/layers/2d.layer.valid-calls.beginLayer.html
+	No exception raised on lone beginLayer() calls.
+html/canvas/offscreen/layers/2d.layer.valid-calls.beginLayer.worker.html
+	No exception raised on lone beginLayer() calls.
 html/canvas/offscreen/layers/2d.layer.valid-calls.restore.html
 	No exception raised on lone restore() calls.
 html/canvas/offscreen/layers/2d.layer.valid-calls.restore.worker.html
 	No exception raised on lone restore() calls.
+html/canvas/offscreen/layers/2d.layer.valid-calls.save-beginLayer.html
+	No exception raised on save() + beginLayer().
+html/canvas/offscreen/layers/2d.layer.valid-calls.save-beginLayer.worker.html
+	No exception raised on save() + beginLayer().
 html/canvas/offscreen/layers/2d.layer.valid-calls.save.html
 	No exception raised on lone save() calls.
 html/canvas/offscreen/layers/2d.layer.valid-calls.save.worker.html
@@ -3533,6 +3673,10 @@ html/canvas/offscreen/text/2d.text.draw.baseline.alphabetic.html
 	OffscreenCanvas test: 2d.text.draw.baseline.alphabetic
 html/canvas/offscreen/text/2d.text.draw.baseline.bottom.html
 	textBaseline bottom is the bottom of the em square (not the bounding box)
+html/canvas/offscreen/text/2d.text.draw.baseline.hanging.html
+	OffscreenCanvas test: 2d.text.draw.baseline.hanging
+html/canvas/offscreen/text/2d.text.draw.baseline.ideographic.html
+	OffscreenCanvas test: 2d.text.draw.baseline.ideographic
 html/canvas/offscreen/text/2d.text.draw.baseline.middle.html
 	textBaseline middle is the middle of the em square (not the bounding box)
 html/canvas/offscreen/text/2d.text.draw.baseline.top.html
@@ -3579,6 +3723,8 @@ html/canvas/offscreen/text/2d.text.draw.space.basic.html
 	U+0020 is rendered the correct size (1em wide)
 html/canvas/offscreen/text/2d.text.draw.space.collapse.end.html
 	Space characters at the end of a line are NOT collapsed
+html/canvas/offscreen/text/2d.text.draw.space.collapse.nonspace.html
+	Non-space characters are not converted to U+0020 and collapsed
 html/canvas/offscreen/text/2d.text.draw.space.collapse.other.html
 	Space characters are converted to U+0020, and are NOT collapsed
 html/canvas/offscreen/text/2d.text.draw.space.collapse.space.html
@@ -3599,9 +3745,13 @@ html/canvas/offscreen/text/2d.text.drawing.style.font-relative.spacing.html
 	Testing letter spacing and word spacing with font-relative length
 html/canvas/offscreen/text/2d.text.drawing.style.font-relative.spacing.worker.html
 	Testing letter spacing and word spacing with font-relative length
+html/canvas/offscreen/text/2d.text.drawing.style.fontKerning.html
+	Testing basic functionalities of fontKerning for canvas
 html/canvas/offscreen/text/2d.text.drawing.style.fontKerning.with.uppercase.html
 	Testing basic functionalities of fontKerning for canvas
 html/canvas/offscreen/text/2d.text.drawing.style.fontKerning.with.uppercase.worker.html
+	Testing basic functionalities of fontKerning for canvas
+html/canvas/offscreen/text/2d.text.drawing.style.fontKerning.worker.html
 	Testing basic functionalities of fontKerning for canvas
 html/canvas/offscreen/text/2d.text.drawing.style.fontStretch.settings.html
 	Testing value setting of fontStretch in Canvas
@@ -3699,6 +3849,10 @@ html/canvas/offscreen/text/2d.text.font.weight.html
 	OffscreenCanvas test: 2d.text.font.weight
 html/canvas/offscreen/text/2d.text.font.weight.worker.html
 	2d
+html/canvas/offscreen/text/2d.text.fontVariantCaps2.html
+	Testing small caps setting in fontVariant
+html/canvas/offscreen/text/2d.text.fontVariantCaps2.worker.html
+	Testing small caps setting in fontVariant
 html/canvas/offscreen/text/2d.text.lang.default.html
 	OffscreenCanvas test: 2d.text.lang.default
 html/canvas/offscreen/text/2d.text.lang.default.worker.html
@@ -3707,12 +3861,24 @@ html/canvas/offscreen/text/2d.text.lang.valid.html
 	OffscreenCanvas test: 2d.text.lang.valid
 html/canvas/offscreen/text/2d.text.lang.valid.worker.html
 	2d
+html/canvas/offscreen/text/2d.text.measure.actualBoundingBox.html
+	Testing actualBoundingBox
+html/canvas/offscreen/text/2d.text.measure.actualBoundingBox.small-font.html
+	Testing that actualBoundingBox metrics are precise at small font sizes
+html/canvas/offscreen/text/2d.text.measure.actualBoundingBox.whitespace.html
+	Testing actualBoundingBox with leading/trailing whitespace
+html/canvas/offscreen/text/2d.text.measure.baselines.html
+	Testing baselines
 html/canvas/offscreen/text/2d.text.measure.emHeights-low-ascent.html
 	Testing emHeights with reduced ascent metric
 html/canvas/offscreen/text/2d.text.measure.emHeights-zero-descent.html
 	Testing emHeights with zero descent metric
 html/canvas/offscreen/text/2d.text.measure.emHeights.html
 	Testing emHeights
+html/canvas/offscreen/text/2d.text.measure.fillTextCluster-options.tentative.html
+	Test that fillTextCluster() correctly applies the options passed as a dictionary.
+html/canvas/offscreen/text/2d.text.measure.fillTextCluster-range.tentative.html
+	Test that getTextClusters() and fillTextCluster() correctly render different ranges of the input text.
 html/canvas/offscreen/text/2d.text.measure.fontBoundingBox-reduced-ascent.html
 	Testing fontBoundingBox for OffscreenCanvas with reduced ascent metric
 html/canvas/offscreen/text/2d.text.measure.fontBoundingBox-zero-descent.html
@@ -3721,6 +3887,108 @@ html/canvas/offscreen/text/2d.text.measure.fontBoundingBox.ahem.html
 	Testing fontBoundingBox for font ahem
 html/canvas/offscreen/text/2d.text.measure.fontBoundingBox.html
 	Testing fontBoundingBox measurements
+html/canvas/offscreen/text/2d.text.measure.getActualBoundingBox-exceptions.tentative.html
+	Check that TextMetrics::getActualBoundingBox() throws when using invalid indexes.
+html/canvas/offscreen/text/2d.text.measure.getActualBoundingBox-exceptions.tentative.worker.html
+	Check that TextMetrics::getActualBoundingBox() throws when using invalid indexes.
+html/canvas/offscreen/text/2d.text.measure.getActualBoundingBox-full-text.tentative.html
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction ltr and directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction ltr and no-directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction rtl and directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction rtl and no-directional-override
+html/canvas/offscreen/text/2d.text.measure.getActualBoundingBox-full-text.tentative.worker.html
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction ltr and directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction ltr and no-directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction rtl and directional-override
+	Test TextMetrics::getActualBoundingBox() for the full length of the string for some edge cases, with direction rtl and no-directional-override
+html/canvas/offscreen/text/2d.text.measure.getActualBoundingBox.tentative.html
+	Test TextMetrics::getActualBoundingBox(), with text align center , and 0px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align center , and 10px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align left , and 0px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align left , and 10px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align right , and 0px letter spacing.
+	Test TextMetrics::getActualBoundingBox(), with text align right , and 10px letter spacing.
+html/canvas/offscreen/text/2d.text.measure.index-from-offset-edge-cases.tentative.html
+	Test the edge cases for getIndexFromOffset, where the point is at the edge of glyph and at the midpoint.
+html/canvas/offscreen/text/2d.text.measure.index-from-offset-edges.tentative.html
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align center.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align end.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align left.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align right.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align start.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align center.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align end.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align left.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align right.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align start.
+html/canvas/offscreen/text/2d.text.measure.index-from-offset-edges.tentative.worker.html
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align center.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align end.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align left.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align right.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction ltr and text align start.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align center.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align end.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align left.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align right.
+	Check that TextMetrics::getIndexFromOffset() gives correct edges when the requested point is outside the range, with direction rtl and text align start.
+html/canvas/offscreen/text/2d.text.measure.index-from-offset.tentative.html
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align center, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align end, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align left, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align right, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 0px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 10px letter spacing and directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction ltr, text align start, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align center, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align center, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align end, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align end, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align left, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align left, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align right, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align right, 10px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align start, 0px letter spacing and no-directional-override.
+	Check that TextMetrics::getIndexFromOffset() matches its DOM equivalent, where possible, with direction rtl, text align start, 10px letter spacing and no-directional-override.
+html/canvas/offscreen/text/2d.text.measure.lang.html
+	Testing the lang attribute
+html/canvas/offscreen/text/2d.text.measure.lang.inherit.html
+	Testing the lang attribute
+html/canvas/offscreen/text/2d.text.measure.selection-rects-baselines.tentative.html
+	Check that TextMetrics::getSelectionRects() works correctly with textBaseline.
+html/canvas/offscreen/text/2d.text.measure.selection-rects-baselines.tentative.worker.html
+	Check that TextMetrics::getSelectionRects() works correctly with textBaseline.
+html/canvas/offscreen/text/2d.text.measure.selection-rects-exceptions.tentative.html
+	Check that TextMetrics::getSelectionRects() throws when using invalid indexes.
+html/canvas/offscreen/text/2d.text.measure.selection-rects-exceptions.tentative.worker.html
+	Check that TextMetrics::getSelectionRects() throws when using invalid indexes.
+html/canvas/offscreen/text/2d.text.measure.strokeTextCluster-options.tentative.html
+	Test that strokeTextCluster() correctly applies the options passed as a dictionary.
+html/canvas/offscreen/text/2d.text.measure.strokeTextCluster-range.tentative.html
+	Test that getTextClusters() and strokeTextCluster() correctly render different ranges of the input text.
+html/canvas/offscreen/text/2d.text.measure.text-clusters-exceptions.tentative.html
+	Check that TextMetrics::getTextClusters() throws when using invalid indexes.
+html/canvas/offscreen/text/2d.text.measure.text-clusters-exceptions.tentative.worker.html
+	Check that TextMetrics::getTextClusters() throws when using invalid indexes.
+html/canvas/offscreen/text/2d.text.measure.text-clusters-position.tentative.html
+	Test that TextMetrics::getTextClusters() returns clusters that are positioned according to the target align and baseline passed as options.
+html/canvas/offscreen/text/2d.text.measure.text-clusters-split.tentative.html
+	Test that getTextClusters() splits the input correctly into the minimal clusters, keeping emojis together.
+html/canvas/offscreen/text/2d.text.measure.text-clusters-split.tentative.worker.html
+	Test that getTextClusters() splits the input correctly into the minimal clusters, keeping emojis together.
 html/canvas/offscreen/text/2d.text.measure.width.basic.html
 	The width of character is same as font used
 html/canvas/offscreen/text/2d.text.measure.width.empty.html

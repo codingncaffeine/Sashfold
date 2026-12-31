@@ -2299,6 +2299,9 @@ void trace_canvases(Realm::Internals const&, js::Tracer&);
 // fetched and decoded by the realm in a task, which fires its load or error
 // event (Canvas.cpp, whose drawImage draws the same picture).
 void image_source_changed(Realm::Internals&, dom::Element&);
+// The pictures of the images the parser made, where no host loads them: had,
+// and their events fired, before the window's load.
+void load_parsed_images(Realm::Internals&);
 // The viewport as media queries and image source sets see it, in device px
 // (Window.cpp).
 css::MediaContext media_context(Realm::Internals&);
@@ -2865,6 +2868,8 @@ std::optional<std::pair<double, std::string>> unit_value_of(js::Value const& val
 // Any CSSNumericValue as CSS text (a CSSMathValue as its math function);
 // nullopt for anything else.
 std::optional<std::string> numeric_value_text(js::Value const& value);
+// A CSSColorValue as CSS text; nullopt for anything else.
+std::optional<std::string> color_value_text(js::Value const& value);
 std::optional<LayoutBox> client_box(Realm::Internals&, dom::Element const&); // Node.cpp
 // Autofocus (HTML §6.6.7): an inserted tree with [autofocus] in it is a
 // candidate; the candidates are flushed at the end of a turn.
@@ -3220,6 +3225,10 @@ void install_attributes(Realm::Internals&, js::Object& attr_prototype, js::Objec
 // elementFromPoint / elementsFromPoint of a document or a shadow root
 // (Document.cpp): `all` for the list.
 Native from_point(Realm::Internals&, dom::Node& scope, Args, bool all);
+// A new Range that starts and ends at one place, and the box a caret there
+// has: null where nothing is laid out (Range.cpp).
+js::Value collapsed_range(Realm::Internals&, dom::Node&, std::uint32_t offset);
+js::Value caret_box(Realm::Internals&, dom::Node&, std::uint32_t offset);
 
 // Whether a MIME type's essence is a JavaScript MIME type (Realm.cpp).
 bool is_javascript_type(std::string_view essence);

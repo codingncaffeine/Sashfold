@@ -305,6 +305,7 @@ add_library(sashfold_core STATIC
   src/paint/Canvas2D.cpp
   src/paint/DisplayList.cpp
   src/paint/Effects.cpp
+  src/paint/FilterGraph.cpp
   src/paint/Icc.cpp
   src/paint/PictureColor.cpp
   src/paint/Painter.cpp

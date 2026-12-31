@@ -1634,6 +1634,13 @@ int main(int argc, char** argv)
     std::filesystem::path const ahem = root / "fonts" / "Ahem.ttf";
     if (std::filesystem::exists(ahem))
         text::FontManager::instance().add_font_file(ahem.string());
+    // The suite's own proportional face is the page's sans-serif and serif, as
+    // it is where the suite's pictures are drawn.
+    for (std::string_view const name : { "Lato-Medium.ttf", "Lato-Bold.ttf" }) {
+        if (std::filesystem::path const face = ahem.parent_path() / name; std::filesystem::exists(face))
+            text::FontManager::instance().add_font_file(face.string(), "the suite's sans-serif");
+    }
+    text::FontManager::instance().set_generic_families("the suite's sans-serif", "the suite's sans-serif", "");
 
     Server const server(root);
     std::vector<DirectoryScore> scores;

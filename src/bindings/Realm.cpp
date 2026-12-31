@@ -421,8 +421,12 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
     // An observer hears of every attribute, of any namespace, with the value
     // it had before (DOM §4.9.3 "handle attribute changes").
     mutation_attribute_changed(in, element, namespace_uri, local_name, old_value);
-    if (!namespace_uri.empty())
+    if (!namespace_uri.empty()) {
+        // An SVG image's source may still be written as xlink:href.
+        if (local_name == "href" && element.is_svg("image"))
+            image_source_changed(in, element);
         return;
+    }
     // A custom element watching this attribute hears of it next, old value
     // and new: a component that compares the two ignores a change that
     // reports none, so a removal must say what was removed.
@@ -478,6 +482,8 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
         return;
     case ContainerKind::None:
         if ((local_name == "src" || local_name == "srcset" || local_name == "sizes") && element.is_html("img"))
+            image_source_changed(in, element);
+        else if (local_name == "href" && element.is_svg("image"))
             image_source_changed(in, element);
         else if (local_name == "src")
             media_src_changed(in, element);
@@ -3573,6 +3579,7 @@ void Realm::document_parsed()
     // The window's load waits for the scripts that scripts inserted.
     in.run_inserted_scripts();
     settle_media_choices(in);
+    load_parsed_images(in);
     in.ready_state = "complete";
     dispatch_event(in.document, "readystatechange");
     in.navigation_timing.dom_complete = in.now() - in.time_origin;
@@ -3810,6 +3817,10 @@ std::shared_ptr<FrameGeometry> frame_geometry(Realm::Internals& parent, dom::Ele
     frame_hooks.element_from_point = [geometry](float x, float y) {
         refresh_frame_viewport(*geometry);
         return geometry->oracle->element_at(x, y);
+    };
+    frame_hooks.caret_from_point = [geometry](float x, float y) {
+        refresh_frame_viewport(*geometry);
+        return geometry->oracle->caret_at(x, y);
     };
     // A frame's canvas text is shaped in the frame's fonts, inside whatever
     // turn-taking the page's own text keeps.

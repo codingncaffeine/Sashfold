@@ -15,5 +15,8 @@ void gaussian_line(std::vector<float>& line, std::vector<float>& scratch, double
 // A plane of `width` * `height` values, row-major, blurred along both axes;
 // what lies beyond its edges counts as zero.
 void gaussian_plane(std::vector<float>& plane, int width, int height, double sigma);
+// The same with a standard deviation of its own along each axis; zero
+// leaves that axis alone.
+void gaussian_plane(std::vector<float>& plane, int width, int height, double sigma_x, double sigma_y);
 
 }

@@ -1324,6 +1324,8 @@ struct Rasterizer::State {
                 put(key, function.y);
                 put_color(key, function.color);
                 key.push_back(function.current_color ? 1 : 0);
+                put(key, function.reference.size());
+                key += function.reference;
             }
         }
         put_color(key, group.current);

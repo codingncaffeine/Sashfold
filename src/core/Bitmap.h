@@ -330,6 +330,10 @@ class VectorSource {
 public:
     virtual ~VectorSource() = default;
     virtual std::shared_ptr<Bitmap const> at(int width, int height) const = 0;
+    // The same for a picture with no size of its own shown in a box of
+    // `box_width` by `box_height` CSS px, which is then the viewport its
+    // percentages are of.
+    virtual std::shared_ptr<Bitmap const> in_box(float box_width, float box_height, int width, int height) const = 0;
 };
 
 // An opaque picture scaled into `dest` with bilinear filtering, a row at a

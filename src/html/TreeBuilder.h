@@ -139,6 +139,7 @@ private:
     bool mode_after_head(Token&);
     bool mode_in_body(Token&);
     bool mode_text(Token&);
+    void run_parsed_script(dom::Element& script);
     bool mode_in_table(Token&);
     bool mode_in_table_text(Token&);
     bool mode_in_caption(Token&);

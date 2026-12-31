@@ -12,6 +12,8 @@
 #include "net/DataUrl.h"
 #include "net/Url.h"
 #include "paint/Blur.h"
+#include "paint/Canvas2D.h"
+#include "paint/FilterGraph.h"
 #include "svg/GlyphPath.h"
 #include "text/FontManager.h"
 
@@ -784,6 +786,11 @@ struct Context {
     int budget = 200000;
     // The pictures the page has fetched for <image> elements; null has none.
     Pictures const* pictures = nullptr;
+    // Pixels still to be spent on drawing groups apart from the picture, to
+    // be faded, filtered or masked as one.
+    std::int64_t group_pixels = std::int64_t { 1 } << 29;
+    // The masks being drawn, so that one that reaches itself is stopped.
+    std::vector<dom::Element const*> masks;
 };
 
 struct State {
@@ -1776,11 +1783,8 @@ void clip_polygons(Context& context, State const& state, dom::Element const& ele
                 State used = inner;
                 used.ctm = parse_transform(attribute(*target, "transform")).then(inner.ctm);
                 std::vector<Polygon> device;
-                for (Polygon& polygon : fill_polygons(flatten(*path))) {
-                    for (Point& p : polygon)
-                        p = used.ctm.apply(p);
+                for (Polygon& polygon : fill_polygons(flatten(path->transformed(used.ctm))))
                     device.push_back(std::move(polygon));
-                }
                 css::ComputedStyle const* const used_style = style_of(context, *target);
                 out.emplace_back(std::move(device), used_style ? to_rule(used_style->clip_rule) : FillRule::NonZero);
             }
@@ -1792,11 +1796,8 @@ void clip_polygons(Context& context, State const& state, dom::Element const& ele
         }
         if (std::optional<Path> path = shape_path(inner, shape, style)) {
             std::vector<Polygon> device;
-            for (Polygon& polygon : fill_polygons(flatten(*path))) {
-                for (Point& p : polygon)
-                    p = inner.ctm.apply(p);
+            for (Polygon& polygon : fill_polygons(flatten(path->transformed(inner.ctm))))
                 device.push_back(std::move(polygon));
-            }
             out.emplace_back(std::move(device), style ? to_rule(style->clip_rule) : FillRule::NonZero);
         }
     }
@@ -2116,9 +2117,65 @@ std::optional<Bitmap> decode_embedded(std::vector<std::uint8_t> const& bytes)
     return std::nullopt;
 }
 
-// <image> with a data: URL: the picture fitted into its box, drawn where
-// the transform puts the box's corners — level; a turned image is drawn
-// in the box its corners span.
+// A picture whose axes the transform turns, skews or mirrors: `placement`
+// goes from its own size to the target's pixels, and `frame` is the box in
+// user space it is cut to.
+void draw_turned_image(Context& context, State const& state, Bitmap const& picture, Matrix const& placement, float width, float height,
+    std::optional<Box> const& frame)
+{
+    Bitmap const* source = &picture;
+    std::shared_ptr<Bitmap const> redrawn;
+    if (picture.natural.vector) {
+        double const across = std::clamp(std::ceil(static_cast<double>(width) * static_cast<double>(std::hypot(placement.a, placement.b))), 1.0, 4096.0);
+        double const down = std::clamp(std::ceil(static_cast<double>(height) * static_cast<double>(std::hypot(placement.c, placement.d))), 1.0, 4096.0);
+        redrawn = picture.natural.vector->in_box(width, height, static_cast<int>(across), static_cast<int>(down));
+        if (redrawn)
+            source = redrawn.get();
+    }
+    double const sx = static_cast<double>(width) / source->width();
+    double const sy = static_cast<double>(height) / source->height();
+    std::array<double, 9> const to_target { static_cast<double>(placement.a) * sx, static_cast<double>(placement.c) * sy, static_cast<double>(placement.e),
+        static_cast<double>(placement.b) * sx, static_cast<double>(placement.d) * sy, static_cast<double>(placement.f), 0, 0, 1 };
+    if (!frame && state.opacity >= 1 && !state.clip) {
+        context.target.draw_transformed(*source, to_target, 1);
+        return;
+    }
+    Bitmap scratch(context.target.width(), context.target.height(), Color::rgba(0, 0, 0, 0));
+    scratch.draw_transformed(*source, to_target, state.opacity);
+    std::optional<Mask> cut;
+    if (frame) {
+        Path edge;
+        edge.move_to(Point { frame->left, frame->top });
+        edge.line_to(Point { frame->right, frame->top });
+        edge.line_to(Point { frame->right, frame->bottom });
+        edge.line_to(Point { frame->left, frame->bottom });
+        edge.close();
+        std::vector<Polygon> device;
+        for (Polygon& polygon : fill_polygons(flatten(edge))) {
+            for (Point& p : polygon)
+                p = state.ctm.apply(p);
+            device.push_back(std::move(polygon));
+        }
+        cut = rasterize_in(context, device, FillRule::NonZero);
+    }
+    for (int y = 0; y < scratch.height(); ++y) {
+        for (int x = 0; x < scratch.width(); ++x) {
+            Color color = scratch.pixel(x, y);
+            if (color.a == 0)
+                continue;
+            float alpha = static_cast<float>(color.a);
+            if (state.clip)
+                alpha = alpha * static_cast<float>(state.clip->at(x, y)) / 255.0f;
+            if (cut)
+                alpha = alpha * static_cast<float>(cut->at(x, y)) / 255.0f;
+            color.a = static_cast<std::uint8_t>(std::clamp(std::lround(alpha), 0L, 255L));
+            context.target.blend_pixel(x, y, color);
+        }
+    }
+}
+
+// <image>: the picture fitted into its box, drawn where the transform puts
+// the box's corners.
 void render_image(Context& context, State const& state, dom::Element const& element, css::ComputedStyle const& style)
 {
     if (context.budget-- <= 0 || style.visibility == css::Visibility::Hidden)
@@ -2128,7 +2185,9 @@ void render_image(Context& context, State const& state, dom::Element const& elem
     // resource is the page's to fetch, and is drawn once the page has it.
     std::optional<Bitmap> decoded;
     std::shared_ptr<Bitmap const> fetched;
-    if (href.starts_with("data:")) {
+    if (context.pictures && *context.pictures)
+        fetched = (*context.pictures)(element);
+    if (!fetched && href.starts_with("data:")) {
         std::optional<net::Url> const url = net::parse_url(std::string(href));
         if (!url)
             return;
@@ -2139,10 +2198,8 @@ void render_image(Context& context, State const& state, dom::Element const& elem
             decoded = decode_svg(payload->bytes, 4u << 20);
         else
             decoded = decode_embedded(payload->bytes);
-    } else if (context.pictures && *context.pictures) {
-        fetched = (*context.pictures)(element);
     }
-    Bitmap const* const picture = decoded ? &*decoded : fetched.get();
+    Bitmap const* picture = decoded ? &*decoded : fetched.get();
     if (!picture || picture->width() <= 0 || picture->height() <= 0)
         return;
     float const em = style.font_size;
@@ -2150,19 +2207,30 @@ void render_image(Context& context, State const& state, dom::Element const& elem
     float const y = length_attribute(element, "y", state.viewport_height, em, 0, &style);
     float width = length_attribute(element, "width", state.viewport_width, em, -1, &style);
     float height = length_attribute(element, "height", state.viewport_height, em, -1, &style);
+    // The picture's own size, in user units; a vector picture may have been
+    // drawn larger than that, or have no size and no ratio at all, and is
+    // then as large as its box.
+    float const density = picture->natural.density > 0 ? picture->natural.density : 1;
+    float own_width = static_cast<float>(picture->width()) / density;
+    float own_height = static_cast<float>(picture->height()) / density;
+    bool const boundless = picture->natural.vector && !picture->natural.ratio;
     if (width < 0 && height < 0) {
-        width = static_cast<float>(picture->width());
-        height = static_cast<float>(picture->height());
+        width = own_width;
+        height = own_height;
     } else if (width < 0) {
-        width = height * static_cast<float>(picture->width()) / static_cast<float>(picture->height());
+        width = boundless ? own_width : height * own_width / own_height;
     } else if (height < 0) {
-        height = width * static_cast<float>(picture->height()) / static_cast<float>(picture->width());
+        height = boundless ? own_height : width * own_height / own_width;
     }
     if (width <= 0 || height <= 0)
         return;
-    // The picture keeps its ratio inside the box, centred (xMidYMid meet).
+    if (boundless && !picture->natural.width)
+        own_width = width;
+    if (boundless && !picture->natural.height)
+        own_height = height;
+    // The picture keeps its ratio inside the box, centered (xMidYMid meet).
     AspectRatio const ratio = parse_aspect_ratio(attribute(element, "preserveAspectRatio"));
-    ViewBox const natural { 0, 0, static_cast<float>(picture->width()), static_cast<float>(picture->height()) };
+    ViewBox const natural { 0, 0, own_width, own_height };
     Matrix const placement = view_box_transform(natural, ratio, x, y, width, height).then(state.ctm);
     Point const a = placement.apply(Point { 0, 0 });
     Point const b = placement.apply(Point { natural.width, natural.height });
@@ -2171,12 +2239,30 @@ void render_image(Context& context, State const& state, dom::Element const& elem
         if (!std::isfinite(v) || std::abs(v) > 1.0e6f)
             return;
     }
+    if (std::abs(placement.b) > 1e-6f || std::abs(placement.c) > 1e-6f || placement.a < 0 || placement.d < 0) {
+        draw_turned_image(context, state, *picture, placement, own_width, own_height, ratio.none ? std::nullopt : std::optional<Box>(Box { x, y, x + width, y + height }));
+        return;
+    }
     int const left = static_cast<int>(std::lround(std::min(a.x, b.x)));
     int const top = static_cast<int>(std::lround(std::min(a.y, b.y)));
     int const right = static_cast<int>(std::lround(std::max(a.x, b.x)));
     int const bottom = static_cast<int>(std::lround(std::max(a.y, b.y)));
     if (right <= left || bottom <= top)
         return;
+    std::shared_ptr<Bitmap const> redrawn;
+    if (picture->natural.vector) {
+        if (boundless) {
+            redrawn = picture->natural.vector->in_box(own_width, own_height, right - left, bottom - top);
+        } else {
+            // Drawn in its own proportions at the larger of the two scales,
+            // for the box to stretch.
+            float const zoom = std::max(static_cast<float>(right - left) / own_width, static_cast<float>(bottom - top) / own_height);
+            redrawn = picture->natural.vector->at(std::max(1, static_cast<int>(std::lround(std::min(own_width * zoom, 4096.0f)))),
+                std::max(1, static_cast<int>(std::lround(std::min(own_height * zoom, 4096.0f)))));
+        }
+        if (redrawn)
+            picture = redrawn.get();
+    }
     std::optional<Rect> const saved = context.target.clip();
     if (!ratio.none) {
         // Whatever the picture's box spills past the element's box is cut.
@@ -2315,6 +2401,633 @@ void render_use(Context& context, State const& state, dom::Element const& elemen
     render_element(context, inner, *target);
 }
 
+// --- Filters, masks and groups drawn as one -------------------------------------
+
+// The numbers of a list attribute, as many as can be read.
+std::vector<float> number_list(std::string_view text)
+{
+    std::vector<float> out;
+    Scanner scanner { text };
+    scanner.skip_space();
+    float value = 0;
+    while (!scanner.at_end() && scanner.number(value)) {
+        out.push_back(value);
+        scanner.skip_separator();
+    }
+    return out;
+}
+
+float number_attribute(dom::Element const& element, std::string_view name, float fallback)
+{
+    std::vector<float> const read = number_list(attribute(element, name));
+    return read.empty() ? fallback : read[0];
+}
+
+// The pixels a rectangle of user space lands on.
+paint::PixelRect device_rect(Matrix const& ctm, float x, float y, float width, float height)
+{
+    float left = 0;
+    float top = 0;
+    float right = 0;
+    float bottom = 0;
+    bool first = true;
+    for (Point const corner : { Point { x, y }, Point { x + width, y }, Point { x, y + height }, Point { x + width, y + height } }) {
+        Point const p = ctm.apply(corner);
+        left = first ? p.x : std::min(left, p.x);
+        top = first ? p.y : std::min(top, p.y);
+        right = first ? p.x : std::max(right, p.x);
+        bottom = first ? p.y : std::max(bottom, p.y);
+        first = false;
+    }
+    auto const near = [](float v) { return static_cast<int>(std::lround(std::clamp(v, -1.0e6f, 1.0e6f))); };
+    return { near(left), near(top), near(right), near(bottom) };
+}
+
+// What the lengths of a filter are measured in and against.
+struct FilterSpace {
+    Box bbox;
+    Matrix ctm;
+    float viewport_width = 0;
+    float viewport_height = 0;
+};
+
+// x, y, width or height of a filter or one of its primitives, in user
+// space: a fraction of the bounding box, or a length.
+std::optional<float> filter_length(dom::Element const& element, std::string_view name, bool of_box, FilterSpace const& space, float em)
+{
+    std::string_view const text = attribute(element, name);
+    if (text.empty())
+        return std::nullopt;
+    bool const across = name == "x" || name == "width";
+    float const start = across ? space.bbox.left : space.bbox.top;
+    float const size = across ? space.bbox.right - space.bbox.left : space.bbox.bottom - space.bbox.top;
+    std::optional<float> const value = parse_length(text, of_box ? 1.0f : across ? space.viewport_width : space.viewport_height, em);
+    if (!value || !of_box)
+        return value;
+    return name == "x" || name == "y" ? start + *value * size : *value * size;
+}
+
+paint::TransferFunction transfer_function(dom::Element const& element)
+{
+    using Kind = paint::TransferFunction::Kind;
+    paint::TransferFunction out;
+    std::string_view const type = attribute(element, "type");
+    out.kind = type == "table" ? Kind::Table : type == "discrete" ? Kind::Discrete : type == "linear" ? Kind::Linear : type == "gamma" ? Kind::Gamma : Kind::Identity;
+    out.table = number_list(attribute(element, "tableValues"));
+    out.slope = number_attribute(element, "slope", 1);
+    out.intercept = number_attribute(element, "intercept", 0);
+    out.amplitude = number_attribute(element, "amplitude", 1);
+    out.exponent = number_attribute(element, "exponent", 1);
+    out.offset = number_attribute(element, "offset", 0);
+    return out;
+}
+
+// Whether a color was written with currentcolor somewhere inside it, which
+// the computed color no longer tells.
+bool names_current_color(dom::Element const& element, std::string_view property)
+{
+    for (std::string_view const name : { property, std::string_view("style") }) {
+        std::string text(attribute(element, name));
+        for (char& c : text)
+            c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+        if (text.find("currentcolor") != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+bool has_element_child(dom::Element const& element)
+{
+    for (dom::Node const* const child : element.children()) {
+        if (child->is_element())
+            return true;
+    }
+    return false;
+}
+
+// A <filter> element (filter-effects-1 §8), its steps those inside `steps`,
+// added after what the graph holds. False when the filter is in error or holds nothing, and
+// the element it is on is not rendered.
+bool append_filter(paint::FilterGraph& graph, dom::Element const& filter, dom::Element const& steps, FilterSpace const& space, StyleOf const& style_of)
+{
+    using Step = paint::FilterStep;
+    using Kind = Step::Kind;
+    float const em = [&] {
+        css::ComputedStyle const* const style = style_of(filter);
+        return style ? style->font_size : 16.0f;
+    }();
+    bool const region_of_box = attribute(filter, "filterUnits") != "userSpaceOnUse";
+    bool const lengths_of_box = attribute(filter, "primitiveUnits") == "objectBoundingBox";
+    float const box_width = space.bbox.right - space.bbox.left;
+    float const box_height = space.bbox.bottom - space.bbox.top;
+    if ((region_of_box || lengths_of_box) && (box_width <= 0 || box_height <= 0))
+        return false;
+    float const region_x = filter_length(filter, "x", region_of_box, space, em)
+                               .value_or(region_of_box ? space.bbox.left - box_width / 10 : -space.viewport_width / 10);
+    float const region_y = filter_length(filter, "y", region_of_box, space, em)
+                               .value_or(region_of_box ? space.bbox.top - box_height / 10 : -space.viewport_height / 10);
+    float const region_width = filter_length(filter, "width", region_of_box, space, em).value_or((region_of_box ? box_width : space.viewport_width) * 1.2f);
+    float const region_height = filter_length(filter, "height", region_of_box, space, em).value_or((region_of_box ? box_height : space.viewport_height) * 1.2f);
+    if (region_width <= 0 || region_height <= 0)
+        return false;
+    paint::PixelRect const region = device_rect(space.ctm, region_x, region_y, region_width, region_height);
+
+    // The source is what the graph has made so far, cut to the region; its
+    // alpha is worked out when a step asks for it.
+    Step source;
+    source.inputs = { graph.empty() ? Step::source_graphic : static_cast<int>(graph.size()) - 1 };
+    source.region = region;
+    graph.push_back(std::move(source));
+    int const source_graphic = static_cast<int>(graph.size()) - 1;
+    int source_alpha = Step::nothing;
+    int previous = source_graphic;
+    std::unordered_map<std::string, int> results;
+    double const a = static_cast<double>(space.ctm.a);
+    double const b = static_cast<double>(space.ctm.b);
+    double const c = static_cast<double>(space.ctm.c);
+    double const d = static_cast<double>(space.ctm.d);
+    double const unit_x = lengths_of_box ? static_cast<double>(box_width) : 1.0;
+    double const unit_y = lengths_of_box ? static_cast<double>(box_height) : 1.0;
+    bool any = false;
+    for (dom::Node const* const child : steps.children()) {
+        if (!child->is_element())
+            continue;
+        auto const& element = static_cast<dom::Element const&>(*child);
+        if (element.namespace_uri() != dom::ns::svg)
+            continue;
+        std::string const& name = element.local_name();
+        css::ComputedStyle const* const style = style_of(element);
+        Step step;
+        step.linear = !style || style->color_interpolation_filters != css::SvgColorSpace::Srgb;
+        auto const input = [&](dom::Element const& from, std::string_view which) {
+            std::string const text(trimmed(attribute(from, which)));
+            if (text == "SourceGraphic")
+                return source_graphic;
+            if (text == "SourceAlpha") {
+                if (source_alpha == Step::nothing) {
+                    Step alpha;
+                    alpha.kind = Kind::ColorMatrix;
+                    alpha.inputs = { source_graphic };
+                    alpha.matrix[18] = 1;
+                    graph.push_back(std::move(alpha));
+                    source_alpha = static_cast<int>(graph.size()) - 1;
+                }
+                return source_alpha;
+            }
+            if (text == "BackgroundImage" || text == "BackgroundAlpha" || text == "FillPaint" || text == "StrokePaint")
+                return Step::nothing;
+            auto const found = results.find(text);
+            return text.empty() || found == results.end() ? previous : found->second;
+        };
+        // One number for both axes, or one for each.
+        auto const pair = [&](std::string_view which, float fallback) {
+            std::vector<float> const read = number_list(attribute(element, which));
+            float const x = read.empty() ? fallback : read[0];
+            return std::pair { static_cast<double>(x), static_cast<double>(read.size() > 1 ? read[1] : x) };
+        };
+        auto const flood = [&] {
+            if (!style)
+                return;
+            css::SvgGeometry const& geometry = style->svg_geometry();
+            step.color = geometry.flood_color_current ? style->color : geometry.flood_color;
+            step.tainted = geometry.flood_color_current || names_current_color(element, "flood-color");
+            step.opacity = geometry.flood_opacity;
+        };
+        bool reads = true;
+        if (name == "feGaussianBlur") {
+            step.kind = Kind::Blur;
+            std::tie(step.x_amount, step.y_amount) = pair("stdDeviation", 0);
+            if (step.x_amount < 0 || step.y_amount < 0)
+                step.x_amount = step.y_amount = 0;
+        } else if (name == "feDropShadow") {
+            step.kind = Kind::DropShadow;
+            std::tie(step.x_amount, step.y_amount) = pair("stdDeviation", 2);
+            step.x_amount = std::max(0.0, step.x_amount);
+            step.y_amount = std::max(0.0, step.y_amount);
+            step.dx = static_cast<double>(number_attribute(element, "dx", 2));
+            step.dy = static_cast<double>(number_attribute(element, "dy", 2));
+            flood();
+        } else if (name == "feOffset") {
+            step.kind = Kind::Offset;
+            step.dx = static_cast<double>(number_attribute(element, "dx", 0));
+            step.dy = static_cast<double>(number_attribute(element, "dy", 0));
+        } else if (name == "feFlood") {
+            step.kind = Kind::Flood;
+            flood();
+            reads = false;
+        } else if (name == "feColorMatrix") {
+            step.kind = Kind::ColorMatrix;
+            std::string_view const type = attribute(element, "type");
+            std::vector<float> const values = number_list(attribute(element, "values"));
+            if (type == "saturate")
+                step.matrix = paint::saturate_matrix(values.empty() ? 1 : values[0]);
+            else if (type == "hueRotate")
+                step.matrix = paint::hue_rotate_matrix(values.empty() ? 0 : values[0]);
+            else if (type == "luminanceToAlpha")
+                step.matrix = paint::luminance_to_alpha_matrix();
+            else if (values.size() == 20)
+                std::copy(values.begin(), values.end(), step.matrix.begin());
+            else
+                step.kind = Kind::Pass;
+        } else if (name == "feComponentTransfer") {
+            step.kind = Kind::ComponentTransfer;
+            for (dom::Node const* const part : element.children()) {
+                if (!part->is_element())
+                    continue;
+                auto const& function = static_cast<dom::Element const&>(*part);
+                constexpr std::string_view names[4] = { "feFuncR", "feFuncG", "feFuncB", "feFuncA" };
+                for (std::size_t k = 0; k < 4; ++k) {
+                    if (function.is_svg(names[k]))
+                        step.functions[k] = transfer_function(function);
+                }
+            }
+        } else if (name == "feConvolveMatrix") {
+            step.kind = Kind::Convolve;
+            auto const order = pair("order", 3);
+            step.columns = static_cast<int>(std::clamp(order.first, 0.0, 64.0));
+            step.rows = static_cast<int>(std::clamp(order.second, 0.0, 64.0));
+            step.kernel = number_list(attribute(element, "kernelMatrix"));
+            if (step.columns <= 0 || step.rows <= 0 || step.kernel.size() != static_cast<std::size_t>(step.columns * step.rows))
+                return false;
+            float sum = 0;
+            for (float const weight : step.kernel)
+                sum += weight;
+            step.divisor = number_attribute(element, "divisor", 0);
+            if (step.divisor == 0)
+                step.divisor = sum != 0 ? sum : 1;
+            step.bias = number_attribute(element, "bias", 0);
+            step.target_x = static_cast<int>(number_attribute(element, "targetX", static_cast<float>(step.columns / 2)));
+            step.target_y = static_cast<int>(number_attribute(element, "targetY", static_cast<float>(step.rows / 2)));
+            if (step.target_x < 0 || step.target_x >= step.columns || step.target_y < 0 || step.target_y >= step.rows)
+                return false;
+            std::string_view const edge = attribute(element, "edgeMode");
+            step.edge = edge == "none" ? Step::Edge::None : edge == "wrap" ? Step::Edge::Wrap : Step::Edge::Duplicate;
+            step.preserve_alpha = attribute(element, "preserveAlpha") == "true";
+        } else if (name == "feTurbulence") {
+            step.kind = Kind::Turbulence;
+            std::tie(step.frequency_x, step.frequency_y) = pair("baseFrequency", 0);
+            step.octaves = std::clamp(static_cast<int>(number_attribute(element, "numOctaves", 1)), 0, 16);
+            step.seed = std::lround(std::clamp(static_cast<double>(number_attribute(element, "seed", 0)), -2.0e9, 2.0e9));
+            step.stitch = attribute(element, "stitchTiles") == "stitch";
+            step.fractal = attribute(element, "type") == "fractalNoise";
+            if (step.frequency_x < 0 || step.frequency_y < 0)
+                return false;
+            reads = false;
+        } else if (name == "feMorphology") {
+            step.kind = Kind::Morphology;
+            std::tie(step.x_amount, step.y_amount) = pair("radius", 0);
+            step.dilate = attribute(element, "operator") == "dilate";
+        } else if (name == "feMerge") {
+            step.kind = Kind::Merge;
+            reads = false;
+            for (dom::Node const* const part : element.children()) {
+                if (part->is_element() && static_cast<dom::Element const&>(*part).is_svg("feMergeNode"))
+                    step.inputs.push_back(input(static_cast<dom::Element const&>(*part), "in"));
+            }
+        } else if (name == "feComposite") {
+            step.kind = Kind::Composite;
+            std::string_view const op = attribute(element, "operator");
+            using Operator = Step::Operator;
+            step.op = op == "in" ? Operator::In : op == "out" ? Operator::Out : op == "atop" ? Operator::Atop : op == "xor" ? Operator::Xor
+                : op == "lighter" ? Operator::Lighter : op == "arithmetic" ? Operator::Arithmetic : Operator::Over;
+            step.k = { number_attribute(element, "k1", 0), number_attribute(element, "k2", 0), number_attribute(element, "k3", 0), number_attribute(element, "k4", 0) };
+        } else if (name == "feBlend") {
+            step.kind = Kind::Blend;
+            std::string_view const mode = attribute(element, "mode");
+            step.mode = mode.empty() ? "normal" : std::string(mode);
+        } else if (name == "feDisplacementMap") {
+            step.kind = Kind::Displacement;
+            step.x_amount = step.y_amount = static_cast<double>(number_attribute(element, "scale", 0));
+            auto const channel = [&](std::string_view which) {
+                std::string_view const text = attribute(element, which);
+                return text == "R" ? 0 : text == "G" ? 1 : text == "B" ? 2 : 3;
+            };
+            step.x_channel = channel("xChannelSelector");
+            step.y_channel = channel("yChannelSelector");
+        } else if (name == "feTile") {
+            step.kind = Kind::Tile;
+        } else if (name == "feDiffuseLighting" || name == "feSpecularLighting") {
+            step.kind = Kind::Lighting;
+            step.specular = name == "feSpecularLighting";
+            step.surface_scale = number_attribute(element, "surfaceScale", 1);
+            step.constant = number_attribute(element, step.specular ? "specularConstant" : "diffuseConstant", 1);
+            step.shininess = number_attribute(element, "specularExponent", 1);
+            if (style) {
+                css::SvgGeometry const& geometry = style->svg_geometry();
+                step.color = geometry.lighting_color_current ? style->color : geometry.lighting_color;
+                step.tainted = geometry.lighting_color_current || names_current_color(element, "lighting-color");
+            }
+            bool light = false;
+            for (dom::Node const* const part : element.children()) {
+                if (!part->is_element() || light)
+                    continue;
+                auto const& source_element = static_cast<dom::Element const&>(*part);
+                auto const place = [&](std::string_view x, std::string_view y, std::string_view z) {
+                    Point const p = space.ctm.apply(Point { number_attribute(source_element, x, 0), number_attribute(source_element, y, 0) });
+                    return std::array<double, 3> { static_cast<double>(p.x), static_cast<double>(p.y),
+                        static_cast<double>(number_attribute(source_element, z, 0) * space.ctm.scale_factor()) };
+                };
+                if (source_element.is_svg("feDistantLight")) {
+                    light = true;
+                    constexpr double degree = 3.14159265358979323846 / 180.0;
+                    canvas::SineCosine const azimuth = canvas::sine_cosine(static_cast<double>(number_attribute(source_element, "azimuth", 0)) * degree);
+                    canvas::SineCosine const elevation = canvas::sine_cosine(static_cast<double>(number_attribute(source_element, "elevation", 0)) * degree);
+                    step.position = { azimuth.cosine * elevation.cosine, azimuth.sine * elevation.cosine, elevation.sine };
+                } else if (source_element.is_svg("fePointLight")) {
+                    light = true;
+                    step.light = Step::Light::Point;
+                    step.position = place("x", "y", "z");
+                } else if (source_element.is_svg("feSpotLight")) {
+                    light = true;
+                    step.light = Step::Light::Spot;
+                    step.position = place("x", "y", "z");
+                    step.points_at = place("pointsAtX", "pointsAtY", "pointsAtZ");
+                    step.focus = static_cast<double>(number_attribute(source_element, "specularExponent", 1));
+                    if (!attribute(source_element, "limitingConeAngle").empty())
+                        step.cone = canvas::sine_cosine(std::abs(static_cast<double>(number_attribute(source_element, "limitingConeAngle", 0))) * 3.14159265358979323846 / 180.0).cosine;
+                }
+            }
+            if (!light)
+                return false;
+        } else if (name == "feImage") {
+            step.kind = Kind::Pass;
+            step.inputs = { Step::nothing };
+            reads = false;
+        } else {
+            continue;
+        }
+        any = true;
+        if (reads) {
+            step.inputs.push_back(input(element, "in"));
+            if (name == "feComposite" || name == "feBlend" || name == "feDisplacementMap")
+                step.inputs.push_back(input(element, "in2"));
+        }
+        for (int const from : step.inputs)
+            step.tainted = step.tainted || (from >= 0 && graph[static_cast<std::size_t>(from)].tainted);
+        if (step.kind == Kind::Displacement && step.inputs[1] >= 0 && graph[static_cast<std::size_t>(step.inputs[1])].tainted)
+            step.kind = Kind::Pass;
+        step.x_amount *= unit_x;
+        step.y_amount *= unit_y;
+        step.dx *= unit_x;
+        step.dy *= unit_y;
+        step = std::move(paint::transformed(paint::FilterGraph { std::move(step) }, a, b, c, d).front());
+        // The primitive's own region: the filter's where it says nothing.
+        std::optional<float> const x = filter_length(element, "x", lengths_of_box, space, em);
+        std::optional<float> const y = filter_length(element, "y", lengths_of_box, space, em);
+        std::optional<float> const width = filter_length(element, "width", lengths_of_box, space, em);
+        std::optional<float> const height = filter_length(element, "height", lengths_of_box, space, em);
+        float const step_x = x.value_or(region_x);
+        float const step_y = y.value_or(region_y);
+        float const step_width = std::max(0.0f, width.value_or(region_width));
+        float const step_height = std::max(0.0f, height.value_or(region_height));
+        step.region = x || y || width || height ? region.intersected(device_rect(space.ctm, step_x, step_y, step_width, step_height)) : region;
+        if (step.kind == Kind::Tile && !step.inputs.empty() && step.inputs[0] >= 0) {
+            // What is repeated is the region of the step it reads.
+            paint::PixelRect const tile = graph[static_cast<std::size_t>(step.inputs[0])].region.value_or(region);
+            step.tile = { static_cast<double>(tile.left), static_cast<double>(tile.top), static_cast<double>(tile.right - tile.left), static_cast<double>(tile.bottom - tile.top) };
+        }
+        if (step.kind == Kind::Turbulence) {
+            step.tile = { static_cast<double>(step_x), static_cast<double>(step_y), static_cast<double>(step_width), static_cast<double>(step_height) };
+            if (std::optional<Matrix> const inverse = space.ctm.inverse())
+                step.to_user = { static_cast<double>(inverse->a), static_cast<double>(inverse->b), static_cast<double>(inverse->c), static_cast<double>(inverse->d),
+                    static_cast<double>(inverse->e), static_cast<double>(inverse->f) };
+        }
+        graph.push_back(std::move(step));
+        previous = static_cast<int>(graph.size()) - 1;
+        std::string const result(trimmed(attribute(element, "result")));
+        if (!result.empty())
+            results[result] = previous;
+    }
+    return any;
+}
+
+// A list of filter functions and references as one graph, its lengths in
+// the pixels `space` maps to. Nullopt when a filter it names is in error.
+std::optional<paint::FilterGraph> graph_of(css::FilterList const& filters, Color current, FilterSpace const& space, StyleOf const& style_of,
+    std::function<dom::Element const*(std::string const&)> const& by_id)
+{
+    paint::FilterGraph graph;
+    for (css::FilterFunction const& function : filters) {
+        if (function.kind == css::FilterFunction::Kind::Reference) {
+            std::string const id = reference_of(function.reference);
+            dom::Element const* const filter = id.empty() ? nullptr : by_id(id);
+            // A reference to no filter leaves the element as it is.
+            if (!filter || !filter->is_svg("filter"))
+                return paint::FilterGraph {};
+            // A filter with no steps of its own takes those of the one its
+            // href names.
+            dom::Element const* steps = filter;
+            for (int hops = 0; hops < 8 && !has_element_child(*steps); ++hops) {
+                std::string const next = reference_of(href_of(*steps));
+                dom::Element const* const named = next.empty() ? nullptr : by_id(next);
+                if (!named || !named->is_svg("filter"))
+                    break;
+                steps = named;
+            }
+            if (!append_filter(graph, *filter, *steps, space, style_of))
+                return std::nullopt;
+            continue;
+        }
+        std::size_t const before = graph.size();
+        paint::append_function(graph, function, current);
+        if (graph.size() > before) {
+            graph.back() = std::move(paint::transformed(paint::FilterGraph { std::move(graph.back()) }, static_cast<double>(space.ctm.a),
+                static_cast<double>(space.ctm.b), static_cast<double>(space.ctm.c), static_cast<double>(space.ctm.d)).front());
+        }
+    }
+    return graph;
+}
+
+// What was drawn on a plane of its own, as a layer no larger than its ink.
+paint::PlacedLayer ink_of(Bitmap const& plane)
+{
+    paint::PlacedLayer out;
+    std::vector<std::uint8_t> const& pixels = plane.pixels();
+    int const width = plane.width();
+    int const height = plane.height();
+    int left = width;
+    int right = 0;
+    int top = height;
+    int bottom = 0;
+    for (int y = 0; y < height; ++y) {
+        std::uint8_t const* const row = pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4u;
+        for (int x = 0; x < width; ++x) {
+            if (row[x * 4 + 3] == 0)
+                continue;
+            left = std::min(left, x);
+            right = std::max(right, x + 1);
+            top = std::min(top, y);
+            bottom = y + 1;
+        }
+    }
+    if (right <= left)
+        return out;
+    out.left = left;
+    out.top = top;
+    out.width = right - left;
+    out.height = bottom - top;
+    out.rgba.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4u);
+    for (int y = top; y < bottom; ++y) {
+        std::uint8_t const* const row = pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4u;
+        for (int x = left; x < right; ++x) {
+            float* const to = out.at(x, y);
+            float const alpha = static_cast<float>(row[x * 4 + 3]) / 255.0f;
+            for (int k = 0; k < 3; ++k)
+                to[k] = static_cast<float>(row[x * 4 + k]) / 255.0f * alpha;
+            to[3] = alpha;
+        }
+    }
+    return out;
+}
+
+void draw_element(Context& context, State& state, dom::Element const& element, css::ComputedStyle const& style, bool own_clip);
+
+// How much of each pixel a <mask> lets show (css-masking-1 §7), over the
+// whole of the target. False when it cannot be drawn and is ignored.
+bool mask_of(Context& context, State const& state, dom::Element const& element, dom::Element const& mask, std::vector<float>& coverage)
+{
+    if (std::find(context.masks.begin(), context.masks.end(), &mask) != context.masks.end() || context.masks.size() > 8)
+        return false;
+    std::int64_t const area = static_cast<std::int64_t>(context.target.width()) * context.target.height();
+    if (context.group_pixels < area)
+        return false;
+    context.group_pixels -= area;
+    StyleOf const styles = [&context](dom::Element const& of) { return style_of(context, of); };
+    FilterSpace const space { local_bbox(element, state.viewport_width, state.viewport_height, styles, 0), state.ctm, state.viewport_width, state.viewport_height };
+    css::ComputedStyle const* const style = style_of(context, mask);
+    float const em = em_of(style);
+    float const box_width = space.bbox.right - space.bbox.left;
+    float const box_height = space.bbox.bottom - space.bbox.top;
+    bool const region_of_box = attribute(mask, "maskUnits") != "userSpaceOnUse";
+    float const x = filter_length(mask, "x", region_of_box, space, em).value_or(region_of_box ? space.bbox.left - box_width / 10 : -space.viewport_width / 10);
+    float const y = filter_length(mask, "y", region_of_box, space, em).value_or(region_of_box ? space.bbox.top - box_height / 10 : -space.viewport_height / 10);
+    float const width = filter_length(mask, "width", region_of_box, space, em).value_or((region_of_box ? box_width : space.viewport_width) * 1.2f);
+    float const height = filter_length(mask, "height", region_of_box, space, em).value_or((region_of_box ? box_height : space.viewport_height) * 1.2f);
+    coverage.assign(static_cast<std::size_t>(area), 0.0f);
+    if (width <= 0 || height <= 0)
+        return true;
+    Bitmap plane(context.target.width(), context.target.height(), Color::rgba(0, 0, 0, 0));
+    Context inner { context.root, context.styles, plane, context.ids, context.budget, context.pictures, context.group_pixels, context.masks };
+    inner.masks.push_back(&mask);
+    State inside = state;
+    inside.opacity = 1;
+    inside.clip = nullptr;
+    inside.depth = state.depth + 1;
+    if (attribute(mask, "maskContentUnits") == "objectBoundingBox")
+        inside.ctm = Matrix::scale(box_width, box_height).then(Matrix::translate(space.bbox.left, space.bbox.top)).then(state.ctm);
+    if (inside.depth <= 16)
+        render_children(inner, inside, mask);
+    context.budget = inner.budget;
+    context.group_pixels = inner.group_pixels;
+    paint::PlacedLayer const ink = ink_of(plane);
+    bool const by_alpha = trimmed(attribute(mask, "mask-type")) == "alpha";
+    paint::PixelRect const shown = device_rect(state.ctm, x, y, width, height).intersected(ink.rect());
+    for (int row = shown.top; row < shown.bottom; ++row) {
+        for (int column = shown.left; column < shown.right; ++column) {
+            float const* const p = ink.at(column, row);
+            coverage[static_cast<std::size_t>(row) * static_cast<std::size_t>(context.target.width()) + static_cast<std::size_t>(column)]
+                = by_alpha ? p[3] : 0.2125f * p[0] + 0.7154f * p[1] + 0.0721f * p[2];
+        }
+    }
+    return true;
+}
+
+// An element that is filtered, masked, blended or faded as one: drawn on a
+// plane of its own, taken through its filter, then its clip, its mask and
+// its opacity (filter-effects-1 §4), and laid over the picture.
+void draw_apart(Context& context, State& state, dom::Element const& element, css::ComputedStyle const& style, dom::Element const* mask)
+{
+    // A shape with nothing to draw is not rendered, whatever its filter
+    // would make of nothing.
+    if (std::optional<Path> const path = shape_path(state, element, &style); path && path->empty())
+        return;
+    if (element.is_svg("image")
+        && (length_attribute(element, "width", state.viewport_width, style.font_size, -1, &style) == 0
+            || length_attribute(element, "height", state.viewport_height, style.font_size, -1, &style) == 0))
+        return;
+    StyleOf const styles = [&context](dom::Element const& of) { return style_of(context, of); };
+    paint::PixelRect const whole { 0, 0, context.target.width(), context.target.height() };
+    paint::FilterGraph graph;
+    Overhang over;
+    if (style.filter) {
+        FilterSpace space { local_bbox(element, state.viewport_width, state.viewport_height, styles, 0), state.ctm, state.viewport_width, state.viewport_height };
+        std::optional<paint::FilterGraph> made
+            = graph_of(*style.filter, style.color, space, styles, [&context](std::string const& id) { return element_by_id(context, id); });
+        if (!made)
+            return;
+        graph = std::move(*made);
+        // Room for what the filter reads from past the picture's edges.
+        paint::PixelRect const read = paint::source_needed(graph, whole);
+        if (!read.empty()) {
+            auto const room = [](int past) { return std::clamp(past, 0, 1024); };
+            over = Overhang { room(-read.left), room(-read.top), room(read.right - whole.right), room(read.bottom - whole.bottom) };
+        }
+    }
+    Bitmap plane(whole.right + over.left + over.right, whole.bottom + over.top + over.bottom, Color::rgba(0, 0, 0, 0));
+    context.group_pixels -= static_cast<std::int64_t>(plane.width()) * plane.height();
+    Context inner { context.root, context.styles, plane, context.ids, context.budget, context.pictures, context.group_pixels, context.masks };
+    State inside = state;
+    inside.opacity = 1;
+    inside.clip = nullptr;
+    if (over.any())
+        inside.ctm = state.ctm.then(Matrix::translate(static_cast<float>(over.left), static_cast<float>(over.top)));
+    draw_element(inner, inside, element, style, false);
+    context.budget = inner.budget;
+    context.group_pixels = inner.group_pixels;
+    paint::PlacedLayer layer = ink_of(plane);
+    layer.left -= over.left;
+    layer.top -= over.top;
+    if (!graph.empty())
+        layer = paint::apply_graph(graph, std::move(layer), whole);
+    if (layer.empty())
+        return;
+    std::shared_ptr<Mask const> const clip = clip_for(context, state, element, local_bbox(element, state.viewport_width, state.viewport_height, styles, 0));
+    std::vector<float> coverage;
+    if (mask && !mask_of(context, state, element, *mask, coverage))
+        coverage.clear();
+    std::optional<canvas::Composite> blend;
+    if (style.mix_blend != css::BlendMode::Normal)
+        blend = style.mix_blend == css::BlendMode::PlusLighter ? canvas::Composite::Lighter
+                                                              : canvas::composite_by_name(css::blend_mode_keywords[static_cast<std::size_t>(style.mix_blend)]);
+    paint::PixelRect const drawn = layer.rect().intersected(whole);
+    for (int y = drawn.top; y < drawn.bottom; ++y) {
+        for (int x = drawn.left; x < drawn.right; ++x) {
+            float const* const p = layer.at(x, y);
+            if (p[3] <= 0)
+                continue;
+            float keep = state.opacity;
+            if (clip)
+                keep *= static_cast<float>(clip->at(x, y)) / 255.0f;
+            if (!coverage.empty())
+                keep *= coverage[static_cast<std::size_t>(y) * static_cast<std::size_t>(whole.right) + static_cast<std::size_t>(x)];
+            float const kept[4] = { p[0] * keep, p[1] * keep, p[2] * keep, p[3] * keep };
+            Color const color = canvas::stored_color(kept);
+            if (color.a == 0)
+                continue;
+            if (blend)
+                context.target.set_pixel(x, y, canvas::composite_colors(*blend, color, context.target.pixel(x, y)));
+            else
+                context.target.blend_pixel(x, y, color);
+        }
+    }
+}
+
+// Whether an element's parts can overlap, so that fading each of them is
+// not fading the whole.
+bool draws_several(dom::Element const& element, css::ComputedStyle const& style)
+{
+    std::string const& name = element.local_name();
+    if (name == "g" || name == "a" || name == "svg" || name == "switch") {
+        int elements = 0;
+        for (dom::Node const* const child : element.children())
+            elements += child->is_element() ? 1 : 0;
+        return elements > 1;
+    }
+    if (name == "use" || name == "text")
+        return true;
+    return name != "image" && style.fill.kind != css::SvgPaint::Kind::None && style.stroke.kind != css::SvgPaint::Kind::None;
+}
+
 void render_element(Context& context, State state, dom::Element const& element)
 {
     if (element.namespace_uri() != dom::ns::svg)
@@ -2334,19 +3047,43 @@ void render_element(Context& context, State state, dom::Element const& element)
     state.opacity *= std::clamp(style->opacity, 0.0f, 1.0f);
     if (state.opacity <= 0)
         return;
+    std::int64_t const area = static_cast<std::int64_t>(context.target.width()) * context.target.height();
+    if (context.group_pixels >= area) {
+        dom::Element const* mask = nullptr;
+        if (std::string const id = reference_of(attribute(element, "mask")); !id.empty()) {
+            dom::Element const* const named = element_by_id(context, id);
+            mask = named && named->is_svg("mask") ? named : nullptr;
+        }
+        if (style->filter || mask || style->mix_blend != css::BlendMode::Normal || (state.opacity < 1 && style->opacity < 1 && draws_several(element, *style))) {
+            draw_apart(context, state, element, *style, mask);
+            return;
+        }
+    }
+    draw_element(context, state, element, *style, true);
+}
+
+// The element itself, its transform and opacity already in the state, cut
+// by its own clip when `own_clip` is set.
+void draw_element(Context& context, State& state, dom::Element const& element, css::ComputedStyle const& style, bool own_clip)
+{
+    std::string const& name = element.local_name();
+    auto const clip_to = [&](std::optional<Box> const& bbox) {
+        if (own_clip)
+            state.clip = clip_for(context, state, element, bbox);
+    };
     if (name == "svg") {
-        float const em = style->font_size;
-        float const x = length_attribute(element, "x", state.viewport_width, em, 0, style);
-        float const y = length_attribute(element, "y", state.viewport_height, em, 0, style);
-        float const width = length_attribute(element, "width", state.viewport_width, em, state.viewport_width, style);
-        float const height = length_attribute(element, "height", state.viewport_height, em, state.viewport_height, style);
-        state.clip = clip_for(context, state, element, std::nullopt);
-        render_viewport(context, state, element, *style, x, y, width, height);
+        float const em = style.font_size;
+        float const x = length_attribute(element, "x", state.viewport_width, em, 0, &style);
+        float const y = length_attribute(element, "y", state.viewport_height, em, 0, &style);
+        float const width = length_attribute(element, "width", state.viewport_width, em, state.viewport_width, &style);
+        float const height = length_attribute(element, "height", state.viewport_height, em, state.viewport_height, &style);
+        clip_to(std::nullopt);
+        render_viewport(context, state, element, style, x, y, width, height);
         return;
     }
     if (name == "switch") {
         // The first child that passes its conditions, and no other.
-        state.clip = clip_for(context, state, element, std::nullopt);
+        clip_to(std::nullopt);
         if (dom::Element const* const chosen = switch_choice(element)) {
             State inner = state;
             inner.depth = state.depth + 1;
@@ -2355,34 +3092,34 @@ void render_element(Context& context, State state, dom::Element const& element)
         return;
     }
     if (name == "g" || name == "a") {
-        state.clip = clip_for(context, state, element, std::nullopt);
+        clip_to(std::nullopt);
         render_children(context, state, element);
         return;
     }
     if (name == "use") {
-        state.clip = clip_for(context, state, element, std::nullopt);
-        render_use(context, state, element, *style);
+        clip_to(std::nullopt);
+        render_use(context, state, element, style);
         return;
     }
     if (name == "text") {
-        state.clip = clip_for(context, state, element, std::nullopt);
+        clip_to(std::nullopt);
         Point pen;
         bool pen_set = false;
-        render_text_element(context, state, element, *style, pen, pen_set);
+        render_text_element(context, state, element, style, pen, pen_set);
         return;
     }
     if (name == "image") {
-        state.clip = clip_for(context, state, element, std::nullopt);
-        render_image(context, state, element, *style);
+        clip_to(std::nullopt);
+        render_image(context, state, element, style);
         return;
     }
-    if (std::optional<Path> path = shape_path(state, element, style)) {
+    if (std::optional<Path> path = shape_path(state, element, &style)) {
         if (path->empty())
             return;
-        state.clip = clip_for(context, state, element, bbox_of(*path));
+        clip_to(bbox_of(*path));
         // Markers go on the vertices of a path, a line, a polyline and a
         // polygon (§13.8.2), not on the other shapes.
-        draw_path(context, state, *style, *path, name == "path" || name == "line" || name == "polyline" || name == "polygon");
+        draw_path(context, state, style, *path, name == "path" || name == "line" || name == "polyline" || name == "polygon");
         return;
     }
     // An element this subset does not know: what it holds may still be
@@ -2405,6 +3142,19 @@ dom::Element const* find_svg_root(dom::Node const& node)
 }
 
 } // namespace
+
+std::optional<paint::FilterGraph> filter_graph(css::FilterList const& filters, Color current, FilterPlace const& place, dom::Document const* document,
+    StyleOf const& style_of)
+{
+    FilterSpace const space { place.bounds, place.to_pixels, place.viewport_width, place.viewport_height };
+    return graph_of(filters, current, space, style_of, [document](std::string const& id) -> dom::Element const* {
+        if (!document)
+            return nullptr;
+        auto const& ids = document_ids(*document);
+        auto const found = ids.find(id);
+        return found == ids.end() ? nullptr : found->second;
+    });
+}
 
 IntrinsicSize intrinsic_size(dom::Element const& svg)
 {
@@ -2476,7 +3226,7 @@ Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float
     Bitmap target(w + over.left + over.right, h + over.top + over.bottom, Color::rgba(0, 0, 0, 0));
     if (!svg.is_svg("svg"))
         return target;
-    Context context { svg, styles, target, {}, 200000, pictures };
+    Context context { svg, styles, target, {}, 200000, pictures, std::int64_t { 1 } << 29, {} };
     collect_ids(context, svg);
     css::ComputedStyle const* const style = style_of(context, svg);
     if (!style || style->display == css::Display::None || view_box_disables(attribute(svg, "viewBox")))
@@ -2566,20 +3316,24 @@ public:
     {
     }
 
-    std::shared_ptr<Bitmap const> at(int width, int height) const override
+    std::shared_ptr<Bitmap const> at(int width, int height) const override { return in_box(m_width, m_height, width, height); }
+
+    std::shared_ptr<Bitmap const> in_box(float box_width, float box_height, int width, int height) const override
     {
+        if (!(box_width > 0) || !(box_height > 0))
+            return nullptr;
         if (width <= 0 || height <= 0 || static_cast<long long>(width) * height > 16LL * 1024 * 1024)
             return nullptr;
         std::lock_guard const lock(m_mutex);
-        for (auto const& [size, picture] : m_drawn) {
-            if (size.first == width && size.second == height)
-                return picture;
+        for (Drawn const& drawn : m_drawn) {
+            if (drawn.width == width && drawn.height == height && drawn.box_width == box_width && drawn.box_height == box_height)
+                return drawn.picture;
         }
-        auto picture = std::make_shared<Bitmap const>(over_root_background(render_zoomed(m_root, m_styles, m_width, m_height,
-            nullptr, static_cast<float>(width) / m_width, static_cast<float>(height) / m_height, m_view), m_root, m_styles));
+        auto picture = std::make_shared<Bitmap const>(over_root_background(render_zoomed(m_root, m_styles, box_width, box_height,
+            nullptr, static_cast<float>(width) / box_width, static_cast<float>(height) / box_height, m_view), m_root, m_styles));
         if (m_drawn.size() >= 4)
             m_drawn.erase(m_drawn.begin());
-        m_drawn.emplace_back(std::pair { width, height }, picture);
+        m_drawn.push_back({ box_width, box_height, width, height, picture });
         return picture;
     }
 
@@ -2591,7 +3345,14 @@ private:
     float m_width;
     float m_height;
     mutable std::mutex m_mutex;
-    mutable std::vector<std::pair<std::pair<int, int>, std::shared_ptr<Bitmap const>>> m_drawn;
+    struct Drawn {
+        float box_width;
+        float box_height;
+        int width;
+        int height;
+        std::shared_ptr<Bitmap const> picture;
+    };
+    mutable std::vector<Drawn> m_drawn;
 };
 
 // The <view> element whose id a picture's URL names (SVG 2 §8.3), if any.

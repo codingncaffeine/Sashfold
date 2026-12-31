@@ -60,6 +60,10 @@ struct TextShaping {
     // chunk, the window's own words).
     TextDirection direction = TextDirection::LeftToRight;
     bool paragraph = false;
+    // The paragraph is a line of its own and nothing reorders it later (a
+    // canvas's text): the built-in face is then laid out as any other is,
+    // with its clusters, its order and its unseen characters seen to.
+    bool own_line = false;
     // BCP 47, the element's language: what a font's language system
     // (`locl` forms) is chosen by. Empty for the font's default.
     std::string language;
