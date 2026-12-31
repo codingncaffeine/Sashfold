@@ -1,0 +1,288 @@
+# The testharness subtests under fs that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+fs/FileSystemBaseHandle-IndexedDB-deferred-deserialization.https.any.html
+	Reading request.result after the database is closed still produces a usable handle.
+	Reading request.result after the record is deleted still produces a usable handle.
+fs/FileSystemBaseHandle-IndexedDB.https.any.html
+	Store and retrieve the root directory from IndexedDB.
+	Store handle in IndexedDB and read from new transaction.
+	Store handle in IndexedDB and read from pending transaction.
+	Store handle in IndexedDB and read using a cursor.
+	Store handle in IndexedDB using inline keys.
+	Store handles and blobs in IndexedDB.
+fs/FileSystemBaseHandle-isSameEntry.https.any.html
+	isSameEntry comparing a file to a directory of the same path returns false
+	isSameEntry comparing a file to a directory returns false
+	isSameEntry comparing a file to a file in a different directory returns false
+	isSameEntry comparing two directories pointing to the same path returns true
+	isSameEntry comparing two files pointing to the same path returns true
+	isSameEntry for different directories returns false
+	isSameEntry for different files returns false
+	isSameEntry for different handles for the same directory
+	isSameEntry for different handles for the same file
+	isSameEntry for identical directory handles returns true
+	isSameEntry for identical file handles returns true
+	isSameEntry with a directory handle that was just cloned via postMessage
+	isSameEntry with a file handle that was just cloned via postMessage
+	isSameEntry with a root directory handle that was just cloned via postMessage
+fs/FileSystemBaseHandle-postMessage-Error.https.window.html
+	Fail to send messages to a data URI iframe.
+fs/FileSystemBaseHandle-postMessage-MessagePort-frames.https.window.html
+	Send and receive messages using a message port in a blob iframe.
+	Send and receive messages using a message port in an iframe srcdoc.
+fs/FileSystemBaseHandle-postMessage-MessagePort-workers.https.window.html
+	Send and receive messages using a message port in a dedicated worker.
+	Send and receive messages using a message port in a shared  worker.
+fs/FileSystemBaseHandle-postMessage-frames.https.window.html
+	Send and receive messages using a blob iframe.
+	Send and receive messages using an iframe srcdoc.
+fs/FileSystemBaseHandle-postMessage-workers.https.window.html
+	Send and receive messages using a dedicated worker.
+	Send and receive messages using a shared worker.
+fs/FileSystemDirectoryHandle-getDirectoryHandle.https.any.html
+	getDirectoryHandle() when a file already exists with the same name
+	getDirectoryHandle() with "." name
+	getDirectoryHandle() with ".." name
+	getDirectoryHandle() with empty name
+	getDirectoryHandle(create=false) rejects for non-existing directories
+	getDirectoryHandle(create=false) returns existing directories
+	getDirectoryHandle(create=false) with a path separator when the directory exists
+	getDirectoryHandle(create=true) creates an empty directory
+	getDirectoryHandle(create=true) returns existing directories without erasing
+	getDirectoryHandle(create=true) with a path separator
+fs/FileSystemDirectoryHandle-getFileHandle.https.any.html
+	getFileHandle() with "." name
+	getFileHandle() with ".." name
+	getFileHandle() with empty name
+	getFileHandle(create=false) rejects for non-existing files
+	getFileHandle(create=false) returns existing files
+	getFileHandle(create=false) when a directory already exists with the same name
+	getFileHandle(create=false) with a path separator when the file exists.
+	getFileHandle(create=true) creates an empty file for non-existing files
+	getFileHandle(create=true) creates an empty file with all valid ASCII characters in the name
+	getFileHandle(create=true) creates an empty file with non-ASCII characters in the name
+	getFileHandle(create=true) returns existing files without erasing
+	getFileHandle(create=true) when a directory already exists with the same name
+	getFileHandle(create=true) with a path separator
+fs/FileSystemDirectoryHandle-iteration.https.any.html
+	@@asyncIterator: full iteration works
+	entries: full iteration works
+	iteration while iterator gets garbage collected
+	keys: full iteration works
+	returning early from an iteration doesn't crash
+	values: full iteration works
+fs/FileSystemDirectoryHandle-removeEntry.https.any.html
+	createWritable after removeEntry succeeds but doesnt recreate the file
+	removeEntry() of a directory while a containing file has an open writable fails
+	removeEntry() on a directory recursively should delete all sub-items
+	removeEntry() on a non-empty directory should fail
+	removeEntry() on a non-existent directory recursively should throw NotFoundError
+	removeEntry() on an already removed file should fail
+	removeEntry() to remove a file
+	removeEntry() to remove an empty directory
+	removeEntry() while the file has an open writable fails
+	removeEntry() with "." name should fail
+	removeEntry() with ".." name should fail
+	removeEntry() with a path separator should fail.
+	removeEntry() with empty name should fail
+fs/FileSystemDirectoryHandle-resolve.https.any.html
+	Resolve returns correct path
+	Resolve returns correct path with non-ascii characters
+	Resolve returns empty array for same directory
+	Resolve returns null when entry is not a child
+	Resolve returns null when sibling directory name is a prefix
+fs/FileSystemFileHandle-create-sync-access-handle.https.window.html
+	Attempt to create a sync access handle.
+fs/FileSystemFileHandle-cross-primitive-locking.https.tentative.worker.html
+	A file with an open access handle in read-only mode does not interfere with the creation of an open writable stream in exclusive mode on another file
+	A file with an open access handle in read-only mode does not interfere with the creation of an open writable stream in siloed mode on another file
+	A file with an open access handle in readwrite mode does not interfere with the creation of an open writable stream in exclusive mode on another file
+	A file with an open access handle in readwrite mode does not interfere with the creation of an open writable stream in siloed mode on another file
+	A file with an open access handle in readwrite-unsafe mode does not interfere with the creation of an open writable stream in exclusive mode on another file
+	A file with an open access handle in readwrite-unsafe mode does not interfere with the creation of an open writable stream in siloed mode on another file
+	A file with an open writable stream in exclusive mode does not interfere with an open access handle in read-only mode on another file
+	A file with an open writable stream in exclusive mode does not interfere with an open access handle in readwrite mode on another file
+	A file with an open writable stream in exclusive mode does not interfere with an open access handle in readwrite-unsafe mode on another file
+	A file with an open writable stream in siloed mode does not interfere with an open access handle in read-only mode on another file
+	A file with an open writable stream in siloed mode does not interfere with an open access handle in readwrite mode on another file
+	A file with an open writable stream in siloed mode does not interfere with an open access handle in readwrite-unsafe mode on another file
+	After a writable stream in exclusive mode has been closed for a file, that file can have an open access handle in read-only mode
+	After a writable stream in exclusive mode has been closed for a file, that file can have an open access handle in readwrite mode
+	After a writable stream in exclusive mode has been closed for a file, that file can have an open access handle in readwrite-unsafe mode
+	After all writable streams in siloed mode have been closed for a file, that file can have an open access handle in read-only mode
+	After all writable streams in siloed mode have been closed for a file, that file can have an open access handle in readwrite mode
+	After all writable streams in siloed mode have been closed for a file, that file can have an open access handle in readwrite-unsafe mode
+	When there's an open access handle in read-only mode on a file, cannot open an open writable stream in exclusive mode on that same file
+	When there's an open access handle in read-only mode on a file, cannot open an open writable stream in siloed mode on that same file
+	When there's an open access handle in readwrite mode on a file, cannot open an open writable stream in exclusive mode on that same file
+	When there's an open access handle in readwrite mode on a file, cannot open an open writable stream in siloed mode on that same file
+	When there's an open access handle in readwrite-unsafe mode on a file, cannot open an open writable stream in exclusive mode on that same file
+	When there's an open access handle in readwrite-unsafe mode on a file, cannot open an open writable stream in siloed mode on that same file
+	When there's an open writable stream in exclusive mode on a file, cannot have an open access handle in read-only mode on that same file
+	When there's an open writable stream in exclusive mode on a file, cannot have an open access handle in readwrite mode on that same file
+	When there's an open writable stream in exclusive mode on a file, cannot have an open access handle in readwrite-unsafe mode on that same file
+	When there's an open writable stream in siloed mode on a file, cannot have an open access handle in read-only mode on that same file
+	When there's an open writable stream in siloed mode on a file, cannot have an open access handle in readwrite mode on that same file
+	When there's an open writable stream in siloed mode on a file, cannot have an open access handle in readwrite-unsafe mode on that same file
+fs/FileSystemFileHandle-getFile.https.any.html
+	getFile() provides a file that can be sliced
+	getFile() returns expected name
+fs/FileSystemFileHandle-sync-access-handle-lock-modes.https.tentative.worker.html
+	After an access handle in readwrite mode on a file has been closed, can open another access handle in read-only on the same file
+	After an access handle in readwrite mode on a file has been closed, can open another access handle in readwrite on the same file
+	After an access handle in readwrite mode on a file has been closed, can open another access handle in readwrite-unsafe on the same file
+	An access handle in readwrite mode is writable
+	An access handle in readwrite mode takes a lock that is exclusive
+	An access handle in readwrite-unsafe mode is writable
+	When there's an open access handle in read-only mode on a file, can open another access handle in read-only on a different file
+	When there's an open access handle in read-only mode on a file, can open another access handle in readwrite on a different file
+	When there's an open access handle in read-only mode on a file, can open another access handle in readwrite-unsafe on a different file
+	When there's an open access handle in read-only mode on a file, cannot open another access handle in readwrite on that same file
+	When there's an open access handle in read-only mode on a file, cannot open another access handle in readwrite-unsafe on that same file
+	When there's an open access handle in readwrite mode on a file, can open another access handle in read-only on a different file
+	When there's an open access handle in readwrite mode on a file, can open another access handle in readwrite on a different file
+	When there's an open access handle in readwrite mode on a file, can open another access handle in readwrite-unsafe on a different file
+	When there's an open access handle in readwrite mode on a file, cannot open another access handle in read-only on that same file
+	When there's an open access handle in readwrite mode on a file, cannot open another access handle in readwrite on that same file
+	When there's an open access handle in readwrite mode on a file, cannot open another access handle in readwrite-unsafe on that same file
+	When there's an open access handle in readwrite-unsafe mode on a file, can open another access handle in read-only on a different file
+	When there's an open access handle in readwrite-unsafe mode on a file, can open another access handle in readwrite on a different file
+	When there's an open access handle in readwrite-unsafe mode on a file, can open another access handle in readwrite-unsafe on a different file
+	When there's an open access handle in readwrite-unsafe mode on a file, cannot open another access handle in read-only on that same file
+	When there's an open access handle in readwrite-unsafe mode on a file, cannot open another access handle in readwrite on that same file
+fs/FileSystemFileHandle-writable-file-stream-lock-modes.https.tentative.worker.html
+	A writable stream in siloed mode takes a lock that is shared
+	When there's an open writable stream in exclusive mode on a file, can open another writable stream in exclusive on a different file
+	When there's an open writable stream in exclusive mode on a file, can open another writable stream in siloed on a different file
+	When there's an open writable stream in siloed mode on a file, can open another writable stream in exclusive on a different file
+	When there's an open writable stream in siloed mode on a file, can open another writable stream in siloed on a different file
+fs/FileSystemSyncAccessHandle-close.https.worker.html
+	SyncAccessHandle.close is idempotent
+	SyncAccessHandle.flush fails after SyncAccessHandle.close
+	SyncAccessHandle.getSize fails after SyncAccessHandle.close
+	SyncAccessHandle.read fails after SyncAccessHandle.close
+	SyncAccessHandle.truncate fails after SyncAccessHandle.handle.close
+	SyncAccessHandle.write fails after SyncAccessHandle.close
+fs/FileSystemSyncAccessHandle-flush.https.worker.html
+	SyncAccessHandle.read returns bytes written by SyncAccessHandle.write after SyncAccessHandle.flush
+	Test flush on an empty file.
+fs/FileSystemSyncAccessHandle-getSize.https.worker.html
+	test SyncAccessHandle.getSize after SyncAccessHandle.write
+fs/FileSystemSyncAccessHandle-read-write.https.worker.html
+	Test initial write with an offset
+	Test overwriting the file at an offset
+	Test read at an offset
+	Test read with default options
+	Test reading an empty file through a sync access handle.
+	Test reading and writing a file using the cursor
+	Test reading at a negative offset fails.
+	Test second write that is bigger than the first write
+	Test second write that is smaller than the first write
+	Test using an ArrayBuffer.
+	Test using an empty ArrayBuffer.
+	Test write with default options
+	Test writing and reading through a sync access handle.
+	Test writing at a negative offset fails.
+fs/FileSystemSyncAccessHandle-truncate.https.worker.html
+	Test truncate effect on cursor
+	test SyncAccessHandle.truncate after SyncAccessHandle.write
+	test SyncAccessHandle.truncate with different sizes
+fs/FileSystemWritableFileStream-piped.https.any.html
+	abort() aborts write
+	can be piped to with a Blob
+	can be piped to with a param object with multiple commands
+	can be piped to with a param object with write command
+	can be piped to with a string
+	can be piped to with an ArrayBuffer
+	multiple operations can be queued
+	plays well with fetch
+fs/FileSystemWritableFileStream-write.https.any.html
+	WriteParams: seek missing position param
+	WriteParams: truncate missing size param
+	WriteParams: write missing data param
+	WriteParams: write null data param
+	an errored writable stream releases its lock
+	an errored writable stream should reject the next write call
+	atomic writes: close() after close() fails
+	atomic writes: only one close() operation may succeed
+	atomic writes: truncate() after close() fails
+	atomic writes: writable file streams make atomic changes on close
+	atomic writes: write() after close() fails
+	getWriter() can be used
+	write() WriteParams without position and blob appends
+	write() WriteParams without position and string appends
+	write() a blob to an empty file
+	write() a blob to an empty file with zero offset
+	write() a string to an empty file with zero offset
+	write() called consecutively appends
+	write() called with a blob and a valid offset
+	write() called with a string and a valid offset
+	write() called with a string and a valid offset after seek
+	write() called with an offset beyond the end of the file
+	write() with WriteParams without position to an empty file
+	write() with a string with unix line ending preserved
+	write() with a string with windows line ending preserved
+	write() with a valid typed array buffer
+	write() with a valid utf-8 string
+	write() with an empty array buffer to an empty file
+	write() with an empty blob to an empty file
+	write() with an empty string to an empty file
+fs/FileSystemWritableFileStream.https.any.html
+	commands are queued, stream is unlocked after each operation
+	createWritable() fails when parent directory is removed
+	createWritable({keepExistingData: false}): atomic writable file stream initialized with empty file
+	createWritable({keepExistingData: true}): atomic writable file stream initialized with source contents
+	cursor position: truncate size < offset
+	cursor position: truncate size > offset
+	truncate() to grow a file
+	truncate() to shrink a file
+fs/idlharness.https.any.html
+	FileSystemDirectoryHandle interface object length
+	FileSystemDirectoryHandle interface object name
+	FileSystemDirectoryHandle interface: existence and properties of interface object
+	FileSystemDirectoryHandle interface: existence and properties of interface prototype object
+	FileSystemDirectoryHandle interface: existence and properties of interface prototype object's "constructor" property
+	FileSystemDirectoryHandle interface: existence and properties of interface prototype object's @@unscopables property
+	FileSystemDirectoryHandle interface: operation getDirectoryHandle(USVString, optional FileSystemGetDirectoryOptions)
+	FileSystemDirectoryHandle interface: operation getFileHandle(USVString, optional FileSystemGetFileOptions)
+	FileSystemDirectoryHandle interface: operation removeEntry(USVString, optional FileSystemRemoveOptions)
+	FileSystemDirectoryHandle interface: operation resolve(FileSystemHandle)
+	FileSystemFileHandle interface object length
+	FileSystemFileHandle interface object name
+	FileSystemFileHandle interface: existence and properties of interface object
+	FileSystemFileHandle interface: existence and properties of interface prototype object
+	FileSystemFileHandle interface: existence and properties of interface prototype object's "constructor" property
+	FileSystemFileHandle interface: existence and properties of interface prototype object's @@unscopables property
+	FileSystemFileHandle interface: member createSyncAccessHandle
+	FileSystemFileHandle interface: operation createWritable(optional FileSystemCreateWritableOptions)
+	FileSystemFileHandle interface: operation getFile()
+	FileSystemHandle interface object length
+	FileSystemHandle interface object name
+	FileSystemHandle interface: attribute kind
+	FileSystemHandle interface: attribute name
+	FileSystemHandle interface: existence and properties of interface object
+	FileSystemHandle interface: existence and properties of interface prototype object
+	FileSystemHandle interface: existence and properties of interface prototype object's "constructor" property
+	FileSystemHandle interface: existence and properties of interface prototype object's @@unscopables property
+	FileSystemHandle interface: operation isSameEntry(FileSystemHandle)
+	FileSystemSyncAccessHandle interface: existence and properties of interface object
+	FileSystemWritableFileStream interface object length
+	FileSystemWritableFileStream interface object name
+	FileSystemWritableFileStream interface: existence and properties of interface object
+	FileSystemWritableFileStream interface: existence and properties of interface prototype object
+	FileSystemWritableFileStream interface: existence and properties of interface prototype object's "constructor" property
+	FileSystemWritableFileStream interface: existence and properties of interface prototype object's @@unscopables property
+	FileSystemWritableFileStream interface: operation seek(unsigned long long)
+	FileSystemWritableFileStream interface: operation truncate(unsigned long long)
+	FileSystemWritableFileStream interface: operation write(FileSystemWriteChunkType)
+	Partial interface StorageManager: member names are unique
+	Partial interface StorageManager: original interface defined
+	StorageManager interface: operation getDirectory()
+	idl_test setup
+	idl_test validation
+fs/opaque-origin.https.window.html
+	FileSystemDirectoryHandle must be defined for data URI iframes.
+	navigator.storage.getDirectory() must reject in a sandboxed iframe.
+fs/root-name.https.any.html
+	getDirectory returns a directory whose name is the empty string
