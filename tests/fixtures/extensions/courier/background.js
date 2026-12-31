@@ -1,3 +1,6 @@
+// In a task of its own, and not by a timer: a script's clock stands still while
+// the popup loads.
+const laterTask = () => new Promise(done => { const { port1, port2 } = new MessageChannel(); port1.onmessage = done; port2.postMessage(0); });
 const seen = [];
 let installed = false;
 self.oninstall = event => { installed = true; event.addRoutes({ condition: { urlPattern: "*" }, source: "fetch-event" }); };
@@ -5,7 +8,7 @@ self.onfetch = event => {
     const url = new URL(event.request.url);
     seen.push(url.pathname.slice(1) + ":" + event.request.destination);
     if (url.pathname === "/data")
-        event.respondWith(new Promise(done => setTimeout(done, 20)).then(() => new Response("var given = " + JSON.stringify({ word: url.searchParams.get("word"), installed }))));
+        event.respondWith(laterTask().then(() => new Response("var given = " + JSON.stringify({ word: url.searchParams.get("word"), installed }))));
     else if (url.pathname === "/moved.js")
         event.respondWith(Response.redirect("/late.js"));
     else if (url.pathname === "/bad")
