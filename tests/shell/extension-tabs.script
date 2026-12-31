@@ -46,6 +46,28 @@ page-script (async () => { const { made } = await chrome.storage.local.get("made
 wait 500
 assert-console saved:complete:9:true
 
+# A file that is there as soon as it is asked for is told of as it began and
+# then as it ended, and goes into the folder its name says, which has to be one
+# under the downloads. Its extension may show it, open it only from what the
+# reader did, and take it away again.
+page-script (async () => { const told = []; chrome.downloads.onCreated.addListener(item => told.push("created " + item.state)); chrome.downloads.onChanged.addListener(change => { if (change.state) told.push(change.state.previous + " to " + change.state.current); }); const { made } = await chrome.storage.local.get("made"); globalThis.saved = await chrome.downloads.download({ url: made, filename: "in a folder/told.txt" }); setTimeout(async () => { const [one] = await chrome.downloads.search({ id: saved }); console.log("told:" + told.join(",") + ":" + /in a folder.told.*\.txt$/.test(one.filename)); }, 300); })()
+wait 700
+assert-console told:created in_progress,in_progress to complete:true
+page-script (async () => { const { made } = await chrome.storage.local.get("made"); const why = []; for (const filename of ["../out.txt", "/out.txt", "a/../../out.txt", "", "what?.txt"]) why.push(await chrome.downloads.download({ url: made, filename }).then(() => "taken", e => e.message)); why.push(await chrome.downloads.download({ url: "https://example.test/x", headers: [{ name: "Cookie", value: "a" }] }).then(() => "taken", e => e.message)); console.log("names:" + [...new Set(why)].join()); })()
+wait 300
+assert-console names:Invalid filename,Unsafe request header name
+page-script setTimeout(() => chrome.downloads.open(saved).then(() => console.log("open:yes"), e => console.log("open:" + e.message)), 0)
+wait 200
+assert-console open:User gesture required
+assert-opened
+page-script chrome.downloads.show(saved).then(() => console.log("shown"))
+wait 200
+assert-console shown
+assert-opened show told.txt
+page-script (async () => { await chrome.downloads.removeFile(saved); const [one] = await chrome.downloads.search({ id: saved }); console.log("gone:" + one.exists + ":" + await chrome.downloads.removeFile(saved).then(() => "again", e => e.message) + ":" + await chrome.downloads.removeFile(987654).then(() => "one", e => e.message)); })()
+wait 200
+assert-console gone:false:Download file already deleted:Invalid downloadId
+
 # A document made through the offscreen API is gone once it has been
 # closed, so that another can be made at once; one that does not load is
 # none, and says so.

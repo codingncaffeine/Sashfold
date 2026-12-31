@@ -7,6 +7,6 @@
   "content_scripts": [
     { "matches": ["file:///*"], "js": ["content.js"], "run_at": "document_end" }
   ],
-  "permissions": ["file:///*"],
+  "permissions": ["file:///*", "storage", "downloads"],
   "browser_specific_settings": { "gecko": { "id": "insider@fixtures.test" } }
 }

@@ -19,6 +19,7 @@ const Error_ = Error;
 const String_ = String;
 const TypeError_ = TypeError;
 const ObjectKeys = Object.keys;
+const ObjectGetPrototypeOf = Object.getPrototypeOf;
 const ObjectFreeze = Object.freeze;
 const ObjectDefineProperty = Object.defineProperty;
 const ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
@@ -1145,17 +1146,68 @@ const storageChanged = makeEvent();
 // A change to the extension's storage, made by any part of it: told to
 // the area's listeners and to storage.onChanged, here as everywhere else.
 const areaChanged = {};
+// What a value is kept as: its JSON. Firefox keeps structured clones in its
+// local and session areas, so there what JSON would lose — a Date, a Map, a
+// Blob, undefined inside an object — is kept as a clone, which begins with
+// a '#' as no JSON does.
+function sameThroughJSON(value)
+{
+    if (value === null || typeof value === "string" || typeof value === "boolean")
+        return true;
+    if (typeof value === "number")
+        return value - value === 0 && !(value === 0 && 1 / value < 0);
+    if (typeof value !== "object")
+        return false;
+    const prototype = ObjectGetPrototypeOf(value);
+    if (ArrayIsArray(value) ? ObjectKeys(value).length !== value.length : prototype !== null && ObjectGetPrototypeOf(prototype) !== null)
+        return false;
+    return ObjectKeys(value).every(function (key) { return key !== "toJSON" && sameThroughJSON(value[key]); });
+}
+function keptAs(area, given)
+{
+    const value = settled(given);
+    if (!gecko)
+        return JSONStringify(value);
+    if (area === "sync") {
+        let text;
+        try {
+            text = JSONStringify(value === undefined ? null : value);
+        } catch (error) {
+            throw new Error_("cyclic object value");
+        }
+        if (text === undefined)
+            throw new Error_("DataCloneError: The object could not be cloned.");
+        return text;
+    }
+    if (value === undefined)
+        return undefined;
+    let cloned;
+    try {
+        cloned = bridge.clone(value);
+    } catch (error) {
+        throw new Error_("DataCloneError: The object could not be cloned.");
+    }
+    return sameThroughJSON(value) ? JSONStringify(value) : "#" + cloned;
+}
+function keptValue(text)
+{
+    return text[0] === "#" ? bridge.unclone(text.slice(1)) : JSONParse(text);
+}
+
 function deliverStorage(event)
 {
+    // (What is kept for the session is no concern of Firefox's content scripts.)
+    if (gecko && bridge.content && event.area === "session")
+        return;
     const changes = {};
     for (const key of ObjectKeys(event.changes)) {
         const change = {};
         const was = event.changes[key].old;
         const is = event.changes[key].new;
         if (was !== null)
-            change.oldValue = JSONParse(was);
+            change.oldValue = keptValue(was);
         if (is !== null)
-            change.newValue = JSONParse(is);
+            change.newValue = keptValue(is);
         changes[key] = change;
     }
     const area = areaChanged[event.area];
@@ -1192,15 +1244,15 @@ function makeArea(area)
             return ask("storage.get", { area, keys: names }).then(function (found) {
                 const out = {};
                 if (defaults !== undefined) {
-                    // Through JSON, as a stored value would have gone.
+                    // As a stored value would have come back.
                     for (const key of ObjectKeys(defaults)) {
-                        const text = JSONStringify(defaults[key]);
+                        const text = defaults[key] === undefined ? undefined : keptAs(area, defaults[key]);
                         if (text !== undefined)
-                            out[key] = JSONParse(text);
+                            out[key] = keptValue(text);
                     }
                 }
                 for (const key of ObjectKeys(found))
-                    out[key] = JSONParse(found[key]);
+                    out[key] = keptValue(found[key]);
                 return out;
             });
         }),
@@ -1208,16 +1260,17 @@ function makeArea(area)
             if (items === null || typeof items !== "object" || ArrayIsArray(items))
                 throw new TypeError_("storage." + area + ".set: the items must be an object");
             const list = [];
-            // (Firefox refuses what cannot be cloned, with nothing stored.)
-            if (gecko)
-                bridge.clone(settled(items));
+            // (Firefox refuses what cannot be kept, with nothing stored.)
             for (const key of ObjectKeys(items)) {
-                const text = JSONStringify(settled(items[key]));
+                const text = keptAs(area, items[key]);
                 if (text === undefined)
                     continue; // a function, or undefined: nothing to store
                 list.push([key, text]);
             }
-            return ask("storage.set", { area, items: list }).then(function () {});
+            return ask("storage.set", { area, items: list }).then(function () {}, function (error) {
+                throw gecko && String(error && error.message).endsWith(" quota exceeded")
+                    ? new Error_("QuotaExceededError: storage." + area + " API call exceeded its quota limitations.") : error;
+            });
         }),
         remove: method(function (keys) {
             return ask("storage.remove", { area, keys: namesOf(keys, "remove") }).then(function () {});
@@ -1249,7 +1302,11 @@ const session = makeArea("session");
 session.QUOTA_BYTES = 10485760;
 // What an administrator sets for the extension: nothing, here.
 const managed = {
-    get: method(function () { return {}; }),
+    get: method(function () {
+        if (gecko)
+            throw new Error_("Managed storage manifest not found");
+        return {};
+    }),
     getBytesInUse: method(function () { return 0; }),
     set: method(function () { throw new Error_("storage.managed is read-only."); }),
     remove: method(function () { throw new Error_("storage.managed is read-only."); }),
@@ -1257,6 +1314,8 @@ const managed = {
     onChanged: makeEvent().event,
 };
 const storage = { local, sync, session, managed, onChanged: storageChanged.event };
+if (gecko && bridge.content)
+    delete storage.session;
 
 // --- permissions, extension --------------------------------------------------------
 // What the extension has now: its manifest's, and what the reader let it
@@ -2219,17 +2278,55 @@ if (asksFor("downloads")) {
     const byQuery = function (name) {
         return method(function (query) { return ask("downloads." + name, { query: query === null || query === undefined ? {} : query }); });
     };
+    const begin = method(function (options) {
+        // (Asked for in another way than a plain request, it would be
+        // another file that came.)
+        if (options !== null && typeof options === "object" && (options.method === "POST" || (options.body !== undefined && options.body !== null)))
+            throw new Error_("downloads.download with a method or a body is not supported yet.");
+        return ask("downloads.download", { options: options === undefined ? null : options });
+    });
+    // What Firefox says of options that are not what the call takes; it
+    // throws it at whoever called.
+    const wrongOptions = function (options) {
+        const about = function (words) { return "Type error for parameter options (" + words + ") for downloads.download."; };
+        if (options === null || typeof options !== "object")
+            return "Incorrect argument types for downloads.download.";
+        if (options.url === undefined || options.url === null)
+            return about('Property "url" is required');
+        try {
+            new URL_(options.url);
+        } catch (error) {
+            return about("Error processing url: Error: " + options.url + " is not a valid URL.");
+        }
+        if (options.method !== undefined && options.method !== null && options.method !== "GET" && options.method !== "POST")
+            return about("Error processing method: Invalid enumeration value " + JSONStringify(options.method));
+        if (options.body !== undefined && options.body !== null && typeof options.body !== "string")
+            return about("Error processing body: Expected string instead of " + JSONStringify(options.body));
+        const headers = ArrayIsArray(options.headers) ? options.headers : [];
+        for (let i = 0; i < headers.length; ++i) {
+            for (const name of ["name", "value"]) {
+                if (headers[i] === null || typeof headers[i] !== "object" || typeof headers[i][name] !== "string")
+                    return about("Error processing headers." + i + ': Property "' + name + '" is required');
+            }
+        }
+        return undefined;
+    };
     waiting_namespaces.downloads = {
-        download: method(function (options) { return ask("downloads.download", { options: options === undefined ? null : options }); }),
+        download(...args) {
+            const wrong = gecko ? wrongOptions(args[0]) : undefined;
+            if (wrong !== undefined)
+                throw new Error_(wrong);
+            return begin(...args);
+        },
         search: byQuery("search"),
         erase: byQuery("erase"),
         pause: byId("pause"),
         resume: byId("resume"),
         cancel: byId("cancel"),
-        removeFile: unsupported("downloads.removeFile"),
-        open: unsupported("downloads.open"),
-        show: unsupported("downloads.show"),
-        showDefaultFolder: unsupported("downloads.showDefaultFolder"),
+        removeFile: byId("removeFile"),
+        open: gecko && !asksFor("downloads.open") ? undefined : byId("open"),
+        show: method(function (wanted) { return ask("downloads.show", { id: wanted }).then(function (shown) { return gecko ? shown : undefined; }); }),
+        showDefaultFolder: method(function () { return ask("downloads.showDefaultFolder", {}).then(function () {}); }),
         getFileIcon: unsupported("downloads.getFileIcon"),
         acceptDanger: method(function () {}),
         setShelfEnabled() {},

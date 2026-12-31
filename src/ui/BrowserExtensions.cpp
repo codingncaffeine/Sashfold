@@ -992,6 +992,49 @@ ext::ApiAnswer Browser::Impl::create_for_extension(ext::Installed const& install
     return answer;
 }
 
+// What is wrong with the name an extension wants a file to have in the
+// downloads folder; empty for one that will do.
+static std::string wrong_download_name(std::string const& name, bool firefox)
+{
+    if (name.empty())
+        return firefox ? "filename must not be empty" : "Invalid filename";
+    bool const rooted = name.front() == '/' || name.front() == '\\' || (name.size() > 1 && name[1] == ':');
+    if (rooted)
+        return firefox ? "filename must not be an absolute path" : "Invalid filename";
+    bool strange = false;
+    for (std::size_t from = 0; from <= name.size();) {
+#if defined(_WIN32)
+        std::size_t const slash = std::min(name.find_first_of("/\\", from), name.size());
+#else
+        std::size_t const slash = std::min(name.find('/', from), name.size());
+#endif
+        std::string const part = name.substr(from, slash - from);
+        if (part == "..")
+            return firefox ? "filename must not contain back-references (..)" : "Invalid filename";
+        bool const passed_over = firefox && slash < name.size() && (part.empty() || part == ".");
+        strange = strange || (!passed_over && safe_file_name(part) != part);
+        from = slash + 1;
+    }
+    return !strange ? "" : firefox ? "filename must not contain illegal characters" : "Invalid filename";
+}
+
+// Whether an extension may say this header of a request for a file: those
+// that are the browser's own to say it may not.
+static bool is_download_header(std::string_view name)
+{
+    static constexpr std::string_view own[] = { "accept-charset", "accept-encoding", "access-control-request-headers",
+        "access-control-request-method", "connection", "content-length", "cookie", "cookie2", "date", "dnt", "expect", "host",
+        "keep-alive", "origin", "te", "trailer", "transfer-encoding", "upgrade", "via", "range", "if-range" };
+    std::string lower;
+    for (char const c : name) {
+        bool const letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (!letter && std::string_view("!#$%&'*+-.^_`|~").find(c) == std::string_view::npos)
+            return false;
+        lower += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    return !lower.empty() && !lower.starts_with("proxy-") && !lower.starts_with("sec-") && std::find(std::begin(own), std::end(own), lower) == std::end(own);
+}
+
 ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std::string const& method, std::string const& args_json)
 {
     ext::ApiAnswer answer;
@@ -1199,6 +1242,7 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
         if (!extension->manifest.asks_for("downloads"))
             return failed("The extension's manifest does not ask for downloads.");
         std::string_view const verb = std::string_view(method).substr(10);
+        bool const firefox = extension->entry.flavor != ext::Flavor::Chrome;
         if (verb == "download") {
             JsonValue const* const options = args->get("options");
             std::optional<std::string> const wanted_url = text(options, "url");
@@ -1209,18 +1253,65 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
             if (!made && !is_web_scheme(url->scheme) && url->scheme != "data")
                 return failed("Invalid URL.");
             // The name the extension asks for is one under the downloads
-            // folder, and never a path out of it.
+            // folder, in a folder there if it names one, and never a path
+            // out of it.
             std::string name = text(options, "filename").value_or("");
-            if (std::size_t const slash = name.find_last_of("/\\"); slash != std::string::npos)
-                name = name.substr(slash + 1);
-            if (name == "." || name == "..")
-                name.clear();
+            std::string folder = downloads_directory;
+            if (JsonValue const* const given = options->get("filename"); given && given->is_string()) {
+                if (std::string const wrong = wrong_download_name(name, firefox); !wrong.empty())
+                    return failed(wrong);
+                std::replace(name.begin(), name.end(), '%', '_');
+#if defined(_WIN32)
+                std::replace(name.begin(), name.end(), '\\', '/');
+#endif
+                if (std::size_t const slash = name.find_last_of('/'); slash != std::string::npos) {
+                    folder = (std::filesystem::path(downloads_directory) / name.substr(0, slash)).string();
+                    name = name.substr(slash + 1);
+                }
+            }
+            std::vector<net::Header> headers;
+            std::string referrer;
+            if (JsonValue const* const given = options->get("headers"); given && given->is_array()) {
+                for (JsonValue const& one : given->as_array()) {
+                    std::string const header = text(&one, "name").value_or("");
+                    std::string const value = text(&one, "value").value_or("");
+                    if (!is_download_header(header))
+                        return failed(firefox ? "Forbidden request header name" : "Unsafe request header name");
+                    if (value.find_first_of(std::string_view("\r\n\0", 3)) != std::string::npos)
+                        return failed("Invalid request header value");
+                    if (ascii_ci_equals(header, "referer"))
+                        referrer = value;
+                    else
+                        headers.push_back({ header, value });
+                }
+            }
             std::uint64_t id = 0;
             if (made && !downloads_directory.empty()) {
                 name = name.empty() ? download_file_name(nullptr, *url) : safe_file_name(name);
-                note_download(save_download(downloads_directory, name, made->bytes, *url, std::string()), name, url->serialize(), made->type, made->bytes.size(), &id);
-            } else if (!made) {
-                id = download_manager->start(*url, std::string(), std::string(), name);
+                note_download(save_download(folder, name, made->bytes, *url, std::string()), name, url->serialize(), made->type, made->bytes.size(), &id);
+            } else if (!made && !downloads_directory.empty()) {
+                // (One for a folder of its own is put there when it is whole.
+                // Two at once do not take one name.)
+                std::string destination;
+                if (folder != downloads_directory) {
+                    std::filesystem::path const wanted(name);
+                    std::vector<DownloadEntry> const listed = download_list->entries();
+                    for (int turn = 0; turn < 1000; ++turn) {
+                        std::string const tried = turn == 0 ? name : wanted.stem().string() + " (" + std::to_string(turn) + ")" + wanted.extension().string();
+                        std::string const fresh = fresh_download_name(folder, tried);
+                        if (fresh.empty())
+                            break;
+                        std::string const path = (std::filesystem::path(folder) / fresh).string();
+                        if (std::none_of(listed.begin(), listed.end(), [&](DownloadEntry const& one) { return one.unfinished() && one.destination == path; })) {
+                            destination = path;
+                            name = fresh;
+                            break;
+                        }
+                    }
+                    if (destination.empty())
+                        return failed("There is no such folder to download to.");
+                }
+                id = download_manager->start(*url, referrer, std::string(), name, std::move(headers), destination);
             }
             if (id == 0)
                 return failed("There is no folder to download to.");
@@ -1256,6 +1347,43 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
             bool const done = verb == "pause" ? download_manager->pause(id) : verb == "resume" ? download_manager->resume(id) : download_manager->cancel(id);
             if (!done && verb != "cancel")
                 return failed(verb == "pause" ? "Download must be in progress" : "Download must be paused");
+            return answer;
+        }
+        if (verb == "removeFile" || verb == "open" || verb == "show" || verb == "showDefaultFolder") {
+            if (verb == "showDefaultFolder") {
+                if (file_opener && !downloads_directory.empty())
+                    file_opener(downloads_directory, platform::OpenAs::File, [](bool) {});
+                return answer;
+            }
+            if (verb == "open") {
+                // A file is opened only for one that may, and from what the
+                // reader did: never by an extension of its own accord.
+                if (!extension->manifest.has_permission("downloads.open"))
+                    return failed("The \"downloads.open\" permission is required");
+                std::optional<ext::Context> const asking = extensions->bus().context(caller_id);
+                if (std::chrono::steady_clock::now() >= activation_until
+                    || (asking && asking->kind == ext::ContextKind::Page && activation_until - activation_lasts < asking->joined))
+                    return failed(firefox ? "downloads.open may only be called from a user input handler" : "User gesture required");
+            }
+            std::optional<DownloadEntry> const entry = download_list->find(id);
+            if (!entry)
+                return failed(firefox ? "Invalid download id " + std::to_string(id) : "Invalid downloadId");
+            if (verb != "show" && entry->state != DownloadState::Done)
+                return failed(!firefox ? "Download must be complete" : verb == "open" ? "Download has not completed." : "Cannot remove incomplete download id " + std::to_string(id));
+            if (verb == "removeFile") {
+                std::error_code error;
+                bool const there = !entry->path.empty() && std::filesystem::is_regular_file(entry->path, error);
+                if (!there)
+                    return failed(firefox ? "Could not remove download id " + std::to_string(id) + " because the file doesn't exist" : "Download file already deleted");
+                if (!std::filesystem::remove(entry->path, error))
+                    return failed("Unable to remove file");
+                download_list->update(id, [](DownloadEntry& now) { now.missing = true; });
+                dirty.mark();
+                return answer;
+            }
+            open_download(*entry, verb == "open" ? platform::OpenAs::File : platform::OpenAs::InFolder);
+            if (firefox && verb == "show")
+                answer.json = "true";
             return answer;
         }
         if (verb == "erase") {
@@ -2337,6 +2465,18 @@ bool Browser::Impl::extension_tabs_news()
     return !tab_moves.empty() || tabs_now() != tabs_seen || windows_now() != windows_seen;
 }
 
+// What both browsers call a download the server answered with an error.
+static std::string refusal_reason(int status)
+{
+    if (status == 204 || status == 205 || status == 404)
+        return "SERVER_BAD_CONTENT";
+    if (status == 403)
+        return "SERVER_FORBIDDEN";
+    if (status == 401 || status == 402 || status == 407)
+        return "SERVER_UNAUTHORIZED";
+    return status >= 400 ? "SERVER_FAILED" : "NETWORK_FAILED";
+}
+
 std::string Browser::Impl::download_item(DownloadEntry const& entry)
 {
     auto const moment = [](std::int64_t seconds) {
@@ -2355,17 +2495,18 @@ std::string Browser::Impl::download_item(DownloadEntry const& entry)
     bool const stopped = entry.state == DownloadState::Failed || entry.state == DownloadState::Canceled;
     std::string const where = !entry.path.empty() ? entry.path : !entry.destination.empty() ? entry.destination : entry.file_name;
     std::string out = "{\"id\":" + std::to_string(entry.id) + ",\"url\":" + ext::json_quoted(entry.url) + ",\"finalUrl\":" + ext::json_quoted(entry.url)
-        + ",\"referrer\":" + ext::json_quoted(entry.referrer) + ",\"filename\":" + ext::json_quoted(where) + ",\"incognito\":false,\"danger\":\"safe\""
+        + ",\"referrer\":" + ext::json_quoted(entry.referrer) + ",\"filename\":" + ext::json_quoted(where)
+        + ",\"incognito\":" + (is_private(entry.container) ? "true" : "false") + ",\"danger\":\"safe\""
         + ",\"mime\":" + ext::json_quoted(entry.content_type) + ",\"startTime\":" + ext::json_quoted(moment(entry.time))
         + ",\"state\":" + (over ? "\"complete\"" : stopped ? "\"interrupted\"" : "\"in_progress\"")
         + ",\"paused\":" + (entry.state == DownloadState::Paused ? "true" : "false")
         + ",\"canResume\":" + (entry.state == DownloadState::Paused || (entry.state == DownloadState::Failed && entry.ranges) ? "true" : "false")
         + ",\"bytesReceived\":" + std::to_string(entry.bytes) + ",\"totalBytes\":" + std::to_string(over ? entry.bytes : entry.total == 0 ? 0 : entry.total)
-        + ",\"fileSize\":" + std::to_string(over ? entry.bytes : entry.total) + ",\"exists\":" + (stopped ? "false" : "true");
+        + ",\"fileSize\":" + std::to_string(over ? entry.bytes : entry.total) + ",\"exists\":" + (stopped || entry.missing ? "false" : "true");
     if (over)
         out += ",\"endTime\":" + ext::json_quoted(moment(entry.time));
     if (stopped)
-        out += std::string(",\"error\":") + (entry.state == DownloadState::Canceled ? "\"USER_CANCELED\"" : "\"NETWORK_FAILED\"");
+        out += std::string(",\"error\":") + (entry.state == DownloadState::Canceled ? "\"USER_CANCELED\"" : ext::json_quoted(refusal_reason(entry.refused)));
     return out + "}";
 }
 
@@ -2386,15 +2527,26 @@ void Browser::Impl::tell_extensions_of_downloads()
     std::map<std::uint64_t, DownloadSeen> seen;
     for (auto entry = now.rbegin(); entry != now.rend(); ++entry) {
         seen[entry->id] = DownloadSeen { entry->state, entry->path };
-        auto const before = downloads_as_told.find(entry->id);
+        auto before = downloads_as_told.find(entry->id);
         if (before == downloads_as_told.end()) {
-            if (!first)
-                event("onCreated", download_item(*entry));
-            continue;
+            if (first)
+                continue;
+            // One that is over before it was told of is told as it began,
+            // and then that it ended: an extension waits for the change.
+            DownloadEntry began = *entry;
+            if (state_name(entry->state) != std::string_view("in_progress"))
+                began.state = DownloadState::Downloading;
+            event("onCreated", download_item(began));
+            before = downloads_as_told.emplace(entry->id, DownloadSeen { began.state, began.path }).first;
         }
         std::string delta;
         if (state_name(before->second.state) != std::string_view(state_name(entry->state))) {
             delta += std::string(",\"state\":{\"previous\":\"") + state_name(before->second.state) + "\",\"current\":\"" + state_name(entry->state) + "\"}";
+            JsonValue const item = *JsonValue::parse(download_item(*entry));
+            for (std::string_view const name : { "endTime", "error" }) {
+                if (JsonValue const* const value = item.get(name); value && value->is_string())
+                    delta += ",\"" + std::string(name) + "\":{\"current\":" + ext::json_quoted(value->as_string()) + "}";
+            }
         }
         if ((before->second.state == DownloadState::Paused) != (entry->state == DownloadState::Paused)) {
             delta += std::string(",\"paused\":{\"previous\":") + (before->second.state == DownloadState::Paused ? "true" : "false")

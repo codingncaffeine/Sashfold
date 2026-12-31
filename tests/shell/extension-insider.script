@@ -9,6 +9,9 @@ test-extension normal ../fixtures/extensions/insider
 assert-test-said "problems":[]}
 settle
 assert-test-said "kind":"started"
+# (What it stored and what it was refused, in the words of its own browser.)
+settle
+assert-test-said "86400000|1|{\"a\":[1,\"b\",null]}|3|false|5|false|DataCloneError: The object could not be cloned.|QuotaExceededError: storage.sync API call exceeded its quota limitations.|Managed storage manifest not found|Type error for parameter options (Property \"url\" is required) for downloads.download.|undefined|Invalid download id 5"
 test-extension-message insider@fixtures.test ["greeting",41]
 settle
 assert-test-said "heard",42

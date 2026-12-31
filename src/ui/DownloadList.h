@@ -13,6 +13,8 @@
 // so every call takes the list's lock. Pure data: nothing here draws,
 // fetches, or looks at the disk.
 
+#include "net/Http.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -60,6 +62,10 @@ struct DownloadEntry {
     // The file was whole and is not where it was saved any more, when it was
     // last looked for (DownloadManager::look_for_files). Not kept.
     bool missing = false;
+    // What the server answered in place of the file, for one that failed so;
+    // and the headers an extension asked to have sent for it. Not kept.
+    int refused = 0;
+    std::vector<net::Header> headers;
 
     bool unfinished() const { return state == DownloadState::Downloading || state == DownloadState::Waiting || state == DownloadState::Paused; }
 };

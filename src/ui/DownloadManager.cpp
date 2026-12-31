@@ -519,6 +519,7 @@ std::pair<Outcome, std::string> DownloadManager::State::ask(std::shared_ptr<Acti
     request.url = *url;
     request.referrer = listed->referrer;
     request.container = listed->container;
+    request.headers = listed->headers;
     // On from where the file ends, when the server serves ranges of it;
     // against what it called the file, so that a file that has changed
     // there comes whole instead.
@@ -600,6 +601,7 @@ std::pair<Outcome, std::string> DownloadManager::State::ask(std::shared_ptr<Acti
         return { Outcome::Done, {} };
     }
     std::string const answered = "The server answered " + std::to_string(response.status) + (response.status_text.empty() ? "" : " " + response.status_text) + ".";
+    list->update(one->id, [&](DownloadEntry& entry) { entry.refused = response.status; });
     if (response.status >= 500 || response.status == 408 || response.status == 429)
         return { Outcome::Lost, answered };
     if (response.status == 206 || response.status == 200) {
@@ -911,7 +913,8 @@ void DownloadManager::set_at_once(int count)
     m_state->changed();
 }
 
-std::uint64_t DownloadManager::start(net::Url const& url, std::string referrer, std::string container, std::string name)
+std::uint64_t DownloadManager::start(net::Url const& url, std::string referrer, std::string container, std::string name,
+    std::vector<net::Header> headers, std::string destination)
 {
     if (m_state->folder().empty())
         return 0;
@@ -921,6 +924,8 @@ std::uint64_t DownloadManager::start(net::Url const& url, std::string referrer, 
     entry.time = m_state->now();
     entry.referrer = std::move(referrer);
     entry.container = std::move(container);
+    entry.headers = std::move(headers);
+    entry.destination = std::move(destination);
     std::uint64_t id = 0;
     {
         std::lock_guard<std::mutex> const turn(m_state->turns);

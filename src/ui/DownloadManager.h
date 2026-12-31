@@ -77,7 +77,8 @@ public:
     // file downloaded again — under the name its response gives it, else
     // `name` when one is given, else the one its address gives it. The
     // entry's id; 0 when there is nowhere to download to.
-    std::uint64_t start(net::Url const& url, std::string referrer, std::string container, std::string name = {});
+    std::uint64_t start(net::Url const& url, std::string referrer, std::string container, std::string name = {},
+        std::vector<net::Header> headers = {}, std::string destination = {});
 
     // For a navigation: a sink that takes the response when its headers say
     // it is a download (ui/Downloads.h, is_download_response) that can be
