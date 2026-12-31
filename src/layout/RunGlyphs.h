@@ -49,6 +49,12 @@ std::shared_ptr<text::ShapedText const> shaped_of(TextRun const&);
 // context.
 std::shared_ptr<text::ShapedText const> shaped_slice(TextRun const&, std::size_t from, std::size_t to);
 
+// The run's characters from `from` to `to` in `text` order as a run of
+// their own, where they stand; the second takes how far from the run's
+// start they begin and how long they are from the caller.
+TextRun part_of_run(TextRun const&, std::size_t from, std::size_t to);
+TextRun part_of_run(TextRun const&, std::size_t from, std::size_t to, float shift, float width);
+
 // Where each character of `run.text` begins, from the run's left edge, and
 // where the run's pen ends: `text.size() + 1` stops in `text` order. A
 // cluster's room is shared out evenly among its characters, so a caret

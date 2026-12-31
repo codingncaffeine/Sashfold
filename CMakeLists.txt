@@ -204,6 +204,7 @@ add_library(sashfold_core STATIC
   src/css/PropertyAliases.cpp
   src/css/RegisteredProperties.cpp
   src/css/OverflowStyle.cpp
+  src/css/TextDecorStyle.cpp
   src/css/ScrollStyle.cpp
   src/css/ShapeOutside.cpp
   src/css/Selector.cpp
@@ -230,6 +231,7 @@ add_library(sashfold_core STATIC
   src/layout/Layout.cpp
   src/layout/MediaControls.cpp
   src/layout/RunGlyphs.cpp
+  src/layout/SelectionStyle.cpp
   src/layout/TableBorders.cpp
   src/layout/TableStructure.cpp
   src/layout/TableWidths.cpp

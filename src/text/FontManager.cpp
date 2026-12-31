@@ -323,7 +323,7 @@ FontManager& FontManager::instance()
     return manager;
 }
 
-void FontManager::add_font_file(std::string const& path)
+void FontManager::add_font_file(std::string const& path, std::string_view as)
 {
     std::lock_guard<std::recursive_mutex> const lock(m_mutex);
     // Kept in a list of its own as well as the catalogue: a face handed over
@@ -334,7 +334,7 @@ void FontManager::add_font_file(std::string const& path)
     for (FaceInfo& info : TrueTypeFont::scan_file(path)) {
         if (!info.has_outlines)
             continue;
-        std::string const family = lowercased(info.family);
+        std::string const family = lowercased(as.empty() ? std::string_view(info.family) : as);
         m_added_by_family[family].push_back(m_catalogue.size());
         m_by_family[family].push_back(m_catalogue.size());
         m_catalogue.push_back(std::move(info));
@@ -769,8 +769,16 @@ void FontManager::fill(FontStack& filled, ThreadFonts& fonts)
             add(face);
             return;
         }
-        if (!m_system_fonts)
+        // The family the reader has a generic name stand for.
+        std::string const& chosen = lower == "serif" || lower == "ui-serif" ? m_serif_family
+            : lower == "sans-serif" || lower == "ui-sans-serif" || lower == "system-ui" ? m_sans_serif_family
+            : lower == "monospace" || lower == "ui-monospace" ? m_monospace_family
+                                                               : m_no_family;
+        if (!m_system_fonts) {
+            if (!chosen.empty())
+                add(added_face(chosen, request.weight, request.stretch, request.italic));
             return;
+        }
         scan();
         // A family by its name, or by its metric twin where it is not
         // installed.
@@ -788,11 +796,7 @@ void FontManager::fill(FontStack& filled, ThreadFonts& fonts)
             add(installed_or_twin(lower));
             return;
         }
-        // The family the reader has this generic name stand for goes first.
-        std::string const& chosen = lower == "serif" || lower == "ui-serif" ? m_serif_family
-            : lower == "sans-serif" || lower == "ui-sans-serif" || lower == "system-ui" ? m_sans_serif_family
-            : lower == "monospace" || lower == "ui-monospace" ? m_monospace_family
-                                                               : m_no_family;
+        // The chosen one goes first.
         if (!chosen.empty()) {
             if (Face const* face = installed_or_twin(chosen)) {
                 add(face);

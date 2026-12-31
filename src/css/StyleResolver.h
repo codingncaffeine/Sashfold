@@ -176,6 +176,7 @@ private:
     friend StyleMap resolve_styles(dom::Document const& document, StyleSet const& set);
     friend std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
         StyleMap const& styles, std::string_view pseudo);
+    friend std::optional<struct HighlightStyle> resolve_selection_style(dom::Element const& element, StyleSet const& set, StyleMap const& styles);
     friend std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,
         std::span<double const> times);
     friend struct Restyler;
@@ -324,13 +325,24 @@ StyleMap resolve_styles(dom::Document const& document);
 // set has for that pseudo-element of the element, cascaded over the
 // element's style in `styles` as the parent, without starting or sampling
 // animations. `pseudo` is the name, lower case, without colons; before,
-// after, first-letter, first-line and placeholder are cascaded, any other
-// (marker, selection, backdrop…) takes what it inherits, since no rule
+// after, first-letter, first-line, placeholder, marker, backdrop and
+// selection are cascaded, any other takes what it inherits, since no rule
 // addresses those here. content: normal on ::before and ::after computes to
 // none (css-content-3 §2). nullopt when `styles` holds no style for the
 // element.
 std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
     StyleMap const& styles, std::string_view pseudo);
+
+// What the page's ::selection rules make of an element's selected text: the
+// rules for the element itself, else those of the nearest element around it
+// that has any (css-pseudo-4 §3.5: a highlight inherits its parent's).
+// nullopt when no rule says anything.
+struct HighlightStyle {
+    ComputedStyle style;
+    bool sets_color = false; // the rules say the color, currentColor included
+    bool sets_shadow = false;
+};
+std::optional<HighlightStyle> resolve_selection_style(dom::Element const& element, StyleSet const& set, StyleMap const& styles);
 
 // What an element's animations and transitions make of its style at other
 // times: for each of `times` (its document's frame time, in ms as its

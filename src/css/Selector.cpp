@@ -845,6 +845,8 @@ bool settle_pseudo_elements(ComplexSelector& selector)
             selector.pseudo_element = ComplexSelector::PseudoElement::Marker;
         else if (last[i].name == "backdrop")
             selector.pseudo_element = ComplexSelector::PseudoElement::Backdrop;
+        else if (last[i].name == "selection")
+            selector.pseudo_element = ComplexSelector::PseudoElement::Selection;
         else if (ControlPart const piece = control_part_named(last[i].name); piece != ControlPart::None) {
             selector.pseudo_element = ComplexSelector::PseudoElement::ControlPart;
             selector.control_part = piece;

@@ -207,6 +207,8 @@ struct ComplexSelector {
         Marker,
         // css-position-4 §3.4: the box behind an element of the top layer.
         Backdrop,
+        // css-pseudo-4 §3: the selected text of an element.
+        Selection,
         // css-scoping-1 §3.3 and css-shadow-parts-1: the rest of the
         // selector matches a slot, or a shadow host, and the rule styles
         // the elements assigned to that slot which match `slotted`, or the

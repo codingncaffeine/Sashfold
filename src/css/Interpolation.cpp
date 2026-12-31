@@ -91,6 +91,25 @@ LengthPercent to_length(double px, double percent, Range range)
     return LengthPercent::calc(static_cast<float>(px), static_cast<float>(percent));
 }
 
+// A decoration's thickness or offset; the keywords are discrete.
+std::optional<V> decoration_length(DecorationLength const& l)
+{
+    switch (l.kind) {
+    case DecorationLength::Kind::Length: return length(LengthPercent::px(l.value));
+    case DecorationLength::Kind::Percent: return length(LengthPercent::calc(l.plus, l.value));
+    default: return std::nullopt;
+    }
+}
+
+DecorationLength to_decoration_length(V const& v, Range range)
+{
+    LengthPercent const l = to_length(v.px, v.percent, range);
+    if (l.kind == LengthPercent::Kind::Px)
+        return { DecorationLength::Kind::Length, l.value, 0 };
+    return { DecorationLength::Kind::Percent, l.kind == LengthPercent::Kind::Percent ? l.value : l.percent,
+        l.kind == LengthPercent::Kind::Percent ? 0.0f : l.value };
+}
+
 std::optional<V> pair(LengthPercent const& x, LengthPercent const& y)
 {
     std::optional<V> const a = length(x);
@@ -557,6 +576,24 @@ std::vector<AnimatableProperty> const& property_table()
                 s.text_decoration_color = to_color(v);
                 s.text_decoration_current_color = false;
             } },
+        AnimatableProperty { "text-emphasis-color", true, V::Kind::Color, Any, false,
+            [](S const& s) { return color(s.text_emphasis_color.value_or(s.color)); },
+            [](V const& v, S& s, unsigned&) { s.text_emphasis_color = to_color(v); } },
+        AnimatableProperty { "text-decoration-thickness", false, V::Kind::Length, NonNegative, false,
+            [](S const& s) { return decoration_length(s.text_decoration_thickness); },
+            [](V const& v, S& s, unsigned&) { s.text_decoration_thickness = to_decoration_length(v, NonNegative); } },
+        AnimatableProperty { "text-underline-offset", true, V::Kind::Length, Any, false,
+            [](S const& s) { return decoration_length(s.text_underline_offset); },
+            [](V const& v, S& s, unsigned&) { s.text_underline_offset = to_decoration_length(v, Any); } },
+        AnimatableProperty { "text-decoration-inset", false, V::Kind::Lengths, Any, false,
+            [](S const& s) -> std::optional<V> {
+                DecorationInset const inset = s.text_decoration_inset ? *s.text_decoration_inset : DecorationInset {};
+                return inset.automatic ? std::nullopt : pair(inset.start, inset.end);
+            },
+            [](V const& v, S& s, unsigned&) {
+                s.text_decoration_inset
+                    = std::make_shared<DecorationInset const>(DecorationInset { false, listed_length(v, 0, Any), listed_length(v, 1, Any) });
+            } },
         AnimatableProperty { "box-shadow", false, V::Kind::ShadowList, Any, false,
             [](S const& s) { return shadows_of(s.box_shadow, s.color); },
             [](V const& v, S& s, unsigned&) { write_shadows(v, s.box_shadow); } },
@@ -989,6 +1026,7 @@ std::unordered_map<std::string_view, std::vector<std::string_view>> const& short
             { "list-style", { "list-style-type", "list-style-position", "list-style-image" } },
             { "text-decoration",
                 { "text-decoration-line", "text-decoration-thickness", "text-decoration-style", "text-decoration-color" } },
+            { "text-emphasis", { "text-emphasis-style", "text-emphasis-color" } },
             { "text-wrap", { "text-wrap-mode", "text-wrap-style" } },
             { "-webkit-text-stroke", { "-webkit-text-stroke-width", "-webkit-text-stroke-color" } },
             { "marker", { "marker-start", "marker-mid", "marker-end" } },
@@ -1495,6 +1533,8 @@ bool is_current_color(AnimatableProperty const& property, ComputedStyle const& s
         return style.column_rule.current_color;
     if (name == "text-decoration-color")
         return style.text_decoration_current_color;
+    if (name == "text-emphasis-color")
+        return !style.text_emphasis_color;
     if (name == "background-color")
         return style.background_color_current;
     if (name == "fill")

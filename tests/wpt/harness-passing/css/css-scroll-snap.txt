@@ -742,6 +742,8 @@ css/css-scroll-snap/unreachable-snap-positions-002.html
 	Unreachable snap point with `scroll-snap-align: end` in RTL
 css/css-scroll-snap/unreachable-snap-positions-003.html
 	Snaps to the positions defined by the element as much as possible
+css/css-scroll-snap/unreachable-snap-positions-004.html
+	Snaps to the positions defined by the element as much as possible
 css/css-scroll-snap/unrelated-gesture-scroll-during-snap.html
 	gesture on separate scroll container works while another container snaps
 	gesture on separate snap container works while another container snaps

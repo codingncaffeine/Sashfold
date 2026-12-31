@@ -3,15 +3,37 @@
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
 css/css-ruby/br-clear-all-000.html
 	#container 1
+css/css-ruby/br-clear-all-001.html
+	#container 1
+css/css-ruby/inheritance.html
+	Property ruby-align has initial value space-around
+	Property ruby-align inherits
+	Property ruby-merge has initial value separate
+	Property ruby-merge inherits
+	Property ruby-overhang has initial value auto
+	Property ruby-overhang inherits
+	Property ruby-position has initial value alternate
+	Property ruby-position inherits
 css/css-ruby/line-spacing.html
 	An atomic-inline should not overlap with an annotation in the next line
 	Consume half-leading of the next line
 	Consume half-leading of the previous line
+	Expand inter-lines spacing
+	Over ruby + vertical-align doesn't overflow the block
+	Over ruby doesn't overflow the block
+	Under ruby + vertical-align doesn't overflow the block
+	Under ruby doesn't overflow the block
+	Under ruby doesn't overwrap with the next block
 css/css-ruby/parsing/ruby-align-invalid.html
 	e.style['ruby-align'] = "10px" should not set the property value
 	e.style['ruby-align'] = "auto" should not set the property value
 	e.style['ruby-align'] = "center start" should not set the property value
 	e.style['ruby-align'] = "left" should not set the property value
+css/css-ruby/parsing/ruby-align-valid.html
+	e.style['ruby-align'] = "center" should set the property value
+	e.style['ruby-align'] = "space-around" should set the property value
+	e.style['ruby-align'] = "space-between" should set the property value
+	e.style['ruby-align'] = "start" should set the property value
 css/css-ruby/parsing/ruby-merge-invalid.html
 	e.style['ruby-merge'] = "10px" should not set the property value
 	e.style['ruby-merge'] = "auto separate" should not set the property value
@@ -19,6 +41,10 @@ css/css-ruby/parsing/ruby-merge-invalid.html
 	e.style['ruby-merge'] = "merge auto" should not set the property value
 	e.style['ruby-merge'] = "merge separate" should not set the property value
 	e.style['ruby-merge'] = "none" should not set the property value
+css/css-ruby/parsing/ruby-merge-valid.html
+	e.style['ruby-merge'] = "auto" should set the property value
+	e.style['ruby-merge'] = "merge" should set the property value
+	e.style['ruby-merge'] = "separate" should set the property value
 css/css-ruby/parsing/ruby-overhang-invalid.html
 	e.style['ruby-overhang'] = "auto 2px" should not set the property value
 	e.style['ruby-overhang'] = "auto auto" should not set the property value
@@ -31,12 +57,20 @@ css/css-ruby/parsing/ruby-overhang-invalid.html
 	e.style['ruby-overhang'] = "simple" should not set the property value
 	e.style['ruby-overhang'] = "spaces auto" should not set the property value
 	e.style['ruby-overhang'] = "spaces none" should not set the property value
+css/css-ruby/parsing/ruby-overhang-valid.html
+	e.style['ruby-overhang'] = "auto" should set the property value
+	e.style['ruby-overhang'] = "none" should set the property value
+	e.style['ruby-overhang'] = "spaces" should set the property value
 css/css-ruby/parsing/ruby-position-invalid.html
 	e.style['ruby-position'] = "10px 20px" should not set the property value
 	e.style['ruby-position'] = "above" should not set the property value
 	e.style['ruby-position'] = "auto" should not set the property value
 	e.style['ruby-position'] = "center" should not set the property value
 	e.style['ruby-position'] = "over under" should not set the property value
+css/css-ruby/parsing/ruby-position-valid.html
+	e.style['ruby-position'] = "inter-character" should set the property value
+	e.style['ruby-position'] = "over" should set the property value
+	e.style['ruby-position'] = "under" should set the property value
 css/css-ruby/position-relative.html
 	Accumulate position:relative offsets
 	position:relative on a ruby parent should move the ruby and the annotation
@@ -46,6 +80,15 @@ css/css-ruby/rt-display-blockified.html
 	position:absolute should not work as ruby-text
 css/css-ruby/ruby-overhang-no-overlap.html
 	Annotations should not be overlapped
+css/css-ruby/ruby-overhang-spaces-no-overlap.html
+	Annotations should not be overlapped
+css/css-ruby/ruby-position-alternate.html
+	ruby-position "" alternate from over
+	ruby-position "alternate over" alternate from over
+	ruby-position "alternate under" alternate from under
+	ruby-position "alternate" alternate from over
+	ruby-position "over alternate" alternate from over
+	ruby-position "under alternate" alternate from under
 css/css-ruby/ruby-position.html
 	ruby-position:over on <rt> should not work
 	ruby-position:over on <rtc> works

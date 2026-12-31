@@ -130,6 +130,40 @@ std::shared_ptr<text::ShapedText const> shaped_slice(TextRun const& run, std::si
         all.substr(0, start), all.substr(end));
 }
 
+TextRun part_of_run(TextRun const& run, std::size_t from, std::size_t to, float shift, float width)
+{
+    TextRun part = run;
+    part.text = run.text.substr(from, to - from);
+    part.shaped = shaped_slice(run, from, to);
+    if (run.source)
+        part.source_from += static_cast<std::uint32_t>(run.source_reversed ? run.text.size() - to : from);
+    // (A run up the page starts at its lower end.)
+    part.x += run.swapped && css::inline_runs_up(run.mode) ? run.width - shift - width : shift;
+    part.width = width;
+    if (run.decor) {
+        // A line drawn past an end of the run is drawn past it still.
+        bool const first = shift <= 0.01f;
+        bool const last = shift + width >= run.width - 0.01f;
+        auto const cut = std::make_shared<RunDecor>(*run.decor);
+        for (auto* const list : { &cut->skips, &cut->drawn }) {
+            for (RunDecor::Stretch& stretch : *list) {
+                stretch.from = std::max(stretch.from - shift, first ? stretch.from : 0.0f);
+                stretch.to = std::min(stretch.to - shift, last ? stretch.to : width);
+            }
+        }
+        part.decor = cut;
+    }
+    return part;
+}
+
+TextRun part_of_run(TextRun const& run, std::size_t from, std::size_t to)
+{
+    std::vector<float> const stops = run_character_stops(run);
+    to = std::min(to, run.text.size());
+    from = std::min(from, to);
+    return part_of_run(run, from, to, stops[from], stops[to] - stops[from]);
+}
+
 std::vector<float> run_character_stops(TextRun const& run)
 {
     std::shared_ptr<text::ShapedText const> const shaped = shaped_of(run);

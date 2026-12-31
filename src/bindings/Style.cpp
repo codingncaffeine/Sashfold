@@ -792,6 +792,15 @@ std::string inline_layout_specified(css::Declaration const& declaration, std::st
     return inline_layout_text(style, name, written.empty() ? nullptr : &written);
 }
 
+std::string underline_position_text(std::uint8_t p)
+{
+    using namespace css;
+    std::string out = (p & UnderlinePosition::FromFont) ? "from-font" : (p & UnderlinePosition::Under) ? "under" : "";
+    if (p & (UnderlinePosition::Left | UnderlinePosition::Right))
+        out += (out.empty() ? "" : " ") + std::string((p & UnderlinePosition::Left) ? "left" : "right");
+    return out.empty() ? "auto" : out;
+}
+
 // A declaration of one of css/OverflowStyle.h's properties in its canonical
 // form: the parts in their order, the ones that go without saying left out.
 // Nullopt for another property, and for a value this does not settle.
@@ -843,6 +852,60 @@ std::optional<std::string> overflow_specified(css::Declaration const& declaratio
     return css::overflow_property_text(style, name, true, length_text);
 }
 
+// A declaration of one of the text decoration and ruby properties written
+// in keywords: the words in their order, the ones that go without saying
+// left out. text-decoration-inset says one length for two alike, and a
+// text-shadow each shadow's color first.
+std::optional<std::string> text_decor_specified(css::Declaration const& declaration, std::string const& name)
+{
+    using Type = css::Token::Type;
+    std::vector<css::ComponentValue const*> const values = significant_values(declaration);
+    if (name == "text-decoration-inset" || name == "text-shadow") {
+        std::vector<std::vector<std::string>> parts(1);
+        for (css::ComponentValue const* const value : values) {
+            if (value->is_token(Type::Comma)) {
+                parts.emplace_back();
+                continue;
+            }
+            std::string text;
+            serialize_values({ *value }, text);
+            bool const length = value->is_token(Type::Dimension) || value->is_token(Type::Number)
+                || (value->is_function() && css::is_math_function(value->function().name));
+            if (name == "text-shadow" && !length)
+                parts.back().insert(parts.back().begin(), std::move(text));
+            else
+                parts.back().push_back(std::move(text));
+        }
+        if (name == "text-decoration-inset" && parts[0].size() == 2 && parts[0][0] == parts[0][1])
+            parts[0].pop_back();
+        std::string out;
+        for (std::vector<std::string> const& part : parts) {
+            out += out.empty() ? "" : ", ";
+            for (std::size_t i = 0; i < part.size(); ++i)
+                out += (i ? " " : "") + part[i];
+        }
+        return out;
+    }
+    if (name != "text-emphasis-style" && name != "text-emphasis-position" && name != "text-decoration-skip-spaces" && !name.starts_with("ruby-")
+        && name != "text-underline-position")
+        return std::nullopt;
+    for (css::ComponentValue const* const value : values) {
+        if (!value->is_token())
+            return std::nullopt;
+        if (!value->is_token(Type::Ident))
+            continue;
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" }) {
+            if (ascii_ci_equals(value->token().value, wide))
+                return std::string(wide);
+        }
+    }
+    css::ComputedStyle style;
+    css::apply_declaration_alone(style, declaration);
+    if (name == "text-underline-position")
+        return underline_position_text(style.text_underline_position);
+    return css::text_decor_property_text(style, name, true, length_text);
+}
+
 bool waits_on_var(std::vector<css::ComponentValue> const& values)
 {
     return std::any_of(values.begin(), values.end(), [](css::ComponentValue const& value) {
@@ -869,7 +932,7 @@ bool takes_only_lengths(std::string const& name)
             "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "border-start-start-radius",
             "border-start-end-radius", "border-end-start-radius", "border-end-end-radius", "border-spacing", "outline-width",
             "outline-offset", "column-width", "column-rule-width", "flex-basis", "text-indent", "letter-spacing", "word-spacing",
-            "font-size", "text-decoration-thickness", "text-underline-offset", "-webkit-text-stroke-width", "shape-margin", "perspective",
+            "font-size", "text-decoration-thickness", "text-decoration-inset", "text-underline-offset", "-webkit-text-stroke-width", "shape-margin", "perspective",
             "background-position", "background-size", "mask-position", "mask-size", "object-position", "perspective-origin", "cx", "cy",
             "r", "rx", "ry", "x", "y" };
         return made;
@@ -1129,6 +1192,8 @@ std::string specified_text(css::Declaration const& declaration)
         return style.animation ? animation_property_text(style, name) : value_text(declaration);
     }
     if (std::optional<std::string> const text = overflow_specified(declaration, name))
+        return *text;
+    if (std::optional<std::string> const text = text_decor_specified(declaration, name))
         return *text;
     if (!name.starts_with("scroll-") && !name.starts_with("overscroll-"))
         return value_text(declaration);
@@ -2646,6 +2711,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         // makes a block container of it (css-overflow-4 §6.1.1).
         if (style.webkit_box && (style.display == css::Display::Flex || style.display == css::Display::InlineFlex))
             return style.display == css::Display::Flex ? "-webkit-box" : "-webkit-inline-box";
+        if (style.ruby_role != css::RubyRole::None && (style.display == css::Display::Inline || style.display == css::Display::Block)) {
+            static constexpr std::string_view words[] = { "", "ruby", "ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container" };
+            return (style.display == css::Display::Block ? "block " : "") + std::string(words[static_cast<std::size_t>(style.ruby_role)]);
+        }
         return display_text(style.display);
     }
     if (name == "position") {
@@ -2910,6 +2979,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             add(DecorationLine::Overline, "overline");
             add(DecorationLine::LineThrough, "line-through");
             add(DecorationLine::Blink, "blink");
+            add(DecorationLine::SpellingError, "spelling-error");
+            add(DecorationLine::GrammarError, "grammar-error");
             return out.empty() ? "none" : out;
         };
         auto const style_text = [&]() -> std::string {
@@ -2922,12 +2993,12 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             }
             return "solid";
         };
-        auto const length_text = [&](DecorationLength const& length) -> std::string {
+        auto const line_length_text = [&](DecorationLength const& length) -> std::string {
             switch (length.kind) {
             case DecorationLength::Kind::Auto: return "auto";
             case DecorationLength::Kind::FromFont: return "from-font";
             case DecorationLength::Kind::Length: return px(length.value);
-            case DecorationLength::Kind::Percent: return js::number_to_utf8(static_cast<double>(length.value)) + "%";
+            case DecorationLength::Kind::Percent: return length_text(css::LengthPercent::calc(length.plus, length.value));
             }
             return "auto";
         };
@@ -2939,33 +3010,25 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         if (name == "text-decoration-color")
             return color;
         if (name == "text-decoration-thickness")
-            return length_text(style.text_decoration_thickness);
+            return line_length_text(style.text_decoration_thickness);
         if (name == "text-underline-offset")
-            return length_text(style.text_underline_offset);
+            return line_length_text(style.text_underline_offset);
         if (name == "text-decoration-skip-ink")
             return style.text_decoration_skip_ink == SkipInk::None ? "none"
                 : style.text_decoration_skip_ink == SkipInk::All   ? "all"
                                                                     : "auto";
         if (name == "text-underline-position") {
-            std::uint8_t const p = style.text_underline_position;
-            std::string out;
-            if (p & UnderlinePosition::FromFont)
-                out = "from-font";
-            else if (p & UnderlinePosition::Under)
-                out = "under";
-            if (p & (UnderlinePosition::Left | UnderlinePosition::Right))
-                out += (out.empty() ? "" : " ") + std::string((p & UnderlinePosition::Left) ? "left" : "right");
-            return out.empty() ? "auto" : out;
+            return underline_position_text(style.text_underline_position);
         }
         if (name == "text-decoration") {
             std::string out = style.text_decoration_line != 0 ? lines_text() : "";
             auto const add = [&](std::string const& part) { out += (out.empty() ? "" : " ") + part; };
+            if (style.text_decoration_thickness.kind != DecorationLength::Kind::Auto)
+                add(line_length_text(style.text_decoration_thickness));
             if (style.text_decoration_style != DecorationStyle::Solid)
                 add(style_text());
             if (!style.text_decoration_current_color)
                 add(color);
-            if (style.text_decoration_thickness.kind != DecorationLength::Kind::Auto)
-                add(length_text(style.text_decoration_thickness));
             return out.empty() ? "none" : out;
         }
     }
@@ -3263,6 +3326,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     }
     if (name == "font-feature-settings")
         return css::font_feature_settings_text(style.font_feature_settings);
+    if (name == "font-variation-settings")
+        return css::font_variation_settings_text(style.font_variation_settings);
     if (name == "font-variant")
         return css::font_variant_text(style.font_variant);
     if (name == "font-language-override")
@@ -3276,7 +3341,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         // represent its longhands.
         FontVariant small_caps;
         small_caps.caps = FontVariantCaps::SmallCaps;
-        if ((style.font_variant != FontVariant {} && style.font_variant != small_caps) || style.font_feature_settings
+        if ((style.font_variant != FontVariant {} && style.font_variant != small_caps) || style.font_feature_settings || style.font_variation_settings
             || style.font_kerning != FontKerning::Auto || !style.font_language_override.empty())
             return "";
         struct Width {
@@ -3683,6 +3748,12 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         if (name == "shape-outside")
             return shape.shape ? css::clip_path_text(*shape.shape, css::ClipPath::Box::Margin, length_text) : image_text(shape.image);
     }
+    if (name == "text-emphasis-color" || name == "text-emphasis") {
+        std::string const color = color_text(style.text_emphasis_color.value_or(style.color));
+        return name == "text-emphasis" ? *css::text_decor_property_text(style, "text-emphasis-style", false, length_text) + " " + color : color;
+    }
+    if (std::optional<std::string> const text = css::text_decor_property_text(style, name, false, length_text))
+        return *text;
     if (std::optional<std::string> const text = css::overflow_property_text(style, name, false, length_text))
         return *text;
     if (name == "text-wrap-mode")
@@ -4019,7 +4090,7 @@ constexpr std::string_view computed_longhands[] = {
     "overscroll-behavior-block", "overscroll-behavior-inline", "overscroll-behavior-x", "overscroll-behavior-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
     "padding-left", "padding-right", "padding-top", "paint-order", "perspective", "perspective-origin", "pointer-events",
-    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "r", "right", "rotate", "row-gap", "rx", "ry", "scale", "scroll-axis-lock", "scroll-behavior",
+    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "r", "right", "rotate", "row-gap", "ruby-align", "ruby-merge", "ruby-overhang", "ruby-position", "rx", "ry", "scale", "scroll-axis-lock", "scroll-behavior",
     "scroll-margin-block-end", "scroll-margin-block-start", "scroll-margin-bottom", "scroll-margin-inline-end",
     "scroll-margin-inline-start", "scroll-margin-left", "scroll-margin-right", "scroll-margin-top", "scroll-marker-group", "scroll-padding-block-end",
     "scroll-padding-block-start", "scroll-padding-bottom", "scroll-padding-inline-end", "scroll-padding-inline-start",
@@ -4027,8 +4098,8 @@ constexpr std::string_view computed_longhands[] = {
     "scroll-snap-type", "scroll-target-group", "scroll-timeline-axis", "scroll-timeline-name", "scrollbar-gutter", "shape-image-threshold", "shape-margin", "shape-outside", "shape-rendering", "stop-color", "stop-opacity", "stroke",
     "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
     "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-anchor", "text-box-edge", "text-box-trim", "text-decoration-color",
-    "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",
-    "text-indent", "text-justify", "text-orientation", "text-overflow", "text-rendering", "text-shadow", "text-transform",
+    "text-decoration-inset", "text-decoration-line", "text-decoration-skip-ink", "text-decoration-skip-spaces", "text-decoration-style", "text-decoration-thickness",
+    "text-emphasis-color", "text-emphasis-position", "text-emphasis-style", "text-indent", "text-justify", "text-orientation", "text-overflow", "text-rendering", "text-shadow", "text-transform",
     "text-underline-offset", "text-underline-position", "text-wrap-mode", "text-wrap-style", "timeline-scope", "top", "transform", "transform-box", "transform-origin",
     "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
     "transition-timing-function", "translate", "unicode-bidi", "user-select", "vector-effect", "view-timeline-axis", "view-timeline-inset", "view-timeline-name", "visibility",

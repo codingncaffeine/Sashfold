@@ -37,6 +37,29 @@ struct ShapedText;
 
 namespace sashfold::layout {
 
+// Where the decorations of a run are not simply drawn from its one end to
+// its other. Everything is measured along the line from the end of the run
+// its line starts at when it reads left to right.
+struct RunDecor {
+    struct Stretch {
+        float from = 0;
+        float to = 0;
+        bool operator==(Stretch const&) const = default;
+    };
+    // The spaces no line is drawn along (text-decoration-skip-spaces).
+    std::vector<Stretch> skips;
+    // One of the run's decorations being inset (text-decoration-inset): the
+    // box each comes from, outermost first, and the stretch it is drawn
+    // along, which can lie past the run's own ends. Filled in once the whole
+    // page is laid out (settle_insets).
+    std::vector<void const*> boxes;
+    std::vector<Stretch> drawn;
+    // The highlight behind selected text (SelectionStyle.h), over the
+    // text's own shadows and under the highlight's.
+    Color behind = Color::rgba(0, 0, 0, 0);
+    bool behind_under_shadows = false;
+};
+
 struct TextRun {
     float x = 0; // absolute
     float baseline_y = 0; // absolute
@@ -83,6 +106,14 @@ struct TextRun {
     // superscript's shift. Decorations a block draws across the line sit at
     // the line's baseline, not the run's (CSS 2.1 §16.3.1).
     float root_shift = 0;
+    // The font size of the block whose line it is on, 0 when not known: what
+    // the lines a block draws across all of it are measured by.
+    float line_font_size = 0;
+    // An emphasis mark beside a character: no part of the box of the inline
+    // whose text it marks.
+    bool is_mark = false;
+    // Null for a run whose decorations are drawn all along it.
+    std::shared_ptr<RunDecor const> decor = nullptr;
 };
 
 // Everything a box holds but its children: shared by the tree readers get

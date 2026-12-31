@@ -3953,6 +3953,8 @@ webaudio/the-audio-api/the-offlineaudiocontext-interface/ctor-offlineaudiocontex
 	Executing "options-3"
 webaudio/the-audio-api/the-offlineaudiocontext-interface/current-time-block-size.html
 	Test currentTime at completion of OfflineAudioContext rendering
+webaudio/the-audio-api/the-offlineaudiocontext-interface/decodeAudioData-oversized-resample.html
+	decodeAudioData rejects when the resampled length exceeds AudioBuffer.length
 webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-detached-execution-context.html
 	# AUDIT TASK RUNNER STARTED.
 	> [decoding-on-detached-iframe] 

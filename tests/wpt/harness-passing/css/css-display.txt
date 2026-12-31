@@ -241,6 +241,7 @@ css/css-display/parsing/display-computed.html
 	Property display value 'block flow'
 	Property display value 'block flow-root'
 	Property display value 'block grid'
+	Property display value 'block ruby'
 	Property display value 'block table'
 	Property display value 'block'
 	Property display value 'contents'
@@ -259,6 +260,7 @@ css/css-display/parsing/display-computed.html
 	Property display value 'inline flow'
 	Property display value 'inline flow-root'
 	Property display value 'inline grid'
+	Property display value 'inline ruby'
 	Property display value 'inline table'
 	Property display value 'inline'
 	Property display value 'inline-block'
@@ -267,6 +269,11 @@ css/css-display/parsing/display-computed.html
 	Property display value 'inline-table'
 	Property display value 'list-item'
 	Property display value 'none'
+	Property display value 'ruby block'
+	Property display value 'ruby inline'
+	Property display value 'ruby'
+	Property display value 'ruby-base'
+	Property display value 'ruby-text'
 	Property display value 'table block'
 	Property display value 'table inline'
 	Property display value 'table'
@@ -337,6 +344,7 @@ css/css-display/parsing/display-invalid.html
 	e.style['display'] = "table-row flow" should not set the property value
 	e.style['display'] = "table-row-group flow-root" should not set the property value
 css/css-display/parsing/display-valid.html
+	e.style['display'] = "block ruby" should set the property value
 	e.style['display'] = "block" should set the property value
 	e.style['display'] = "contents" should set the property value
 	e.style['display'] = "flex" should set the property value
@@ -349,6 +357,9 @@ css/css-display/parsing/display-valid.html
 	e.style['display'] = "inline-table" should set the property value
 	e.style['display'] = "list-item" should set the property value
 	e.style['display'] = "none" should set the property value
+	e.style['display'] = "ruby" should set the property value
+	e.style['display'] = "ruby-base" should set the property value
+	e.style['display'] = "ruby-text" should set the property value
 	e.style['display'] = "table" should set the property value
 	e.style['display'] = "table-caption" should set the property value
 	e.style['display'] = "table-cell" should set the property value

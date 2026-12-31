@@ -247,6 +247,7 @@ std::vector<AnyOrder> const& any_orders()
             { 0, 2, 1, 3 }, "none" });
         made.push_back({ "flex-flow", { { "flex-direction", "row" }, { "flex-wrap", "nowrap" } }, { 0, 1 }, "row" });
         made.push_back({ "columns", { { "column-width", "auto" }, { "column-count", "auto" } }, { 0, 1 }, "auto" });
+        made.push_back({ "text-emphasis", { { "text-emphasis-style", "none" }, { "text-emphasis-color", "currentcolor" } }, { 0, 1 }, "none" });
         made.push_back({ "text-wrap", { { "text-wrap-mode", "wrap" }, { "text-wrap-style", "auto" } }, { 0, 1 }, "wrap" });
         made.push_back({ "-webkit-text-stroke", { { "-webkit-text-stroke-width", "0px" }, { "-webkit-text-stroke-color", "currentcolor" } },
             { 0, 1 }, "0px" });

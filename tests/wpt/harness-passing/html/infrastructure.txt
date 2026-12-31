@@ -238,12 +238,14 @@ html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/blob-da
 	blob frame: postMessaging to a dedicated HTTP sub-worker allows them to see each others' modifications
 	blob frame: postMessaging to a dedicated blob sub-worker allows them to see each others' modifications
 	blob frame: self.crossOriginIsolated
+	blob frame: self.isSecureContext
 	blob frame: self.origin
 	blob worker: postMessaging to a dedicated HTTP sub-worker allows them to see each others' modifications
 	blob worker: postMessaging to a dedicated blob sub-worker allows them to see each others' modifications
 	blob worker: self.crossOriginIsolated
 	blob worker: self.isSecureContext
 	blob worker: self.origin
+	data frame: self.isSecureContext
 	data frame: self.origin
 	data worker: self.crossOriginIsolated
 	data worker: self.origin

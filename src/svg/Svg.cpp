@@ -11,6 +11,8 @@
 #include "html/TreeBuilder.h"
 #include "net/DataUrl.h"
 #include "net/Url.h"
+#include "paint/Blur.h"
+#include "svg/GlyphPath.h"
 #include "text/FontManager.h"
 
 #include <algorithm>
@@ -1920,6 +1922,28 @@ std::u32string collapsed_text(std::string const& raw)
     return out;
 }
 
+// Polygons already in device space, filled with one color.
+void fill_with(Bitmap& onto, std::vector<Polygon> const& polygons, Color ink)
+{
+    std::optional<Box> const box = bounds_of(polygons);
+    if (!box || ink.a == 0)
+        return;
+    int const left = static_cast<int>(std::floor(std::clamp(box->left, 0.0f, static_cast<float>(onto.width()))));
+    int const top = static_cast<int>(std::floor(std::clamp(box->top, 0.0f, static_cast<float>(onto.height()))));
+    int const right = static_cast<int>(std::ceil(std::clamp(box->right, 0.0f, static_cast<float>(onto.width()))));
+    int const bottom = static_cast<int>(std::ceil(std::clamp(box->bottom, 0.0f, static_cast<float>(onto.height()))));
+    if (right <= left || bottom <= top)
+        return;
+    Mask const mask = rasterize(polygons, FillRule::NonZero, left, top, right, bottom);
+    for (int y = 0; y < mask.height; ++y) {
+        for (int x = 0; x < mask.width; ++x) {
+            Color shade = ink;
+            shade.a = static_cast<std::uint8_t>((static_cast<int>(ink.a) * mask.at(mask.left + x, mask.top + y) + 127) / 255);
+            onto.blend_pixel(mask.left + x, mask.top + y, shade);
+        }
+    }
+}
+
 // A first cut of <text>: the string drawn from its anchor in the font its
 // style names, the size and the position through the transform, upright
 // whatever the transform turns — a rotated label is drawn level. <tspan>
@@ -1976,28 +2000,102 @@ void render_text_element(Context& context, State const& state, dom::Element cons
             shift = -width_device / scale / 2;
         else if (anchor == "end")
             shift = -width_device / scale;
-        if (style.visibility != css::Visibility::Hidden && style.fill.kind != css::SvgPaint::Kind::None) {
-            ResolvedPaint const paint = resolve_paint(context, state, style.fill, &style, std::nullopt);
-            if (!paint.none) {
-                Point const origin = state.ctm.apply(Point { pen.x + shift, pen.y });
-                Color color = paint.gradient ? gradient_color_at(*paint.gradient, origin.x, origin.y) : paint.color;
-                float const a = static_cast<float>(color.a) * state.opacity * std::clamp(style.fill_opacity, 0.0f, 1.0f);
-                color.a = static_cast<std::uint8_t>(std::clamp(std::lround(a), 0L, 255L));
-                // Shaped as measured: a paragraph of its own, each glyph at
-                // its pen and offset (text/ShapedText.h).
-                text::TextShaping shaping;
-                shaping.size = size;
-                shaping.paragraph = true;
-                std::shared_ptr<text::ShapedText const> const shaped = fonts.shape(text, shaping);
-                float x = origin.x;
+        if (style.visibility != css::Visibility::Hidden) {
+            Point const origin = state.ctm.apply(Point { pen.x + shift, pen.y });
+            // Shaped as measured: a paragraph of its own, each glyph at
+            // its pen and offset (text/ShapedText.h).
+            text::TextShaping shaping;
+            shaping.size = size;
+            shaping.paragraph = true;
+            std::shared_ptr<text::ShapedText const> const shaped = fonts.shape(text, shaping);
+            auto const fill = [&](Bitmap& onto, float dx, float dy, Color color) {
+                float x = origin.x + dx;
                 for (text::PlacedGlyph const& glyph : shaped->glyphs) {
                     bool const designed = glyph.face->designs_every_style();
-                    glyph.face->draw_glyph(context.target, glyph.glyph, x + glyph.x_offset, origin.y + glyph.y_offset,
+                    glyph.face->draw_glyph(onto, glyph.glyph, x + glyph.x_offset, origin.y + dy + glyph.y_offset,
                         size, color, style.drawn_bold(designed), style.drawn_slant(designed));
                     x += glyph.advance;
                     x += glyph.word_space;
                 }
+            };
+            // The outline of each glyph the font keeps as contours.
+            auto const outline = [&](Bitmap& onto, float dx, float dy, Color color) {
+                StrokeStyle pen_style = stroke_style_of(state, style);
+                pen_style.width *= scale;
+                pen_style.dash_offset *= scale;
+                for (float& dash : pen_style.dashes)
+                    dash *= scale;
+                if (pen_style.width <= 0)
+                    return;
+                float x = origin.x + dx;
+                for (text::PlacedGlyph const& glyph : shaped->glyphs) {
+                    text::TrueTypeFont const* const font = glyph.face->truetype_font();
+                    if (font && font->units_per_em() > 0) {
+                        if (std::optional<text::GlyphOutline> const contours = font->outline(static_cast<std::uint16_t>(glyph.glyph))) {
+                            Path const path = glyph_path(*contours, static_cast<double>(size) / font->units_per_em())
+                                                  .transformed(Matrix { 1, 0, 0, -1, x + glyph.x_offset, origin.y + dy + glyph.y_offset });
+                            fill_with(onto, stroke(flatten(path), pen_style), color);
+                        }
+                    }
+                    x += glyph.advance;
+                    x += glyph.word_space;
+                }
+            };
+            bool const filled = style.fill.kind != css::SvgPaint::Kind::None;
+            bool const stroked = style.stroke.kind != css::SvgPaint::Kind::None;
+            // text-shadow (css-text-decor-4 §7): the text as it is painted,
+            // in the shadow's color, the first on top.
+            if (style.text_shadow && (filled || stroked)) {
+                for (auto it = style.text_shadow->rbegin(); it != style.text_shadow->rend(); ++it) {
+                    Color shade = it->current_color ? style.color : it->color;
+                    shade.a = static_cast<std::uint8_t>(std::lround(shade.a * std::clamp(state.opacity, 0.0f, 1.0f)));
+                    if (shade.a == 0)
+                        continue;
+                    Bitmap apart(context.target.width(), context.target.height(), Color::rgba(0, 0, 0, 0));
+                    Color const ink = Color::rgb(0, 0, 0);
+                    if (filled)
+                        fill(apart, it->x * scale, it->y * scale, ink);
+                    if (stroked)
+                        outline(apart, it->x * scale, it->y * scale, ink);
+                    std::vector<float> plane(apart.pixels().size() / 4);
+                    for (std::size_t i = 0; i < plane.size(); ++i)
+                        plane[i] = static_cast<float>(apart.pixels()[i * 4 + 3]) / 255.0f;
+                    if (it->blur > 0)
+                        paint::gaussian_plane(plane, apart.width(), apart.height(), static_cast<double>(it->blur * scale) / 2);
+                    for (int y = 0; y < apart.height(); ++y) {
+                        for (int x = 0; x < apart.width(); ++x) {
+                            Color drawn = shade;
+                            drawn.a = static_cast<std::uint8_t>(std::lround(shade.a
+                                * std::clamp(plane[static_cast<std::size_t>(y) * static_cast<std::size_t>(apart.width()) + static_cast<std::size_t>(x)], 0.0f, 1.0f)));
+                            context.target.blend_pixel(x, y, drawn);
+                        }
+                    }
+                }
             }
+            auto const lay_fill = [&] {
+                ResolvedPaint const paint = resolve_paint(context, state, style.fill, &style, std::nullopt);
+                if (filled && !paint.none) {
+                    Color color = paint.gradient ? gradient_color_at(*paint.gradient, origin.x, origin.y) : paint.color;
+                    float const a = static_cast<float>(color.a) * state.opacity * std::clamp(style.fill_opacity, 0.0f, 1.0f);
+                    color.a = static_cast<std::uint8_t>(std::clamp(std::lround(a), 0L, 255L));
+                    fill(context.target, 0, 0, color);
+                }
+            };
+            auto const lay_stroke = [&] {
+                ResolvedPaint const pen_paint = resolve_paint(context, state, style.stroke, &style, std::nullopt);
+                if (stroked && !pen_paint.none) {
+                    Color color = pen_paint.gradient ? gradient_color_at(*pen_paint.gradient, origin.x, origin.y) : pen_paint.color;
+                    float const a = static_cast<float>(color.a) * state.opacity * std::clamp(style.stroke_opacity, 0.0f, 1.0f);
+                    color.a = static_cast<std::uint8_t>(std::clamp(std::lround(a), 0L, 255L));
+                    outline(context.target, 0, 0, color);
+                }
+            };
+            // paint-order (§13.9): text has no markers to come between.
+            if (style.paint_order == css::PaintOrder::Stroke || style.paint_order == css::PaintOrder::StrokeMarkers
+                || style.paint_order == css::PaintOrder::MarkersStroke)
+                lay_stroke(), lay_fill();
+            else
+                lay_fill(), lay_stroke();
         }
         pen.x += width_device / scale;
     }

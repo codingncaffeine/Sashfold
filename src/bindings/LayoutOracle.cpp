@@ -97,41 +97,6 @@ std::optional<css::PlaneTransform> joined(layout::Fragment const& fragment, css:
     return through ? *through * own : own;
 }
 
-void union_runs(layout::Fragment const& fragment, dom::Element const& element, LayoutBox& box, bool& found, Seen& seen,
-    bool& transformed, css::PlaneTransform const* through = nullptr)
-{
-    std::optional<css::PlaneTransform> const own = joined(fragment, through);
-    if (own)
-        through = &*own;
-    for (layout::TextRun const& run : fragment.runs) {
-        for (dom::Node const* node = run.element; node; node = dom::flat_parent(*node)) {
-            if (node != &element)
-                continue;
-            float const size = run.style ? run.style->font_size : 16.0f;
-            float const top = run.baseline_y - size * 0.8f;
-            float const height = size * 1.2f;
-            seen.take(run.x, top, run.width, height, through);
-            transformed = transformed || through != nullptr;
-            if (!found) {
-                box = LayoutBox { run.x, top, run.width, height };
-                found = true;
-            } else {
-                float const right = std::max(box.x + box.width, run.x + run.width);
-                float const bottom = std::max(box.y + box.height, top + height);
-                box.x = std::min(box.x, run.x);
-                box.y = std::min(box.y, top);
-                box.width = right - box.x;
-                box.height = bottom - box.y;
-            }
-            break;
-        }
-    }
-    for (auto const* list : { &fragment.children, &fragment.skipped }) {
-        for (layout::Fragment const& child : *list)
-            union_runs(child, element, box, found, seen, transformed, through);
-    }
-}
-
 // An element's flat-tree ancestors, nearest first: the boxes that may hold
 // its own. A box of any other element holds none of the element's boxes or
 // runs unless that element is inside it, so the walks below go only down
@@ -161,16 +126,65 @@ struct Lineage {
     }
 };
 
+// Whether a box is an annotation of the element sought, or of a ruby in it:
+// those stand beside its text and are no part of its box. (The box of an
+// annotation container is its annotations'.)
+bool annotates(layout::Fragment const& fragment, bool sought_annotation)
+{
+    return !sought_annotation && fragment.style
+        && (fragment.style->ruby_role == css::RubyRole::Text || fragment.style->ruby_role == css::RubyRole::TextContainer);
+}
+
+void union_runs(layout::Fragment const& fragment, dom::Element const& element, bool annotation, LayoutBox& box, bool& found, Seen& seen,
+    bool& transformed, css::PlaneTransform const* through = nullptr)
+{
+    std::optional<css::PlaneTransform> const own = joined(fragment, through);
+    if (own)
+        through = &*own;
+    for (layout::TextRun const& run : fragment.runs) {
+        if (run.is_mark)
+            continue;
+        for (dom::Node const* node = run.element; node; node = dom::flat_parent(*node)) {
+            if (node != &element)
+                continue;
+            float const size = run.style ? run.style->font_size : 16.0f;
+            float const top = run.baseline_y - size * 0.8f;
+            float const height = size * 1.2f;
+            seen.take(run.x, top, run.width, height, through);
+            transformed = transformed || through != nullptr;
+            if (!found) {
+                box = LayoutBox { run.x, top, run.width, height };
+                found = true;
+            } else {
+                float const right = std::max(box.x + box.width, run.x + run.width);
+                float const bottom = std::max(box.y + box.height, top + height);
+                box.x = std::min(box.x, run.x);
+                box.y = std::min(box.y, top);
+                box.width = right - box.x;
+                box.height = bottom - box.y;
+            }
+            break;
+        }
+    }
+    for (auto const* list : { &fragment.children, &fragment.skipped }) {
+        for (layout::Fragment const& child : *list) {
+            if (child.element && annotates(child, annotation) && Lineage(element).holds(child.element))
+                continue;
+            union_runs(child, element, annotation, box, found, seen, transformed, through);
+        }
+    }
+}
+
 // union_runs down the element's line: a box inside the element has only
 // the element's runs, a box of no relation to it none.
-void union_runs_along(layout::Fragment const& fragment, Lineage const& lineage, bool inside, LayoutBox& box, bool& found,
+void union_runs_along(layout::Fragment const& fragment, Lineage const& lineage, bool annotation, bool inside, LayoutBox& box, bool& found,
     Seen& seen, bool& transformed, css::PlaneTransform const* through = nullptr)
 {
     std::optional<css::PlaneTransform> const own = joined(fragment, through);
     if (own)
         through = &*own;
     for (layout::TextRun const& run : fragment.runs) {
-        if (run.element == nullptr || (!inside && !lineage.holds(run.element)))
+        if (run.is_mark || run.element == nullptr || (!inside && !lineage.holds(run.element)))
             continue;
         float const size = run.style ? run.style->font_size : 16.0f;
         float const top = run.baseline_y - size * 0.8f;
@@ -197,7 +211,9 @@ void union_runs_along(layout::Fragment const& fragment, Lineage const& lineage, 
                     continue;
                 child_inside = true;
             }
-            union_runs_along(child, lineage, child_inside, box, found, seen, transformed, through);
+            if (child_inside && annotates(child, annotation))
+                continue;
+            union_runs_along(child, lineage, annotation, child_inside, box, found, seen, transformed, through);
         }
     }
 }
@@ -600,8 +616,11 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
 {
     // Its generated boxes and text are drawn as its parent's, but carry it
     // as their element: they are not its box.
-    if (auto const it = styles.find(&element); it != styles.end() && it->second.display == css::Display::Contents)
+    auto const own_style = styles.find(&element);
+    if (own_style != styles.end() && own_style->second.display == css::Display::Contents)
         return std::nullopt;
+    bool const annotation = own_style != styles.end()
+        && (own_style->second.ruby_role == css::RubyRole::Text || own_style->second.ruby_role == css::RubyRole::TextContainer);
     Lineage const lineage(element);
     auto const find = [&](bool whole) -> std::optional<LayoutBox> {
         float containing_width = root.width;
@@ -622,9 +641,9 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
         Seen seen;
         bool transformed = false;
         if (whole)
-            union_runs(root, element, box, found, seen, transformed);
+            union_runs(root, element, annotation, box, found, seen, transformed);
         else
-            union_runs_along(root, lineage, root.element == &element, box, found, seen, transformed);
+            union_runs_along(root, lineage, annotation, root.element == &element, box, found, seen, transformed);
         if (found) {
             if (transformed && seen.any)
                 box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };

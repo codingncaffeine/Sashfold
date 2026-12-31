@@ -37,6 +37,11 @@ bool parse_font_variant_longhand(std::string_view property, std::vector<Componen
 // font-variant-ligatures to none and resets the rest, and any other value
 // is the longhands' values in any order, each longhand not named reset.
 bool parse_font_variant(std::vector<ComponentValue const*> const& values, FontVariant& variant);
+// font-variation-settings: normal | [ <string> <number> ]# (§8.2), kept as
+// font-feature-settings is. False when the value is not its grammar.
+bool parse_font_variation_settings(std::vector<ComponentValue const*> const& values,
+    std::shared_ptr<std::vector<text::AxisSetting> const>& out);
+std::string font_variation_settings_text(std::shared_ptr<std::vector<text::AxisSetting> const> const&);
 // A longhand's computed value, its keywords in the grammar's order.
 std::string font_variant_longhand_text(std::string_view property, FontVariant const&);
 // The shorthand's: normal, none, or the longhands' values in the

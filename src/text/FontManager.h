@@ -227,9 +227,10 @@ public:
 
     // Every face the OS directories offer (scanned on first use).
     std::vector<FaceInfo> const& catalogue();
-    // Adds one font file's faces to the catalogue, as if it were installed:
-    // for tests.
-    void add_font_file(std::string const& path);
+    // Adds one font file's faces to the catalogue, as if it were installed,
+    // under a family name of the caller's choosing when it gives one: for
+    // tests.
+    void add_font_file(std::string const& path, std::string_view as = {});
 
     // The fonts the current page declared with @font-face, replacing the
     // last page's. They answer their family names ahead of the machine's

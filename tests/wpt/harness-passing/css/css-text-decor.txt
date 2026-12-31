@@ -23,6 +23,20 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
 	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
 	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (-0.3) should be [initial]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (0) should be [initial]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (0.3) should be [initial]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (0.5) should be [under right]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (0.6) should be [under right]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (1) should be [under right]
+	CSS Animations: property <text-emphasis-position> from [initial] to [under right] at (1.5) should be [under right]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (-0.3) should be [initial]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (0) should be [initial]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (0.3) should be [initial]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (0.5) should be [dot]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (0.6) should be [dot]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (1) should be [dot]
+	CSS Animations: property <text-emphasis-style> from [initial] to [dot] at (1.5) should be [dot]
 	CSS Animations: property <text-underline-position> from [initial] to [under] at (-0.3) should be [initial]
 	CSS Animations: property <text-underline-position> from [initial] to [under] at (0) should be [initial]
 	CSS Animations: property <text-underline-position> from [initial] to [under] at (0.3) should be [initial]
@@ -51,6 +65,20 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
 	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
 	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0.5) should be [under right]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0.6) should be [under right]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (1) should be [under right]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (1.5) should be [under right]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0.5) should be [dot]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0.6) should be [dot]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (1) should be [dot]
+	CSS Transitions with transition-behavior:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (1.5) should be [dot]
 	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (-0.3) should be [initial]
 	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (0) should be [initial]
 	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (0.3) should be [initial]
@@ -79,6 +107,20 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
 	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
 	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0.5) should be [under right]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (0.6) should be [under right]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (1) should be [under right]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-position> from [initial] to [under right] at (1.5) should be [under right]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0.5) should be [dot]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (0.6) should be [dot]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (1) should be [dot]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-emphasis-style> from [initial] to [dot] at (1.5) should be [dot]
 	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (-0.3) should be [initial]
 	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (0) should be [initial]
 	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (0.3) should be [initial]
@@ -107,6 +149,20 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (-0.3) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (0) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (0.3) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (0.5) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (0.6) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (1) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-position> from [initial] to [under right] at (1.5) should be [under right]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (-0.3) should be [dot]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (0) should be [dot]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (0.3) should be [dot]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (0.5) should be [dot]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (0.6) should be [dot]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (1) should be [dot]
+	CSS Transitions with transition: all: property <text-emphasis-style> from [initial] to [dot] at (1.5) should be [dot]
 	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (-0.3) should be [under]
 	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (0) should be [under]
 	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (0.3) should be [under]
@@ -135,6 +191,20 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
 	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
 	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (-0.3) should be [under right]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (0) should be [under right]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (0.3) should be [under right]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (0.5) should be [under right]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (0.6) should be [under right]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (1) should be [under right]
+	CSS Transitions: property <text-emphasis-position> from [initial] to [under right] at (1.5) should be [under right]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (-0.3) should be [dot]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (0) should be [dot]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (0.3) should be [dot]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (0.5) should be [dot]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (0.6) should be [dot]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (1) should be [dot]
+	CSS Transitions: property <text-emphasis-style> from [initial] to [dot] at (1.5) should be [dot]
 	CSS Transitions: property <text-underline-position> from [initial] to [under] at (-0.3) should be [under]
 	CSS Transitions: property <text-underline-position> from [initial] to [under] at (0) should be [under]
 	CSS Transitions: property <text-underline-position> from [initial] to [under] at (0.3) should be [under]
@@ -163,6 +233,20 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
 	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
 	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (-0.3) should be [initial]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (0) should be [initial]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (0.3) should be [initial]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (0.5) should be [under right]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (0.6) should be [under right]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (1) should be [under right]
+	Web Animations: property <text-emphasis-position> from [initial] to [under right] at (1.5) should be [under right]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (-0.3) should be [initial]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (0) should be [initial]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (0.3) should be [initial]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (0.5) should be [dot]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (0.6) should be [dot]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (1) should be [dot]
+	Web Animations: property <text-emphasis-style> from [initial] to [dot] at (1.5) should be [dot]
 	Web Animations: property <text-underline-position> from [initial] to [under] at (-0.3) should be [initial]
 	Web Animations: property <text-underline-position> from [initial] to [under] at (0) should be [initial]
 	Web Animations: property <text-underline-position> from [initial] to [under] at (0.3) should be [initial]
@@ -172,221 +256,613 @@ css/css-text-decor/animations/discrete-no-interpolation.html
 	Web Animations: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
 css/css-text-decor/animations/text-decoration-thickness-interpolation.html
 	CSS Animations: property <text-decoration-thickness> from [100%] to [0%] at (0) should be [100%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0%] at (0.3) should be [70%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0%] at (0.6) should be [40%]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [0em] at (0) should be [100%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0em] at (0.3) should be [70%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0em] at (0.6) should be [40%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0em] at (1) should be [0%]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [0px] at (0) should be [100%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0px] at (0.3) should be [70%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0px] at (0.6) should be [40%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [0px] at (1) should be [0%]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [200%] at (0) should be [100%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [200%] at (0.3) should be [130%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [200%] at (0.6) should be [160%]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [2em] at (0) should be [100%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [32px] at (0) should be [100%]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Animations: property <text-decoration-thickness> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Animations: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [0em] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [0em] at (0.3) should be [11.2px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [0em] at (0.6) should be [6.4px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [0px] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [0px] at (0.3) should be [11.2px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [0px] at (0.6) should be [6.4px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [2em] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [2em] at (0.3) should be [20.8px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [2em] at (0.6) should be [25.6px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [32px] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [32px] at (0.3) should be [20.8px]
+	CSS Animations: property <text-decoration-thickness> from [16px] to [32px] at (0.6) should be [25.6px]
 	CSS Animations: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [0em] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [0em] at (0.3) should be [11.2px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [0em] at (0.6) should be [6.4px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [0px] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [0px] at (0.3) should be [11.2px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [0px] at (0.6) should be [6.4px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [2em] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [2em] at (0.3) should be [20.8px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [2em] at (0.6) should be [25.6px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [32px] at (0) should be [16px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [32px] at (0.3) should be [20.8px]
+	CSS Animations: property <text-decoration-thickness> from [1em] to [32px] at (0.6) should be [25.6px]
 	CSS Animations: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0%] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0%] at (0.3) should be [70%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0%] at (0.6) should be [40%]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0em] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0em] at (0.3) should be [70%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0em] at (0.6) should be [40%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0em] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0px] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0px] at (0.3) should be [70%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0px] at (0.6) should be [40%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0px] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [200%] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [200%] at (0.3) should be [130%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [200%] at (0.6) should be [160%]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [2em] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [32px] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [2em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [32px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [2em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [32px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0%] at (0) should be [100%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0%] at (0.3) should be [70%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0%] at (0.6) should be [40%]
 	CSS Transitions: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0em] at (0) should be [100%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0em] at (0.3) should be [70%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0em] at (0.6) should be [40%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0em] at (1) should be [0%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0px] at (0) should be [100%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0px] at (0.3) should be [70%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0px] at (0.6) should be [40%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [0px] at (1) should be [0%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [200%] at (0) should be [100%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [200%] at (0.3) should be [130%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [200%] at (0.6) should be [160%]
 	CSS Transitions: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [2em] at (0) should be [100%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [32px] at (0) should be [100%]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions: property <text-decoration-thickness> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0em] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0px] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [2em] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [32px] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-decoration-thickness> from [16px] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0em] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0px] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [2em] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [32px] at (0) should be [16px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-decoration-thickness> from [1em] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
 	Web Animations: property <text-decoration-thickness> from [100%] to [0%] at (0) should be [100%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0%] at (0.3) should be [70%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0%] at (0.6) should be [40%]
 	Web Animations: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
 	Web Animations: property <text-decoration-thickness> from [100%] to [0em] at (0) should be [100%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0em] at (0.3) should be [70%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0em] at (0.6) should be [40%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0em] at (1) should be [0%]
 	Web Animations: property <text-decoration-thickness> from [100%] to [0px] at (0) should be [100%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0px] at (0.3) should be [70%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0px] at (0.6) should be [40%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [0px] at (1) should be [0%]
 	Web Animations: property <text-decoration-thickness> from [100%] to [200%] at (0) should be [100%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [200%] at (0.3) should be [130%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [200%] at (0.6) should be [160%]
 	Web Animations: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
 	Web Animations: property <text-decoration-thickness> from [100%] to [2em] at (0) should be [100%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	Web Animations: property <text-decoration-thickness> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	Web Animations: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
 	Web Animations: property <text-decoration-thickness> from [100%] to [32px] at (0) should be [100%]
+	Web Animations: property <text-decoration-thickness> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	Web Animations: property <text-decoration-thickness> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	Web Animations: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
 	Web Animations: property <text-decoration-thickness> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-decoration-thickness> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	Web Animations: property <text-decoration-thickness> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	Web Animations: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
 	Web Animations: property <text-decoration-thickness> from [16px] to [0em] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [0em] at (0.3) should be [11.2px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [0em] at (0.6) should be [6.4px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [0px] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [0px] at (0.3) should be [11.2px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [0px] at (0.6) should be [6.4px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-decoration-thickness> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	Web Animations: property <text-decoration-thickness> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	Web Animations: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
 	Web Animations: property <text-decoration-thickness> from [16px] to [2em] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [2em] at (0.3) should be [20.8px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [2em] at (0.6) should be [25.6px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [32px] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [32px] at (0.3) should be [20.8px]
+	Web Animations: property <text-decoration-thickness> from [16px] to [32px] at (0.6) should be [25.6px]
 	Web Animations: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-decoration-thickness> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	Web Animations: property <text-decoration-thickness> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	Web Animations: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
 	Web Animations: property <text-decoration-thickness> from [1em] to [0em] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [0em] at (0.3) should be [11.2px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [0em] at (0.6) should be [6.4px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [0px] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [0px] at (0.3) should be [11.2px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [0px] at (0.6) should be [6.4px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-decoration-thickness> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	Web Animations: property <text-decoration-thickness> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	Web Animations: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
 	Web Animations: property <text-decoration-thickness> from [1em] to [2em] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [2em] at (0.3) should be [20.8px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [2em] at (0.6) should be [25.6px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [32px] at (0) should be [16px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [32px] at (0.3) should be [20.8px]
+	Web Animations: property <text-decoration-thickness> from [1em] to [32px] at (0.6) should be [25.6px]
 	Web Animations: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
 css/css-text-decor/animations/text-underline-offset-interpolation.html
 	CSS Animations: property <text-underline-offset> from [0%] to [100%] at (0) should be [0%]
+	CSS Animations: property <text-underline-offset> from [0%] to [100%] at (0.3) should be [30%]
+	CSS Animations: property <text-underline-offset> from [0%] to [100%] at (0.6) should be [60%]
 	CSS Animations: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
 	CSS Animations: property <text-underline-offset> from [100%] to [0%] at (0) should be [100%]
+	CSS Animations: property <text-underline-offset> from [100%] to [0%] at (0.3) should be [70%]
+	CSS Animations: property <text-underline-offset> from [100%] to [0%] at (0.6) should be [40%]
 	CSS Animations: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
 	CSS Animations: property <text-underline-offset> from [100%] to [0em] at (0) should be [calc(100% + 0em)]
+	CSS Animations: property <text-underline-offset> from [100%] to [0em] at (0.3) should be [calc(70% + 0em)]
+	CSS Animations: property <text-underline-offset> from [100%] to [0em] at (0.6) should be [calc(40% + 0em)]
 	CSS Animations: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
 	CSS Animations: property <text-underline-offset> from [100%] to [0px] at (0) should be [100%]
+	CSS Animations: property <text-underline-offset> from [100%] to [0px] at (0.3) should be [70%]
+	CSS Animations: property <text-underline-offset> from [100%] to [0px] at (0.6) should be [40%]
+	CSS Animations: property <text-underline-offset> from [100%] to [0px] at (1) should be [0%]
 	CSS Animations: property <text-underline-offset> from [100%] to [200%] at (0) should be [100%]
+	CSS Animations: property <text-underline-offset> from [100%] to [200%] at (0.3) should be [130%]
+	CSS Animations: property <text-underline-offset> from [100%] to [200%] at (0.6) should be [160%]
 	CSS Animations: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
 	CSS Animations: property <text-underline-offset> from [100%] to [2em] at (0) should be [100%]
+	CSS Animations: property <text-underline-offset> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Animations: property <text-underline-offset> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Animations: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
 	CSS Animations: property <text-underline-offset> from [100%] to [32px] at (0) should be [calc(100% + 0px)]
+	CSS Animations: property <text-underline-offset> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Animations: property <text-underline-offset> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Animations: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
 	CSS Animations: property <text-underline-offset> from [15px] to [0px] at (0) should be [15px]
+	CSS Animations: property <text-underline-offset> from [15px] to [0px] at (0.3) should be [10.5px]
+	CSS Animations: property <text-underline-offset> from [15px] to [0px] at (0.6) should be [6px]
 	CSS Animations: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
 	CSS Animations: property <text-underline-offset> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-underline-offset> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Animations: property <text-underline-offset> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Animations: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
 	CSS Animations: property <text-underline-offset> from [16px] to [0em] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [16px] to [0em] at (0.3) should be [11.2px]
+	CSS Animations: property <text-underline-offset> from [16px] to [0em] at (0.6) should be [6.4px]
 	CSS Animations: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
 	CSS Animations: property <text-underline-offset> from [16px] to [0px] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [16px] to [0px] at (0.3) should be [11.2px]
+	CSS Animations: property <text-underline-offset> from [16px] to [0px] at (0.6) should be [6.4px]
 	CSS Animations: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
 	CSS Animations: property <text-underline-offset> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-underline-offset> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Animations: property <text-underline-offset> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Animations: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
 	CSS Animations: property <text-underline-offset> from [16px] to [2em] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [16px] to [2em] at (0.3) should be [20.8px]
+	CSS Animations: property <text-underline-offset> from [16px] to [2em] at (0.6) should be [25.6px]
 	CSS Animations: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
 	CSS Animations: property <text-underline-offset> from [16px] to [32px] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [16px] to [32px] at (0.3) should be [20.8px]
+	CSS Animations: property <text-underline-offset> from [16px] to [32px] at (0.6) should be [25.6px]
 	CSS Animations: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
 	CSS Animations: property <text-underline-offset> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-underline-offset> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Animations: property <text-underline-offset> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Animations: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
 	CSS Animations: property <text-underline-offset> from [1em] to [0em] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [1em] to [0em] at (0.3) should be [11.2px]
+	CSS Animations: property <text-underline-offset> from [1em] to [0em] at (0.6) should be [6.4px]
 	CSS Animations: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
 	CSS Animations: property <text-underline-offset> from [1em] to [0px] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [1em] to [0px] at (0.3) should be [11.2px]
+	CSS Animations: property <text-underline-offset> from [1em] to [0px] at (0.6) should be [6.4px]
 	CSS Animations: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
 	CSS Animations: property <text-underline-offset> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Animations: property <text-underline-offset> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Animations: property <text-underline-offset> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Animations: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
 	CSS Animations: property <text-underline-offset> from [1em] to [2em] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [1em] to [2em] at (0.3) should be [20.8px]
+	CSS Animations: property <text-underline-offset> from [1em] to [2em] at (0.6) should be [25.6px]
 	CSS Animations: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
 	CSS Animations: property <text-underline-offset> from [1em] to [32px] at (0) should be [16px]
+	CSS Animations: property <text-underline-offset> from [1em] to [32px] at (0.3) should be [20.8px]
+	CSS Animations: property <text-underline-offset> from [1em] to [32px] at (0.6) should be [25.6px]
 	CSS Animations: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [0%] to [100%] at (0) should be [0%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [0%] to [100%] at (0.3) should be [30%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [0%] to [100%] at (0.6) should be [60%]
 	CSS Transitions with transition: all: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0%] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0%] at (0.3) should be [70%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0%] at (0.6) should be [40%]
 	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0em] at (0) should be [calc(100% + 0em)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0em] at (0.3) should be [calc(70% + 0em)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0em] at (0.6) should be [calc(40% + 0em)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0px] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0px] at (0.3) should be [70%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0px] at (0.6) should be [40%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0px] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [200%] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [200%] at (0.3) should be [130%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [200%] at (0.6) should be [160%]
 	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [2em] at (0) should be [100%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [32px] at (0) should be [calc(100% + 0px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [15px] to [0px] at (0) should be [15px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [15px] to [0px] at (0.3) should be [10.5px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [15px] to [0px] at (0.6) should be [6px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [2em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [32px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [2em] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [32px] at (0) should be [16px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
+	CSS Transitions: property <text-underline-offset> from [0%] to [100%] at (0) should be [0%]
+	CSS Transitions: property <text-underline-offset> from [0%] to [100%] at (0.3) should be [30%]
+	CSS Transitions: property <text-underline-offset> from [0%] to [100%] at (0.6) should be [60%]
 	CSS Transitions: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0%] at (0) should be [100%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0%] at (0.3) should be [70%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0%] at (0.6) should be [40%]
 	CSS Transitions: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0em] at (0) should be [calc(100% + 0em)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0em] at (0.3) should be [calc(70% + 0em)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0em] at (0.6) should be [calc(40% + 0em)]
 	CSS Transitions: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0px] at (0) should be [100%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0px] at (0.3) should be [70%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0px] at (0.6) should be [40%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [0px] at (1) should be [0%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [200%] at (0) should be [100%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [200%] at (0.3) should be [130%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [200%] at (0.6) should be [160%]
 	CSS Transitions: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [2em] at (0) should be [100%]
+	CSS Transitions: property <text-underline-offset> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [32px] at (0) should be [calc(100% + 0px)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	CSS Transitions: property <text-underline-offset> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	CSS Transitions: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+	CSS Transitions: property <text-underline-offset> from [15px] to [0px] at (0) should be [15px]
+	CSS Transitions: property <text-underline-offset> from [15px] to [0px] at (0.3) should be [10.5px]
+	CSS Transitions: property <text-underline-offset> from [15px] to [0px] at (0.6) should be [6px]
 	CSS Transitions: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0em] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0px] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-underline-offset> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions: property <text-underline-offset> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
+	CSS Transitions: property <text-underline-offset> from [16px] to [2em] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [32px] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-underline-offset> from [16px] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	CSS Transitions: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0em] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0em] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0em] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0px] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0px] at (0.3) should be [11.2px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [0px] at (0.6) should be [6.4px]
 	CSS Transitions: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	CSS Transitions: property <text-underline-offset> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	CSS Transitions: property <text-underline-offset> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	CSS Transitions: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
+	CSS Transitions: property <text-underline-offset> from [1em] to [2em] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [2em] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [2em] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [32px] at (0) should be [16px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [32px] at (0.3) should be [20.8px]
+	CSS Transitions: property <text-underline-offset> from [1em] to [32px] at (0.6) should be [25.6px]
 	CSS Transitions: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
 	Web Animations: property <text-underline-offset> from [0%] to [100%] at (0) should be [0%]
+	Web Animations: property <text-underline-offset> from [0%] to [100%] at (0.3) should be [30%]
+	Web Animations: property <text-underline-offset> from [0%] to [100%] at (0.6) should be [60%]
 	Web Animations: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
 	Web Animations: property <text-underline-offset> from [100%] to [0%] at (0) should be [100%]
+	Web Animations: property <text-underline-offset> from [100%] to [0%] at (0.3) should be [70%]
+	Web Animations: property <text-underline-offset> from [100%] to [0%] at (0.6) should be [40%]
 	Web Animations: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
 	Web Animations: property <text-underline-offset> from [100%] to [0em] at (0) should be [calc(100% + 0em)]
+	Web Animations: property <text-underline-offset> from [100%] to [0em] at (0.3) should be [calc(70% + 0em)]
+	Web Animations: property <text-underline-offset> from [100%] to [0em] at (0.6) should be [calc(40% + 0em)]
 	Web Animations: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
 	Web Animations: property <text-underline-offset> from [100%] to [0px] at (0) should be [100%]
+	Web Animations: property <text-underline-offset> from [100%] to [0px] at (0.3) should be [70%]
+	Web Animations: property <text-underline-offset> from [100%] to [0px] at (0.6) should be [40%]
+	Web Animations: property <text-underline-offset> from [100%] to [0px] at (1) should be [0%]
 	Web Animations: property <text-underline-offset> from [100%] to [200%] at (0) should be [100%]
+	Web Animations: property <text-underline-offset> from [100%] to [200%] at (0.3) should be [130%]
+	Web Animations: property <text-underline-offset> from [100%] to [200%] at (0.6) should be [160%]
 	Web Animations: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
 	Web Animations: property <text-underline-offset> from [100%] to [2em] at (0) should be [100%]
+	Web Animations: property <text-underline-offset> from [100%] to [2em] at (0.3) should be [calc(70% + 9.6px)]
+	Web Animations: property <text-underline-offset> from [100%] to [2em] at (0.6) should be [calc(40% + 19.2px)]
 	Web Animations: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
 	Web Animations: property <text-underline-offset> from [100%] to [32px] at (0) should be [calc(100% + 0px)]
+	Web Animations: property <text-underline-offset> from [100%] to [32px] at (0.3) should be [calc(70% + 9.6px)]
+	Web Animations: property <text-underline-offset> from [100%] to [32px] at (0.6) should be [calc(40% + 19.2px)]
 	Web Animations: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
 	Web Animations: property <text-underline-offset> from [15px] to [0px] at (0) should be [15px]
+	Web Animations: property <text-underline-offset> from [15px] to [0px] at (0.3) should be [10.5px]
+	Web Animations: property <text-underline-offset> from [15px] to [0px] at (0.6) should be [6px]
 	Web Animations: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
 	Web Animations: property <text-underline-offset> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-underline-offset> from [16px] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	Web Animations: property <text-underline-offset> from [16px] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	Web Animations: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
 	Web Animations: property <text-underline-offset> from [16px] to [0em] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [16px] to [0em] at (0.3) should be [11.2px]
+	Web Animations: property <text-underline-offset> from [16px] to [0em] at (0.6) should be [6.4px]
 	Web Animations: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
 	Web Animations: property <text-underline-offset> from [16px] to [0px] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [16px] to [0px] at (0.3) should be [11.2px]
+	Web Animations: property <text-underline-offset> from [16px] to [0px] at (0.6) should be [6.4px]
 	Web Animations: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
 	Web Animations: property <text-underline-offset> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-underline-offset> from [16px] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	Web Animations: property <text-underline-offset> from [16px] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	Web Animations: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
 	Web Animations: property <text-underline-offset> from [16px] to [2em] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [16px] to [2em] at (0.3) should be [20.8px]
+	Web Animations: property <text-underline-offset> from [16px] to [2em] at (0.6) should be [25.6px]
 	Web Animations: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
 	Web Animations: property <text-underline-offset> from [16px] to [32px] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [16px] to [32px] at (0.3) should be [20.8px]
+	Web Animations: property <text-underline-offset> from [16px] to [32px] at (0.6) should be [25.6px]
 	Web Animations: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
 	Web Animations: property <text-underline-offset> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-underline-offset> from [1em] to [0%] at (0.3) should be [calc(0% + 11.2px)]
+	Web Animations: property <text-underline-offset> from [1em] to [0%] at (0.6) should be [calc(0% + 6.4px)]
 	Web Animations: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
 	Web Animations: property <text-underline-offset> from [1em] to [0em] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [1em] to [0em] at (0.3) should be [11.2px]
+	Web Animations: property <text-underline-offset> from [1em] to [0em] at (0.6) should be [6.4px]
 	Web Animations: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
 	Web Animations: property <text-underline-offset> from [1em] to [0px] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [1em] to [0px] at (0.3) should be [11.2px]
+	Web Animations: property <text-underline-offset> from [1em] to [0px] at (0.6) should be [6.4px]
 	Web Animations: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
 	Web Animations: property <text-underline-offset> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+	Web Animations: property <text-underline-offset> from [1em] to [200%] at (0.3) should be [calc(60% + 11.2px)]
+	Web Animations: property <text-underline-offset> from [1em] to [200%] at (0.6) should be [calc(120% + 6.4px)]
 	Web Animations: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
 	Web Animations: property <text-underline-offset> from [1em] to [2em] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [1em] to [2em] at (0.3) should be [20.8px]
+	Web Animations: property <text-underline-offset> from [1em] to [2em] at (0.6) should be [25.6px]
 	Web Animations: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
 	Web Animations: property <text-underline-offset> from [1em] to [32px] at (0) should be [16px]
+	Web Animations: property <text-underline-offset> from [1em] to [32px] at (0.3) should be [20.8px]
+	Web Animations: property <text-underline-offset> from [1em] to [32px] at (0.6) should be [25.6px]
 	Web Animations: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
 css/css-text-decor/inheritance.html
 	Property text-decoration-color does not inherit
@@ -397,11 +873,18 @@ css/css-text-decor/inheritance.html
 	Property text-decoration-skip-ink inherits
 	Property text-decoration-style does not inherit
 	Property text-decoration-style has initial value solid
+	Property text-emphasis-color has initial value rgba(2, 3, 4, 0.5)
+	Property text-emphasis-color inherits
+	Property text-emphasis-position has initial value auto
+	Property text-emphasis-position inherits
+	Property text-emphasis-style has initial value none
+	Property text-emphasis-style inherits
 	Property text-shadow has initial value none
 	Property text-shadow inherits
 	Property text-underline-position has initial value auto
 	Property text-underline-position inherits
 css/css-text-decor/parsing/text-decoration-color-computed.html
+	Property text-decoration-color value 'currentcolor'
 	Property text-decoration-color value 'inherit'
 	Property text-decoration-color value 'rgb(0, 0, 255)'
 css/css-text-decor/parsing/text-decoration-color-invalid.html
@@ -410,6 +893,7 @@ css/css-text-decor/parsing/text-decoration-color-invalid.html
 	e.style['text-decoration-color'] = "invert" should not set the property value
 	e.style['text-decoration-color'] = "red green" should not set the property value
 css/css-text-decor/parsing/text-decoration-color-valid.html
+	e.style['text-decoration-color'] = "currentcolor" should set the property value
 	e.style['text-decoration-color'] = "red" should set the property value
 	e.style['text-decoration-color'] = "rgba(10, 20, 30, 0.4)" should set the property value
 css/css-text-decor/parsing/text-decoration-computed.html
@@ -426,6 +910,24 @@ css/css-text-decor/parsing/text-decoration-computed.html
 	Property text-decoration value 'underline overline line-through blink red'
 	Property text-decoration value 'underline overline line-through blink'
 	Property text-decoration value 'underline overline line-through red'
+	Property text-decoration value 'underline red from-font'
+css/css-text-decor/parsing/text-decoration-inset-computed.html
+	Property text-decoration-inset value '-1ch -1ch'
+	Property text-decoration-inset value '-1em'
+	Property text-decoration-inset value '0 20%'
+	Property text-decoration-inset value '0'
+	Property text-decoration-inset value '0.5em'
+	Property text-decoration-inset value '0px 0px'
+	Property text-decoration-inset value '0px'
+	Property text-decoration-inset value '10% 20%'
+	Property text-decoration-inset value '10%'
+	Property text-decoration-inset value '10px -20%'
+	Property text-decoration-inset value '1ch -1ch'
+	Property text-decoration-inset value '1px 2px'
+	Property text-decoration-inset value 'auto'
+	Property text-decoration-inset value 'calc(10% + 1ch) calc(-20%)'
+	Property text-decoration-inset value 'calc(10% - 1em) 0'
+	Property text-decoration-inset value 'calc(1em / 4) calc(-1ch)'
 css/css-text-decor/parsing/text-decoration-inset-invalid.html
 	e.style['text-decoration-inset'] = "0 auto" should not set the property value
 	e.style['text-decoration-inset'] = "10% auto" should not set the property value
@@ -436,12 +938,30 @@ css/css-text-decor/parsing/text-decoration-inset-invalid.html
 	e.style['text-decoration-inset'] = "auto none" should not set the property value
 	e.style['text-decoration-inset'] = "none" should not set the property value
 	e.style['text-decoration-inset'] = "normal" should not set the property value
+css/css-text-decor/parsing/text-decoration-inset-valid.html
+	e.style['text-decoration-inset'] = "-1ch -1ch" should set the property value
+	e.style['text-decoration-inset'] = "-1em" should set the property value
+	e.style['text-decoration-inset'] = "0 20%" should set the property value
+	e.style['text-decoration-inset'] = "0" should set the property value
+	e.style['text-decoration-inset'] = "0.5em" should set the property value
+	e.style['text-decoration-inset'] = "0px 0px" should set the property value
+	e.style['text-decoration-inset'] = "0px" should set the property value
+	e.style['text-decoration-inset'] = "10% 20%" should set the property value
+	e.style['text-decoration-inset'] = "10%" should set the property value
+	e.style['text-decoration-inset'] = "10px -20%" should set the property value
+	e.style['text-decoration-inset'] = "1ch -1ch" should set the property value
+	e.style['text-decoration-inset'] = "1px 2px" should set the property value
+	e.style['text-decoration-inset'] = "auto" should set the property value
+	e.style['text-decoration-inset'] = "calc(10% + 1ch) calc(-20%)" should set the property value
+	e.style['text-decoration-inset'] = "calc(10% - 1em) 0" should set the property value
+	e.style['text-decoration-inset'] = "calc(1em / 4) calc(-1ch)" should set the property value
 css/css-text-decor/parsing/text-decoration-invalid.html
 	e.style['text-decoration'] = "double overline underline dotted" should not set the property value
 	e.style['text-decoration'] = "overline blue underline" should not set the property value
 	e.style['text-decoration'] = "red line-through green" should not set the property value
 css/css-text-decor/parsing/text-decoration-line-computed.html
 	Property text-decoration-line value 'blink'
+	Property text-decoration-line value 'grammar-error'
 	Property text-decoration-line value 'line-through blink'
 	Property text-decoration-line value 'line-through'
 	Property text-decoration-line value 'none'
@@ -449,6 +969,7 @@ css/css-text-decor/parsing/text-decoration-line-computed.html
 	Property text-decoration-line value 'overline line-through blink'
 	Property text-decoration-line value 'overline line-through'
 	Property text-decoration-line value 'overline'
+	Property text-decoration-line value 'spelling-error'
 	Property text-decoration-line value 'underline blink'
 	Property text-decoration-line value 'underline line-through blink'
 	Property text-decoration-line value 'underline line-through'
@@ -489,6 +1010,7 @@ css/css-text-decor/parsing/text-decoration-line-valid.html
 	e.style['text-decoration-line'] = "blink underline overline" should set the property value
 	e.style['text-decoration-line'] = "blink underline" should set the property value
 	e.style['text-decoration-line'] = "blink" should set the property value
+	e.style['text-decoration-line'] = "grammar-error" should set the property value
 	e.style['text-decoration-line'] = "line-through blink overline underline" should set the property value
 	e.style['text-decoration-line'] = "line-through blink overline" should set the property value
 	e.style['text-decoration-line'] = "line-through blink underline overline" should set the property value
@@ -522,6 +1044,7 @@ css/css-text-decor/parsing/text-decoration-line-valid.html
 	e.style['text-decoration-line'] = "overline underline line-through" should set the property value
 	e.style['text-decoration-line'] = "overline underline" should set the property value
 	e.style['text-decoration-line'] = "overline" should set the property value
+	e.style['text-decoration-line'] = "spelling-error" should set the property value
 	e.style['text-decoration-line'] = "underline blink line-through overline" should set the property value
 	e.style['text-decoration-line'] = "underline blink line-through" should set the property value
 	e.style['text-decoration-line'] = "underline blink overline line-through" should set the property value
@@ -566,6 +1089,12 @@ css/css-text-decor/parsing/text-decoration-skip-ink-valid.html
 	e.style['text-decoration-skip-ink'] = "all" should set the property value
 	e.style['text-decoration-skip-ink'] = "auto" should set the property value
 	e.style['text-decoration-skip-ink'] = "none" should set the property value
+css/css-text-decor/parsing/text-decoration-skip-spaces-computed.html
+	Property text-decoration-skip-spaces value 'all'
+	Property text-decoration-skip-spaces value 'end'
+	Property text-decoration-skip-spaces value 'none'
+	Property text-decoration-skip-spaces value 'start end'
+	Property text-decoration-skip-spaces value 'start'
 css/css-text-decor/parsing/text-decoration-skip-spaces-invalid.html
 	e.style['text-decoration-skip-spaces'] = "0" should not set the property value
 	e.style['text-decoration-skip-spaces'] = "10px" should not set the property value
@@ -586,6 +1115,13 @@ css/css-text-decor/parsing/text-decoration-skip-spaces-invalid.html
 	e.style['text-decoration-skip-spaces'] = "start end all" should not set the property value
 	e.style['text-decoration-skip-spaces'] = "start none" should not set the property value
 	e.style['text-decoration-skip-spaces'] = "underline" should not set the property value
+css/css-text-decor/parsing/text-decoration-skip-spaces-valid.html
+	e.style['text-decoration-skip-spaces'] = "all" should set the property value
+	e.style['text-decoration-skip-spaces'] = "end start" should set the property value
+	e.style['text-decoration-skip-spaces'] = "end" should set the property value
+	e.style['text-decoration-skip-spaces'] = "none" should set the property value
+	e.style['text-decoration-skip-spaces'] = "start end" should set the property value
+	e.style['text-decoration-skip-spaces'] = "start" should set the property value
 css/css-text-decor/parsing/text-decoration-style-computed.html
 	Property text-decoration-style value 'dashed'
 	Property text-decoration-style value 'dotted'
@@ -619,12 +1155,54 @@ css/css-text-decor/parsing/text-decoration-valid.html
 	e.style['text-decoration'] = "underline overline line-through blink red" should set the property value
 	e.style['text-decoration'] = "underline overline line-through blink" should set the property value
 	e.style['text-decoration'] = "underline overline line-through red" should set the property value
+css/css-text-decor/parsing/text-emphasis-computed.html
+	Property text-emphasis value ''*''
+	Property text-emphasis value 'black'
+	Property text-emphasis value 'currentColor'
+	Property text-emphasis value 'dot red'
+	Property text-emphasis value 'dot'
+	Property text-emphasis value 'none'
+	Property text-emphasis value 'open sesame'
+css/css-text-decor/parsing/text-emphasis-position-computed.html
+	Property text-emphasis-position value 'auto'
+	Property text-emphasis-position value 'over left'
+	Property text-emphasis-position value 'over right'
+	Property text-emphasis-position value 'over'
+	Property text-emphasis-position value 'under left'
+	Property text-emphasis-position value 'under right'
+	Property text-emphasis-position value 'under'
 css/css-text-decor/parsing/text-emphasis-position-invalid.html
 	e.style['text-emphasis-position'] = "auto auto" should not set the property value
 	e.style['text-emphasis-position'] = "auto left" should not set the property value
 	e.style['text-emphasis-position'] = "left over right" should not set the property value
 	e.style['text-emphasis-position'] = "over auto" should not set the property value
 	e.style['text-emphasis-position'] = "under right over" should not set the property value
+css/css-text-decor/parsing/text-emphasis-position-valid.html
+	e.style['text-emphasis-position'] = "auto" should set the property value
+	e.style['text-emphasis-position'] = "over left" should set the property value
+	e.style['text-emphasis-position'] = "over" should set the property value
+	e.style['text-emphasis-position'] = "right under" should set the property value
+	e.style['text-emphasis-position'] = "under" should set the property value
+css/css-text-decor/parsing/text-emphasis-style-computed-vertical-lr.html
+	Property text-emphasis-style value '"*"'
+	Property text-emphasis-style value 'dot'
+	Property text-emphasis-style value 'double-circle'
+	Property text-emphasis-style value 'filled circle'
+	Property text-emphasis-style value 'filled'
+	Property text-emphasis-style value 'none'
+	Property text-emphasis-style value 'open sesame'
+	Property text-emphasis-style value 'open'
+	Property text-emphasis-style value 'triangle'
+css/css-text-decor/parsing/text-emphasis-style-computed.html
+	Property text-emphasis-style value '"*"'
+	Property text-emphasis-style value 'dot'
+	Property text-emphasis-style value 'double-circle'
+	Property text-emphasis-style value 'filled circle'
+	Property text-emphasis-style value 'filled'
+	Property text-emphasis-style value 'none'
+	Property text-emphasis-style value 'open sesame'
+	Property text-emphasis-style value 'open'
+	Property text-emphasis-style value 'triangle'
 css/css-text-decor/parsing/text-underline-position-computed.html
 	Property text-underline-position value 'auto'
 	Property text-underline-position value 'from-font left'
@@ -645,6 +1223,8 @@ css/css-text-decor/parsing/text-underline-position-valid.html
 	e.style['text-underline-position'] = "from-font left" should set the property value
 	e.style['text-underline-position'] = "from-font" should set the property value
 	e.style['text-underline-position'] = "left" should set the property value
+	e.style['text-underline-position'] = "right from-font" should set the property value
+	e.style['text-underline-position'] = "right under" should set the property value
 	e.style['text-underline-position'] = "right" should set the property value
 	e.style['text-underline-position'] = "under left" should set the property value
 	e.style['text-underline-position'] = "under" should set the property value
@@ -658,10 +1238,13 @@ css/css-text-decor/text-decoration-thickness-computed.html
 	Property text-decoration-thickness value 'auto'
 	Property text-decoration-thickness value 'calc(0.5em - 0px)'
 	Property text-decoration-thickness value 'calc(10px - 8px)'
+	Property text-decoration-thickness value 'calc(200% - 0.5em)'
 	Property text-decoration-thickness value 'calc(200% - 0px)'
 	Property text-decoration-thickness value 'calc(200% - 50%)'
+	Property text-decoration-thickness value 'calc(200% - 8px)'
 	Property text-decoration-thickness value 'calc(2em - 0.5em)'
 	Property text-decoration-thickness value 'calc(2em - 0px)'
+	Property text-decoration-thickness value 'calc(2em - 50%)'
 	Property text-decoration-thickness value 'calc(2em - 8px)'
 	Property text-decoration-thickness value 'calc(50% - 0px)'
 	Property text-decoration-thickness value 'from-font'
@@ -710,6 +1293,7 @@ css/css-text-decor/text-shadow/parsing/text-shadow-invalid.html
 css/css-text-decor/text-shadow/parsing/text-shadow-valid.html
 	e.style['text-shadow'] = "-10px 20px 30px" should set the property value
 	e.style['text-shadow'] = "10px -20px 30px" should set the property value
+	e.style['text-shadow'] = "10px 20px 30px lime" should set the property value
 	e.style['text-shadow'] = "10px 20px 30px" should set the property value
 	e.style['text-shadow'] = "10px 20px" should set the property value
 	e.style['text-shadow'] = "10px 20px, 30px 40px" should set the property value
@@ -724,10 +1308,13 @@ css/css-text-decor/text-underline-offset-computed.html
 	Property text-underline-offset value 'auto'
 	Property text-underline-offset value 'calc(0.5em - 0px)'
 	Property text-underline-offset value 'calc(10px - 8px)'
+	Property text-underline-offset value 'calc(200% - 0.5em)'
 	Property text-underline-offset value 'calc(200% - 0px)'
 	Property text-underline-offset value 'calc(200% - 50%)'
+	Property text-underline-offset value 'calc(200% - 8px)'
 	Property text-underline-offset value 'calc(2em - 0.5em)'
 	Property text-underline-offset value 'calc(2em - 0px)'
+	Property text-underline-offset value 'calc(2em - 50%)'
 	Property text-underline-offset value 'calc(2em - 8px)'
 	Property text-underline-offset value 'calc(50% - 0px)'
 css/css-text-decor/text-underline-offset-initial.html

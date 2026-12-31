@@ -8,8 +8,10 @@
 #include "css/LengthMath.h"
 #include "css/LengthPercent.h"
 #include "css/OverflowStyle.h"
+#include "css/TextDecorStyle.h"
 #include "css/ScrollStyle.h"
 #include "core/Bitmap.h"
+#include "text/AxisSetting.h"
 #include "css/Transform.h"
 
 #include <algorithm>
@@ -1001,6 +1003,9 @@ inline constexpr std::uint8_t Underline = 1;
 inline constexpr std::uint8_t Overline = 2;
 inline constexpr std::uint8_t LineThrough = 4;
 inline constexpr std::uint8_t Blink = 8;
+// Each stands alone, and is drawn the engine's own way (§2.1).
+inline constexpr std::uint8_t SpellingError = 16;
+inline constexpr std::uint8_t GrammarError = 32;
 }
 
 enum class DecorationStyle : std::uint8_t {
@@ -1023,8 +1028,9 @@ struct DecorationLength {
     };
     Kind kind = Kind::Auto;
     float value = 0; // px, or percent
+    float plus = 0; // Kind::Percent: the px added to it, calc(50% + 2px)
     bool operator==(DecorationLength const&) const = default;
-    float px_at(float font_size) const { return kind == Kind::Percent ? value / 100.0f * font_size : value; }
+    float px_at(float font_size) const { return kind == Kind::Percent ? value / 100.0f * font_size + plus : value; }
 };
 
 // text-underline-position (css-text-decor-4 §4.1), as bits: none is `auto`.
@@ -1058,6 +1064,15 @@ struct Decoration {
     // an inline box around it is raised or lowered by vertical-align
     // (otherwise they sit at the baseline of the text they cross).
     bool on_line_baseline = false;
+    // Whether the box is a block, whose lines are drawn as the root inline
+    // box of each line would draw them.
+    bool of_block = false;
+    // text-decoration-inset: what the lines give up at the box's ends (or
+    // take, below 0): on every line it is broken over when its breaks are
+    // cloned. Its ends are the right and the left one when `rtl`.
+    std::optional<DecorationInset> inset {};
+    bool cloned = false;
+    bool rtl = false;
     bool operator==(Decoration const&) const = default;
 };
 
@@ -1765,7 +1780,9 @@ struct ComputedStyle {
     // drawn, after layout and without touching the flow; a box with any of
     // the first four is a stacking context.
     std::shared_ptr<Transforms const> transforms;
-    bool transformed() const { return transforms && transforms->any(); }
+    // (No part of a ruby but the ruby itself is transformable: they are
+    // neither boxes laid out as blocks are nor atomic, css-transforms-1 §2.)
+    bool transformed() const { return transforms && transforms->any() && (ruby_role == RubyRole::None || ruby_role == RubyRole::Ruby); }
 
     // isolation (compositing-1 §3.3): `isolate` makes the box a stacking
     // context and changes nothing else about it.
@@ -1834,6 +1851,10 @@ struct ComputedStyle {
             used = static_cast<std::uint8_t>((used & ~contain_inline_size) | contain_size | contain_style);
         else if ((container_type & container_inline_size) != 0)
             used |= ((contain & contain_size) != 0 ? 0 : contain_inline_size) | contain_style;
+        // The parts of a ruby are under none but style containment
+        // (css-contain-2 §3).
+        if (ruby_role != RubyRole::None && ruby_role != RubyRole::Ruby)
+            used &= contain_style;
         return used;
     }
     // Whether paint containment clips what the box holds to its padding
@@ -2163,6 +2184,10 @@ struct ComputedStyle {
     // the last setting of each kept, in ascending order; null for normal.
     // Inherited.
     std::shared_ptr<std::vector<FontFeature> const> font_feature_settings;
+    // font-variation-settings (css-fonts-4 §8.2), in tag order; null for
+    // normal. The lines a variable font asks for follow it; its outlines
+    // are drawn at the font's default instance.
+    std::shared_ptr<std::vector<text::AxisSetting> const> font_variation_settings;
     // font-variant and its longhands (css-fonts-4 §6.4 to §6.11).
     // Inherited.
     FontVariant font_variant;
@@ -2176,6 +2201,12 @@ struct ComputedStyle {
     // font's language system (`locl` forms) is chosen by. Empty when
     // nothing says. Not a property: handed down the tree.
     std::string language;
+    // Whether it is the two-letter language `tag`, of whatever region.
+    bool language_is(std::string_view tag) const
+    {
+        return language.size() >= 2 && (language[0] | 0x20) == tag[0] && (language[1] | 0x20) == tag[1]
+            && (language.size() == 2 || language[2] == '-');
+    }
     TextTransform text_transform = TextTransform::None;
     // css-text-decor-4 §7: the shadows the text casts (inherited); null for
     // none.
@@ -2204,6 +2235,23 @@ struct ComputedStyle {
     DecorationLength text_underline_offset;
     std::uint8_t text_underline_position = 0;
     SkipInk text_decoration_skip_ink = SkipInk::Auto;
+    // text-decoration-skip-spaces (SkipSpaces bits; `start end` at first,
+    // inherited) and text-decoration-inset (null for 0).
+    std::uint8_t text_decoration_skip_spaces = SkipSpaces::Start | SkipSpaces::End;
+    std::shared_ptr<DecorationInset const> text_decoration_inset;
+    // The emphasis marks beside the text, all inherited: which (null for
+    // none), their color (none for currentcolor), and their side of the line
+    // (EmphasisPosition bits).
+    std::shared_ptr<EmphasisMark const> text_emphasis;
+    std::optional<Color> text_emphasis_color;
+    std::uint8_t text_emphasis_position = 0;
+    // The part a box plays in a ruby (css-ruby-1 §2), beside its display:
+    // `inline` for all of them, and `block` for a block ruby.
+    RubyRole ruby_role = RubyRole::None;
+    RubyAlign ruby_align = RubyAlign::SpaceAround;
+    RubyMerge ruby_merge = RubyMerge::Separate;
+    RubyOverhang ruby_overhang = RubyOverhang::Auto;
+    RubyPosition ruby_position = RubyPosition::Alternate;
     std::shared_ptr<std::vector<Decoration> const> decorations;
     // Whether this is an inline box that it or an inline box around it
     // moves off its parent's baseline (vertical-align other than baseline):
@@ -2220,6 +2268,17 @@ struct ComputedStyle {
         if (lines == 0 || display == Display::Contents)
             return std::nullopt;
         Decoration own;
+        own.on_line_baseline = display != Display::Inline || !raised_inline;
+        own.of_block = display != Display::Inline;
+        own.font_size = font_size;
+        if (lines & (DecorationLine::SpellingError | DecorationLine::GrammarError)) {
+            // An error's mark is the engine's: neither its color nor its
+            // style, thickness or place is the page's to say.
+            own.lines = DecorationLine::Underline;
+            own.style = DecorationStyle::Wavy;
+            own.color = (lines & DecorationLine::SpellingError) ? Color::rgb(220, 0, 0) : Color::rgb(0, 128, 0);
+            return own;
+        }
         own.lines = lines;
         own.style = text_decoration_style;
         // currentColor is here what the text is drawn in: its outline's
@@ -2230,9 +2289,28 @@ struct ComputedStyle {
         own.thickness = text_decoration_thickness;
         own.offset = text_underline_offset;
         own.position = text_underline_position;
-        own.font_size = font_size;
-        own.on_line_baseline = display != Display::Inline || !raised_inline;
+        if (text_decoration_inset) {
+            own.inset = *text_decoration_inset;
+            own.cloned = box_decoration_clone;
+            own.rtl = direction == Direction::Rtl;
+        }
+        // Down a page the underline is on the left of the text, and on the
+        // right in Japanese, Korean and Mongolian (§2.6, `auto`).
+        if ((writing_mode == WritingMode::VerticalRl || writing_mode == WritingMode::VerticalLr)
+            && !(own.position & (UnderlinePosition::Left | UnderlinePosition::Right)) && (language_is("ja") || language_is("ko") || language_is("mn")))
+            own.position |= UnderlinePosition::Right;
         return own;
+    }
+    // Every decoration this box's text wears: those its ancestors propagate
+    // to it (§2.1), outermost first, then its own.
+    std::vector<Decoration> all_decorations() const
+    {
+        std::vector<Decoration> out;
+        if (decorations)
+            out = *decorations;
+        if (std::optional<Decoration> const own = own_decoration())
+            out.push_back(*own);
+        return out;
     }
     // The spacing properties, all inherited: extra room after each character
     // and after each word separator (`normal` is none of either), and how far

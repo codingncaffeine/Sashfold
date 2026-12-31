@@ -2026,6 +2026,7 @@ css/css-align/blocks/align-content-block-display-coverage.html
 	display:flow-root should support align-content
 	display:inline-block should support align-content
 	display:list-item should support align-content
+	display:ruby-text should not support align-content
 	display:table-caption should support align-content
 css/css-align/blocks/align-content-block-simple-height-change.html
 	Updating a container height should align the content again

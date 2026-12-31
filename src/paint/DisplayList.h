@@ -44,6 +44,13 @@ struct DecorationBand {
     css::DecorationStyle style = css::DecorationStyle::Solid;
     Color color;
     bool from_line_baseline = false;
+    // Where along the line it is drawn, from the run's start as a
+    // left-to-right line has it, when that is not all along the run.
+    struct Stretch {
+        float from = 0;
+        float to = 0;
+    };
+    std::optional<Stretch> drawn {};
 };
 
 struct DisplayList {
@@ -201,6 +208,7 @@ struct DisplayList {
     struct Decorations {
         std::vector<DecorationBand> under;
         std::vector<DecorationBand> through;
+        std::vector<DecorationBand::Stretch> skips {}; // the stretches no band is drawn along
     };
 
     // A run of text as it is drawn: its glyphs as layout shaped them, what
@@ -233,6 +241,8 @@ struct DisplayList {
         // unless the line reads upwards.
         bool vertical = false;
         bool clockwise = true;
+        // Of a sideways writing mode, whose text is horizontal text turned.
+        bool sideways = false;
         // How far its ink can reach from its pen's start: along the line
         // before and after, and across it above and below the baseline.
         float before = 0;

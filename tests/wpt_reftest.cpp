@@ -16,6 +16,7 @@
 #include "paint/Painter.h"
 #include "svg/Smil.h"
 #include "platform/Audio.h"
+#include "layout/SelectionStyle.h"
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
@@ -761,6 +762,13 @@ private:
             layout::apply_page_scroll(page, static_cast<float>(viewport_width), static_cast<float>(viewport_height),
                 layout::ScrollOffset { 0, page_at }, at_origin, &scrolled);
         }
+        // The text a script left selected, as the page's ::selection asks.
+        if (std::optional<bindings::Realm::SelectionPoints> const points = realm ? realm->selection() : std::nullopt) {
+            // (Its cq units measure the containers as they were laid out.)
+            (void)style_set.set_container_sizes(layout::container_sizes(page));
+            layout::style_selection(page, { points->anchor, points->anchor_offset }, { points->focus, points->focus_offset },
+                [&](dom::Element const& element) { return css::resolve_selection_style(element, style_set, styles); });
+        }
         // The frames: one whose document has a realm is drawn from it.
         ui::draw_frames(*url, page, frame_fetcher(), 1.0f, nullptr, nullptr, realm.get());
         text::FontManager::instance().set_page_fonts(fonts);
@@ -1119,6 +1127,14 @@ void install_fonts(std::filesystem::path const& root)
         std::cerr << "warning: " << ahem.string()
                   << " is missing; tests written against Ahem cannot be scored\n";
     }
+    // The sans-serif is the proportional face in the suite's own fonts: pages
+    // that ask for one are laid out for text narrower than the engine's
+    // built-in face, whose every character is as wide as the next.
+    for (std::string_view const name : { "Lato-Medium.ttf", "Lato-Bold.ttf" }) {
+        if (std::filesystem::path const face = root / "fonts" / name; std::filesystem::exists(face))
+            text::FontManager::instance().add_font_file(face.string(), "the suite's sans-serif");
+    }
+    text::FontManager::instance().set_generic_families("", "the suite's sans-serif", "");
 }
 
 // --- Crash tests: one process apiece ------------------------------------------------------------

@@ -749,6 +749,120 @@ std::string TrueTypeFont::name_string(std::uint16_t name_id) const
     return best;
 }
 
+float TrueTypeFont::metric_delta(std::uint32_t metric, std::vector<AxisSetting> const& settings) const
+{
+    auto const table_of = [&](std::uint32_t tag) {
+        for (auto const& [name, table] : m_tables) {
+            if (name == tag)
+                return table;
+        }
+        return Table {};
+    };
+    Table const axes = table_of(make_tag('f', 'v', 'a', 'r'));
+    Table const metrics = table_of(make_tag('M', 'V', 'A', 'R'));
+    if (!axes.present() || !metrics.present())
+        return 0;
+    Reader const reader { m_bytes };
+    // Where the instance stands on each axis, -1 to 1 with 0 the default
+    // (fvar, bent by avar).
+    std::size_t const first_axis = axes.offset + reader.u16(axes.offset + 4);
+    std::uint16_t const axis_count = reader.u16(axes.offset + 8);
+    std::uint16_t const axis_size = reader.u16(axes.offset + 10);
+    if (axis_count == 0 || axis_count > 64 || axis_size < 20)
+        return 0;
+    auto const fixed = [&](std::size_t at) { return static_cast<float>(static_cast<std::int32_t>(reader.u32(at))) / 65536.0f; };
+    auto const fraction = [&](std::size_t at) { return static_cast<float>(reader.i16(at)) / 16384.0f; };
+    std::vector<float> place(axis_count, 0.0f);
+    for (std::size_t i = 0; i < axis_count; ++i) {
+        std::size_t const axis = first_axis + i * axis_size;
+        float const least = fixed(axis + 4);
+        float const usual = fixed(axis + 8);
+        float const most = fixed(axis + 12);
+        for (AxisSetting const& setting : settings) {
+            if (setting.tag != reader.u32(axis))
+                continue;
+            float const value = std::clamp(setting.value, std::min(least, usual), std::max(most, usual));
+            place[i] = value < usual ? (value - usual) / (usual - least) : value > usual ? (value - usual) / (most - usual) : 0.0f;
+        }
+    }
+    if (Table const bends = table_of(make_tag('a', 'v', 'a', 'r')); bends.present() && reader.u16(bends.offset + 6) == axis_count) {
+        std::size_t at = bends.offset + 8;
+        for (float& coordinate : place) {
+            std::uint16_t const points = reader.u16(at);
+            at += 2;
+            float const before = coordinate;
+            for (std::uint16_t k = 1; k < points; ++k) {
+                float const from = fraction(at + (k - 1) * 4u);
+                float const to = fraction(at + k * 4u);
+                if (before < from || before > to || to <= from)
+                    continue;
+                float const low = fraction(at + (k - 1) * 4u + 2);
+                float const high = fraction(at + k * 4u + 2);
+                coordinate = low + (high - low) * (before - from) / (to - from);
+                break;
+            }
+            at += points * std::size_t { 4 };
+        }
+    }
+    // The metric's row in the item variation store.
+    std::uint16_t const record_size = reader.u16(metrics.offset + 6);
+    std::uint16_t const record_count = reader.u16(metrics.offset + 8);
+    std::uint16_t const store_offset = reader.u16(metrics.offset + 10);
+    if (store_offset == 0 || record_size < 8)
+        return 0;
+    std::size_t const store = metrics.offset + store_offset;
+    for (std::size_t i = 0; i < record_count; ++i) {
+        std::size_t const record = metrics.offset + 12 + i * record_size;
+        if (reader.u32(record) != metric)
+            continue;
+        std::uint16_t const outer = reader.u16(record + 4);
+        std::uint16_t const inner = reader.u16(record + 6);
+        if (outer >= reader.u16(store + 6))
+            return 0;
+        std::size_t const regions = store + reader.u32(store + 2);
+        std::uint16_t const region_axes = reader.u16(regions);
+        std::uint16_t const region_total = reader.u16(regions + 2);
+        std::size_t const data = store + reader.u32(store + 8 + outer * std::size_t { 4 });
+        std::uint16_t const wide = reader.u16(data + 2);
+        std::uint16_t const region_count = reader.u16(data + 4);
+        if (inner >= reader.u16(data) || region_axes != axis_count)
+            return 0;
+        // The first `words` deltas of a row are wider than the rest: two
+        // bytes and one, or four and two.
+        bool const long_words = (wide & 0x8000) != 0;
+        std::size_t const words = std::min<std::size_t>(wide & 0x7FFF, region_count);
+        std::size_t const big = long_words ? 4 : 2;
+        std::size_t const small = long_words ? 2 : 1;
+        std::size_t const row = data + 6 + region_count * std::size_t { 2 } + inner * (words * big + (region_count - words) * small);
+        float sum = 0;
+        for (std::size_t r = 0; r < region_count; ++r) {
+            std::uint16_t const region = reader.u16(data + 6 + r * 2);
+            if (region >= region_total)
+                continue;
+            float scale = 1;
+            for (std::size_t a = 0; a < axis_count && scale != 0; ++a) {
+                std::size_t const at = regions + 4 + (region * std::size_t { axis_count } + a) * 6;
+                float const start = fraction(at);
+                float const peak = fraction(at + 2);
+                float const end = fraction(at + 4);
+                float const here = place[a];
+                if (peak == 0 || start > peak || peak > end || (start < 0 && end > 0) || here == peak)
+                    continue;
+                scale *= here <= start || here >= end ? 0.0f
+                    : here < peak                     ? (here - start) / (peak - start)
+                                                      : (end - here) / (end - peak);
+            }
+            std::size_t const at = row + (r < words ? r * big : words * big + (r - words) * small);
+            float const delta = r < words ? (long_words ? static_cast<float>(static_cast<std::int32_t>(reader.u32(at))) : static_cast<float>(reader.i16(at)))
+                : long_words              ? static_cast<float>(reader.i16(at))
+                                          : static_cast<float>(static_cast<std::int8_t>(reader.u8(at)));
+            sum += delta * scale;
+        }
+        return sum;
+    }
+    return 0;
+}
+
 void TrueTypeFont::load_os2()
 {
     Reader const reader { m_bytes };

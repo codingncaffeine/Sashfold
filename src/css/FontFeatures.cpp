@@ -1,6 +1,7 @@
 #include "css/FontFeatures.h"
 
 #include "core/Ascii.h"
+#include "css/Easing.h"
 #include "css/Parser.h"
 
 #include <algorithm>
@@ -90,6 +91,47 @@ bool parse_font_feature_settings(std::vector<ComponentValue const*> const& value
     }
     out = std::make_shared<std::vector<FontFeature> const>(std::move(kept));
     return true;
+}
+
+bool parse_font_variation_settings(std::vector<ComponentValue const*> const& values,
+    std::shared_ptr<std::vector<text::AxisSetting> const>& out)
+{
+    if (values.size() == 1 && is_ident(values[0], "normal")) {
+        out = nullptr;
+        return true;
+    }
+    std::vector<text::AxisSetting> settings;
+    for (std::size_t at = 0;; at += 3) {
+        text::AxisSetting setting;
+        if (at + 1 >= values.size() || !opentype_tag(values[at], setting.tag) || !values[at + 1]->is_token(Token::Type::Number))
+            return false;
+        setting.value = static_cast<float>(values[at + 1]->token().numeric_value);
+        std::erase_if(settings, [&](text::AxisSetting const& earlier) { return earlier.tag == setting.tag; });
+        settings.push_back(setting);
+        if (at + 2 == values.size())
+            break;
+        if (!values[at + 2]->is_token(Token::Type::Comma))
+            return false;
+    }
+    std::sort(settings.begin(), settings.end(), [](text::AxisSetting const& a, text::AxisSetting const& b) { return a.tag < b.tag; });
+    out = std::make_shared<std::vector<text::AxisSetting> const>(std::move(settings));
+    return true;
+}
+
+std::string font_variation_settings_text(std::shared_ptr<std::vector<text::AxisSetting> const> const& settings)
+{
+    if (!settings || settings->empty())
+        return "normal";
+    std::string out;
+    for (text::AxisSetting const& setting : *settings) {
+        if (!out.empty())
+            out += ", ";
+        std::string tag;
+        for (int shift = 24; shift >= 0; shift -= 8)
+            tag += static_cast<char>((setting.tag >> shift) & 0xFF);
+        out += css_string_text(tag) + " " + serialize_css_number(static_cast<double>(setting.value));
+    }
+    return out;
 }
 
 bool parse_font_language_override(std::vector<ComponentValue const*> const& values, std::string& out)

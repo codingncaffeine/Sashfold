@@ -10,6 +10,8 @@
 // data: every offset is bounds-checked, a malformed glyph fails alone
 // instead of taking the face with it, and a harness fuzzes the parser.
 
+#include "text/AxisSetting.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -111,6 +113,11 @@ public:
     // from the baseline (negative below it), the strikeout from `OS/2`.
     std::int16_t underline_position() const { return m_underline_position; }
     std::int16_t underline_thickness() const { return m_underline_thickness; }
+    // What a variable font adds to one of its metrics (an MVAR tag: `undo`
+    // the underline's position, `unds` its thickness, `stro`, `strs` the
+    // strikeout's) when its axes are set so, in font units; 0 for a font
+    // that does not vary, or not in that.
+    float metric_delta(std::uint32_t metric, std::vector<AxisSetting> const& settings) const;
     std::int16_t strikeout_position() const { return m_strikeout_position; }
     std::int16_t strikeout_thickness() const { return m_strikeout_thickness; }
     std::uint16_t weight_class() const { return m_weight_class; } // 400 regular, 700 bold

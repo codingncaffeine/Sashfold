@@ -1197,7 +1197,7 @@ struct Rasterizer::State {
             put_place(key, text.left, shadow ? 0 : run.vertical ? top : left);
             put_place(key, text.line, shadow ? 0 : run.vertical ? left : top);
             key.push_back(static_cast<char>((text.one_ink ? 1 : 0) | (run.shifted ? 2 : 0) | (run.vertical ? 4 : 0) | (run.clockwise ? 8 : 0)
-                | (run.style.bold_designed ? 16 : 0) | (run.style.bold_synthesized ? 32 : 0)));
+                | (run.style.bold_designed ? 16 : 0) | (run.style.bold_synthesized ? 32 : 0) | (run.sideways ? 64 : 0)));
             key.push_back(static_cast<char>((run.style.slant_designed ? 1 : 0) | (run.style.slant_synthesized ? 2 : 0)));
             key.push_back(static_cast<char>(run.style.text_decoration_skip_ink));
             put(key, run.style.font_size);
@@ -1214,6 +1214,11 @@ struct Rasterizer::State {
             put(key, run.shaped->pen_end);
             if (run.decorations != 0) {
                 DisplayList::Decorations const& worn = list.decorations[run.decorations - 1];
+                put(key, worn.skips.size());
+                for (paint::DecorationBand::Stretch const& skip : worn.skips) {
+                    put(key, skip.from);
+                    put(key, skip.to);
+                }
                 for (auto const* bands : { &worn.under, &worn.through }) {
                     put(key, bands->size());
                     for (paint::DecorationBand const& band : *bands) {
@@ -1222,7 +1227,11 @@ struct Rasterizer::State {
                             put(key, value);
                         key.push_back(static_cast<char>(band.style));
                         put_color(key, band.color);
-                        key.push_back(band.from_line_baseline ? 1 : 0);
+                        key.push_back(static_cast<char>((band.from_line_baseline ? 1 : 0) | (band.drawn ? 2 : 0)));
+                        if (band.drawn) {
+                            put(key, band.drawn->from);
+                            put(key, band.drawn->to);
+                        }
                         // Dashes, dots and waves keep step with the plane,
                         // not with the run (paint_band): where in their step
                         // the run begins is part of what is drawn.

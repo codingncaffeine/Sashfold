@@ -20,6 +20,8 @@ workers/SharedWorker-script-error.html
 	Test script error unhandled.
 workers/SharedWorker-simple.html
 	Test simple shared worker construction case.
+workers/SharedWorker_blobUrl.html
+	Blob URL shared by document on SharedWorker
 workers/SharedWorker_dataUrl.html
 	Data URL not shared by cross-origin SharedWorkers
 	Data URLs shared by same-origin SharedWorkers
@@ -699,9 +701,11 @@ workers/semantics/interface-objects/001.worker.html
 	The ArrayBuffer interface object should be exposed.
 	The Blob interface object should be exposed.
 	The BroadcastChannel interface object should be exposed.
+	The ByteLengthQueuingStrategy interface object should be exposed.
 	The CanvasGradient interface object should be exposed.
 	The CanvasPattern interface object should be exposed.
 	The CloseEvent interface object should be exposed.
+	The CountQueuingStrategy interface object should be exposed.
 	The CustomEvent interface object should be exposed.
 	The DOMException interface object should be exposed.
 	The DataView interface object should be exposed.
@@ -736,6 +740,7 @@ workers/semantics/interface-objects/001.worker.html
 	The MessagePort interface object should be exposed.
 	The Path2D interface object should be exposed.
 	The ProgressEvent interface object should be exposed.
+	The ReadableStream interface object should be exposed.
 	The TextMetrics interface object should be exposed.
 	The URL interface object should be exposed.
 	The URLSearchParams interface object should be exposed.
@@ -748,6 +753,7 @@ workers/semantics/interface-objects/001.worker.html
 	The WorkerGlobalScope interface object should be exposed.
 	The WorkerLocation interface object should be exposed.
 	The WorkerNavigator interface object should be exposed.
+	The WritableStream interface object should be exposed.
 	The XMLHttpRequest interface object should be exposed.
 	The XMLHttpRequestEventTarget interface object should be exposed.
 	The XMLHttpRequestUpload interface object should be exposed.

@@ -4890,10 +4890,12 @@ svg/text/parsing/text-anchor-valid.svg
 	e.style['text-anchor'] = "middle" should set the property value
 	e.style['text-anchor'] = "start" should set the property value
 svg/text/parsing/text-decoration-color-computed.svg
+	Property text-decoration-color value 'currentcolor'
 	Property text-decoration-color value 'inherit'
 	Property text-decoration-color value 'rgb(0, 0, 255)'
 svg/text/parsing/text-decoration-line-computed.svg
 	Property text-decoration-line value 'blink'
+	Property text-decoration-line value 'grammar-error'
 	Property text-decoration-line value 'line-through blink'
 	Property text-decoration-line value 'line-through'
 	Property text-decoration-line value 'none'
@@ -4901,6 +4903,7 @@ svg/text/parsing/text-decoration-line-computed.svg
 	Property text-decoration-line value 'overline line-through blink'
 	Property text-decoration-line value 'overline line-through'
 	Property text-decoration-line value 'overline'
+	Property text-decoration-line value 'spelling-error'
 	Property text-decoration-line value 'underline blink'
 	Property text-decoration-line value 'underline line-through blink'
 	Property text-decoration-line value 'underline line-through'

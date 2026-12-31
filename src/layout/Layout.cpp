@@ -323,6 +323,8 @@ struct AlignNode {
     bool atomic = false;
 };
 
+struct RubySpan;
+
 // One inline item: a word, a space, a hard break, or an image, carrying its style.
 struct InlineItem {
     enum class Kind {
@@ -341,6 +343,11 @@ struct InlineItem {
         // §8.4); everything between the two is inside it.
         BoxStart,
         BoxEnd,
+        // Around a ruby base (or the bases one annotation spans) and what is
+        // set over it: `ruby`. No line ends between the two.
+        RubyStart,
+        RubyEnd,
+        Gap, // `gap` px of room, where a ruby spreads its shorter side out
     };
     InlineItem(Kind the_kind, std::u32string the_text, ComputedStyle const* the_style,
         dom::Element const* the_element)
@@ -378,7 +385,132 @@ struct InlineItem {
     // item's first character came from (TextRun::source).
     dom::Node const* source = nullptr;
     std::uint32_t source_from = 0;
+    std::shared_ptr<RubySpan const> ruby; // Kind::RubyStart, Kind::RubyEnd
+    float gap = 0; // Kind::Gap
 };
+
+// A ruby annotation and the base it goes with (css-ruby-1 §3): laid out as a
+// box of its own once the base's place on its line is known.
+struct RubySpan {
+    ComputedStyle const* style = nullptr; // the annotation's
+    dom::Element const* element = nullptr;
+    ComputedStyle const* base = nullptr; // the ruby's: what an empty base is as tall as
+    std::vector<InlineItem> items;
+    bool holds_blocks = false; // laid out from the element, not from `items`
+    bool under = false;
+    float width = 0; // the annotation's box and the base alike
+    unsigned depth = 0; // how many annotations inside its base are nearer the text
+    unsigned level = 0; // the annotations of a ruby further out than this one's
+    std::size_t segment = 0; // whose annotations of one level stand at one height
+};
+
+bool is_atomic_inline(InlineItem const& item);
+
+// Whether text may be spread out beside this character without a space
+// there (css-text-3 §7.3, inter-ideograph): the scripts written without any.
+bool spreads(char32_t c)
+{
+    return (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF01 && c <= 0xFF9F)
+        || (c >= 0x20000 && c <= 0x3FFFF);
+}
+
+// Takes the white space off the ends of a ruby base or annotation, across
+// the edges of the inline boxes there.
+void trim_spaces(std::vector<InlineItem>& items)
+{
+    auto const edge = [](InlineItem const& item) {
+        return item.kind == InlineItem::Kind::BoxStart || item.kind == InlineItem::Kind::BoxEnd;
+    };
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (edge(items[i]))
+            continue;
+        if (items[i].kind == InlineItem::Kind::Space)
+            items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
+        break;
+    }
+    for (std::size_t i = items.size(); i-- > 0;) {
+        if (edge(items[i]))
+            continue;
+        if (items[i].kind == InlineItem::Kind::Space)
+            items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
+        break;
+    }
+}
+
+// ruby-align (css-ruby-1 §4.3): `extra` px of room put into the shorter of a
+// base and its annotation.
+void spread_out(std::vector<InlineItem>& items, float extra, css::RubyAlign align, ComputedStyle const* style, dom::Element const* element)
+{
+    if (extra <= 0)
+        return;
+    auto const gap = [&](float width) {
+        InlineItem item(InlineItem::Kind::Gap, {}, style, element);
+        item.gap = width;
+        return item;
+    };
+    // The places between: after each space, and beside each character of a
+    // script that has none.
+    std::vector<InlineItem> parted;
+    std::vector<std::size_t> places; // indices in `parted` a gap goes in front of
+    std::optional<char32_t> before;
+    for (InlineItem const& item : items) {
+        if (item.kind == InlineItem::Kind::Space) {
+            parted.push_back(item);
+            places.push_back(parted.size());
+            before.reset();
+            continue;
+        }
+        if (item.kind != InlineItem::Kind::Word || item.text.empty()) {
+            if (is_atomic_inline(item))
+                before.reset();
+            parted.push_back(item);
+            continue;
+        }
+        std::size_t from = 0;
+        for (std::size_t at = 0; at < item.text.size(); ++at) {
+            char32_t const c = item.text[at];
+            bool const parts = before && !is_combining_mark(c) && (spreads(*before) || spreads(c));
+            if (parts) {
+                if (at > from) {
+                    InlineItem piece = item;
+                    piece.text = item.text.substr(from, at - from);
+                    piece.source_from = item.source_from + static_cast<std::uint32_t>(from);
+                    parted.push_back(std::move(piece));
+                }
+                from = at;
+                places.push_back(parted.size());
+            }
+            before = c;
+        }
+        InlineItem rest = item;
+        rest.text = item.text.substr(from);
+        rest.source_from = item.source_from + static_cast<std::uint32_t>(from);
+        parted.push_back(std::move(rest));
+    }
+    if (align == css::RubyAlign::Start) {
+        items.push_back(gap(extra));
+        return;
+    }
+    if (align == css::RubyAlign::Center || places.empty()) {
+        items.insert(items.begin(), gap(extra / 2));
+        items.push_back(gap(extra / 2));
+        return;
+    }
+    bool const around = align == css::RubyAlign::SpaceAround;
+    float const share = extra / static_cast<float>(places.size() + (around ? 1 : 0));
+    items.clear();
+    if (around)
+        items.push_back(gap(share / 2));
+    std::size_t next = 0;
+    for (std::size_t i = 0; i <= parted.size(); ++i) {
+        for (; next < places.size() && places[next] == i; ++next)
+            items.push_back(gap(share));
+        if (i < parted.size())
+            items.push_back(std::move(parted[i]));
+    }
+    if (around)
+        items.push_back(gap(share / 2));
+}
 
 // What an item spells to the line breaker: its text; U+FFFC for an atomic
 // inline, which a line may end on either side of (css-text-3 §5.4);
@@ -545,6 +677,7 @@ std::vector<InlineItem> wrap_opportunities(std::vector<InlineItem> const& items,
     std::vector<InlineItem> out;
     std::vector<std::uint8_t> out_levels;
     out.reserve(items.size());
+    std::size_t in_ruby = 0;
     auto const paragraph = [&](std::size_t first, std::size_t last) {
         std::u32string text;
         std::vector<std::uint8_t> tailoring;
@@ -603,14 +736,20 @@ std::vector<InlineItem> wrap_opportunities(std::vector<InlineItem> const& items,
                 || is_atomic_inline(item);
             // An inline box's opening edge is judged as what it opens onto,
             // whose white-space it passes down.
-            bool const judged = content || item.kind == InlineItem::Kind::BoxStart;
+            bool const judged = content || item.kind == InlineItem::Kind::BoxStart || item.kind == InlineItem::Kind::RubyStart;
+            // A ruby base stays whole under its annotation.
+            bool const inside = in_ruby > 0;
+            if (item.kind == InlineItem::Kind::RubyStart)
+                ++in_ruby;
+            else if (item.kind == InlineItem::Kind::RubyEnd && in_ruby > 0)
+                --in_ruby;
             // The end of the text is a break for the text's sake (LB3), not
             // for an edge or an out-of-flow box standing there. An inline
             // box's opening edge stays with what follows it: the item right
             // after one shares its position, and the edge is the one that
             // answers for the two.
-            bool const before = p < text.size() && breaks[p] != LineBreak::None
-                && !(i > first && items[i - 1].kind == InlineItem::Kind::BoxStart)
+            bool const before = !inside && p < text.size() && breaks[p] != LineBreak::None
+                && !(i > first && (items[i - 1].kind == InlineItem::Kind::BoxStart || items[i - 1].kind == InlineItem::Kind::RubyStart))
                 && !(judged && keeps_whole(previous) && keeps_whole(item.style));
             if (content)
                 previous = item.style;
@@ -627,7 +766,7 @@ std::vector<InlineItem> wrap_opportunities(std::vector<InlineItem> const& items,
             }
             std::size_t from = 0;
             for (std::size_t to = 1; to <= item.text.size(); ++to) {
-                if (to < item.text.size() && breaks[p + to] == LineBreak::None)
+                if (to < item.text.size() && (inside || breaks[p + to] == LineBreak::None))
                     continue;
                 InlineItem piece = item;
                 piece.text = item.text.substr(from, to - from);
@@ -726,7 +865,7 @@ bool has_inline_edges(ComputedStyle const& style)
 
 bool makes_line(InlineItem const& item)
 {
-    if (is_inline_content(item) || item.kind == InlineItem::Kind::HardBreak)
+    if (is_inline_content(item) || item.kind == InlineItem::Kind::HardBreak || item.kind == InlineItem::Kind::RubyStart)
         return true;
     if ((item.kind != InlineItem::Kind::BoxStart && item.kind != InlineItem::Kind::BoxEnd) || !item.style)
         return false;
@@ -5613,6 +5752,185 @@ struct Layouter {
         return fonts_for(style).shape(text, shaping_for(style, (level & 1) != 0), before, after);
     }
 
+    static bool wears_decorations(ComputedStyle const& style)
+    {
+        return (style.text_decoration_line & ~css::DecorationLine::Blink) != 0 || (style.decorations && !style.decorations->empty());
+    }
+
+    // A space to a decoration (css-text-decor-4 §2.9): every space separator,
+    // and the tabs and line ends white-space kept.
+    static bool is_spacer(char32_t c)
+    {
+        return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r' || c == U'\f' || (is_other_space_separator(c) && c != 0x202F);
+    }
+
+    // How many characters of each entry of a line are the spaces it starts
+    // with, and how many those it ends with; nothing on a line with no
+    // decorated text, or with no such spaces.
+    template <typename Entry>
+    static std::vector<std::pair<std::size_t, std::size_t>> line_end_spaces(std::vector<Entry> const& line)
+    {
+        std::vector<std::pair<std::size_t, std::size_t>> out;
+        if (std::none_of(line.begin(), line.end(), [](Entry const& entry) { return !entry.text.empty() && wears_decorations(*entry.style); }))
+            return out;
+        out.resize(line.size());
+        // No-break spaces alone at an end are there to be seen — a blank to
+        // fill in is written as underlined ones — and so keep their line;
+        // beside a space of another kind they are skipped with it.
+        bool other = false;
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            if (line[i].block || line[i].is_image)
+                break;
+            std::u32string const& text = line[i].text;
+            std::size_t n = 0;
+            for (; n < text.size() && is_spacer(text[n]) && (other || text[n] != 0xA0); ++n)
+                other = true;
+            out[i].first = n;
+            if (n < text.size())
+                break;
+        }
+        other = false;
+        for (std::size_t i = line.size(); i-- > 0;) {
+            if (line[i].block || line[i].is_image)
+                break;
+            std::u32string const& text = line[i].text;
+            std::size_t n = 0;
+            for (; n < text.size() && is_spacer(text[text.size() - 1 - n]) && (other || text[text.size() - 1 - n] != 0xA0); ++n)
+                other = true;
+            // (The end of the text, even where it ends in no space.)
+            out[i].second = text.empty() ? 0 : n + 1;
+            if (n < text.size())
+                break;
+        }
+        return out;
+    }
+
+    // What the decorations of a run leave out, and the boxes they come from
+    // when one of them is inset; null when they are drawn along all of it.
+    // `ends`: from line_end_spaces.
+    std::shared_ptr<RunDecor const> run_decor(std::u32string_view text, ComputedStyle const& style, dom::Element const* element,
+        text::ShapedText const* shaped, float width, std::pair<std::size_t, std::size_t> ends, bool backward) const
+    {
+        if (!wears_decorations(style))
+            return nullptr;
+        RunDecor decor;
+        std::uint8_t const skip = style.text_decoration_skip_spaces;
+        bool const all = (skip & css::SkipSpaces::All) != 0;
+        std::size_t const lead = all || (skip & css::SkipSpaces::Start) ? ends.first : 0;
+        std::size_t const trail = ends.second > 0 && (all || (skip & css::SkipSpaces::End)) ? ends.second - 1 : 0;
+        bool const spaced = all && (style.letter_spacing > 0 || std::any_of(text.begin(), text.end(), is_spacer));
+        if (lead > 0 || trail > 0 || spaced) {
+            std::vector<float> lefts;
+            std::vector<float> rights;
+            if (shaped)
+                shaped->character_edges(lefts, rights);
+            float const each = width / static_cast<float>(std::max<std::size_t>(1, text.size()));
+            auto const edges = [&](std::size_t c) {
+                if (c < lefts.size())
+                    return RunDecor::Stretch { lefts[c], rights[c] };
+                float const from = static_cast<float>(backward ? text.size() - 1 - c : c) * each;
+                return RunDecor::Stretch { from, from + each };
+            };
+            for (std::size_t c = 0; c < text.size(); ++c) {
+                bool const skipped = c < lead || c + trail >= text.size() || (all && is_spacer(text[c]));
+                if (skipped) {
+                    decor.skips.push_back(edges(c));
+                    continue;
+                }
+                // The letter-spacing in front of a skipped space, or of the
+                // line's end, goes with it.
+                bool const last = c + 1 == text.size() ? ends.second > 0 : c + 1 + trail >= text.size() || is_spacer(text[c + 1]);
+                if (all && last && style.letter_spacing > 0) {
+                    RunDecor::Stretch const own = edges(c);
+                    decor.skips.push_back(backward ? RunDecor::Stretch { own.from, own.from + style.letter_spacing }
+                                                   : RunDecor::Stretch { own.to - style.letter_spacing, own.to });
+                }
+            }
+        }
+        std::vector<css::Decoration> const list = style.all_decorations();
+        if (std::any_of(list.begin(), list.end(), [](css::Decoration const& decoration) { return decoration.inset.has_value(); })) {
+            // From the innermost out: the run's own box, when it is a
+            // generated one, and then the elements around it.
+            decor.boxes.assign(list.size(), nullptr);
+            std::size_t next = list.size();
+            if (style.own_decoration() && (!element || style_of(*element) != &style)) {
+                css::ComputedStyle const* const of = element ? style_of(*element) : nullptr;
+                if (!of || !of->own_decoration() || of->own_decoration() != style.own_decoration())
+                    decor.boxes[--next] = &style;
+            }
+            for (dom::Node const* node = element; node && next > 0; node = dom::flat_parent(*node)) {
+                if (!node->is_element())
+                    continue;
+                ComputedStyle const* const of = style_of(static_cast<dom::Element const&>(*node));
+                if (of && of->own_decoration())
+                    decor.boxes[--next] = node;
+            }
+        }
+        if (decor.skips.empty() && decor.boxes.empty())
+            return nullptr;
+        return std::make_shared<RunDecor const>(std::move(decor));
+    }
+
+    // The emphasis marks of a run of text that starts at `x` (css-text-decor-4
+    // §3): a run each, half the size of the text, centered on the character
+    // it marks. Their baselines are the caller's to set. (`made_styles`: the
+    // marks' styles made so far, by the text's.)
+    std::vector<TextRun> emphasis_marks(std::u32string_view text, ComputedStyle const& style, dom::Element const* element,
+        text::ShapedText const* shaped, float x, float width, std::map<ComputedStyle const*, ComputedStyle const*>& made_styles) const
+    {
+        std::vector<TextRun> out;
+        std::u32string const mark = css::emphasis_mark_text(style);
+        if (mark.empty())
+            return out;
+        ComputedStyle const*& worn = made_styles[&style];
+        if (!worn) {
+            std::shared_ptr<ComputedStyle> const made = owned_copy(style);
+            made->font_size = style.font_size / 2;
+            made->line_height.kind = css::LineHeight::Kind::Number;
+            made->line_height.value = 1;
+            made->letter_spacing = 0;
+            made->word_spacing = 0;
+            made->text_emphasis = nullptr;
+            made->decorations = nullptr;
+            made->text_decoration_line = 0;
+            if (style.text_emphasis_color)
+                made->color = *style.text_emphasis_color;
+            worn = made.get();
+        }
+        std::shared_ptr<text::ShapedText const> const drawn = fonts_for(*worn).builtin_alone() ? nullptr : shaped_word(*worn, mark, 0);
+        float const mark_width = drawn ? drawn->width : measure(*worn, mark);
+        std::vector<float> lefts;
+        std::vector<float> rights;
+        if (shaped)
+            shaped->character_edges(lefts, rights);
+        for (std::size_t i = 0; i < text.size();) {
+            std::size_t const next = shaped ? std::max(i + 1, std::min(shaped->cluster_end_of(i), text.size())) : i + 1;
+            float const each = width / static_cast<float>(text.size());
+            // (A ligature's letters are marked one by one, a letter and the
+            // marks on it once.)
+            for (std::size_t c = i; c < next;) {
+                std::size_t end = c + 1;
+                while (end < next && is_combining_mark(text[end]))
+                    ++end;
+                if (css::takes_emphasis(text[c])) {
+                    float left = shaped && c < lefts.size() ? lefts[c] : static_cast<float>(c) * each;
+                    float right = shaped && c < rights.size() ? rights[c] : static_cast<float>(c + 1) * each;
+                    for (std::size_t k = c + 1; k < end && shaped && k < lefts.size(); ++k) {
+                        left = std::min(left, lefts[k]);
+                        right = std::max(right, rights[k]);
+                    }
+                    right -= style.letter_spacing; // which stands behind it
+                    out.push_back(TextRun { x + left + (right - left - mark_width) / 2.0f, 0, mark, worn, element, &fonts_for(*worn), mark_width, frame_mode });
+                    out.back().shaped = drawn;
+                    out.back().is_mark = true;
+                }
+                c = end;
+            }
+            i = next;
+        }
+        return out;
+    }
+
     // What letter-spacing and word-spacing add to a run in the built-in
     // face: one letter's worth after every character, including the last,
     // and one word's worth after every word separator (css-text-3 §8.1).
@@ -6486,7 +6804,8 @@ struct Layouter {
             InlineItem::Kind const kind = items[first].kind;
             if (kind != InlineItem::Kind::Space && kind != InlineItem::Kind::Float
                 && kind != InlineItem::Kind::Absolute && kind != InlineItem::Kind::BoxStart
-                && kind != InlineItem::Kind::BoxEnd)
+                && kind != InlineItem::Kind::BoxEnd && kind != InlineItem::Kind::RubyStart && kind != InlineItem::Kind::RubyEnd
+                && kind != InlineItem::Kind::Gap)
                 break;
         }
         if (first == items.size())
@@ -6646,6 +6965,366 @@ struct Layouter {
         collect_inline_nodes(children, owner, inherited, items, false);
     }
 
+    // The part a node plays in the ruby it stands in.
+    css::RubyRole ruby_part(dom::Node const& node) const
+    {
+        if (!node.is_element())
+            return css::RubyRole::None;
+        ComputedStyle const* const style = style_of(static_cast<dom::Element const&>(node));
+        return !style || style->display != Display::Inline || style->ruby_role == css::RubyRole::Ruby ? css::RubyRole::None : style->ruby_role;
+    }
+
+    bool holds_ruby_parts(std::vector<dom::Node const*> const& nodes) const
+    {
+        for (dom::Node const* const node : nodes) {
+            if (ruby_part(*node) != css::RubyRole::None)
+                return true;
+            if (!node->is_element())
+                continue;
+            auto const& element = static_cast<dom::Element const&>(*node);
+            ComputedStyle const* const style = style_of(element);
+            if (style && is_contents(*style)
+                && holds_ruby_parts(std::vector<dom::Node const*>(dom::flat_children(element).begin(), dom::flat_children(element).end())))
+                return true;
+        }
+        return false;
+    }
+
+    // From `at` on, the parts of a ruby that stand outside one, with the
+    // white space between them; `at` moves to the last of them.
+    std::vector<dom::Node const*> ruby_run(std::vector<dom::Node const*> const& nodes, std::size_t& at) const
+    {
+        std::vector<dom::Node const*> run;
+        if (ruby_part(*nodes[at]) == css::RubyRole::None)
+            return run;
+        std::size_t last = at;
+        for (std::size_t i = at; i < nodes.size(); ++i) {
+            if (ruby_part(*nodes[i]) != css::RubyRole::None)
+                last = i;
+            else if (!nodes[i]->is_text() || !is_blank(static_cast<dom::Text const*>(nodes[i])->data))
+                break;
+        }
+        run.assign(nodes.begin() + static_cast<std::ptrdiff_t>(at), nodes.begin() + static_cast<std::ptrdiff_t>(last) + 1);
+        at = last;
+        return run;
+    }
+
+    // What a ruby holds, sorted into its bases and their annotations
+    // (css-ruby-1 §2.2–§3): the bases stay on the line, each in the marks of
+    // the annotations it is paired with. (`style`: the ruby's own, or that of
+    // what an anonymous ruby stands in.)
+    void collect_ruby(std::vector<dom::Node const*> const& children, dom::Element const* owner, ComputedStyle const* style,
+        std::vector<InlineItem>& items) const
+    {
+        struct Annotation {
+            std::vector<InlineItem> items;
+            ComputedStyle const* style = nullptr;
+            dom::Element const* element = nullptr;
+            bool holds_blocks = false;
+        };
+        struct Level {
+            std::vector<Annotation> annotations;
+            bool spans = false; // one annotation over every base
+            // ruby-position is the container's, the ruby's own for the
+            // anonymous container of bare annotations (§4.1).
+            css::RubyPosition position = css::RubyPosition::Alternate;
+        };
+        struct Base {
+            std::vector<InlineItem> items;
+            ComputedStyle const* style = nullptr;
+            bool anonymous = false;
+            bool space = false; // white space between two bases, with no annotation
+        };
+        std::vector<Base> bases;
+        std::vector<Level> levels;
+        bool annotations_open = false; // the last level takes further annotations
+        bool base_open = false; // the last base is anonymous and goes on
+        dom::Node const* space = nullptr; // met since the last part
+        bool started = false;
+
+        auto const text_items = [&](dom::Node const& node, std::vector<InlineItem>& into) {
+            append_text(decode_utf8(static_cast<dom::Text const&>(node).data), text_style(node, style), into, owner, &node);
+        };
+        auto const words_of = [](std::vector<InlineItem> const& of) {
+            std::u32string text;
+            for (InlineItem const& item : of)
+                text += item.text;
+            return text;
+        };
+        // `held` in the marks of one annotation, the shorter of the two
+        // spread out to the length of the other.
+        auto const annotate = [&](std::vector<InlineItem>& held, Annotation& annotation, ComputedStyle const* base_style, unsigned level,
+                                  bool one_base, std::size_t segment, css::RubyPosition position) {
+            auto const span = std::make_shared<RubySpan>();
+            span->style = annotation.style;
+            span->element = annotation.element;
+            span->base = base_style;
+            span->level = level;
+            span->segment = segment;
+            for (InlineItem const& item : held) {
+                if (item.kind == InlineItem::Kind::RubyStart && item.ruby->segment != segment)
+                    span->depth = std::max(span->depth, item.ruby->depth + 1);
+            }
+            switch (position) {
+            case css::RubyPosition::Alternate: span->under = level % 2 == 1; break;
+            case css::RubyPosition::AlternateUnder: span->under = level % 2 == 0; break;
+            case css::RubyPosition::Under: span->under = true; break;
+            case css::RubyPosition::Over:
+            case css::RubyPosition::InterCharacter: break;
+            }
+            // An annotation that says what its base does is left out (§3.3).
+            if (std::u32string const said = words_of(annotation.items); one_base && !annotation.holds_blocks && !said.empty() && said == words_of(held))
+                annotation.items.clear();
+            float const base_width = held.empty() ? 0.0f : inline_intrinsic(held).max;
+            InlineEdges const edges = inline_edges(*annotation.style, 0);
+            float const around = edges.margin_left + edges.left + edges.right + edges.margin_right;
+            float const own_width = annotation.holds_blocks ? block_intrinsic(*annotation.element, *annotation.style).max
+                : annotation.items.empty()                  ? 0.0f
+                                                            : inline_intrinsic(annotation.items).max + around;
+            span->width = std::max(base_width, own_width);
+            spread_out(held, own_width - base_width, base_style->ruby_align, base_style, owner);
+            if (!annotation.holds_blocks && !annotation.items.empty())
+                spread_out(annotation.items, base_width - own_width, annotation.style->ruby_align, annotation.style, annotation.element);
+            span->items = std::move(annotation.items);
+            span->holds_blocks = annotation.holds_blocks;
+            InlineItem opens(InlineItem::Kind::RubyStart, {}, base_style, owner);
+            opens.ruby = span;
+            InlineItem closes(InlineItem::Kind::RubyEnd, {}, base_style, owner);
+            closes.ruby = span;
+            held.insert(held.begin(), std::move(opens));
+            held.push_back(std::move(closes));
+        };
+        auto const end_segment = [&] {
+            if (bases.empty() && levels.empty())
+                return;
+            std::size_t const segment = ++ruby_segments;
+            std::size_t count = 0;
+            for (Base const& base : bases)
+                count += base.space ? 0 : 1;
+            for (Level& level : levels) {
+                // ruby-merge: merge sets the annotations of a level together
+                // over all its bases.
+                if (level.annotations.size() > 1 && level.annotations.front().style->ruby_merge == css::RubyMerge::Merge) {
+                    Annotation& whole = level.annotations.front();
+                    for (std::size_t i = 1; i < level.annotations.size(); ++i)
+                        std::move(level.annotations[i].items.begin(), level.annotations[i].items.end(), std::back_inserter(whole.items));
+                    level.annotations.resize(1);
+                    level.spans = true;
+                }
+                for (std::size_t const wanted = level.annotations.size(); count < wanted; ++count)
+                    bases.push_back(Base { {}, style, false, false });
+            }
+            if (count == 0)
+                bases.push_back(Base { {}, style, false, false });
+            std::vector<InlineItem> made;
+            std::size_t column = 0;
+            for (Base& base : bases) {
+                if (!base.space) {
+                    if (!levels.empty())
+                        trim_spaces(base.items);
+                    for (std::size_t l = 0; l < levels.size(); ++l) {
+                        if (!levels[l].spans && column < levels[l].annotations.size())
+                            annotate(base.items, levels[l].annotations[column], base.style, static_cast<unsigned>(l), true, segment, levels[l].position);
+                    }
+                    ++column;
+                }
+                std::move(base.items.begin(), base.items.end(), std::back_inserter(made));
+            }
+            for (std::size_t l = 0; l < levels.size(); ++l) {
+                if (levels[l].spans && !levels[l].annotations.empty())
+                    annotate(made, levels[l].annotations.front(), style, static_cast<unsigned>(l), false, segment, levels[l].position);
+            }
+            std::move(made.begin(), made.end(), std::back_inserter(items));
+            bases.clear();
+            levels.clear();
+            base_open = false;
+            annotations_open = false;
+        };
+        // Ready for a base: a segment that has its annotations is done, and
+        // white space since the last base stands between the two.
+        auto const before_base = [&](bool anonymous) {
+            bool const after_annotations = !levels.empty();
+            if (after_annotations)
+                end_segment();
+            if (space && started) {
+                if (after_annotations) {
+                    text_items(*space, items);
+                } else if (anonymous && base_open) {
+                    text_items(*space, bases.back().items);
+                } else {
+                    Base between { {}, style, false, true };
+                    text_items(*space, between.items);
+                    bases.push_back(std::move(between));
+                    base_open = false;
+                }
+            }
+            space = nullptr;
+            started = true;
+        };
+        auto const add_annotation = [&](dom::Element const& element, ComputedStyle const* own, Level& to) {
+            Annotation annotation;
+            annotation.style = own;
+            annotation.element = &element;
+            annotation.holds_blocks = contains_block_descendant(element);
+            if (!annotation.holds_blocks)
+                collect_inline(element, own, annotation.items);
+            trim_spaces(annotation.items);
+            to.annotations.push_back(std::move(annotation));
+        };
+        auto const take = [&](auto const& self, std::vector<dom::Node const*> const& nodes) -> void {
+            for (dom::Node const* const node : nodes) {
+                if (hidden_by_details(*node))
+                    continue;
+                if (node->is_text()) {
+                    ComputedStyle const* const worn = text_style(*node, style);
+                    bool const collapses = worn->white_space == WhiteSpace::Normal || worn->white_space == WhiteSpace::NoWrap;
+                    if (collapses && is_blank(static_cast<dom::Text const*>(node)->data)) {
+                        if (!static_cast<dom::Text const*>(node)->data.empty())
+                            space = node;
+                        continue;
+                    }
+                    before_base(true);
+                    if (!base_open)
+                        bases.push_back(Base { {}, style, true, false });
+                    base_open = true;
+                    text_items(*node, bases.back().items);
+                    continue;
+                }
+                if (!node->is_element())
+                    continue;
+                auto const& element = static_cast<dom::Element const&>(*node);
+                ComputedStyle const* const own = style_of(element);
+                if (!own || own->display == Display::None)
+                    continue;
+                std::vector<dom::Node const*> const inner(dom::flat_children(element).begin(), dom::flat_children(element).end());
+                if (is_contents(*own) && holds_ruby_parts(inner)) {
+                    self(self, inner);
+                    continue;
+                }
+                switch (ruby_part(*node)) {
+                case css::RubyRole::Base: {
+                    before_base(false);
+                    base_open = false;
+                    Base base { {}, own, false, false };
+                    collect_inline_element(element, *own, base.items);
+                    bases.push_back(std::move(base));
+                    break;
+                }
+                case css::RubyRole::BaseContainer:
+                    // Its bases are a segment of their own.
+                    before_base(false);
+                    end_segment();
+                    if (holds_ruby_parts(inner)) {
+                        started = false;
+                        self(self, inner);
+                        started = true;
+                    } else {
+                        Base base { {}, own, false, false };
+                        collect_inline_element(element, *own, base.items);
+                        bases.push_back(std::move(base));
+                    }
+                    space = nullptr;
+                    base_open = false;
+                    break;
+                case css::RubyRole::Text:
+                    space = nullptr;
+                    base_open = false;
+                    if (!annotations_open) {
+                        levels.emplace_back();
+                        levels.back().position = style->ruby_position;
+                    }
+                    annotations_open = true;
+                    started = true;
+                    add_annotation(element, own, levels.back());
+                    break;
+                case css::RubyRole::TextContainer: {
+                    space = nullptr;
+                    base_open = false;
+                    annotations_open = false;
+                    started = true;
+                    Level level;
+                    level.position = own->ruby_position;
+                    for (dom::Node const* const part : inner) {
+                        if (ruby_part(*part) == css::RubyRole::Text) {
+                            auto const& text = static_cast<dom::Element const&>(*part);
+                            add_annotation(text, style_of(text), level);
+                        }
+                    }
+                    if (level.annotations.empty()) {
+                        level.spans = true;
+                        add_annotation(element, own, level);
+                    }
+                    levels.push_back(std::move(level));
+                    break;
+                }
+                case css::RubyRole::None:
+                case css::RubyRole::Ruby: {
+                    if (own->out_of_flow() || is_floating(*own)) {
+                        collect_inline_nodes({ node }, owner, style, bases.empty() ? items : bases.back().items, true);
+                        break;
+                    }
+                    before_base(true);
+                    if (!base_open)
+                        bases.push_back(Base { {}, style, true, false });
+                    base_open = true;
+                    collect_inline_nodes({ node }, owner, style, bases.back().items, true);
+                    break;
+                }
+                }
+            }
+        };
+        take(take, children);
+        end_segment();
+    }
+
+    // An annotation laid out at the origin, its margin box as wide as the
+    // base it goes with.
+    Box layout_annotation(RubySpan const& span, int list_depth) const
+    {
+        struct Whole {
+            Layouter const& layouter;
+            bool breaks;
+            explicit Whole(Layouter const& l)
+                : layouter(l)
+                , breaks(l.fragmenting())
+            {
+                if (breaks)
+                    layouter.fragmentation.back().paused = true;
+                layouter.line_clamps.emplace_back();
+                layouter.line_clamps.back().barrier = true;
+            }
+            ~Whole()
+            {
+                layouter.line_clamps.pop_back();
+                if (breaks)
+                    layouter.fragmentation.back().paused = false;
+            }
+            Whole(Whole const&) = delete;
+            Whole& operator=(Whole const&) = delete;
+        } const whole(*this);
+        FloatContext own_floats;
+        ComputedStyle const& style = *span.style;
+        InlineEdges const edges = inline_edges(style, 0);
+        if (span.holds_blocks) {
+            BlockOptions options;
+            options.content_width = std::max(0.0f, span.width - edges.margin_left - edges.left - edges.right - edges.margin_right);
+            options.zero_auto_margins = true;
+            options.own_context = true;
+            return layout_block(*span.element, style, 0, 0, span.width, list_depth, own_floats, options);
+        }
+        Box box;
+        box.element = span.element;
+        box.style = &style;
+        box.x = edges.margin_left;
+        box.y = edges.margin_top;
+        box.width = std::max(0.0f, span.width - edges.margin_left - edges.margin_right);
+        box.height = edges.top + edges.bottom;
+        if (!span.items.empty())
+            box.height += layout_lines(span.items, style, box.x + edges.left, box.y + edges.top,
+                std::max(0.0f, box.width - edges.left - edges.right), box, own_floats, list_depth);
+        return box;
+    }
+
     // The same over a run of nodes: an element's children, or what an
     // anonymous box holds (`anonymous`: no generated boxes of its own).
     void collect_inline_nodes(std::vector<dom::Node const*> const& children, dom::Element const* owner,
@@ -6655,10 +7334,18 @@ struct Layouter {
             if (css::GeneratedBox const* const before = before_of(inherited))
                 append_generated(*before, *owner, items);
         }
-        for (std::size_t i = 0; i < children.size(); ++i) {
+        bool const ruby = owner && inherited->ruby_role == css::RubyRole::Ruby && style_of(*owner) == inherited && holds_ruby_parts(children);
+        if (ruby)
+            collect_ruby(children, owner, inherited, items);
+        for (std::size_t i = 0; i < children.size() && !ruby; ++i) {
             dom::Node const* child = children[i];
             if (hidden_by_details(*child))
                 continue;
+            // Parts of a ruby outside one get a ruby around them (css-ruby-1 §2.2).
+            if (std::vector<dom::Node const*> const parts = ruby_run(children, i); !parts.empty()) {
+                collect_ruby(parts, owner, inherited, items);
+                continue;
+            }
             if (child->is_text()) {
                 std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                 if (!text.empty())
@@ -7510,9 +8197,18 @@ struct Layouter {
         control.y = box.y;
         control.width = box.width;
         control.height = box.height;
-        float const line = line_height_of(style);
-        float const ascent = ascent_in_line(style);
+        float line = line_height_of(style);
+        float ascent = ascent_in_line(style);
         text::FontStack const* const stack = &fonts_for(style);
+        // Emphasis marks that stand out of a line push the lines apart.
+        text::FaceMetrics const letters = stack->primary().metrics(style.font_size);
+        if (style.text_emphasis && spec.box.kind == ControlKind::TextArea) {
+            bool const over = css::emphasis_over(style);
+            float const more = std::max(0.0f, style.font_size / 2 + (over ? letters.ascent - ascent : letters.descent - (line - ascent)));
+            line += more;
+            if (over)
+                ascent += more;
+        }
         // The text sits inside the built-in frame; a field whose border the
         // page wrote has its CSS border there instead.
         bool const own_frame = style.author_border
@@ -7608,6 +8304,17 @@ struct Layouter {
                 if (!shown.empty()) {
                     box.runs.push_back(TextRun { text_x, baseline, std::u32string(shown), &style, box.element, stack, measure(style, shown) });
                     box.runs.back().placeholder = spec.placeholder;
+                    if (style.text_emphasis) {
+                        std::map<ComputedStyle const*, ComputedStyle const*> made_styles;
+                        std::shared_ptr<text::ShapedText const> const shaped
+                            = stack->builtin_alone() ? nullptr : stack->shape(shown, shaping_for(style, false, true));
+                        float const width = box.runs.back().width;
+                        for (TextRun& mark : emphasis_marks(shown, style, box.element, shaped.get(), text_x, width, made_styles)) {
+                            float const mark_top = css::emphasis_over(style) ? baseline - letters.ascent - mark.style->font_size : baseline + letters.descent;
+                            mark.baseline_y = mark_top + ascent_in_line(*mark.style);
+                            box.runs.push_back(std::move(mark));
+                        }
+                    }
                 }
                 if (spec.placeholder)
                     continue;
@@ -8198,7 +8905,7 @@ struct Layouter {
         float content_x, float content_y, float content_width, Box& out,
         FloatContext& floats, int list_depth, std::optional<float> containing_height = std::nullopt,
         bool opens_block = true, float wrap_limit = std::numeric_limits<float>::infinity(),
-        std::uint8_t trim = 0) const
+        std::uint8_t trim = 0, float room_below = 0) const
     {
         // (Laid out one column at a time, its caller chooses which of the
         // lines go in the column; what is on them is laid out whole.)
@@ -8409,6 +9116,26 @@ struct Layouter {
         // opened before all of them, the later to close the earlier.
         std::ptrdiff_t boxes_closed_unopened = 0;
         std::vector<BoxRun> box_runs; // finished on the line being built
+        // The annotations over what is on the line being built, and those
+        // whose base it is still taking in.
+        struct RubyRun {
+            RubySpan const* span;
+            std::size_t from;
+            std::size_t to;
+            std::size_t boxes; // how many inline boxes stood open around it
+            bool set = false; // on an earlier line, where its base began
+        };
+        std::vector<RubyRun> ruby_runs;
+        std::vector<RubyRun> ruby_open;
+        // Whether anything here is annotated or marked, and then what the
+        // line before leaves this one at its end: `line_free` px of leading
+        // its text did not use, or `line_owed` px its annotations reach out
+        // of it by.
+        bool const annotates = std::any_of(items.begin(), items.end(),
+            [](InlineItem const& item) { return item.kind == InlineItem::Kind::RubyStart || (item.style && item.style->text_emphasis); });
+        float line_free = 0;
+        float line_owed = 0;
+        std::map<ComputedStyle const*, ComputedStyle const*> mark_styles;
         // Where the line being built could last have ended: the item a line
         // may end in front of, and what the line held — its entries, its
         // width, the box bookkeeping — when that item came up. When an item
@@ -8422,6 +9149,8 @@ struct Layouter {
             std::vector<OpenBox> open_boxes;
             std::size_t box_runs;
             std::size_t absolutes;
+            std::vector<RubyRun> ruby_open;
+            std::size_t ruby_runs;
         };
         std::optional<Opportunity> opportunity;
         // `unicode-bidi: plaintext` gives every paragraph the direction its
@@ -8464,6 +9193,12 @@ struct Layouter {
             line_avail = std::max(0.0f, band.right - band.left - indent_now());
         };
         start_line();
+        auto const settle_owed = [&] {
+            if (line_owed <= 0)
+                return;
+            y += std::exchange(line_owed, 0.0f);
+            start_line();
+        };
 
         // An initial letter (css-inline-3 §7): the block's first letter made
         // `size` lines tall and sunk `sink` lines into the block, the lines
@@ -8676,6 +9411,12 @@ struct Layouter {
                 }
                 for (OpenBox& box : open_boxes)
                     box.from -= box.from > i ? 1 : 0;
+                for (RubyRun& run : ruby_runs) {
+                    run.from -= run.from > i ? 1 : 0;
+                    run.to -= run.to > i ? 1 : 0;
+                }
+                for (RubyRun& run : ruby_open)
+                    run.from -= run.from > i ? 1 : 0;
                 for (LineAbsolute& absolute : line_absolutes)
                     absolute.index -= absolute.index > i ? 1 : 0;
             }
@@ -8993,6 +9734,130 @@ struct Layouter {
                 above = std::max(above, extent.above + stands[i].raised);
                 below = std::max(below, extent.below - stands[i].raised);
             }
+            // The annotations and the emphasis marks beside the line's text
+            // (css-ruby-1 §3.4, css-text-decor-4 §3.4): how far what is on
+            // the line reaches to either side of the baseline it stands on,
+            // each annotation set just past what it goes with. They are no
+            // part of the line's height, but the line starts lower when they
+            // would run into the one before it.
+            struct Room {
+                float over = 0;
+                float under = 0;
+            };
+            std::vector<Room> reach;
+            struct SetAnnotation {
+                RubyRun run;
+                Box box;
+                float offset = 0; // from the baseline to its near edge
+                float height = 0;
+                unsigned since = 0;
+                unsigned until = 0;
+            };
+            std::vector<SetAnnotation> annotations;
+            std::vector<float> mark_offset(annotates ? line.size() : 0, 0.0f);
+            if (annotates) {
+                auto const content_reach = [&](ComputedStyle const& of) {
+                    text::FaceMetrics const m = fonts_for(of).primary().metrics(of.font_size);
+                    float const lift = alphabetic_below(of);
+                    return Room { m.ascent - lift, m.descent + lift };
+                };
+                reach.resize(line.size());
+                std::vector<bool> marked(line.size(), false);
+                for (std::size_t i = 0; i < line.size(); ++i) {
+                    Extent const extent = line[i].block || line[i].is_image ? extent_of(line[i]) : Extent {};
+                    reach[i] = line[i].block || line[i].is_image ? Room { extent.above, extent.below } : content_reach(*line[i].style);
+                    reach[i].over += stands[i].raised;
+                    reach[i].under -= stands[i].raised;
+                }
+                for (RubyRun const& run : ruby_runs)
+                    annotations.push_back({ run, {} });
+                for (RubyRun& run : ruby_open) {
+                    if (run.set)
+                        continue;
+                    annotations.push_back({ run, {} });
+                    annotations.back().run.to = line.size();
+                    run.set = true;
+                }
+                // The nearest to the text first; those of one level of one
+                // ruby at one height.
+                std::stable_sort(annotations.begin(), annotations.end(), [](SetAnnotation const& a, SetAnnotation const& b) {
+                    RubySpan const& x = *a.run.span;
+                    RubySpan const& w = *b.run.span;
+                    return std::tie(x.depth, x.segment, x.level) < std::tie(w.depth, w.segment, w.level);
+                });
+                for (std::size_t from = 0; from < annotations.size();) {
+                    RubySpan const& first = *annotations[from].run.span;
+                    std::size_t to = from;
+                    float offset = 0;
+                    bool found = false;
+                    for (; to < annotations.size() && annotations[to].run.span->segment == first.segment && annotations[to].run.span->level == first.level; ++to) {
+                        RubyRun const& run = annotations[to].run;
+                        for (std::size_t i = run.from; i < std::min(run.to, line.size()); ++i) {
+                            float const own = first.under ? reach[i].under : reach[i].over;
+                            offset = found ? std::max(offset, own) : own;
+                            found = true;
+                        }
+                    }
+                    if (!found)
+                        offset = first.under ? content_reach(*first.base).under : content_reach(*first.base).over;
+                    for (; from < to; ++from) {
+                        SetAnnotation& set = annotations[from];
+                        set.since = next_serial;
+                        set.box = layout_annotation(*set.run.span, list_depth);
+                        set.until = next_serial;
+                        InlineEdges const edges = inline_edges(*set.run.span->style, 0);
+                        set.height = std::max(0.0f, edges.margin_top + set.box.height + edges.margin_bottom);
+                        set.offset = offset;
+                        for (std::size_t i = set.run.from; i < std::min(set.run.to, line.size()); ++i) {
+                            (first.under ? reach[i].under : reach[i].over) = offset + set.height;
+                            marked[i] = true;
+                        }
+                    }
+                }
+                for (std::size_t i = 0; i < line.size(); ++i) {
+                    Placed const& placed = line[i];
+                    if (!placed.style->text_emphasis || placed.text.empty() || placed.is_space
+                        || std::none_of(placed.text.begin(), placed.text.end(), css::takes_emphasis))
+                        continue;
+                    float& side = css::emphasis_over(*placed.style) ? reach[i].over : reach[i].under;
+                    mark_offset[i] = side;
+                    side += placed.style->font_size / 2;
+                    marked[i] = true;
+                }
+                // (Where the lines' over side faces the block end, the over
+                // side is the one the next line is on.)
+                bool const over_first = line_over_at_block_start(frame_mode);
+                float& start_room = over_first ? above : below;
+                float const end_room_here = over_first ? below : above;
+                float start_reach = 0;
+                float end_reach = 0;
+                float start_marked = 0;
+                float end_marked = 0;
+                bool against_edges = false;
+                for (std::size_t i = 0; i < line.size(); ++i) {
+                    float const at_start = over_first ? reach[i].over : reach[i].under;
+                    float const at_end = over_first ? reach[i].under : reach[i].over;
+                    if (stands[i].group) {
+                        against_edges = true;
+                        if (marked[i]) {
+                            Group& group = group_of(stands[i].group);
+                            group.above = std::max(group.above, reach[i].over);
+                            group.below = std::max(group.below, reach[i].under);
+                        }
+                        continue;
+                    }
+                    start_reach = std::max(start_reach, at_start);
+                    end_reach = std::max(end_reach, at_end);
+                    if (marked[i]) {
+                        start_marked = std::max(start_marked, at_start);
+                        end_marked = std::max(end_marked, at_end);
+                    }
+                }
+                if (start_marked > start_room || line_owed > 0)
+                    start_room += std::max(0.0f, start_reach - start_room - (line_owed > 0 ? -line_owed : line_free));
+                line_owed = std::max(0.0f, end_marked - end_room_here);
+                line_free = against_edges || line_owed > 0 ? 0.0f : std::max(0.0f, end_room_here - end_reach);
+            }
             float line_top = 0; // both relative to the top the baseline boxes set
             float line_bottom = above + below;
             for (Group const& group : groups) {
@@ -9288,6 +10153,7 @@ struct Layouter {
             std::vector<std::size_t> run_to(line.size() + 1, out.runs.size());
             std::vector<std::size_t> child_from(line.size() + 1, out.children.size());
             std::vector<std::size_t> child_to(line.size() + 1, out.children.size());
+            std::vector<std::pair<std::size_t, std::size_t>> const spaces = line_end_spaces(line);
             for (std::size_t const i : visual) {
                 run_from[i] = out.runs.size();
                 child_from[i] = out.children.size();
@@ -9353,6 +10219,18 @@ struct Layouter {
                     std::shared_ptr<text::ShapedText const> shaped = std::move(placed.shaped);
                     if (!shaped && !fonts_for(*placed.style).builtin_alone())
                         shaped = shaped_word(*placed.style, placed.text, placed.level);
+                    std::vector<TextRun> marks;
+                    if (placed.style->text_emphasis && !placed.is_space)
+                        marks = emphasis_marks(placed.text, *placed.style, placed.element, shaped.get(), x, width, mark_styles);
+                    for (TextRun& mark : marks) {
+                        float const height = mark.style->font_size;
+                        float const top = css::emphasis_over(*placed.style) ? own_baseline + stands[i].raised - mark_offset[i] - height
+                                                                            : own_baseline + stands[i].raised + mark_offset[i];
+                        mark.baseline_y = top + ascent_in_line(*mark.style);
+                    }
+                    std::shared_ptr<RunDecor const> decor
+                        = run_decor(placed.text, *placed.style, placed.element, shaped.get(), width, spaces.empty() ? std::pair<std::size_t, std::size_t> {} : spaces[i],
+                            (placed.level & 1) != 0);
                     // Rule L2 again, this time inside the run: painting walks
                     // a run from its left edge, so one that reads the other
                     // way is drawn with its characters in the other order.
@@ -9372,15 +10250,48 @@ struct Layouter {
                     out.runs.back().source = placed.source;
                     out.runs.back().root_shift
                         = own_baseline + alphabetic_below(*placed.style) - (baseline + alphabetic_below(block_style));
+                    out.runs.back().line_font_size = block_style.font_size;
                     out.runs.back().source_from = placed.source_from;
                     out.runs.back().source_reversed = (placed.level & 1) != 0;
                     out.runs.back().shaped = std::move(shaped);
+                    out.runs.back().decor = std::move(decor);
+                    for (TextRun& mark : marks)
+                        out.runs.push_back(std::move(mark));
                 }
                 entry_left[i] = x;
                 x += width;
                 entry_right[i] = x;
                 run_to[i] = out.runs.size();
                 child_to[i] = out.children.size();
+            }
+            // The annotations, each over or under the room its base came to.
+            struct AnnotationChild {
+                RubyRun run;
+                std::size_t child;
+            };
+            std::vector<AnnotationChild> annotation_children;
+            for (SetAnnotation& set : annotations) {
+                std::size_t const first = std::min(set.run.from, line.size());
+                std::size_t const last = std::min(set.run.to, line.size());
+                float left = entry_left[first];
+                float right = entry_left[first];
+                for (std::size_t i = first; i < last; ++i) {
+                    left = std::min(left, entry_left[i]);
+                    right = std::max(right, entry_right[i]);
+                }
+                RubySpan const& span = *set.run.span;
+                float const from_baseline = first < last ? baseline_of(stands[first]) + stands[first].raised : baseline;
+                // (Laid out at the origin, its margin box's corner there.)
+                float const dx = left + (right - left - span.width) / 2.0f;
+                float const dy = span.under ? from_baseline + set.offset : from_baseline - set.offset - set.height;
+                shift_fragment(set.box, dx, dy);
+                shift_recorded(set.since, set.until, dx, dy);
+                float const stood = set.box.y;
+                mark_positioned(set.box, *span.style, content_width, block_rtl, containing_height);
+                if (!line_over_at_block_start(frame_mode))
+                    shift_fragment(set.box, 0, 2 * (stood - set.box.y));
+                annotation_children.push_back({ set.run, out.children.size() });
+                out.children.push_back(std::move(set.box));
             }
             // The inline boxes that ran along this line: a box still open at
             // its end stops here and opens again on the next, as CSS 2.1
@@ -9532,6 +10443,10 @@ struct Layouter {
                     for (std::size_t i = child_from[k]; i < child_to[k]; ++i)
                         out.children.links()[i].shift(dx, dy);
                 }
+                for (AnnotationChild const& set : annotation_children) {
+                    if (run.depth < set.run.boxes && set.run.from >= from && set.run.to <= to)
+                        out.children.links()[set.child].shift(dx, dy);
+                }
                 // The boxes inside this one have their fragments past the
                 // line's own entries, so they are shifted by name. A box is
                 // inside this one when it stood deeper and its entries are
@@ -9641,6 +10556,10 @@ struct Layouter {
                                 children.push_back(i);
                         }
                     }
+                    for (AnnotationChild const& set : annotation_children) {
+                        if (run.depth < set.run.boxes && set.run.from >= from && set.run.to <= to && !claimed_child[set.child - children_before])
+                            children.push_back(set.child);
+                    }
                     // The boxes inside this one are past the line's entries,
                     // so they join by name — with whatever they have already
                     // packed inside them.
@@ -9683,6 +10602,9 @@ struct Layouter {
                 box.from = 0; // it starts the next line at its left edge
                 box.opened_here = false;
             }
+            ruby_runs.clear();
+            for (RubyRun& run : ruby_open)
+                run.from = 0;
             // A line that would straddle a break starts below it, and when
             // fewer of the paragraph's lines than `orphans` would stay
             // above it, those go below with it — as they do when the line
@@ -9729,7 +10651,8 @@ struct Layouter {
             children_after_line = out.children.size();
             floats_after_line = floats.floats.size();
             ++lines_here;
-            lines_end = LinesEnd { out.runs.size(), out.children.size(), out.lines.size(), y, out.last_baseline };
+            // (The room of the annotations under it is the line's.)
+            lines_end = LinesEnd { out.runs.size(), out.children.size(), out.lines.size(), y + std::max(0.0f, line_owed - room_below), out.last_baseline };
             // The clamp point right behind this line: what comes between, out
             // of the flow, is after it.
             if (LineClamp* const clamp = clamping(); clamp && !clamp->finding && !clamp->passed && clamp->ends_line && clamp->lines == clamp->last_line) {
@@ -10107,7 +11030,7 @@ struct Layouter {
             if (opportunity && hyphen_overflows(index))
                 return;
             opportunity = Opportunity { index, line.size(), line_width, open_boxes, box_runs.size(),
-                line_absolutes.size() };
+                line_absolutes.size(), ruby_open, ruby_runs.size() };
         };
         // Ends the line in front of an item it has no room for, when a line
         // may end there. When none may, and the line could end at an
@@ -10140,6 +11063,8 @@ struct Layouter {
                     open_boxes = opportunity->open_boxes;
                     box_runs.resize(opportunity->box_runs);
                     line_absolutes.resize(opportunity->absolutes);
+                    ruby_open = opportunity->ruby_open;
+                    ruby_runs.erase(ruby_runs.begin() + static_cast<std::ptrdiff_t>(opportunity->ruby_runs), ruby_runs.end());
                     hyphenate_line_end();
                     flush_line();
                     return again;
@@ -10281,11 +11206,49 @@ struct Layouter {
                 }
                 continue;
             }
+            if (item.kind == InlineItem::Kind::RubyStart) {
+                note_opportunity(index);
+                if (allow_wrap && ruby_open.empty() && !line.empty() && past_line_end(line_width + item.ruby->width)) {
+                    if (std::optional<std::size_t> const again = end_line_before(index)) {
+                        index = *again - 1;
+                        continue;
+                    }
+                }
+                ruby_open.push_back(RubyRun { item.ruby.get(), line.size(), 0, open_boxes.size() });
+                continue;
+            }
+            if (item.kind == InlineItem::Kind::RubyEnd) {
+                if (ruby_open.empty())
+                    continue;
+                RubyRun run = ruby_open.back();
+                ruby_open.pop_back();
+                if (run.set)
+                    continue;
+                // An empty base holds its line open.
+                if (run.from >= line.size()) {
+                    Placed held({}, item.style, false, 0, item.element);
+                    held.box_edge = true;
+                    held.aligned = item.aligned;
+                    place(std::move(held));
+                }
+                run.to = line.size();
+                ruby_runs.push_back(run);
+                continue;
+            }
+            if (item.kind == InlineItem::Kind::Gap) {
+                Placed gap({}, item.style, false, item.gap, item.element);
+                gap.box_edge = true;
+                gap.aligned = item.aligned;
+                place(std::move(gap));
+                line_width += item.gap;
+                continue;
+            }
             if (item.kind == InlineItem::Kind::SoftBreak) {
                 // A block inside inline content: what came before it is the
                 // last line of an anonymous block of its own.
                 if (!line.empty())
                     flush_line(true);
+                settle_owed();
                 continue;
             }
             if (item.kind == InlineItem::Kind::HardBreak) {
@@ -10304,7 +11267,9 @@ struct Layouter {
                 if (plaintext)
                     paragraph_rtl = paragraph_from(index + 1);
                 if (item.clear != css::Clear::None) {
+                    float const reached = y + line_owed;
                     y = floats.cleared_y(item.clear, y);
+                    line_owed = std::max(0.0f, reached - y);
                     end_clear = item.clear;
                     start_line();
                 }
@@ -10722,6 +11687,10 @@ struct Layouter {
             }
             box_runs.clear();
         }
+        // (What is under the last line of a block may stand in the padding
+        // below it, css-ruby-1 §3.4: `room_below`.)
+        line_owed = std::max(0.0f, line_owed - room_below);
+        settle_owed();
         // Widows: fewer lines below the paragraph's last break than it asks
         // for take some from above it, so long as `orphans` stay there.
         if (fragmenting() && lines_made.size() > 1) {
@@ -10978,8 +11947,9 @@ struct Layouter {
     // block-level descendant, or a block-level generated box of its own.
     bool splits_around_blocks(dom::Element const& element, ComputedStyle const& style) const
     {
+        // (An annotation is a box of its own beside the line.)
         if (is_block_level(style) || is_widget(element) || shows_replaced(element) || is_atomic_inline(style)
-            || element.is_html("br"))
+            || element.is_html("br") || style.ruby_role == css::RubyRole::Text || style.ruby_role == css::RubyRole::TextContainer)
             return false;
         auto const block_in_flow = [](css::GeneratedBox const* box) {
             return box && !is_contents(box->style) && !box->style.out_of_flow() && !is_floating(box->style)
@@ -13480,7 +14450,7 @@ struct Layouter {
             apply_first_letter(items, style);
             auto const lay = [&](Box& into, float top) {
                 return layout_lines(items, style, content_x, top, content_width, into, floats, list_depth,
-                    containing_height, true, std::numeric_limits<float>::infinity(), trim);
+                    containing_height, true, std::numeric_limits<float>::infinity(), trim, std::max(0.0f, resolve(style.padding_bottom, 0)));
             };
             if (!by_tokens())
                 return lay(fragment, content_y);
@@ -13656,7 +14626,8 @@ struct Layouter {
             bool const opens = first_in_flow;
             auto const lay = [&](Box& into, float top) {
                 return layout_lines(pending_inline, style, content_x, top, content_width, into, floats, list_depth,
-                    containing_height, opens, std::numeric_limits<float>::infinity(), run_trim);
+                    containing_height, opens, std::numeric_limits<float>::infinity(), run_trim,
+                    last ? std::max(0.0f, resolve(style.padding_bottom, 0)) : 0.0f);
             };
             float const height = by_tokens()
                 ? lines_in_column(anonymous, resuming ? resume_at->line : 0, anonymous.y, style, item, stopped, lay)
@@ -14534,6 +15505,18 @@ struct Layouter {
             options.inside_marker = marker_text(style, style.list_item_value);
     }
 
+    // Where the first line in a box, or in the boxes in it, has its baseline.
+    static std::optional<float> first_line_baseline(Box const& box)
+    {
+        if (!box.lines.empty())
+            return box.lines.front().baseline;
+        for (BoxLink const& child : box.children.links()) {
+            if (std::optional<float> const found = first_line_baseline(*child))
+                return *found + child.dy();
+        }
+        return std::nullopt;
+    }
+
     void hang_item_marker(Box& box, ComputedStyle const& style, dom::Element const& element) const
     {
         if (style.display == Display::ListItem && style.list_style_position != css::ListStylePosition::Inside)
@@ -14644,9 +15627,26 @@ struct Layouter {
         float const x = style.direction == css::Direction::Rtl
             ? item_fragment.x + item_fragment.width + text_gap
             : item_fragment.x - width - text_gap;
-        item_fragment.runs.insert(item_fragment.runs.begin(),
-            TextRun { x, baseline, std::move(marker), &drawn, item_fragment.element, &fonts_for(drawn),
-                width });
+        std::vector<TextRun> runs;
+        float stands_at = baseline;
+        if (drawn.text_emphasis) {
+            // Marked as the text beside it is, on the line its marks lowered.
+            if (item_fragment.first_baseline)
+                stands_at = *item_fragment.first_baseline;
+            else if (std::optional<float> const first = first_line_baseline(item_fragment))
+                stands_at = *first;
+            std::map<ComputedStyle const*, ComputedStyle const*> made_styles;
+            std::shared_ptr<text::ShapedText const> const shaped
+                = fonts_for(drawn).builtin_alone() ? nullptr : fonts_for(drawn).shape(marker, shaping_for(drawn, false, true));
+            text::FaceMetrics const letters = fonts_for(drawn).primary().metrics(drawn.font_size);
+            for (TextRun& mark : emphasis_marks(marker, drawn, item_fragment.element, shaped.get(), x, width, made_styles)) {
+                float const top = css::emphasis_over(drawn) ? stands_at - letters.ascent - mark.style->font_size : stands_at + letters.descent;
+                mark.baseline_y = top + ascent_in_line(*mark.style);
+                runs.push_back(std::move(mark));
+            }
+        }
+        runs.insert(runs.begin(), TextRun { x, stands_at, std::move(marker), &drawn, item_fragment.element, &fonts_for(drawn), width });
+        item_fragment.runs.insert(item_fragment.runs.begin(), std::make_move_iterator(runs.begin()), std::make_move_iterator(runs.end()));
     }
 
     // --- Floats -----------------------------------------------------------------
@@ -14698,19 +15698,34 @@ struct Layouter {
         float line = indent;
         float first = indent; // what the first piece on the first line carries besides itself
         float pending_space = 0;
+        std::size_t in_ruby = 0;
+        float ruby_from = 0;
+        // What stands on the line since the last place it may end: the
+        // pieces of text that keeps its lines whole (white-space: nowrap)
+        // are as wide together as their line.
+        float held = 0;
+        float held_space = 0;
         auto const add = [&](float width) {
             if (line > 0)
                 line += pending_space;
             pending_space = 0;
             line += width;
+            held += width;
         };
-        // The narrowest line a piece asks for: the piece, and the indent
-        // when it is the first of the block.
+        // The narrowest line a piece asks for: the piece, what it cannot be
+        // parted from, and the indent when it is the first of the block.
         auto const narrowest = [&](float width) {
-            result.min = std::max(result.min, width + first);
-            first = 0;
+            result.min = std::max(result.min, held + width + first);
         };
         for (InlineItem const& item : items) {
+            if (item.break_before) {
+                held = 0;
+                held_space = 0;
+                first = 0;
+            } else if (held_space > 0 && item.kind != InlineItem::Kind::Space) {
+                held += held_space;
+                held_space = 0;
+            }
             switch (item.kind) {
             case InlineItem::Kind::Word: {
                 bool const shapes = !fonts_for(*item.style).builtin_alone();
@@ -14737,8 +15752,11 @@ struct Layouter {
                 // slice the word anywhere, and its slices count here: the
                 // narrowest line is one glyph. break-word slices the same
                 // but does not count (css-text-3 §5.5).
-                bool const anywhere = item.style->overflow_wrap == css::OverflowWrap::Anywhere
-                    || item.style->word_break == css::WordBreak::BreakWord;
+                bool const anywhere = (item.style->overflow_wrap == css::OverflowWrap::Anywhere
+                                          || item.style->word_break == css::WordBreak::BreakWord)
+                    && mode != WhiteSpace::NoWrap && mode != WhiteSpace::Pre;
+                if (anywhere)
+                    held = 0;
                 float piece = width - hang;
                 // A piece that hyphenates after itself ends its line with the
                 // hyphen, which the narrowest line has to hold as well.
@@ -14767,10 +15785,14 @@ struct Layouter {
                 }
                 narrowest(piece);
                 add(width);
+                if (anywhere)
+                    held = 0;
                 break;
             }
             case InlineItem::Kind::Space:
                 pending_space += measure(*item.style, item.text);
+                if (held > 0)
+                    held_space = pending_space;
                 break;
             case InlineItem::Kind::BoxStart:
             case InlineItem::Kind::BoxEnd: {
@@ -14781,11 +15803,23 @@ struct Layouter {
                 float const edge
                     = inline_edge(*item.style, item.kind == InlineItem::Kind::BoxStart, 0);
                 if (edge != 0) {
-                    result.min = std::max(result.min, edge + first);
+                    narrowest(edge);
                     add(edge);
                 }
                 break;
             }
+            case InlineItem::Kind::RubyStart:
+                // Its base and its annotation are on one line together.
+                if (in_ruby++ == 0)
+                    ruby_from = line + (line > 0 ? pending_space : 0.0f);
+                break;
+            case InlineItem::Kind::RubyEnd:
+                if (in_ruby > 0 && --in_ruby == 0)
+                    narrowest(std::max(0.0f, line - ruby_from));
+                break;
+            case InlineItem::Kind::Gap:
+                add(item.gap);
+                break;
             case InlineItem::Kind::Absolute:
                 break; // takes no room
             case InlineItem::Kind::HardBreak:
@@ -14809,6 +15843,14 @@ struct Layouter {
             case InlineItem::Kind::Float:
             case InlineItem::Kind::Block: {
                 Intrinsic const box = block_intrinsic(*item.element, *item.style);
+                if (item.kind == InlineItem::Kind::Float) {
+                    // Beside the line, wherever that ends.
+                    float const line_held = std::exchange(held, 0.0f);
+                    narrowest(box.min);
+                    add(box.max);
+                    held = line_held;
+                    break;
+                }
                 narrowest(box.min);
                 add(box.max);
                 break;
@@ -20304,6 +21346,7 @@ struct Layouter {
     // The columns a multi-column container's flow is being laid out into,
     // innermost last (Fragmentainers).
     mutable std::vector<Fragmentainers> fragmentation = {};
+    mutable std::size_t ruby_segments = 0; // counted, to tell them apart (RubySpan::segment)
     // How many boxes asking not to be broken stand around what is being
     // laid out: no break is planned inside one (css-break-3 §4.4 rule 2).
     mutable int unbroken_asked = 0;
@@ -20656,6 +21699,114 @@ Box* box_of(Box& within, dom::Element const& element)
 // The tree readers get, made once from the one layout built: every box
 // where its links' moves put it. A box nothing else holds (no kept result
 // shares it) is moved, not copied.
+// text-decoration-inset (css-text-decor-4 §2.8): a box's lines are drawn from
+// the start of its text to the end of it, less the inset at either end; where
+// it is broken over several lines each end is on one of them alone, or on
+// every one of them when its breaks are cloned. A percentage is of the whole
+// length it decorates.
+void settle_insets(Fragment& root)
+{
+    struct Part {
+        TextRun* run;
+        css::Decoration const* decoration;
+        std::size_t at; // among the run's decorations
+        float low; // along the line, growing the way a left-to-right one reads
+        float high;
+        float low_text; // less the spaces skipped at the ends
+        float high_text;
+    };
+    std::map<void const*, std::map<std::uint32_t, std::vector<Part>>> boxes;
+    std::map<TextRun*, std::shared_ptr<RunDecor>> made;
+    std::vector<std::shared_ptr<std::vector<css::Decoration>>> lists;
+    auto const gather = [&](auto const& self, Fragment& box) -> void {
+        for (TextRun& run : box.runs) {
+            if (!run.decor || run.decor->boxes.empty())
+                continue;
+            auto const list = std::make_shared<std::vector<css::Decoration>>(run.style->all_decorations());
+            lists.push_back(list);
+            auto const own = std::make_shared<RunDecor>(*run.decor);
+            own->drawn.assign(list->size(), RunDecor::Stretch { 0, run.width });
+            made.emplace(&run, own);
+            bool const up = css::inline_runs_up(run.mode);
+            float const low = up ? -(run.x + run.width) : run.x;
+            float low_text = low;
+            float high_text = low + run.width;
+            for (RunDecor::Stretch const& skip : own->skips) {
+                if (skip.from <= 0.01f)
+                    low_text = std::max(low_text, low + skip.to);
+                if (skip.to >= run.width - 0.01f)
+                    high_text = std::min(high_text, low + skip.from);
+            }
+            for (std::size_t i = 0; i < list->size() && i < own->boxes.size(); ++i) {
+                if ((*list)[i].inset)
+                    boxes[own->boxes[i]][run.line].push_back({ &run, &(*list)[i], i, low, low + run.width, low_text, high_text });
+            }
+        }
+        for (Fragment& child : box.children)
+            self(self, child);
+    };
+    gather(gather, root);
+    // A block of another writing mode inside a box parts its lines: those to
+    // either side of it, and its own, each have both their ends.
+    std::vector<std::map<std::uint32_t, std::vector<Part>>> sections;
+    for (auto& [box, lines] : boxes) {
+        std::optional<css::WritingMode> mode;
+        for (auto& [number, parts] : lines) {
+            if (mode != parts.front().run->mode)
+                sections.emplace_back();
+            mode = parts.front().run->mode;
+            sections.back().emplace(number, std::move(parts));
+        }
+    }
+    for (auto& lines : sections) {
+        css::Decoration const& decoration = *lines.begin()->second.front().decoration;
+        struct Extent {
+            float low = std::numeric_limits<float>::infinity();
+            float high = -std::numeric_limits<float>::infinity();
+        };
+        std::map<std::uint32_t, Extent> extents;
+        float whole = 0;
+        for (auto const& [number, parts] : lines) {
+            Extent& extent = extents[number];
+            for (Part const& part : parts) {
+                if (part.high_text <= part.low_text)
+                    continue; // spaces alone
+                extent.low = std::min(extent.low, part.low_text);
+                extent.high = std::max(extent.high, part.high_text);
+            }
+            whole += std::max(0.0f, extent.high - extent.low);
+        }
+        for (auto& [number, parts] : lines) {
+            Extent const extent = extents[number];
+            if (extent.high <= extent.low)
+                continue;
+            float const along = decoration.cloned ? extent.high - extent.low : whole;
+            // `auto` is enough to part the lines of two names side by side.
+            float const automatic = std::max(1.0f, decoration.font_size / 8);
+            bool const starts = decoration.cloned || number == lines.begin()->first;
+            bool const ends = decoration.cloned || number == lines.rbegin()->first;
+            float const start = !starts ? 0.0f : decoration.inset->automatic ? automatic : resolve(decoration.inset->start, along);
+            float const end = !ends ? 0.0f : decoration.inset->automatic ? automatic : resolve(decoration.inset->end, along);
+            float const low = extent.low + (decoration.rtl ? end : start);
+            float const high = extent.high - (decoration.rtl ? start : end);
+            // The runs at either end draw what is past the text there.
+            float least = std::numeric_limits<float>::infinity();
+            float most = -std::numeric_limits<float>::infinity();
+            for (Part const& part : parts) {
+                least = std::min(least, part.low);
+                most = std::max(most, part.high);
+            }
+            for (Part const& part : parts) {
+                float const from = part.low <= least ? low : std::max(low, part.low);
+                float const to = part.high >= most ? high : std::min(high, part.high);
+                made[part.run]->drawn[part.at] = { from - part.low, std::max(from, to) - part.low };
+            }
+        }
+    }
+    for (auto& [run, decor] : made)
+        run->decor = decor;
+}
+
 Fragment materialize(Box&& box, float dx, float dy);
 Fragment materialize(Box const& box, float dx, float dy);
 Fragment materialize(BoxLink&& link, float dx, float dy)
@@ -21291,6 +22442,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         }
     }
     result.root = materialize(std::move(root), 0, 0);
+    settle_insets(result.root);
     // How far each box that scrolls can be moved to show the rest of what
     // is inside it. Before the sticky pass, because a box that sticks does
     // not add to what scrolling can reveal: it is held inside the

@@ -26,6 +26,7 @@ css/css-pseudo/first-letter-allowed-properties.html
 	font should be applied to first-letter pseudo elements.
 	fontFeatureSettings should be applied to first-letter pseudo elements.
 	fontKerning should be applied to first-letter pseudo elements.
+	fontVariationSettings should be applied to first-letter pseudo elements.
 	letterSpacing should be applied to first-letter pseudo elements.
 	margin should be applied to first-letter pseudo elements.
 	opacity should be applied to first-letter pseudo elements.
@@ -130,6 +131,9 @@ css/css-pseudo/first-line-allowed-properties.html
 	fontVariant should be applied to first-line pseudo elements (display:block)
 	fontVariant should be applied to first-line pseudo elements (display:flex)
 	fontVariant should be applied to first-line pseudo elements (display:inline)
+	fontVariationSettings should be applied to first-line pseudo elements (display:block)
+	fontVariationSettings should be applied to first-line pseudo elements (display:flex)
+	fontVariationSettings should be applied to first-line pseudo elements (display:inline)
 	fontWeight should be applied to first-line pseudo elements (display:block)
 	fontWeight should be applied to first-line pseudo elements (display:flex)
 	fontWeight should be applied to first-line pseudo elements (display:inline)
@@ -186,18 +190,25 @@ css/css-pseudo/focus-visible-originating-element.html
 css/css-pseudo/highlight-cascade/highlight-cascade-007.html
 	M span::selection’s font-size is the same as in M span
 	M::selection’s font-size is the same as in M
+	M::selection’s own text-shadow respects M’s font-size
 	U span::selection’s font-size is the same as in U span
+	U span::selection’s own text-decoration-thickness respects U span’s font-size
 	U::selection’s font-size is the same as in U
+	U::selection’s own text-decoration-thickness respects U’s font-size
 	W span::selection’s line-height is the same as in W span
 	W::selection’s line-height is the same as in W
+	W::selection’s own text-shadow respects W’s line-height
 css/css-pseudo/highlight-cascade/highlight-cascade-009.html
+	body ::selection uses its own custom property
 	body ::selection uses the originating custom property
 	div::selection properties are not present on the originating element
+	div::selection uses its own custom property
 	div::selection uses the originating element custom property
 css/css-pseudo/highlight-cascade/highlight-cascade-010.html
 	the custom property receives its initial value from a deferred registration
 css/css-pseudo/highlight-cascade/highlight-cascade-011.html
 	--background-color has no computed value on div::selection
+	div::selection does not inherit custom properties from the highlight parent
 css/css-pseudo/highlight-cascade/highlight-currentcolor-computed-visited.html
 	getComputedStyle() for ::grammar-error at #target1
 	getComputedStyle() for ::grammar-error at #target2
@@ -209,6 +220,9 @@ css/css-pseudo/highlight-cascade/highlight-currentcolor-computed-visited.html
 	getComputedStyle() for ::spelling-error at #target2
 	getComputedStyle() for ::target-text at #target1
 	getComputedStyle() for ::target-text at #target2
+css/css-pseudo/highlight-cascade/highlight-currentcolor-computed.html
+	getComputedStyle() for ::selection at #target1
+	getComputedStyle() for ::selection at #target2
 css/css-pseudo/highlight-cascade/highlight-pseudos-computed-search-text.tentative.html
 	getComputedStyle() for :::search-text should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::search-text( should return an empty CSSStyleDeclaration
@@ -235,6 +249,7 @@ css/css-pseudo/highlight-cascade/highlight-pseudos-computed.html
 	getComputedStyle() for ::highlight(foo)) should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::highlight(foo). should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::highlight(foo): should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection
 	getComputedStyle() for ::selection( should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::selection() should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::selection(foo) should return an empty CSSStyleDeclaration
@@ -253,6 +268,9 @@ css/css-pseudo/highlight-cascade/highlight-pseudos-computed.html
 	getComputedStyle() for ::target-text) should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::target-text. should return an empty CSSStyleDeclaration
 	getComputedStyle() for ::target-text: should return an empty CSSStyleDeclaration
+css/css-pseudo/highlight-cascade/highlight-pseudos-visited-computed-001.html
+	getComputedStyle() for ::selection at #target1
+	getComputedStyle() for ::selection at #target2
 css/css-pseudo/idlharness.html
 	Element includes ChildNode: member names are unique
 	Element includes NonDocumentTypeChildNode: member names are unique
@@ -403,6 +421,8 @@ css/css-pseudo/parsing/marker-supported-properties-in-animation.html
 	Transition of overflow-wrap in ::marker
 	Transition of position in ::marker
 	Transition of text-decoration-skip-ink in ::marker
+	Transition of text-emphasis-position in ::marker
+	Transition of text-emphasis-style in ::marker
 	Transition of text-transform in ::marker
 	Transition of unicode-bidi in ::marker
 	Transition of white-space in ::marker
@@ -456,6 +476,10 @@ css/css-pseudo/parsing/marker-supported-properties.html
 	Property overflow-wrap value 'anywhere' in ::marker
 	Property position value 'absolute' in ::marker
 	Property text-decoration-skip-ink value 'none' in ::marker
+	Property text-emphasis value 'dot rgb(0, 255, 0)' in ::marker
+	Property text-emphasis-color value 'rgb(0, 255, 0)' in ::marker
+	Property text-emphasis-position value 'under left' in ::marker
+	Property text-emphasis-style value 'dot' in ::marker
 	Property text-shadow value 'rgb(0, 255, 0) 1px 2px 3px' in ::marker
 	Property text-transform value 'uppercase' in ::marker
 	Property transition value 'display 1s linear 2s' in ::marker
@@ -527,6 +551,8 @@ css/css-pseudo/pseudo-replaced-elements.html
 	INPUT appearance: none; time
 	VIDEO  
 	VIDEO  true
+css/css-pseudo/selection-universal-shadow-dom.html
+	getComputedStyle() for #target ::selection
 css/css-pseudo/text-selection.html
 	Selection contained in ::before
 	Selection contained in ::before-marker

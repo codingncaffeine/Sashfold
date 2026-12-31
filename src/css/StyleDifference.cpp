@@ -61,10 +61,13 @@ bool same(Shadow const& a, Shadow const& b) { return a == b; }
 bool same(ScrollStyle const& a, ScrollStyle const& b) { return a == b; }
 bool same(OverflowStyle const& a, OverflowStyle const& b) { return a == b; }
 bool same(BlockEllipsis const& a, BlockEllipsis const& b) { return a == b; }
+bool same(EmphasisMark const& a, EmphasisMark const& b) { return a == b; }
+bool same(DecorationInset const& a, DecorationInset const& b) { return a == b; }
 bool same(AnchorStyle const& a, AnchorStyle const& b);
 bool same(DecorationLength const& a, DecorationLength const& b) { return a == b; }
 bool same(Decoration const& a, Decoration const& b) { return a == b; }
 bool same(FontFeature const& a, FontFeature const& b) { return a == b; }
+bool same(text::AxisSetting const& a, text::AxisSetting const& b) { return a == b; }
 bool same(FontVariant const& a, FontVariant const& b) { return a == b; }
 bool same(FilterFunction const& a, FilterFunction const& b) { return a == b; }
 bool same(Transforms const& a, Transforms const& b) { return a == b; }
@@ -581,6 +584,7 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("font_synthesis_small_caps", a.font_synthesis_small_caps, b.font_synthesis_small_caps);
     field("font_synthesis_position", a.font_synthesis_position, b.font_synthesis_position);
     field("font_feature_settings", a.font_feature_settings, b.font_feature_settings);
+    field("font_variation_settings", a.font_variation_settings, b.font_variation_settings);
     field("font_variant", a.font_variant, b.font_variant);
     field("font_language_override", a.font_language_override, b.font_language_override);
     field("language", a.language, b.language);
@@ -600,6 +604,16 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("text_underline_offset", a.text_underline_offset, b.text_underline_offset);
     field("text_underline_position", static_cast<int>(a.text_underline_position), static_cast<int>(b.text_underline_position));
     field("text_decoration_skip_ink", a.text_decoration_skip_ink, b.text_decoration_skip_ink);
+    field("text_decoration_skip_spaces", static_cast<int>(a.text_decoration_skip_spaces), static_cast<int>(b.text_decoration_skip_spaces));
+    field("text_decoration_inset", a.text_decoration_inset, b.text_decoration_inset);
+    field("text_emphasis", a.text_emphasis, b.text_emphasis);
+    field("text_emphasis_color", a.text_emphasis_color, b.text_emphasis_color);
+    field("text_emphasis_position", static_cast<int>(a.text_emphasis_position), static_cast<int>(b.text_emphasis_position));
+    field("ruby_role", a.ruby_role, b.ruby_role);
+    field("ruby_align", a.ruby_align, b.ruby_align);
+    field("ruby_merge", a.ruby_merge, b.ruby_merge);
+    field("ruby_overhang", a.ruby_overhang, b.ruby_overhang);
+    field("ruby_position", a.ruby_position, b.ruby_position);
     field("decorations", a.decorations, b.decorations);
     field("clip", a.clip.has_value(), b.clip.has_value());
     if (!found && a.clip && b.clip && !(*a.clip == *b.clip))

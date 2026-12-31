@@ -658,6 +658,7 @@ FileAPI/idlharness.worker.html
 	Blob interface: operation arrayBuffer()
 	Blob interface: operation bytes()
 	Blob interface: operation slice(optional long long, optional long long, optional DOMString)
+	Blob interface: operation stream()
 	Blob interface: operation text()
 	File interface object length
 	File interface object name
@@ -768,6 +769,7 @@ FileAPI/unicode.any.html
 	Test that unpaired surrogates are replaced by File constructor
 FileAPI/url/cross-global-revoke.sub.html
 	It is not possible to revoke cross-origin blob URLs.
+	It is possible to revoke same-origin blob URLs from a different worker global.
 	It is possible to revoke same-origin blob URLs from different frames.
 FileAPI/url/multi-global-origin-serialization.sub.html
 	Blob URL serialization (specifically the origin) in multi-global situations

@@ -1844,18 +1844,6 @@ void paint_background_and_borders(Context& context, Fragment const& fragment,
 
 // --- Text decorations (css-text-decor-4) ------------------------------------
 
-// Every decoration a run's text wears: those its ancestors propagate to it
-// (§2.1), outermost first, then its own box's.
-std::vector<css::Decoration> decorations_of(ComputedStyle const& style)
-{
-    std::vector<css::Decoration> out;
-    if (style.decorations)
-        out = *style.decorations;
-    if (std::optional<css::Decoration> const own = style.own_decoration())
-        out.push_back(*own);
-    return out;
-}
-
 // The bands a run's decorations draw (DecorationBand, DisplayList.h), the underlines and overlines or the
 // line-throughs (`through`): an `auto` or `from-font` thickness and position
 // from the decorated text's own font, its own lines where it gives them
@@ -1868,13 +1856,45 @@ std::vector<DecorationBand> decoration_bands(TextRun const& run, ComputedStyle c
         return out;
     text::Face const& face = run.fonts->primary();
     text::FaceMetrics const own = face.metrics(style.font_size);
-    text::FaceMetrics const& font = own;
-    for (css::Decoration const& decoration : decorations_of(style)) {
+    text::FaceMetrics font = own;
+    if (style.font_variation_settings) {
+        if (text::TrueTypeFont const* const varied = face.truetype_font(); varied && varied->units_per_em() > 0) {
+            // A variable font's lines at the instance asked for.
+            float const scale = style.font_size / static_cast<float>(varied->units_per_em());
+            auto const delta = [&](char const (&tag)[5]) {
+                std::uint32_t name = 0;
+                for (int i = 0; i < 4; ++i)
+                    name = name << 8 | static_cast<unsigned char>(tag[i]);
+                return varied->metric_delta(name, *style.font_variation_settings) * scale;
+            };
+            font.underline_offset -= delta("undo");
+            font.underline_thickness += delta("unds");
+            font.strikeout_offset += delta("stro");
+            font.strikeout_thickness += delta("strs");
+        }
+    }
+    // Text set down the page has its underline at a side (§2.6): the left
+    // one is where its under edge is, and the overline goes to the other.
+    // (Laid all on its side the text is set as horizontal text is.)
+    bool const sided = (run.mode == css::WritingMode::VerticalRl || run.mode == css::WritingMode::VerticalLr)
+        && style.text_orientation != css::TextOrientation::Sideways;
+    std::vector<css::Decoration> const worn = style.all_decorations();
+    for (std::size_t at = 0; at < worn.size(); ++at) {
+        css::Decoration const& decoration = worn[at];
+        std::optional<DecorationBand::Stretch> drawn;
+        if (decoration.inset && run.decor && at < run.decor->drawn.size())
+            drawn = DecorationBand::Stretch { run.decor->drawn[at].from, run.decor->drawn[at].to };
+        // One thickness and one place all along a line, whatever the size of
+        // the text under it: those of the decorating box's own (§2.3).
+        // A block's lines are those of the inline box its text is all in,
+        // which has the font of the block the line is in.
+        float const box_size = decoration.of_block && run.line_font_size > 0 ? run.line_font_size : decoration.font_size;
+        float const of_box = style.font_size > 0 ? box_size / style.font_size : 1.0f;
         float thickness = 0;
         switch (decoration.thickness.kind) {
         case css::DecorationLength::Kind::Auto:
         case css::DecorationLength::Kind::FromFont:
-            thickness = font.underline_thickness > 0 ? font.underline_thickness : style.font_size / 14.0f;
+            thickness = font.underline_thickness > 0 ? font.underline_thickness * of_box : box_size / 14.0f;
             break;
         case css::DecorationLength::Kind::Length:
         case css::DecorationLength::Kind::Percent:
@@ -1897,7 +1917,7 @@ std::vector<DecorationBand> decoration_bands(TextRun const& run, ComputedStyle c
         float const shift = decoration.on_line_baseline ? -run.root_shift : 0.0f;
         auto const add = [&](std::uint8_t line, float top) {
             out.push_back(DecorationBand { line, top + shift, thickness, extent, decoration.style, decoration.color,
-                decoration.on_line_baseline });
+                decoration.on_line_baseline, drawn });
         };
         if (!through) {
             if (decoration.lines & css::DecorationLine::Underline) {
@@ -1905,19 +1925,22 @@ std::vector<DecorationBand> decoration_bands(TextRun const& run, ComputedStyle c
                 // the font's own position; a given offset is taken from the
                 // under edge or from the baseline instead.
                 float top = 0;
-                if (decoration.position & css::UnderlinePosition::Under)
+                if (sided)
+                    top = (decoration.position & css::UnderlinePosition::Right) ? -own.ascent - extent - offset : own.descent + offset;
+                else if (decoration.position & css::UnderlinePosition::Under)
                     top = own.descent + offset;
-                else if (offset_given)
+                else if (offset_given && !(decoration.position & css::UnderlinePosition::FromFont))
                     top = offset;
                 else
-                    top = font.underline_thickness > 0 ? font.underline_offset : style.font_size / 16.0f + 1.0f;
+                    top = (font.underline_thickness > 0 ? font.underline_offset * of_box : box_size / 16.0f + 1.0f) + offset;
                 add(css::DecorationLine::Underline, top);
             }
             if (decoration.lines & css::DecorationLine::Overline)
                 // Above the decorating box's em box (Firefox's position): one
                 // height across the line however small or raised the text
                 // under it, the band ending where the em box begins.
-                add(css::DecorationLine::Overline, -face.metrics(decoration.font_size).ascent - extent);
+                add(css::DecorationLine::Overline,
+                    sided && (decoration.position & css::UnderlinePosition::Right) ? own.descent : -face.metrics(decoration.font_size).ascent - extent);
         } else if (decoration.lines & css::DecorationLine::LineThrough) {
             // Through the middle of the lower-case letters: the font's
             // strikeout, else half the x-height, else a quarter em.
@@ -2132,8 +2155,22 @@ void draw_vertical_run(Bitmap& onto, DisplayList::GlyphRun const& run, DisplayLi
             return svg::Point { (clockwise ? line - across : line + across) - moved_x, along - moved_y };
         };
         auto const decorate = [&](bool through) {
-            for (DecorationBand const& band : through ? lines.through : lines.under)
-                draw_decoration_band(onto, band, top_along, top_along + length, place, {}, decoration_ink.value_or(band.color));
+            for (DecorationBand const& band : through ? lines.through : lines.under) {
+                // (Measured from the end the line starts at: the lower one
+                // when it runs up the page.)
+                auto const stretch = [&](DecorationBand::Stretch const& of) {
+                    return clockwise ? std::pair { from + of.from, from + of.to } : std::pair { from - of.to, from - of.from };
+                };
+                std::vector<std::pair<float, float>> gaps;
+                if (!through && style.text_decoration_skip_ink != css::SkipInk::None && run.sideways && !(band.from_line_baseline && run.shifted)) {
+                    for (auto const& [a, b] : ink_gaps(style, *shaped, 0, band))
+                        gaps.push_back(stretch({ a, b }));
+                }
+                for (DecorationBand::Stretch const& skip : lines.skips)
+                    gaps.push_back(stretch(skip));
+                auto const [first, last] = band.drawn ? stretch(*band.drawn) : std::pair { top_along, top_along + length };
+                draw_decoration_band(onto, band, first, last, place, gaps, decoration_ink.value_or(band.color));
+            }
         };
         decorate(false);
         float y = from;
@@ -2172,9 +2209,14 @@ std::uint32_t record_run(Context& context, TextRun const& run, std::shared_ptr<t
     recorded.shifted = run.root_shift != 0;
     recorded.vertical = css::is_vertical(run.mode);
     recorded.clockwise = !css::inline_runs_up(run.mode);
+    recorded.sideways = run.mode == css::WritingMode::SidewaysRl || run.mode == css::WritingMode::SidewaysLr;
     if (run.text.empty() || !decorated(style))
         return context.target.add_run(std::move(recorded));
-    DisplayList::Decorations const lines { decoration_bands(run, style, false), decoration_bands(run, style, true) };
+    DisplayList::Decorations lines { decoration_bands(run, style, false), decoration_bands(run, style, true) };
+    if (run.decor) {
+        for (layout::RunDecor::Stretch const& skip : run.decor->skips)
+            lines.skips.push_back({ skip.from, skip.to });
+    }
     return context.target.add_run(std::move(recorded), &lines);
 }
 
@@ -2183,6 +2225,21 @@ DisplayList::Decorations const& lines_of(DisplayList const& list, DisplayList::G
 {
     static DisplayList::Decorations const none;
     return run.decorations == 0 ? none : list.decorations[run.decorations - 1];
+}
+
+// The highlight behind a selected run, as tall as its letters.
+void paint_behind(Context& context, TextRun const& run, bool under_shadows)
+{
+    if (!run.decor || run.decor->behind.a == 0 || run.decor->behind_under_shadows != under_shadows || context.ink_alone)
+        return;
+    text::FaceMetrics const metrics = run.fonts->primary().metrics(run.style->font_size);
+    float const line = run.baseline_y;
+    if (!css::is_vertical(run.mode))
+        context.target.fill_rect(snap(run.x + context.dx, line - metrics.ascent + context.dy, run.width, metrics.ascent + metrics.descent), run.decor->behind);
+    else
+        context.target.fill_rect(snap(line - (css::inline_runs_up(run.mode) ? metrics.ascent : metrics.descent) + context.dx, run.x + context.dy,
+                                     metrics.ascent + metrics.descent, run.width),
+            run.decor->behind);
 }
 
 void paint_vertical_run(Context& context, TextRun const& run)
@@ -2201,6 +2258,7 @@ void paint_vertical_run(Context& context, TextRun const& run)
         context.target.text(recorded, start, baseline_x, *context.ink_alone, true);
         return;
     }
+    paint_behind(context, run, true);
     if (style.text_shadow && !run.text.empty()) {
         float const pad = style.font_size / 3;
         Rect const ink = snap(baseline_x - style.font_size * 1.25f, run.x + context.dy - pad, style.font_size * 2.5f, run.width + 2 * pad);
@@ -2219,6 +2277,7 @@ void paint_vertical_run(Context& context, TextRun const& run)
                 baseline_x + shadow.x - static_cast<float>(area.x), area, shadow.blur, shade);
         }
     }
+    paint_behind(context, run, false);
     context.target.text(recorded, start, baseline_x, style.text_ink(), false);
 }
 
@@ -2287,7 +2346,10 @@ float draw_run(Bitmap* onto, DisplayList::GlyphRun const& run, DisplayList::Deco
                 bool const moved = band.from_line_baseline && run.shifted;
                 if (!through && style.text_decoration_skip_ink != css::SkipInk::None && !moved)
                     gaps = ink_gaps(style, *shaped, left, band);
-                draw_decoration_band(*onto, band, left, left + width, place, gaps, decoration_ink.value_or(band.color));
+                for (DecorationBand::Stretch const& skip : lines.skips)
+                    gaps.emplace_back(left + skip.from, left + skip.to);
+                draw_decoration_band(*onto, band, left + (band.drawn ? band.drawn->from : 0.0f), left + (band.drawn ? band.drawn->to : width), place,
+                    gaps, decoration_ink.value_or(band.color));
             }
         };
         decorate(false);
@@ -2337,6 +2399,17 @@ void play_text_shadow(Bitmap& target, DisplayList const& list, DisplayList::Text
         draw_run(&apart, run, lines_of(list, run), text.left, text.line, opaque, opaque);
     std::vector<float> mask(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.height));
     std::vector<std::uint8_t> const& pixels = apart.pixels();
+    if (shadow.blur <= 0) {
+        // Laid down with the shades text of that color has.
+        for (int y = 0; y < area.height; ++y) {
+            for (int x = 0; x < area.width; ++x) {
+                Color ink = shade;
+                ink.a = static_cast<std::uint8_t>(shade.a * pixels[(static_cast<std::size_t>(y) * static_cast<std::size_t>(area.width) + static_cast<std::size_t>(x)) * 4 + 3] / 255);
+                target.blend_pixel(area.x + x, area.y + y, ink);
+            }
+        }
+        return;
+    }
     for (std::size_t i = 0; i < mask.size(); ++i)
         mask[i] = static_cast<float>(pixels[i * 4 + 3]) / 255.0f;
     if (shadow.blur > 0 && mask.size() <= max_blurred_shadow_pixels)
@@ -2386,6 +2459,7 @@ void paint_whole_run(Context& context, TextRun const& run)
         context.target.text(recorded, start_x, baseline, *context.ink_alone, true);
         return;
     }
+    paint_behind(context, run, true);
     if (style.text_shadow && !run.text.empty()) {
         float width = 0;
         for (text::PlacedGlyph const& glyph : shaped->glyphs)
@@ -2409,6 +2483,7 @@ void paint_whole_run(Context& context, TextRun const& run)
                 baseline + shadow.y - static_cast<float>(area.y), area, shadow.blur, shade);
         }
     }
+    paint_behind(context, run, false);
     context.target.text(recorded, start_x, baseline, color, false);
 }
 
@@ -2420,12 +2495,7 @@ void paint_run(Context& context, TextRun const& run)
             Elisions::Kept const& kept = it->second;
             if (kept.from >= kept.to)
                 return;
-            TextRun part = run;
-            part.text = run.text.substr(kept.from, kept.to - kept.from);
-            part.shaped = layout::shaped_slice(run, kept.from, kept.to);
-            // (A run up the page starts at its lower end.)
-            part.x += run.swapped && run.mode == css::WritingMode::SidewaysLr ? run.width - kept.shift - kept.width : kept.shift;
-            part.width = kept.width;
+            TextRun const part = layout::part_of_run(run, kept.from, kept.to, kept.shift, kept.width);
             paint_whole_run(context, part);
             return;
         }
@@ -7019,6 +7089,15 @@ struct Signer {
             r = mix(r, static_cast<std::uint64_t>(run.mode) | (run.swapped ? 1u << 8 : 0) | (run.placeholder ? 1u << 9 : 0) | static_cast<std::uint64_t>(run.line) << 16);
             for (char32_t const c : run.text)
                 r = mix(r, c);
+            if (run.decor) {
+                for (auto const* const list : { &run.decor->skips, &run.decor->drawn }) {
+                    for (layout::RunDecor::Stretch const& stretch : *list)
+                        r = mix(r, bits(stretch.from) << 32 | bits(stretch.to));
+                }
+                Color const behind = run.decor->behind;
+                r = mix(r, static_cast<std::uint64_t>(behind.r) << 32 | static_cast<std::uint64_t>(behind.g) << 24
+                        | static_cast<std::uint64_t>(behind.b) << 16 | static_cast<std::uint64_t>(behind.a) << 8 | (run.decor->behind_under_shadows ? 1u : 0u));
+            }
             float const run_reach = reach + (run.style ? own_reach(*run.style) : 0) + size;
             // Sideways runs reach along the other axis: the box around them is the bound.
             if (run.mode != css::WritingMode::HorizontalTb)

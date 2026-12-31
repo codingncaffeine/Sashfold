@@ -234,6 +234,8 @@ std::uint32_t Recorder::add_run(DisplayList::GlyphRun run, DisplayList::Decorati
         for (std::vector<DecorationBand> const* const bands : { &decorations->under, &decorations->through }) {
             for (DecorationBand const& band : *bands) {
                 along = std::max(along, 6 * band.thickness);
+                if (band.drawn)
+                    along = std::max({ along, first - band.drawn->from + 6 * band.thickness, band.drawn->to - last + 6 * band.thickness });
                 over = std::min(over, band.top - band.thickness);
                 under = std::max(under, band.top + band.extent + band.thickness);
             }

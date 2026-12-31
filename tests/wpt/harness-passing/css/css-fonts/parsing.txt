@@ -1094,6 +1094,15 @@ css/css-fonts/parsing/font-variant-valid.html
 	e.style['font-variant'] = "titling-caps" should set the property value
 	e.style['font-variant'] = "traditional" should set the property value
 	e.style['font-variant'] = "unicase" should set the property value
+css/css-fonts/parsing/font-variation-settings-computed.html
+	Property font-variation-settings value '"AB@D" 0.5'
+	Property font-variation-settings value '"XHGT" calc(0.4 + 0.3)'
+	Property font-variation-settings value '"wght" 100, "wdth" 200' values should be sorted alphabetically by tag.
+	Property font-variation-settings value '"wght" 100, "wdth" 200, "wght" 300, "wdth" 400' duplicate values should be removed, keeping the rightmost occurrence, and sorted alphabetically by tag.
+	Property font-variation-settings value '"wght" 700'
+	Property font-variation-settings value '"wght" 700, "XHGT" 0.7'
+	Property font-variation-settings value '"wght" 700, "wght" 500' duplicate values should be removed, keeping the rightmost occurrence.
+	Property font-variation-settings value 'normal'
 css/css-fonts/parsing/font-variation-settings-invalid.html
 	e.style['font-variation-settings'] = "'a' 1234" should not set the property value
 	e.style['font-variation-settings'] = "'abcd\\" 123" should not set the property value
@@ -1113,6 +1122,14 @@ css/css-fonts/parsing/font-variation-settings-invalid.html
 	e.style['font-variation-settings'] = "\\"wgt\\" 700" should not set the property value
 	e.style['font-variation-settings'] = "normal, \\"wght\\" 700" should not set the property value
 	e.style['font-variation-settings'] = "wght 700" should not set the property value
+css/css-fonts/parsing/font-variation-settings-valid.html
+	e.style['font-variation-settings'] = "'wght' 1e3, 'slnt' -450.0e-1" should set the property value
+	e.style['font-variation-settings'] = "'wght' 700" should set the property value
+	e.style['font-variation-settings'] = "\\"a cd\\" 0.5" should set the property value
+	e.style['font-variation-settings'] = "\\"ab@d\\" 0.5" should set the property value
+	e.style['font-variation-settings'] = "\\"wght\\" 700" should set the property value
+	e.style['font-variation-settings'] = "\\"wght\\" 700, \\"XHGT\\" 0.7" should set the property value
+	e.style['font-variation-settings'] = "normal" should set the property value
 css/css-fonts/parsing/font-weight-computed.html
 	1 made bolder computes to 400
 	1 made lighter computes to 1

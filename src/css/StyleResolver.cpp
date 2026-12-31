@@ -326,6 +326,15 @@ sup { vertical-align: super; font-size: smaller }
 pre, listing, plaintext, xmp { white-space: pre }
 pre, listing, plaintext, xmp, code, kbd, samp, tt { font-family: monospace }
 nobr { white-space: nowrap }
+ruby { display: ruby }
+rb { display: ruby-base }
+rt { display: ruby-text }
+rtc { display: ruby-text-container }
+rp { display: none }
+ruby, rb, rt, rtc { unicode-bidi: isolate }
+rt, rtc { font-variant-east-asian: ruby; text-emphasis: none; white-space: nowrap; line-height: 1; text-indent: 0 }
+rtc, :not(rtc) > rt { font-size: 50% }
+rtc:lang(zh-TW), :not(rtc) > rt:lang(zh-TW) { font-size: 30% }
 a:link { color: LinkText; text-decoration: underline }
 s, strike, del { text-decoration: line-through }
 u, ins { text-decoration: underline }
@@ -1289,6 +1298,21 @@ std::optional<FontShorthand> split_font_shorthand(std::vector<ComponentValue con
     if (parts.family.empty())
         return std::nullopt;
     return parts;
+}
+
+// Whether what stands before the size is all of it style, variant, weight or
+// width: with one word that is not, the whole shorthand is left out.
+bool leads_font_shorthand(FontShorthand const& parts)
+{
+    for (ComponentValue const* const value : parts.before) {
+        bool const known = is_ident(value, "normal") || is_ident(value, "small-caps") || is_ident(value, "italic") || is_ident(value, "oblique")
+            || is_ident(value, "bold") || is_ident(value, "bolder") || is_ident(value, "lighter")
+            || (value->is_token(Token::Type::Number) && value->token().numeric_value >= 1 && value->token().numeric_value <= 1000)
+            || (value->is_token(Token::Type::Ident) && font_stretch_percent_of(*value));
+        if (!known)
+            return false;
+    }
+    return true;
 }
 
 struct NamedColor {
@@ -6897,7 +6921,7 @@ struct Resolver {
     // ::before, its ::after, its ::first-letter and its ::placeholder — since
     // one selector walk serves all five. Per target and rule: the element (stamp) it last
     // matched and its best matching selector for that element.
-    static constexpr int target_count = 10;
+    static constexpr int target_count = 11;
     // The marks are kept per rule set: the document's, and one for each
     // kind of shadow tree met (RuleSet::scope_rules).
     struct Scratch {
@@ -7526,6 +7550,8 @@ struct Resolver {
             return is_control_track(selector.control_part) ? 7 : 8;
         case ComplexSelector::PseudoElement::Backdrop:
             return 9;
+        case ComplexSelector::PseudoElement::Selection:
+            return 10;
         }
         return 0;
     }
@@ -8324,7 +8350,7 @@ struct Resolver {
         &ComputedStyle::hyphens, &ComputedStyle::hyphenate_character, &ComputedStyle::line_break,
         &ComputedStyle::overflow_wrap, &ComputedStyle::font_kerning, &ComputedStyle::font_synthesis_weight,
         &ComputedStyle::font_synthesis_style, &ComputedStyle::font_synthesis_small_caps,
-        &ComputedStyle::font_synthesis_position, &ComputedStyle::font_feature_settings, &ComputedStyle::font_variant, &ComputedStyle::font_language_override,
+        &ComputedStyle::font_synthesis_position, &ComputedStyle::font_feature_settings, &ComputedStyle::font_variation_settings, &ComputedStyle::font_variant, &ComputedStyle::font_language_override,
         &ComputedStyle::language, &ComputedStyle::text_transform, &ComputedStyle::text_shadow, &ComputedStyle::list_style_type,
         &ComputedStyle::list_style_position, &ComputedStyle::list_style_image, &ComputedStyle::quotes, &ComputedStyle::custom, &ComputedStyle::visibility,
         &ComputedStyle::pointer_events, &ComputedStyle::pointer_events_keyword, &ComputedStyle::image_rendering, &ComputedStyle::image_orientation_none, &ComputedStyle::image_resolution, &ComputedStyle::cursor, &ComputedStyle::inert, &ComputedStyle::border_collapse, &ComputedStyle::border_spacing_horizontal,
@@ -8336,7 +8362,9 @@ struct Resolver {
         &ComputedStyle::color_interpolation_filters, &ComputedStyle::shape_rendering, &ComputedStyle::text_rendering,
         &ComputedStyle::text_anchor, &ComputedStyle::paint_order, &ComputedStyle::marker_start, &ComputedStyle::marker_mid,
         &ComputedStyle::marker_end, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
-        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::block_ellipsis, &ComputedStyle::orphans,
+        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::text_decoration_skip_spaces, &ComputedStyle::text_emphasis,
+        &ComputedStyle::text_emphasis_color, &ComputedStyle::text_emphasis_position, &ComputedStyle::ruby_align, &ComputedStyle::ruby_merge,
+        &ComputedStyle::ruby_overhang, &ComputedStyle::ruby_position, &ComputedStyle::block_ellipsis, &ComputedStyle::orphans,
         &ComputedStyle::widows, &ComputedStyle::color_scheme, &ComputedStyle::dark_scheme>;
 
     // Inherited properties flow in from the parent; the rest start at
@@ -8469,6 +8497,8 @@ struct Resolver {
             table.push_back({ property.name, false, property.copy, 0 });
         for (OverflowPropertyCopy const& property : overflow_property_copies())
             table.push_back({ property.name, property.inherited, property.copy, 0 });
+        for (TextDecorPropertyCopy const& property : text_decor_property_copies())
+            table.push_back({ property.name, property.inherited, property.copy, 0 });
         for (AnchorPropertyCopy const& property : anchor_property_copies())
             table.push_back({ property.name, property.inherited, property.copy, 0 });
         // Each timeline property by itself: the others keep what they have.
@@ -8510,6 +8540,7 @@ struct Resolver {
                 [](S& to, S const& from) {
                     to.display = from.display;
                     to.grid_lanes = from.grid_lanes;
+                    to.ruby_role = from.ruby_role;
                 },
                 0 },
             { "width", false, [](S& to, S const& from) { to.width = from.width; }, 0 },
@@ -9059,6 +9090,7 @@ struct Resolver {
                     to.font_stretch = from.font_stretch;
                     to.font_variant = from.font_variant;
                     to.font_feature_settings = from.font_feature_settings;
+                    to.font_variation_settings = from.font_variation_settings;
                     to.font_kerning = from.font_kerning;
                     to.font_language_override = from.font_language_override;
                 },
@@ -9144,6 +9176,8 @@ struct Resolver {
                 0 },
             { "font-feature-settings", true,
                 [](S& to, S const& from) { to.font_feature_settings = from.font_feature_settings; }, 0 },
+            { "font-variation-settings", true,
+                [](S& to, S const& from) { to.font_variation_settings = from.font_variation_settings; }, 0 },
             { "font-variant", true, [](S& to, S const& from) { to.font_variant = from.font_variant; }, 0 },
             { "font-language-override", true,
                 [](S& to, S const& from) { to.font_language_override = from.font_language_override; }, 0 },
@@ -9281,7 +9315,7 @@ struct Resolver {
                     || property.name == "list-style" || property.name == "-webkit-transform"
                     || property.name == "animation" || property.name == "transition"
                     || property.name == "overflow-x" || property.name == "overflow-y"
-                    || property.name == "text-decoration")
+                    || property.name == "text-decoration" || property.name == "text-emphasis")
                     continue;
                 // css-cascade-5 §3.2: `all` is every property but these two.
                 if (property.name == "direction" || property.name == "unicode-bidi")
@@ -10405,6 +10439,22 @@ struct Resolver {
         return family == "box-shadow" || family == "float" || family == "initial-letter";
     }
 
+    // The properties that apply to a highlight (css-pseudo-4 §3.2): the
+    // colors, the decorations and the shadows. Custom properties apply.
+    static bool applies_to_highlight(std::string_view written)
+    {
+        std::string name(written);
+        for (char& c : name)
+            c = static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
+        for (std::string_view const one : { "color", "background", "background-color", "text-shadow", "text-underline-position", "text-underline-offset",
+                 "stroke-color", "fill-color", "stroke-width", "stroke", "fill", "-webkit-text-fill-color", "-webkit-text-stroke-color",
+                 "-webkit-text-stroke-width", "-webkit-text-stroke" }) {
+            if (name == one)
+                return true;
+        }
+        return name.starts_with("--") || name.starts_with("text-decoration") || name.starts_with("text-emphasis");
+    }
+
     // The properties that apply to ::marker (css-lists-3 §3.1.1): the font
     // and text ones that shape its text, its color, its content, its
     // direction and bidi, the counters, animations and transitions. Its box
@@ -10475,6 +10525,8 @@ struct Resolver {
                 if ((target == 3 || target == 5) && !applies_to_first_line_or_letter(declaration.name, target == 3))
                     continue;
                 if (target == 6 && !applies_to_marker(declaration.name))
+                    continue;
+                if (target == 10 && !applies_to_highlight(declaration.name))
                     continue;
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
@@ -11079,7 +11131,7 @@ struct Resolver {
                 } else if (is_font) {
                     // The shorthand's size goes first too; its other parts follow in apply().
                     if (std::optional<FontShorthand> const parts
-                        = split_font_shorthand(significant(declaration.value))) {
+                        = split_font_shorthand(significant(declaration.value)); parts && leads_font_shorthand(*parts)) {
                         Declaration size_only;
                         size_only.name = "font-size";
                         size_only.value.push_back(*parts->size);
@@ -11396,6 +11448,14 @@ struct Resolver {
                 break;
             }
         }
+        // css-ruby-1 §2.1: a part of a ruby that is blockified is a block and
+        // no part of one; a ruby is a block ruby.
+        if (style.ruby_role != RubyRole::None && style.ruby_role != RubyRole::Ruby
+            && (style.display != Display::Inline || style.floating != Float::None)) {
+            style.ruby_role = RubyRole::None;
+            if (style.display == Display::Inline)
+                style.display = Display::Block;
+        }
         // Where decorations an inline box declares are drawn: at the line's
         // baseline unless it or an inline box around it is moved off it.
         style.raised_inline = style.display == Display::Inline
@@ -11403,11 +11463,11 @@ struct Resolver {
                 || (parent.display == Display::Inline && parent.raised_inline));
         // css-text-decor-4 §2.1: decorations reach in-flow children alone,
         // and never the inside of an atomic inline: a float, an absolutely
-        // positioned box and an inline-block start with none of their
+        // positioned box, a ruby annotation and an inline-block start with none of their
         // ancestors' (their own still decorate their text).
         if (style.out_of_flow() || style.floating != Float::None || style.display == Display::InlineBlock
             || style.display == Display::InlineFlex || style.display == Display::InlineGrid
-            || style.display == Display::InlineTable)
+            || style.display == Display::InlineTable || style.ruby_role == RubyRole::Text || style.ruby_role == RubyRole::TextContainer)
             style.decorations = nullptr;
         // What ends a box's CSS animations and transitions: display: none on
         // it or on anything it is in.
@@ -11925,12 +11985,35 @@ struct Resolver {
                     keyword = inline_outer ? "inline-table" : "table";
                 // css-display-3 §2.2: math computes to flow on anything but a
                 // MathML element, and no box here lays MathML out as math.
+                else if (ascii_ci_equals(inner, "ruby")) {
+                    style.display = inline_outer ? Display::Inline : Display::Block;
+                    style.ruby_role = RubyRole::Ruby;
+                    style.webkit_box = false;
+                    style.grid_lanes = false;
+                    return;
+                }
                 else if (ascii_ci_equals(inner, "math"))
                     keyword = inline_outer ? "inline" : "block";
                 else
                     return;
             } else if (ascii_ci_equals(keyword, "math")) {
                 keyword = "inline"; // `math` alone is `inline math`
+            }
+            // The parts of a ruby (css-ruby-1 §2.1): `ruby` alone or with its
+            // outer type, the others by themselves.
+            {
+                static constexpr std::pair<std::string_view, RubyRole> parts[] = { { "ruby", RubyRole::Ruby }, { "ruby-base", RubyRole::Base },
+                    { "ruby-text", RubyRole::Text }, { "ruby-base-container", RubyRole::BaseContainer },
+                    { "ruby-text-container", RubyRole::TextContainer } };
+                for (auto const& [word, role] : parts) {
+                    if (!ascii_ci_equals(keyword, word))
+                        continue;
+                    style.display = Display::Inline;
+                    style.ruby_role = role;
+                    style.webkit_box = false;
+                    style.grid_lanes = false;
+                    return;
+                }
             }
             if (values.size() == 1 && ascii_ci_equals(keyword, "-webkit-flex"))
                 keyword = "flex";
@@ -11941,6 +12024,7 @@ struct Resolver {
             if (values.size() == 1
                 && (ascii_ci_equals(keyword, "-webkit-box") || ascii_ci_equals(keyword, "-webkit-inline-box"))) {
                 style.display = ascii_ci_equals(keyword, "-webkit-box") ? Display::Flex : Display::InlineFlex;
+                style.ruby_role = RubyRole::None;
                 style.webkit_box = true;
                 return;
             }
@@ -11951,6 +12035,7 @@ struct Resolver {
                 if (ascii_ci_equals(keyword, known)) {
                     style.webkit_box = false;
                     style.grid_lanes = false;
+                    style.ruby_role = RubyRole::None;
                 }
             }
             if (ascii_ci_equals(keyword, "none"))
@@ -14582,6 +14667,7 @@ struct Resolver {
             if (small_caps)
                 style.font_variant.caps = FontVariantCaps::SmallCaps;
             style.font_feature_settings = nullptr;
+            style.font_variation_settings = nullptr;
             style.font_kerning = FontKerning::Auto;
             style.font_language_override.clear();
             return;
@@ -15034,6 +15120,10 @@ struct Resolver {
             parse_font_feature_settings(values, style.font_feature_settings);
             return;
         }
+        if (name == "font-variation-settings") {
+            parse_font_variation_settings(values, style.font_variation_settings);
+            return;
+        }
         if (name == "font-variant") {
             parse_font_variant(values, style.font_variant);
             return;
@@ -15408,6 +15498,10 @@ struct Resolver {
                     bit = DecorationLine::LineThrough;
                 else if (is_ident(value, "blink"))
                     bit = DecorationLine::Blink;
+                else if (list.size() == 1 && is_ident(value, "spelling-error"))
+                    bit = DecorationLine::SpellingError;
+                else if (list.size() == 1 && is_ident(value, "grammar-error"))
+                    bit = DecorationLine::GrammarError;
                 if (bit == 0 || (lines & bit))
                     return std::nullopt;
                 lines |= bit;
@@ -15433,22 +15527,17 @@ struct Resolver {
             if (is_ident(value, "auto"))
                 return DecorationLength {};
             if (from_font && is_ident(value, "from-font"))
-                return DecorationLength { DecorationLength::Kind::FromFont, 0 };
+                return DecorationLength { DecorationLength::Kind::FromFont };
             std::optional<LengthPercent> const length = parse_length_percent(*value, context, false);
             if (!length)
                 return std::nullopt;
             switch (length->kind) {
             case LengthPercent::Kind::Px:
-                return DecorationLength { DecorationLength::Kind::Length, length->value };
+                return DecorationLength { DecorationLength::Kind::Length, length->value, 0 };
             case LengthPercent::Kind::Percent:
-                return DecorationLength { DecorationLength::Kind::Percent, length->value };
+                return DecorationLength { DecorationLength::Kind::Percent, length->value, 0 };
             case LengthPercent::Kind::Calc:
-                // A sum of a length and a percentage keeps the percentage
-                // when the length is nothing; otherwise it is resolved here.
-                if (length->value == 0)
-                    return DecorationLength { DecorationLength::Kind::Percent, length->percent };
-                return DecorationLength { DecorationLength::Kind::Length,
-                    length->value + length->percent / 100.0f * context.font_size };
+                return DecorationLength { DecorationLength::Kind::Percent, length->percent, length->value };
             default:
                 return std::nullopt;
             }
@@ -15496,7 +15585,8 @@ struct Resolver {
             bool lines_closed = false; // the line keywords are one run
             for (ComponentValue const* value : values) {
                 bool const line_word = is_ident(value, "none") || is_ident(value, "underline") || is_ident(value, "overline")
-                    || is_ident(value, "line-through") || is_ident(value, "blink");
+                    || is_ident(value, "line-through") || is_ident(value, "blink") || is_ident(value, "spelling-error")
+                    || is_ident(value, "grammar-error");
                 if (line_word) {
                     if (lines_closed)
                         return;
@@ -15906,6 +15996,21 @@ struct Resolver {
         }
         if (name.ends_with("timeline") || name.find("timeline-") != std::string::npos) {
             if (apply_timeline_property(style, name, values))
+                return;
+        }
+        if (name.starts_with("text-") || name.starts_with("ruby-")) {
+            if (apply_text_decor_property(style, name, values,
+                    [&](ComponentValue const& value) { return parse_length_percent(value, context, false); },
+                    [](ComponentValue const& value, ComputedStyle& to) {
+                        if (is_ident(&value, "currentcolor")) {
+                            to.text_emphasis_color.reset();
+                            return true;
+                        }
+                        std::optional<Color> const parsed = parse_color_component(value, to.color);
+                        if (parsed)
+                            to.text_emphasis_color = parsed;
+                        return parsed.has_value();
+                    }))
                 return;
         }
         if (apply_overflow_property(style, name, values,
@@ -17962,6 +18067,41 @@ void set_style_sharing(int mode) { g_style_sharing = mode; }
 // The whole resolution, and the incremental one over it; a friend of
 // StyleSet, which keeps its compiled rules to itself.
 struct Restyler {
+    // Readies a resolver to cascade one element, or its pseudo-elements,
+    // alone, from the styles of the page.
+    static void prepare_for_one(Resolver& resolver, dom::Element const& element, StyleMap const& styles)
+    {
+        // What the cascade reads besides the rules: the root's font size (rem),
+        // and the styles of the element and the elements it is in — the query
+        // containers a rule's @container asks, the box cq units measure. The
+        // ancestor filter is given the identifiers of every element above, in
+        // the flat tree and the node tree both: one it holds that a selector
+        // does not need costs only a test, one it lacks would lose a rule.
+        std::vector<dom::Element const*> chain;
+        for (dom::Node const* node = &element; node; node = dom::flat_parent(*node)) {
+            if (node->is_element())
+                chain.push_back(static_cast<dom::Element const*>(node));
+        }
+        for (dom::Element const* above : chain) {
+            if (auto const it = styles.find(above); it != styles.end())
+                resolver.map.emplace(above, it->second);
+            if (above != &element) {
+                for (std::uint32_t const hash : Resolver::identifier_hashes(*above))
+                    resolver.ancestors.push(hash);
+            }
+        }
+        for (dom::Node const* node = element.parent(); node; node = node->parent()) {
+            if (node->is_element() && std::find(chain.begin(), chain.end(), node) == chain.end()) {
+                for (std::uint32_t const hash : Resolver::identifier_hashes(static_cast<dom::Element const&>(*node)))
+                    resolver.ancestors.push(hash);
+            }
+        }
+        if (!chain.empty()) {
+            if (auto const root = styles.find(chain.back()); root != styles.end())
+                resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
+        }
+    }
+
     static StyleMap resolve_whole(dom::Document const& document, StyleSet const& set, StyleRecord* record, StyleMap const* previous = nullptr)
     {
         set.m_rules->viewport_lengths = 0; // said again by this resolution
@@ -18358,7 +18498,7 @@ ComputedStyle const& perturbed_style_baseline()
                  "flood-opacity: 0.5; lighting-color: rgb(1, 2, 3); vector-effect: non-scaling-stroke; "
                  "aspect-ratio: 2; grid-auto-flow: column; border-color: rgb(13, 14, 15); "
                  "font-variant: no-common-ligatures small-caps historical-forms oldstyle-nums jis78 super; "
-                 "font-feature-settings: \"zero\" 3; font-language-override: \"TRK\"; font-family: monospace; quotes: none; counter-reset: x; "
+                 "font-feature-settings: \"zero\" 3; font-variation-settings: \"wght\" 3; font-language-override: \"TRK\"; font-family: monospace; quotes: none; counter-reset: x; "
                  "counter-increment: x; background-repeat: no-repeat; background-clip: content-box; "
                  "background-origin: content-box; background-size: cover; background-position: 1px 2px; "
                  "background-image: linear-gradient(red, blue); background-attachment: local; "
@@ -18368,6 +18508,9 @@ ComputedStyle const& perturbed_style_baseline()
                  "grid-column-start: 4; grid-column-end: 5; grid-template-columns: 12px; grid-template-rows: 13px; "
                  "grid-template-areas: \"a\"; hyphenate-character: \"=\"; interactivity: inert; isolation: isolate; "
                  "list-style-image: url(perturbed.png); perspective: 14px; text-decoration-skip-ink: none; "
+                 "text-decoration-color: rgb(1, 2, 3); text-decoration-skip-spaces: all; text-decoration-inset: 3px; "
+                 "text-emphasis: open triangle rgb(4, 5, 6); text-emphasis-position: under left; "
+                 "ruby-align: start; ruby-merge: merge; ruby-overhang: spaces; ruby-position: under; "
                  "text-decoration-style: wavy; text-decoration-thickness: 2px; text-overflow: ellipsis; "
                  "text-underline-offset: 3px; text-underline-position: under; user-select: none; "
                  "will-change: transform; content-visibility: hidden; contain-intrinsic-size: 15px 16px; "
@@ -18921,45 +19064,47 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
         target = 6;
     else if (pseudo == "backdrop" && element.in_top_layer())
         target = 9;
+    else if (pseudo == "selection")
+        target = 10;
     else if (ControlPart const part = control_part_named(pseudo); has_control_part(element, part))
         target = is_control_track(part) ? 7 : 8;
     if (target == 0)
         return Resolver::inherited_from(own->second);
     Resolver resolver(*set.m_rules);
-    // What the cascade reads besides the rules: the root's font size (rem),
-    // and the styles of the element and the elements it is in — the query
-    // containers a rule's @container asks, the box cq units measure. The
-    // ancestor filter is given the identifiers of every element above, in
-    // the flat tree and the node tree both: one it holds that a selector
-    // does not need costs only a test, one it lacks would lose a rule.
-    std::vector<dom::Element const*> chain;
-    for (dom::Node const* node = &element; node; node = dom::flat_parent(*node)) {
-        if (node->is_element())
-            chain.push_back(static_cast<dom::Element const*>(node));
-    }
-    for (dom::Element const* above : chain) {
-        if (auto const it = styles.find(above); it != styles.end())
-            resolver.map.emplace(above, it->second);
-        if (above != &element) {
-            for (std::uint32_t const hash : Resolver::identifier_hashes(*above))
-                resolver.ancestors.push(hash);
-        }
-    }
-    for (dom::Node const* node = element.parent(); node; node = node->parent()) {
-        if (node->is_element() && std::find(chain.begin(), chain.end(), node) == chain.end()) {
-            for (std::uint32_t const hash : Resolver::identifier_hashes(static_cast<dom::Element const&>(*node)))
-                resolver.ancestors.push(hash);
-        }
-    }
-    if (!chain.empty()) {
-        if (auto const root = styles.find(chain.back()); root != styles.end())
-            resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
-    }
+    Restyler::prepare_for_one(resolver, element, styles);
     resolver.matching_rules(element);
     ComputedStyle style = resolver.cascade_with(target, element, own->second, false, nullptr);
     if ((target == 1 || target == 2) && style.content.kind == Content::Kind::Normal)
         style.content.kind = Content::Kind::None;
     return style;
+}
+
+std::optional<HighlightStyle> resolve_selection_style(dom::Element const& element, StyleSet const& set, StyleMap const& styles)
+{
+    StylesBeingComputed const computing;
+    for (dom::Node const* node = &element; node; node = dom::flat_parent(*node)) {
+        if (!node->is_element())
+            continue;
+        auto const& at = static_cast<dom::Element const&>(*node);
+        auto const own = styles.find(&at);
+        if (own == styles.end())
+            continue;
+        Resolver resolver(*set.m_rules);
+        Restyler::prepare_for_one(resolver, at, styles);
+        resolver.matching_rules(at);
+        if (resolver.matched_rules[10].empty())
+            continue;
+        HighlightStyle out;
+        for (Resolver::MatchedRule const& matched : resolver.matched_rules[10]) {
+            for (Declaration const& declaration : *matched.rules->rules[matched.rule].declarations) {
+                out.sets_color = out.sets_color || declaration.name == "color" || declaration.name == "-webkit-text-fill-color";
+                out.sets_shadow = out.sets_shadow || declaration.name == "text-shadow";
+            }
+        }
+        out.style = resolver.cascade_with(10, at, own->second, false, nullptr);
+        return out;
+    }
+    return std::nullopt;
 }
 
 std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,

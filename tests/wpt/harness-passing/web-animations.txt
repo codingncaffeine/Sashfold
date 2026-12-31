@@ -285,6 +285,12 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 	font-variant-position (type: discrete) has testAccumulation function
 	font-variant-position: "sub" onto "super"
 	font-variant-position: "super" onto "sub"
+	font-variation-settings (type: discrete) has testAccumulation function
+	font-variation-settings (type: fontVariationSettings) has testAccumulation function
+	font-variation-settings: ""wdth" 1, "wght" 1.1" onto ""wdth" 5"
+	font-variation-settings: ""wdth" 5" onto ""wdth" 1, "wght" 1.1"
+	font-variation-settings: ""wdth" 5" onto "normal"
+	font-variation-settings: "normal" onto ""wdth" 5"
 	gap (type: discrete) has testAccumulation function
 	gap (type: length) has testAccumulation function
 	gap: "200px" onto "normal"
@@ -485,6 +491,12 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 	quotes: ""“" "”" "‘" "’"" onto ""‘" "’" "“" "”""
 	rotate (type: rotateList) has testAccumulation function
 	rotate with different rotation axes
+	ruby-align (type: discrete) has testAccumulation function
+	ruby-align: "center" onto "start"
+	ruby-align: "start" onto "center"
+	ruby-position (type: discrete) has testAccumulation function
+	ruby-position: "over" onto "under"
+	ruby-position: "under" onto "over"
 	scale (type: scaleList) has testAccumulation function
 	scroll-behavior (type: discrete) has testAccumulation function
 	scroll-behavior: "auto" onto "smooth"
@@ -571,6 +583,19 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 	text-decoration-style: "solid" onto "dotted"
 	text-decoration: "overline" onto "underline"
 	text-decoration: "underline" onto "overline"
+	text-emphasis-color (type: color) has testAccumulation function
+	text-emphasis-color supports animating as color of #RGB
+	text-emphasis-color supports animating as color of #RGBa
+	text-emphasis-color supports animating as color of hsl()
+	text-emphasis-color supports animating as color of hsla()
+	text-emphasis-color supports animating as color of rgb() with overflowed  from and to values
+	text-emphasis-color supports animating as color of rgba()
+	text-emphasis-position (type: discrete) has testAccumulation function
+	text-emphasis-position: "over" onto "under left"
+	text-emphasis-position: "under left" onto "over"
+	text-emphasis-style (type: discrete) has testAccumulation function
+	text-emphasis-style: "circle" onto "open dot"
+	text-emphasis-style: "open dot" onto "circle"
 	text-overflow (type: discrete) has testAccumulation function
 	text-overflow: "clip" onto "ellipsis"
 	text-overflow: "ellipsis" onto "clip"
@@ -905,6 +930,12 @@ web-animations/animation-model/animation-types/addition-per-property-001.html
 	font-variant-position (type: discrete) has testAddition function
 	font-variant-position: "sub" onto "super"
 	font-variant-position: "super" onto "sub"
+	font-variation-settings (type: discrete) has testAddition function
+	font-variation-settings (type: fontVariationSettings) has testAddition function
+	font-variation-settings: ""wdth" 1, "wght" 1.1" onto ""wdth" 5"
+	font-variation-settings: ""wdth" 5" onto ""wdth" 1, "wght" 1.1"
+	font-variation-settings: ""wdth" 5" onto "normal"
+	font-variation-settings: "normal" onto ""wdth" 5"
 	gap (type: discrete) has testAddition function
 	gap (type: length) has testAddition function
 	gap: "200px" onto "normal"
@@ -1105,6 +1136,12 @@ web-animations/animation-model/animation-types/addition-per-property-002.html
 	quotes: ""“" "”" "‘" "’"" onto ""‘" "’" "“" "”""
 	rotate (type: rotateList) has testAddition function
 	rotate with different rotation axes
+	ruby-align (type: discrete) has testAddition function
+	ruby-align: "center" onto "start"
+	ruby-align: "start" onto "center"
+	ruby-position (type: discrete) has testAddition function
+	ruby-position: "over" onto "under"
+	ruby-position: "under" onto "over"
 	scale (type: scaleList) has testAddition function
 	scroll-behavior (type: discrete) has testAddition function
 	scroll-behavior: "auto" onto "smooth"
@@ -1191,6 +1228,19 @@ web-animations/animation-model/animation-types/addition-per-property-002.html
 	text-decoration-style: "solid" onto "dotted"
 	text-decoration: "overline" onto "underline"
 	text-decoration: "underline" onto "overline"
+	text-emphasis-color (type: color) has testAddition function
+	text-emphasis-color supports animating as color of #RGB
+	text-emphasis-color supports animating as color of #RGBa
+	text-emphasis-color supports animating as color of hsl()
+	text-emphasis-color supports animating as color of hsla()
+	text-emphasis-color supports animating as color of rgb() with overflowed  from and to values
+	text-emphasis-color supports animating as color of rgba()
+	text-emphasis-position (type: discrete) has testAddition function
+	text-emphasis-position: "over" onto "under left"
+	text-emphasis-position: "under left" onto "over"
+	text-emphasis-style (type: discrete) has testAddition function
+	text-emphasis-style: "circle" onto "open dot"
+	text-emphasis-style: "open dot" onto "circle"
 	text-overflow (type: discrete) has testAddition function
 	text-overflow: "clip" onto "ellipsis"
 	text-overflow: "ellipsis" onto "clip"
@@ -1598,6 +1648,14 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 	font-variant-position uses discrete animation when animating between "sub" and "super" with effect easing
 	font-variant-position uses discrete animation when animating between "sub" and "super" with keyframe easing
 	font-variant-position uses discrete animation when animating between "sub" and "super" with linear easing
+	font-variation-settings (type: discrete) has testInterpolation function
+	font-variation-settings (type: fontVariationSettings) has testInterpolation function
+	font-variation-settings uses discrete animation when animating between ""wdth" 1, "wght" 1.1" and ""wdth" 5" with effect easing
+	font-variation-settings uses discrete animation when animating between ""wdth" 1, "wght" 1.1" and ""wdth" 5" with keyframe easing
+	font-variation-settings uses discrete animation when animating between ""wdth" 1, "wght" 1.1" and ""wdth" 5" with linear easing
+	font-variation-settings uses discrete animation when animating between ""wdth" 5" and "normal" with effect easing
+	font-variation-settings uses discrete animation when animating between ""wdth" 5" and "normal" with keyframe easing
+	font-variation-settings uses discrete animation when animating between ""wdth" 5" and "normal" with linear easing
 	gap (type: discrete) has testInterpolation function
 	gap (type: length) has testInterpolation function
 	gap supports animating as a length
@@ -1855,6 +1913,14 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 	rotate with rotation axes
 	rotate with rotation axes and range over 360 degrees
 	rotate without rotation axes
+	ruby-align (type: discrete) has testInterpolation function
+	ruby-align uses discrete animation when animating between "start" and "center" with effect easing
+	ruby-align uses discrete animation when animating between "start" and "center" with keyframe easing
+	ruby-align uses discrete animation when animating between "start" and "center" with linear easing
+	ruby-position (type: discrete) has testInterpolation function
+	ruby-position uses discrete animation when animating between "under" and "over" with effect easing
+	ruby-position uses discrete animation when animating between "under" and "over" with keyframe easing
+	ruby-position uses discrete animation when animating between "under" and "over" with linear easing
 	scale
 	scale (type: scaleList) has testInterpolation function
 	scale with one unspecified value
@@ -1965,6 +2031,21 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with effect easing
 	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with keyframe easing
 	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with linear easing
+	text-emphasis-color (type: color) has testInterpolation function
+	text-emphasis-color supports animating as color of #RGB
+	text-emphasis-color supports animating as color of #RGBa
+	text-emphasis-color supports animating as color of hsl()
+	text-emphasis-color supports animating as color of hsla()
+	text-emphasis-color supports animating as color of rgb()
+	text-emphasis-color supports animating as color of rgba()
+	text-emphasis-position (type: discrete) has testInterpolation function
+	text-emphasis-position uses discrete animation when animating between "over" and "under left" with effect easing
+	text-emphasis-position uses discrete animation when animating between "over" and "under left" with keyframe easing
+	text-emphasis-position uses discrete animation when animating between "over" and "under left" with linear easing
+	text-emphasis-style (type: discrete) has testInterpolation function
+	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with effect easing
+	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with keyframe easing
+	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with linear easing
 	text-overflow (type: discrete) has testInterpolation function
 	text-overflow uses discrete animation when animating between "clip" and "ellipsis" with effect easing
 	text-overflow uses discrete animation when animating between "clip" and "ellipsis" with keyframe easing

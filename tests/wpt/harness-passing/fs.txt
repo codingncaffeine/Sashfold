@@ -128,6 +128,7 @@ fs/FileSystemFileHandle-cross-primitive-locking.https.tentative.worker.html
 fs/FileSystemFileHandle-getFile.https.any.html
 	getFile() provides a file that can be sliced
 	getFile() returns expected name
+	getFile() returns last modified time
 fs/FileSystemFileHandle-sync-access-handle-lock-modes.https.tentative.worker.html
 	After an access handle in readwrite mode on a file has been closed, can open another access handle in read-only on the same file
 	After an access handle in readwrite mode on a file has been closed, can open another access handle in readwrite on the same file

@@ -275,6 +275,10 @@ css/css-cascade/all-prop-initial-xml.html
 	right
 	rotate
 	row-gap
+	ruby-align
+	ruby-merge
+	ruby-overhang
+	ruby-position
 	rx
 	ry
 	scale
@@ -327,10 +331,15 @@ css/css-cascade/all-prop-initial-xml.html
 	text-box-edge
 	text-box-trim
 	text-decoration-color
+	text-decoration-inset
 	text-decoration-line
 	text-decoration-skip-ink
+	text-decoration-skip-spaces
 	text-decoration-style
 	text-decoration-thickness
+	text-emphasis-color
+	text-emphasis-position
+	text-emphasis-style
 	text-indent
 	text-justify
 	text-orientation
@@ -740,6 +749,8 @@ css/css-cascade/all-prop-revert-layer.html
 	right
 	rotate
 	row-gap
+	ruby-align
+	ruby-position
 	rx
 	ry
 	scale
@@ -789,6 +800,9 @@ css/css-cascade/all-prop-revert-layer.html
 	text-decoration-skip-ink
 	text-decoration-style
 	text-decoration-thickness
+	text-emphasis-color
+	text-emphasis-position
+	text-emphasis-style
 	text-indent
 	text-justify
 	text-orientation
