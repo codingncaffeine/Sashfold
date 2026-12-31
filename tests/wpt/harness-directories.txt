@@ -91,6 +91,7 @@ picture-in-picture
 media-capabilities
 mediasession
 storage
+fs
 permissions
 geolocation
 mediacapture-streams

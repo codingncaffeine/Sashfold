@@ -14,6 +14,7 @@
 #include "js/Runtime.h"
 #include "js/Strings.h"
 #include "layout/ScrollSnap.h"
+#include "storage/FileSystem.h"
 
 #include <array>
 #include <cstdint>
@@ -1163,6 +1164,8 @@ struct Agent {
     // give it one: in memory, shared by the page's frames of that origin and
     // their workers, and ending with the page.
     std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db_storages;
+    // And the files of each such origin (FileSystem.cpp).
+    std::map<std::string, std::shared_ptr<fs::Storage>> file_storages;
 };
 
 // What ties a window a page opened to the page that opened it when each is a
@@ -1928,6 +1931,8 @@ struct Realm::Internals {
     // Made when a script first reaches indexedDB; ending it closes what the
     // realm had open and undoes what it had not committed.
     std::shared_ptr<IdbRealm> indexed_db;
+    bool file_system_loaded = false; // FileSystem.cpp's interfaces are made
+    std::vector<std::weak_ptr<fs::Storage::Open>> open_files; // what the realm has open to write
 
     Internals(Realm& realm, dom::Document& document, net::Url url, HostHooks hooks);
     // A frame's: a realm of its own in its page's agent.
@@ -2255,6 +2260,26 @@ void trace_indexeddb(Realm::Internals const&, js::Tracer&);
 // The storage a realm's indexedDB uses — null at an opaque origin — which
 // the workers it starts are handed.
 std::shared_ptr<idb::Storage> indexeddb_storage(Realm::Internals&);
+// The File System Standard (FileSystem.cpp): its interfaces, promised in a
+// secure context; the realm's origin's files, null where the origin is
+// opaque; what navigator.storage.getDirectory() answers; and the realm's end.
+void install_file_system(Realm::Internals&);
+std::shared_ptr<fs::Storage> file_storage(Realm::Internals&);
+Native origin_directory(Realm::Internals&);
+void close_files(Realm::Internals&);
+// A FileSystemHandle in a message or a database: whose it is and its path,
+// each name after a '/'. Made again in another origin it is nothing.
+struct FileSystemHandleCopy {
+    std::string origin;
+    std::string path;
+    bool file = false;
+};
+std::optional<FileSystemHandleCopy> file_system_handle_copy(Realm::Internals&, js::Object const&);
+std::optional<js::Value> file_system_handle_from_copy(Realm::Internals&, FileSystemHandleCopy const&);
+// Whether the realm is a dedicated worker's (Workers.cpp).
+bool in_dedicated_worker(Realm::Internals const&);
+// Whether the realm is a secure context, as isSecureContext says it (Window.cpp).
+bool secure_context(Realm::Internals const&);
 
 void install_geometry(Realm::Internals&); // Geometry.cpp: DOMPointReadOnly, DOMPoint, DOMMatrixReadOnly, DOMMatrix
 // Canvas.cpp: HTMLCanvasElement's contexts, CanvasRenderingContext2D,

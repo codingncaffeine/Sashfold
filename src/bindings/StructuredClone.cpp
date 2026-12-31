@@ -58,6 +58,7 @@ struct SerializedMessage {
         Transferred, // an entry of the transfer list: made from its data holder
         WasmModule, // a WebAssembly.Module: the compiled module itself, shared
         WasmMemory, // a shared WebAssembly.Memory: its block and type in `wasm_memory`
+        FileSystemHandle, // its origin in `type`, its path in `file_name` (FileSystem.cpp)
     };
     struct Record {
         Kind kind = Kind::Undefined;
@@ -434,6 +435,14 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
         if (std::optional<std::vector<std::uint8_t>> key = crypto_key_copy(object)) {
             std::size_t const index = add(Kind::CryptoKey);
             at(index).bytes = std::move(*key);
+            memory[&object] = index;
+            return index;
+        }
+        if (std::optional<FileSystemHandleCopy> handle = file_system_handle_copy(m_in, object)) {
+            std::size_t const index = add(Kind::FileSystemHandle);
+            at(index).type = std::move(handle->origin);
+            at(index).file_name = std::move(handle->path);
+            at(index).is_file = handle->file;
             memory[&object] = index;
             return index;
         }
@@ -941,6 +950,13 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 made = *key;
                 break;
             }
+            case Kind::FileSystemHandle: {
+                std::optional<js::Value> const handle = file_system_handle_from_copy(target, { record.type, record.file_name, record.is_file });
+                if (!handle)
+                    return deserialization_failed(target);
+                made = *handle;
+                break;
+            }
             case Kind::ImageData: {
                 ImageDataCopy copy;
                 copy.width = static_cast<int>(record.byte_offset);
@@ -1282,7 +1298,7 @@ std::shared_ptr<SerializedMessage const> serialized_from_bytes(std::span<std::ui
     message->records.resize(count);
     for (Record& record : message->records) {
         std::uint8_t const kind = in.u8();
-        if (kind >= static_cast<std::uint8_t>(Kind::Transferred))
+        if (kind >= static_cast<std::uint8_t>(Kind::Transferred) && kind != static_cast<std::uint8_t>(Kind::FileSystemHandle))
             return nullptr;
         record.kind = static_cast<Kind>(kind);
         record.boolean = in.u8() != 0;

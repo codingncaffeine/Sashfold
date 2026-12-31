@@ -699,12 +699,6 @@ bool feature_enabled(Realm::Internals& in, std::string_view feature)
     return mine != "null" && mine == theirs;
 }
 
-bool secure_context(Realm::Internals const& in)
-{
-    net::Url const& url = in.url;
-    return url.scheme == "https" || url.scheme == "file" || url.scheme == "about" || url.host == "localhost";
-}
-
 // The FIDO AppID check (FIDO AppID and Facet Specification §3.1.2) as
 // §10.1.1 runs it, without fetching a trusted facets list: an https AppID
 // whose host is the caller's, or a registrable domain suffix of it.
@@ -1580,7 +1574,7 @@ void install_web_authn(Realm::Internals& in, js::Object& navigator)
 {
     js::Interpreter& interpreter = in.interpreter;
     // Every member here is [SecureContext].
-    if (!secure_context(in))
+    if (!secure_context(in) || in.url.scheme == "data")
         return;
 
     // Credential (Credential Management §2.2).

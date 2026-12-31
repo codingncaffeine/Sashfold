@@ -46,6 +46,9 @@ namespace sashfold {
 class Bitmap; // core/Bitmap.h
 }
 
+namespace sashfold::fs {
+class Storage;
+}
 namespace sashfold::idb {
 class Storage; // storage/IndexedDb.h
 }
@@ -525,6 +528,9 @@ struct HostHooks {
     // of one agent share an in-memory storage per origin, which ends with
     // the page.
     std::function<std::shared_ptr<idb::Storage>(std::string const& origin)> indexed_db;
+    // The same for the files an origin's scripts keep for themselves
+    // (navigator.storage.getDirectory(), storage/FileSystem.h).
+    std::function<std::shared_ptr<fs::Storage>(std::string const& origin)> file_storage;
     // An iframe's document, for a realm of its own in this page's agent: what
     // its srcdoc or src names for the document at `base` under `policy` — or,
     // when `target` is given, what that URL names, the frame navigating there

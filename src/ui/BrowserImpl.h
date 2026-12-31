@@ -51,6 +51,7 @@
 #include "platform/Random.h"
 #include "platform/Tls.h"
 #include "platform/ScriptThread.h"
+#include "storage/FileSystem.h"
 #include "storage/IndexedDb.h"
 #include "text/Face.h"
 #include "text/FontManager.h"
@@ -1813,6 +1814,7 @@ struct Browser::Impl {
     // Every page's IndexedDB storage, one per container and origin (keyed
     // as `storage` is), and the folder their files go under, if any.
     std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db;
+    std::map<std::string, std::shared_ptr<fs::Storage>> file_storages; // and the files its scripts keep
     std::string storage_directory;
     // When each localStorage area last changed, as far as the shell has
     // seen (note_storage_times): its count of changes as last looked at,
@@ -3506,6 +3508,7 @@ struct Browser::Impl {
     static std::string storage_folder_name(std::string_view container, std::string_view origin);
 
     std::shared_ptr<idb::Storage> indexed_db_storage(std::string_view container, std::string_view origin);
+    std::shared_ptr<fs::Storage> file_storage(std::string_view container, std::string_view origin);
 
     std::string storage_json() const;
 

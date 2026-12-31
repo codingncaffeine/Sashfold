@@ -1012,6 +1012,12 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
     // is safe on any thread.
     if (std::shared_ptr<idb::Storage> storage = indexeddb_storage(internals))
         init.hooks.indexed_db = [storage](std::string const&) { return storage; };
+    // And so are its origin's own files.
+    if (std::shared_ptr<fs::Storage> files = file_storage(internals))
+        init.hooks.file_storage = [files](std::string const&) { return files; };
+    // An extension's worker reads what its page may of the sites the
+    // extension was given (the store it asks is safe on any thread).
+    init.hooks.extension_host_access = internals.hooks.extension_host_access;
     if (threads != nullptr) {
         init.hooks.fetch_resource = internals.hooks.worker_fetch;
         // Its own workers get threads of their own too.
@@ -1232,7 +1238,7 @@ constexpr std::string_view shared_names[] = {
     "ByteLengthQueuingStrategy", "CountQueuingStrategy", "TextEncoderStream", "TextDecoderStream",
     "WebSocket", "CloseEvent", "BroadcastChannel", "FileReader", "Crypto", "SubtleCrypto", "CryptoKey",
     "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList",
-    "PerformanceResourceTiming", "Worker",
+    "PerformanceResourceTiming", "Worker", "StorageManager",
 };
 
 // An accessor of one prototype given to another with its getter alone: what
@@ -1265,6 +1271,8 @@ void share_getter(js::Interpreter& interpreter, js::Object& from, js::Object& to
 }
 
 }
+
+bool in_dedicated_worker(Realm::Internals const& in) { return in.worker != nullptr && !in.worker->shared(); }
 
 void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> const& language_globals)
 {
@@ -1330,7 +1338,7 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
     js::Object* const worker_navigator_proto = define_interface(in, "WorkerNavigator", nullptr);
     if (navigator_proto != nullptr) {
         for (std::string_view const member : { "userAgent", "appCodeName", "appName", "appVersion", "platform", "product", "language",
-                 "languages", "onLine", "hardwareConcurrency", "globalPrivacyControl", "locks" })
+                 "languages", "onLine", "hardwareConcurrency", "globalPrivacyControl", "locks", "storage" })
             share_getter(interpreter, *navigator_proto, *worker_navigator_proto, member);
     }
     in.window_values["navigator"] = js::Value::object(interpreter.heap().allocate<PlainPlatformObject>(worker_navigator_proto, in.realm_record));

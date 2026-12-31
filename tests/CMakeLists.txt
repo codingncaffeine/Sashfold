@@ -692,6 +692,9 @@ add_test(NAME shell_session
 add_test(NAME shell_containers
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/containers.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_origin_files
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/origin-files.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_indexeddb
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/indexeddb.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

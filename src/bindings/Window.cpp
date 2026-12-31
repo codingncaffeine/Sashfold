@@ -1030,6 +1030,20 @@ void install_pdf_plugins(Realm::Internals& in, js::Object& navigator_proto)
 
 }
 
+bool secure_context(Realm::Internals const& in)
+{
+    // A worker's is its owner's (a blob: or data: worker's URL says nothing
+    // of it). An extension's pages are secure, and so is this machine itself.
+    net::Url const& url = in.worker != nullptr ? in.origin_url : in.url;
+    bool const secure = url.scheme == "https" || url.scheme == "file" || url.scheme == "chrome-extension" || url.scheme == "moz-extension"
+        || url.host == "localhost" || url.host == "127.0.0.1" || url.host == "[::1]";
+    // A frame is as secure as the page at the top (HTML §8.1.3.2, "secure
+    // context").
+    if (in.worker == nullptr && in.parent_realm != nullptr)
+        return secure_context(*in.parent_realm);
+    return secure || url.scheme == "about" || (url.scheme == "blob" && in.origin_url.scheme == "https");
+}
+
 void install_window(Realm::Internals& in)
 {
     js::Interpreter& interpreter = in.interpreter;
@@ -1146,10 +1160,7 @@ void install_window(Realm::Internals& in)
         return js::Value::boolean(internals_of(interp).hooks.cross_origin_isolated);
     });
     define_getter(in, *global, "isSecureContext", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        // A worker's is its owner's (a blob: or data: worker's URL says nothing of it).
-        Realm::Internals const& internals = internals_of(interp);
-        net::Url const& url = internals.worker != nullptr ? internals.origin_url : internals.url;
-        return js::Value::boolean(url.scheme == "https" || url.scheme == "file" || url.scheme == "about" || url.host == "localhost");
+        return js::Value::boolean(secure_context(internals_of(interp)));
     });
     define_getter(in, *global, "innerWidth", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         HostHooks& hooks = internals_of(interp).hooks;

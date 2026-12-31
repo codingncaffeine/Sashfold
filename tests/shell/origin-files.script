@@ -1,0 +1,18 @@
+# The files an origin's scripts keep for themselves: a page and its worker
+# each add to one at every visit (origin-files.html). They outlive the page
+# and what the shell holds in memory, and a container has files of its own.
+storage-folder
+resize 800 500
+open origin-files.html
+advance 20 20
+assert-title page=v read=v worker=1 same=true unfinished=true directory:Notes: a|b?,file:worker.bin
+
+storage-restart
+open origin-files.html
+advance 20 20
+assert-title page=vv read=vv worker=12 same=true unfinished=true directory:Notes: a|b?,file:worker.bin
+
+new-tab Work
+open origin-files.html
+advance 20 20
+assert-title page=v read=v worker=1 same=true unfinished=true directory:Notes: a|b?,file:worker.bin

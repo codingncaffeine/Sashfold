@@ -3733,6 +3733,27 @@ return {
         readableByteStreamControllerClose(stream.controller);
         return stream.object;
     },
+    writablePrototype() { return WritableStream.prototype; },
+    // A writable stream of an interface that inherits WritableStream's.
+    fileStream(prototype, write, close, abort)
+    {
+        const stream = createWritableStream(() => undefined, write, close, abort, 1, () => 1);
+        ObjectSetPrototypeOf(stream.object, prototype);
+        return stream.object;
+    },
+    // One chunk through a writer that is let go at once.
+    writeOnce(object, chunk)
+    {
+        const stream = writableSlots(object);
+        if (!stream)
+            throw new TypeError_("Illegal invocation");
+        if (isWritableStreamLocked(stream))
+            throw new TypeError_("Cannot write to a stream that already has a writer");
+        const writer = acquireWritableStreamDefaultWriter(stream);
+        const promise = writableStreamDefaultWriterWrite(writer, chunk);
+        writableStreamDefaultWriterRelease(writer);
+        return promise;
+    },
     isReadableStream(value)
     {
         return streamSlots(value) !== undefined;

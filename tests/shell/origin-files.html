@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<title>waiting</title>
+<script>
+// An origin's own files: a page writes one and a worker another, each a line
+// longer at every visit, and a handle posted to the worker is the same file.
+const worker = new Worker("origin-files-worker.js");
+const answer = new Promise((resolve) => { worker.onmessage = (event) => resolve(event.data); });
+(async () => {
+    try {
+        const root = await navigator.storage.getDirectory();
+        const folder = await root.getDirectoryHandle("Notes: a/b?".replace("/", "|"), { create: true });
+        const file = await folder.getFileHandle("visits.txt", { create: true });
+        const before = await file.getFile();
+        const stream = await file.createWritable({ keepExistingData: true });
+        await stream.write({ type: "write", position: before.size, data: "v" });
+        const unfinished = (await file.getFile()).size === before.size;
+        await stream.close();
+        worker.postMessage(file);
+        const { read, visits, same } = await answer;
+        const names = [];
+        for await (const [name, handle] of root)
+            names.push(`${handle.kind}:${name}`);
+        const page = await (await file.getFile()).text();
+        document.title = `page=${page} read=${read} worker=${visits} same=${same} unfinished=${unfinished} ${names.join(",")}`;
+    } catch (error) {
+        document.title = `${error}`;
+    }
+})();
+</script>

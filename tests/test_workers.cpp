@@ -79,6 +79,8 @@ struct Page {
     void open()
     {
         m_hooks.cross_origin_isolated = isolated;
+        if (!reaches.empty())
+            m_hooks.extension_host_access = [host = reaches](net::Url const& target) { return target.host == host; };
         if (isolated) {
             // Isolation comes with the document's embedder policy, which a
             // blob: worker inherits.
@@ -157,6 +159,8 @@ struct Page {
         clock += ms;
         settle();
     }
+
+    std::string reaches; // the site this page was given, as an extension's page is
 
 private:
     bindings::HostHooks m_hooks;
@@ -679,6 +683,61 @@ void test_a_worker_fetches()
     CHECK_EQ(page.string("log.join()"), std::string("42 200 42"));
     // Relative URLs were resolved against the worker's script.
     CHECK_EQ(page.requests.back(), std::string("GET https://example.test/dir/data.json"));
+}
+
+// An extension's page reads the sites it was given without their leave, and
+// so does a worker of its; any other page's worker is refused.
+void test_a_worker_reaches_what_its_page_may()
+{
+    for (bool const given : { true, false }) {
+        Page page;
+        if (given)
+            page.reaches = "other.test";
+        page.script("https://other.test/clip.bin", "0123456789", "application/octet-stream");
+        page.script("https://example.test/dir/reader.js", R"js(
+            fetch('https://other.test/clip.bin').then(function (r) { return r.text(); })
+                .then(function (text) { postMessage(text); }, function (error) { postMessage('refused ' + error.name); });
+        )js");
+        page.open();
+        page.eval(listen);
+        page.eval("var w = listen(new Worker('reader.js'));");
+        for (int i = 0; i < 5; ++i)
+            page.settle();
+        CHECK_EQ(page.string("log.join()"), std::string(given ? "0123456789" : "refused TypeError"));
+    }
+}
+
+// Streams are a worker's too, and so are its origin's own files, which it
+// may also change in place.
+void test_a_worker_has_streams_and_files()
+{
+    Page page;
+    page.script("https://example.test/dir/data.txt", "a body", "text/plain");
+    page.script("https://example.test/dir/writer.js", R"js(
+        (async function () {
+            var reader = (await fetch('data.txt')).body.getReader();
+            var first = new TextDecoder().decode((await reader.read()).value);
+            var root = await navigator.storage.getDirectory();
+            var file = await root.getFileHandle('notes.txt', { create: true });
+            var stream = await file.createWritable();
+            await stream.write(first);
+            await stream.close();
+            var access = await file.createSyncAccessHandle();
+            var busy = await file.createWritable().then(function () { return 'open'; }, function (error) { return error.name; });
+            access.write(new TextEncoder().encode('A'), { at: 0 });
+            access.truncate(4);
+            access.close();
+            postMessage([busy, await (await file.getFile()).text(), typeof ReadableStream, typeof FileSystemSyncAccessHandle].join());
+        })().catch(function (error) { postMessage('' + error); });
+    )js");
+    page.open();
+    page.eval(listen);
+    page.eval("var w = listen(new Worker('writer.js'));");
+    for (int i = 0; i < 5; ++i)
+        page.settle();
+    CHECK_EQ(page.string("log.join()"), std::string("NoModificationAllowedError,A bo,function,function"));
+    // The access handle is a dedicated worker's alone.
+    CHECK_EQ(page.string("typeof FileSystemSyncAccessHandle + typeof FileSystemFileHandle.prototype.createSyncAccessHandle"), std::string("undefinedundefined"));
 }
 
 void test_a_page_that_ends_takes_its_workers()
@@ -1280,6 +1339,8 @@ int main()
     test_terminate_and_close();
     test_the_console_and_the_policy();
     test_a_worker_fetches();
+    test_a_worker_reaches_what_its_page_may();
+    test_a_worker_has_streams_and_files();
     test_a_page_that_ends_takes_its_workers();
     test_a_worker_on_a_thread_of_its_own();
     test_a_worker_draws_for_a_canvas();

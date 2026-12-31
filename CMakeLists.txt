@@ -90,6 +90,7 @@ add_library(sashfold_core STATIC
   src/bindings/Events.cpp
   src/bindings/Extension.cpp
   src/bindings/Fetch.cpp
+  src/bindings/FileSystem.cpp
   src/bindings/FormSubmission.cpp
   src/bindings/Fullscreen.cpp
   src/bindings/Geometry.cpp
@@ -317,6 +318,7 @@ add_library(sashfold_core STATIC
   src/platform/Touch.cpp
   src/platform/UserFolders.cpp
   src/platform/Window.cpp
+  src/storage/FileSystem.cpp
   src/storage/IndexedDb.cpp
   src/pdf/CMap.cpp
   src/pdf/ColorSpace.cpp

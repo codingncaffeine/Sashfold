@@ -492,13 +492,6 @@ std::optional<Configuration> supported_configuration(Configuration const& candid
     return accumulated;
 }
 
-bool secure_context(Realm::Internals& in)
-{
-    // As isSecureContext says it (Window.cpp).
-    net::Url const& url = in.url;
-    return url.scheme == "https" || url.scheme == "file" || url.scheme == "about" || url.host == "localhost";
-}
-
 // --- Events ----------------------------------------------------------------------------------
 
 // MediaKeyMessageEvent and MediaEncryptedEvent keep their two members in

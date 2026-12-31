@@ -198,8 +198,8 @@ int main()
         // compression streams, the task scheduling and XPath interfaces and
         // two second names; 41 on 2026-12-28 with the seven array methods
         // written in script and the two interfaces whose forEach is the
-        // array's.
-        CHECK_EQ(census.values_described, std::uint64_t { 41 });
+        // array's; 45 on 2026-12-30 with the File System Standard's.
+        CHECK_EQ(census.values_described, std::uint64_t { 45 });
         CHECK(census.natives_described >= 4000);
         // 477 on 2026-10-11, after the SVG DOM's 85 interfaces, WebSocket,
         // CryptoKey, ValidityState and FileReader joined (420 before); 504
@@ -268,9 +268,10 @@ int main()
         // 2026-12-22: 3,446 with the names of the SVG DOM's lists and of
         // TimeEvent.
         // 2026-12-29: 3,454 with HTMLOptionsCollection.
-        // 2026-12-30: 3,462 with the names of the popover and command members.
+        // 2026-12-30: 3,462 with the names of the popover and command members;
+        // 3,473 later that day with the File System Standard's interfaces.
         std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
-        CHECK(heap.cell_count() <= 3468);
+        CHECK(heap.cell_count() <= 3479);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;

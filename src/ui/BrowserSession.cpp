@@ -106,6 +106,7 @@ void Browser::Impl::end_private_session_if_over()
             }
         }
         std::erase_if(indexed_db, [&prefix](auto const& kept) { return kept.first.starts_with(prefix); });
+        std::erase_if(file_storages, [&prefix](auto const& kept) { return kept.first.starts_with(prefix); });
     }
     for (DownloadEntry const& entry : download_list->entries()) {
         if (is_private(entry.container) && !entry.unfinished())
@@ -226,6 +227,21 @@ std::shared_ptr<idb::Storage> Browser::Impl::indexed_db_storage(std::string_view
         if (!storage_directory.empty() && !is_private(container))
             directory = std::filesystem::path(storage_directory) / storage_folder_name(container, origin) / "indexeddb";
         kept = std::make_shared<idb::Storage>(directory);
+    }
+    return kept;
+}
+
+std::shared_ptr<fs::Storage> Browser::Impl::file_storage(std::string_view container, std::string_view origin)
+{
+    if (engine_self)
+        return engine_self->shell->file_storage(container, origin);
+    std::lock_guard<std::mutex> const lock(stores_mutex);
+    std::shared_ptr<fs::Storage>& kept = file_storages[storage_key(container, origin)];
+    if (!kept) {
+        std::filesystem::path directory;
+        if (!storage_directory.empty() && !is_private(container))
+            directory = std::filesystem::path(storage_directory) / storage_folder_name(container, origin) / "files";
+        kept = std::make_shared<fs::Storage>(directory);
     }
     return kept;
 }
@@ -424,6 +440,47 @@ std::size_t Browser::Impl::clear_shared_storage(std::int64_t since, std::string_
                 cleared.insert(key);
         }
     }
+    if (databases) {
+        // The files the sites' scripts keep: those of the origins this run
+        // has asked about, then the folders of the others.
+        auto const files_since = [&](std::filesystem::path const& folder) {
+            if (since <= 0)
+                return true;
+            auto const threshold = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(std::max<std::int64_t>(0, now - since));
+            std::error_code walking;
+            std::filesystem::recursive_directory_iterator it(folder, walking);
+            for (std::filesystem::recursive_directory_iterator const end; !walking && it != end; it.increment(walking)) {
+                std::error_code read;
+                if (std::filesystem::last_write_time(it->path(), read) >= threshold && !read)
+                    return true;
+            }
+            return false;
+        };
+        std::set<std::filesystem::path> asked;
+        {
+            std::lock_guard<std::mutex> const lock(stores_mutex);
+            for (auto const& [key, kept] : file_storages) {
+                asked.insert(kept->directory());
+                if (!of_site(key) || (!kept->directory().empty() && !files_since(kept->directory())))
+                    continue;
+                bool const any = !kept->list({})->empty();
+                kept->clear();
+                if (any)
+                    cleared.insert(key);
+            }
+        }
+        if (!storage_directory.empty() && !(private_only && !only_origin.empty())) {
+            std::error_code listing;
+            std::filesystem::directory_iterator it(storage_directory, listing);
+            for (std::filesystem::directory_iterator const end; !listing && it != end; it.increment(listing)) {
+                std::filesystem::path const folder = it->path() / "files";
+                std::error_code removing;
+                if (!asked.contains(folder) && folder_of_site(it->path()) && std::filesystem::is_directory(folder, removing) && files_since(folder)
+                    && std::filesystem::remove_all(folder, removing) > 0 && !removing)
+                    cleared.insert("\n" + it->path().filename().string());
+            }
+        }
+    }
     if (databases && !storage_directory.empty() && !(private_only && !only_origin.empty())) {
         // The origins no page has asked about in this run: their files.
         // (The private tabs' sites have none.)
@@ -475,6 +532,18 @@ Browser::Impl::SiteStorage Browser::Impl::site_storage(std::string_view origin, 
             if (name != site_folder && !name.starts_with(site_folder + "^"))
                 continue;
             std::error_code probe;
+            std::uint64_t own = 0;
+            std::filesystem::recursive_directory_iterator own_files(it->path() / "files", probe);
+            for (std::filesystem::recursive_directory_iterator const own_end; !probe && own_files != own_end; own_files.increment(probe)) {
+                std::error_code sizing;
+                std::uintmax_t const size = own_files->is_regular_file(sizing) ? own_files->file_size(sizing) : 0;
+                own += sizing ? 0 : size;
+            }
+            if (own > 0) {
+                ++found.databases;
+                found.database_bytes += own;
+            }
+            probe.clear();
             std::filesystem::directory_iterator files(it->path() / "indexeddb", probe);
             for (std::filesystem::directory_iterator const files_end; !probe && files != files_end; files.increment(probe)) {
                 if (files->path().extension() != ".db")

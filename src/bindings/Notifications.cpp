@@ -318,11 +318,8 @@ void install_notifications(Realm::Internals& in)
 
 std::string notification_permission(Realm::Internals& in)
 {
-    net::Url const& url = in.url;
-    // As isSecureContext says it (Window.cpp).
-    bool const secure = url.scheme == "https" || url.scheme == "file" || url.scheme == "about" || url.host == "localhost";
     Realm::Internals* const speaker = speaking_realm(in);
-    if (!speaker || !secure || !speaker->hooks.notification_permission)
+    if (!speaker || !secure_context(in) || !speaker->hooks.notification_permission)
         return "denied";
     std::string state = speaker->hooks.notification_permission();
     return state == "granted" || state == "default" ? state : std::string("denied");

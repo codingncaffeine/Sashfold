@@ -1631,7 +1631,11 @@ std::string Browser::storage_json() const { return m_impl->storage_json(); }
 bool Browser::restore_storage(std::string_view json) { return m_impl->restore_storage(json); }
 std::uint64_t Browser::storage_changes() const { return m_impl->storage_changes(); }
 void Browser::set_storage_directory(std::string directory) { m_impl->storage_directory = std::move(directory); }
-void Browser::forget_indexed_db() { m_impl->indexed_db.clear(); }
+void Browser::forget_indexed_db() 
+{
+    m_impl->indexed_db.clear();
+    m_impl->file_storages.clear();
+}
 
 bool Browser::run_scripts()
 {

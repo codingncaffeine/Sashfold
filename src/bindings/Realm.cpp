@@ -2346,6 +2346,7 @@ constexpr InterfaceGroup interface_groups[] = {
     { "animations", install_animations, true },
     { "streams", install_streams, false },
     { "web_apis", install_web_apis, false }, // works with what streams keeps
+    { "file_system", install_file_system, false },
 };
 constexpr std::size_t group_count = std::size(interface_groups);
 constexpr std::size_t groups_of_a_worker = 15;
@@ -2674,6 +2675,8 @@ void install_interfaces(Realm::Internals& in)
             step("workers", [&] { install_workers(in); });
             install_worker_scope(in, language_globals);
             install_indexeddb(in);
+            install_streams(in);
+            install_file_system(in);
             step("geometry", [&] { install_geometry(in); });
             step("canvas", [&] { install_canvas(in); });
             return;
@@ -3089,6 +3092,7 @@ Realm::~Realm()
     in.workers.clear();
     abort_websockets(in);
     release_web_locks(in);
+    close_files(in);
     end_credential_calls(in);
     in.agent.blob_urls.document_gone(in.document);
     in.media_source_urls.clear();
