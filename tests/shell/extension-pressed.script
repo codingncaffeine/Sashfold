@@ -1,0 +1,39 @@
+# What an extension learns of the page in front of the reader. A script that
+# runs as the page begins is said to come from that page, not from the one
+# the tab showed before; the tab's address is known to an extension without
+# leave for the site only once the reader has pressed its button there; and
+# the page's selection is the same for the extension's scripts as for its
+# own. The fixture is tests/fixtures/extensions/pressed.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/pressed
+open extension-pressed.html
+wait 200
+page-script console.log("told:" + document.documentElement.dataset.told)
+assert-console told:extension-pressed.html loading unknown
+open extension-pressed-two.html
+wait 200
+page-script console.log("told:" + document.documentElement.dataset.told)
+assert-console told:extension-pressed-two.html loading unknown
+
+# The button's press lets it know the page, and run a script there.
+page-script getSelection().selectAllChildren(words); document.addEventListener("selectionchange", () => console.log("changed:" + getSelection()))
+press-extension 0
+in-panel page-script chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => console.log("address:" + tab.url?.split("/").pop() + " " + (tab.title?.length > 0)))
+wait 200
+in-panel assert-console address:extension-pressed-two.html true
+
+# The extension's script reads what the page has selected, and the page what
+# the script selects.
+in-panel page-script chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { const kept = getSelection(); const read = String(kept); kept.setBaseAndExtent(words.firstChild, 5, words.firstChild, 11); return read + "," + kept; } })).then(([one]) => console.log("read:" + one.result))
+wait 300
+in-panel assert-console read:some chosen words,chosen
+page-script console.log("page:" + getSelection() + " " + getSelection().rangeCount)
+assert-console page:chosen 1
+assert-console changed:chosen
+
+# Of the extension's own parts only those asked for are listed.
+in-panel page-script (async () => { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); const count = async filter => (await chrome.runtime.getContexts(filter)).length; console.log("parts:" + [await count({}), await count({ tabIds: [tab.id] }), await count({ tabIds: [-1] }), await count({ contextTypes: ["POPUP"], frameIds: [0] }), await count({ incognito: true })]); })()
+wait 200
+in-panel assert-console parts:2,0,2,1,0

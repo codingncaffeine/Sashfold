@@ -1,0 +1,61 @@
+# What an extension is told of the tabs, and what it may do with them: a
+# page's new title is known to whoever a script in that page has answered,
+# a tab opened from another gives the window back to it when it is closed,
+# and a call that makes no sense is refused in words that say why. The
+# fixture is tests/fixtures/extensions/toolbox, whose popup's page is
+# opened in a tab here.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/toolbox
+open extension-content.html
+new-tab
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+
+# A page asks which of the extension's windows it is itself.
+page-script console.log("views:" + [undefined, { type: "tab" }, { type: "popup" }, { type: "sidebar" }, { tabId: 987654 }].map(w => chrome.extension.getViews(w).length))
+assert-console views:1,1,0,0,0
+page-script console.log("own:" + (chrome.extension.getViews()[0] === window) + " " + chrome.extension.getBackgroundPage())
+assert-console own:true null
+
+# A script names the page, and the tab has that name as soon as the script
+# has answered: asked twenty times over, since it is a matter of who is first.
+page-script (async () => { const tab = (await chrome.tabs.query({ index: 0 }))[0].id; let right = 0; for (let i = 0; i < 20; ++i) { await chrome.scripting.executeScript({ target: { tabId: tab }, args: ["name " + i], func: name => { document.title = name; } }); right += (await chrome.tabs.get(tab)).title === "name " + i; } console.log("titles:" + right); })()
+wait 1500
+assert-console titles:20
+
+# What is asked wrongly is refused, with the reason.
+page-script const why = (...call) => { try { chrome.tabs[call[0]](...call.slice(1), () => {}); return "no error"; } catch (error) { return error.message; } }; console.log("refused:" + [why("update", 1, { selected: "yes" }), why("move", 1, {}), why("move", 1, { index: "first" })].every(words => words.startsWith("Error in invocation of tabs.")))
+assert-console refused:true
+
+# A tab opened from this one and closed again leaves this one in front, and
+# not the tab after it.
+page-script (async () => { const me = await chrome.tabs.getCurrent(); await chrome.tabs.create({ url: "about:blank", active: false }); const child = await chrome.tabs.create({ url: "about:blank", openerTabId: me.id, index: 0 }); await chrome.tabs.remove(child.id); const [front] = await chrome.tabs.query({ active: true, currentWindow: true }); console.log("front:" + (front.id === me.id)); })()
+wait 800
+assert-console front:true
+
+# The address of a blob one page of the extension made is read by another
+# page of it, and by the downloads, until the page that made it takes it back.
+page-script globalThis.made = URL.createObjectURL(new Blob(["made here"], { type: "text/plain" })); chrome.storage.local.set({ made })
+new-tab
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+page-script (async () => { const { made } = await chrome.storage.local.get("made"); console.log("blob:" + await (await fetch(made)).text()); })()
+wait 300
+assert-console blob:made here
+page-script (async () => { const { made } = await chrome.storage.local.get("made"); const id = await chrome.downloads.download({ url: made, filename: "extension-tabs.txt" }); const [one] = await chrome.downloads.search({ id }); console.log("saved:" + one.state + ":" + one.fileSize + ":" + /extension-tabs.*\.txt$/.test(one.filename)); })()
+wait 500
+assert-console saved:complete:9:true
+
+# A document made through the offscreen API is gone once it has been
+# closed, so that another can be made at once; one that does not load is
+# none, and says so.
+page-script (async () => { const made = { url: "offscreen.html", reasons: ["DOM_PARSER"], justification: "a test" }; let turns = 0; for (let i = 0; i < 3; ++i) { await chrome.offscreen.createDocument(made); turns += await chrome.offscreen.hasDocument(); await chrome.offscreen.closeDocument(); turns += (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length === 0; } console.log("offscreen:" + turns); console.log("missing:" + await chrome.offscreen.createDocument({ ...made, url: "not-there.html" }).then(() => "made", e => e.message) + " " + await chrome.offscreen.hasDocument()); })()
+wait 900
+assert-console offscreen:6
+assert-console missing:Page failed to load. false
+
+# The context menu has room for a thousand entries, each with a name of its
+# own when the background comes and goes.
+page-script chrome.contextMenus.create({ title: "nameless" }, () => console.log("nameless:" + chrome.runtime.lastError.message.includes("must pass an id")))
+wait 200
+assert-console nameless:true

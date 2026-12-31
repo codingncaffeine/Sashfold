@@ -700,6 +700,11 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
 {
     if (tab_index >= tabs.size())
         return;
+    if (typed) {
+        // The reader has gone on to something else: no tab goes back now.
+        for (Tab& tab : tabs)
+            tab.returns_to_opener = false;
+    }
     if (pages_in_engines) {
         // The load is the page's engine's to make, from the tab as it
         // stands there.
@@ -842,7 +847,7 @@ std::string Browser::Impl::receive_download(HistoryEntry& entry, net::FetchRespo
 }
 
 std::string Browser::Impl::note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
-    std::size_t bytes)
+    std::size_t bytes, std::uint64_t* listed_as)
 {
     DownloadEntry listed;
     listed.file_name = saved.error.empty() ? saved.file_name : asked_name;
@@ -853,6 +858,8 @@ std::string Browser::Impl::note_download(DownloadResult const& saved, std::strin
     listed.time = unix_now();
     listed.error = saved.error;
     std::uint64_t const id = download_list->add(std::move(listed));
+    if (listed_as)
+        *listed_as = id;
     if (!saved.error.empty())
         return "Download failed: " + saved.error;
     ask_where_to_save(id);
@@ -1394,6 +1401,18 @@ void Browser::Impl::note_visit(Tab const& tab, bool typed)
     if (!history_store || !entry || entry->internal || entry->unloaded || is_private(tab.container))
         return;
     history_store->visit(entry->final_url.serialize(), entry->title, unix_now(), typed);
+}
+
+void Browser::Impl::take_title(Tab& tab)
+{
+    HistoryEntry* const entry = tab.current();
+    if (!entry || entry->unloaded || !tab.document) // a restored entry keeps its saved title until its page arrives
+        return;
+    std::string title = find_title(*tab.document);
+    if (title != entry->title) {
+        entry->title = std::move(title);
+        note_title(tab);
+    }
 }
 
 void Browser::Impl::note_title(Tab const& tab)

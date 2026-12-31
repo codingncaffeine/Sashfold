@@ -21,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sashfold::net {
@@ -38,6 +39,16 @@ struct Cookie {
     // When it was first set, in unix seconds; 0 when that is not known (a
     // cookies file another program wrote). What "clear the last hour" goes by.
     std::int64_t stored = 0;
+};
+
+// One cookie put in a jar, or gone from it. `cause` is the word the
+// extensions' API has for it: "explicit" (set, or dropped by hand),
+// "overwrite" (another of its name took its place), "expired_overwrite"
+// (that one had expired already), "expired", and "evicted" (for room).
+struct CookieChange {
+    Cookie cookie;
+    bool removed = false;
+    std::string_view cause = "explicit";
 };
 
 // A jar serves every fetch made for its container, and those run on several
@@ -85,7 +96,16 @@ public:
         return m_changes;
     }
 
+    // Called with every change, in order, on the thread that made it and with
+    // the jar free again; set before the jar is used.
+    void watch(std::function<void(CookieChange const&)> watcher) { m_watcher = std::move(watcher); }
+
 private:
+    std::vector<CookieChange> store_held(Url const& url, std::vector<Header> const& response_headers, std::int64_t now);
+    std::size_t drop(std::function<bool(Cookie const&)> const& which);
+    void tell(std::vector<CookieChange> const& changes) const;
+
+    std::function<void(CookieChange const&)> m_watcher;
     mutable std::mutex m_mutex;
     std::vector<Cookie> m_cookies;
     std::int64_t m_counter = 0; // creation tiebreaker

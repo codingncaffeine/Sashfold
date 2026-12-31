@@ -429,6 +429,64 @@ struct Runner {
     };
     std::shared_ptr<Wake> accessibility_wake = std::make_shared<Wake>();
 
+    // Commands a tool appends to a file while the script waits, each run as a
+    // script line once its line is whole; how many have run is written to the
+    // file beside it, named with ".done" after.
+    struct FollowedFile {
+        std::uintmax_t read = 0;
+        int run = 0;
+        std::string partial;
+    };
+    void run_added(std::filesystem::path const& commands, FollowedFile& state)
+    {
+        std::ifstream in(commands, std::ios::binary);
+        if (!in)
+            return;
+        in.seekg(static_cast<std::streamoff>(state.read));
+        std::string const chunk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (chunk.empty())
+            return;
+        state.read += chunk.size();
+        state.partial += chunk;
+        std::size_t end;
+        bool ran = false;
+        while ((end = state.partial.find('\n')) != std::string::npos) {
+            std::string const line = state.partial.substr(0, end);
+            state.partial.erase(0, end + 1);
+            run_line(line);
+            ++state.run;
+            ran = true;
+        }
+        if (ran) {
+            std::filesystem::path done = commands;
+            done += ".done";
+            std::filesystem::path part = done;
+            part += ".part";
+            std::ofstream(part, std::ios::binary | std::ios::trunc) << state.run << "\n";
+            std::error_code error;
+            std::filesystem::rename(part, done, error);
+        }
+    }
+
+    // That long by the wall clock, and the script's clock with it, the shell
+    // taking its turns and `each` being called at every one.
+    template<typename Each>
+    void pass_by_the_wall(int ms, Each const& each)
+    {
+        auto const began = std::chrono::steady_clock::now();
+        double const clock_began = clock_ms;
+        for (;;) {
+            auto const passed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
+            clock_ms = clock_began + static_cast<double>(std::min<long long>(passed, ms));
+            browser.clock_moved();
+            settle();
+            each();
+            if (passed >= ms || skipping)
+                break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+
     // `accessibility-serve <ms> [<file> [<commands>]]`: the window's loop, run for real
     // time with the bridge open (on the bus the environment names), until
     // the time is up or the file is there — what lets a tool on an isolated
@@ -436,43 +494,7 @@ struct Runner {
     void serve_accessibility(int ms, std::optional<std::filesystem::path> const& until,
         std::optional<std::filesystem::path> const& commands = std::nullopt)
     {
-        // Commands a tool appends to the commands file while the loop runs,
-        // each run as a script line once its line is whole; how many have
-        // run is written to the file beside it, named with ".done" after.
-        std::uintmax_t commands_read = 0;
-        int commands_run = 0;
-        std::string commands_partial;
-        auto const follow_commands = [&] {
-            if (!commands)
-                return;
-            std::ifstream in(*commands, std::ios::binary);
-            if (!in)
-                return;
-            in.seekg(static_cast<std::streamoff>(commands_read));
-            std::string chunk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            if (chunk.empty())
-                return;
-            commands_read += chunk.size();
-            commands_partial += chunk;
-            std::size_t end;
-            bool ran = false;
-            while ((end = commands_partial.find('\n')) != std::string::npos) {
-                std::string const line = commands_partial.substr(0, end);
-                commands_partial.erase(0, end + 1);
-                run_line(line);
-                ++commands_run;
-                ran = true;
-            }
-            if (ran) {
-                std::filesystem::path done = *commands;
-                done += ".done";
-                std::filesystem::path part = done;
-                part += ".part";
-                std::ofstream(part, std::ios::binary | std::ios::trunc) << commands_run << "\n";
-                std::error_code error;
-                std::filesystem::rename(part, done, error);
-            }
-        };
+        FollowedFile added;
         if (!accessibility) {
             accessibility = std::make_unique<WindowAccessibility>();
             accessibility->open("Sashfold", [wake = accessibility_wake] {
@@ -488,7 +510,8 @@ struct Runner {
             std::error_code error;
             if (until && std::filesystem::exists(*until, error))
                 break;
-            follow_commands();
+            if (commands)
+                run_added(*commands, added);
             while (browser.load_ready())
                 browser.tick();
             browser.run_scripts();
@@ -2198,17 +2221,28 @@ struct Runner {
             auto const ms = int_arg(0);
             if (!ms || *ms < 0)
                 return fail("wait: needs a number of milliseconds");
-            auto const began = std::chrono::steady_clock::now();
-            double const clock_began = clock_ms;
-            for (;;) {
-                auto const passed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
-                clock_ms = clock_began + static_cast<double>(std::min<long long>(passed, *ms));
-                browser.clock_moved();
-                settle();
-                if (passed >= *ms)
-                    break;
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            }
+            pass_by_the_wall(*ms, [] {});
+        } else if (command == "follow") {
+            // `follow <ms> <commands>`: that long passes as with `wait`, and
+            // what another program adds to the commands file meanwhile is
+            // run as accessibility-serve would. For a program that drives
+            // the browser by what its pages tell it.
+            auto const ms = int_arg(0);
+            if (!ms || *ms < 0 || args.size() != 2)
+                return fail("follow <ms> <commands>");
+            FollowedFile added;
+            pass_by_the_wall(*ms, [&, from = resolve(args[1])] { run_added(from, added); });
+        } else if (command == "act") {
+            // The reader has just acted on the window, as a press that
+            // lands on nothing would have it.
+            browser.note_reader_act();
+        } else if (command == "access-answer") {
+            // `access-answer allow|deny|ask`: what an extension that asks
+            // for permissions is told from here on, at once and whether or
+            // not the reader has acted; `ask` puts it to the reader again.
+            if (argument != "allow" && argument != "deny" && argument != "ask")
+                return fail("access-answer: needs allow, deny or ask");
+            browser.plan_access_answers(argument == "ask" ? std::nullopt : std::optional<bool> { argument == "allow" });
         } else if (command == "assert-console") {
             if (browser.console_text().find(argument) == std::string::npos)
                 fail("assert-console: \"" + argument + "\" not found in:\n" + browser.console_text());

@@ -677,10 +677,10 @@ std::optional<std::vector<std::uint8_t>> fetch_picture_bytes(Realm::Internals& i
         return std::move(payload->bytes);
     }
     if (url.scheme == "blob") {
-        auto const it = in.agent.blob_urls.find(url.serialize());
-        if (it == in.agent.blob_urls.end())
+        auto const it = blob_for(in, url.serialize());
+        if (!it)
             return std::nullopt;
-        return it->second.bytes;
+        return it->bytes;
     }
     return picture_bytes_of(perform_fetch(in, picture_request(url, cors)), clean);
 }

@@ -448,7 +448,7 @@ void submit_form(Realm::Internals& asking, dom::Element& form, dom::Element* sub
             return;
         in.agent.planned_submissions.erase(last);
         Realm::Internals* const goes = choose_navigable(in, target);
-        if (goes && !goes->navigate_from_location(url, in, false, body))
+        if (goes && !goes->navigate_from_location(url, in, { .form = true }, body))
             in.console("error", "A sandboxed document may not navigate that window: " + url.serialize());
     });
 }

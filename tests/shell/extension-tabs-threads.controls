@@ -1,0 +1,10 @@
+# Planted-fault control for tests/shell/extension-tabs.script run with each page's engine on a thread of its own, as the window runs them: a closed offscreen document is gone at once.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-tabs.script
+env SASHFOLD_ENGINES=1 SASHFOLD_SCRIPT_THREADS=1
+
+# A closed offscreen document stays known until its thread has ended.
+control offscreen
+file src/ui/BrowserExtensionPages.cpp
+fails 54
+plant s~            if \(one\.offscreen\)\n                extensions->bus\(\)\.leave\(one\.id\);~            static_cast<void>(one);~

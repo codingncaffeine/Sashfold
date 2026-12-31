@@ -96,6 +96,12 @@
 //                        commands file, each run once whole (the count run is
 //                        written to <commands>.done)
 //   assert-a11y-trees <n>   accessibility trees ever made in this process
+//   follow <ms> <commands>   as `wait`, and the lines another program adds to
+//                        the commands file meanwhile are run, as above
+//   act                  the reader has just acted on the window
+//   access-answer allow|deny|ask   what extensions that ask for permissions
+//                        are told from here on, at once, acted or not;
+//                        `ask`: the question is put to the reader again
 //   echo <text>
 //   page-script <source>   the rest of the line run as a script in the page
 

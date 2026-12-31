@@ -98,8 +98,8 @@ struct Page {
                 response.final_url = target;
             return { std::move(response), "" };
         };
-        hooks.navigate = [this](net::Url const& target, std::shared_ptr<net::PostedForm const> const&) { navigations.push_back(target); };
-        hooks.navigated_to_fragment = [this](net::Url const& target) { fragment_navigations.push_back(target); };
+        hooks.navigate = [this](net::Url const& target, std::shared_ptr<net::PostedForm const> const&, bindings::NavigationManner const&) { navigations.push_back(target); };
+        hooks.navigated_to_fragment = [this](net::Url const& target, bool) { fragment_navigations.push_back(target); };
         hooks.user_agent = "Mozilla/5.0 TestAgent Sashfold/0.0";
         realm = std::make_unique<bindings::Realm>(*document, *net::parse_url(url), std::move(hooks));
         realm->interpreter().heap().set_stress(true);

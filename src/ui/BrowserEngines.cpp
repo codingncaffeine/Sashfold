@@ -140,25 +140,115 @@ HistoryEntry Browser::Impl::without_page(HistoryEntry const& entry)
     return bare;
 }
 
+bool Browser::Impl::Where::operator==(Where const& other) const
+{
+    return index == other.index && navigating == other.navigating && load_address == other.load_address && loads_heard == other.loads_heard
+        && loads_begun == other.loads_begun
+        && std::equal(history.begin(), history.end(), other.history.begin(), other.history.end(), [](HistoryEntry const& a, HistoryEntry const& b) {
+               return a.title == b.title && a.internal == b.internal && a.error == b.error && a.unloaded == b.unloaded
+                   && a.url.serialize() == b.url.serialize() && a.final_url.serialize() == b.final_url.serialize();
+           });
+}
+
+Browser::Impl::Where Browser::Impl::where_now()
+{
+    Where where;
+    Tab& tab = tabs.front();
+    where.history.reserve(tab.history.size());
+    for (HistoryEntry const& entry : tab.history)
+        where.history.push_back(without_page(entry));
+    where.index = tab.index;
+    where.navigating = tab.navigating.has_value()
+        || std::any_of(pending.begin(), pending.end(), [](Pending const& load) { return load.tab == 0; });
+    if (tab.navigating)
+        where.load_address = tab.navigating->load.url.serialize();
+    else if (auto const load = std::find_if(pending.begin(), pending.end(), [](Pending const& one) { return one.tab == 0; }); load != pending.end())
+        where.load_address = load->url.serialize();
+    where.loads_heard = tab.loads_heard;
+    where.loads_begun = tab.loads_begun;
+    return where;
+}
+
+void Browser::Impl::say_where()
+{
+    if (!engine_self || !engine_self->threaded || tabs.empty())
+        return;
+    Where now = where_now();
+    if (where_said && *where_said == now)
+        return;
+    where_said = now;
+    std::lock_guard<std::mutex> const lock(engine_self->mutex);
+    if (engine_self->said_new)
+        static_cast<Where&>(engine_self->said) = now; // not to be undone by the older word
+    engine_self->where = std::move(now);
+}
+
+void Browser::Impl::say_tab_shown(dom::Document const* document)
+{
+    Tab* const tab = engine_self ? (tabs.empty() ? nullptr : &tabs.front()) : tab_of(document);
+    HistoryEntry const* const entry = tab ? tab->current() : nullptr;
+    if (!entry || tab->side || entry->internal)
+        return;
+    // (A document whose first scripts run has not loaded, whatever became of
+    // the load that brought it.)
+    bool const loading = tab_loading(*tab) || !tab->realm || !tab->realm->completely_loaded();
+    extensions->bus().tab_shows(tab_id(*tab), page_address(*entry).serialize(), entry->title, loading);
+}
+
+bool Browser::Impl::hear_where(Tab& tab, Where where)
+{
+    bool changed = tab.index != where.index || tab.history.size() != where.history.size() || tab.navigating.has_value() != where.navigating;
+    for (std::size_t i = 0; !changed && i < where.history.size(); ++i) {
+        HistoryEntry const& was = tab.history[i];
+        HistoryEntry const& is = where.history[i];
+        changed = was.title != is.title || was.internal != is.internal || was.error != is.error
+            || was.unloaded != is.unloaded || was.url.serialize() != is.url.serialize()
+            || was.final_url.serialize() != is.final_url.serialize();
+    }
+    tab.history = std::move(where.history);
+    tab.index = where.index;
+    tab.loads_heard = where.loads_heard;
+    tab.loads_begun = where.loads_begun;
+    if (tab.loads_heard >= tab.loads_sent)
+        tab.load_address = std::move(where.load_address);
+    if (where.navigating) {
+        Navigating on_its_way; // only that there is one: the load itself is the engine's
+        tab.navigating = std::move(on_its_way);
+    } else {
+        tab.navigating.reset();
+    }
+    return changed;
+}
+
+void Browser::Impl::hear_wheres()
+{
+    if (!page_threads)
+        return;
+    for (Tab& tab : tabs) {
+        if (!tab.engine || !tab.engine->threaded)
+            continue;
+        std::optional<Where> where;
+        {
+            std::lock_guard<std::mutex> const lock(tab.engine->mutex);
+            where = std::exchange(tab.engine->where, std::nullopt);
+        }
+        if (where && hear_where(tab, std::move(*where))) {
+            if (&tab == active_tab())
+                sync_address();
+            dirty.mark();
+        }
+    }
+}
+
 Browser::Impl::Said Browser::Impl::say()
 {
     Said said;
     Tab& tab = tabs.front();
-    said.history.reserve(tab.history.size());
-    for (HistoryEntry const& entry : tab.history)
-        said.history.push_back(without_page(entry));
-    said.index = tab.index;
+    static_cast<Where&>(said) = where_now();
+    where_said = said;
     said.status = tab.status;
     said.favicon = tab.favicon;
     said.favicon_key = tab.favicon_key;
-    said.navigating = tab.navigating.has_value()
-        || std::any_of(pending.begin(), pending.end(), [](Pending const& load) { return load.tab == 0; });
-    if (tab.navigating)
-        said.load_address = tab.navigating->load.url.serialize();
-    else if (auto const load = std::find_if(pending.begin(), pending.end(), [](Pending const& one) { return one.tab == 0; }); load != pending.end())
-        said.load_address = load->url.serialize();
-    said.loads_heard = tab.loads_heard;
-    said.loads_begun = tab.loads_begun;
     said.fullscreen = page_fullscreen();
     said.menu_open = menus_open();
     said.modal = said.menu_open || hints_active;
@@ -192,30 +282,11 @@ void Browser::Impl::hear(Tab& tab, Said said)
 {
     Engine& engine = *tab.engine;
     bool const front = &tab == active_tab();
-    bool changed = tab.index != said.index || tab.history.size() != said.history.size() || tab.status != said.status
-        || tab.favicon != said.favicon || tab.navigating.has_value() != said.navigating;
-    for (std::size_t i = 0; !changed && i < said.history.size(); ++i) {
-        HistoryEntry const& was = tab.history[i];
-        HistoryEntry const& is = said.history[i];
-        changed = was.title != is.title || was.internal != is.internal || was.error != is.error
-            || was.unloaded != is.unloaded || was.url.serialize() != is.url.serialize()
-            || was.final_url.serialize() != is.final_url.serialize();
-    }
-    tab.history = std::move(said.history);
-    tab.index = said.index;
+    bool changed = tab.status != said.status || tab.favicon != said.favicon;
+    changed = hear_where(tab, std::move(static_cast<Where&>(said))) || changed;
     tab.status = std::move(said.status);
     tab.favicon = std::move(said.favicon);
     tab.favicon_key = std::move(said.favicon_key);
-    tab.loads_heard = said.loads_heard;
-    tab.loads_begun = said.loads_begun;
-    if (tab.loads_heard >= tab.loads_sent)
-        tab.load_address = std::move(said.load_address);
-    if (said.navigating) {
-        Navigating on_its_way; // only that there is one: the load itself is the engine's
-        tab.navigating = std::move(on_its_way);
-    } else {
-        tab.navigating.reset();
-    }
     if (tab.page_fullscreen != said.fullscreen || tab.page_find_status != said.find_status
         || tab.page_menu_open != said.menu_open || tab.page_field_message != said.field_message) {
         tab.page_fullscreen = said.fullscreen;
@@ -631,6 +702,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                 said.bookmarks = std::move(self->said.bookmarks);
             self->said = std::move(said);
             self->said_new = true;
+            self->where.reset();
             if (parts) {
                 self->picture = std::move(parts);
                 self->patches = nullptr;

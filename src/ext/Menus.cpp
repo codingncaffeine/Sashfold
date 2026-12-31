@@ -241,6 +241,8 @@ ApiAnswer Menus::call(Context const& caller, Loaded const& loaded, std::string_v
             return failed("A menu item needs an id.");
         if (find(*id) != mine.entries.end())
             return failed("Cannot create item with duplicate id " + (id->starts_with("\"") ? id->substr(1, id->size() - 2) : *id));
+        if (loaded.entry.flavor == Flavor::Chrome && mine.entries.size() >= 1000)
+            return failed("An extension can create a maximum of 1000 menu items.");
         MenuEntry entry;
         entry.id = *id;
         if (JsonValue const* const parent = properties->get("parentId"); parent && !parent->is_null()) {

@@ -204,8 +204,21 @@ std::optional<std::int64_t> parse_cookie_date(std::string_view text)
 void CookieJar::store(Url const& url, Url const* first_party,
     std::vector<Header> const& response_headers, std::int64_t now)
 {
-    if (third_party(url, first_party))
+    if (!third_party(url, first_party))
+        tell(store_held(url, response_headers, now));
+}
+
+void CookieJar::tell(std::vector<CookieChange> const& changes) const
+{
+    if (!m_watcher)
         return;
+    for (CookieChange const& change : changes)
+        m_watcher(change);
+}
+
+std::vector<CookieChange> CookieJar::store_held(Url const& url, std::vector<Header> const& response_headers, std::int64_t now)
+{
+    std::vector<CookieChange> told;
     std::lock_guard<std::mutex> const lock(m_mutex);
 
     for (Header const& header : response_headers) {
@@ -318,19 +331,32 @@ void CookieJar::store(Url const& url, Url const* first_party,
         if (match != m_cookies.end()) {
             cookie.created = match->created;
             cookie.stored = match->stored != 0 ? match->stored : now; // set again, it is as old as it was
-            *match = std::move(cookie);
+            bool const over = cookie.expires && *cookie.expires <= now;
+            told.push_back({ *match, true, over ? "expired_overwrite" : "overwrite" });
             ++m_changes;
+            if (over) {
+                m_cookies.erase(match);
+                continue;
+            }
+            told.push_back({ cookie });
+            *match = std::move(cookie);
         } else if (!cookie.expires || *cookie.expires > now) {
             cookie.created = ++m_counter;
             cookie.stored = now;
+            told.push_back({ cookie });
             m_cookies.push_back(std::move(cookie));
             ++m_changes;
         }
     }
 
     // Expiry sweep, then caps.
-    if (std::erase_if(m_cookies, [&](Cookie const& c) { return c.expires && *c.expires <= now; }) > 0)
+    std::erase_if(m_cookies, [&](Cookie const& c) {
+        if (!c.expires || *c.expires > now)
+            return false;
+        told.push_back({ c, true, "expired" });
         ++m_changes;
+        return true;
+    });
     auto const domain_count = [&](std::string const& domain) {
         return static_cast<std::size_t>(std::count_if(m_cookies.begin(), m_cookies.end(),
             [&](Cookie const& c) { return c.domain == domain; }));
@@ -345,6 +371,7 @@ void CookieJar::store(Url const& url, Url const* first_party,
                     if (it->domain == domain
                         && (oldest == m_cookies.end() || it->created < oldest->created))
                         oldest = it;
+                told.push_back({ *oldest, true, "evicted" });
                 m_cookies.erase(oldest);
                 evicted = true;
                 ++m_changes;
@@ -357,9 +384,11 @@ void CookieJar::store(Url const& url, Url const* first_party,
         for (auto it = m_cookies.begin(); it != m_cookies.end(); ++it)
             if (it->created < oldest->created)
                 oldest = it;
+        told.push_back({ *oldest, true, "evicted" });
         m_cookies.erase(oldest);
         ++m_changes;
     }
+    return told;
 }
 
 std::string CookieJar::serialize() const
@@ -533,11 +562,7 @@ std::string CookieJar::cookie_header(
 
 std::size_t CookieJar::clear_since(std::int64_t since)
 {
-    std::lock_guard<std::mutex> const lock(m_mutex);
-    std::size_t const gone = std::erase_if(m_cookies, [since](Cookie const& cookie) { return since <= 0 || cookie.stored >= since; });
-    if (gone > 0)
-        ++m_changes;
-    return gone;
+    return drop([since](Cookie const& cookie) { return since <= 0 || cookie.stored >= since; });
 }
 
 std::vector<Cookie> CookieJar::list() const
@@ -548,11 +573,25 @@ std::vector<Cookie> CookieJar::list() const
 
 std::size_t CookieJar::remove(std::function<bool(Cookie const&)> const& which)
 {
-    std::lock_guard<std::mutex> const lock(m_mutex);
-    std::size_t const gone = std::erase_if(m_cookies, which);
-    if (gone > 0)
-        ++m_changes;
-    return gone;
+    return drop(which);
+}
+
+std::size_t CookieJar::drop(std::function<bool(Cookie const&)> const& which)
+{
+    std::vector<CookieChange> told;
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        std::erase_if(m_cookies, [&](Cookie const& cookie) {
+            if (!which(cookie))
+                return false;
+            told.push_back({ cookie, true });
+            return true;
+        });
+        if (!told.empty())
+            ++m_changes;
+    }
+    tell(told);
+    return told.size();
 }
 
 }

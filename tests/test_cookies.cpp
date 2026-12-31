@@ -213,5 +213,31 @@ int main()
         CHECK_EQ(foreign.clear_since(0), std::size_t { 1 });
     }
 
+    // Whoever watches a jar hears of every change, in order, with its cause,
+    // and may ask the jar about it.
+    {
+        CookieJar jar;
+        std::string heard;
+        jar.watch([&](CookieChange const& change) {
+            heard += (change.removed ? "-" : "+") + change.cookie.name + "=" + change.cookie.value + ":" + std::string(change.cause) + "/"
+                + std::to_string(jar.size()) + " ";
+        });
+        jar.store(page, nullptr, set_cookie({ "a=1", "gone=1; Max-Age=0" }), now);
+        CHECK_EQ(heard, std::string("+a=1:explicit/1 "));
+        heard.clear();
+        jar.store(page, nullptr, set_cookie({ "a=2" }), now);
+        CHECK_EQ(heard, std::string("-a=1:overwrite/1 +a=2:explicit/1 "));
+        heard.clear();
+        jar.store(page, nullptr, set_cookie({ "a=3; Max-Age=0" }), now);
+        CHECK_EQ(heard, std::string("-a=2:expired_overwrite/0 "));
+        heard.clear();
+        jar.store(page, nullptr, set_cookie({ "b=1; Max-Age=10" }), now);
+        jar.store(page, nullptr, set_cookie({ "c=1" }), now + 20);
+        CHECK_EQ(heard, std::string("+b=1:explicit/1 +c=1:explicit/1 -b=1:expired/1 "));
+        heard.clear();
+        CHECK_EQ(jar.remove([](Cookie const&) { return true; }), std::size_t { 1 });
+        CHECK_EQ(heard, std::string("-c=1:explicit/0 "));
+    }
+
     return sashfold::test::report("cookies");
 }

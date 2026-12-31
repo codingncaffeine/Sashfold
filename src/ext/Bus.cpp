@@ -335,20 +335,59 @@ void Bus::post_all(std::string_view extension, std::string const& event, std::fu
     call_all(wakes);
 }
 
+namespace {
+
+// The text a member of an object written without spaces has, changed; false
+// where there is no such member. (A quote within a text is escaped, so that
+// `,"name":"` stands nowhere but before a member's text.)
+bool replace_text_member(std::string& object, std::string_view name, std::string_view text)
+{
+    std::string const opening = ",\"" + std::string(name) + "\":\"";
+    std::size_t const at = object.find(opening);
+    if (at == std::string::npos)
+        return false;
+    std::size_t const begin = at + opening.size() - 1;
+    std::size_t end = begin + 1;
+    while (end < object.size() && object[end] != '"')
+        end += object[end] == '\\' ? 2 : 1;
+    if (end >= object.size())
+        return false;
+    object.replace(begin, end + 1 - begin, json_quoted(text));
+    return true;
+}
+
+}
+
 void Bus::tab_is(std::uint64_t tab, std::string for_chrome, std::string for_firefox)
 {
     std::lock_guard lock(m_mutex);
-    if (for_chrome.empty() && for_firefox.empty())
+    if (for_chrome.empty() && for_firefox.empty()) {
         m_tabs.erase(tab);
-    else
+        m_shown.erase(tab);
+    } else {
         m_tabs[tab] = { std::move(for_chrome), std::move(for_firefox) };
+    }
+}
+
+void Bus::tab_shows(std::uint64_t tab, std::string address, std::string title, bool loading)
+{
+    std::lock_guard lock(m_mutex);
+    m_shown[tab] = { std::move(address), std::move(title), loading };
 }
 
 std::string Bus::tab_told(std::uint64_t tab, bool chrome) const
 {
     std::lock_guard lock(m_mutex);
     auto const found = m_tabs.find(tab);
-    return found == m_tabs.end() ? std::string() : chrome ? found->second.first : found->second.second;
+    if (found == m_tabs.end())
+        return {};
+    std::string told = chrome ? found->second.first : found->second.second;
+    auto const shown = m_shown.find(tab);
+    if (shown == m_shown.end() || !replace_text_member(told, "url", shown->second.address))
+        return told;
+    replace_text_member(told, "title", shown->second.title.empty() ? shown->second.address : shown->second.title);
+    replace_text_member(told, "status", shown->second.loading ? "loading" : "complete");
+    return told;
 }
 
 std::uint64_t Bus::send_message(std::uint64_t from, std::vector<std::uint64_t> const& to, std::string_view message_json,

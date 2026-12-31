@@ -855,6 +855,14 @@ add_test(NAME shell_loading
 add_test(NAME shell_zoom
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/zoom.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_page_history
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/page-history.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_page_history_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/page-history.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_page_history_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_history
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/history.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
@@ -911,6 +919,22 @@ add_test(NAME shell_extension_send
 add_test(NAME shell_extension_send_gecko
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-send-gecko.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_tabs
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-tabs.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_tabs_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-tabs.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_extension_tabs_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
+add_test(NAME shell_extension_pressed
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-pressed.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_extension_pressed_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-pressed.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_extension_pressed_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_extension_menus
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-menus.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

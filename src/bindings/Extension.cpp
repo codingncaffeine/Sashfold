@@ -231,6 +231,8 @@ void install_extension_api(Realm::Internals& in)
     put("content", js::Value::boolean(context->content));
     put("serviceWorker", js::Value::boolean(context->service_worker));
     put("userScript", js::Value::boolean(context->user_script));
+    put("view", in.string(context->view));
+    put("tab", js::Value::number(static_cast<double>(context->tab)));
     // listen(function): the function the host's events are handed to, each
     // as its JSON text (Realm::extension_event).
     put("listen", js::Value::object(interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
@@ -318,7 +320,7 @@ public:
             return true;
         }
         Class const kind = object.class_id();
-        if (kind == Class::Host || kind == Class::Global || dynamic_cast<PlainPlatformObject const*>(&object) != nullptr) {
+        if (kind == Class::Host || kind == Class::Global || as_location(value) || dynamic_cast<PlainPlatformObject const*>(&object) != nullptr) {
             out += "{}";
             return true;
         }

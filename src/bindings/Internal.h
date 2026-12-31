@@ -5,6 +5,7 @@
 // includes this.
 
 #include "dom/Focus.h"
+#include "bindings/BlobUrls.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
 #include "css/Parser.h"
@@ -1122,19 +1123,7 @@ struct Agent {
     // that window's WindowProxy or Location, and the cross-origin rules go on
     // judging them by the origin they had rather than the stand-in's.
     std::unordered_map<js::RealmRecord const*, OriginSnapshot> ended_origins;
-    // The blob URL store (File API §8): what each blob: URL made by
-    // URL.createObjectURL names, by the URL, until it is revoked or the
-    // document that made it unloads. A Blob does not change, so its bytes and
-    // type are kept as they were, with the origin of the document that made
-    // the URL. The page and its frames share it.
-    struct BlobUrlEntry {
-        std::vector<std::uint8_t> bytes;
-        std::string type;
-        net::Url origin;
-        dom::Document const* document = nullptr; // erased when it unloads
-        std::uint64_t opaque_origin = 0; // which one, when `origin` is opaque
-    };
-    std::unordered_map<std::string, BlobUrlEntry> blob_urls;
+    BlobUrls blob_urls; // the blob: URLs its documents made
     // The workers the agent's documents have started and not seen end, each
     // owned by its document's realm: what the loop gives a turn to.
     std::vector<WorkerHandle*> worker_handles;
@@ -1231,6 +1220,9 @@ js::Value remote_window(Realm::Internals&, std::shared_ptr<OpenerLink> const&, i
 js::Value remote_location(Realm::Internals&, std::shared_ptr<OpenerLink> const&, int side);
 // A top-level document's realm becomes the side its hooks name of each link.
 void attach_opener_links(Realm::Internals&);
+// What a blob: URL names, for a document that may read it: one made by a page
+// of its own agent, or of its own origin, or by the extension whose script asks.
+std::shared_ptr<BlobUrls::Entry const> blob_for(Realm::Internals&, std::string const& address);
 void trace_remote_windows(Realm::Internals&, js::Tracer&);
 
 struct Realm::Internals {
@@ -1722,7 +1714,7 @@ struct Realm::Internals {
     // frame's as its iframe's navigation, the fragment alone at once; false,
     // navigating nothing, when the sandbox does not let `source` navigate it,
     // which a reload does not ask.
-    bool navigate_from_location(net::Url const& url, Internals& source, bool reload,
+    bool navigate_from_location(net::Url const& url, Internals& source, NavigationManner how = {},
         std::shared_ptr<net::PostedForm const> const& post = nullptr);
     // Holds the agent's host_depth for a public entry of the realm; the last
     // one out ends the frames closed meanwhile.
@@ -1823,6 +1815,7 @@ struct Realm::Internals {
     // "Active parser was aborted" (§8.4.1): window.stop() ended the
     // document's parse; it is not opened again.
     bool parser_aborted = false;
+    bool load_over = false; // the window's load event has been heard: the document is completely loaded
     std::string ready_state = "loading";
     // The window's load event has gone out: the document's SMIL clocks run
     // from then, and one made later starts at once.

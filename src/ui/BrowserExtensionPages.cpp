@@ -36,14 +36,23 @@ void Browser::Impl::tend_offscreen_pages()
 {
     if (engine_self)
         return;
-    for (SidePage& page : side_pages) {
+    for (std::size_t at = 0; at < side_pages.size(); ++at) {
+        SidePage& page = side_pages[at];
         if (!page.offscreen || page.reply == 0)
             continue;
         Engine const* const engine = page.tab->engine.get();
         if (!engine || (engine->threaded ? page.tab->page_loading : engine->browser->has_pending_load()) || !page.tab->current()
             || page.tab->current()->url.scheme == "about")
             continue;
-        extensions->bus().post(page.asked_by, "{\"type\":\"reply\",\"id\":" + std::to_string(page.reply) + ",\"result\":null}");
+        std::string const reply = "{\"type\":\"reply\",\"id\":" + std::to_string(page.reply);
+        // One that did not load is no document of the extension's.
+        if (!page.tab->current()->error.empty()) {
+            extensions->bus().post(page.asked_by, reply + ",\"error\":\"Page failed to load.\"}");
+            stop_side_page(page);
+            side_pages.erase(side_pages.begin() + static_cast<std::ptrdiff_t>(at--));
+            continue;
+        }
+        extensions->bus().post(page.asked_by, reply + ",\"result\":null}");
         page.reply = 0;
     }
 }
@@ -257,6 +266,12 @@ ext::ApiAnswer Browser::Impl::offscreen_call(ext::Installed const& installed, ex
         if (mine == side_pages.end()) {
             answer.error = "No current offscreen document.";
             return answer;
+        }
+        // (Its thread ends when it can; the extension has no such document
+        // from now on, and may make another.)
+        for (ext::Context const& one : extensions->bus().contexts(installed.id)) {
+            if (one.offscreen)
+                extensions->bus().leave(one.id);
         }
         stop_side_page(*mine);
         side_pages.erase(mine);
@@ -908,8 +923,8 @@ ext::ApiAnswer Browser::Impl::access_call(ext::Installed const& installed, ext::
     // (The press that opened a popup is not one in it: a page asks from
     // what the reader did since it was there.)
     std::optional<ext::Context> const asking = extensions->bus().context(caller);
-    bool const acted = std::chrono::steady_clock::now() < activation_until
-        && (!asking || asking->kind != ext::ContextKind::Page || activation_until - activation_lasts >= asking->joined);
+    bool const acted = planned_access || (std::chrono::steady_clock::now() < activation_until
+        && (!asking || asking->kind != ext::ContextKind::Page || activation_until - activation_lasts >= asking->joined));
     if (!acted) {
         answer.error = firefox ? "permissions.request may only be called from a user input handler"
                                : "This function must be called during a user gesture";
@@ -926,6 +941,10 @@ ext::ApiAnswer Browser::Impl::access_call(ext::Installed const& installed, ext::
         if (!missing.empty())
             extensions->grant(installed.id, missing);
         answer.json = "true";
+        return answer;
+    }
+    if (planned_access) {
+        answer.json = *planned_access && extensions->grant(installed.id, missing) ? "true" : "false";
         return answer;
     }
     if (std::any_of(access_asks.begin(), access_asks.end(), [&](AccessAsk const& ask) { return ask.extension == installed.id; })) {
@@ -1050,6 +1069,7 @@ void Browser::Impl::open_dock(ext::Installed const& installed, ext::Loaded const
     page.tab = std::make_unique<Tab>();
     page.tab->side = true;
     page.tab->panel = true;
+    page.tab->docked = true;
     page.tab->panel_room = Rect { 0, 0, dock_wide(), std::max(1, height / 2) };
     page.tab->history.push_back(blank_entry());
     Tab& tab = *page.tab;

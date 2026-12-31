@@ -82,6 +82,7 @@ add_library(sashfold_core STATIC
   src/auth/U2f.cpp
   src/bindings/Binary.cpp
   src/bindings/Canvas.cpp
+  src/bindings/BlobUrls.cpp
   src/bindings/Cssom.cpp
   src/bindings/CustomElements.cpp
   src/bindings/Document.cpp

@@ -53,18 +53,45 @@ dom::Range* range_of(SelectionObject const& selection)
     return range && range->start_node && range->end_node ? range : nullptr;
 }
 
-SelectionObject& selection_object(Realm::Internals& in)
+SelectionObject& kept_selection(Realm::Internals& in)
 {
     return *static_cast<SelectionObject*>(same_object(in, "selection", [&] {
         return in.interpreter.heap().allocate<SelectionObject>(in.prototype("Selection"), in.realm_record);
     }));
 }
 
+// The selection of one of a document's worlds made that of another, by a
+// range of the other's own.
+void take_selection(SelectionObject const& from, Realm::Internals& in, SelectionObject& to)
+{
+    js::Heap::NoCollect const no_collect(in.interpreter.heap());
+    dom::Range const* const range = range_of(from);
+    to.range_object = range ? make_live_range(in, *range->start_node, range->start_offset, *range->end_node, range->end_offset) : nullptr;
+    to.backward = from.backward;
+    to.directionless = from.directionless;
+}
+
+// A document has one selection, whichever of its worlds looks: it is kept in
+// the page's own, and another world's follows it when it is asked.
+SelectionObject& selection_object(Realm::Internals& in)
+{
+    SelectionObject& mine = kept_selection(in);
+    Realm::Internals& page = in.main_world();
+    if (&page != &in && in.selection_version != page.selection_version) {
+        take_selection(kept_selection(page), in, mine);
+        in.selection_version = page.selection_version;
+    }
+    return mine;
+}
+
 // One `selectionchange` at the document per turn of changes (§3 "queue a
 // task to fire selectionchange" while none is queued).
-void selection_changed(Realm::Internals& in)
+void selection_changed(Realm::Internals& changed)
 {
-    ++in.selection_version;
+    Realm::Internals& in = changed.main_world();
+    if (&in != &changed)
+        take_selection(kept_selection(changed), in, kept_selection(in));
+    changed.selection_version = ++in.selection_version;
     if (in.selectionchange_queued)
         return;
     in.selectionchange_queued = true;
@@ -146,7 +173,9 @@ void selection_method(Realm::Internals& in, js::Object& prototype, std::string_v
             std::optional<SelectionObject*> const selection = this_selection(interpreter, this_value);
             if (!selection)
                 return std::nullopt;
-            return body(internals_of(interpreter), **selection, args);
+            Realm::Internals& own = internals_of(interpreter);
+            static_cast<void>(selection_object(own)); // as it is now
+            return body(own, **selection, args);
         });
 }
 
@@ -157,7 +186,9 @@ void selection_getter(Realm::Internals& in, js::Object& prototype, std::string_v
         std::optional<SelectionObject*> const selection = this_selection(interpreter, this_value);
         if (!selection)
             return std::nullopt;
-        return read(internals_of(interpreter), **selection);
+        Realm::Internals& own = internals_of(interpreter);
+        static_cast<void>(selection_object(own)); // as it is now
+        return read(own, **selection);
     });
 }
 
@@ -385,6 +416,8 @@ void note_selection_changed(Realm::Internals& in)
 
 bool selection_range(Realm::Internals& in, dom::Range*& range, bool& backward)
 {
+    if (&in.main_world() != &in)
+        static_cast<void>(selection_object(in)); // as the page's is now
     auto const kept = in.same_objects.find("selection");
     if (kept == in.same_objects.end())
         return false;

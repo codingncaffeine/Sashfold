@@ -104,6 +104,10 @@ public:
     // What the shell says of a tab, as the API describes one, for Chrome's
     // extensions and for Firefox's; both empty when the tab is gone.
     void tab_is(std::uint64_t tab, std::string for_chrome, std::string for_firefox);
+    // What the tab's own page says of itself before it sends word: newer
+    // than what the shell last heard, which has its turn after the page's
+    // first scripts have run.
+    void tab_shows(std::uint64_t tab, std::string address, std::string title, bool loading);
     std::string tab_told(std::uint64_t tab, bool chrome) const;
 
     // A number no call, message or port has had.
@@ -173,6 +177,12 @@ private:
     std::map<std::uint64_t, Port> m_ports;
     std::map<std::string, std::vector<std::string>, std::less<>> m_greetings;
     std::map<std::uint64_t, std::pair<std::string, std::string>> m_tabs;
+    struct Shown {
+        std::string address;
+        std::string title;
+        bool loading = false;
+    };
+    std::map<std::uint64_t, Shown> m_shown;
     std::uint64_t m_next = 1;
     std::uint64_t m_event = 0; // the last one left for anybody
 };

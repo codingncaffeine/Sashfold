@@ -1,0 +1,22 @@
+# Planted-fault controls for tests/shell/extension-tabs.script: what an extension is told of a tab is what a page has just said, a closed tab gives the window back to the one that opened it, and blobs are shared among an extension's pages.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-tabs.script
+
+# A page's own window is given as its bare global, which is not `window`.
+control window
+file src/bindings/Extension.js
+fails 19
+plant s~return fitting && !bridge\.serviceWorker \? \[global\.window\] : \[\];~return fitting \&\& !bridge.serviceWorker ? [global] : [];~
+
+# The tab after the closed one comes to the front, whoever opened it (and
+# what comes after is then done in the wrong tab).
+control opener
+file src/ui/BrowserTabs.cpp
+fails 35 44 47
+plant s~std::uint64_t const next = index == active \? tab_after_closing\(index\) : 0;~std::uint64_t const next = 0;~
+
+# A blob's address is read by the page that made it alone.
+control blob
+file src/bindings/BlobUrls.cpp
+fails 44
+plant s~    std::string const origin = entry->origin\.serialize_origin\(\);\n~    std::string const origin = "none";\n~

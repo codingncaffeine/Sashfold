@@ -1798,9 +1798,9 @@ void Realm::Internals::prepare_script(dom::Element& script, bool from_parser, In
                 // A script at a blob: URL is read out of the blob URL store,
                 // under the page's policy as any other address is.
                 net::RequestGuard const guard = request_guard(net::ResourceKind::Script, nonce, from_parser);
-                auto const entry = agent.blob_urls.find(resolved->serialize(true));
-                if (entry != agent.blob_urls.end() && !(guard.refusal && guard.refusal(*resolved, false)))
-                    fetched = FetchedScript(std::string(entry->second.bytes.begin(), entry->second.bytes.end()), entry->second.type);
+                auto const entry = blob_for(*this, resolved->serialize(true));
+                if (entry && !(guard.refusal && guard.refusal(*resolved, false)))
+                    fetched = FetchedScript(std::string(entry->bytes.begin(), entry->bytes.end()), entry->type);
             } else if (resolved && hooks.fetch_script) {
                 fetched = hooks.fetch_script(*resolved, request_guard(net::ResourceKind::Script, nonce, from_parser));
             }
@@ -3090,7 +3090,7 @@ Realm::~Realm()
     abort_websockets(in);
     release_web_locks(in);
     end_credential_calls(in);
-    std::erase_if(in.agent.blob_urls, [&in](auto const& entry) { return entry.second.document == in.document; });
+    in.agent.blob_urls.document_gone(in.document);
     in.media_source_urls.clear();
     // Its script worlds end first of all, and then its frames, while this
     // realm and the agent are whole.
@@ -3506,57 +3506,65 @@ void Realm::document_parsed()
     // parse left in the tree has fired its load event, in tree order, by the
     // time the window fires its own. A frame's document the host answers for
     // is parsed and loaded in a realm of its own first.
-    std::vector<dom::Element*> frames;
-    collect_frames(*in.document, frames);
-    for (dom::Element* const frame : frames) {
-        // An object or an embed decides what it represents here, for the
-        // parse inserted it and its load is owed before the page's: in tree
-        // order, so that an object's fallback is settled before the elements
-        // inside it decide. An update a script queued meanwhile is run now in
-        // its place.
-        if (ContainerKind const kind = container_kind(*frame); kind == ContainerKind::Object || kind == ContainerKind::Embed) {
-            bool const queued = in.embedder_updates.erase(frame) > 0;
-            if (queued || !in.embedder_states.contains(frame))
-                in.update_embedder(*frame);
-            continue;
-        }
-        auto const listed = std::find_if(in.child_frames.begin(), in.child_frames.end(),
-            [frame](ChildFrame const& child) { return child.container == frame; });
-        bool const opened = listed != in.child_frames.end();
-        if (opened && !listed->awaiting_navigation) {
-            // An about:blank frame, opened and loaded as it was inserted; or
-            // the initial about:blank document of one whose src is a
-            // javascript: URL, which runs now, before the page's load, unless
-            // a script has asked for a navigation of the frame since.
-            if (!in.frame_navigations.contains(frame)) {
-                if (std::optional<net::Url> const script = javascript_src(*frame, in.base_url());
-                    script && !in.source_refused(*frame, *script))
+    // So have the frames a load handler of one of those puts in the page, and
+    // what they put there in their turn, so many times over.
+    std::unordered_set<dom::Element const*> seen;
+    for (int round = 0; round < 20; ++round) {
+        std::vector<dom::Element*> frames;
+        collect_frames(*in.document, frames);
+        std::erase_if(frames, [&seen](dom::Element const* frame) { return !seen.insert(frame).second; });
+        if (frames.empty())
+            break;
+        for (dom::Element* const frame : frames) {
+            // An object or an embed decides what it represents here, for the
+            // parse inserted it and its load is owed before the page's: in tree
+            // order, so that an object's fallback is settled before the elements
+            // inside it decide. An update a script queued meanwhile is run now in
+            // its place.
+            if (ContainerKind const kind = container_kind(*frame); kind == ContainerKind::Object || kind == ContainerKind::Embed) {
+                bool const queued = in.embedder_updates.erase(frame) > 0;
+                if (queued || !in.embedder_states.contains(frame))
+                    in.update_embedder(*frame);
+                continue;
+            }
+            auto const listed = std::find_if(in.child_frames.begin(), in.child_frames.end(),
+                [frame](ChildFrame const& child) { return child.container == frame; });
+            bool const opened = listed != in.child_frames.end();
+            if (opened && !listed->awaiting_navigation) {
+                // An about:blank frame, opened and loaded as it was inserted; or
+                // the initial about:blank document of one whose src is a
+                // javascript: URL, which runs now, before the page's load, unless
+                // a script has asked for a navigation of the frame since.
+                if (!in.frame_navigations.contains(frame)) {
+                    if (std::optional<net::Url> const script = javascript_src(*frame, in.base_url());
+                        script && !in.source_refused(*frame, *script))
+                        in.run_javascript_url(*frame, *script, parsed_javascript_navigation(in));
+                }
+                continue;
+            }
+            // The initial about:blank document a src or srcdoc stood in for gives
+            // way to what the attributes name now. What a script asked of the
+            // frame meanwhile is done here: a src it set to a javascript: URL runs
+            // in the initial about:blank document, before the page's load, as a
+            // parsed one does.
+            in.frame_navigations.erase(frame);
+            if (std::optional<net::Url> const script = javascript_src(*frame, in.base_url())) {
+                if (opened) {
+                    listed->awaiting_navigation = false;
+                    listed->source = frame_source(*frame, in.base_url());
+                } else {
+                    in.open_blank_frame(*frame);
+                }
+                if (!in.source_refused(*frame, *script))
                     in.run_javascript_url(*frame, *script, parsed_javascript_navigation(in));
+                continue;
             }
-            continue;
+            std::uint64_t const mutations_from = opened ? listed->realm->tree_mutation_count() + 1 : 0;
+            in.open_frame(*frame, mutations_from);
+            // Not at an iframe its own document's load took out of the tree.
+            if (frame->is_connected())
+                in.fire_frame_load(*frame);
         }
-        // The initial about:blank document a src or srcdoc stood in for gives
-        // way to what the attributes name now. What a script asked of the
-        // frame meanwhile is done here: a src it set to a javascript: URL runs
-        // in the initial about:blank document, before the page's load, as a
-        // parsed one does.
-        in.frame_navigations.erase(frame);
-        if (std::optional<net::Url> const script = javascript_src(*frame, in.base_url())) {
-            if (opened) {
-                listed->awaiting_navigation = false;
-                listed->source = frame_source(*frame, in.base_url());
-            } else {
-                in.open_blank_frame(*frame);
-            }
-            if (!in.source_refused(*frame, *script))
-                in.run_javascript_url(*frame, *script, parsed_javascript_navigation(in));
-            continue;
-        }
-        std::uint64_t const mutations_from = opened ? listed->realm->tree_mutation_count() + 1 : 0;
-        in.open_frame(*frame, mutations_from);
-        // Not at an iframe its own document's load took out of the tree.
-        if (frame->is_connected())
-            in.fire_frame_load(*frame);
     }
     // The window's load waits for the scripts that scripts inserted.
     in.run_inserted_scripts();
@@ -3595,6 +3603,7 @@ void Realm::document_parsed()
     }
     dispatch_event(nullptr, "load");
     in.navigation_timing.load_end = in.now() - in.time_origin;
+    in.load_over = true;
     performance_navigation_done(in);
     dispatch_event(nullptr, "pageshow", EventInit { true, true, false });
 }
@@ -3646,17 +3655,17 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
     }
     if (!blank && shown && shown->scheme == "blob") {
         std::string const address = shown->serialize(true);
-        auto const entry = agent.blob_urls.find(address);
+        auto const entry = blob_for(*this, address);
         net::RequestGuard const guard = hooks.policy ? hooks.policy->guard(net::ResourceKind::Subdocument) : net::RequestGuard {};
         auto const named = std::count_if(ancestors.begin(), ancestors.end(),
             [&](FrameAncestor const& ancestor) { return ancestor.address == address; });
-        if (entry != agent.blob_urls.end() && named < 2 && !(guard.refusal && guard.refusal(*shown, false))) {
+        if (entry && named < 2 && !(guard.refusal && guard.refusal(*shown, false))) {
             answer = FrameDocument {};
-            answer->bytes = entry->second.bytes;
-            answer->content_type = entry->second.type;
+            answer->bytes = entry->bytes;
+            answer->content_type = entry->type;
             answer->url = *shown;
-            answer->origin = entry->second.origin;
-            answer->opaque_origin = entry->second.opaque_origin;
+            answer->origin = entry->origin;
+            answer->opaque_origin = entry->opaque_origin;
             if (hooks.policy)
                 answer->policy = *hooks.policy;
         }
@@ -4133,7 +4142,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     terminate_workers(window);
     abort_websockets(window);
     end_credential_calls(window);
-    std::erase_if(agent.blob_urls, [&window](auto const& entry) { return entry.second.document == window.document; });
+    agent.blob_urls.document_gone(window.document);
     window.media_source_urls.clear();
     // The old document stays alive with the realm, so no wrapper into it, and
     // no element-keyed record of it, can dangle; so does its policy.
@@ -4174,6 +4183,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     window.active_parser = nullptr;
     window.scripted_parser.reset();
     window.parser_aborted = false;
+    window.load_over = false;
     window.current_script = nullptr;
     window.deferred_scripts.clear();
     window.inserted_scripts.clear();
@@ -4808,17 +4818,17 @@ void Realm::Internals::update_embedder(dom::Element& element)
         // inside have its URL, since a page that frames itself once is fine; a
         // Blob's document that shows its own URL is refused alike.
         std::string const address = target->serialize(true);
-        auto const entry = agent.blob_urls.find(address);
+        auto const entry = blob_for(*this, address);
         net::RequestGuard const guard = hooks.policy ? hooks.policy->guard(net::ResourceKind::Object) : net::RequestGuard {};
         auto const named = std::count_if(ancestors->begin(), ancestors->end(),
             [&](FrameAncestor const& ancestor) { return ancestor.address == address; });
-        if (entry != agent.blob_urls.end() && named < 2 && !(guard.refusal && guard.refusal(*target, false))) {
+        if (entry && named < 2 && !(guard.refusal && guard.refusal(*target, false))) {
             answer = FrameDocument {};
-            answer->bytes = entry->second.bytes;
-            answer->content_type = entry->second.type;
+            answer->bytes = entry->bytes;
+            answer->content_type = entry->type;
             answer->url = *target;
-            answer->origin = entry->second.origin;
-            answer->opaque_origin = entry->second.opaque_origin;
+            answer->origin = entry->origin;
+            answer->opaque_origin = entry->opaque_origin;
             if (hooks.policy)
                 answer->policy = *hooks.policy;
         }
@@ -5050,13 +5060,14 @@ bool allowed_by_sandboxing(Realm::Internals const& asking, Realm::Internals cons
 
 } // namespace
 
-bool Realm::Internals::navigate_from_location(net::Url const& target_url, Internals& source, bool reload,
+bool Realm::Internals::navigate_from_location(net::Url const& target_url, Internals& source, NavigationManner how,
     std::shared_ptr<net::PostedForm const> const& post)
 {
+    bool const reload = how.reload;
     // A document is navigated as one, whichever of its worlds' windows it is
     // asked of.
     if (world_of != nullptr)
-        return world_of->navigate_from_location(target_url, source, reload, post);
+        return world_of->navigate_from_location(target_url, source, how, post);
     // A reload asks no sandbox: Location's reload() reloads the navigable of
     // the Location's own document, which is not a navigation by `source`.
     if (!reload && !allowed_by_sandboxing(source, *this))
@@ -5071,7 +5082,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
         std::string old_url = url.serialize();
         take_address(target_url);
         if (parent_realm == nullptr && hooks.navigated_to_fragment)
-            hooks.navigated_to_fragment(target_url);
+            hooks.navigated_to_fragment(target_url, how.in_place || !changed);
         else if (parent_realm != nullptr)
             indicate_fragment();
         if (changed) {
@@ -5112,7 +5123,8 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     // A page with a host is navigated by its host.
     if (parent_realm == nullptr && hooks.navigate) {
         trace("navigate: " + target_url.serialize());
-        hooks.navigate(target_url, post);
+        how.in_place = how.in_place || (!post && target_url.serialize() == url.serialize());
+        hooks.navigate(target_url, post, how);
         return true;
     }
     // A page with no host to navigate it keeps the URL alone.
@@ -5146,7 +5158,12 @@ bool Realm::navigate(net::Url const& target)
 {
     Internals& in = *m_internals;
     Internals::HostEntry const host(in.agent);
-    return in.navigate_from_location(target, in, false);
+    return in.navigate_from_location(target, in);
+}
+
+bool Realm::completely_loaded() const
+{
+    return m_internals->main_world().load_over;
 }
 
 std::optional<std::string> Realm::target_name() const

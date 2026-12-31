@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<title>History two</title>
+<p>The second page.
+<script>
+const step = Number(sessionStorage.step || 0);
+sessionStorage.step = step + 1;
+// The first time, its load handler goes back.
+if (step === 0)
+  onload = () => history.back();
+</script>

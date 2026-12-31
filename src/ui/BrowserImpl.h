@@ -17,6 +17,7 @@
 #include "html/PreloadScanner.h"
 #include "html/Serializer.h"
 
+#include "bindings/BlobUrls.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
 #include "bindings/Workers.h"
@@ -445,6 +446,7 @@ struct Browser::Impl {
         // out in, and the two after it what its document asks for, as the
         // page last said (both in the frame's pixels).
         bool panel = false;
+        bool docked = false; // a panel that is the extension's side panel
         Rect panel_room { 0, 0, 25, 25 };
         layout::ContentWidths content_widths; // a popup's document's, as last laid out
         int panel_wants_width = 0;
@@ -519,11 +521,11 @@ struct Browser::Impl {
         std::string coming_document; // of the document a load on its way will bring
         bool document_failed = false;
         bool document_told = false;
-        bool document_loaded = false;
         std::optional<net::Url> on_its_way;
         std::string arrives_by = "link";
         std::vector<std::string_view> arrives_with;
-        bool sent_on_by_script = false; // the page left before it had loaded
+        bool sent_on_by_script = false; // the page left before it had loaded, or was put in another's place
+        std::string_view sent_as; // "form_submit" or "reload", when its page sent it so
         bool traversing = false; // back or forward
         // The places on the extensions' bus of frames whose documents are an
         // extension's own, by the document, from when one is opened until
@@ -591,11 +593,12 @@ struct Browser::Impl {
         // was last in front, and what an extension set on it.
         std::uint32_t window = 1;
         std::uint64_t opener_tab = 0;
+        bool returns_to_opener = false; // closed in front, it gives way to its opener or what that opened
         double last_in_front = 0; // milliseconds of the wall clock
         bool highlighted = false; // chosen beside the one in front
         bool may_discard = true;
         int zoom_mode = 0; // 0 automatic, 1 the extension's to do, 2 none
-        double zoom_said = 1; // the level an extension that zooms for itself gave
+        double zoom_said = 1; // the level an extension gave, exactly as it said it
         // The loads the shell sent the page's engine and those the engine
         // has taken up (Said::loads_heard): with one still on its way there
         // the tab is loading, whatever the engine said last. And every load
@@ -936,16 +939,20 @@ struct Browser::Impl {
     using ShellRequest = std::function<void(Impl& shell, std::size_t tab)>;
 
     // What an engine says of its page, for the shell's mirror of the tab.
-    struct Said {
+    // Which page is there, and what is on its way.
+    struct Where {
         std::vector<HistoryEntry> history; // as the page's, without the pages' bytes
         std::size_t index = 0;
-        std::string status;
-        std::shared_ptr<Bitmap const> favicon;
-        std::string favicon_key;
         bool navigating = false; // a load on its way that has not reached the tab
         std::string load_address; // where that load goes
         std::uint64_t loads_heard = 0; // Tab::loads_heard
         std::uint64_t loads_begun = 0;
+        bool operator==(Where const& other) const;
+    };
+    struct Said : Where {
+        std::string status;
+        std::shared_ptr<Bitmap const> favicon;
+        std::string favicon_key;
         bool fullscreen = false; // an element of the page is shown full screen
         bool modal = false; // a menu of the page's is open, or its link hints: the keys are its
         bool menu_open = false;
@@ -1242,6 +1249,10 @@ struct Browser::Impl {
         std::optional<std::pair<std::map<std::string, int>, int>> told_zoom;
         bool said_new = false;
         Said said;
+        // Said in the middle of a turn, before a script of the page's tells
+        // an extension something: what the extension asks of the tab next is
+        // answered from here, and not from the turn before.
+        std::optional<Where> where;
         std::shared_ptr<KeptHistory> leave_history; // where its history goes as it ends
         // The page went full screen (true) or left it (false), said by its
         // thread the moment it did, ahead of the end of its turn.
@@ -2821,6 +2832,7 @@ struct Browser::Impl {
         std::chrono::steady_clock::time_point asked;
     };
     std::deque<AccessAsk> access_asks;
+    std::optional<bool> planned_access; // Browser::plan_access_answers
     bool pending_access = false; // the last of them is new, and its reply's number comes next
     // A press this soon after the question came up was meant for what was
     // there before it.
@@ -3276,6 +3288,14 @@ struct Browser::Impl {
     Said say();
 
     // The shell takes what a tab's engine said into its mirror of the tab.
+    Where where_now();
+    void say_where();
+    // What the tab with this document shows, for whoever hears from a script
+    // in it.
+    void say_tab_shown(dom::Document const* document); // an engine's, to its shell
+    std::optional<Where> where_said; // the last of those
+    bool hear_where(Tab& tab, Where where); // whether anything is new
+    void hear_wheres();
     void hear(Tab& tab, Said said);
 
     // A job for a tab's page, done in its engine; then what the page says
@@ -4350,7 +4370,7 @@ struct Browser::Impl {
     // A file saved — or one that could not be — goes onto the list of
     // downloads. What the status line says of it.
     std::string note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
-        std::size_t bytes);
+        std::size_t bytes, std::uint64_t* listed_as = nullptr);
 
     // What arrived is a browser theme — by its name (.xpi, .crx, .zip) or by
     // the type it came as — and converts as one: written among the reader's
@@ -4405,6 +4425,7 @@ struct Browser::Impl {
     void note_visit(Tab const& tab, bool typed = false);
 
     // And what the page is called, once that is known or has changed.
+    void take_title(Tab& tab); // its document's, as it is now
     void note_title(Tab const& tab);
 
     // The end of every load: the entry goes into the tab's history and is
@@ -4816,6 +4837,7 @@ struct Browser::Impl {
     // in turn, and the window closes once all of them may go.
     void request_close_window();
 
+    std::uint64_t tab_after_closing(std::size_t index) const; // 0: its neighbor
     void close_tab(std::size_t index);
 
     void select_tab(std::size_t index);

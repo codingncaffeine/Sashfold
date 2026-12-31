@@ -239,6 +239,10 @@ struct ExtensionContext {
     bool content = false; // its scripts in a page of the web: the part of the API such a script has
     bool service_worker = false; // a background that its manifest calls a service worker
     bool user_script = false; // a world for user scripts: messages to the extension, and nothing else
+    // What a page of its is shown as, for extension.getViews: "tab", "popup",
+    // "sidebar", or empty for one shown nowhere; and the tab it is in.
+    std::string view;
+    std::uint64_t tab = 0;
 };
 
 // The host's answer to one call of the extension API: a result as JSON, or
@@ -249,6 +253,16 @@ struct ExtensionAnswer {
     // Set: the answer comes later, as the "reply" event of this number
     // handed to Realm::extension_event.
     std::uint64_t pending = 0;
+};
+
+// How a document is navigated by its page.
+struct NavigationManner {
+    bool script = false; // by its Location, at a script's ask
+    bool form = false; // a form's submission
+    bool reload = false; // location.reload()
+    // In the place of the history entry there, as location.replace() asks and
+    // as a move to the address the document has already is made.
+    bool in_place = false;
 };
 
 // A notification a page asks to be shown (bindings/Notifications.cpp): what
@@ -371,6 +385,8 @@ struct HostHooks {
     // the host's session history and its address field follow. A frame's
     // document does not say this; its entries are not the page's.
     std::function<void(net::Url const& url, bool push)> history_changed;
+    // history.back(), forward() and go(): so many entries on, once the script is over.
+    std::function<void(int delta)> traverse_history;
     // The border box of an element as laid out; nullopt for one that has no
     // box (display: none, or nothing laid out yet). The host lays the page
     // out first when the tree has changed since.
@@ -404,12 +420,12 @@ struct HostHooks {
     std::function<void(std::function<void()> const&)> with_fonts;
     // location.href = …, location.assign, a link followed, a form submitted —
     // with `post` what it sends, when it posts.
-    std::function<void(net::Url const&, std::shared_ptr<net::PostedForm const> const& post)> navigate;
+    std::function<void(net::Url const&, std::shared_ptr<net::PostedForm const> const& post, NavigationManner const& how)> navigate;
     // The page moved to a fragment of its own document (location.hash, a
     // link to #something): the realm has the new URL already and fires
     // hashchange; the host records the history entry, shows the address and
     // scrolls to the fragment — it loads nothing.
-    std::function<void(net::Url const&)> navigated_to_fragment;
+    std::function<void(net::Url const&, bool in_place)> navigated_to_fragment;
     // window.scrollTo and friends, and where the document stands — the
     // document asking, since a frame's document scrolls inside its frame
     // and a frame's hooks are the page's.
@@ -1214,6 +1230,9 @@ public:
     // The name a link's target names this window by: its navigable's, or
     // nothing once it has none.
     std::optional<std::string> target_name() const;
+    // The document's load event is over: a script that sends the page on
+    // before that leaves no entry behind (HTML §7.2.4, Location-object navigate).
+    bool completely_loaded() const;
 
     // --- Page visibility ----------------------------------------------------
     // Asks the host whether the page can be seen (HostHooks::

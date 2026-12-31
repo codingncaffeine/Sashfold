@@ -835,7 +835,29 @@ void Browser::Impl::reload_tab(std::size_t index)
 {
     if (index >= tabs.size())
         return;
-    if (HistoryEntry const* const entry = tabs[index].current())
+    Tab& tab = tabs[index];
+    HistoryEntry const* const entry = tab.current();
+    if (!entry)
+        return;
+    if (pages_in_engines) {
+        // Which page is there now the page's engine knows, and not the shell,
+        // which hears of a new one a moment later: an extension told by a page
+        // that it has loaded would have the one before it loaded again.
+        leave_script(tab);
+        std::uint64_t const sent = ++tab.loads_sent;
+        if (tab.load_address.empty())
+            tab.load_address = entry->url.serialize();
+        ask(tab, [sent](Browser& shell) {
+            shell.m_impl->script_left();
+            shell.m_impl->tabs.front().loads_heard = sent;
+            shell.m_impl->reload_tab(0);
+        });
+        dirty.mark();
+        return;
+    }
+    // (Its first page still on its way is as new as it would be.)
+    bool const coming = tab.navigating || std::any_of(pending.begin(), pending.end(), [index](Pending const& load) { return load.tab == index; });
+    if (!(coming && tab.history.size() == 1 && is_about_blank(entry->url)))
         queue(index, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
 }
 

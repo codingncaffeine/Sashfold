@@ -866,6 +866,7 @@ void Browser::Impl::open_tab_beside(std::string const& container, net::Url const
     if (opener < tabs.size()) {
         tab.window = tabs[opener].window;
         tab.opener_tab = tab_id(tabs[opener]);
+        tab.returns_to_opener = true;
     }
     tab.history.push_back(blank_entry());
     // The run is the tab in front's: a tab behind it that opens a window

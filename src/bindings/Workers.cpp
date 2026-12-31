@@ -959,10 +959,9 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
     std::string const address = url->serialize();
     prepared.address = address;
     if (url->scheme == "blob") {
-        // What the URL names is in this agent's store, or nowhere.
-        auto const entry = internals.agent.blob_urls.find(url->serialize(true));
-        if (entry != internals.agent.blob_urls.end())
-            init.source = std::string(entry->second.bytes.begin(), entry->second.bytes.end());
+        auto const entry = blob_for(internals, url->serialize(true));
+        if (entry)
+            init.source = std::string(entry->bytes.begin(), entry->bytes.end());
         else
             init.failure = "The worker script at '" + address + "' failed to load: the blob: URL names nothing.";
     } else if (url->scheme == "data") {
@@ -1410,12 +1409,10 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
                     return network_error("is not a data: URL");
                 source.assign(payload->bytes.begin(), payload->bytes.end());
             } else if (url.scheme == "blob") {
-                // A blob: URL this worker made; one its document made is in
-                // the document's store, which nothing here reaches yet.
-                auto const entry = internals.agent.blob_urls.find(url.serialize(true));
-                if (entry == internals.agent.blob_urls.end())
-                    return network_error("names nothing in this worker's store");
-                source.assign(entry->second.bytes.begin(), entry->second.bytes.end());
+                auto const entry = blob_for(internals, url.serialize(true));
+                if (!entry)
+                    return network_error("names nothing");
+                source.assign(entry->bytes.begin(), entry->bytes.end());
             } else {
                 if (!internals.hooks.fetch_resource)
                     return network_error("could not be fetched: this host fetches nothing");

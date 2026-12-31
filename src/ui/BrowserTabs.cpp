@@ -216,6 +216,34 @@ void Browser::Impl::request_close_window()
     dirty.mark();
 }
 
+std::uint64_t Browser::Impl::tab_after_closing(std::size_t index) const
+{
+    // A tab it opened; else one opened by its own opener, after it and then
+    // before it; else the opener.
+    Tab const& gone = tabs[index];
+    auto const opened_by = [&](std::uint64_t id, bool before) -> std::uint64_t {
+        for (std::size_t at = index + 1; at < tabs.size(); ++at) {
+            if (tabs[at].returns_to_opener && tabs[at].opener_tab == id && tabs[at].window == gone.window)
+                return tabs[at].id;
+        }
+        for (std::size_t at = index; before && at-- > 0;) {
+            if (tabs[at].returns_to_opener && tabs[at].opener_tab == id && tabs[at].window == gone.window)
+                return tabs[at].id;
+        }
+        return 0;
+    };
+    if (gone.id != 0) {
+        if (std::uint64_t const child = opened_by(gone.id, false))
+            return child;
+    }
+    if (!gone.returns_to_opener || gone.opener_tab == 0)
+        return 0;
+    if (std::uint64_t const beside = opened_by(gone.opener_tab, true))
+        return beside;
+    bool const there = std::any_of(tabs.begin(), tabs.end(), [&](Tab const& one) { return one.id == gone.opener_tab && one.window == gone.window; });
+    return there ? gone.opener_tab : 0;
+}
+
 void Browser::Impl::close_tab(std::size_t index)
 {
     if (panel && index == tabs.size() + 1) {
@@ -257,6 +285,7 @@ void Browser::Impl::close_tab(std::size_t index)
         script_started = std::chrono::steady_clock::now();
         tabs[index].realm->unload();
     }
+    std::uint64_t const next = index == active ? tab_after_closing(index) : 0;
     tabs.erase(tabs.begin() + static_cast<std::ptrdiff_t>(index));
     for (Pending& load : pending) {
         if (load.tab > index)
@@ -277,8 +306,14 @@ void Browser::Impl::close_tab(std::size_t index)
     } else if (active >= tabs.size()) {
         active = tabs.size() - 1; // closed the active, last tab
     }
-    // Closing the active tab elsewhere activates its right-hand neighbour,
-    // which now sits at the same index.
+    // Closing the active tab elsewhere activates its right-hand neighbor,
+    // which now sits at the same index, unless it belongs with others.
+    for (std::size_t at = 0; next != 0 && at < tabs.size(); ++at) {
+        if (tabs[at].id == next && at != active) {
+            select_tab(at);
+            break;
+        }
+    }
     blur_address();
     sync_address();
     refresh_hover();

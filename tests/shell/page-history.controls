@@ -1,0 +1,15 @@
+# Planted-fault controls for tests/shell/page-history.script: a page's scripts move through the tab's history, location.replace() leaves no entry behind, and a page's load waits for the frames that other frames' load handlers put in it.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/page-history.script
+
+# location.replace() is a navigation like any other.
+control replace
+file src/bindings/Window.cpp
+fails 28
+plant s~\{ \.in_place = true \}\);\n    \}\);\n    location_method\("reload"~{});\n    });\n    location_method("reload"~
+
+# The frames are looked for once.
+control frames
+file src/bindings/Realm.cpp
+fails 25
+plant s~for \(int round = 0; round < 20; \+\+round\)~for (int round = 0; round < 1; ++round)~

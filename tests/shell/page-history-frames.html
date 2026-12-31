@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<title>History frames</title>
+<body>
+<script>
+// A frame that another frame's load handler puts in the page holds back the
+// page's own load as the first one does.
+const heard = [];
+const first = document.createElement("iframe");
+first.src = "page-history-two.html?frame";
+first.onload = () => {
+  heard.push("first");
+  const second = document.createElement("iframe");
+  second.src = "extension-send-inner.html";
+  second.onload = () => heard.push("second");
+  document.body.append(second);
+};
+sessionStorage.step = 5;
+document.body.append(first);
+onload = () => console.log("loads:" + heard.join());
+</script>

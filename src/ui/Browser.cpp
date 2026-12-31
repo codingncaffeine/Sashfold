@@ -657,6 +657,10 @@ std::string Browser::question_refusal() const { return std::string(m_impl->refus
 
 void Browser::answer_question(std::optional<bool> answer) { m_impl->answer_question(answer); }
 
+void Browser::note_reader_act() { m_impl->note_activation(); }
+
+void Browser::plan_access_answers(std::optional<bool> answer) { m_impl->planned_access = answer; }
+
 std::string Browser::notification_question() const
 {
     Impl::Tab const* const tab = m_impl->active_tab();

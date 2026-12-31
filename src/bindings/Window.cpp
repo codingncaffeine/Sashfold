@@ -304,19 +304,20 @@ Realm::Internals* find_navigable_by_name(Realm::Internals& from, std::string con
 
 // HTML's "Location-object navigate" of the Location's own realm, at the ask of
 // the script running; a navigation its sandbox refuses is a SecurityError.
-Native navigate_location(js::Interpreter& interpreter, net::Url const& url, bool reload = false)
+Native navigate_location(js::Interpreter& interpreter, net::Url const& url, NavigationManner how = {})
 {
     Realm::Internals& in = internals_of(interpreter);
     // It takes the place of a form's navigation still waiting, as in every
     // engine.
     std::erase_if(in.agent.planned_submissions, [&in](auto const& planned) { return planned.first.second == &in.main_world(); });
-    if (!in.navigate_from_location(url, navigating_realm(interpreter), reload))
+    how.script = true;
+    if (!in.navigate_from_location(url, navigating_realm(interpreter), how))
         return in.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
     return js::Value::undefined();
 }
 
 // Sets one part of the URL and navigates to the result.
-Native set_url_part(js::Interpreter& interpreter, std::string_view part, js::Value const& value)
+Native set_url_part(js::Interpreter& interpreter, std::string_view part, js::Value const& value, NavigationManner how = {})
 {
     Realm::Internals& in = internals_of(interpreter);
     std::optional<std::string> const text = in.to_utf8(value);
@@ -330,7 +331,7 @@ Native set_url_part(js::Interpreter& interpreter, std::string_view part, js::Val
         std::optional<net::Url> const parsed = net::parse_url(*text, &navigating_realm(interpreter).base_url());
         if (!parsed)
             return in.throw_dom_exception("SyntaxError", "'" + *text + "' is not a valid URL.");
-        return navigate_location(interpreter, *parsed);
+        return navigate_location(interpreter, *parsed, how);
     }
     if (part == "hash") {
         std::string fragment = *text;
@@ -816,7 +817,7 @@ void follow_hyperlink(Realm::Internals& in, net::Url const& url, std::string con
 {
     // HTML §7.4.2 "follow the hyperlink".
     if (Realm::Internals* const chosen = choose_navigable(in, target)) {
-        if (!chosen->navigate_from_location(url, in, false))
+        if (!chosen->navigate_from_location(url, in))
             in.console("info", "A sandboxed document may not navigate that window: " + url.serialize());
         return;
     }
@@ -1357,7 +1358,7 @@ void install_window(Realm::Internals& in)
             return js::Value::null(); // a document being left opens nothing
         Realm::Internals* const chosen = target->empty() ? nullptr : choose_navigable(internals, *target);
         if (chosen) {
-            if (!chosen->navigate_from_location(*url, internals, false))
+            if (!chosen->navigate_from_location(*url, internals, { .script = true }))
                 return internals.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
             return noopener ? js::Value::null() : js::Value::object(chosen->in_world_of(internals).window_proxy());
         }
@@ -1565,10 +1566,10 @@ void install_window(Realm::Internals& in)
         return set_url_part(interp, "href", js::argument(args, 0));
     });
     location_method("replace", 1, true, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-        return set_url_part(interp, "href", js::argument(args, 0));
+        return set_url_part(interp, "href", js::argument(args, 0), { .in_place = true });
     });
     location_method("reload", 0, false, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        return navigate_location(interp, internals_of(interp).url, true);
+        return navigate_location(interp, internals_of(interp).url, { .reload = true, .in_place = true });
     });
     location_method("toString", 0, false, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         return internals_of(interp).string(internals_of(interp).url.serialize());
@@ -1653,8 +1654,28 @@ void install_window(Realm::Internals& in)
             return js::Value::undefined();
         });
     }
-    for (std::string_view const name : { "back", "forward", "go" })
-        define_operation(interpreter, *history_proto, name, 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
+    // (The history is the tab's, whichever of its documents asks. A move by
+    // nothing is a reload.)
+    for (auto const& [name, step] : { std::pair<std::string_view, int> { "back", -1 }, { "forward", 1 }, { "go", 0 } }) {
+        define_operation(interpreter, *history_proto, name, 0, [step](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            Realm::Internals* top = &internals_of(interp).main_world();
+            int delta = step;
+            if (step == 0 && !args.empty()) {
+                std::optional<double> const given = interp.to_number(args[0]);
+                if (!given)
+                    return std::nullopt;
+                delta = std::isfinite(*given) ? static_cast<int>(std::clamp(*given, -1000.0, 1000.0)) : 0;
+            }
+            Realm::Internals& own = *top;
+            while (top->parent_realm != nullptr)
+                top = top->parent_realm;
+            if (delta == 0)
+                return own.navigate_from_location(own.url, own, { .script = true, .reload = true, .in_place = true }), js::Value::undefined();
+            if (top->hooks.traverse_history)
+                top->hooks.traverse_history(delta);
+            return js::Value::undefined();
+        });
+    }
     global->put(interpreter.key("history"), js::Value::object(interpreter.heap().allocate<PlainPlatformObject>(history_proto, in.realm_record)), js::builtin_attributes);
 
     // Navigator.
@@ -2140,8 +2161,8 @@ void install_window(Realm::Internals& in)
                 if (!blob)
                     return interp.throw_type_error("Failed to execute 'createObjectURL' on 'URL': parameter 1 is not of type 'Blob'.");
                 std::string made = "blob:" + internals.origin_url.serialize_origin() + "/" + random_uuid();
-                internals.agent.blob_urls[made] = Agent::BlobUrlEntry { blob->bytes(), blob->type, internals.origin_url, internals.document,
-                    document_origin(internals).opaque_id };
+                internals.agent.blob_urls.add(made, { blob->bytes(), blob->type, internals.origin_url, document_origin(internals).opaque_id },
+                    internals.document);
                 return internals.string(made);
             });
             // URL.revokeObjectURL (File API §8.3): the URL's entry leaves the
@@ -2155,11 +2176,7 @@ void install_window(Realm::Internals& in)
                 if (!url || url->scheme != "blob")
                     return js::Value::undefined();
                 internals.media_source_urls.erase(url->serialize(true));
-                auto const entry = internals.agent.blob_urls.find(url->serialize(true));
-                if (entry != internals.agent.blob_urls.end()
-                    && entry->second.origin.serialize_origin() == internals.origin_url.serialize_origin()
-                    && entry->second.opaque_origin == document_origin(internals).opaque_id)
-                    internals.agent.blob_urls.erase(entry);
+                BlobUrls::revoke(url->serialize(true), internals.origin_url, document_origin(internals).opaque_id);
                 return js::Value::undefined();
             });
         }

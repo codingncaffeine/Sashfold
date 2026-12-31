@@ -658,7 +658,11 @@ bridge.listen(heard);
 function callBack(promise, callback)
 {
     promise.then(function (value) {
-        callback(value);
+        // (Called with nothing at all where there is nothing to say.)
+        if (value === undefined)
+            callback();
+        else
+            callback(value);
     }, function (error) {
         lastError = { message: error && error.message !== undefined ? String(error.message) : String(error) };
         lastErrorRead = false;
@@ -681,6 +685,39 @@ function misuse(call, at, words)
     misuses.add(error);
     return error;
 }
+
+// Chrome looks a call's arguments over before anything is done, and throws
+// at what does not fit. `shape` names what an object may hold: "any",
+// "boolean", or "integer", with the least it may be after it; and with a "!"
+// before that, what it has to hold.
+function fits(call, parameter, value, shape)
+{
+    if (gecko || value === null || typeof value !== "object")
+        return;
+    const at = "Error at parameter '" + parameter + "': ";
+    for (const key of ObjectKeys(value)) {
+        if (!(key in shape))
+            throw misuse(call, at, "Unexpected property: '" + key + "'.");
+        const [kind, least] = shape[key].replace("!", "").split(" ");
+        const given = value[key];
+        if (kind === "any" || given === null || given === undefined)
+            continue;
+        const problem = "Error at property '" + key + "': ";
+        if (kind === "boolean" ? typeof given !== "boolean" : typeof given !== "number" || given !== (given | 0))
+            throw misuse(call, at + problem, "Invalid type: expected " + kind + ", found " + (ArrayIsArray(given) ? "array" : typeof given) + ".");
+        if (least !== undefined && given < +least)
+            throw misuse(call, at + problem, "Value must be at least " + least + ".");
+    }
+    for (const key of ObjectKeys(shape)) {
+        if (shape[key].startsWith("!") && (value[key] === undefined || value[key] === null))
+            throw misuse(call, at, "Missing required property '" + key + "'.");
+    }
+}
+const tabUpdate = { __proto__: null, url: "any", active: "boolean", highlighted: "boolean", selected: "boolean", pinned: "boolean", muted: "boolean",
+    openerTabId: "integer 0", autoDiscardable: "boolean" };
+const tabMove = { __proto__: null, windowId: "integer -2", index: "!integer -1" };
+const windowCreate = { __proto__: null, url: "any", tabId: "integer 0", left: "integer", top: "integer", width: "integer 0", height: "integer 0", focused: "boolean",
+    incognito: "boolean", type: "any", state: "any", setSelfAsOpener: "boolean" };
 
 function method(make)
 {
@@ -1231,8 +1268,15 @@ const permissions = {
 const extension = {
     getURL: urlOf,
     inIncognitoContext: bridge.privateTab,
-    getBackgroundPage() { return null; },
-    getViews() { return [global]; },
+    // (Each page of an extension's has a thread and a heap of its own: the
+    // windows of the others are not to be had. What a page asks here is
+    // mostly which of them it is itself.)
+    getBackgroundPage() { return bridge.background && !bridge.serviceWorker ? global.window : null; },
+    getViews(wanted) {
+        const by = wanted !== null && typeof wanted === "object" ? wanted : {};
+        const fitting = (typeof by.type !== "string" || by.type === bridge.view) && (typeof by.tabId !== "number" || by.tabId === bridge.tab);
+        return fitting && !bridge.serviceWorker ? [global.window] : [];
+    },
     isAllowedIncognitoAccess: method(function () { return bridge.privateAllowed; }),
     isAllowedFileSchemeAccess: method(function () { return false; }),
 };
@@ -1273,16 +1317,25 @@ function tabAndProperties(first, second)
 }
 
 const tabs = {
-    query: method(function (info) { return ask("tabs.query", { query: info === null || info === undefined ? {} : info }); }),
+    query: method(function (info) {
+        if (!gecko && info === undefined)
+            throw misuse("tabs.query(object queryInfo, optional function callback)", "", "No matching signature.");
+        return ask("tabs.query", { query: info === null || info === undefined ? {} : info });
+    }),
     get: method(function (tabId) { return ask("tabs.get", { tab: tabId }); }),
     getCurrent: method(function () { return ask("tabs.getCurrent").then(orUndefined); }),
     create: method(function (props) { return ask("tabs.create", { props: props === null || props === undefined ? {} : props }); }),
-    update: method(function (first, second) { return ask("tabs.update", tabAndProperties(first, second)); }),
+    update: method(function (first, second) {
+        const args = tabAndProperties(first, second);
+        fits("tabs.update(optional integer tabId, object updateProperties, optional function callback)", "updateProperties", args.props, tabUpdate);
+        return ask("tabs.update", args);
+    }),
     reload: method(function (first, second) { return ask("tabs.reload", tabAndProperties(first, second)).then(function () {}); }),
     remove: method(function (ids) { return ask("tabs.remove", { tabs: ArrayIsArray(ids) ? ids : [ids] }).then(function () {}); }),
     // One tab named by itself is answered by itself, in Chrome.
     move: method(function (ids, props) {
         const single = !ArrayIsArray(ids);
+        fits("tabs.move([integer|array] tabIds, object moveProperties, optional function callback)", "moveProperties", props, tabMove);
         return ask("tabs.move", { tabs: single ? [ids] : ids, props: props === null || props === undefined ? {} : props })
             .then(function (moved) { return single && !gecko ? moved[0] : moved; });
     }),
@@ -1358,7 +1411,10 @@ const windows = {
     getCurrent: method(function (info) { return ask("windows.get", { window: -2, info: info === undefined ? null : info }); }),
     getLastFocused: method(function (info) { return ask("windows.getLastFocused", { info: info === undefined ? null : info }); }),
     getAll: method(function (info) { return ask("windows.getAll", { info: info === undefined ? null : info }); }),
-    create: method(function (props) { return ask("windows.create", { props: props === null || props === undefined ? {} : props }); }),
+    create: method(function (props) {
+        fits("windows.create(optional object createData, optional function callback)", "createData", props, windowCreate);
+        return ask("windows.create", { props: props === null || props === undefined ? {} : props });
+    }),
     update: method(function (windowId, props) { return ask("windows.update", { window: windowId, props: props === null || props === undefined ? {} : props }); }),
     remove: method(function (windowId) { return ask("windows.remove", { window: windowId }).then(function () {}); }),
     onCreated: namedEvent("windows.onCreated"),
@@ -1575,12 +1631,14 @@ function dropAlarm(name)
     return true;
 }
 const alarms = {
-    create(first, second) {
+    create: method(function (first, second) {
         const name = typeof first === "string" ? first : "";
         const info = typeof first === "string" ? second : first;
         if (info === null || typeof info !== "object")
             throw new TypeError_("alarms.create: the alarm has no time");
         dropAlarm(name);
+        if (!gecko && alarmsSet.size >= 500)
+            throw new Error_("An extension cannot have more than 500 active alarms.");
         const alarm = { name, at: DateNow(), period: typeof info.periodInMinutes === "number" ? info.periodInMinutes : undefined, timer: undefined };
         if (typeof info.when === "number")
             alarm.at = info.when;
@@ -1590,8 +1648,7 @@ const alarms = {
             alarm.at += alarm.period * 60000;
         alarmsSet.set(name, alarm);
         armAlarm(alarm);
-        return Promise_.resolve();
-    },
+    }),
     get: method(function (name) {
         const alarm = alarmsSet.get(typeof name === "string" ? name : "");
         return alarm === undefined ? undefined : alarmAsTold(alarm);
@@ -1748,6 +1805,8 @@ if (asksFor("contextMenus") || asksFor("menus")) {
     // tells of the one chosen. An entry made with a function of its own
     // (by a page that stays) has it called here, before the listeners.
     let made = 0;
+    const background = manifest().background;
+    const comesAndGoes = background !== undefined && background !== null && (background.service_worker !== undefined || background.persistent === false);
     const handlers = new Map_();
     const chosen = makeEvent();
     named.set("contextMenus.onClicked", chosen);
@@ -1768,10 +1827,23 @@ if (asksFor("contextMenus") || asksFor("menus")) {
         create(properties, callback) {
             const given = properties !== null && typeof properties === "object" ? properties : {};
             const name = given.id !== undefined ? given.id : ++made;
+            const then = typeof callback === "function" ? callback : function () {};
+            // A background that comes and goes has no function to call later,
+            // and makes its entries anew each time: by their names.
+            const wrong = gecko || !comesAndGoes ? undefined
+                : given.id === undefined ? "Extensions using event pages or Service Workers must pass an id parameter to chrome.contextMenus.create"
+                : given.onclick !== undefined && given.onclick !== null
+                    ? "Extensions using event pages or Service Workers cannot pass an onclick parameter to chrome.contextMenus.create. "
+                        + "Instead, use the chrome.contextMenus.onClicked event."
+                    : undefined;
+            if (wrong !== undefined) {
+                callBack(Promise_.reject(new Error_(wrong)), then);
+                return name;
+            }
             if (typeof given.onclick === "function")
                 handlers.set(name, given.onclick);
             const done = ask("contextMenus.create", { properties: ObjectAssign(sent(given), { id: name }) }).then(function () {});
-            callBack(done, typeof callback === "function" ? callback : function () {});
+            callBack(done, then);
             return name;
         },
         update: method(function (name, properties) {
@@ -1845,13 +1917,15 @@ if (asksFor("cookies")) {
             return ask("cookies." + name, { details: details === undefined || details === null ? {} : details });
         });
     };
-    waiting_namespaces.cookies = ObjectAssign(silentEvents(["onChanged"]), {
+    waiting_namespaces.cookies = {
+        onChanged: namedEvent("cookies.onChanged"),
+        OnChangedCause: names("evicted", "expired", "explicit", "expired_overwrite", "overwrite"),
         get: cookieCall("get"),
         getAll: cookieCall("getAll"),
         set: cookieCall("set"),
         remove: cookieCall("remove"),
         getAllCookieStores: cookieCall("getAllCookieStores"),
-    });
+    };
 }
 if (asksFor("idle")) {
     waiting_namespaces.idle = ObjectAssign(silentEvents(["onStateChanged"]), {
@@ -2169,6 +2243,8 @@ if (asksFor("downloads")) {
 if (asksFor("offscreen")) {
     waiting_namespaces.offscreen = {
         createDocument: method(function (parameters) {
+            if (parameters !== null && typeof parameters === "object" && ArrayIsArray(parameters.reasons) && parameters.reasons.length === 0)
+                return Promise_.reject(new Error_("A `reason` must be provided."));
             return ask("offscreen.createDocument", { parameters: parameters === undefined ? null : parameters }).then(function () {});
         }),
         closeDocument: method(function () { return ask("offscreen.closeDocument").then(function () {}); }),

@@ -2413,12 +2413,12 @@ bool download_hyperlink(Realm::Internals& in, dom::Element const& link, net::Url
         in.hooks.download_link(url, name, std::nullopt);
         return true;
     }
-    auto const entry = in.agent.blob_urls.find(url.serialize(true));
-    if (entry == in.agent.blob_urls.end()) {
+    auto const entry = blob_for(in, url.serialize(true));
+    if (!entry) {
         in.console("error", "Nothing was downloaded: the blob: URL names nothing");
         return true;
     }
-    in.hooks.download_link(url, name, HostHooks::MadeHere { entry->second.bytes, entry->second.type });
+    in.hooks.download_link(url, name, HostHooks::MadeHere { entry->bytes, entry->type });
     return true;
 }
 

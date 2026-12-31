@@ -12,6 +12,7 @@
 
 #include "core/Json.h"
 #include "ext/Store.h"
+#include "net/Cookies.h"
 #include "net/Proxy.h"
 
 #include <cstdint>
@@ -48,6 +49,9 @@ struct CookieStoreRef {
     std::uint32_t container = 0; // 0: none
 };
 std::string cookie_store_id(bool firefox, CookieStoreRef const& store);
+// Tells the extensions that may see the cookie of a change to it
+// (cookies.onChanged); from any thread. `container` is the jar's.
+void tell_cookie_changed(Store& store, bool private_tabs, std::string_view container, net::CookieChange const& change);
 // Either browser's names are read, whoever asks; nullopt for anything else.
 std::optional<CookieStoreRef> parse_cookie_store_id(std::string_view id);
 

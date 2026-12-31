@@ -185,7 +185,7 @@ private:
 // and replace()).
 void navigate_from_afar(Realm::Internals& in, net::Url const& url)
 {
-    in.navigate_from_location(url, in, false);
+    in.navigate_from_location(url, in, { .script = true });
 }
 
 std::optional<js::Value> post_remote(js::Interpreter& interp, std::shared_ptr<OpenerLink> const& link, int side, Args args)

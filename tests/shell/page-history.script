@@ -1,0 +1,28 @@
+# What a page's own scripts do with the tab's history: history.back() and
+# go() move through it as the reader's buttons do, location.replace() leaves
+# no entry behind, a timer set by the load handler counts as after the load,
+# and a page has loaded when every frame put in it meanwhile has.
+resize 800 600
+open page-history.html
+assert-console one at step 0
+page-script setTimeout(() => { location.href = "page-history-two.html"; }, 0)
+wait 600
+assert-title History one
+page-script history.forward()
+wait 400
+assert-title History two
+page-script history.go(-1)
+wait 400
+assert-title History one
+
+# Replaced by another page, the second page is not there to go back to.
+page-script location.href = "page-history-two.html"
+wait 400
+assert-title History two
+page-script location.replace("page-history-frames.html")
+wait 600
+assert-title History frames
+assert-console loads:first,second
+back
+wait 400
+assert-title History one

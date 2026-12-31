@@ -734,6 +734,11 @@ public:
     std::string question() const;
     std::string question_refusal() const;
     void answer_question(std::optional<bool> answer);
+    // For scripted runs: the reader has just acted on the window; and every
+    // extension that asks for permissions is given this answer at once,
+    // acted or not (nothing: the reader is asked again).
+    void note_reader_act();
+    void plan_access_answers(std::optional<bool> answer);
     // Which answer of the question bar the keyboard is on: "allow",
     // "block", "close", or "none" (for scripts).
     std::string question_focus() const;

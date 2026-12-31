@@ -1,5 +1,6 @@
 #include "ui/ShellLoader.h"
 
+#include "ext/Api.h"
 #include "ext/Requests.h"
 #include "net/Proxy.h"
 
@@ -487,6 +488,7 @@ void ShellLoader::set_extensions(std::shared_ptr<ext::Store> extensions)
     m_extensions = std::move(extensions);
     if (!m_extensions)
         return;
+    watch_cookies(m_cookies, {});
     m_extensions->set_cookie_jars([this](bool private_tabs, std::string_view container) {
         return &cookies(private_tabs ? private_container_name : container);
     });
@@ -595,13 +597,27 @@ std::optional<net::Credentials> ShellLoader::ask_reader_to_sign_in(SignInAsked a
     return answer;
 }
 
+void ShellLoader::watch_cookies(net::CookieJar& jar, std::string_view container)
+{
+    if (!m_extensions)
+        return;
+    bool const private_tabs = container == private_container_name;
+    jar.watch([store = std::weak_ptr<ext::Store>(m_extensions), private_tabs, named = private_tabs ? std::string() : std::string(container)](net::CookieChange const& change) {
+        if (std::shared_ptr<ext::Store> const kept = store.lock())
+            ext::tell_cookie_changed(*kept, private_tabs, named, change);
+    });
+}
+
 net::CookieJar& ShellLoader::cookies(std::string_view container)
 {
     if (container.empty())
         return m_cookies;
     // A jar, once made, stays where it is: only the finding of it is locked.
     std::lock_guard<std::mutex> const lock(m_mutex);
-    return m_container_jars[std::string(container)];
+    auto const [place, made] = m_container_jars.try_emplace(std::string(container));
+    if (made)
+        watch_cookies(place->second, container);
+    return place->second;
 }
 
 net::FetchResult ShellLoader::submit(net::Url const& url, std::string const& referrer, PostedForm const& form,

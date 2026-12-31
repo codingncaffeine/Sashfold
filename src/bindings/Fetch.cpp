@@ -1259,8 +1259,8 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
             ready.answered = network_error("a blob: URL answers only GET");
             return ready;
         }
-        auto const entry = in.agent.blob_urls.find(page_request.url.serialize(true));
-        if (entry == in.agent.blob_urls.end()) {
+        auto const entry = blob_for(in, page_request.url.serialize(true));
+        if (!entry) {
             ready.answered = network_error("the blob: URL names nothing");
             return ready;
         }
@@ -1273,9 +1273,9 @@ PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_reques
         outcome.ok = true;
         outcome.status = 200;
         outcome.status_text = "OK";
-        outcome.headers.push_back({ "Content-Type", entry->second.type });
-        outcome.headers.push_back({ "Content-Length", std::to_string(entry->second.bytes.size()) });
-        outcome.body = entry->second.bytes;
+        outcome.headers.push_back({ "Content-Type", entry->type });
+        outcome.headers.push_back({ "Content-Length", std::to_string(entry->bytes.size()) });
+        outcome.body = entry->bytes;
         outcome.url = page_request.url;
         ready.answered = std::move(outcome);
         return ready;

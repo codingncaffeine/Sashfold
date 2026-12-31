@@ -150,6 +150,8 @@ public:
     // The cookie jar of a container — the default's for an empty name —
     // made on first use; and the names of the containers that have one.
     net::CookieJar& cookies(std::string_view container = {});
+    // The extensions hear of what changes in a jar.
+    void watch_cookies(net::CookieJar& jar, std::string_view container);
     // And what was signed in to sites with there (net/HttpAuth.h).
     net::SignIns& sign_ins(std::string_view container = {});
     std::vector<std::string> container_names() const;

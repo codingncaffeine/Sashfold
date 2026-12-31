@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Pressed",
+  "version": "1.0",
+  "description": "A fixture that may use a page only once the reader has pressed its button there.",
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Pressed", "default_popup": "popup.html" },
+  "permissions": ["activeTab", "scripting"],
+  "content_scripts": [{ "matches": ["file:///*extension-pressed*"], "js": ["start.js"], "run_at": "document_start" }]
+}

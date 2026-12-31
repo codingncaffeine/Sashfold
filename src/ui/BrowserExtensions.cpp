@@ -648,8 +648,10 @@ bool Browser::Impl::may_know(ext::Loaded const& extension, net::Url const& url) 
 
 std::string Browser::Impl::tab_json(Tab& tab, ext::Loaded const& extension, std::optional<bool> loading)
 {
+    // (The reader's press of its button lets it know that page, too.)
+    bool const let_on = button_grants(extension.entry, tab);
     return tab_json_as(tab, extension.entry.flavor == ext::Flavor::Chrome, extension.manifest.has_permission("cookies"), loading,
-        [&](net::Url const& url) { return may_know(extension, url); });
+        [&](net::Url const& url) { return let_on || may_know(extension, url); });
 }
 
 std::string Browser::Impl::tab_json_as(Tab& tab, bool chrome, bool with_store, std::optional<bool> loading, std::function<bool(net::Url const&)> const& known)
@@ -738,6 +740,14 @@ std::optional<net::Url> Browser::Impl::extension_destination(ext::Loaded const& 
     refused = chrome ? "Invalid url: \"" + text + "\"." : "Illegal URL: " + (url ? url->serialize() : text);
     if (!url)
         return std::nullopt;
+    // The addresses that bring a browser down on purpose.
+    static constexpr std::string_view deadly[] = { "crash", "kill", "hang", "shorthang", "badcastcrash", "crashdump", "gpucrash", "gpuhang",
+        "memory-exhaust", "inducebrowsercrashforrealz", "delayeduithreadhang", "uithreadhang", "quit", "restart" };
+    std::string const named = url->scheme == "about" ? url->serialize_path() : url->scheme == "chrome" && url->has_host() ? url->serialize_host() : std::string();
+    if (chrome && std::find(std::begin(deadly), std::end(deadly), named) != std::end(deadly)) {
+        refused = "I'm sorry. I'm afraid I can't do that.";
+        return std::nullopt;
+    }
     if (url->scheme == "chrome" && chrome) {
         for (auto const& [ours, theirs] : internal_names) {
             if (url->has_host() && url->serialize_host() == theirs)
@@ -763,7 +773,9 @@ std::optional<net::Url> Browser::Impl::extension_destination(ext::Loaded const& 
 std::string Browser::Impl::zoom_told(Tab const& tab) const
 {
     std::ostringstream out;
-    out << (tab.zoom_mode == 1 ? tab.zoom_said : tab.zoom_mode == 2 ? 1.0 : zoom_percent(tab) / 100.0);
+    // (The page is drawn at whole percents; an extension reads back what it said.)
+    bool const as_said = tab.zoom_mode == 1 || (tab.zoom_mode == 0 && std::lround(tab.zoom_said * 100) == zoom_percent(tab));
+    out << (as_said ? tab.zoom_said : tab.zoom_mode == 2 ? 1.0 : zoom_percent(tab) / 100.0);
     return out.str();
 }
 
@@ -932,6 +944,7 @@ ext::ApiAnswer Browser::Impl::create_for_extension(ext::Installed const& install
         tab.container = container;
         tab.window = window;
         tab.opener_tab = opener.value_or(0);
+        tab.returns_to_opener = tab.opener_tab != 0;
         tab.pinned = !in_new_window && flag("pinned").value_or(false);
         tab.history.push_back(blank_entry());
         std::size_t position = strip_position(window, place);
@@ -1187,9 +1200,8 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
             std::optional<net::Url> const url = wanted_url ? net::parse_url(*wanted_url) : std::nullopt;
             if (!url)
                 return failed("Invalid URL.");
-            if (url->scheme == "blob")
-                return failed("downloads.download: an address of a blob is not supported yet.");
-            if (!is_web_scheme(url->scheme) && url->scheme != "data")
+            std::shared_ptr<bindings::BlobUrls::Entry const> const made = url->scheme == "blob" ? bindings::BlobUrls::find(url->serialize(true)) : nullptr;
+            if (!made && !is_web_scheme(url->scheme) && url->scheme != "data")
                 return failed("Invalid URL.");
             // The name the extension asks for is one under the downloads
             // folder, and never a path out of it.
@@ -1198,7 +1210,13 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
                 name = name.substr(slash + 1);
             if (name == "." || name == "..")
                 name.clear();
-            std::uint64_t const id = download_manager->start(*url, std::string(), std::string(), name);
+            std::uint64_t id = 0;
+            if (made && !downloads_directory.empty()) {
+                name = name.empty() ? download_file_name(nullptr, *url) : safe_file_name(name);
+                note_download(save_download(downloads_directory, name, made->bytes, *url, std::string()), name, url->serialize(), made->type, made->bytes.size(), &id);
+            } else if (!made) {
+                id = download_manager->start(*url, std::string(), std::string(), name);
+            }
             if (id == 0)
                 return failed("There is no folder to download to.");
             answer.json = std::to_string(id);
@@ -1358,7 +1376,7 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
                 if (!known || std::none_of(patterns.begin(), patterns.end(), [&](ext::MatchPattern const& pattern) { return pattern.matches(page_address(*entry)); }))
                     continue;
             }
-            if (std::optional<std::string> const wanted = text(query, "title"); wanted && (!known || !ext::glob_matches(*wanted, entry->title)))
+            if (std::optional<std::string> const wanted = text(query, "title"); wanted && (!known || !ext::glob_matches(*wanted, entry->title.empty() ? told_address(chrome, page_address(*entry)) : entry->title)))
                 continue;
             answer.json += (first ? "" : ",") + tab_json(*tab, *extension);
             first = false;
@@ -1404,12 +1422,15 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
             if (from && from->window != tab->window)
                 return failed("Tab opener must be in the same window as the updated tab.");
             tab->opener_tab = from ? from->id : 0;
+            tab->returns_to_opener = from != nullptr;
         }
         if (std::optional<std::string> const to = text(props, "url")) {
             std::string refused;
             std::optional<net::Url> const url = extension_destination(*extension, *to, caller->url, refused);
             if (!url)
                 return failed(refused);
+            if (chrome && to->size() > std::size_t { 2 } * 1024 * 1024)
+                return failed("Navigation rejected."); // longer than an address may be
             queue(index_of(*tab), *url, flag(props, "loadReplace").value_or(false) ? Mode::Replace : Mode::Push, false, std::nullopt, false,
                 SentBy { caller->url.empty() ? extension->entry.base_address() : caller->url });
         }
@@ -1548,9 +1569,8 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
             if (factor != 0 && (factor < least || factor > most))
                 return failed("Zoom value " + std::to_string(factor) + " out of range (must be between " + std::to_string(least) + " and " + std::to_string(most) + ")");
             double const wanted = factor == 0 ? default_zoom / 100.0 : factor;
-            if (tab->zoom_mode == 1)
-                tab->zoom_said = wanted;
-            else
+            tab->zoom_said = wanted;
+            if (tab->zoom_mode != 1)
                 set_zoom_of(*tab, static_cast<int>(std::lround(wanted * 100)));
             return answer;
         }
@@ -1853,9 +1873,19 @@ ext::ApiAnswer Browser::Impl::read_injection(ext::Installed const& installed, ex
                 injection.documents.push_back(one.as_string());
         }
     }
-    if (auto const press = button_presses.find({ installed.id, tab->id }); press != button_presses.end())
+    if (auto const press = button_presses.find({ installed.id, tab->id }); press != button_presses.end() && extension.manifest.has_permission("activeTab"))
         injection.pressed_for = press->second;
     injection.tab = tab_id(*tab);
+    // Chrome judges the page that is there when it is asked, whatever page
+    // comes after it; the one the scripts then find is judged again.
+    bool const at_top = injection.documents.empty() && (injection.frames.empty() || injection.frames == std::vector<std::int64_t> { 0 });
+    if (HistoryEntry const* const entry = tab->current();
+        chrome && at_top && entry && entry->error.empty() && (is_web_scheme(entry->final_url.scheme) || entry->final_url.scheme == "file")) {
+        PagePart top;
+        top.url = entry->final_url;
+        if (std::string refused = injection_refused(injection, extension.manifest, { top }, top); !refused.empty())
+            return failed(std::move(refused));
+    }
     injection.answer = std::make_shared<PageAnswer>();
     injection.answer->store = extensions;
     injection.answer->to = caller_id;
@@ -1875,7 +1905,11 @@ bool Browser::Impl::button_grants(ext::Installed const& installed, Tab const& ta
 {
     HistoryEntry const* const entry = tab.current();
     auto const press = button_presses.find({ installed.id, tab.id });
-    return entry && press != button_presses.end() && press->second == page_identity(entry->url);
+    if (!entry || press == button_presses.end() || press->second != page_identity(entry->url))
+        return false;
+    // (Only one that asked for it: a press alone lets nobody in.)
+    std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
+    return loaded && loaded->manifest.has_permission("activeTab");
 }
 
 std::vector<Browser::Impl::PagePart> Browser::Impl::page_parts(Tab& tab)
@@ -1956,7 +1990,9 @@ void Browser::Impl::run_injection(Tab& tab, Injection const& injection)
     bool const chrome = installed->flavor == ext::Flavor::Chrome;
     // A tab that has shown nothing yet, with its first page on the way:
     // it is that page it is meant for.
-    if (tab.on_its_way && (!tab.realm || tab.content_url.scheme == "about")) {
+    std::size_t const index = index_of(tab);
+    bool const coming = tab.on_its_way || std::any_of(pending.begin(), pending.end(), [index](Pending const& load) { return load.tab == index; });
+    if (coming && (!tab.realm || tab.content_url.scheme == "about")) {
         tab.injections_waiting.push_back(injection);
         return;
     }
@@ -2121,6 +2157,8 @@ void Browser::Impl::injection_answered(Tab& tab, std::uint64_t number, std::uint
     if (std::any_of(run->parts.begin(), run->parts.end(), [](auto const& part) { return !part.said; }))
         return;
     tab.injections.erase(place);
+    take_title(tab); // (a script may have named the page, or sent it on)
+    say_where();
     // (One document alone that failed is the call's failure; of several,
     // Chrome leaves out the ones that did, and Firefox says of each
     // what it came to — but for the methods of tabs, where the first
@@ -2182,6 +2220,7 @@ void Browser::Impl::run_waiting_injections(Tab& tab, bool at_start_alone)
 
 void Browser::Impl::answer_extension_call(std::uint64_t caller, std::uint64_t reply, std::string const& method, std::string const& args_json)
 {
+    hear_wheres(); // what the caller was told by a page, the shell knows too
     ext::ApiAnswer const answer = extension_shell_call(caller, method, args_json);
     if (pending_offscreen) {
         // The document just asked for answers when it has loaded.
@@ -2601,6 +2640,8 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
     context.background = background;
     context.service_worker = background && !manifest.background.service_worker.empty()
         && (manifest.background.scripts.empty() || installed->flavor == ext::Flavor::Chrome);
+    context.view = tab.panel ? (tab.docked ? "sidebar" : "popup") : tab.side ? "" : "tab";
+    context.tab = tab.side ? 0 : tab_id(tab);
     ext::Context joining;
     joining.extension = installed->id;
     joining.kind = background ? ext::ContextKind::Background : ext::ContextKind::Page;
@@ -2621,7 +2662,9 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
     hooks.extension_host_access = [store = extensions, id = installed->id](net::Url const& target) {
         return (target.scheme == "http" || target.scheme == "https") && store->may_reach(id, target);
     };
-    hooks.extension_call = [this, member](std::string_view method, std::string_view arguments) {
+    hooks.extension_call = [this, member, document = tab.document.get()](std::string_view method, std::string_view arguments) {
+        say_where();
+        say_tab_shown(document);
         if (ext::is_shell_method(method)) {
             // The shell's to answer, on its own thread and in its
             // own turn; the answer comes back as a reply.
@@ -2736,8 +2779,12 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
         hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
             return loaded->messages.get(name, substitutions);
         };
-        hooks.extension_call = [member](std::string_view method, std::string_view arguments) {
+        hooks.extension_call = [this, member, document = tab.document.get()](std::string_view method, std::string_view arguments) {
             // (A script in a page has no call that is the shell's.)
+            if (method.starts_with("runtime.")) {
+                say_where();
+                say_tab_shown(document);
+            }
             ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
             note_call(*member->store, member->id, method, arguments, answer);
             return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
@@ -2999,7 +3046,8 @@ void Browser::Impl::tell_navigation_arrived(Tab& tab, std::string_view name, net
 void Browser::Impl::navigation_begins(Tab& tab, Pending const& load)
 {
     navigation_dropped(tab, true);
-    tab.arrives_by = load.typed ? "typed" : load.mode == Mode::Reload ? "reload" : load.post ? "form_submit" : "link";
+    std::string_view const sent_as = std::exchange(tab.sent_as, std::string_view());
+    tab.arrives_by = load.typed ? "typed" : load.mode == Mode::Reload ? "reload" : load.post ? "form_submit" : sent_as.empty() ? "link" : sent_as;
     tab.arrives_with.clear();
     if (std::exchange(tab.sent_on_by_script, false))
         tab.arrives_with.push_back("client_redirect");
@@ -3053,7 +3101,6 @@ void Browser::Impl::navigation_arrived(Tab& tab)
 
 void Browser::Impl::navigation_completed(Tab& tab)
 {
-    tab.document_loaded = true;
     tell_of_document(tab, "onCompleted");
 }
 
@@ -3072,7 +3119,7 @@ void Browser::Impl::address_changed(Tab& tab, net::Url const& before, net::Url c
     std::string const b = now.serialize();
     bool const place = a != b && before.serialize(true) == now.serialize(true);
     std::vector<std::string_view> how;
-    if (to_a_place && !tab.document_loaded)
+    if (to_a_place && tab.realm && !tab.realm->completely_loaded())
         how.push_back("client_redirect");
     tell_navigation_arrived(tab, place ? "onReferenceFragmentUpdated" : "onHistoryStateUpdated", now, navigation_spot(tab, nullptr), "link", how);
 }

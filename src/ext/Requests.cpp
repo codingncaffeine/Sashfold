@@ -1782,9 +1782,11 @@ void Requests::finished(RequestPass& pass, net::Url const& url, int status, bool
     std::string const cached = std::string(",\"fromCache\":") + (from_cache ? "true" : "false");
     More more;
     if (status == 0) {
-        more.both = cached + (pass.address.empty() ? std::string() : ",\"ip\":" + json_quoted(pass.address));
-        more.chrome = ",\"error\":" + json_quoted(request_error(pass.refused ? "blocked" : error, true));
-        more.firefox = ",\"error\":" + json_quoted(request_error(pass.refused ? "blocked" : error, false));
+        // (Chrome knows the server's address from the response's start on.)
+        std::string const address = pass.address.empty() ? std::string() : ",\"ip\":" + json_quoted(pass.address);
+        more.both = cached;
+        more.chrome = (pass.refused ? std::string() : address) + ",\"error\":" + json_quoted(request_error(pass.refused ? "blocked" : error, true));
+        more.firefox = address + ",\"error\":" + json_quoted(request_error(pass.refused ? "blocked" : error, false));
         tell("onErrorOccurred", pass, url, more);
         return;
     }

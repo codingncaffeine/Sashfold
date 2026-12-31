@@ -110,6 +110,15 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // (history.pushState, replaceState): the entry in front takes it, or
     // a new one does and what was ahead of it goes — and the address
     // field follows, so what the reader copies is where they are.
+    hooks.traverse_history = [this, document](int delta) {
+        Tab* const owner = tab_of(document);
+        if (!owner || owner->side || owner->document.get() != document)
+            return;
+        ask_of_shell([delta](Impl& shell, std::size_t at) {
+            if (at < shell.tabs.size())
+                shell.go_in(shell.tabs[at], delta);
+        });
+    };
     hooks.history_changed = [this, document](net::Url const& now_at, bool push) {
         Tab* const owner = tab_of(document);
         HistoryEntry* const entry = owner ? owner->current() : nullptr;
@@ -257,21 +266,23 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             return target_at(view->layout.root, px, static_cast<float>(y) * per + static_cast<float>(view->scroll_y), view->styles);
         return target_at(owner->layout.root, px, static_cast<float>(y) * per + static_cast<float>(owner->scroll_y), owner->styles);
     };
-    hooks.navigate = [this, document, page_url](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post) {
+    hooks.navigate = [this, document, page_url](net::Url const& target, std::shared_ptr<net::PostedForm const> const& post,
+                         bindings::NavigationManner const& how) {
         if (Tab* const owner = tab_of(document)) {
             // Sent on before it had loaded, with nothing of the reader's
             // in it, a page leaves no entry behind it to go back to
             // (HTML §7.2.4, Location-object navigate).
-            bool const sent_on = owner->document.get() == document && !owner->document_loaded;
+            bool const sent_on = owner->document.get() == document && owner->realm && !owner->realm->completely_loaded();
             bool const acted = std::chrono::steady_clock::now() < activation_until;
-            owner->sent_on_by_script = sent_on;
-            queue(index_of(*owner), target, sent_on && !acted && !post ? Mode::Replace : Mode::Push, false, posted_to(target, post), false,
+            owner->sent_on_by_script = !how.form && !how.reload && (sent_on || (how.script && how.in_place));
+            owner->sent_as = how.form ? "form_submit" : how.reload ? "reload" : "";
+            queue(index_of(*owner), target, how.in_place || (sent_on && !acted && !post) ? Mode::Replace : Mode::Push, false, posted_to(target, post), false,
                 SentBy { page_url.serialize(), owner->realm && owner->realm->origin_text() == "null" });
         }
     };
     // A move to a fragment of the page's own document, which the page has
     // made already: a history entry of its own, the address, the scroll.
-    hooks.navigated_to_fragment = [this, document](net::Url const& target) {
+    hooks.navigated_to_fragment = [this, document](net::Url const& target, bool in_place) {
         Tab* const owner = tab_of(document);
         if (!owner || owner->document.get() != document)
             return;
@@ -283,9 +294,13 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         copy.url = target;
         copy.final_url = target;
         copy.scroll_y = 0;
-        owner->history.resize(owner->index + 1);
-        owner->history.push_back(std::move(copy));
-        owner->index = owner->history.size() - 1;
+        if (in_place) {
+            owner->history[owner->index] = std::move(copy);
+        } else {
+            owner->history.resize(owner->index + 1);
+            owner->history.push_back(std::move(copy));
+            owner->index = owner->history.size() - 1;
+        }
         note_visit(*owner); // another address is another visit
         address_changed(*owner, before, target, true);
         if (target.fragment)
@@ -377,7 +392,6 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     tab.frames_failed.clear();
     tab.document_failed = false;
     tab.document_told = false;
-    tab.document_loaded = false;
     tab.frames_numbered = 0;
     tab.content_url = page_url;
     hooks.before_scripts = [this, document] {
@@ -1077,13 +1091,7 @@ void Browser::Impl::refresh_page(Tab& tab)
         tab.backgrounds_of.clear();
     }
     lap("pictures");
-    if (!entry->unloaded) { // a restored entry keeps its saved title until its page arrives
-        std::string title = find_title(*tab.document);
-        if (title != entry->title) {
-            entry->title = std::move(title);
-            note_title(tab);
-        }
-    }
+    take_title(tab);
     // The page's icon: the last <link rel=icon>, else /favicon.ico on a
     // web scheme; fetched once per URL through the same loader, decoded
     // by what its bytes say, an ICO at the tab's size. A page with none,

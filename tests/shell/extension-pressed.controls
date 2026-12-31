@@ -1,0 +1,33 @@
+# Planted-fault controls for tests/shell/extension-pressed.script: a page's first word names that page, a pressed button lets an extension know the page, a document has one selection for all its scripts, and the parts of an extension are listed as they were asked for.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/extension-pressed.script
+
+# The sender's tab is what the shell last heard of it.
+control sender
+file src/ui/BrowserEngines.cpp
+fails 14 18
+plant s~    extensions->bus\(\)\.tab_shows\(tab_id\(\*tab\), page_address\(\*entry\)\.serialize\(\), entry->title, loading\);~    (void)loading;~
+
+# A press lets the extension onto the page, and not know which it is.
+control press
+file src/ui/BrowserExtensions.cpp
+fails 25
+plant s~return let_on \|\| may_know\(extension, url\);~return (void)let_on, may_know(extension, url);~
+
+# An extension's script does not see what the page has selected.
+control selection
+file src/bindings/Selection.cpp
+fails 31
+plant s~    Realm::Internals& page = in\.main_world\(\);\n~    Realm::Internals\& page = in;\n~
+
+# What an extension's script selects is not the page's selection.
+control selecting
+file src/bindings/Selection.cpp
+fails 33 34
+plant s~        take_selection\(kept_selection\(changed\), in, kept_selection\(in\)\);~        (void)take_selection;~
+
+# Every part of the extension is in every tab.
+control parts
+file src/ext/Api.cpp
+fails 39
+plant s~!wanted_number\("tabIds", one\.tab != 0 \? static_cast<double>\(one\.tab\) : -1\) \|\| ~~

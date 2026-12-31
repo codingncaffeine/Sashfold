@@ -537,6 +537,31 @@ std::string cookie_store_id(bool firefox, CookieStoreRef const& store)
     return firefox ? "firefox-default" : "0";
 }
 
+void tell_cookie_changed(Store& store, bool private_tabs, std::string_view container, net::CookieChange const& change)
+{
+    std::optional<net::Url> const site = site_of(change.cookie);
+    if (!site || store.bus().empty())
+        return;
+    CookieStoreRef in;
+    in.private_tabs = private_tabs;
+    if (!container.empty()) {
+        for (Store::ContainerRef const& one : store.containers()) {
+            if (one.key == container)
+                in.container = one.id;
+        }
+    }
+    for (Installed const& entry : store.list()) {
+        if (!entry.works_in(private_tabs))
+            continue;
+        std::shared_ptr<Loaded const> const loaded = store.open(entry.id);
+        if (!loaded || !loaded->manifest.has_permission("cookies") || !loaded->manifest.has_host_access(*site))
+            continue;
+        store.bus().post_all(entry.id,
+            "{\"type\":\"event\",\"name\":\"cookies.onChanged\",\"args\":[{\"removed\":" + std::string(change.removed ? "true" : "false") + ",\"cookie\":"
+                + cookie_json(change.cookie, cookie_store_id(entry.flavor == Flavor::Firefox, in)) + ",\"cause\":\"" + std::string(change.cause) + "\"}]}");
+    }
+}
+
 std::optional<CookieStoreRef> parse_cookie_store_id(std::string_view id)
 {
     if (id == "0" || id == "firefox-default")
@@ -900,6 +925,12 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             }
             return false;
         };
+        auto const wanted_number = [&](std::string_view key, double value) {
+            JsonValue const* const list = filter && filter->is_object() ? filter->get(key) : nullptr;
+            return !list || !list->is_array()
+                || std::any_of(list->as_array().begin(), list->as_array().end(), [&](JsonValue const& one) { return one.is_number() && one.as_number() == value; });
+        };
+        JsonValue const* const wanted_private = filter && filter->is_object() ? filter->get("incognito") : nullptr;
         ApiAnswer answer;
         answer.json = "[";
         for (Context const& one : bus.contexts(caller->extension)) {
@@ -912,9 +943,20 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             if (!wanted("contextTypes", type) || !wanted("documentUrls", one.url) || !wanted("documentOrigins", origin))
                 continue;
             bool const worker = one.kind == ContextKind::Background && entry->manifest_version == 3;
+            double window = -1;
+            if (one.tab != 0) {
+                std::optional<JsonValue> const tab = JsonValue::parse(bus.tab_told(one.tab, true));
+                JsonValue const* const in = tab ? tab->get("windowId") : nullptr;
+                window = in && in->is_number() ? in->as_number() : 1;
+            }
+            if (!wanted_number("tabIds", one.tab != 0 ? static_cast<double>(one.tab) : -1) || !wanted_number("windowIds", window)
+                || !wanted_number("frameIds", worker ? -1 : 0) || !wanted("contextIds", "context-" + std::to_string(one.id))
+                || !wanted("documentIds", worker ? std::string() : "document-" + std::to_string(one.id))
+                || (wanted_private && wanted_private->is_bool() && wanted_private->as_bool() != one.private_tab))
+                continue;
             answer.json += std::string(answer.json.size() > 1 ? "," : "") + "{\"contextType\":\"" + std::string(type) + "\",\"contextId\":"
                 + json_string("context-" + std::to_string(one.id)) + ",\"tabId\":" + (one.tab != 0 ? std::to_string(one.tab) : std::string("-1"))
-                + ",\"windowId\":" + (one.tab != 0 ? "1" : "-1") + ",\"frameId\":" + (worker ? "-1" : "0") + ",\"incognito\":"
+                + ",\"windowId\":" + std::to_string(static_cast<std::int64_t>(window)) + ",\"frameId\":" + (worker ? "-1" : "0") + ",\"incognito\":"
                 + (one.private_tab ? "true" : "false");
             if (!worker) {
                 answer.json += ",\"documentId\":" + json_string("document-" + std::to_string(one.id)) + ",\"documentUrl\":" + json_string(one.url)
