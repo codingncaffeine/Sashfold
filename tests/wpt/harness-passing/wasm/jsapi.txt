@@ -383,6 +383,8 @@ wasm/jsapi/exception/is.tentative.any.html
 wasm/jsapi/exception/toString.tentative.any.html
 	@@toStringTag exists on the prototype with the appropriate descriptor
 	Object.prototype.toString on an Exception
+wasm/jsapi/functions/entry.html
+	Sanity check: this all works as expected synchronously
 wasm/jsapi/functions/incumbent.html
 	Sanity check: this all works as expected synchronously
 wasm/jsapi/gc/casts.tentative.any.html

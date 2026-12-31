@@ -2416,6 +2416,11 @@ web-animations/idlharness.window.html
 	Stringification of new KeyframeEffect(null, null)
 	idl_test setup
 	idl_test validation
+web-animations/interfaces/Animatable/animate-no-browsing-context.html
+	Element.animate() creates an animation with the correct timeline when called on an element in a document without a browsing context
+	Replacing the timeline of an animation targetting an element in a document without a browsing context and then adopting that element causes it to start updating style
+	Replacing the timeline of an animation targetting an element in a document without a browsing context leaves it in the pending state
+	The timeline associated with an animation trigger on an element in a document without a browsing context is inactive
 web-animations/interfaces/Animatable/animate.html
 	Element.animate() accepts a KeyframeAnimationOptions argument
 	Element.animate() accepts a double as an options argument
@@ -3556,6 +3561,8 @@ web-animations/timing-model/animations/finishing-an-animation.html
 	Finishing an animation with a zero playback rate throws
 	Finishing an animation without a target resolves the finished promise synchronously
 	Finishing an infinite animation throws
+web-animations/timing-model/animations/invalidating-animation-before-start-time-synced.html
+	Animation invalidated before startTime is set doesn't affect startTime
 web-animations/timing-model/animations/pausing-an-animation.html
 	A pause-pending animation maintains the current time when applying a pending playback rate
 	A pending ready promise should be resolved and not replaced when the animation is paused
@@ -3751,6 +3758,12 @@ web-animations/timing-model/time-transformations/transformed-progress.html
 web-animations/timing-model/timelines/document-timelines.html
 	Child frames do not report negative initial times
 	Document timelines report current time relative to navigationStart
+web-animations/timing-model/timelines/timelines.html
+	Performs a microtask checkpoint after updating timelines
+	Runs finished promise before animation events
+	Timeline time increases once per animation frame
+	Timeline time increases once per animation frame in an iframe
+	Timeline time should be the same for all RAF callbacks in an animation frame
 web-animations/timing-model/timelines/update-and-send-events-replacement.html
 	Dispatches an event when removing
 	Dispatches remove events after finish events

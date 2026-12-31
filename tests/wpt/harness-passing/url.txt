@@ -6026,6 +6026,22 @@ url/javascript-urls.window.html
 	javascript: URL with extra slashes at the start
 	javascript: URL without an opaque path
 url/percent-encoding.window.html
+	Input A with encoding big5
+	Input A with encoding iso-2022-jp
+	Input A with encoding utf-8
+	Input ¢ with encoding iso-8859-2
+	Input ¢ with encoding utf-8
+	Input á| with encoding utf-8
+	Input † with encoding big5
+	Input † with encoding euc-kr
+	Input † with encoding utf-8
+	Input † with encoding windows-1252
+	Input ‾\\ with encoding iso-2022-jp
+	Input ‾\\ with encoding utf-8
+	Input − with encoding shift_jis
+	Input − with encoding utf-8
+	Input  with encoding gb18030
+	Input  with encoding utf-8
 	Loading data…
 url/toascii.window.html
 	lookout.net (using <a>)

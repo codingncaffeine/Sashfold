@@ -4952,7 +4952,28 @@ void load_parsed_images(Realm::Internals& in)
             image_source_changed(in, element);
             continue;
         }
-        settle_picture(in, held.value(), fetched_picture(in, element, chosen->url).broken);
+        in.answer_late_by = 0;
+        bool const broken = fetched_picture(in, element, chosen->url).broken;
+        double const wait = std::exchange(in.answer_late_by, 0);
+        if (wait <= 0) {
+            settle_picture(in, held.value(), broken);
+            continue;
+        }
+        // The document's load waits for it.
+        ++in.load_holds;
+        js::ClosureFunction* const comes = in.interpreter.new_closure("", 0, { held.value() },
+            [&in, broken, generation = in.load_generation](js::Interpreter& interp, js::ClosureFunction& self, js::Value const&, Args) -> Native {
+                if (generation != in.load_generation)
+                    return js::Value::undefined();
+                js::Interpreter::Roots const inner(interp);
+                settle_picture(in, interp.root(self.slot(0)), broken);
+                --in.load_holds;
+                in.load_settled();
+                return js::Value::undefined();
+            });
+        in.interpreter.root(js::Value::object(comes));
+        if (std::isfinite(wait))
+            schedule_native(in, wait, js::Value::object(comes));
     }
 }
 

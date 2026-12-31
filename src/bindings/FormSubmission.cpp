@@ -429,10 +429,9 @@ void submit_form(Realm::Internals& asking, dom::Element& form, dom::Element* sub
     // A new window opens now, while the reader's act is fresh; a navigation
     // of one there is comes in a task, and only the last one a form planned.
     std::string const target = target_of(form, submitter);
-    std::string const rel = dom::forms::attribute_lower(form, "rel");
     Realm::Internals* const there = choose_navigable(in, target);
     if (!there) {
-        open_window_for(in, *url, rel.find("noreferrer") != std::string::npos, std::move(body));
+        open_window_for(in, *url, link_manner(form, target), std::move(body));
         return;
     }
     std::uint64_t const number = in.agent.next_sequence++;
@@ -442,14 +441,18 @@ void submit_form(Realm::Internals& asking, dom::Element& form, dom::Element* sub
     if (!by_submit_method)
         std::erase_if(in.agent.planned_submissions, [&form](auto const& waiting) { return waiting.first.first == &form; });
     in.agent.planned_submissions[planned] = number;
-    in.post_task([&in, planned, number, target, url = std::move(*url), body = std::move(body)] {
+    in.post_task([&in, planned, number, target, unsent = link_manner(form, target).noreferrer,
+                     in_place = there == &in.main_world() && !there->load_over, url = std::move(*url), body = std::move(body)] {
         auto const last = in.agent.planned_submissions.find(planned);
         if (last == in.agent.planned_submissions.end() || last->second != number)
             return;
         in.agent.planned_submissions.erase(last);
         Realm::Internals* const goes = choose_navigable(in, target);
-        if (goes && !goes->navigate_from_location(url, in, { .form = true }, body))
+        if (goes && !goes->navigate_from_location(url, in, { .form = true, .in_place = in_place, .no_referrer = unsent }, body))
             in.console("error", "A sandboxed document may not navigate that window: " + url.serialize());
+        in.main_world().load_settled();
+        if (goes)
+            goes->load_settled();
     });
 }
 

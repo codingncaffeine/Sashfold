@@ -623,6 +623,49 @@ LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& elem
     return box;
 }
 
+namespace {
+
+// The boxes of an inline that wraps, one for each line it is on: its runs
+// joined line by line. False when some of it is inside a box of its own (an
+// inline-block, say), whose lines are not the inline's.
+bool line_boxes(layout::Fragment const& fragment, Lineage const& lineage, bool annotation, std::vector<std::pair<std::uint32_t, LayoutBox>>& lines)
+{
+    for (layout::TextRun const& run : fragment.runs) {
+        if (run.is_mark || run.element == nullptr || !lineage.holds(run.element))
+            continue;
+        if (run.line == 0)
+            return false;
+        float const size = run.style ? run.style->font_size : 16.0f;
+        LayoutBox const at { run.x, run.baseline_y - size * 0.8f, run.width, size * 1.2f };
+        auto const line = std::ranges::find(lines, run.line, &std::pair<std::uint32_t, LayoutBox>::first);
+        if (line == lines.end()) {
+            lines.emplace_back(run.line, at);
+            continue;
+        }
+        LayoutBox& box = line->second;
+        float const right = std::max(box.x + box.width, at.x + at.width);
+        float const bottom = std::max(box.y + box.height, at.y + at.height);
+        box.x = std::min(box.x, at.x);
+        box.y = std::min(box.y, at.y);
+        box.width = right - box.x;
+        box.height = bottom - box.y;
+    }
+    for (auto const* list : { &fragment.children, &fragment.skipped }) {
+        for (layout::Fragment const& child : *list) {
+            if (child.element != nullptr && !lineage.is_above(child.element)) {
+                if (lineage.holds(child.element) && !annotates(child, annotation))
+                    return false;
+                continue;
+            }
+            if (!line_boxes(child, lineage, annotation, lines))
+                return false;
+        }
+    }
+    return true;
+}
+
+}
+
 std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Element const& element,
     css::StyleMap const& styles)
 {
@@ -659,6 +702,11 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
         if (found) {
             if (transformed && seen.any)
                 box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };
+            std::vector<std::pair<std::uint32_t, LayoutBox>> lines;
+            if (!transformed && root.element != &element && line_boxes(root, lineage, annotation, lines) && lines.size() > 1) {
+                for (auto const& [line, at] : lines)
+                    box.pieces.push_back({ at.x, at.y, at.width, at.height });
+            }
             return box;
         }
         return std::nullopt;

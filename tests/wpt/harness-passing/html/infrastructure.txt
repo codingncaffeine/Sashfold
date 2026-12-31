@@ -546,9 +546,13 @@ html/infrastructure/urls/base-url/base-url-javascript-nav.https.window.html
 	javascript: url nav base url test
 html/infrastructure/urls/base-url/document-base-url-changes-about-srcdoc-2.https.html
 	wrapper promise test for timeout.
+html/infrastructure/urls/base-url/document-base-url-window-open-about-blank.https.window.html
+	window.open() gets base url from initiator.
 html/infrastructure/urls/base-url/initial-about-blank-baseURI.window.html
 	Initial iframe about:blank gets base url from creator
+	Initial top-level about:blank gets base url from creator = opener
 	Transient iframe about:blank gets base url from creator
+	Transient top-level about:blank gets base url from creator = opener
 html/infrastructure/urls/dynamic-changes-to-base-urls/dynamic-urls.sub.html
 	The 'action' attribute of the 'form' element
 	The 'cite' attribute of the 'blockquote' element
@@ -652,26 +656,71 @@ html/infrastructure/urls/resolving-urls/query-encoding/location.sub.html?encodin
 	location.assign()
 	location.href
 	location.replace()
+	location.search
 html/infrastructure/urls/resolving-urls/query-encoding/location.sub.html?encoding=windows-1252
 	location [PutForwards]
 	location.assign()
 	location.href
 	location.replace()
+	location.search
 html/infrastructure/urls/resolving-urls/query-encoding/location.sub.html?encoding=x-cp1251
 	location [PutForwards]
 	location.assign()
 	location.href
 	location.replace()
+	location.search
+html/infrastructure/urls/resolving-urls/query-encoding/navigation.sub.html?encoding=utf8
+	don't follow hyperlink <link href>
+	follow hyperlink <a href>
+	follow hyperlink <area href>
+	meta refresh
+html/infrastructure/urls/resolving-urls/query-encoding/navigation.sub.html?encoding=windows-1252
+	don't follow hyperlink <link href>
+	follow hyperlink <a href>
+	follow hyperlink <area href>
+	meta refresh
+html/infrastructure/urls/resolving-urls/query-encoding/navigation.sub.html?encoding=x-cp1251
+	don't follow hyperlink <link href>
+	follow hyperlink <a href>
+	follow hyperlink <area href>
+	meta refresh
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=base-href
+	<base href>
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=css
+	CSS <link> (utf-8) @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <link> (utf-8) @import <url>;
+	CSS <link> (windows-1252) @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <link> (windows-1252) @import <url>;
+	CSS <style> @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <style> @import <url>;
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=history
+	history.pushState
+	history.replaceState
 html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=hyperlink-search
 	<a>.search
 	<area>.search
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=loading
+	loading css <link>
+	loading video <audio>
+	loading video <audio><source>
+	loading video <video>
+	loading video <video><source>
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=nested-browsing
+	load nested browsing context <embed src>
+	load nested browsing context <frame src>
+	load nested browsing context <iframe src>
+	load nested browsing context <object data>
 html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=scheme
 	Scheme bitcoin (getting <a>.href)
 	Scheme data (getting <a>.href)
+	Scheme file (getting <a>.href)
+	Scheme ftp (getting <a>.href)
 	Scheme ftps (getting <a>.href)
 	Scheme geo (getting <a>.href)
 	Scheme gopher (getting <a>.href)
+	Scheme http (getting <a>.href)
 	Scheme httpbogus (getting <a>.href)
+	Scheme https (getting <a>.href)
 	Scheme im (getting <a>.href)
 	Scheme irc (getting <a>.href)
 	Scheme ircs (getting <a>.href)
@@ -693,19 +742,63 @@ html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=scheme
 	Scheme wss (getting <a>.href)
 	Scheme wtai (getting <a>.href)
 	Scheme xmpp (getting <a>.href)
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=submit
+	submit form <button formaction>
+	submit form <form action>
+	submit form <input formaction>
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=svg
+	SVG <a>
+	SVG <image>
 html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=url
 	URL constructor, base
 	URL constructor, url
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=websocket
+	WebSocket#url
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=window-open
+	window.open()
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=workers
+	SharedWorker constructor
+	Worker constructor
+	Worker() in a dedicated worker
+	Worker() in a shared worker
+	importScripts() in a dedicated worker
+	importScripts() in a shared worker
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=xhr
+	XMLHttpRequest#open()
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=base-href
+	<base href>
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=css
+	CSS <link> (utf-8) @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <link> (utf-8) @import <url>;
+	CSS <link> (windows-1251) @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <link> (windows-1251) @import <url>;
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=history
+	history.pushState
+	history.replaceState
 html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=hyperlink-search
 	<a>.search
 	<area>.search
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=loading
+	loading video <audio>
+	loading video <audio><source>
+	loading video <video>
+	loading video <video><source>
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=nested-browsing
+	load nested browsing context <embed src>
+	load nested browsing context <frame src>
+	load nested browsing context <iframe src>
+	load nested browsing context <object data>
 html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=scheme
 	Scheme bitcoin (getting <a>.href)
 	Scheme data (getting <a>.href)
+	Scheme file (getting <a>.href)
+	Scheme ftp (getting <a>.href)
 	Scheme ftps (getting <a>.href)
 	Scheme geo (getting <a>.href)
 	Scheme gopher (getting <a>.href)
+	Scheme http (getting <a>.href)
 	Scheme httpbogus (getting <a>.href)
+	Scheme https (getting <a>.href)
 	Scheme im (getting <a>.href)
 	Scheme irc (getting <a>.href)
 	Scheme ircs (getting <a>.href)
@@ -727,19 +820,63 @@ html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include
 	Scheme wss (getting <a>.href)
 	Scheme wtai (getting <a>.href)
 	Scheme xmpp (getting <a>.href)
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=submit
+	submit form <button formaction>
+	submit form <form action>
+	submit form <input formaction>
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=svg
+	SVG <a>
+	SVG <image>
 html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=url
 	URL constructor, base
 	URL constructor, url
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=websocket
+	WebSocket#url
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=window-open
+	window.open()
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=workers
+	SharedWorker constructor
+	Worker constructor
+	Worker() in a dedicated worker
+	Worker() in a shared worker
+	importScripts() in a dedicated worker
+	importScripts() in a shared worker
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=xhr
+	XMLHttpRequest#open()
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=base-href
+	<base href>
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=css
+	CSS <link> (utf-8) @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <link> (utf-8) @import <url>;
+	CSS <link> (windows-1252) @font-face { font-family:<id>; src:<url> } #<id> { font-family:<id> }
+	CSS <link> (windows-1252) @import <url>;
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=history
+	history.pushState
+	history.replaceState
 html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=hyperlink-search
 	<a>.search
 	<area>.search
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=loading
+	loading video <audio>
+	loading video <audio><source>
+	loading video <video>
+	loading video <video><source>
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=nested-browsing
+	load nested browsing context <embed src>
+	load nested browsing context <frame src>
+	load nested browsing context <iframe src>
+	load nested browsing context <object data>
 html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=scheme
 	Scheme bitcoin (getting <a>.href)
 	Scheme data (getting <a>.href)
+	Scheme file (getting <a>.href)
+	Scheme ftp (getting <a>.href)
 	Scheme ftps (getting <a>.href)
 	Scheme geo (getting <a>.href)
 	Scheme gopher (getting <a>.href)
+	Scheme http (getting <a>.href)
 	Scheme httpbogus (getting <a>.href)
+	Scheme https (getting <a>.href)
 	Scheme im (getting <a>.href)
 	Scheme irc (getting <a>.href)
 	Scheme ircs (getting <a>.href)
@@ -761,9 +898,29 @@ html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include
 	Scheme wss (getting <a>.href)
 	Scheme wtai (getting <a>.href)
 	Scheme xmpp (getting <a>.href)
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=submit
+	submit form <button formaction>
+	submit form <form action>
+	submit form <input formaction>
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=svg
+	SVG <a>
+	SVG <image>
 html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=url
 	URL constructor, base
 	URL constructor, url
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=websocket
+	WebSocket#url
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=window-open
+	window.open()
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=workers
+	SharedWorker constructor
+	Worker constructor
+	Worker() in a dedicated worker
+	Worker() in a shared worker
+	importScripts() in a dedicated worker
+	importScripts() in a shared worker
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=xhr
+	XMLHttpRequest#open()
 html/infrastructure/urls/terminology-0/document-base-url-about-srcdoc.https.window.html
 	allow-same-origin
 	disallow-same-origin
@@ -776,3 +933,7 @@ html/infrastructure/urls/terminology-0/document-base-url.html
 	about:blank with a base element.
 html/infrastructure/urls/terminology-0/multiple-base.sub.html
 	If there are multiple <base> elements, the document base URL is the frozen base URL of the first one that has an href attribute
+html/infrastructure/urls/terminology-0/nontraditional-about-srcdoc.html
+	about:srcdoc navigated via a `javascript:` URL is treated like a normal about:srcdoc document
+	about:srcdoc with URL changed by history.replaceState() is treated like a normal about:srcdoc document
+	about:srcdoc with document.open() is treated like a normal about:srcdoc document

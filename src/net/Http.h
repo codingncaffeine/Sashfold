@@ -346,6 +346,9 @@ struct FetchResult {
     // Where it failed, when it was led to another address than the one
     // asked for and that is the one to name.
     std::optional<Url> failed_at;
+    // How much longer it is before the answer comes, in ms on the asking
+    // host's clock: only a host with a clock of its own says so.
+    double late_by = 0;
 };
 
 // The choke point.

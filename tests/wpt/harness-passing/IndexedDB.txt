@@ -11,6 +11,8 @@ IndexedDB/bindings-inject-values-bypass.any.html
 IndexedDB/blob-composite-blob-reads.any.html
 	Composite Blob Handling: Many blobs: direct
 	Composite Blob Handling: Many blobs: fetch-blob-url
+IndexedDB/blob-contenttype.any.html
+	Ensure that content type round trips when reading blob data
 IndexedDB/blob-delete-objectstore-db.any.html
 	Deleting an object store and a database containing blobs doesn't crash.
 IndexedDB/blob-valid-after-abort.any.html
@@ -31,7 +33,10 @@ IndexedDB/close-in-upgradeneeded.any.html
 IndexedDB/cursor-overloads.any.html
 	Validate the overloads of IDBObjectStore.openCursor(), IDBIndex.openCursor() and IDBIndex.openKeyCursor()
 IndexedDB/database-names-by-origin.html
+	closed database names don't leak to cross-origin iframe
+	closed database names don't leak to cross-origin window
 	open database names don't leak to cross-origin iframe
+	open database names don't leak to cross-origin window
 IndexedDB/delete-range.any.html
 	Delete range
 	Delete range 1

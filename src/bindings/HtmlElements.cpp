@@ -2567,8 +2567,7 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
             in.hooks.follow_link(*subject, *url, named ? named->value : target_of(*subject), by_reader->ctrl, by_reader->shift);
             break;
         }
-        std::string const rel = dom::forms::attribute_lower(*subject, "rel");
-        follow_hyperlink(in, *url, target_of(*subject), rel.find("noreferrer") != std::string::npos);
+        follow_hyperlink(in, *url, link_manner(*subject, target_of(*subject)));
         break;
     }
     case Activation::Label: {
@@ -3000,6 +2999,25 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         element_forwarding_getter(
             in, proto, "relList", [](Realm::Internals& internals, dom::Element& e) -> Native { return make_token_list(internals, e, "rel"); }, "value");
         install_url_parts(in, proto);
+    }
+    if (js::Object* const mathml_anchor = in.prototype("MathMLAnchorElement")) {
+        install_url_parts(in, *mathml_anchor);
+        element_accessor(
+            in, *mathml_anchor, "href",
+            [](Realm::Internals& internals, dom::Element& e) -> Native {
+                dom::Attr const* const href = e.find_attribute("href");
+                net::Url const base = internals.base_url_for(e);
+                std::optional<net::Url> const url = href ? net::parse_url(href->value, &base) : std::nullopt;
+                return internals.string(url ? url->serialize() : href ? href->value : std::string());
+            },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                std::optional<std::string> text = internals.to_utf8(value);
+                if (!text)
+                    return std::nullopt;
+                set_attribute(internals, e, "href", std::move(*text));
+                return js::Value::undefined();
+            });
+        reflect_string(in, *mathml_anchor, "target", "target");
     }
     element_accessor(
         in, proto_of("HTMLAnchorElement"), "text",

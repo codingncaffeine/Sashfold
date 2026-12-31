@@ -1066,6 +1066,7 @@ custom-elements/registries/per-document.html
 	document.open() must not replace window.customElements
 custom-elements/registries/scoped-registry-define-upgrade-criteria.html
 	Adding definition to global registry should affect shadow roots also using global registry
+	Adding definition to scoped registry should not upgrade nodes in closed windows
 custom-elements/registries/template.window.html
 	Custom element upgrades inside a declarative shadow root parsed via template.setHTMLUnsafe()
 custom-elements/registries/upgrade.html

@@ -227,6 +227,7 @@ struct Action {
 
 struct Sequence {
     std::string id;
+    dom::Document const* document = nullptr; // whose viewport its places are in; the page's when null
     std::vector<std::vector<Action>> ticks;
     std::size_t next = 0;
 };
@@ -315,6 +316,20 @@ struct InputDriver::Impl {
     float pointer_x = 0;
     float pointer_y = 0;
     int buttons = 0;
+    // The document whose viewport that is: the page's when null, or that of
+    // the element an action names, in a frame or in another window.
+    dom::Document const* pointer_document = nullptr;
+    dom::Document const* over_document = nullptr; // that of the element under the pointer
+    dom::Document const* pressed_document = nullptr; // where a button that is held went down
+
+    // What is under the pointer, in whichever frame, and the pointer's place
+    // in that frame's own viewport.
+    struct Hit {
+        Realm::Internals* in;
+        dom::Element* element = nullptr;
+        float x = 0;
+        float y = 0;
+    };
     // What Ctrl+C and Ctrl+X put away and Ctrl+V brings back: the run's own
     // clipboard, never the desktop's.
     ClipboardItems clipboard;
@@ -656,11 +671,11 @@ struct InputDriver::Impl {
 
     // --- The pointer ---
 
-    MouseInit mouse_init(int button) const
+    MouseInit mouse_init(Hit const& hit, int button) const
     {
         MouseInit init;
-        init.client_x = static_cast<int>(std::lround(pointer_x));
-        init.client_y = static_cast<int>(std::lround(pointer_y));
+        init.client_x = static_cast<int>(std::lround(hit.x));
+        init.client_y = static_cast<int>(std::lround(hit.y));
         init.button = button;
         init.buttons = buttons;
         init.shift = shift;
@@ -670,19 +685,95 @@ struct InputDriver::Impl {
         return init;
     }
 
-    dom::Element* under_pointer()
+    // The window a document is shown in, if one still shows it.
+    Realm::Internals* window_of(dom::Document const* document)
     {
-        Realm::Internals& in = top();
-        if (!in.hooks.element_from_point)
-            return nullptr;
-        return const_cast<dom::Element*>(in.hooks.element_from_point(pointer_x, pointer_y));
+        return document ? top().realm_of(*document) : nullptr;
+    }
+
+    // Where the content of a container starts, in its document's viewport.
+    static std::optional<LayoutBox> content_of(Realm::Internals& in, dom::Element const& container)
+    {
+        std::optional<LayoutBox> box = in.hooks.layout_box ? in.hooks.layout_box(container) : std::nullopt;
+        if (!box)
+            return std::nullopt;
+        if (in.hooks.scroll_position && in.document) {
+            std::pair<int, int> const scrolled = in.hooks.scroll_position(*in.document);
+            box->x -= static_cast<float>(scrolled.first);
+            box->y -= static_cast<float>(scrolled.second);
+        }
+        if (css::ComputedStyle const* const style = in.hooks.computed_style ? in.hooks.computed_style(container) : nullptr) {
+            float const scale = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+            auto const px = [](css::LengthPercent const& length) { return length.kind == css::LengthPercent::Kind::Px ? length.value : 0.0f; };
+            float const left = (style->border_left.width + px(style->padding_left)) / scale;
+            float const up = (style->border_top.width + px(style->padding_top)) / scale;
+            box->x += left;
+            box->y += up;
+            box->width -= left + (style->border_right.width + px(style->padding_right)) / scale;
+            box->height -= up + (style->border_bottom.width + px(style->padding_bottom)) / scale;
+        }
+        return box;
+    }
+
+    // Where a frame's viewport starts in the outermost one around it.
+    static std::pair<float, float> start_of(Realm::Internals const& window)
+    {
+        std::pair<float, float> at { 0.0f, 0.0f };
+        for (Realm::Internals const* in = &window; in->parent_realm != nullptr && in->holder != nullptr; in = in->holder) {
+            if (std::optional<LayoutBox> const box = content_of(*in->holder, *in->frame_element)) {
+                at.first += box->x;
+                at.second += box->y;
+            }
+        }
+        return at;
+    }
+
+    Hit under_pointer()
+    {
+        Realm::Internals* const named = window_of(pointer_document);
+        Hit hit { named ? named : &top(), nullptr, pointer_x, pointer_y };
+        while (hit.in->hooks.element_from_point) {
+            hit.element = const_cast<dom::Element*>(hit.in->hooks.element_from_point(hit.x, hit.y));
+            Realm* const shown = hit.element ? hit.in->realm.frame_realm(*hit.element) : nullptr;
+            if (!shown || !shown->internals().hooks.element_from_point)
+                break;
+            std::optional<LayoutBox> const box = content_of(*hit.in, *hit.element);
+            if (!box || hit.x < box->x || hit.y < box->y || hit.x >= box->x + box->width || hit.y >= box->y + box->height)
+                break;
+            hit = Hit { &shown->internals(), nullptr, hit.x - box->x, hit.y - box->y };
+        }
+        return hit;
+    }
+
+    // While a button is held the pointer is the document's it went down in,
+    // wherever it goes: it is at the root there past the document's edges.
+    Hit held_or(Hit hit)
+    {
+        Realm::Internals* const pressed = buttons != 0 ? window_of(pressed_document) : nullptr;
+        if (!pressed || pressed == hit.in)
+            return hit;
+        std::pair<float, float> const from = start_of(*hit.in), to = start_of(*pressed);
+        return Hit { pressed, pressed->realm.document_root(), hit.x + from.first - to.first, hit.y + from.second - to.second };
+    }
+
+    std::optional<std::pair<dom::Node*, std::uint32_t>> caret_at(Hit const& hit, dom::Node const* within)
+    {
+        if (hit.in == &top())
+            return host.caret_at ? host.caret_at(hit.x, hit.y, within) : std::nullopt;
+        if (hit.in->holder != nullptr) {
+            for (ChildFrame const& listed : hit.in->holder->child_frames) {
+                if (listed.container == hit.in->frame_element && listed.geometry)
+                    return listed.geometry->caret_at(hit.x, hit.y, within);
+            }
+        }
+        return std::nullopt;
     }
 
     // The middle of an element's box in the viewport (WebDriver's in-view
     // center point), nothing for one with no box.
     std::optional<std::pair<float, float>> middle_of(dom::Node& node)
     {
-        Realm::Internals& in = top();
+        Realm::Internals& in = realm_of(node).internals();
         if (!node.is_element() || !in.hooks.layout_box)
             return std::nullopt;
         std::optional<LayoutBox> const box = in.hooks.layout_box(static_cast<dom::Element&>(node));
@@ -711,10 +802,13 @@ struct InputDriver::Impl {
         if (action.origin == Action::Origin::Pointer) {
             x += pointer_x;
             y += pointer_y;
+        } else if (action.origin != Action::Origin::Element) {
+            pointer_document = sequence.document;
         } else if (action.origin == Action::Origin::Element) {
             auto const named = elements.find(sequence.id + ":" + std::to_string(action.element));
             if (named == elements.end() || !named->second->is_connected())
                 return;
+            pointer_document = &named->second->document();
             if (std::optional<std::pair<float, float>> const middle = middle_of(*named->second)) {
                 x += middle->first;
                 y += middle->second;
@@ -722,14 +816,19 @@ struct InputDriver::Impl {
         }
         pointer_x = x;
         pointer_y = y;
-        dom::Element* const target = under_pointer();
-        realm.pointer_moved(target, mouse_init(0));
+        Hit const hit = held_or(under_pointer());
+        // The document it left hears that it is gone.
+        if (Realm::Internals* const left = window_of(over_document); left && left != hit.in)
+            left->realm.pointer_moved(nullptr, MouseInit {}, false);
+        over_document = hit.in->document;
+        Realm& at = hit.in->realm;
+        at.pointer_moved(hit.element, mouse_init(hit, 0));
         // A drag with the first button held takes the selection along from
         // where the press put the caret.
-        if ((buttons & 1) && selecting && host.caret_at) {
-            if (std::optional<std::pair<dom::Node*, std::uint32_t>> const place = host.caret_at(pointer_x, pointer_y, selecting_within)) {
-                if (std::optional<Realm::SelectionPoints> const now = realm.selection())
-                    realm.set_selection(*now->anchor, now->anchor_offset, *place->first, place->second);
+        if ((buttons & 1) && selecting) {
+            if (std::optional<std::pair<dom::Node*, std::uint32_t>> const place = caret_at(hit, selecting_within)) {
+                if (std::optional<Realm::SelectionPoints> const now = at.selection())
+                    at.set_selection(*now->anchor, now->anchor_offset, *place->first, place->second);
             }
         }
     }
@@ -739,23 +838,26 @@ struct InputDriver::Impl {
 
     void pointer_down(int button)
     {
-        dom::Element* const target = under_pointer();
+        Hit const hit = held_or(under_pointer());
+        dom::Element* const target = hit.element;
+        if (buttons == 0)
+            pressed_document = hit.in->document;
         buttons |= button == 0 ? 1 : button == 1 ? 4 : button == 2 ? 2 : 0;
         if (!target)
             return;
-        MouseInit const init = mouse_init(button);
-        bool const proceed = realm.pointer_pressed(*target, init);
+        MouseInit const init = mouse_init(hit, button);
+        bool const proceed = hit.in->realm.pointer_pressed(*target, init);
         if (!proceed || button != 0 || !target->is_connected())
             return;
-        press_default(*target);
+        press_default(*target, hit);
     }
 
     // What a press of the first button does when the page let it through:
     // the focus goes to the nearest focusable element around the target, or
     // to the viewport, and the caret to the text under the pointer.
-    void press_default(dom::Element& target)
+    void press_default(dom::Element& target, Hit const& hit)
     {
-        Realm::Internals& in = top();
+        Realm::Internals& in = realm_of(target).internals();
         dom::Element const* focusable = nullptr;
         for (dom::Node* at = &target; at; at = at->parent()) {
             if (at->is_element() && is_focusable(in, static_cast<dom::Element&>(*at))) {
@@ -781,8 +883,8 @@ struct InputDriver::Impl {
                 float scroll_y = 0;
                 if (in.hooks.scroll_position && in.document)
                     scroll_y = static_cast<float>(in.hooks.scroll_position(*in.document).second);
-                if (pointer_x >= box->x + box->width - 16 && pointer_x <= box->x + box->width) {
-                    at.step_number_control(const_cast<dom::Element&>(*focusable), pointer_y < box->y - scroll_y + box->height / 2 ? 1 : -1);
+                if (hit.x >= box->x + box->width - 16 && hit.x <= box->x + box->width) {
+                    at.step_number_control(const_cast<dom::Element&>(*focusable), hit.y < box->y - scroll_y + box->height / 2 ? 1 : -1);
                     return;
                 }
             }
@@ -791,32 +893,30 @@ struct InputDriver::Impl {
         // was pressed is the window's to place.
         if (focusable && at.text_control(*focusable))
             return;
-        if (!host.caret_at)
-            return;
         // In an editing host the caret keeps to the host's own text, and
         // stands at its start when it has none.
         dom::Element* const editing = at.editing_host(target);
         selecting_within = editing;
-        std::optional<std::pair<dom::Node*, std::uint32_t>> place = host.caret_at(pointer_x, pointer_y, editing);
+        std::optional<std::pair<dom::Node*, std::uint32_t>> place = caret_at(hit, editing);
         if (!place && editing)
             place = std::pair<dom::Node*, std::uint32_t> { editing, 0 };
         if (!place)
             return;
-        std::optional<Realm::SelectionPoints> const now = realm.selection();
+        std::optional<Realm::SelectionPoints> const now = at.selection();
         if (shift && now)
-            realm.set_selection(*now->anchor, now->anchor_offset, *place->first, place->second);
+            at.set_selection(*now->anchor, now->anchor_offset, *place->first, place->second);
         else
-            realm.set_selection(*place->first, place->second, *place->first, place->second);
+            at.set_selection(*place->first, place->second, *place->first, place->second);
         selecting = true;
     }
 
     void pointer_up(int button)
     {
-        dom::Element* const target = under_pointer();
+        Hit const hit = held_or(under_pointer());
         buttons &= ~(button == 0 ? 1 : button == 1 ? 4 : button == 2 ? 2 : 0);
         if (button == 0)
             selecting = false;
-        realm.pointer_released(target, mouse_init(button), true);
+        hit.in->realm.pointer_released(hit.element, mouse_init(hit, button), true);
     }
 
     static bool is_root(dom::Node const& node) { return node.parent() && node.parent()->type() == dom::NodeType::Document; }
@@ -893,11 +993,13 @@ struct InputDriver::Impl {
     void scroll(Sequence const& sequence, Action const& action)
     {
         float const kept_x = pointer_x, kept_y = pointer_y;
+        dom::Document const* const kept_document = std::exchange(pointer_document, sequence.document);
         // The wheel turns over a point of its own: the pointer is not moved.
         float x = static_cast<float>(action.x), y = static_cast<float>(action.y);
         if (action.origin == Action::Origin::Element) {
             auto const named = elements.find(sequence.id + ":" + std::to_string(action.element));
             if (named != elements.end() && named->second->is_connected()) {
+                pointer_document = &named->second->document();
                 if (std::optional<std::pair<float, float>> const middle = middle_of(*named->second)) {
                     x += middle->first;
                     y += middle->second;
@@ -906,9 +1008,10 @@ struct InputDriver::Impl {
         }
         pointer_x = x;
         pointer_y = y;
-        dom::Element* const target = under_pointer();
-        if (target && realm.wheel(*target, mouse_init(0), action.delta_x, action.delta_y))
-            scroll_from(target, action.delta_x, action.delta_y);
+        Hit const hit = under_pointer();
+        if (hit.element && hit.in->realm.wheel(*hit.element, mouse_init(hit, 0), action.delta_x, action.delta_y))
+            scroll_from(hit.element, action.delta_x, action.delta_y);
+        pointer_document = kept_document;
         pointer_x = kept_x;
         pointer_y = kept_y;
     }
@@ -931,7 +1034,7 @@ struct InputDriver::Impl {
         // to it from one inside it.)
         if (focused && realm_of(element).editing_host(const_cast<dom::Element&>(*focused)) == &element)
             return;
-        Realm::Internals& in = top();
+        Realm::Internals& in = realm_of(element).internals();
         if (!is_focusable(in, element))
             return;
         FocusOptions options;
@@ -995,6 +1098,11 @@ struct InputDriver::Impl {
             return "the actions have no id or no list";
         Sequence sequence;
         sequence.id = std::to_string(static_cast<long long>(id->as_number()));
+        if (JsonValue const* const context = asked->get("context"); context && context->is_number()) {
+            auto const named = elements.find(sequence.id + ":" + std::to_string(static_cast<int>(context->as_number())));
+            if (named != elements.end())
+                sequence.document = &named->second->document();
+        }
         for (JsonValue const& source : sources->as_array()) {
             JsonValue const* const type = source.get("type");
             JsonValue const* const list = source.get("actions");
@@ -1187,7 +1295,8 @@ std::string_view InputDriver::vendor_script()
                 waiting[id] = { resolve: resolve, reject: reject, held: held };
         });
     }
-    function run(actions) {
+    // `context`: a node of the document whose viewport the actions are in.
+    function run(actions, context) {
         var id = ++last;
         var elements = [];
         var plain = actions.map(function (source) {
@@ -1206,18 +1315,28 @@ std::string_view InputDriver::vendor_script()
             });
             return copy;
         });
+        var asks = { id: id, actions: plain };
+        if (context) {
+            elements.push(context);
+            asks.context = elements.length - 1;
+        }
         for (var i = 0; i < elements.length; ++i)
             automation("actions.element", elements[i], id + ":" + i);
-        return asked(id, elements, automation("actions.run", null, JSON.stringify({ id: id, actions: plain })));
+        return asked(id, elements, automation("actions.run", null, JSON.stringify(asks)));
     }
-    internal.action_sequence = function (actions) {
-        return run(actions);
+    internal.action_sequence = function (actions, context) {
+        var node = null;
+        try {
+            node = context && context !== window ? context.document.documentElement : null;
+        } catch (crossOrigin) {
+        }
+        return run(actions, node);
     };
     internal.click = function (element, coords) {
         return run([{ type: "pointer", id: "click", parameters: { pointerType: "mouse" }, actions: [
             { type: "pointerMove", x: coords.x, y: coords.y, origin: "viewport" },
             { type: "pointerDown", button: 0 },
-            { type: "pointerUp", button: 0 }] }]);
+            { type: "pointerUp", button: 0 }] }], element.ownerDocument !== document ? element : null);
     };
     internal.send_keys = function (element, keys) {
         var id = ++last;

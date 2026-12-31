@@ -1,0 +1,614 @@
+# The testharness subtests under html/browsers/history that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/history/joint-session-history/joint-session-history-iframe-state.html
+	Joint session history should not override parent's state.
+html/browsers/history/joint-session-history/joint-session-history-only-fully-active.html
+	Do only fully active documents count for session history?
+html/browsers/history/joint-session-history/joint-session-history-remove-iframe.html
+	Joint session history length does not include entries from a removed iframe.
+html/browsers/history/the-history-interface/001.html
+	history.length should not decrease after going back
+	history.length should update when loading pages in an iframe
+	history.length should update when pushing a state
+	history.length should update when setting location.hash
+	history.pushState must exist
+	history.pushState must exist within iframes
+	history.state should also reference a clone of the original object
+	history.state should also reference a clone of the original object (2)
+	history.state should be a clone of the original object, not a reference to it
+	history.state should be a clone of the original object, not a reference to it (2)
+	history.state should be identical to the object passed to the event handler unless history.state is updated
+	history.state should update after a state is pushed
+	initial history.state should be null
+	location.hash must be allowed to change (part 1)
+	location.hash must be allowed to change (part 2)
+	popstate event should fire when navigation occurs
+	popstate event should pass the state data
+	pushState must be able to make structured clones of complex objects
+	pushState must be able to set absolute URLs to the same host
+	pushState must be able to set location.hash
+	pushState must be able to set location.pathname
+	pushState must be able to use an error object as data
+	pushState must not alter location.hash when no URL is provided
+	pushState must not be able to use a DOM node as data
+	pushState must not be able to use a function as data
+	pushState must not be allowed to create cross-origin URLs
+	pushState must not be allowed to create cross-origin URLs (about:blank)
+	pushState must not be allowed to create cross-origin URLs (data:URI)
+	pushState must not be allowed to create invalid URLs
+	pushState must not fire hashchange events
+	pushState must remove all history after the current state
+	pushState should not actually load the new URL
+	reloading a pushed state should actually load the new URL
+	security errors are expected to be thrown in the context of the document that owns the history object
+	security errors are expected to be thrown in the context of the document that owns the history object (2)
+	state data should be a clone of the original object, not a reference to it
+	state data should cope with circular object references
+	traversing history must also traverse hash changes
+	traversing history must traverse pushed states
+html/browsers/history/the-history-interface/002.html
+	.go must queue a task with the history traversal task source (run asynchronously)
+	hash should change when replaceState is called with a URL
+	hash should not change when replaceState is called without a URL
+	history.length should not update when replacing a state with a URL
+	history.length should not update when replacing a state with no URL
+	history.length should update when loading pages in an iframe
+	history.length should update when setting location.hash
+	history.replaceState must exist
+	history.replaceState must exist within iframes
+	history.state should also reference a clone of the original object
+	history.state should also reference a clone of the original object (2)
+	history.state should be a clone of the original object, not a reference to it
+	history.state should be a clone of the original object, not a reference to it (2)
+	history.state should be identical to the object passed to the event handler unless history.state is updated
+	history.state should update after a state is pushed
+	initial history.state should be null
+	popstate event should fire when navigation occurs
+	popstate event should pass the state data
+	reloading a replaced state should actually load the new URL
+	replaceState must be able to make structured clones of complex objects
+	replaceState must be able to set absolute URLs to the same host
+	replaceState must be able to set location.pathname
+	replaceState must be able to use an error object as data
+	replaceState must not be able to use a DOM node as data
+	replaceState must not be able to use a function as data
+	replaceState must not be allowed to create cross-origin URLs
+	replaceState must not be allowed to create cross-origin URLs (about:blank)
+	replaceState must not be allowed to create cross-origin URLs (data:URI)
+	replaceState must not be allowed to create invalid URLs
+	replaceState must not fire hashchange events
+	replaceState must not remove any tasks queued by the history traversal task source
+	replaceState must replace the existing state and not add an extra one
+	replaceState must replace the existing state without altering the forward history
+	replaceState should not actually load the new URL
+	security errors are expected to be thrown in the context of the document that owns the history object
+	security errors are expected to be thrown in the context of the document that owns the history object (2)
+	state data should be a clone of the original object, not a reference to it
+	state data should cope with circular object references
+html/browsers/history/the-history-interface/004.html
+	.go commands should be queued until the thread has ended
+	browser needs to support hashchange events for this testcase
+	history position should be calculated when executing, not when calling the .go command
+	queued .go commands should all be executed when the queue is processed
+html/browsers/history/the-history-interface/005.html
+	<body onpopstate="..."> should register a listener for the popstate event
+	history.pushState support is needed for this testcase
+	window.onpopstate should register a listener for the popstate event
+html/browsers/history/the-history-interface/006.html
+	history.state should initially be null
+	history.state should still be null after onload
+	history.state should still be null onload
+	popstate event should not fire after onload fires
+	popstate event should not fire before onload fires
+	writing to history.state should be silently ignored and not throw an error
+html/browsers/history/the-history-interface/007.html
+	history.pushState support is needed for this testcase
+	history.state should initially be null
+	history.state should reflect pushed state
+	history.state should reflect the navigated state after onload
+html/browsers/history/the-history-interface/008.html
+	history.pushState URL resolving should be done relative to the document, not the script
+	history.replaceState URL resolving should be done relative to the document, not the script
+html/browsers/history/the-history-interface/009.html
+	HTTP Referer should use the pushed state
+	HTTP Referer should use the replaced state
+	document.referrer should use the pushed state
+	document.referrer should use the replaced state
+html/browsers/history/the-history-interface/010.html
+	HTTP Referer should use the pushed state (before onload)
+	HTTP Referer should use the replaced state (before onload)
+	document.referrer should use the pushed state (before onload)
+	document.referrer should use the replaced state (before onload)
+html/browsers/history/the-history-interface/011.html
+	pushState should be able to set the location state
+	pushed location should be reflected immediately
+	pushed location should be retained after the page has loaded
+html/browsers/history/the-history-interface/012.html
+	replaceState should be able to set the location state
+	replaced location should be reflected immediately
+	replaced location should be retained after the page has loaded
+html/browsers/history/the-history-interface/back-pushstate-back-history-state.html
+	history.state is null after pushState+back+pushState+back
+html/browsers/history/the-history-interface/combination_history_001.html
+	Combine pushState and replaceSate methods
+html/browsers/history/the-history-interface/combination_history_002.html
+	After calling of pushState method, check length
+html/browsers/history/the-history-interface/combination_history_003.html
+	After calling of pushState and replaceState methods, check length
+html/browsers/history/the-history-interface/combination_history_004.html
+	After calling of back method, check length
+html/browsers/history/the-history-interface/combination_history_005.html
+	After calling of forward method, check length
+html/browsers/history/the-history-interface/combination_history_006.html
+	After calling of go method, check length
+html/browsers/history/the-history-interface/combination_history_007.html
+	After calling of back and pushState method, check length
+html/browsers/history/the-history-interface/history-associated-with-document.window.html
+	Discarding the browsing context must not change window.history
+	document.open() must not replace window.history
+html/browsers/history/the-history-interface/history_back.html
+	history back
+html/browsers/history/the-history-interface/history_back_1.html
+	history.back() with session history
+html/browsers/history/the-history-interface/history_back_cross_realm_method.html
+	history.back() uses this's associated document's browsing context to determine if navigation is allowed
+html/browsers/history/the-history-interface/history_forward.html
+	history forward
+html/browsers/history/the-history-interface/history_forward_1.html
+	history.forward() with session history
+html/browsers/history/the-history-interface/history_forward_cross_realm_method.html
+	history.forward() uses this's associated document's browsing context to determine if navigation is allowed
+html/browsers/history/the-history-interface/history_go_cross_realm_method.html
+	history.go() uses this's associated document's browsing context to determine if navigation is allowed
+html/browsers/history/the-history-interface/history_go_minus.html
+	history go minus
+html/browsers/history/the-history-interface/history_go_no_argument.html
+	history.go()
+html/browsers/history/the-history-interface/history_go_plus.html
+	history go plus
+html/browsers/history/the-history-interface/history_go_to_uri.html
+	history.go() negative tests
+html/browsers/history/the-history-interface/history_go_too_many_calls.optional.html
+	fully active check should be before rate limit check
+html/browsers/history/the-history-interface/history_go_zero.html
+	history.go(0)
+html/browsers/history/the-history-interface/history_go_zero_which_document.window.html
+	history.go(0) on an iframe must reload the iframe's document, not the parent document
+html/browsers/history/the-history-interface/history_properties_only_fully_active.html
+	history properties should throw SecurityError when not in a fully active Document
+html/browsers/history/the-history-interface/history_pushstate.html
+	history pushState
+html/browsers/history/the-history-interface/history_pushstate_err.html
+	history pushState SECURITY_ERR
+html/browsers/history/the-history-interface/history_pushstate_nooptionalparam.html
+	history pushState NoOptionalParam
+html/browsers/history/the-history-interface/history_pushstate_too_many_calls.optional.html
+	history pushState too many calls
+html/browsers/history/the-history-interface/history_pushstate_too_many_calls_ordering.optional.html
+	pushState checks fully active before checking the rate limit
+	pushState checks whether the URL can be rewritten before checking the rate limit
+	pushState parses the URL before checking the rate limit
+	pushState serializes state before checking the rate limit
+html/browsers/history/the-history-interface/history_pushstate_url.html
+	history pushState sets url
+html/browsers/history/the-history-interface/history_pushstate_url_rewriting.html
+	about:blank to about:blank should  work
+	about:blank to about:blank#newhash should  work
+	about:blank to about:blank?newsearch should not work
+	about:blank to about:srcdoc should not work
+	about:blank to http://web-platform.test:8000/blank should not work
+	about:srcdoc to about:srcdoc should  work
+	about:srcdoc to about:srcdoc#newhash should  work
+	about:srcdoc to about:srcdoc?newsearch should not work
+	about:srcdoc to http://web-platform.test:8000/srcdoc should not work
+	blob:(a blob URL for this origin) to blob:(a blob URL for this origin) should  work
+	blob:(a blob URL for this origin) to blob:(a blob URL for this origin)#newhash should  work
+	blob:(a blob URL for this origin) to blob:(a blob URL for this origin)?newsearch should not work
+	blob:(a blob URL for this origin) to blob:(another blob URL for this origin) should not work
+	blob:(a blob URL for this origin) to blob:http://web-platform.test:8000/syntheticblob should not work
+	blob:(a blob URL for this origin) to blob:newpath should not work
+	data:(script to run this test) to data:(script to run this test) should  work
+	data:(script to run this test) to data:(script to run this test)#newhash should  work
+	data:(script to run this test) to data:(script to run this test)?newsearch should not work
+	data:(script to run this test) to data:newpath should not work
+	http://web-platform.test:8000/common/blank.html to about:blank should not work
+	http://web-platform.test:8000/common/blank.html to about:srcdoc should not work
+	http://web-platform.test:8000/common/blank.html to blob:(a blob URL for this origin) should not work
+	http://web-platform.test:8000/common/blank.html to http://username:password@web-platform.test:8000/common/blank.html should not work
+	http://web-platform.test:8000/common/blank.html to http://web-platform.test:8000/common/blank.html#newhash should  work
+	http://web-platform.test:8000/common/blank.html to http://web-platform.test:8000/common/blank.html?newsearch should  work
+	http://web-platform.test:8000/common/blank.html to http://web-platform.test:8000/newpath should  work
+	http://web-platform.test:8000/common/blank.html to javascript:'foo' should not work
+	javascript:'foo' to javascript:'foo' should not work
+	javascript:'foo' to javascript:'foo'#newhash should not work
+	javascript:'foo' to javascript:'foo'?newsearch should not work
+	sandboxed http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html to http://username:password@web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html should not work
+	sandboxed http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html to http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html should  work
+	sandboxed http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html to http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html#newhash should  work
+	sandboxed http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html to http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html?newsearch should  work
+	sandboxed http://web-platform.test:8000/html/browsers/history/the-history-interface/resources/url-rewriting-helper.html to http://web-platform.test:8000/newpath should  work
+html/browsers/history/the-history-interface/history_replacestate.html
+	history replaceState
+html/browsers/history/the-history-interface/history_replacestate_err.html
+	history replaceState SECURITY_ERR
+html/browsers/history/the-history-interface/history_replacestate_nooptionalparam.html
+	history replaceStateNoOptionalParam
+html/browsers/history/the-history-interface/history_replacestate_too_many_calls.optional.html
+	history replaceState too many calls
+html/browsers/history/the-history-interface/history_replacestate_too_many_calls_ordering.optional.html
+	replaceState checks fully active before checking the rate limit
+	replaceState checks whether the URL can be rewritten before checking the rate limit
+	replaceState parses the URL before checking the rate limit
+	replaceState serializes state before checking the rate limit
+html/browsers/history/the-history-interface/history_state.html
+	history state
+html/browsers/history/the-history-interface/iframe_history_go_0.html
+	iframe's history.go(0) performs a location.reload()
+html/browsers/history/the-history-interface/joint_session_history/001.html
+	Navigating first iframe
+	Navigating second iframe
+	Session history length on adding new iframe
+	Session history length on initial load
+	Traversing history back (1)
+	Traversing history back (2)
+	Traversing history forward
+html/browsers/history/the-history-interface/joint_session_history/002.html
+	Session history length on adding new iframe
+	Session history length on initial load
+html/browsers/history/the-history-interface/pushstate-replacestate-empty-string/pushstate-base.html
+	history.pushState() with an empty string URL and base URL different from document's URL
+html/browsers/history/the-history-interface/pushstate-replacestate-empty-string/pushstate-whitespace.html
+	history.pushState() with a whitespace URL
+html/browsers/history/the-history-interface/pushstate-replacestate-empty-string/pushstate.html
+	history.pushState() with an empty string URL
+html/browsers/history/the-history-interface/pushstate-replacestate-empty-string/replacestate-base.html
+	history.replaceState() with an empty string URL and base URL different from document's URL
+html/browsers/history/the-history-interface/pushstate-replacestate-empty-string/replacestate-whitespace.html
+	history.replaceState() with a whitespace URL
+html/browsers/history/the-history-interface/pushstate-replacestate-empty-string/replacestate.html
+	history.replaceState() with an empty string URL
+html/browsers/history/the-history-interface/traverse-during-beforeunload.html
+	Traversing the history during beforeunload
+html/browsers/history/the-history-interface/traverse-during-unload.html
+	Traversing the history during unload
+html/browsers/history/the-history-interface/traverse_the_history_2.html
+	Multiple history traversals, last would be aborted
+html/browsers/history/the-history-interface/traverse_the_history_3.html
+	Multiple history traversals, last would be aborted
+html/browsers/history/the-history-interface/traverse_the_history_4.html
+	Multiple history traversals, last would be aborted
+html/browsers/history/the-history-interface/traverse_the_history_5.html
+	Multiple history traversals, last would be aborted
+html/browsers/history/the-history-interface/traverse_the_history_unload_1.html
+	Traversing the history, unload event is fired on doucment
+html/browsers/history/the-history-interface/traverse_the_history_write_after_load_2.html
+	Traverse the history back and forward when a history entry is written after the load event
+html/browsers/history/the-history-interface/traverse_the_history_write_onload_1.html
+	Traverse the history when a history entry is written in the load event
+html/browsers/history/the-history-interface/traverse_the_history_write_onload_2.html
+	Traverse the history back and forward when a history entry is written in the load event
+html/browsers/history/the-location-interface/allow_prototype_cycle_through_location.sub.html
+	cross-origin location has null prototype
+	cross-origin, but joined via document.domain, location cycle
+	same-origin, different-window location cycle
+	same-origin, same-window location cycle
+html/browsers/history/the-location-interface/assign-replace-from-iframe.html
+	Browser sends Referer header in iframe request when location.assign is called from an iframe
+	Browser sends Referer header in iframe request when location.replace is called from an iframe
+html/browsers/history/the-location-interface/assign-replace-from-top-to-nested-iframe.html
+	Browser sends Referer header in nested iframe request when location.assign is called on an iframe
+	Browser sends Referer header in nested iframe request when location.replace is called on an iframe
+html/browsers/history/the-location-interface/assign-with-nested-iframe.html
+	Browser sends Referer header when location.assign is called in iframe document on another nested iframe element
+html/browsers/history/the-location-interface/assign_after_load.html
+	Assignment to location after document is completely loaded
+html/browsers/history/the-location-interface/assign_before_load.html
+	Assignment to location before document is completely loaded
+html/browsers/history/the-location-interface/document_location.html
+	Attribute getter deduplication
+	Attribute setter deduplication
+	document not in a browsing context
+	document.location equals window.location
+html/browsers/history/the-location-interface/location-ancestor-origins-inactive-document.sub.html
+	location.ancestorOrigins returns empty list after iframe is removed and referenced Location's relevant document is null
+	location.ancestorOrigins returns empty list when iframe navigated away and referenced Location's relevant document is null
+html/browsers/history/the-location-interface/location-ancestor-origins-new-object.html
+	location.ancestorOrigins new object semantics
+html/browsers/history/the-location-interface/location-ancestor-origins-redirect-still-mask.sub.html
+	no-referrer masks ancestorOrigins after cross-origin 301 redirect
+	no-referrer masks ancestorOrigins after cross-origin 302 redirect
+	no-referrer masks ancestorOrigins after cross-origin 307 redirect
+	no-referrer masks ancestorOrigins after cross-origin 308 redirect
+	no-referrer masks ancestorOrigins after same-origin 301 redirect
+	no-referrer masks ancestorOrigins after same-origin 302 redirect
+	no-referrer masks ancestorOrigins after same-origin 307 redirect
+	no-referrer masks ancestorOrigins after same-origin 308 redirect
+	testing referrerpolicy="same-origin" masking after 301 redirect for iframe of cross-origin
+	testing referrerpolicy="same-origin" masking after 301 redirect for iframe of same-origin
+	testing referrerpolicy="same-origin" masking after 302 redirect for iframe of cross-origin
+	testing referrerpolicy="same-origin" masking after 302 redirect for iframe of same-origin
+	testing referrerpolicy="same-origin" masking after 307 redirect for iframe of cross-origin
+	testing referrerpolicy="same-origin" masking after 307 redirect for iframe of same-origin
+	testing referrerpolicy="same-origin" masking after 308 redirect for iframe of cross-origin
+	testing referrerpolicy="same-origin" masking after 308 redirect for iframe of same-origin
+html/browsers/history/the-location-interface/location-ancestor-origins-referrerpolicy-snapshot.html
+	location.ancestorOrigins snapshot timing of referrerpolicy 1
+html/browsers/history/the-location-interface/location-ancestor-origins.sub.html
+	A -> about:blank -> B1 -> B2
+	A -> about:blank, that set iframe referrer policy=no-referrer -> B1 -> B2
+	Test same-origin referrer policy, A1 -> B1 -> A2 iframe attribute same-origin -> B2
+	Test that loosening policy in policy container has no effect.
+	Test that mutating the iframe referrerpolicy attribute does not impact the hiding/non-hiding when creating a grandchild browsing context (keep origins)
+	Test that mutating the iframe referrerpolicy attribute of B1 before creation of B2 does not impact the hiding/non-hiding when creating a grandchild browsing context (keep null)
+	Test that tightening policy using meta, does not affect list
+	about:blank's location.ancestorOrigin policy=no-referrer
+	about:blank's location.ancestorOrigin policy=null
+	test A1 -> A2 (no-referrer in response header) -> B1 -> C1
+	test A1 -> B1 (no-referrer in response header) -> C1 -> B2
+	test default referrer policy, A1 -> B1 -> A2
+	test no-referrer attribute on iframe for iframe containing B1
+	test of toggle of masked at first origin != parentDocOrigin, A1 -> B1 -> B2 -> A2
+	test sandboxed iframe in A1, A1 iframe attribute sandbox -> C1 -> B1 -> C2
+	test toggle of masked A1 -> B1 iframe for A2 sets no-referrer -> A2
+html/browsers/history/the-location-interface/location-encoding-parse.html
+	location.assign() should use document encoding (windows-1252)
+	location.href setter should use document encoding (windows-1252)
+	location.replace() should use document encoding (windows-1252)
+html/browsers/history/the-location-interface/location-non-configurable-toString-valueOf.html
+	'toString' redefinition with accessor fails
+	'valueOf' redefinition with accessor fails
+html/browsers/history/the-location-interface/location-origin-idna.sub.window.html
+	Test that location.origin returns ASCII
+html/browsers/history/the-location-interface/location-pathname-setter-question-mark.html
+	Set location.pathname to ?
+html/browsers/history/the-location-interface/location-prevent-extensions.html
+	Object.preventExtensions throws a TypeError
+	Reflect.preventExtensions returns false
+html/browsers/history/the-location-interface/location-protocol-setter-non-broken-weird.html
+	Set location.protocol to data
+	Set location.protocol to file
+	Set location.protocol to ftp
+	Set location.protocol to http+x
+	Set location.protocol to x
+html/browsers/history/the-location-interface/location-protocol-setter-sameish.html
+	Set location.protocol to %09ht%09%0AtP (percent-encoded here for clarity)
+	Set location.protocol to ht%0Atp (percent-encoded here for clarity)
+	Set location.protocol to http (percent-encoded here for clarity)
+	Set location.protocol to http%0A (percent-encoded here for clarity)
+html/browsers/history/the-location-interface/location-protocol-setter-with-colon.sub.html
+	General setup
+	Set location.protocol = location.protocol
+	Set location.protocol to http:gunk
+html/browsers/history/the-location-interface/location-protocol-setter.html
+	! (percent-encoded here for clarity) is not a scheme
+	!X (percent-encoded here for clarity) is not a scheme
+	!x (percent-encoded here for clarity) is not a scheme
+	%00 (percent-encoded here for clarity) is not a scheme
+	%00X (percent-encoded here for clarity) is not a scheme
+	%00x (percent-encoded here for clarity) is not a scheme
+	%01 (percent-encoded here for clarity) is not a scheme
+	%01X (percent-encoded here for clarity) is not a scheme
+	%01x (percent-encoded here for clarity) is not a scheme
+	%09 (percent-encoded here for clarity) is not a scheme
+	%0A (percent-encoded here for clarity) is not a scheme
+	%0C (percent-encoded here for clarity) is not a scheme
+	%0D (percent-encoded here for clarity) is not a scheme
+	%20 (percent-encoded here for clarity) is not a scheme
+	%20X (percent-encoded here for clarity) is not a scheme
+	%20x (percent-encoded here for clarity) is not a scheme
+	%7F (percent-encoded here for clarity) is not a scheme
+	%7FX (percent-encoded here for clarity) is not a scheme
+	%7Fx (percent-encoded here for clarity) is not a scheme
+	%C2%80 (percent-encoded here for clarity) is not a scheme
+	%C2%80X (percent-encoded here for clarity) is not a scheme
+	%C2%80x (percent-encoded here for clarity) is not a scheme
+	%C3%A2%E2%82%AC%C2%A0 (percent-encoded here for clarity) is not a scheme
+	%C3%A2%E2%82%AC%C2%A0X (percent-encoded here for clarity) is not a scheme
+	%C3%A2%E2%82%AC%C2%A0x (percent-encoded here for clarity) is not a scheme
+	%C3%BF (percent-encoded here for clarity) is not a scheme
+	%C3%BFX (percent-encoded here for clarity) is not a scheme
+	%C3%BFx (percent-encoded here for clarity) is not a scheme
+	: (percent-encoded here for clarity) is not a scheme
+	:X (percent-encoded here for clarity) is not a scheme
+	:x (percent-encoded here for clarity) is not a scheme
+	Equivalent tests for data URL and srcdoc <iframe>s
+	X! (percent-encoded here for clarity) is not a scheme
+	X%00 (percent-encoded here for clarity) is not a scheme
+	X%01 (percent-encoded here for clarity) is not a scheme
+	X%20 (percent-encoded here for clarity) is not a scheme
+	X%7F (percent-encoded here for clarity) is not a scheme
+	X%C2%80 (percent-encoded here for clarity) is not a scheme
+	X%C3%A2%E2%82%AC%C2%A0 (percent-encoded here for clarity) is not a scheme
+	X%C3%BF (percent-encoded here for clarity) is not a scheme
+	x! (percent-encoded here for clarity) is not a scheme
+	x%00 (percent-encoded here for clarity) is not a scheme
+	x%01 (percent-encoded here for clarity) is not a scheme
+	x%20 (percent-encoded here for clarity) is not a scheme
+	x%7F (percent-encoded here for clarity) is not a scheme
+	x%C2%80 (percent-encoded here for clarity) is not a scheme
+	x%C3%A2%E2%82%AC%C2%A0 (percent-encoded here for clarity) is not a scheme
+	x%C3%BF (percent-encoded here for clarity) is not a scheme
+html/browsers/history/the-location-interface/location-prototype-no-toString-valueOf.html
+	'toString' accessor property is defined
+	'toString' data property is created via [[Set]]
+	'valueOf' accessor property is defined
+	'valueOf' data property is created via [[Set]]
+html/browsers/history/the-location-interface/location-prototype-setting-cross-origin-domain.sub.html
+	Cross-origin via document.domain: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Cross-origin via document.domain: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Cross-origin via document.domain: setting the prototype to an empty object via __proto__ should throw a "SecurityError" DOMException
+	Cross-origin via document.domain: setting the prototype to null via Object.setPrototypeOf should not throw
+	Cross-origin via document.domain: setting the prototype to null via Reflect.setPrototypeOf should return true
+	Cross-origin via document.domain: setting the prototype to null via __proto__ should throw a "SecurityError" since it ends up in CrossOriginGetOwnProperty
+	Cross-origin via document.domain: the prototype is null
+	Cross-origin via document.domain: the prototype must still be null
+html/browsers/history/the-location-interface/location-prototype-setting-cross-origin.sub.html
+	Cross-origin: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Cross-origin: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Cross-origin: setting the prototype to an empty object via __proto__ should throw a "SecurityError" DOMException
+	Cross-origin: setting the prototype to null via Object.setPrototypeOf should not throw
+	Cross-origin: setting the prototype to null via Reflect.setPrototypeOf should return true
+	Cross-origin: setting the prototype to null via __proto__ should throw a "SecurityError" since it ends up in CrossOriginGetOwnProperty
+	Cross-origin: the prototype is null
+	Cross-origin: the prototype must still be null
+html/browsers/history/the-location-interface/location-prototype-setting-goes-cross-origin-domain.sub.html
+	Became cross-origin via document.domain: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Became cross-origin via document.domain: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Became cross-origin via document.domain: setting the prototype to an empty object via __proto__ should throw a "SecurityError" DOMException
+	Became cross-origin via document.domain: setting the prototype to null via Object.setPrototypeOf should not throw
+	Became cross-origin via document.domain: setting the prototype to null via Reflect.setPrototypeOf should return true
+	Became cross-origin via document.domain: setting the prototype to null via __proto__ should throw a "SecurityError" since it ends up in CrossOriginGetOwnProperty
+	Became cross-origin via document.domain: setting the prototype to the original value from before going cross-origin via Object.setPrototypeOf should throw a TypeError
+	Became cross-origin via document.domain: setting the prototype to the original value from before going cross-origin via Reflect.setPrototypeOf should return false
+	Became cross-origin via document.domain: setting the prototype to the original value from before going cross-origin via __proto__ should throw a "SecurityError" DOMException
+	Became cross-origin via document.domain: the prototype is now null
+	Became cross-origin via document.domain: the prototype must still be null
+	Same-origin (for now): the prototype is accessible
+html/browsers/history/the-location-interface/location-prototype-setting-same-origin-domain.sub.html
+	Same-origin-domain prerequisite check: the original prototype is accessible
+	Same-origin-domain: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Same-origin-domain: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Same-origin-domain: setting the prototype to an empty object via __proto__ should throw a TypeError
+	Same-origin-domain: setting the prototype to its original value via Object.setPrototypeOf should not throw
+	Same-origin-domain: setting the prototype to its original value via Reflect.setPrototypeOf should return true
+	Same-origin-domain: setting the prototype to its original value via __proto__ should not throw
+	Same-origin-domain: the prototype must still be its original value
+html/browsers/history/the-location-interface/location-prototype-setting-same-origin.html
+	Same-origin prerequisite check: the original prototype is accessible
+	Same-origin: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Same-origin: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Same-origin: setting the prototype to an empty object via __proto__ should throw a TypeError
+	Same-origin: setting the prototype to its original value via Object.setPrototypeOf should not throw
+	Same-origin: setting the prototype to its original value via Reflect.setPrototypeOf should return true
+	Same-origin: setting the prototype to its original value via __proto__ should not throw
+	Same-origin: the prototype must still be its original value
+html/browsers/history/the-location-interface/location-stringifier.html
+	Location stringifier
+	Location stringifier 1
+	Location stringifier 2
+	Location stringifier 3
+	Location stringifier 4
+	Location stringifier 5
+html/browsers/history/the-location-interface/location-symbol-toprimitive.html
+	Location Symbol.toPrimitive
+html/browsers/history/the-location-interface/location-tojson.html
+	Location has no toJSON
+html/browsers/history/the-location-interface/location-valueof.html
+	Location valueOf
+html/browsers/history/the-location-interface/location_assign.html
+	URL that fails to parse
+	location assign
+html/browsers/history/the-location-interface/location_assign_about_blank.html
+	location.assign with initial about:blank browsing context
+html/browsers/history/the-location-interface/location_hash.html
+	Setting hash should automatically include hash character
+	Setting hash should encode incompatible characters
+	Setting hash to an already encoded value should not double encode it
+	Setting hash which is partially encoded should only encode incompatible characters
+	Setting location.hash on srcdoc iframe
+	location hash
+html/browsers/history/the-location-interface/location_hash_set_empty_string.html
+	window.location.hash is an empty string
+html/browsers/history/the-location-interface/location_hashchange_infinite_loop.html
+	Setting window.location.hash to same value while handling hashchange event shouldn't cause an infinite loop.
+html/browsers/history/the-location-interface/location_host.html
+	location host
+html/browsers/history/the-location-interface/location_hostname.html
+	location hostname
+html/browsers/history/the-location-interface/location_href.html
+	location href
+html/browsers/history/the-location-interface/location_origin.html
+	location origin
+html/browsers/history/the-location-interface/location_pathname.html
+	location pathname
+html/browsers/history/the-location-interface/location_port.html
+	location port
+html/browsers/history/the-location-interface/location_protocol.html
+	location protocol
+html/browsers/history/the-location-interface/location_reload.html
+	location_reload
+html/browsers/history/the-location-interface/location_reload_javascript_url.html
+	location_reload_javascript_url
+html/browsers/history/the-location-interface/location_replace.html
+	URL that fails to parse
+	location replace
+html/browsers/history/the-location-interface/location_search.html
+	location search
+	location.search on about:blank
+html/browsers/history/the-location-interface/no-browsing-context.window.html
+	Getting `ancestorOrigins` of a `Location` object sans browsing context should be []
+	Getting `origin` of a `Location` object sans browsing context should be "null"
+	Invoking `assign` with `/` on a `Location` object sans browsing context is a no-op
+	Invoking `assign` with `about:blank` on a `Location` object sans browsing context is a no-op
+	Invoking `assign` with `chrome:fail` on a `Location` object sans browsing context is a no-op
+	Invoking `assign` with `http://test:test/` on a `Location` object sans browsing context is a no-op
+	Invoking `assign` with `https://example.com/` on a `Location` object sans browsing context is a no-op
+	Invoking `assign` with `test test` on a `Location` object sans browsing context is a no-op
+	Invoking `assign` with `test:test` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `/` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `about:blank` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `chrome:fail` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `http://test:test/` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `https://example.com/` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `test test` on a `Location` object sans browsing context is a no-op
+	Invoking `reload` with `test:test` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `/` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `about:blank` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `chrome:fail` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `http://test:test/` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `https://example.com/` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `test test` on a `Location` object sans browsing context is a no-op
+	Invoking `replace` with `test:test` on a `Location` object sans browsing context is a no-op
+	Setting `hash` to `#` of a `Location` object sans browsing context is a no-op
+	Setting `hash` to `test` of a `Location` object sans browsing context is a no-op
+	Setting `host` to `()` of a `Location` object sans browsing context is a no-op
+	Setting `host` to `example.com` of a `Location` object sans browsing context is a no-op
+	Setting `host` to `test test` of a `Location` object sans browsing context is a no-op
+	Setting `hostname` to `example.com` of a `Location` object sans browsing context is a no-op
+	Setting `href` to `/` of a `Location` object sans browsing context is a no-op
+	Setting `href` to `chrome:fail` of a `Location` object sans browsing context is a no-op
+	Setting `href` to `http://test:test/` of a `Location` object sans browsing context is a no-op
+	Setting `href` to `https://example.com/` of a `Location` object sans browsing context is a no-op
+	Setting `href` to `test test` of a `Location` object sans browsing context is a no-op
+	Setting `href` to `test:test` of a `Location` object sans browsing context is a no-op
+	Setting `pathname` to `/` of a `Location` object sans browsing context is a no-op
+	Setting `pathname` to `x` of a `Location` object sans browsing context is a no-op
+	Setting `port` to `443` of a `Location` object sans browsing context is a no-op
+	Setting `port` to `80` of a `Location` object sans browsing context is a no-op
+	Setting `port` to `` of a `Location` object sans browsing context is a no-op
+	Setting `port` to `notaport` of a `Location` object sans browsing context is a no-op
+	Setting `protocol` to `about` of a `Location` object sans browsing context is a no-op
+	Setting `protocol` to `http` of a `Location` object sans browsing context is a no-op
+	Setting `protocol` to `test` of a `Location` object sans browsing context is a no-op
+	Setting `search` to `test` of a `Location` object sans browsing context is a no-op
+	Window and Location are 1:1 after browsing context removal
+html/browsers/history/the-location-interface/per-global.window.html
+	Discarding the browsing context must not change window.location
+	Navigating from the initial about:blank must not replace window.location
+	document.open() must not replace window.location
+html/browsers/history/the-location-interface/reload_document_open_write.html
+	Reload document with document.open and document.written content
+html/browsers/history/the-location-interface/reload_document_write.html
+	Reload document with document.written content
+html/browsers/history/the-location-interface/replace-with-nested-iframe.html
+	Browser sends Referer header when location.replace is called in iframe document on another nested iframe element
+html/browsers/history/the-location-interface/same-hash.html
+	Using location.assign("about:srcdoc#te%3Cst") must reset scroll position
+	Using location.assign("about:srcdoc#te%3cst") must reset scroll position
+	Using location.assign("about:srcdoc#te<st") must reset scroll position
+	Using location.hash = "#te%3Cst" must not reset scroll position
+	Using location.hash = "#te%3cst" must reset scroll position
+	Using location.hash = "#te<st" must not reset scroll position
+	Using location.hash = "te%3Cst" must not reset scroll position
+	Using location.hash = "te%3cst" must reset scroll position
+	Using location.hash = "te<st" must not reset scroll position
+	Using location.href = "about:srcdoc#te%3Cst" must reset scroll position
+	Using location.href = "about:srcdoc#te%3cst" must reset scroll position
+	Using location.href = "about:srcdoc#te<st" must reset scroll position
+html/browsers/history/the-location-interface/scripted_click_location_assign_during_load.html
+	location.assign with click during load
+html/browsers/history/the-location-interface/security_location_0.htm
+	Accessing location object from different origins doesn't raise SECURITY_ERR exception
+html/browsers/history/the-session-history-of-browsing-contexts/navigation-in-onload.html
+	Navigation in onload handler

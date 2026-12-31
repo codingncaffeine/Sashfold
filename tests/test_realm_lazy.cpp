@@ -274,7 +274,9 @@ int main()
         // 3,473 later that day with the File System Standard's interfaces.
         // 2026-12-31: 3,535 with the interfaces of the Typed OM's colors.
         std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
-        CHECK(heap.cell_count() <= 3541);
+        // 3,550 later that day with the names of the members that opened
+        // windows and MathML's anchors have.
+        CHECK(heap.cell_count() <= 3556);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;

@@ -112,6 +112,8 @@ html/semantics/embedded-content/media-elements/event_order_loadedmetadata_loaded
 	video events - loadedmetadata, then loadeddata
 html/semantics/embedded-content/media-elements/event_order_loadstart_progress.html
 	audio events - loadstart, then progress
+	setting src attribute on autoplay audio should trigger loadstart then progress event
+	setting src attribute on autoplay video should trigger loadstart then progress event
 	video events - loadstart, then progress
 html/semantics/embedded-content/media-elements/event_pause.html
 	audio events - pause
@@ -145,9 +147,13 @@ html/semantics/embedded-content/media-elements/event_playing_noautoplay.html
 	video events - playing
 html/semantics/embedded-content/media-elements/event_progress.html
 	audio events - progress
+	setting src attribute on autoplay audio should trigger progress event
+	setting src attribute on autoplay video should trigger progress event
 	video events - progress
 html/semantics/embedded-content/media-elements/event_progress_noautoplay.html
 	audio events - progress
+	setting src attribute on non-autoplay audio should trigger progress event
+	setting src attribute on non-autoplay video should trigger progress event
 	video events - progress
 html/semantics/embedded-content/media-elements/event_timeupdate.html
 	setting src attribute on a sufficiently long autoplay audio should trigger timeupdate event
@@ -456,6 +462,8 @@ html/semantics/embedded-content/media-elements/networkState_during_progress.html
 html/semantics/embedded-content/media-elements/networkState_initial.html
 	audio.networkState - default state
 	video.networkState - default state
+html/semantics/embedded-content/media-elements/no-autoplay-audio-history-back-does-not-play.html
+	No autoplay audio remains paused after iframe history back
 html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/currentTime-move-within-document.html
 	playback should not reset when moving within a document
 html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/currentTime.html

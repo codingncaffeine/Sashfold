@@ -455,7 +455,7 @@ std::string port_for(std::string_view scheme, std::size_t index)
 
 // One {{…}} expression, for the request at `url`; nullopt leaves it as it is.
 std::optional<std::string> substitution(std::string_view expression, net::Url const& url,
-    std::map<std::string, std::string>& variables, int& uuids)
+    std::map<std::string, std::string>& variables, int& uuids, std::vector<net::Header> const* sent)
 {
     std::string const text = trimmed(expression);
     if (text.starts_with("$")) {
@@ -464,7 +464,7 @@ std::optional<std::string> substitution(std::string_view expression, net::Url co
             auto const it = variables.find(text.substr(1));
             return it == variables.end() ? std::optional<std::string>(std::nullopt) : std::optional<std::string>(it->second);
         }
-        std::optional<std::string> const value = substitution(text.substr(colon + 1), url, variables, uuids);
+        std::optional<std::string> const value = substitution(text.substr(colon + 1), url, variables, uuids, sent);
         if (value)
             variables[text.substr(1, colon - 1)] = *value;
         return value;
@@ -534,15 +534,21 @@ std::optional<std::string> substitution(std::string_view expression, net::Url co
         std::size_t const close = name.rfind(')');
         if (comma == std::string::npos || close == std::string::npos || close < comma)
             return std::nullopt;
-        return trimmed(name.substr(comma + 1, close - comma - 1));
+        std::string const* const header = sent ? net::find_header(*sent, trimmed(name.substr(18, comma - 18))) : nullptr;
+        return header ? *header : trimmed(name.substr(comma + 1, close - comma - 1));
+    }
+    if (name == "headers" && sent) {
+        std::string const* const header = net::find_header(*sent, index_at(0));
+        return header ? *header : std::string();
     }
     if (name.starts_with("header("))
         return std::string();
     return std::nullopt;
 }
 
-// The `sub` pipe the server applies to every .sub. file.
-std::string substitute(std::string const& text, net::Url const& url)
+// The `sub` pipe the server applies to every .sub. file, and to any other a
+// request names it for: `sent` are that request's headers.
+std::string substitute(std::string const& text, net::Url const& url, std::vector<net::Header> const* sent = nullptr, bool escaped = true)
 {
     std::map<std::string, std::string> variables;
     int uuids = 0;
@@ -560,19 +566,31 @@ std::string substitute(std::string const& text, net::Url const& url)
             break;
         }
         out.append(text, at, open - at);
-        std::optional<std::string> const value = substitution(text.substr(open + 2, close - open - 2), url, variables, uuids);
-        if (value)
-            out += *value;
-        else
+        std::optional<std::string> const value = substitution(text.substr(open + 2, close - open - 2), url, variables, uuids, sent);
+        if (!value) {
             out.append(text, open, close + 2 - open);
+        } else if (!escaped) {
+            out += *value;
+        } else {
+            for (char const c : *value) {
+                switch (c) {
+                case '&': out += "&amp;"; break;
+                case '<': out += "&lt;"; break;
+                case '>': out += "&gt;"; break;
+                case '"': out += "&quot;"; break;
+                case '\'': out += "&#x27;"; break;
+                default: out += c;
+                }
+            }
+        }
         at = close + 2;
     }
     return out;
 }
 
 // wptserve's `pipe` query parameter, the parts this runner honors:
-// header(Name,Value) and status(Code), separated by `|`.
-void apply_pipes(net::FetchResponse& response, net::Url const& url)
+// header(Name,Value), status(Code) and sub, separated by `|`.
+void apply_pipes(net::FetchResponse& response, net::Url const& url, std::vector<net::Header> const& sent)
 {
     if (!url.query)
         return;
@@ -593,6 +611,11 @@ void apply_pipes(net::FetchResponse& response, net::Url const& url)
             continue;
         std::string const pipes = decode(std::string_view(pair).substr(5));
         for (std::string const& pipe : split(pipes, '|')) {
+            if (pipe == "sub" || pipe == "sub(none)" || pipe == "sub(html)") {
+                std::string const body = substitute(std::string(response.body.begin(), response.body.end()), url, &sent, pipe != "sub(none)");
+                response.body.assign(body.begin(), body.end());
+                continue;
+            }
             std::size_t const open = pipe.find('(');
             std::size_t const close = pipe.rfind(')');
             if (open == std::string::npos || close == std::string::npos || close < open)
@@ -653,6 +676,20 @@ std::string content_type_for(std::string const& rel)
         return "application/xml";
     if (ends(".wasm"))
         return "application/wasm";
+    if (ends(".webm"))
+        return "video/webm";
+    if (ends(".mp4") || ends(".m4v"))
+        return "video/mp4";
+    if (ends(".ogv"))
+        return "video/ogg";
+    if (ends(".oga") || ends(".ogg"))
+        return "audio/ogg";
+    if (ends(".mp3"))
+        return "audio/mpeg";
+    if (ends(".wav"))
+        return "audio/wav";
+    if (ends(".pdf"))
+        return "application/pdf";
     return "application/octet-stream";
 }
 
@@ -749,7 +786,7 @@ public:
         return net::parse_url(std::string(origin) + "/" + rel);
     }
 
-    std::optional<Served> serve(net::Url const& url) const
+    std::optional<Served> serve(net::Url const& url, std::vector<net::Header> const* sent = nullptr) const
     {
         std::optional<std::string> rel = rel_path_for(url);
         if (!rel)
@@ -784,7 +821,24 @@ public:
         if (!body)
             return std::nullopt;
         if (rel->find(".sub.") != std::string::npos)
-            body = substitute(*body, url);
+            body = substitute(*body, url, sent);
+        // One that is a whole response as it stands, its head in its text.
+        if (rel->ends_with(".asis")) {
+            Served whole { {}, "application/octet-stream", {} };
+            std::size_t at = body->find('\n');
+            while (at != std::string::npos) {
+                std::size_t const end = body->find('\n', at + 1);
+                std::string const line = trimmed(body->substr(at + 1, end == std::string::npos ? std::string::npos : end - at - 1));
+                at = end;
+                if (line.empty())
+                    break;
+                if (std::size_t const colon = line.find(':'); colon != std::string::npos)
+                    whole.headers.push_back({ line.substr(0, colon), trimmed(line.substr(colon + 1)) });
+            }
+            if (at != std::string::npos)
+                whole.body = body->substr(at + 1);
+            return whole;
+        }
         Served served { std::move(*body), content_type_for(*rel), headers_for(*rel, url) };
         if (std::string const* type = net::find_header(served.headers, "Content-Type"))
             served.content_type = *type;
@@ -1045,7 +1099,10 @@ private:
             if (!net::find_header(sent, "Accept"))
                 sent.push_back({ "Accept", "*/*" });
             sent.push_back({ "User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Sashfold/0.0 wpt" });
-            if (guard.client && !guard.client_opaque && !net::find_header(sent, "Referer")
+            if (guard.referrer) {
+                if (!guard.referrer->empty())
+                    sent.push_back({ "Referer", *guard.referrer });
+            } else if (guard.client && !guard.client_opaque && !net::find_header(sent, "Referer")
                 && (guard.client->scheme == "http" || guard.client->scheme == "https")) {
                 // (The policy a page has when it says nothing:
                 // strict-origin-when-cross-origin.)
@@ -1073,7 +1130,10 @@ private:
             return response;
         }
         // The suite's server gives its files to a GET, a HEAD and a POST.
-        std::optional<Served> served = method == "GET" || method == "HEAD" || method == "POST" ? m_server.serve(target) : std::nullopt;
+        std::vector<net::Header> sent = headers;
+        if (guard.referrer && !guard.referrer->empty())
+            sent.push_back({ "Referer", *guard.referrer });
+        std::optional<Served> served = method == "GET" || method == "HEAD" || method == "POST" ? m_server.serve(target, &sent) : std::nullopt;
         if (!served) {
             // A file it does not have is its 404 answer.
             response.status = 404;
@@ -1084,7 +1144,7 @@ private:
         if (!net::find_header(response.headers, "Content-Type"))
             response.headers.push_back(net::Header { "Content-Type", served->content_type });
         response.body.assign(served->body.begin(), served->body.end());
-        apply_pipes(response, target);
+        apply_pipes(response, target, sent);
         answer.delay += trickled(target) * 1000;
         if (credentials)
             m_cookies.store(target, nullptr, response.headers, now());
@@ -1320,7 +1380,8 @@ TestResult run_test(Server const& server, std::string const& id)
             if (!form->origin.empty())
                 request.headers.push_back({ "Origin", form->origin });
         }
-        net::FetchResult got = network.fetch(target, request, guard).result;
+        Network::Answer came = network.fetch(target, request, guard);
+        net::FetchResult got = std::move(came.result);
         if (deep)
             std::cerr << "    " << id << " ~ frame " << target.serialize() << (got.response ? " " + std::to_string(got.response->status) : " " + got.error) << "\n";
         if (!got.response)
@@ -1331,7 +1392,8 @@ TestResult run_test(Server const& server, std::string const& id)
         net::Url shown = response.final_url;
         if (!shown.fragment)
             shown.fragment = target.fragment;
-        return ui::FrameResponse { std::move(response.body), type ? *type : std::string("text/html"), std::move(shown), std::move(response.headers), response.status };
+        return ui::FrameResponse { std::move(response.body), type ? *type : std::string("text/html"), std::move(shown), std::move(response.headers), response.status,
+            came.endless ? std::numeric_limits<double>::infinity() : came.delay };
     };
     ui::FrameFetcher const frame_fetcher = [&](net::Url const& target, net::Url const&, net::ResourceKind,
                                               net::RequestGuard const& guard, dom::Element const*) { return frame_answer(target, guard, nullptr); };
@@ -1367,10 +1429,14 @@ TestResult run_test(Server const& server, std::string const& id)
     // Many tests run at once in this process, all of one origin: a partition
     // each, or one would find the locks another holds.
     hooks.storage_partition = id;
+    std::map<std::string, bindings::StorageArea> local_areas;
+    std::map<std::string, bindings::StorageArea> session_areas;
+    hooks.local_storage = [&local_areas](std::string const& asked) { return &local_areas[asked]; };
+    hooks.session_storage = [&session_areas](std::string const& asked) { return &session_areas[asked]; };
     // The reader's acts are the driver's, which the realm sees for itself.
     // Sound may start unasked, as every engine's runs of the suite allow.
     hooks.user_activation = [] { return false; };
-    hooks.site_permission = [](std::string_view permission) { return permission == "autoplay" ? 1 : 0; };
+    hooks.site_permission = [](std::string_view permission) { return permission == "autoplay" || permission == "popups" ? 1 : 0; };
     hooks.security_key_ceremony = [&authenticators](bindings::HostHooks::SecurityKeyAsk const&, auth::Request const& request,
                                       std::function<void(auth::Outcome)> done) { return authenticators.start(request, std::move(done)); };
     hooks.cancel_security_key_ceremony = [&authenticators](std::uint64_t ceremony, bool by_page) { authenticators.cancel(ceremony, by_page); };
@@ -1399,7 +1465,9 @@ TestResult run_test(Server const& server, std::string const& id)
     hooks.fetch_resource = [&](net::Url const& target, net::ResourceRequest const& request, net::RequestGuard const& guard) -> net::FetchResult {
         if (deep)
             std::cerr << "    " << id << " ~ fetch " << request.method << " " << target.serialize() << "\n";
-        return network.fetch(target, request, guard).result;
+        Network::Answer came = network.fetch(target, request, guard);
+        came.result.late_by = came.endless ? std::numeric_limits<double>::infinity() : came.delay;
+        return std::move(came.result);
     };
     hooks.cookie_get = [&network](net::Url const& asker, net::Url const* first_party) {
         return network.cookies().cookie_header(asker, first_party, std::time(nullptr), true);
@@ -1474,6 +1542,7 @@ TestResult run_test(Server const& server, std::string const& id)
     hooks.viewport_height = media.height;
     hooks.user_agent = "Mozilla/5.0 (X11; Linux x86_64) Sashfold/0.0 wpt";
     hooks.image_decodes = [](std::vector<std::uint8_t> const& bytes) { return ui::decode_image_bytes(bytes).has_value(); };
+    hooks.hosts_windows = true;
     hooks.frame_document = [&](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
                                std::vector<bindings::FrameAncestor> const& ancestors, std::optional<net::Url> const& target) {
         return ui::frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher);

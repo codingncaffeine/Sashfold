@@ -39,7 +39,7 @@ What is still short of the bar is listed, not hidden: [Not written yet](https://
 | Unicode line breaking | **16,672 / 16,672** (100%) |
 | WPT reference and crash tests | **19659 / 24864 (79.1%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
 | Khronos WebGL conformance, 1.0 / 2.0 (pages) | **871 / 887** and **1119 / 1184** (98.2% and 94.5%) |
-| WPT testharness tests | **441241 / 499553 (88.3%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
+| WPT testharness tests | **444721 / 501038 (88.8%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
 | WPT accessibility API tests, over AT-SPI2 | **688 / 752 (91.5%)** |
 | test262 | **42455 / 45860 (92.6%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
 | WebAssembly spec suite | **66322 / 66330 (99.99%)** |

@@ -4,15 +4,29 @@
 fetch/cross-origin-resource-policy/fetch-in-iframe.html
 	Same-origin fetch in a cross origin iframe load succeeds if the server blocks cross-origin loads with a 'Cross-Origin-Resource-Policy: same-origin' response header.
 fetch/cross-origin-resource-policy/fetch.any.html
+	Cross-origin cors fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Cross-origin cors fetch with a 'Cross-Origin-Resource-Policy: same-site' response header.
 	Cross-origin no-cors fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header after a cross-origin redirection.
+	Same-origin fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Same-origin fetch with a 'Cross-Origin-Resource-Policy: same-site' response header.
 fetch/cross-origin-resource-policy/fetch.https.any.html
+	Cross-origin cors fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Cross-origin cors fetch with a 'Cross-Origin-Resource-Policy: same-site' response header.
 	Cross-origin no-cors fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header after a cross-origin redirection.
+	Same-origin fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Same-origin fetch with a 'Cross-Origin-Resource-Policy: same-site' response header.
 fetch/cross-origin-resource-policy/image-loads.html
 	Cross-origin no-cors image load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
 	Cross-origin no-cors image load with a 'Cross-Origin-Resource-Policy: same-site' response header.
+	Same-origin image load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Same-origin image load with a 'Cross-Origin-Resource-Policy: same-site' response header.
+fetch/cross-origin-resource-policy/scheme-restriction.https.window.html
+	Cross-Origin-Resource-Policy does not block Mixed Content <img>
 fetch/cross-origin-resource-policy/script-loads.html
 	Cross-origin cors script load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
 	Cross-origin cors script load with a 'Cross-Origin-Resource-Policy: same-site' response header.
+	Cross-origin no-cors script load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Cross-origin no-cors script load with a 'Cross-Origin-Resource-Policy: same-site' response header.
 	Same-origin script load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
 	Same-origin script load with a 'Cross-Origin-Resource-Policy: same-site' response header.
 fetch/cross-origin-resource-policy/syntax.any.html

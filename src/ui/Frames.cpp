@@ -377,7 +377,7 @@ std::optional<Opened> open_document(dom::Element const& element, bool from_srcdo
     // in; a fetched one has its response's own.
     bool inherits = true;
     if (dom::Attr const* const text = from_srcdoc ? element.find_attribute("srcdoc") : nullptr) {
-        response = FrameResponse { std::vector<std::uint8_t>(text->value.begin(), text->value.end()), "text/html", base, {}, 200 };
+        response = FrameResponse { std::vector<std::uint8_t>(text->value.begin(), text->value.end()), "text/html", base, {}, 200, 0 };
         srcdoc = true;
     } else {
         if (!url || !may_frame(*url, ancestors))
@@ -391,7 +391,7 @@ std::optional<Opened> open_document(dom::Element const& element, bool from_srcdo
             std::optional<net::DataUrlPayload> payload = net::parse_data_url(*url);
             if (!payload)
                 return {};
-            response = FrameResponse { std::move(payload->bytes), std::move(payload->mime_type), *url, {}, 200 };
+            response = FrameResponse { std::move(payload->bytes), std::move(payload->mime_type), *url, {}, 200, 0 };
         } else {
             std::optional<FrameResponse> fetched = fetch ? fetch(*url, base, kind, guard, &element) : std::nullopt;
             if (!fetched)
@@ -593,6 +593,9 @@ std::optional<bindings::FrameDocument> frame_document_for(dom::Element const& if
     answer.srcdoc = opened->srcdoc;
     answer.policy = std::move(opened->policy);
     answer.status = opened->response.status;
+    answer.late_by = opened->response.late_by;
+    if (std::string const* const refresh = opened->srcdoc ? nullptr : net::find_header(opened->response.headers, "refresh"))
+        answer.refresh = *refresh;
     return answer;
 }
 

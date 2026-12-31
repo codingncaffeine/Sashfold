@@ -202,6 +202,8 @@ struct FrameDocument {
     bool made_for_media = false; // the page around a text, a picture, a film (the bindings say)
     std::optional<net::ContentSecurityPolicy> policy;
     int status = 200;
+    double late_by = 0; // how long until it comes, as net::FetchResult::late_by
+    std::string refresh = {}; // its Refresh header
     // Which opaque origin it is, when `origin` is opaque and is one a
     // document already has (the bindings say, not the host); 0 is a new one.
     std::uint64_t opaque_origin = 0;
@@ -274,6 +276,8 @@ struct NavigationManner {
     // In the place of the history entry there, as location.replace() asks and
     // as a move to the address the document has already is made.
     bool in_place = false;
+    bool no_referrer = false;
+    std::string referrer_policy = {}; // the element's that asks, if it has one
 };
 
 // A notification a page asks to be shown (bindings/Notifications.cpp): what
@@ -590,6 +594,10 @@ struct HostHooks {
     // `post`, a form posted into the new window.
     std::function<void(net::Url const& url, bool noreferrer, std::shared_ptr<OpenerLink> link,
         std::shared_ptr<net::PostedForm const> const& post)> open_window;
+    // Or it has the windows scripts open kept in the page's own agent, where
+    // they and the page reach each other as frames do (Auxiliary.cpp). They
+    // are drawn nowhere.
+    bool hosts_windows = false;
     // This top-level document's tab was opened by a page (OpenerLink): its
     // window.opener stands for that page's tab. And the windows this tab's
     // documents opened, whose messages and closing reach this document.
@@ -1302,6 +1310,8 @@ public:
     // The page's documents are told they go: pagehide, visibilitychange,
     // unload (HTML §7.5.9). For the host, before it ends the realm. Told
     // once; nothing a listener does then opens or navigates anything.
+    // The Refresh header the document came with, followed once it has loaded.
+    void refresh_after_load(std::string_view header);
     void unload();
 
     // --- The event loop -----------------------------------------------------

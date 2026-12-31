@@ -1552,6 +1552,7 @@ FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request
     }
     net::FetchResult result = in.hooks.fetch_resource(ready.url, ready.request,
         in.request_guard(guard_kind(page_request), page_request.nonce, page_request.parser_inserted));
+    in.answer_late_by = result.late_by;
     return finish_fetch(ready, std::move(result));
 }
 

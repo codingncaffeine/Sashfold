@@ -2375,6 +2375,7 @@ void install_nodes(Realm::Internals& in)
     }
     js::Object* mathml_element = define_interface(in, "MathMLElement", element);
     define_event_handlers(in, *mathml_element, global_event_handler_types());
+    define_interface(in, "MathMLAnchorElement", mathml_element);
     install_html_elements(in, *html_element);
     // HTMLOrSVGElement (HTML §3.2.7): dataset, nonce, autofocus, tabIndex,
     // focus and blur are an SVG element's and a MathML element's as they

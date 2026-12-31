@@ -64,10 +64,10 @@ std::vector<int> SessionHistory::steps() const
     return { found.begin(), found.end() };
 }
 
-std::optional<int> SessionHistory::step_away(int delta) const
+std::optional<int> SessionHistory::step_away(int delta, int from) const
 {
     std::vector<int> const all = steps();
-    auto const here = std::upper_bound(all.begin(), all.end(), m_step) - all.begin() - 1;
+    auto const here = std::upper_bound(all.begin(), all.end(), from) - all.begin() - 1;
     auto const there = here + delta;
     if (there < 0 || there >= static_cast<std::ptrdiff_t>(all.size()))
         return std::nullopt;
@@ -173,6 +173,19 @@ void begin_page_history(Realm::Internals& in)
 {
     session_of(in);
     take_state(in, *in.history_place);
+}
+
+bool Realm::Internals::history_too_busy()
+{
+    // As the engines that ship do: two hundred changes in ten seconds.
+    double const at = now();
+    if (history_changes == 0 || at - history_changes_since > 10000) {
+        history_changes_since = at;
+        history_changes = 0;
+    }
+    if (++history_changes == 201)
+        console("warning", "The page changes its history too often: further changes are ignored for a while.");
+    return history_changes > 200;
 }
 
 void change_history(Realm::Internals& asked, net::Url const& url, std::shared_ptr<SerializedMessage const> state, bool push, bool tell)
@@ -327,11 +340,93 @@ bool go_to_step(Realm::Internals& page, int step)
     return true;
 }
 
+namespace {
+
+// Whether every document that the tab shows at a step is there already.
+bool within_documents(Realm::Internals& page, int step)
+{
+    SessionHistory& session = session_of(page);
+    std::shared_ptr<HistoryPlace> const top = session.top.at(step);
+    if (!top || top->document != session.top.current->document)
+        return false;
+    std::vector<FrameMove> within;
+    std::vector<FrameMove> across;
+    find_moves(page, step, within, across);
+    return across.empty();
+}
+
+// The windows that a move of the tab takes elsewhere: a navigation of theirs
+// that is still on its way ends.
+void end_navigations(Realm::Internals& page, int step)
+{
+    std::vector<FrameMove> moves;
+    find_moves(page, step, moves, moves);
+    for (FrameMove const& move : moves)
+        move.holder->frame_navigations.erase(move.container);
+    SessionHistory& session = session_of(page);
+    if (page.holder != nullptr && session.top.at(step) != session.top.current)
+        page.holder->frame_navigations.erase(page.frame_element);
+}
+
+void move_page(Realm::Internals& page, int to)
+{
+    if (go_to_step(page, to) || page.holder == nullptr || !page.auxiliary)
+        return;
+    // Another document of the window's: its desk shows it there.
+    std::shared_ptr<SessionHistory> const kept = page.session;
+    std::shared_ptr<HistoryPlace> const place = kept->top.at(to);
+    Realm::Internals& desk = *page.holder;
+    dom::Element* const container = page.frame_element;
+    Realm::Internals::HostEntry const host(page.agent);
+    if (!place || !page.realm.may_leave(false) || desk.realm.frame_realm(*container) != &page.realm)
+        return;
+    keep_scroll(page);
+    kept->go_to(to);
+    kept->top.current = place;
+    desk.open_place(*container, place);
+}
+
+// The next of the moves that wait. One that stays within the documents there
+// is carried out alone; one that loads a document takes those after it along,
+// as they would end its load.
+void run_waiting_moves(Realm::Internals& page)
+{
+    SessionHistory& session = session_of(page);
+    std::optional<int> to;
+    int at = page.moves_from;
+    while (!page.moves_waiting.empty()) {
+        int const delta = page.moves_waiting.front();
+        page.moves_waiting.erase(page.moves_waiting.begin());
+        // (One that leads nowhere is passed over.)
+        if (std::optional<int> const next = session.step_away(delta, at)) {
+            to = next;
+            at = *next;
+        }
+        if (!to)
+            continue;
+        if (!session.same_page(*to))
+            page.moves_waiting.clear(); // (they go with the page that asked)
+        else if (within_documents(page, *to))
+            break;
+    }
+    page.moves_from = at;
+    if (!page.moves_waiting.empty())
+        page.post_task([&page] { run_waiting_moves(page); });
+    if (to && *to != session.step())
+        move_page(page, *to);
+}
+
+}
+
 void traverse_history(Realm::Internals& source, int delta)
 {
+    // A document that is asked whether it may be left goes nowhere else.
+    if (source.main_world().asked_to_leave)
+        return;
     Realm::Internals& page = page_of(source);
     SessionHistory& session = session_of(page);
-    if (std::optional<int> const step = session.step_away(delta)) {
+    int const from = page.moves_waiting.empty() ? session.step() : page.moves_from;
+    if (std::optional<int> const step = page.moves_waiting.empty() ? session.step_away(delta) : std::nullopt) {
         // A sandboxed document moves only the windows it may navigate.
         std::vector<FrameMove> moves;
         std::shared_ptr<HistoryPlace> const top = session.top.at(*step);
@@ -344,16 +439,18 @@ void traverse_history(Realm::Internals& source, int delta)
             source.console("info", "A sandboxed document may not move the history of the windows it is in.");
             return;
         }
+        if (!page.hooks.traverse_history)
+            end_navigations(page, *step);
     }
     // The host moves the whole tab, and tells this page what stays in it.
     if (page.hooks.traverse_history) {
         page.hooks.traverse_history(delta);
         return;
     }
-    page.post_task([&page, delta] {
-        if (std::optional<int> const step = session_of(page).step_away(delta))
-            go_to_step(page, *step);
-    });
+    page.moves_from = from;
+    page.moves_waiting.push_back(delta);
+    if (page.moves_waiting.size() == 1)
+        page.post_task([&page] { run_waiting_moves(page); });
 }
 
 // --- Frames -----------------------------------------------------------------------------
@@ -361,6 +458,11 @@ void traverse_history(Realm::Internals& source, int delta)
 void begin_frame_history(Realm::Internals& in, dom::Element const& container)
 {
     Realm::Internals::ChildNavigable& navigable = in.navigables[&container];
+    if (navigable.auxiliary) {
+        // A window's history is its own, not its opener's.
+        navigable.history = std::shared_ptr<NavigableHistory>(navigable.auxiliary->session, &navigable.auxiliary->session->top);
+        return;
+    }
     SessionHistory& session = session_of(in);
     std::size_t const order = in.frames_made++;
     if (!in.history_place)
@@ -389,7 +491,7 @@ void begin_frame_history(Realm::Internals& in, dom::Element const& container)
 void end_frame_history(Realm::Internals& in, dom::Element const& container)
 {
     auto const navigable = in.navigables.find(&container);
-    if (navigable == in.navigables.end() || !navigable->second.history || !in.history_place || in.ended || in.discarded || in.page_unloading())
+    if (navigable == in.navigables.end() || !navigable->second.history || navigable->second.auxiliary || !in.history_place || in.ended || in.discarded || in.page_unloading())
         return;
     SessionHistory& session = session_of(in);
     int const before = session.length();
@@ -409,7 +511,9 @@ void commit_frame_place(Realm::Internals& in, dom::Element const& container, Rea
         window.history_place.reset();
         return;
     }
-    SessionHistory& session = session_of(in);
+    if (navigable.auxiliary)
+        window.session = navigable.auxiliary->session;
+    SessionHistory& session = navigable.auxiliary ? *navigable.auxiliary->session : session_of(in);
     if (arrival.place) {
         // Back at a place: the frames inside are taken up where they were.
         for (std::shared_ptr<NavigableHistory> const& kept : arrival.place->document->nested)

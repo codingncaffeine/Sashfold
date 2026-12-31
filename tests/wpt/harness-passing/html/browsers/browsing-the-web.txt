@@ -1,0 +1,701 @@
+# The testharness subtests under html/browsers/browsing-the-web that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/browsing-the-web/back-forward-cache/broadcastchannel/evict-on-message.tentative.window.html
+	BroadcastChannel message while in bfcache should evict the entry.
+html/browsers/browsing-the-web/history-traversal/001.html
+	pageshow event from traversal
+html/browsers/browsing-the-web/history-traversal/PopStateEvent.html
+	Dispatching a synthetic PopStateEvent
+	Initial value of PopStateEvent.hasUAVisualTransition must be false
+	Initial value of PopStateEvent.state must be null
+	PopStateEvent constructor called as normal function
+	initPopStateEvent
+html/browsers/browsing-the-web/history-traversal/api-availability.html
+	API availability following history traversal
+html/browsers/browsing-the-web/history-traversal/browsing_context_name.html
+	Retaining window.name on history traversal
+html/browsers/browsing-the-web/history-traversal/event-order/after-load-hash-twice.html
+	when changing hash, after the load event
+html/browsers/browsing-the-web/history-traversal/event-order/after-load-hash.html
+	when changing hash, after the load event
+html/browsers/browsing-the-web/history-traversal/event-order/after-load-pushState.html
+	when pushing state, after the load event
+html/browsers/browsing-the-web/history-traversal/event-order/after-load-replaceState.html
+	when replacing state, after the load event
+html/browsers/browsing-the-web/history-traversal/event-order/before-load-hash-twice.html
+	when changing hash twice, before load
+html/browsers/browsing-the-web/history-traversal/event-order/before-load-hash.html
+	when changing hash, before load
+html/browsers/browsing-the-web/history-traversal/event-order/before-load-pushState.html
+	when pushing state, before load
+html/browsers/browsing-the-web/history-traversal/event-order/before-load-replaceState.html
+	when replacing state, before load
+html/browsers/browsing-the-web/history-traversal/event-order/pushState-inside-popstate.html
+	pushState inside popstate
+html/browsers/browsing-the-web/history-traversal/event-order/same-document-traverse-immediate.html
+	when traversing back, before hashchange
+html/browsers/browsing-the-web/history-traversal/event-order/same-document-traverse-wait.html
+	when traversing back, after hashchange
+html/browsers/browsing-the-web/history-traversal/events.html
+	Constructing pagehide event
+	Constructing pagehide event, bubbles:true
+	Constructing pagehide event, cancelable:true
+	Constructing pagehide event, empty options
+	Constructing pagehide event, missing options
+	Constructing pagehide event, persisted true
+	Constructing pagehide event, persisted:null
+	Constructing pagehide event, persisted:undefined
+	Constructing pageshow event
+	Constructing pageshow event, bubbles:true
+	Constructing pageshow event, cancelable:true
+	Constructing pageshow event, empty options
+	Constructing pageshow event, missing options
+	Constructing pageshow event, persisted true
+	Constructing pageshow event, persisted:null
+	Constructing pageshow event, persisted:undefined
+html/browsers/browsing-the-web/history-traversal/hash-empty-string.html
+	URL has no hash
+	changing the hash from an empty string to an empty string does not trigger a hashchange event
+	changing the hash from an empty string to an empty string does not trigger a popstate event
+html/browsers/browsing-the-web/history-traversal/hashchange-same-fragment-does-not-fire.html
+	Setting the same location.hash twice must not fire hashchange the second time
+html/browsers/browsing-the-web/history-traversal/hashchange_event.html
+	Queue a task to fire hashchange event
+html/browsers/browsing-the-web/history-traversal/history-traversal-navigate-parent-while-child-loading.html
+	pushState() in parent while child is doing initial navigation, then go back
+html/browsers/browsing-the-web/history-traversal/history-traversal-navigates-multiple-frames.html
+	A history traversal should be able to navigate a parent and child simultaneously
+html/browsers/browsing-the-web/history-traversal/pageswap/pageswap-iframe.html
+	Tests pageswap dispatch on iframe Documents
+html/browsers/browsing-the-web/history-traversal/pageswap/pageswap-initial-navigation.html
+	Tests pageswap dispatch on initial doc navigation
+html/browsers/browsing-the-web/history-traversal/persisted-user-state-restoration/resume-timer-on-history-back.html
+	history.back() handles nested iframe timer correctly
+	history.back() handles top level page timer correctly
+html/browsers/browsing-the-web/history-traversal/persisted-user-state-restoration/scroll-restoration-basic.html
+	Default value is "auto"
+	Invalid values are ignored
+	It is writable
+html/browsers/browsing-the-web/history-traversal/persisted-user-state-restoration/scroll-restoration-fragment-scrolling-samedoc.html
+	Manual scroll restoration should take precedent over scrolling to fragment in cross doc navigation
+html/browsers/browsing-the-web/history-traversal/persisted-user-state-restoration/scroll-restoration-navigation-cross-origin.html
+	Navigating to new page should reset to "auto" and navigating back should restore and respect scroll restoration mode
+html/browsers/browsing-the-web/history-traversal/persisted-user-state-restoration/scroll-restoration-navigation-samedoc.html
+	history.{push,replace}State retain scroll restoration mode and navigation in the same document respects it
+html/browsers/browsing-the-web/history-traversal/popstate_event.html
+	Queue a task to fire popstate event
+html/browsers/browsing-the-web/history-traversal/same-url.html
+	Test same-URL navigation and its effects on history
+html/browsers/browsing-the-web/history-traversal/scroll-restoration-order.html
+	Traversing history should restore scroll position after dispatching popstate and before dispatching hashchange
+html/browsers/browsing-the-web/history-traversal/srcdoc/consecutive-srcdoc.html
+	changing srcdoc to about:srcdoc#yo then another srcdoc does two push navigations and we can navigate back
+html/browsers/browsing-the-web/history-traversal/srcdoc/srcdoc-history-entries.html
+	srcdoc history entries: the container window navigates
+	srcdoc history entries: the iframe itself navigates
+html/browsers/browsing-the-web/history-traversal/unset_context_name.html
+	Window.name is reset after navigating to a different origin
+html/browsers/browsing-the-web/history-traversal/window-name-after-cross-origin-aux-frame-navigation.sub.html
+	Test that the window name is correct
+html/browsers/browsing-the-web/history-traversal/window-name-after-cross-origin-sub-frame-navigation.sub.html
+	Test that the window name is correct
+html/browsers/browsing-the-web/history-traversal/window-name-after-same-origin-aux-frame-navigation.sub.html
+	Test that the window name is correct
+html/browsers/browsing-the-web/history-traversal/window-name-after-same-origin-main-frame-navigation.html
+	window.name after a same-origin main frame navigation
+html/browsers/browsing-the-web/history-traversal/window-name-after-same-origin-sub-frame-navigation.sub.html
+	Test that the window name is correct
+html/browsers/browsing-the-web/navigating-across-documents/003.html
+	Navigation from unload whilst traversing history
+html/browsers/browsing-the-web/navigating-across-documents/004.html
+	Navigation from unload whilst traversing cross-origin history
+html/browsers/browsing-the-web/navigating-across-documents/005.html
+	Link with onclick navigation and href navigation 
+html/browsers/browsing-the-web/navigating-across-documents/006.html
+	Link with onclick form submit and href navigation 
+html/browsers/browsing-the-web/navigating-across-documents/007.html
+	Link with onclick javascript url and href navigation 
+html/browsers/browsing-the-web/navigating-across-documents/008.html
+	Link with onclick form submit to javascript url and href navigation 
+html/browsers/browsing-the-web/navigating-across-documents/011.html
+	Link with onclick navigation to javascript url with document.write and href navigation 
+html/browsers/browsing-the-web/navigating-across-documents/013.html
+	Link with onclick navigation to javascript url with delayed document.write and href navigation 
+html/browsers/browsing-the-web/navigating-across-documents/015.html
+	 Link with javascript onclick and href script order 
+html/browsers/browsing-the-web/navigating-across-documents/about-srcdoc-navigation-blocked.window.html
+	Navigations to about:srcdoc via window.location must be blocked
+	Navigations to about:srcdoc via window.open() must be blocked
+	Navigations to about:srcdoc?query via window.location within an about:srcdoc document must be blocked
+html/browsers/browsing-the-web/navigating-across-documents/anchor-fragment-form-submit-longfragment.html
+	Anchor element with onclick form submission and href to fragment
+html/browsers/browsing-the-web/navigating-across-documents/anchor-fragment-form-submit-withpath.html
+	Anchor element with onclick form submission and href to fragment
+html/browsers/browsing-the-web/navigating-across-documents/anchor-fragment-form-submit.html
+	Anchor element with onclick form submission and href to fragment
+html/browsers/browsing-the-web/navigating-across-documents/anchor-jsurl-form-submit.html
+	Anchor element with onclick form submission and href to javascript: url
+html/browsers/browsing-the-web/navigating-across-documents/child-navigates-parent-cross-origin.window.html
+	Child document attempts to navigate cross-origin parent via location
+	Child document attempts to navigate cross-origin parent via location.hash
+	Child document attempts to navigate cross-origin parent via location.host
+	Child document attempts to navigate cross-origin parent via location.hostname
+	Child document attempts to navigate cross-origin parent via location.href
+	Child document attempts to navigate cross-origin parent via location.pathname
+	Child document attempts to navigate cross-origin parent via location.protocol
+	Child document attempts to navigate cross-origin parent via location.reload()
+	Child document attempts to navigate cross-origin parent via location.replace()
+	Child document attempts to navigate cross-origin parent via location.search
+	Child document attempts to navigate cross-origin parent via non-standard location property
+html/browsers/browsing-the-web/navigating-across-documents/child-navigates-parent-same-origin.window.html
+	Child document navigates same-origin parent via document.location
+	Child document navigates same-origin parent via form submission
+html/browsers/browsing-the-web/navigating-across-documents/empty-iframe-load-event.html
+	Check execution order from nested timeout
+	Check execution order on load handler
+html/browsers/browsing-the-web/navigating-across-documents/empty_fragment.html
+	Navigating to the same URL with an empty fragment aborts the navigation
+html/browsers/browsing-the-web/navigating-across-documents/form-submit-and-window-stop.html
+	The planned navigation of a form should be cancelled by a window stop\n  in the same task as the form submission
+html/browsers/browsing-the-web/navigating-across-documents/grandparent_session_aboutsrcdoc.sub.window.html
+	Grandparent with cross-origin sandboxed srdoc grandchild session
+	Grandparent with cross-origin srdoc grandchild session
+	Grandparent with same-origin sandboxed srdoc grandchild session
+	Grandparent with same-origin srdoc grandchild session
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/iframe-nosrc.html
+	form submission
+	initial about:blank => non-initial about:blank (via location.href) => normal HTTP navigation
+	link click
+	location.assign
+	location.href
+	src
+	window.open
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/iframe-src-204-fragment.html
+	link click
+	location.assign
+	location.href
+	window.open
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/iframe-src-204-pushState-replaceState.html
+	history.pushState
+	history.replaceState
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/iframe-src-204.html
+	Navigating to a different document with form submission
+	Navigating to a different document with link click
+	Navigating to a different document with location.assign
+	Navigating to a different document with location.href
+	Navigating to a different document with src
+	Navigating to a different document with window.open
+	about:blank on top of 204 loads async
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/iframe-src-aboutblank-navigate-immediately.html
+	Navigating away from the initial about:blank Document to a different one, with src
+	Navigating to a different document with form submission
+	Navigating to a different document with link click
+	Navigating to a different document with location.assign
+	Navigating to a different document with location.href
+	Navigating to a different document with window.open
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/iframe-src-aboutblank-wait-for-load.html
+	Navigating to a different document with form submission
+	Navigating to a different document with link click
+	Navigating to a different document with location.assign
+	Navigating to a different document with location.href
+	Navigating to a different document with src
+	Navigating to a different document with window.open
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/initial-content-replacement.html
+	Content synchronously added to <iframe> with no src won't get replaced
+	Content synchronously added to <iframe> with src='' won't get replaced
+	Content synchronously added to <iframe> with src='about:blank#foo' won't get replaced
+	Content synchronously added to <iframe> with src='about:blank' won't get replaced
+	Content synchronously added to <iframe> with src='about:blank?foo' won't get replaced
+	Content synchronously added to window.open('')-ed document won't get replaced
+	Content synchronously added to window.open('about:blank#foo')-ed document won't get replaced
+	Content synchronously added to window.open('about:blank')-ed document won't get replaced
+	Content synchronously added to window.open('about:blank?foo')-ed document won't get replaced
+	Content synchronously added to window.open()-ed document won't get replaced
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/load-event-iframe-element.html
+	load event fires synchronously on <iframe> element created with no src
+	load event fires synchronously on <iframe> element created with src=''
+	load event fires synchronously on <iframe> element created with src='about:blank#foo'
+	load event fires synchronously on <iframe> element created with src='about:blank'
+	load event fires synchronously on <iframe> element created with src='about:blank?foo'
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/load-pageshow-events-iframe-contentWindow.html
+	load & pageshow event do not fire on contentWindow of <iframe> element created with no src
+	load & pageshow events do not fire on contentWindow of <iframe> element created with src=''
+	load & pageshow events do not fire on contentWindow of <iframe> element created with src='about:blank#foo'
+	load & pageshow events do not fire on contentWindow of <iframe> element created with src='about:blank'
+	load & pageshow events do not fire on contentWindow of <iframe> element created with src='about:blank?foo'
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/load-pageshow-events-window-open.html
+	load event does not fire on window.open('')
+	load event does not fire on window.open('about:blank#foo')
+	load event does not fire on window.open('about:blank')
+	load event does not fire on window.open('about:blank?foo')
+	load event does not fire on window.open()
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/window-open-204-fragment.html
+	location.assign
+	location.href
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/window-open-204-pushState-replaceState.html
+	history.pushState
+	history.replaceState
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/window-open-204.html
+	location.assign
+	location.href
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/window-open-aboutblank.html
+	location.assign
+	location.href
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/window-open-history-length.html
+	Starting history.length for window.open()
+	Starting history.length for window.open(about:blank)
+	Starting history.length for window.open(url-with-204-response)
+html/browsers/browsing-the-web/navigating-across-documents/initial-empty-document/window-open-nourl.html
+	location.assign
+	location.href
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-abort/javascript-url-abort-return-value-string.tentative.html
+	Aborting fetch for javascript:string navigation
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-global-scope.html
+	javascript: scheme urls should be executed in current global scope
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-load-as-html.xhtml
+	javascript: URL navigation to a string must create a HTML document using the correct properties
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-no-beforeunload.window.html
+	Navigating an iframe via location.href to a javascript: URL must not fire beforeunload: string completion
+	Navigating an iframe via location.href to a javascript: URL must not fire beforeunload: undefined completion
+	Navigating an iframe via src="" to a javascript: URL after insertion must not fire beforeunload: string completion
+	Navigating an iframe via src="" to a javascript: URL after insertion must not fire beforeunload: undefined completion
+	Navigating an opened window via location.href to a javascript: URL must not fire beforeunload: string completion
+	Navigating an opened window via location.href to a javascript: URL must not fire beforeunload: undefined completion
+	Navigating an opened window with an iframe via location.href to a javascript: URL must not fire beforeunload on the iframe: string completion
+	Navigating an opened window with an iframe via location.href to a javascript: URL must not fire beforeunload on the iframe: undefined completion
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-query-fragment-components.html
+	iframes with javascript src
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-referrer.window.html
+	no-referrer referrer policy used to create the starting page
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-return-value-handling-dynamic.html
+	0041 set in href="" targeting a frame and clicked
+	0041 set in src=""
+	0080 00FF 0100 set in href="" targeting a frame and clicked
+	0080 00FF 0100 set in src=""
+	0080 00FF set in href="" targeting a frame and clicked
+	0080 00FF set in src=""
+	D83D DE0D set in href="" targeting a frame and clicked
+	D83D DE0D set in src=""
+	DE0D 0041 set in href="" targeting a frame and clicked
+	DE0D 0041 set in src=""
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-return-value-handling.html
+	Test that javascript: evaluation only performs a navigation to the\n  result when the result is a string value.
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-security-check-failure.sub.html
+	cross-origin, setting location.href
+	cross-origin, setting src
+	cross-site, setting location.href
+	cross-site, setting src
+html/browsers/browsing-the-web/navigating-across-documents/javascript-url-task-queuing.html
+	Navigating an iframe via location.href to a javascript: URL must queue a task
+	Navigating an iframe via src="" to a javascript: URL after insertion must queue a task
+	Navigating an iframe via src="" to a javascript: URL before insertion must queue a task
+	Navigating an opened window as part of creation to a javascript: URL must queue a task
+	Navigating an opened window via location.href to a javascript: URL must queue a task
+html/browsers/browsing-the-web/navigating-across-documents/multiple-globals/context-for-location-assign.html
+	Fetch client and URL resolution for location.assign()
+html/browsers/browsing-the-web/navigating-across-documents/multiple-globals/context-for-location-href.html
+	Fetch client and URL resolution for location.href setter
+html/browsers/browsing-the-web/navigating-across-documents/multiple-globals/context-for-location.html
+	Fetch client and URL resolution for location setter
+html/browsers/browsing-the-web/navigating-across-documents/navigate-cross-origin-iframe-to-same-url-with-fragment-fire-load-event.html
+	Changing the URL hash of a cross-origin iframe should fire a load event
+html/browsers/browsing-the-web/navigating-across-documents/navigate-cross-origin-iframe-to-same-url.html
+	Navigating a cross-origin iframe to its current url should not replace
+html/browsers/browsing-the-web/navigating-across-documents/navigate-to-unparseable-url.html
+	<a> tag navigate fails for unparseable URLs
+	location.href setter throws a SyntaxError DOMException for unparseable URLs
+html/browsers/browsing-the-web/navigating-across-documents/navigate_too_many_calls.optional.html
+	fragment navigations through navigate are ignored after too many calls
+html/browsers/browsing-the-web/navigating-across-documents/navigation-unload-cross-origin.sub.window.html
+	Cross-origin navigation started from unload handler must be ignored
+html/browsers/browsing-the-web/navigating-across-documents/navigation-unload-data-url.window.html
+	data: URL navigation started from unload handler must be ignored
+html/browsers/browsing-the-web/navigating-across-documents/navigation-unload-form-submit.html
+	Tests that navigation during an unload caused by a form submit does nothing
+html/browsers/browsing-the-web/navigating-across-documents/navigation-unload-javascript-url.window.html
+	javascript: URL navigation started from unload handler must be ignored
+html/browsers/browsing-the-web/navigating-across-documents/navigation-unload-same-origin-fragment.html
+	Tests that a fragment navigation in the unload handler will not block the initial navigation
+html/browsers/browsing-the-web/navigating-across-documents/navigation-unload-same-origin.window.html
+	Same-origin navigation started from unload handler must be ignored
+html/browsers/browsing-the-web/navigating-across-documents/redirect-to-about.window.html
+	An iframe that is navigated to a redirect to about:blank
+	An iframe that is navigated to a redirect to about:nonstandard
+	An iframe that is navigated to a redirect to about:srcdoc
+	An iframe with src set to a redirect to about:blank
+	An iframe with src set to a redirect to about:nonstandard
+	An iframe with src set to a redirect to about:srcdoc
+html/browsers/browsing-the-web/navigating-across-documents/redirect-to-data.html
+	Loading a popup directly to the redirecting URL
+	Loading a popup that eventually goes to the redirecting URL
+	Loading an iframe with src=redirecting URL
+	Navigating an iframe to a redirecting URL
+html/browsers/browsing-the-web/navigating-across-documents/redirect-to-unparseable-url.html
+	Navigating to a url (A) that redirects to an unparseable URL (B), saves the URL (A) in the history entry, for later traversal
+html/browsers/browsing-the-web/navigating-across-documents/refresh/after-same-document-navigation.html
+	Referrer from Refresh after Same-Document Navigation
+html/browsers/browsing-the-web/navigating-across-documents/refresh/javascript.window.html
+	Refresh to a javascript: URL should not work
+html/browsers/browsing-the-web/navigating-across-documents/refresh/navigate.window.html
+	When there's both a Refresh header and <meta> the Refresh header wins
+html/browsers/browsing-the-web/navigating-across-documents/refresh/same-document-refresh.html
+	Same-Document Referrer from Refresh
+html/browsers/browsing-the-web/navigating-across-documents/refresh/subresource.any.html
+	Refresh does not affect Fetch API.
+	Refresh does not affect Image.
+	Refresh does not affect XMLHttpRequest.
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/a-click-during-load.html
+	aElement.click() during the load event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/a-click-during-pageshow.html
+	aElement.click() during the pageshow event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/a-click.html
+	aElement.click() before the load event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/a-user-click-during-load.html
+	User click on <a> during the load event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/a-user-click-during-pageshow.html
+	User click on <a> during the pageshow event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/a-user-click.html
+	User click on <a> before the load event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-requestsubmit-during-load.html
+	Replace during the load event, triggered by formElement.submit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-requestsubmit-during-pageshow.html
+	Replace during the pageshow event, triggered by formElement.submit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-requestsubmit.html
+	Replace before load, triggered by formElement.requestSubmit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-button-click-during-load.html
+	Replace during load, triggered by submitButton.click()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-button-click-during-pageshow.html
+	Replace during pageshow, triggered by submitButton.click()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-button-click.html
+	Replace before load, triggered by submitButton.click()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-cross-frame-crossorigin.sub.html
+	No replace before load, triggered by cross-iframe formElement.submit() [iframe is cross-origin]
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-cross-frame.html
+	No replace before load, triggered by cross-iframe formElement.submit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-during-load.html
+	Replace during the load event, triggered by formElement.submit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-during-pageshow.html
+	Replace during the pageshow event, triggered by formElement.submit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-popup-crossorigin.sub.html
+	No replace before load, triggered by formElement.submit() in the opener window, after the opener has loaded [window is cross-origin]
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit-popup.html
+	No replace before load, triggered by formElement.submit() in the opener window, after the opener has loaded
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/form-submit.html
+	Replace before load, triggered by same-document formElement.submit()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/history-pushstate-during-load.html
+	history.pushState() during the load event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/history-pushstate-during-pageshow.html
+	history.pushState() during the pageshow event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/history-pushstate.html
+	history.pushState() before the load event must NOT replace
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/iframe-src-during-load.html
+	Replace during the load event, triggered by setting iframeElement.src
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/iframe-src-during-pageshow.html
+	Replace during the pageshow event, triggered by setting iframeElement.src
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/iframe-src.html
+	Replace before load, triggered by setting iframeElement.src
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-assign-during-load.html
+	Replace during the load event, triggered by location.assign()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-assign-during-pageshow.html
+	Replace during the pageshow event, triggered by location.assign()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-assign-user-click.html
+	NO replace before load, triggered by location.assign()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-assign.html
+	Replace before load, triggered by location.assign()
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-setter-during-load.html
+	hash
+	href
+	search
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-setter-during-pageshow.html
+	hash
+	href
+	search
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-setter-user-click.html
+	hash
+	href
+	search
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-setter-user-mouseup.html
+	hash
+	href
+	search
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/location-setter.html
+	hash
+	href
+	search
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/window-open-popup-during-load.html
+	No replace before load, triggered by window.open() on a non-_self window
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/window-open-popup-during-pageshow.html
+	No replace before load, triggered by window.open() on a non-_self window
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/window-open-popup.html
+	No replace before load, triggered by window.open() on a non-_self window
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/window-open-self-during-load.html
+	No replace during load, triggered by window.open(_self) on an iframe
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/window-open-self-during-pageshow.html
+	No replace during pageshow, triggered by window.open(_self) on an iframe
+html/browsers/browsing-the-web/navigating-across-documents/replace-before-load/window-open-self.html
+	No replace before load, triggered by window.open(_self) on an iframe
+html/browsers/browsing-the-web/navigating-across-documents/same-origin-top-navigation-without-user-activation.window.html
+	Same-origin top navigation is allowed without user activation
+html/browsers/browsing-the-web/navigating-across-documents/source/navigate-child-function-parent-then-fragment.html
+	\n  Set location from a parent, then do a fragment navigation from within the\n  frame.\n
+html/browsers/browsing-the-web/navigating-across-documents/source/navigate-child-function-parent.html
+	Set location from a parent
+html/browsers/browsing-the-web/navigating-across-documents/source/navigate-child-function-src.html
+	Set src from a function called from a parent
+html/browsers/browsing-the-web/navigating-across-documents/source/navigate-child-function.html
+	Set location from a function called from a parent
+html/browsers/browsing-the-web/navigating-across-documents/top-level-data-url.window.html
+	Navigating a popup using window.open("data:text/html,...", "", "noopener")
+	Navigating a popup using window.open("data:text/html,...", "", "noreferrer")
+	Navigating a popup using window.open("data:text/html,...", "", "opener")
+	Navigating a popup using window.open("data:text/html,...", "", "undefined")
+	Navigating a popup using window.open("resources/redirect.py?location=data%3Atext%2Fhtml%2C...", "", "noopener")
+	Navigating a popup using window.open("resources/redirect.py?location=data%3Atext%2Fhtml%2C...", "", "noreferrer")
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/anchor-fragment-history-back-on-click.html
+	Anchor with a fragment href and a click handler that navigates back
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-nav-cross-document-nav.html
+	cross-document navigation then cross-document navigation
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-nav-cross-document-traversal.html
+	cross-document navigations are stopped by cross-document back()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-nav-same-document-nav.html
+	cross-document navigation then fragment navigation
+	cross-document navigation then pushState()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-nav-same-document-traversal.html
+	cross-document navigations are stopped by same-document back()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-nav-stop.html
+	cross-document navigations are stopped by stop()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-traversal-cross-document-nav.html
+	fast cross-document traversal and then slow cross-document navigation: traversal wins and nav is ignored
+	slow cross-document traversal and then fast cross-document navigation: traversal wins and nav is ignored
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-traversal-cross-document-traversal.html
+	cross-document traversals in opposite directions, second traversal invalid at queuing time but valid at the time it is run: the result is going nowhere
+	cross-document traversals in opposite directions: the result is going nowhere
+	cross-document traversals in the same (back) direction: the result is going -2 with only one load event
+	cross-document traversals in the same (forward) direction: the result is going +2 with only one load event
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-traversal-same-document-nav.html
+	same-document traversals + fragment navigations
+	same-document traversals + pushState()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-traversal-same-document-traversal.html
+	traversals in the same (back) direction: coalesced
+	traversals in the same (forward) direction: coalesced
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/cross-document-traversal-stop.html
+	cross-document traversals are not stopped by stop()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/forward-to-pruned-entry.html
+	If forward pruning clobbers the target of a traverse, abort
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/nav-cancelation-1.html
+	parent cancels a pending navigation in a same-origin child
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/nav-cancelation-2.sub.html
+	grandparent cancels a pending navigation in a cross-origin grandchild
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-nav-cross-document-nav.html
+	fragment navigation then cross-document navigation
+	pushState() then cross-document navigation
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-nav-cross-document-traversal.html
+	fragment navigation then go(-2)
+	pushState then go(-2)
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-nav-same-document-nav.html
+	fragment navigation then fragment navigation
+	fragment navigation then pushState()
+	pushState() then fragment navigation
+	pushState() then pushState()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-nav-same-document-traversal.html
+	fragment navigation then back()
+	pushState then back()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-nav-stop.html
+	fragment navigations are not stopped by stop()
+	pushState() navigations are not stopped by stop()
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-traversal-same-document-nav.html
+	same-document traversals are not canceled by fragment navigations and calculate their endpoint based on the original placement
+	same-document traversals are not canceled by pushState() and calculate their endpoint based on the original placement
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-traversal-same-document-traversal-hashchange.html
+	same-document traversals in opposite directions, second traversal invalid at queuing time: queued up
+	same-document traversals in opposite directions: queued up
+	same-document traversals in the same (back) direction: queue up
+	same-document traversals in the same (forward) direction: queue up
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-traversal-same-document-traversal-pushstate.html
+	same-document traversals in opposite directions, second traversal invalid at queuing time: queued up
+	same-document traversals in opposite directions: queued up
+	same-document traversals in the same (back) direction: queue up
+	same-document traversals in the same (forward) direction: queue up
+html/browsers/browsing-the-web/overlapping-navigations-and-traversals/same-document-traversal-stop.html
+	same-document traversals are not stopped by stop()
+html/browsers/browsing-the-web/read-media/cross-origin-video.html
+	Test cross origin load of media document in parts
+html/browsers/browsing-the-web/read-media/pageload-image-in-popup.html
+	The document for a standalone media file should have one child in the body.
+html/browsers/browsing-the-web/read-media/pageload-image.html
+	The document for a standalone media file should have one child in the body.
+html/browsers/browsing-the-web/read-media/pageload-video.html
+	The document for a standalone media file should have one child in the body.
+html/browsers/browsing-the-web/read-text/load-text-plain.html
+	Checking DOM for text file
+	Checking contents for text file
+	Checking document metadata for text file
+html/browsers/browsing-the-web/remote-context-helper-tests/addEmbed.window.html
+	RemoteContextWrapper addEmbed
+html/browsers/browsing-the-web/remote-context-helper-tests/addFrame.window.html
+	RemoteContextWrapper addFrame
+html/browsers/browsing-the-web/remote-context-helper-tests/addHTML.window.html
+	RemoteContextWrapper addHtml
+html/browsers/browsing-the-web/remote-context-helper-tests/addIframe-srcdoc-startOn.window.html
+	RemoteContextWrapper addIframe with srcdoc and startOn
+html/browsers/browsing-the-web/remote-context-helper-tests/addIframe-srcdoc.window.html
+	RemoteContextWrapper addIframe with srcdoc
+html/browsers/browsing-the-web/remote-context-helper-tests/addIframe.window.html
+	RemoteContextWrapper addIframe
+html/browsers/browsing-the-web/remote-context-helper-tests/addObject.window.html
+	RemoteContextWrapper addObject
+html/browsers/browsing-the-web/remote-context-helper-tests/addScripts.window.html
+	RemoteContextWrapper addScripts
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-defaults.window.html
+	RemoteContextHelper with defaults
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-extra-config.window.html
+	RemoteContextHelper addWindow with extra config
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-features.window.html
+	RemoteContextHelper addWindow features
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-from-window.window.html
+	RemoteContextHelper with defaults
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-invalid-origin.window.html
+	RemoteContextHelper addWindow with extra config
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-startOn.window.html
+	RemoteContextHelper addWindow target
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-target.window.html
+	RemoteContextHelper addWindow target
+html/browsers/browsing-the-web/remote-context-helper-tests/addWindow-urlType-data.window.html
+	RemoteContextHelper addWindow with extra config
+html/browsers/browsing-the-web/remote-context-helper-tests/constructor.window.html
+	RemoteContextHelper constructor
+html/browsers/browsing-the-web/remote-context-helper-tests/createContext-bad-executorCreator.window.html
+	RemoteContextHelper createContext with throwing/rejecting executorCreators.
+html/browsers/browsing-the-web/remote-context-helper-tests/getRequestHeaders.window.html
+	RemoteContextHelper with defaults
+html/browsers/browsing-the-web/remote-context-helper-tests/navigateToNew.window.html
+	RemoteContextWrapper navigateToNew
+html/browsers/browsing-the-web/remote-context-helper-tests/navigation-helpers.window.html
+	RemoteContextHelper navigation helpers
+html/browsers/browsing-the-web/remote-context-helper-tests/navigation-same-document.window.html
+	RemoteContextHelper navigation using BFCache
+html/browsers/browsing-the-web/scroll-to-fragid/001.html
+	Fragment Navigation: Updating document address
+html/browsers/browsing-the-web/scroll-to-fragid/002.html
+	Fragment Navigation: Updating document address twice
+html/browsers/browsing-the-web/scroll-to-fragid/003.html
+	Fragment Navigation: Updating scroll position
+html/browsers/browsing-the-web/scroll-to-fragid/004.html
+	Fragment Navigation: hashchange event
+html/browsers/browsing-the-web/scroll-to-fragid/005.html
+	Fragment Navigation: hashchange event
+html/browsers/browsing-the-web/scroll-to-fragid/006.html
+	Fragment Navigation: hashchange event multiple changes old/newURL
+html/browsers/browsing-the-web/scroll-to-fragid/007.html
+	Fragment Navigation: hashchange event multiple changes old/newURL
+html/browsers/browsing-the-web/scroll-to-fragid/forward-triggers-hashchange.html
+	Navigating forward after replace() should still trigger hashchange
+html/browsers/browsing-the-web/scroll-to-fragid/fragment-and-encoding-2.html
+	Invalid percent-encoded UTF-8 byte should decode as U+FFFD
+	Percent-encoded UTF-8 BOM followed by invalid UTF-8 byte should decode as U+FEFF U+FFFD
+	Percent-encoded UTF-8 byte sequence for U+FFFD should decode as U+FFFD
+html/browsers/browsing-the-web/scroll-to-fragid/fragment-and-encoding.html
+	%FF should not find U+00FF as decoding it gives U+FFFD
+	Percent-encoded UTF-8 BOM should find U+FEFF as BOM is not stripped when decoding
+	U+00FF should find U+00FF
+	Valid UTF-8 + invalid UTF-8 should not be matched to the utf8-decoded former + the isomorphic-decoded latter
+html/browsers/browsing-the-web/scroll-to-fragid/replacement-enabled.html
+	Navigating to a fragment should not clear forward history
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-frag-non-utf8-encoded-document.html
+	Fragment Navigation: fragment id should not be found in non UTF8 document
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-frag-percent-encoded.html
+	Fragment Navigation: fragment id should be percent-decoded
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-position-inline-nearest.html
+	ScrollToFragment
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-position-vertical-lr.html
+	Fragment Navigation: Scroll to block start position in vertical-lr writing mode
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-position-vertical-rl.html
+	Fragment Navigation: Scroll to block start position in vertical-rl writing mode
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-position.html
+	Fragment Navigation: Scroll to block start position
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-to-anchor-name.html
+	Fragment Navigation: scroll to anchor name is lower priority than equal id
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-to-id-top.html
+	Fragment Navigation: TOP is a valid element id, which overrides navigating to top of the document
+html/browsers/browsing-the-web/scroll-to-fragid/scroll-to-top.html
+	Fragment Navigation: When fragid is TOP scroll to the top of the document
+html/browsers/browsing-the-web/unloading-documents/001.html
+	document.open in unload
+html/browsers/browsing-the-web/unloading-documents/002.html
+	document.open in unload
+html/browsers/browsing-the-web/unloading-documents/003.html
+	document.open in beforeunload with link
+html/browsers/browsing-the-web/unloading-documents/005.html
+	document.open in pagehide in iframe
+html/browsers/browsing-the-web/unloading-documents/beforeunload-canceling.html
+	Returning  with a real iframe unloading
+	Returning  with a real iframe unloading; setting returnValue to foo
+	Returning 0 with a real iframe unloading
+	Returning 0 with a real iframe unloading; setting returnValue to foo
+	Returning a string must not cancel the event: BeforeUnloadEvent with type "click", cancelable
+	Returning a string must not cancel the event: CustomEvent, cancelable
+	Returning a string must not cancel the event: CustomEvent, non-cancelable
+	Returning false must not cancel the event, because it's coerced to the DOMString "false" which does not cancel CustomEvents: CustomEvent, cancelable
+	Returning false with a real iframe unloading
+	Returning false with a real iframe unloading; setting returnValue to foo
+	Returning foo with a real iframe unloading; calling preventDefault()
+	Returning foo with a real iframe unloading; setting returnValue to foo; calling preventDefault()
+	Returning null with a real iframe unloading
+	Returning null with a real iframe unloading; setting returnValue to foo
+	Returning true with a real iframe unloading
+	Returning true with a real iframe unloading; setting returnValue to ; calling preventDefault()
+	Returning true with a real iframe unloading; setting returnValue to foo
+	Returning undefined with a real iframe unloading
+	Returning undefined with a real iframe unloading; calling preventDefault()
+	Returning undefined with a real iframe unloading; setting returnValue to 
+	Returning undefined with a real iframe unloading; setting returnValue to foo
+	Returning undefined with a real iframe unloading; setting returnValue to foo; calling preventDefault()
+html/browsers/browsing-the-web/unloading-documents/beforeunload-on-history-back.html
+	beforeunload event fires on history navigation back
+html/browsers/browsing-the-web/unloading-documents/beforeunload-on-navigation-of-parent.html
+	beforeunload in iframe on navigation of parent
+html/browsers/browsing-the-web/unloading-documents/beforeunload-sticky-activation-iframe.html
+	Beforeunload must be gated behind sticky activation: nested browsing context
+html/browsers/browsing-the-web/unloading-documents/beforeunload-sticky-activation-popup.html
+	Beforeunload must be gated behind sticky activation: auxiliary browsing context
+html/browsers/browsing-the-web/unloading-documents/beforeunload-synchronous.html
+	beforeunload event is emitted synchronously
+html/browsers/browsing-the-web/unloading-documents/navigation-during-beforeunload.html
+	Navigating a sibling iframe during another iframe's beforeunload should not be blocked
+	Navigating the parent frame during a child's beforeunload should not be blocked
+	Navigating the same frame during its own beforeunload should be blocked
+html/browsers/browsing-the-web/unloading-documents/navigation-within-beforeunload.html
+	Triggering navigation from within beforeunload event
+html/browsers/browsing-the-web/unloading-documents/pagehide-on-history-forward.html
+	pagehide event fires on history navigation forward
+html/browsers/browsing-the-web/unloading-documents/prompt-and-unload-script-uncloseable.html
+	beforeunload and unload events do not fire after window.close() in script-uncloseable browsing context
+html/browsers/browsing-the-web/unloading-documents/prompt/001.html
+	beforeunload event order
+html/browsers/browsing-the-web/unloading-documents/prompt/002.html
+	beforeunload event properties
+html/browsers/browsing-the-web/unloading-documents/prompt/003.html
+	beforeunload event in child frame for parent navigation
+html/browsers/browsing-the-web/unloading-documents/prompt/004.html
+	salvagable state of document after setting beforeunload listener
+html/browsers/browsing-the-web/unloading-documents/unload/001.html
+	pagehide event on unload
+html/browsers/browsing-the-web/unloading-documents/unload/002.html
+	pagehide event properties
+html/browsers/browsing-the-web/unloading-documents/unload/003.html
+	unload event properties
+html/browsers/browsing-the-web/unloading-documents/unload/004.html
+	pagehide / unload event order
+html/browsers/browsing-the-web/unloading-documents/unload/006.html
+	salvagable state of document after setting pagehide listener
+html/browsers/browsing-the-web/unloading-documents/unload/007.html
+	salvagable state of document after setting unload listener
+html/browsers/browsing-the-web/unloading-documents/unload/008.html
+	pagehide IDL attribute
+html/browsers/browsing-the-web/unloading-documents/unload/009.html
+	unload IDL attribute
+html/browsers/browsing-the-web/unloading-documents/unload/unload-main-frame-cross-origin.window.html
+	Unload runs in main frame when navigating cross-origin.
+html/browsers/browsing-the-web/unloading-documents/unload/unload-main-frame-same-origin.window.html
+	Unload runs in main frame when navigating same-origin.

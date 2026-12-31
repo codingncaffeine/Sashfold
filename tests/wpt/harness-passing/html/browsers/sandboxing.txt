@@ -1,0 +1,41 @@
+# The testharness subtests under html/browsers/sandboxing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/sandboxing/popup-from-initial-empty-sandboxed-document.window.html
+	popup-from-initial-empty-sandboxed-document
+html/browsers/sandboxing/sandbox-allow-same-origin.html
+	DOM access in sandbox='allow-same-origin' iframe is allowed
+html/browsers/sandboxing/sandbox-allow-scripts.html
+	Running script from sandbox='allow-scripts' iframe is allowed
+html/browsers/sandboxing/sandbox-disallow-forms.html
+	A document sandboxed with allow-forms can submit a form
+	A document sandboxed without allow-forms cannot perform a form submission built in a data document
+	A document sandboxed without allow-forms cannot submit a form
+html/browsers/sandboxing/sandbox-disallow-popups.html
+	window.open in sandbox iframe
+html/browsers/sandboxing/sandbox-disallow-same-origin.html
+	Access to sandbox iframe is disallowed
+html/browsers/sandboxing/sandbox-disallow-scripts.html
+	Running script from sandbox iframe is disallowed
+html/browsers/sandboxing/sandbox-document-open-mutation.window.html
+	Using document.open() against a document from a different window must not mutate the other window's sandbox flags
+html/browsers/sandboxing/sandbox-document-open.html
+	document.open()
+	other_document.open()
+html/browsers/sandboxing/sandbox-inherited-from-initiator-frame.html
+	Inherit sandbox flags from the initiator's frame
+html/browsers/sandboxing/sandbox-inherited-from-initiator-response.html
+	Inherit sandbox flags from the initiator's response
+html/browsers/sandboxing/sandbox-inherited-from-required-csp.html
+	data-url
+html/browsers/sandboxing/sandbox-initial-empty-document-toward-same-origin.html
+	\n  Check sandbox-flags inheritance in case of javascript window reuse.\n
+html/browsers/sandboxing/sandbox-javascript-window-open.html
+	window.open in sandbox iframe
+html/browsers/sandboxing/sandbox-new-execution-context.html
+	iframe with sandbox should load with new execution context
+html/browsers/sandboxing/sandbox-popup-inherits-script-blocking.html
+	Popup opened from sandbox without allow-scripts cannot execute script
+html/browsers/sandboxing/sandbox-window-open-srcdoc.html
+	popup is isolated from an isolated iframe
+	window.open('about:srcdoc') from sandboxed srcdoc doesn't crash.

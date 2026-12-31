@@ -2992,6 +2992,7 @@ svg/interact/focus-inside-hidden-svg-containers-03.html
 svg/interact/image-load-error-events.html
 	'load' and 'error' events for SVG <image>, external data: URL reference, existing
 	'load' and 'error' events for SVG <image>, external reference, existing
+	'load' and 'error' events for SVG <image>, external reference, existing, detached
 	'load' and 'error' events for SVG <image>, external reference, non-existing
 	'load' and 'error' events for SVG <image>, external reference, non-existing, detached
 svg/interact/inheritance.svg
@@ -3023,6 +3024,8 @@ svg/interact/script-common.html
 	The same scripts work on both HTML and SVG elements
 svg/interact/script-content.svg
 	script element is in elements' content model
+svg/interact/scripted/async-01.svg
+	An async script does not block the parser while downloading
 svg/interact/scripted/async-02.html
 	Inline async module script vs. onload
 svg/interact/scripted/async-03.html
@@ -3245,6 +3248,15 @@ svg/linking/scripted/a.ping-functionality.html
 svg/linking/scripted/a.rel-getter-01.svg
 	SVGAElement.rel getter
 	Test anchor's rel getter
+svg/linking/scripted/a.rel-noopener-policy.html
+	SVG Anchor element with target=_blank with implicit rel=noopener
+	SVG Anchor element with target=_blank with rel=noopener
+	SVG Anchor element with target=_blank with rel=noopener+opener
+	SVG Anchor element with target=_blank with rel=noopener+opener+noreferrer
+	SVG Anchor element with target=_blank with rel=noreferrer
+	SVG Anchor element with target=_blank with rel=opener
+	SVG Anchor element with target=_blank with rel=opener+noopener
+	SVG Anchor element with target=_blank with rel=opener+noreferrer
 svg/linking/scripted/a.rel-setter-01.svg
 	SVGAElement.rel setter
 	Test anchor's rel setter
@@ -4502,6 +4514,8 @@ svg/struct/SVGSVGElement-deselectAll.html
 	deselectAll() does not throw when nothing is selected
 	deselectAll() on inner svg clears the document selection
 	deselectAll() results in a collapsed selection
+svg/struct/scripted/autofocus-attribute.svg
+	Never-rendered element with tabindex should not support autofocus
 svg/struct/scripted/currentScale-outermost.html
 	currentScale is inert on a non-outermost (nested) svg element
 	currentScale round-trips on an HTML-body-child outermost svg element

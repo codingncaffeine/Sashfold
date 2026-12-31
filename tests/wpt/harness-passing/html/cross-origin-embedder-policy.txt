@@ -1,6 +1,82 @@
 # The testharness subtests under html/cross-origin-embedder-policy that pass: each test's path, then its passing subtests,
 # one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/cross-origin-embedder-policy/credentialless/cross-origin-isolated.window.html
+	Missing COOP:same-origin:
+	Missing HTTPS:
+	Report-only:
+html/cross-origin-embedder-policy/credentialless/dedicated-worker.https.window.html
+	dedicated-worker
+	fetch cross-origin + require_corp worker
+	fetch same-origin + credentialless worker
+	fetch same-origin + require_corp worker
+html/cross-origin-embedder-policy/credentialless/fetch.https.window.html
+	fetch
+	fetch cross-origin + cors + credentials:include
+	fetch cross-origin + cors + credentials:omit
+	fetch cross-origin + cors + same-origin-credentials
+	fetch cross-origin + no-cors + credentials:omit
+	fetch cross-origin + no-cors + credentials:same-origin
+	fetch same-origin + cors + credentials:include
+	fetch same-origin + cors + credentials:omit
+	fetch same-origin + cors + credentials:same-origin
+	fetch same-origin + no-cors + credentials:include
+	fetch same-origin + no-cors + credentials:omit
+	fetch same-origin + no-cors + credentials:same-origin
+html/cross-origin-embedder-policy/credentialless/iframe-coep-credentialless.https.window.html
+	COEP:credentialless embeds cross-origin COEP:credentialless
+	COEP:credentialless embeds cross-origin COEP:credentialless, CORP:cross-origin
+	COEP:credentialless embeds cross-origin COEP:none
+	COEP:credentialless embeds cross-origin COEP:none, CORP:cross-origin
+	COEP:credentialless embeds cross-origin COEP:require-corp
+	COEP:credentialless embeds cross-origin COEP:require-corp, CORP:cross-origin
+	COEP:credentialless embeds same-origin COEP:credentialless
+	COEP:credentialless embeds same-origin COEP:credentialless, CORP:cross-origin
+	COEP:credentialless embeds same-origin COEP:none
+	COEP:credentialless embeds same-origin COEP:none, CORP:cross-origin
+	COEP:credentialless embeds same-origin COEP:require-corp
+	COEP:credentialless embeds same-origin COEP:require-corp, CORP:cross-origin
+html/cross-origin-embedder-policy/credentialless/iframe-coep-none.https.window.html
+	COEP:none embeds cross-origin COEP:credentialless
+	COEP:none embeds cross-origin COEP:none
+	COEP:none embeds cross-origin COEP:require-corp
+	COEP:none embeds same-origin COEP:credentialless
+	COEP:none embeds same-origin COEP:none
+	COEP:none embeds same-origin COEP:require-corp
+html/cross-origin-embedder-policy/credentialless/iframe-coep-redirect.https.window.html
+	iframe-coep-redirect
+html/cross-origin-embedder-policy/credentialless/iframe-coep-require-corp.https.window.html
+	COEP:require-corp embeds cross-origin COEP:credentialless
+	COEP:require-corp embeds cross-origin COEP:credentialless, CORP:cross-origin
+	COEP:require-corp embeds cross-origin COEP:none
+	COEP:require-corp embeds cross-origin COEP:none, CORP:cross-origin
+	COEP:require-corp embeds cross-origin COEP:require-corp
+	COEP:require-corp embeds cross-origin COEP:require-corp, CORP:cross-origin
+	COEP:require-corp embeds same-origin COEP:credentialless
+	COEP:require-corp embeds same-origin COEP:credentialless, CORP:cross-origin
+	COEP:require-corp embeds same-origin COEP:none
+	COEP:require-corp embeds same-origin COEP:none, CORP:cross-origin
+	COEP:require-corp embeds same-origin COEP:require-corp
+	COEP:require-corp embeds same-origin COEP:require-corp, CORP:cross-origin
+html/cross-origin-embedder-policy/credentialless/iframe.window.html
+	Setup
+	cross-origin
+	same-origin
+html/cross-origin-embedder-policy/credentialless/image.https.window.html
+	Main
+	image cross-origin + anonymous
+	image same-origin + anonymous
+	image same-origin + undefined
+	image same-origin + use-credentials
+html/cross-origin-embedder-policy/credentialless/link.https.window.html
+	Main
+	link cross-origin + use-credentials
+	link same-origin + anonymous
+	link same-origin + undefined
+	link same-origin + use-credentials
+html/cross-origin-embedder-policy/credentialless/redirect.window.html
+	Setup
+	same-origin -> same-origin
 html/cross-origin-embedder-policy/credentialless/reporting-navigation.https.window.html
 	parent: (none), target: (none), 
 	parent: (none), target: |header(cross-origin-embedder-policy,credentialless), 
@@ -8,13 +84,69 @@ html/cross-origin-embedder-policy/credentialless/reporting-navigation.https.wind
 	parent: (none), target: |header(cross-origin-resource-policy,cross-origin), 
 	parent: |header(cross-origin-embedder-policy,credentialless), target: |header(cross-origin-embedder-policy,credentialless)|header(cross-origin-resource-policy,cross-origin), 
 	parent: |header(cross-origin-embedder-policy-report-only,credentialless), target: |header(cross-origin-embedder-policy,credentialless)|header(cross-origin-resource-policy,cross-origin), 
+html/cross-origin-embedder-policy/credentialless/script.https.window.html
+	Main
+	script cross-origin + use-credentials
+	script same-origin + anonymous
+	script same-origin + undefined
+	script same-origin + use-credentials
+html/cross-origin-embedder-policy/credentialless/service-worker.https.window.html
+	service-worker
+html/cross-origin-embedder-policy/credentialless/video.https.window.html
+	video cross-origin + use-credentials
+	video same-origin + anonymous
+	video same-origin + undefined
+	video same-origin + use-credentials
+html/cross-origin-embedder-policy/credentialless/websocket.https.window.html
+	Main
+html/cross-origin-embedder-policy/cross-origin-isolated-permission-iframe.https.window.html
+	iframe (origin: https://web-platform.test:8443) cross origin isolated (*) permission test
+	iframe (origin: https://web-platform.test:8443) cross origin isolated (self) permission test
+	iframe (origin: https://web-platform.test:8443) cross origin isolated (undefined) permission test
+	iframe (origin: https://www1.web-platform.test:8443) cross origin isolated (()) permission test
+	iframe (origin: https://www1.web-platform.test:8443) cross origin isolated (*) permission test
+	iframe (origin: https://www1.web-platform.test:8443) cross origin isolated (self) permission test
+	iframe (origin: https://www1.web-platform.test:8443) cross origin isolated (undefined) permission test
 html/cross-origin-embedder-policy/cross-origin-isolated-permission-worker.https.window.html
-	service_worker (withCoopCoep: false) cross origin isolated permission test
+	dedicated_worker (scheme: blob) cross origin isolated (*) permission test
+	dedicated_worker (scheme: blob) cross origin isolated (self) permission test
+	dedicated_worker (scheme: blob) cross origin isolated (undefined) permission test
+	dedicated_worker (scheme: data) cross origin isolated (*) permission test
+	dedicated_worker (scheme: data) cross origin isolated (self) permission test
+	dedicated_worker (scheme: data) cross origin isolated (undefined) permission test
+	dedicated_worker (scheme: https) cross origin isolated (*) permission test
+	dedicated_worker (scheme: https) cross origin isolated (self) permission test
+	dedicated_worker (scheme: https) cross origin isolated (undefined) permission test
 	shared_worker (withCoopCoep: false) cross origin isolated permission test
+	shared_worker (withCoopCoep: true) cross origin isolated permission test
 html/cross-origin-embedder-policy/dedicated-worker.https.html
 	COEP: none worker in COEP: none frame
+html/cross-origin-embedder-policy/header-parsing.https.html
+	navigation allowed for ["","require-corp"]
+	navigation allowed for [""]
+	navigation allowed for [":cmVxdWlyZS1jb3Jw:"]
+	navigation allowed for ["Require-corp"]
+	navigation allowed for ["\\"require-corp\\""]
+	navigation allowed for ["jibberish"]
+	navigation allowed for ["require-corp require-corp"]
+	navigation allowed for ["require-corp",""]
+	navigation allowed for ["require-corp","require-corp"]
+	navigation allowed for ["require-corp,require-corp"]
+	navigation allowed for []
+	navigation allowed for [{"percentEncoded":"require%FFcorp"}]
+	navigation blocked for [" \\trequire-corp"]
+	navigation blocked for [" require-corp "]
+	navigation blocked for ["\\trequire-corp\\t"]
+	navigation blocked for ["require-corp"]
+	navigation blocked for ["require-corp; foo=bar"]
+	navigation blocked for ["require-corp;require-corp"]
+	navigation blocked for ["require-corp\\t "]
+html/cross-origin-embedder-policy/iframe-history-none-require-corp.https.html
+	"none" top-level: navigating a frame back from "require-corp" should succeed
 html/cross-origin-embedder-policy/meta-http-equiv.https.html
 	<meta http-equiv="Cross-Origin-Embedder-Policy" content="require-corp"> top-level: navigating a frame to "none" should not fail
+html/cross-origin-embedder-policy/non-initial-about-blank.https.html
+	Cross-Origin-Embedder-Policy and about:blank
 html/cross-origin-embedder-policy/none-sw-from-none.https.html
 	making a cross-origin request for CORP: cross-origin
 	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
@@ -22,6 +154,7 @@ html/cross-origin-embedder-policy/none-sw-from-none.https.html
 	making a cross-origin request for no CORP [PASS THROUGH]
 	making a cross-origin request with CORS
 	making a cross-origin request with CORS without ACAO
+	making a cross-origin request with CORS-preflight
 	making a same-origin request for CORP: cross-origin
 	making a same-origin request for CORP: same-origin
 	making a same-origin request for no CORP
@@ -30,16 +163,20 @@ html/cross-origin-embedder-policy/none-sw-from-require-corp.https.html
 	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
 	making a cross-origin request with CORS
 	making a cross-origin request with CORS without ACAO
+	making a cross-origin request with CORS-preflight
 	making a same-origin request for CORP: cross-origin
 	making a same-origin request for CORP: same-origin
 	making a same-origin request for no CORP
 html/cross-origin-embedder-policy/none.https.html
 	"none" top-level: navigating a frame from "require-corp" to "none" should succeed
 	"none" top-level: navigating a frame to "none" should succeed
+	"require-corp" top-level noopener popup: navigating to "none" should succeed
 	CORP: same-site is not checked.
 html/cross-origin-embedder-policy/report-only-require-corp.https.html
+	"none" top-level: navigating a frame back from "require-corp" should succeed
 	"none" top-level: navigating a frame from "require-corp" to "none" should succeed
 	"none" top-level: navigating a frame to "none" should succeed
+	"require-corp" top-level noopener popup: navigating to "none" should succeed
 html/cross-origin-embedder-policy/reporting-navigation.https.html
 	parent: (none), target: (none), with empty frame: false
 	parent: (none), target: (none), with empty frame: true
@@ -75,11 +212,15 @@ html/cross-origin-embedder-policy/require-corp-about-srcdoc.https.html
 	Wait for the DOM to be built.
 	about:srcdoc can always be embedded by a 'require-corp' document
 html/cross-origin-embedder-policy/require-corp-cached-images.https.html
+	CACHED - CORP image
 	CACHED - No CORP image
+	NETWORK - CORP image
 	NETWORK - No CORP image
 	main_test
 html/cross-origin-embedder-policy/require-corp-revalidated-images.https.html
+	CACHED - CORP image
 	CACHED - No CORP image
+	NETWORK - CORP image
 	NETWORK - No CORP image
 	main_test
 html/cross-origin-embedder-policy/require-corp-sw-from-none.https.html
@@ -88,6 +229,7 @@ html/cross-origin-embedder-policy/require-corp-sw-from-none.https.html
 	making a cross-origin request for no CORP [PASS THROUGH]
 	making a cross-origin request with CORS
 	making a cross-origin request with CORS without ACAO
+	making a cross-origin request with CORS-preflight
 	making a same-origin request for CORP: cross-origin
 	making a same-origin request for CORP: same-origin
 	making a same-origin request for no CORP
@@ -96,17 +238,32 @@ html/cross-origin-embedder-policy/require-corp-sw-from-require-corp.https.html
 	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
 	making a cross-origin request with CORS
 	making a cross-origin request with CORS without ACAO
+	making a cross-origin request with CORS-preflight
 	making a same-origin request for CORP: cross-origin
 	making a same-origin request for CORP: same-origin
 	making a same-origin request for no CORP
+html/cross-origin-embedder-policy/require-corp-worker-script-revalidation.html
+	COEP: require-corp with revalidated worker script
 html/cross-origin-embedder-policy/require-corp.https.html
+	"require-corp" top-level (as noopener popup): navigating to "none" should succeed
+	"require-corp" top-level (as popup with opener set to null): navigating to "none" should succeed
+	"require-corp" top-level (as popup): navigating to "none" should succeed
+	"require-corp" top-level: creating a "none" popup should succeed.
+	"require-corp" top-level: creating a noopener "none" popup should succeed
 	"require-corp" top-level: fetch() to CORP: cross-origin response should succeed
 	"require-corp" top-level: navigating a frame from "require-corp" to "none" should fail
 	"require-corp" top-level: navigating a frame to "none" should fail
+	"require-corp" top-level: navigating an iframe to a page without CORP, through a WindowProxy, should fail
 	CORP: same-site is checked and allowed.
+	CORP: same-site is checked and blocked.
 	navigation CORP is checked for each redirect
 	navigation CORP is checked with the parent frame, not the navigation source - to be allowed
 	navigation CORP is checked with the parent frame, not the navigation source - to be blocked
+html/cross-origin-embedder-policy/shared-workers.https.html
+	default policy (derived from owner set due to use of local scheme - blob URL)
+	default policy (derived from owner set due to use of local scheme - data URL)
+	default policy (derived from response)
+	default policy (not derived from data URL creator)
 html/cross-origin-embedder-policy/worker-inheritance.sub.https.html
 	Test that local scheme workers inherit COEP: require-corp from the creating document
 	blob URL dedicated worker: Same origin should be allowed.

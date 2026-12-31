@@ -34,3 +34,7 @@ page-visibility/test_read_only.html
 	document.hidden is read only.
 	document.visibilityState is defined and not null.
 	document.visibilityState is read only.
+page-visibility/unload-bubbles.html
+	visibilitychange event bubbles when fired on unload
+page-visibility/unload.html
+	visibilitychange fires on unload

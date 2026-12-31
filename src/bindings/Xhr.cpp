@@ -246,7 +246,8 @@ js::Value response_document(Realm::Internals& in, XhrObject& xhr)
     if (std::size_t const slash = essence.find('/'); slash == std::string::npos || slash == 0 || slash + 1 == essence.size())
         essence = "text/xml";
     bool const as_html = essence == "text/html";
-    if (xhr.body.empty() || (as_html ? xhr.response_type != "document" : !xml::is_xml_type(essence)))
+    // (An HTML response with nothing in it is an empty document.)
+    if ((xhr.body.empty() && !as_html) || (as_html ? xhr.response_type != "document" : !xml::is_xml_type(essence)))
         return xhr.parsed_response;
     std::string const charset = html::charset_of(type).value_or("");
     std::string_view const bytes(reinterpret_cast<char const*>(xhr.body.data()), xhr.body.size());

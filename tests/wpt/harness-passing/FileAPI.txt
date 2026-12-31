@@ -6,6 +6,8 @@ FileAPI/Blob-methods-from-detached-frame.html
 	bytes()
 	stream()
 	text()
+FileAPI/BlobURL/cross-partition-self-fetch.https.html
+	Blob URL created in a cross-partition context can fetch itself in a same-partition context.
 FileAPI/BlobURL/opaque-origin.html
 	Blob URL created from data URL dedicated worker should have 'null' origin
 	Blob URL created from data URL shared worker should have 'null' origin
@@ -450,6 +452,56 @@ FileAPI/file/send-file-form-x-user-defined.html
 	Upload file-for-upload-in-form.txt (ASCII) in x-user-defined form
 FileAPI/file/send-file-form.html
 	Upload file-for-upload-in-form.txt (ASCII) in UTF-8 form
+FileAPI/file/send-file-formdata-controls.any.html
+	Upload file-for-upload-in-form-BS-[].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-CR-LF-[\r\n].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-CR-[\r].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-DEL-[].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-ESC-[].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-FF-[].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-HT-[\t].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-LF-CR-[\n\r].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-LF-[\n].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-NUL-[ ].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-SPACE-[ ].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-VT-[].txt (ASCII) in fetch with FormData
+FileAPI/file/send-file-formdata-punctuation.any.html
+	Upload "file-for-upload-in-form-double-quoted.txt" (ASCII) in fetch with FormData
+	Upload 'file-for-upload-in-form-single-quoted.txt' (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-AMPERSAND-[&].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-APOSTROPHE-['].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-ASTERISK-[*].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-CIRCUMFLEX-ACCENT-[^].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-COLON-[:].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-COMMA-[,].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-DOLLAR-SIGN-[$].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-EQUALS-SIGN-[=].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-EXCLAMATION-MARK-[!].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-FULL-STOP-[.].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-LEFT-CURLY-BRACKET-[{].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-LEFT-PARENTHESIS-[(].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-LEFT-SQUARE-BRACKET-[[].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-PERCENT-SIGN-[%].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-PLUS-SIGN-[+].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-QUESTION-MARK-[?].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-QUOTATION-MARK-["].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-REVERSE-SOLIDUS-[\\].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-RIGHT-CURLY-BRACKET-[}].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-RIGHT-PARENTHESIS-[)].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-RIGHT-SQUARE-BRACKET-[]].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-SEMICOLON-[;].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-SOLIDUS-[/].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-TILDE-[~].txt (ASCII) in fetch with FormData
+	Upload file-for-upload-in-form-VERTICAL-LINE-[|].txt (ASCII) in fetch with FormData
+FileAPI/file/send-file-formdata-utf-8.any.html
+	Upload file-for-upload-in-form-ABC~‾¥≈¤･・•∙·☼★星🌟星★☼·∙•・･¤≈¥‾~XYZ.txt (Unicode) in fetch with FormData
+	Upload file-for-upload-in-form-â˜ºðŸ˜‚.txt (windows-1252) in fetch with FormData
+	Upload file-for-upload-in-form-★星★.txt (JIS X 0201 and JIS X 0208) in fetch with FormData
+	Upload file-for-upload-in-form-☺😂.txt (Unicode) in fetch with FormData
+	Upload file-for-upload-in-form-.txt (x-user-defined) in fetch with FormData
+	Upload file-for-upload-in-form.txt (ASCII) in fetch with FormData
+FileAPI/file/send-file-formdata.any.html
+	Upload file-for-upload-in-form.txt (ASCII) in fetch with FormData
 FileAPI/fileReader.any.html
 	FileReader States -- abort
 	FileReader States -- events
@@ -808,6 +860,9 @@ FileAPI/url/sandboxed-iframe.html
 	fetch with method "PUT" should fail
 FileAPI/url/unicode-origin.sub.html
 	Verify serialization of non-ascii origin in Blob URLs
+FileAPI/url/url-charset.window.html
+	Blob charset should override <meta charset>.
+	Blob charset should override any auto-detected charset.
 FileAPI/url/url-format.any.html
 	Blob URL parses correctly
 	Blob URL starts with "blob:"
@@ -816,6 +871,7 @@ FileAPI/url/url-format.any.html
 	Origin of Blob URL matches our origin
 	Origin of Blob URL matches our origin for Files
 FileAPI/url/url-in-tags.window.html
+	Blob URL fragment is implemented.
 	Blob URLs can be used in <script> tags
 	Blob URLs can be used in iframes, and are treated same origin
 	Blob URLs can be used in module <script> tags

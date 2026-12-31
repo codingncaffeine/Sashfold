@@ -542,7 +542,7 @@ void install_message_channel(Realm::Internals& in)
                     "Failed to execute 'postMessage' on 'Window': Invalid target origin '" + *target_text + "' in a call to 'postMessage'.");
             required = parsed->serialize_origin();
         }
-        std::shared_ptr<SerializedMessage const> const message = structured_serialize(target, data, *transfer);
+        std::shared_ptr<SerializedMessage const> const message = structured_serialize(target, data, *transfer, &sender);
         if (!message)
             return std::nullopt;
         bool const to_itself = &sender == &target;

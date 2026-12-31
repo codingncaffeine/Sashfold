@@ -604,12 +604,17 @@ html/dom/documents/dom-tree-accessors/Document.body.html
 html/dom/documents/dom-tree-accessors/Document.currentScript.html
 	Script cross-origin
 	Script document-write
+	Script dom-ext
 	Script dom-inline
 	Script eval
 	Script iframe-src
 	Script microtask
 	Script nested
+	Script parse-ext
 	Script parse-inline
+	Script script-async
+	Script script-async-false
+	Script script-defer
 	Script script-load-error
 	Script script-svg
 	Script script-window-error
@@ -2973,12 +2978,18 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)
 	DOMStringList interface object length
 	DOMStringList interface object name
 	DOMStringList interface: attribute length
+	DOMStringList interface: calling contains(DOMString) on location.ancestorOrigins with too few arguments must throw TypeError
+	DOMStringList interface: calling item(unsigned long) on location.ancestorOrigins with too few arguments must throw TypeError
 	DOMStringList interface: existence and properties of interface object
 	DOMStringList interface: existence and properties of interface prototype object
 	DOMStringList interface: existence and properties of interface prototype object's "constructor" property
 	DOMStringList interface: existence and properties of interface prototype object's @@unscopables property
+	DOMStringList interface: location.ancestorOrigins must inherit property "contains(DOMString)" with the proper type
+	DOMStringList interface: location.ancestorOrigins must inherit property "item(unsigned long)" with the proper type
+	DOMStringList interface: location.ancestorOrigins must inherit property "length" with the proper type
 	DOMStringList interface: operation contains(DOMString)
 	DOMStringList interface: operation item(unsigned long)
+	DOMStringList must be primary interface of location.ancestorOrigins
 	DOMStringMap interface object length
 	DOMStringMap interface object name
 	DOMStringMap interface: existence and properties of interface object
@@ -3189,6 +3200,19 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)
 	Location interface: existence and properties of interface prototype object
 	Location interface: existence and properties of interface prototype object's "constructor" property
 	Location interface: existence and properties of interface prototype object's @@unscopables property
+	Location interface: window.location must have own property "ancestorOrigins"
+	Location interface: window.location must have own property "assign"
+	Location interface: window.location must have own property "hash"
+	Location interface: window.location must have own property "host"
+	Location interface: window.location must have own property "hostname"
+	Location interface: window.location must have own property "href"
+	Location interface: window.location must have own property "origin"
+	Location interface: window.location must have own property "pathname"
+	Location interface: window.location must have own property "port"
+	Location interface: window.location must have own property "protocol"
+	Location interface: window.location must have own property "reload"
+	Location interface: window.location must have own property "replace"
+	Location interface: window.location must have own property "search"
 	Location must be primary interface of window.location
 	MediaError interface object length
 	MediaError interface object name
@@ -3519,11 +3543,13 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)
 	PluginArray interface: operation refresh()
 	PopStateEvent interface object length
 	PopStateEvent interface object name
+	PopStateEvent interface: attribute hasUAVisualTransition
 	PopStateEvent interface: attribute state
 	PopStateEvent interface: existence and properties of interface object
 	PopStateEvent interface: existence and properties of interface prototype object
 	PopStateEvent interface: existence and properties of interface prototype object's "constructor" property
 	PopStateEvent interface: existence and properties of interface prototype object's @@unscopables property
+	PopStateEvent interface: new PopStateEvent("popstate", { data: {} }) must inherit property "hasUAVisualTransition" with the proper type
 	PopStateEvent interface: new PopStateEvent("popstate", { data: {} }) must inherit property "state" with the proper type
 	PopStateEvent must be primary interface of new PopStateEvent("popstate", { data: {} })
 	PromiseRejectionEvent interface object length
@@ -3707,6 +3733,7 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)
 	Stringification of document.head.dataset
 	Stringification of errorVideo.error
 	Stringification of localStorage
+	Stringification of location.ancestorOrigins
 	Stringification of new DOMParser()
 	Stringification of new FormDataEvent("formdata", { formData: new FormData() })
 	Stringification of new ImageData(10, 10)
@@ -3951,6 +3978,7 @@ html/dom/idlharness.https.html?include=(Document|Window)
 	Document interface: calling writeln((TrustedHTML or DOMString)...) on documentWithHandlers with too few arguments must throw TypeError
 	Document interface: calling writeln((TrustedHTML or DOMString)...) on iframe.contentDocument with too few arguments must throw TypeError
 	Document interface: calling writeln((TrustedHTML or DOMString)...) on new Document() with too few arguments must throw TypeError
+	Document interface: documentWithHandlers must have own property "location"
 	Document interface: documentWithHandlers must inherit property "body" with the proper type
 	Document interface: documentWithHandlers must inherit property "close()" with the proper type
 	Document interface: documentWithHandlers must inherit property "cookie" with the proper type
@@ -3988,6 +4016,7 @@ html/dom/idlharness.https.html?include=(Document|Window)
 	Document interface: documentWithHandlers must inherit property "visibilityState" with the proper type
 	Document interface: documentWithHandlers must inherit property "write((TrustedHTML or DOMString)...)" with the proper type
 	Document interface: documentWithHandlers must inherit property "writeln((TrustedHTML or DOMString)...)" with the proper type
+	Document interface: iframe.contentDocument must have own property "location"
 	Document interface: iframe.contentDocument must inherit property "body" with the proper type
 	Document interface: iframe.contentDocument must inherit property "close()" with the proper type
 	Document interface: iframe.contentDocument must inherit property "cookie" with the proper type
@@ -4025,6 +4054,7 @@ html/dom/idlharness.https.html?include=(Document|Window)
 	Document interface: iframe.contentDocument must inherit property "visibilityState" with the proper type
 	Document interface: iframe.contentDocument must inherit property "write((TrustedHTML or DOMString)...)" with the proper type
 	Document interface: iframe.contentDocument must inherit property "writeln((TrustedHTML or DOMString)...)" with the proper type
+	Document interface: new Document() must have own property "location"
 	Document interface: new Document() must inherit property "body" with the proper type
 	Document interface: new Document() must inherit property "close()" with the proper type
 	Document interface: new Document() must inherit property "cookie" with the proper type
@@ -4096,6 +4126,7 @@ html/dom/idlharness.https.html?include=(Document|Window)
 	Window interface: attribute name
 	Window interface: attribute navigator
 	Window interface: attribute opener
+	Window interface: attribute originAgentCluster
 	Window interface: attribute parent
 	Window interface: attribute personalbar
 	Window interface: attribute scrollbars
@@ -4109,6 +4140,7 @@ html/dom/idlharness.https.html?include=(Document|Window)
 	Window interface: calling postMessage(any, USVString, optional sequence<object>) on window with too few arguments must throw TypeError
 	Window interface: calling postMessage(any, optional WindowPostMessageOptions) on window with too few arguments must throw TypeError
 	Window interface: calling prompt(optional DOMString, optional DOMString) on window with too few arguments must throw TypeError
+	Window interface: existence and properties of interface prototype object
 	Window interface: existence and properties of interface prototype object's "constructor" property
 	Window interface: existence and properties of interface prototype object's @@unscopables property
 	Window interface: internal [[SetPrototypeOf]] method of global platform object - setting to a new value via Object.setPrototypeOf should throw a TypeError
@@ -4159,6 +4191,7 @@ html/dom/idlharness.https.html?include=(Document|Window)
 	Window interface: window must inherit property "navigator" with the proper type
 	Window interface: window must inherit property "open(optional USVString, optional DOMString, optional DOMString)" with the proper type
 	Window interface: window must inherit property "opener" with the proper type
+	Window interface: window must inherit property "originAgentCluster" with the proper type
 	Window interface: window must inherit property "parent" with the proper type
 	Window interface: window must inherit property "personalbar" with the proper type
 	Window interface: window must inherit property "postMessage(any, USVString, optional sequence<object>)" with the proper type
@@ -64472,6 +64505,7 @@ html/dom/self-origin.sub.html
 	Should have the right origin for sandboxed iframe
 	We should have the right origin for our page
 	about:blank subframe origins
+	blob: subframe origins
 	javascript: subframe origins
 	srcdoc subframe origins
 html/dom/usvstring-reflection.https.html

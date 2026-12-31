@@ -97,6 +97,8 @@ html/webappapis/dynamic-markup-insertion/document-write/045.html
 	document.write
 html/webappapis/dynamic-markup-insertion/document-write/046.html
 	document.write
+html/webappapis/dynamic-markup-insertion/document-write/047.html
+	document.write
 html/webappapis/dynamic-markup-insertion/document-write/049.html
 	document.write plaintext
 html/webappapis/dynamic-markup-insertion/document-write/050.html
@@ -105,6 +107,7 @@ html/webappapis/dynamic-markup-insertion/document-write/contentType.window.html
 	document.write(): HTML document
 	document.write(): image document
 	document.write(): text document
+	document.write(): video document
 html/webappapis/dynamic-markup-insertion/document-write/document.write-02.html
 	Calling document.write with null and undefined
 	document.write(null)
@@ -245,8 +248,15 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/016.html
 	Timeout on new window, this object
 	Timeout on original window, scope
 	Timeout on original window, this object
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort-refresh-multisecond-header.window.html
+	document.open() does NOT abort documents that are queued for navigation through Refresh header with 1-sec timeout (XMLHttpRequest)
+	document.open() does NOT abort documents that are queued for navigation through Refresh header with 1-sec timeout (fetch())
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort-refresh-multisecond-meta.window.html
+	document.open() does NOT abort documents that are queued for navigation through <meta> refresh with 1-sec timeout (XMLHttpRequest)
+	document.open() does NOT abort documents that are queued for navigation through <meta> refresh with 1-sec timeout (fetch())
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort-while-navigating.window.html
 	document.open() aborts documents that are navigating through Location (image loading)
+	document.open() aborts documents that are navigating through iframe loading (image loading)
 	document.open() aborts documents that are queued for navigation through .click() (image loading)
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort.sub.window.html
 	document.open() does not abort documents that are not navigating (XMLHttpRequest)
@@ -262,15 +272,24 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/active.window.
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-origin.sub.window.html
 	document.open should throw an InvalidStateError with XML document even if it is cross-origin
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-xml.window.html
+	document.open should throw an InvalidStateError with XML document even when the ignore-opens-during-unload counter is greater than 0 (during beforeunload event)
 	document.open should throw an InvalidStateError with XML document even when the ignore-opens-during-unload counter is greater than 0 (during pagehide event)
 	document.open should throw an InvalidStateError with XML document even when the ignore-opens-during-unload counter is greater than 0 (during unload event)
 	document.open should throw an InvalidStateError with XML document even when there is an active parser executing script
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-ignore-opens-during-unload.window.html
+	document.open bailout should not have any side effects (ignore-opens-during-unload is greater than 0 during beforeunload event)
+	document.open bailout should not have any side effects (ignore-opens-during-unload is greater than 0 during pagehide event)
+	document.open bailout should not have any side effects (ignore-opens-during-unload is greater than 0 during unload event)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-same-origin-domain.sub.window.html
+	document.open bailout should not have any side effects (same origin-domain (but not same origin) document)
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-synchronous-script.window.html
 	document.open bailout should not have any side effects (active parser whose script nesting level is greater than 0)
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-xml.window.html
 	document.open bailout should not have any side effects (XML document)
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/beforeunload.window.html
 	document.open() should not fire a beforeunload event
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/crbug-583445-regression.window.html
+	Regression test for crbug.com/583445
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/custom-element.window.html
 	document.open() works in custom element constructor for createElement()
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document-open-cancels-javascript-url-navigation.html
@@ -301,10 +320,19 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/form-control-s
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/history-state.window.html
 	history.state is kept by document.open()
 	history.state is kept by document.open() (with historical replace parameter set)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/history.window.html
+	document.open should not add an entry to the session history
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/ignore-opens-during-unload.window.html
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during beforeunload event (in top-level browsing context)
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during beforeunload event (open(parent) while unloading child only)
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during pagehide event (in top-level browsing context)
 	document.open should bail out when ignore-opens-during-unload is greater than 0 during pagehide event (open(parent) while unloading child only)
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during unload event (in top-level browsing context)
 	document.open should bail out when ignore-opens-during-unload is greater than 0 during unload event (open(parent) while unloading child only)
+	document.open should bail out when ignore-opens-during-unload is greater than 0 during visibilitychange event (in top-level browsing context)
 	document.open should bail out when ignore-opens-during-unload is greater than 0 during visibilitychange event (open(parent) while unloading child only)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/location-set-and-document-open.html
+	Location sets should cancel current navigation and prevent later document.open() from doing anything
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.window.html
 	BarProp maintains its prototype and properties through open()
 	BarProp maintains object identity through open()
@@ -326,6 +354,8 @@ html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/origin-check-in-document-open-basic.html
 	It should be possible to implicitly open same origin documents.
 	It should be possible to open same origin documents.
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/origin-check-in-document-open-same-origin-domain.sub.html
+	It should not be possible to open same origin-domain (but not same origin) documents.
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/quirks.window.html
 	document.open() sets document to no-quirks mode (write new doctype)
 	document.open() sets document to no-quirks mode (write no doctype)

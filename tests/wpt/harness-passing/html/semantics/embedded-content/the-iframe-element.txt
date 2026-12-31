@@ -5,13 +5,22 @@ html/semantics/embedded-content/the-iframe-element/change_parentage.html
 	Change the frame heriarchy
 html/semantics/embedded-content/the-iframe-element/content_document_changes_only_after_load_matures.html
 	contentDocument should only change after a load matures.
+html/semantics/embedded-content/the-iframe-element/cross-origin-to-whom-part-2.window.html
+	Test embed/frame/iframe/object nested document APIs for same origin-domain and cross origin-domain embedder document
+html/semantics/embedded-content/the-iframe-element/cross-origin-to-whom.window.html
+	Test embed/frame/iframe/object nested document APIs for same origin-domain and cross origin-domain current settings object
 html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-cross-site.sub.html
 	Below-viewport iframes load lazily
 	In-viewport iframes load eagerly
 html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-in-scroller-cross-site.sub.html
 	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-in-scroller-far-cross-site.sub.html
+	Test that lazy-loaded iframes do not load when far from viewport.
+html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-multiple-queued-navigations-cross-site.sub.html
+	A below-viewport lazy cross-site iframe navigates only to the latest src mutation
 html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-nested-cross-site.sub.html
 	Below-viewport iframe nested in a cross-site frame loads lazily
+	Below-viewport iframes load lazily
 	In-viewport iframe nested in a cross-site frame loads eagerly
 	In-viewport iframes load eagerly
 html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-siblings-cross-site.sub.html
@@ -19,6 +28,10 @@ html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-laz
 	Below-viewport right iframe loads lazily
 	In-viewport left iframe loads eagerly
 	In-viewport right iframe loads eagerly
+html/semantics/embedded-content/the-iframe-element/cross_origin_parentage.sub.html
+	Check the frame heriarchy
+	Check the frame heriarchy 1
+	Check the frame heriarchy 2
 html/semantics/embedded-content/the-iframe-element/document-getters-return-null-for-cross-origin.html
 	HTMLIFrameElement.contentDocument for cross-origin document
 	HTMLIFrameElement.getSVGDocument() for cross-origin document
@@ -36,12 +49,16 @@ html/semantics/embedded-content/the-iframe-element/iframe-load-event.html
 	load event of initial about:blank
 html/semantics/embedded-content/the-iframe-element/iframe-loading-eager.html
 	Test that iframes with loading='eager' load immediately regardless of their position with respect to the viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-adopt-lazy-iframe-from-script-disabled-document.html
+	Test lazy loading iframe remains lazy loading originally createdin a script-disabled document, then got adopted to a regular document
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-pushState.html
 	History state change for iframe loading='lazy' before it is loaded: history.pushState
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-replaceState.html
 	History state change for iframe loading='lazy' before it is loaded: history.replaceState
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-script-disabled-iframe.html
 	Iframes with loading='lazy' in script disabled iframe are not handled\n       as 'lazy'
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-far.html
+	Test that lazy-loaded iframes do not load when far from viewport.
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal-far.html
 	Test that lazy-loaded iframes do not load when far from viewport.
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal.html
@@ -58,13 +75,37 @@ html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroll
 	Test that lazy-loaded iframes load when near viewport.
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller.html
 	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-load-event.html
+	In-viewport loading=lazy iframe does not block the load event
+	In-viewport loading=lazy visibility:hidden iframe does not block the load event
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-queued-navigations.html
+	Multiple queued lazy load navigations do not crash the page
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-times.html
+	Iframes with loading='lazy' can be lazy loaded multiple times
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-form-submit.html
 	Navigating iframe loading='lazy' before it is loaded: form submit
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-link-click.html
+	Navigating iframe loading='lazy' before it is loaded: link click
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-location-assign.html
+	Navigating iframe loading='lazy' before it is loaded: location.assign
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-location-replace-cross-origin.html
+	Navigating to a cross-origin for iframe loading='lazy' before it is loaded: location.replace
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-location-replace-set-src.html
 	Navigating iframe loading='lazy' and then setting src: location.replace
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-location-replace.html
+	Navigating iframe loading='lazy' before it is loaded: location.replace
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-window-open.html
+	Navigating iframe loading='lazy' before it is loaded: location.replace
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-reload-location-reload.html
 	Reloading iframe loading='lazy' before it is loaded: location.reload
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager-srcdoc.html
+	Below-viewport srcdoc iframes with loading='lazy' load when set to loading='eager' or the `loading` attribute is removed
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager.html
+	Below-viewport iframes with loading='lazy' load when set to loading='eager' or the `loading` attribute is removed
 html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy.html
+	Below-viewport data: url iframes load lazily
+	Below-viewport iframes load lazily
+	Below-viewport srcdoc iframes load lazily
 	In-viewport iframes load eagerly
 html/semantics/embedded-content/the-iframe-element/iframe-network-error.sub.html
 	navigating an existing iframe: X-Frame-Options prevents embedding
@@ -118,6 +159,20 @@ html/semantics/embedded-content/the-iframe-element/iframe_remove_src.html
 	Test that removing the src attribute of an iframe loads about:blank\n  instead of whatever was loaded previously.
 html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_script.html
 	iframe_sandbox_allow_scripts
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_top_navigation-1.html
+	Frames with `allow-top-navigation` should be able to navigate the top frame.
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_top_navigation-2.html
+	Frames without `allow-top-navigation` should not be able to navigate the top frame.
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_top_navigation-3.html
+	Frames with `allow-top-navigation` should be able to navigate the top frame even when `allow-top-navigation-by-user-activation` is set.
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_top_navigation_by_user_activation_without_user_gesture.html
+	iframe_sandbox_allow_top_navigation_by_user_activation_without_user_gesture
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_anchor_download_allow_downloads.tentative.html
+	<a  > triggered download in sandbox is allowed by allow-downloads.
+	<a target="_blank" > triggered download in sandbox is allowed by allow-downloads.
+	<a target="_blank" download> triggered download in sandbox is allowed by allow-downloads.
+	<a target="_blank" rel="noopener" > triggered download in sandbox is allowed by allow-downloads.
+	<a target="_blank" rel="noopener" download> triggered download in sandbox is allowed by allow-downloads.
 html/semantics/embedded-content/the-iframe-element/iframe_sandbox_block_modals-2.html
 	Frames without `allow-modals` should not be able to open modal dialogs
 html/semantics/embedded-content/the-iframe-element/iframe_sandbox_block_modals-3.html
@@ -128,10 +183,22 @@ html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_ances
 	Check that unsandboxed iframe can navigate their ancestors
 html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_descendants.html
 	Check that sandboxed iframe can navigate their descendants
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-2.html
+	Check that sandboxed iframe can navigate their self
 html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back.html
+	Check that sandboxed iframe can not navigate their ancestors
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_forward.html
 	Check that sandboxed iframe can not navigate their ancestors
 html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_itself.html
 	Check that sandboxed iframe can navigate itself
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_other_frame_popup.sub.html
+	Sandboxed iframe can not navigate other frame's popup
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigation_download_allow_downloads.sub.tentative.html
+	Navigation resulted download in sandbox from <object> is allowed by allow-downloads.
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_window_open_download_allow_downloads.tentative.html
+	window.open(download, "_blank") triggering download in sandbox is allowed by allow-downloads.
+	window.open(download, "_blank", "noopener") triggering download in sandbox is allowed by allow-downloads.
+	window.open(download, ) triggering download in sandbox is allowed by allow-downloads.
 html/semantics/embedded-content/the-iframe-element/move-node-local-root-events-still-fire.html
 	Event handler-bearing node moved across local roots and its event listeners still work
 html/semantics/embedded-content/the-iframe-element/move-node-local-root.html
@@ -144,9 +211,21 @@ html/semantics/embedded-content/the-iframe-element/move_iframe_in_dom_03.html
 	moving modified IFRAME in document (original page from server, DOM modification)
 html/semantics/embedded-content/the-iframe-element/move_iframe_in_dom_04.html
 	moving modified IFRAME in document (original page from server, document.write modification)
+html/semantics/embedded-content/the-iframe-element/same_origin_parentage.html
+	Check the frame heriarchy
+	Check the frame heriarchy 1
+	Check the frame heriarchy 2
 html/semantics/embedded-content/the-iframe-element/sandbox-ascii-case-insensitive.html
 	iframe 'sandbox' ASCII case insensitive, allow-same-orİgin
 	iframe 'sandbox' ASCII case insensitive, allow-ſcripts
+html/semantics/embedded-content/the-iframe-element/sandbox-inherit-to-blank-document-unsandboxed-frame.html
+	Popup do not inherit sandbox, because of 'allow-popups-to-escape-sandbox'. The document isn't sandboxed.
+html/semantics/embedded-content/the-iframe-element/sandbox-inherit-to-blank-document-unsandboxed.html
+	Popup do not inherit sandbox, because of 'allow-popups-to-escape-sandbox' the document doesn't inherit CSP. The document isn't sandboxed
+	The initial empty document inherit sandbox via CSP.
+	The synchronous re-navigation to about:blank inherits sandbox via CSP
+html/semantics/embedded-content/the-iframe-element/sandbox-top-navigation-grandchild-sandboxed.tentative.sub.window.html
+	A fully sandboxed same-origin grandchild can't navigate top
 html/semantics/embedded-content/the-iframe-element/sandbox_001.htm
 	Allow script execution inside iframe with sandbox attribute when sandbox='allow-scripts'.
 html/semantics/embedded-content/the-iframe-element/sandbox_002.htm
@@ -200,12 +279,16 @@ html/semantics/embedded-content/the-iframe-element/sandbox_031.htm
 	Block localStorage and sessionStorage inside iframe with the sandbox attribute.
 html/semantics/embedded-content/the-iframe-element/sandbox_032.htm
 	Block XMLHttpRequest in an iframe with the sandbox attribute.
+html/semantics/embedded-content/the-iframe-element/src-repeated-in-ancestor.html
+	different path name
 html/semantics/embedded-content/the-iframe-element/srcdoc-anchor.html
 	Verify srcdoc content loads when src is about:srcdoc#foo.
 html/semantics/embedded-content/the-iframe-element/srcdoc-attribute-reset.html
 	Verify that the frame reloads with empty body after we remove srcdoc.
 html/semantics/embedded-content/the-iframe-element/srcdoc-lifecycle-crash-crbug-1472607.https.html
 	requestStorageAccess() from about:blank Document before it gets replaced with a srcdoc resource does not crash the host process
+html/semantics/embedded-content/the-iframe-element/srcdoc_change_hash.html
+	same-document navigation inside an srcdoc iframe using location.hash
 html/semantics/embedded-content/the-iframe-element/srcdoc_process_attributes.html
 	Adding `srcdoc` attribute triggers attributes processing
 	Removing `srcdoc` attribute triggers attributes processing

@@ -2840,6 +2840,8 @@ css/css-sizing/aspect-ratio/quirks-mode-001.html
 	body height is 100
 css/css-sizing/aspect-ratio/quirks-mode-002.html
 	body height equals width
+css/css-sizing/aspect-ratio/quirks-mode-003.html
+	body height should match documentElement due to min-height: auto
 css/css-sizing/aspect-ratio/replaced-element-036.html
 	display:block img should be 200px high
 	display:inline-block img should be 200px high

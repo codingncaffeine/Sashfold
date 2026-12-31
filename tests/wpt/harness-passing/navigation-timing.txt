@@ -161,12 +161,22 @@ navigation-timing/nav2-test-navigate-within-document.html
 	Navigation Timing 2 WPT
 navigation-timing/nav2-test-navigation-type-navigate.html
 	Navigation type to be navigate.
+navigation-timing/nav2-test-redirect-chain-xserver-final-original-origin.html
+	Navigation Timing 2 WPT
+navigation-timing/nav2-test-redirect-chain-xserver-partial-opt-in.html
+	Navigation Timing 2 WPT
 navigation-timing/nav2-test-redirect-none.html
 	Naivation without redirects.
+navigation-timing/nav2-test-redirect-xserver.html
+	Navigation Timing 2 WPT
 navigation-timing/nav2-test-unique-nav-instances.html
 	Each window has a unique nav timing 2 instance.
 navigation-timing/po-navigation.html
 	navigation entry is observable
+navigation-timing/redirect-tao.html
+	Hidden for a no-referrer navigation even when the redirect opts in
+	Hidden when only part of the chain opts in to the destination origin
+	Hidden when the redirect opts in to a non-destination origin
 navigation-timing/secure-connection-start-reuse.https.html
 	Test that secureConnectionStart value is as expected when reused
 navigation-timing/supported-navigation-type.window.html
@@ -355,6 +365,10 @@ navigation-timing/test-timing-attributes-order.html
 	window.performance.timing.unloadEventStart >= window.performance.timing.navigationStart
 	window.performance.timing.unloadEventStart difference with window.performance.timing.navigationStart is 0 or at least 5 microseconds
 navigation-timing/test-timing-client-redirect.html
+	navigation.redirectCount == 0 on an client redirected navigation
+	timing.navigation.type is TYPE_NAVIGATE
+	timing.redirectEnd == 0 on an client redirected navigation
+	timing.redirectStart == 0 on an client redirected navigation
 	window.performance is defined
 	window.performance.navigation is defined
 	window.performance.timing is defined
@@ -362,9 +376,22 @@ navigation-timing/test-timing-reload.html
 	window.performance is defined
 	window.performance.navigation is defined
 navigation-timing/test-timing-server-redirect.html
+	timing.navigation.type is TYPE_NAVIGATE
 	window.performance is defined
 	window.performance.navigation is defined
+	window.performance.timing.fetchStart >= window.performance.timing.redirectEnd
+	window.performance.timing.fetchStart difference with window.performance.timing.redirectEnd is 0 or at least 5 microseconds
+	window.performance.timing.redirectEnd >= window.performance.timing.redirectStart
+	window.performance.timing.redirectEnd difference with window.performance.timing.redirectStart is 0 or at least 5 microseconds
+	window.performance.timing.redirectStart >= window.performance.timing.navigationStart
+	window.performance.timing.redirectStart difference with window.performance.timing.navigationStart is 0 or at least 5 microseconds
+	window.performance.timing.requestStart >= window.performance.timing.fetchStart
+	window.performance.timing.requestStart difference with window.performance.timing.fetchStart is 0 or at least 5 microseconds
 navigation-timing/test-timing-xserver-redirect.html
+	navigation.redirectCount == 0 on a cross-origin server redirected navigation
+	timing.navigation.type is TYPE_NAVIGATE
+	timing.redirectEnd == 0 on a server redirected navigation from another domain
+	timing.redirectStart == 0 on a server redirected navigation from another domain
 	window.performance is defined
 	window.performance.navigation is defined
 navigation-timing/test-unique-performance-objects.html
@@ -373,4 +400,9 @@ navigation-timing/test-unique-performance-objects.html
 	window.performance.timing is defined
 navigation-timing/unload-event-same-origin-check.html
 	No previous document
+	No previous document with cross origin redirect
+	No previous document with cross origin redirect with TAO
 	Previous document cross origin
+	Redirect chain with a partial TAO opt-in
+	Same-cross-same redirect chain with no TAO opt-in
+	cross-cross-same Redirect chain with no TAO opt-in

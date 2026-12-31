@@ -15,6 +15,10 @@ workers/SharedWorker-exception-propagation.html
 	Uncaught error in shared worker should not propagate to window
 workers/SharedWorker-exception.html
 	This test checks whether exceptions in SharedWorkers are logged to the parent document. An exception should be logged to the error console.
+workers/SharedWorker-extendedLifetime-blob.html
+	Blob URL SharedWorker should survive across navigations with extendedLifetime
+workers/SharedWorker-extendedLifetime-data.html
+	Data URL SharedWorker should survive across navigations with extendedLifetime
 workers/SharedWorker-script-error.html
 	Test script error handled.
 	Test script error unhandled.
@@ -151,6 +155,20 @@ workers/Worker_script_mimetype.htm
 workers/abrupt-completion.html
 	DedicatedWorker should correctly handle abrupt completion
 	SharedWorker should correctly handle abrupt completion
+workers/baseurl/alpha/import-in-moduleworker.html
+	Base URL in module dedicated workers: import
+workers/baseurl/alpha/importScripts-in-sharedworker.html
+	importScripts
+workers/baseurl/alpha/importScripts-in-worker.html
+	importScripts
+workers/baseurl/alpha/worker-in-worker.html
+	Base URL in workers: new Worker()
+workers/baseurl/alpha/xhr-in-moduleworker.html
+	Base URL in module dedicated workers: XHR
+workers/baseurl/alpha/xhr-in-sharedworker.html
+	xhr-worker
+workers/baseurl/alpha/xhr-in-worker.html
+	xhr-worker
 workers/constructors/SharedWorker/Infinity-arguments.html
 	Test constructing a shared worker with Infinity
 workers/constructors/SharedWorker/NaN-arguments.html
@@ -327,6 +345,7 @@ workers/constructors/Worker/unexpected-self-properties.worker.html
 workers/constructors/Worker/use-base-url.html
 	Use the document base url when resolving worker URLs
 workers/data-url-shared.html
+	A data: URL shared worker should not be shared among origins.
 	application/javascript MIME allowed
 	communication goes both ways
 	cross-origin worker
@@ -424,6 +443,12 @@ workers/interfaces/WorkerGlobalScope/close/setTimeout.html
 	close() and setTimeout
 workers/interfaces/WorkerGlobalScope/location/members.html
 	members of WorkerLocation
+workers/interfaces/WorkerGlobalScope/location/redirect-module.html
+	WorkerLocation with redirects: module dedicated workers
+workers/interfaces/WorkerGlobalScope/location/redirect-sharedworker.html
+	redirect
+workers/interfaces/WorkerGlobalScope/location/redirect.html
+	WorkerLocation with redirects: classic dedicated workers
 workers/interfaces/WorkerGlobalScope/location/setting-members.html
 	setting members of WorkerLocation
 workers/interfaces/WorkerGlobalScope/location/worker-separate-file.html
@@ -552,9 +577,18 @@ workers/modules/dedicated-worker-import-blob-url.any.html
 	Dynamic import.
 	Nested dynamic import.
 	Nested static import.
+	Static import (cross-origin).
+	Static import (redirect).
 	Static import and then dynamic import.
 	Static import.
 	eval(import()).
+workers/modules/dedicated-worker-import-csp.html
+	script-src * directive should allow cross origin dynamic import.
+	script-src * directive should allow cross origin static import.
+	script-src-elem 'self' directive should not take effect on static import.
+	worker-src 'self' directive should not take effect on dynamic import.
+	worker-src * directive should allow cross origin static import.
+	worker-src * directive should override script-src 'self' directive and allow cross origin static import.
 workers/modules/dedicated-worker-import-data-url-cross-origin.html
 	dynamic import data url from data: URL should be allowed.
 	dynamic import script from data: URL should be blocked.
@@ -564,6 +598,8 @@ workers/modules/dedicated-worker-import-data-url.any.html
 	Dynamic import.
 	Nested dynamic import.
 	Nested static import.
+	Static import (cross-origin).
+	Static import (redirect).
 	Static import and then dynamic import.
 	Static import.
 	eval(import()).
@@ -578,14 +614,37 @@ workers/modules/dedicated-worker-import-meta.html
 	Test import.meta.url on the imported module script with a fragment.
 	Test import.meta.url on the imported module script.
 	Test import.meta.url on the top-level module script.
+workers/modules/dedicated-worker-import-referrer.html
+	Cross-origin dynamic import with "origin" referrer policy.
+	Cross-origin static import with "origin" referrer policy.
+	Same-origin dynamic import with "same-origin" referrer policy.
+	Same-origin static import with "same-origin" referrer policy.
+	Same-origin top-level module script loading with "no-referrer" referrer policy
 workers/modules/dedicated-worker-import.any.html
 	Dynamic import and then static import.
 	Dynamic import.
 	Nested dynamic import.
 	Nested static import.
+	Static import (cross-origin).
+	Static import (redirect).
 	Static import and then dynamic import.
 	Static import.
 	eval(import()).
+workers/modules/dedicated-worker-options-credentials.html
+	Test initialization: setting up cross-origin cookie
+	new Worker() with type-module credentials=omit should not send the credentials for cross-origin dynamic imports
+	new Worker() with type-module credentials=omit should not send the credentials for cross-origin static imports
+	new Worker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (default).
+	new Worker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (include).
+	new Worker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (omit).
+	new Worker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (same-origin).
+	new Worker() with type=module and credentials=omit should not send the credentials
+	new Worker() with type=module and credentials=omit should not send the credentials for same-origin dynamic imports
+	new Worker() with type=module and credentials=omit should not send the credentials for same-origin static imports
+	new Worker() with type=module and credentials=same-origin should not send the credentials for cross-origin dynamic imports
+	new Worker() with type=module and credentials=same-origin should not send the credentials for cross-origin static imports
+	new Worker() with type=module and default credentials option should behave as credentials=same-origin and not send the credentials for cross-origin dynamic imports
+	new Worker() with type=module and default credentials option should behave as credentials=same-origin and not send the credentials for cross-origin static imports
 workers/modules/dedicated-worker-options-type.html
 	Test worker construction with an empty worker type.
 	Test worker construction with an unknown worker type.
@@ -600,9 +659,17 @@ workers/modules/shared-worker-import-blob-url.window.html
 	Dynamic import.
 	Nested dynamic import.
 	Nested static import.
+	Static import (cross-origin).
+	Static import (redirect).
 	Static import and then dynamic import.
 	Static import.
 	eval(import()).
+workers/modules/shared-worker-import-csp.html
+	script-src * directive should allow cross origin dynamic import.
+	script-src * directive should allow cross origin static import.
+	worker-src 'self' directive should not take effect on dynamic import.
+	worker-src * directive should allow cross origin static import.
+	worker-src * directive should override script-src 'self' directive and allow cross origin static import.
 workers/modules/shared-worker-import-data-url-cross-origin.html
 	dynamic import data url from data: URL should be allowed.
 	dynamic import script from data: URL should be blocked.
@@ -612,6 +679,8 @@ workers/modules/shared-worker-import-data-url.window.html
 	Dynamic import.
 	Nested dynamic import.
 	Nested static import.
+	Static import (cross-origin).
+	Static import (redirect).
 	Static import and then dynamic import.
 	Static import.
 	eval(import()).
@@ -626,14 +695,37 @@ workers/modules/shared-worker-import-meta.html
 	Test import.meta.url on the imported module script with a fragment.
 	Test import.meta.url on the imported module script.
 	Test import.meta.url on the top-level module script.
+workers/modules/shared-worker-import-referrer.html
+	Cross-origin dynamic import with "origin" referrer policy.
+	Cross-origin static import with "origin" referrer policy.
+	Same-origin dynamic import with "same-origin" referrer policy.
+	Same-origin static import with "same-origin" referrer policy.
+	Same-origin top-level module script loading with "no-referrer" referrer policy
 workers/modules/shared-worker-import.window.html
 	Dynamic import and then static import.
 	Dynamic import.
 	Nested dynamic import.
 	Nested static import.
+	Static import (cross-origin).
+	Static import (redirect).
 	Static import and then dynamic import.
 	Static import.
 	eval(import()).
+workers/modules/shared-worker-options-credentials.html
+	Test initialization: setting up cross-origin cookie
+	new SharedWorker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (default).
+	new SharedWorker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (include).
+	new SharedWorker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (omit).
+	new SharedWorker() with type=classic should never send the credentials for cross-origin dynamic imports regardless of the credentials option (same-origin).
+	new SharedWorker() with type=module and credentials=omit should not send the credentials
+	new SharedWorker() with type=module and credentials=omit should not send the credentials for cross-origin dynamic imports
+	new SharedWorker() with type=module and credentials=omit should not send the credentials for cross-origin static imports
+	new SharedWorker() with type=module and credentials=omit should not send the credentials for same-origin dynamic imports
+	new SharedWorker() with type=module and credentials=omit should not send the credentials for same-origin static imports
+	new SharedWorker() with type=module and credentials=same-origin should not send the credentials for cross-origin dynamic imports
+	new SharedWorker() with type=module and credentials=same-origin should not send the credentials for cross-origin static imports
+	new SharedWorker() with type=module and default credentials option should behave as credentials=same-origin and not send the credentials for cross-origin dynamic imports
+	new SharedWorker() with type=module and default credentials option should behave as credentials=same-origin and not send the credentials for cross-origin static imports
 workers/modules/shared-worker-options-type.html
 	Test worker construction with an empty worker type.
 	Test worker construction with an unknown worker type.
@@ -664,6 +756,10 @@ workers/nested_worker_sync_xhr.worker.html
 	Nested worker that issues a sync XHR
 workers/nested_worker_terminate_from_document.html
 	Test terminating a chain of nested workers by calling terminate() from the owning document
+workers/opaque-origin.html
+	Worker can read its own blobs.
+	Worker can read its owners blobs.
+	Worker has an opaque origin.
 workers/postMessage_DataCloneErr.htm
 	 postMessage() with WorkerNavigator 
 workers/postMessage_clone_port.htm
@@ -695,6 +791,10 @@ workers/semantics/encodings/001.html
 	encoding, dedicated worker
 workers/semantics/encodings/002.html
 	encoding, shared worker
+workers/semantics/encodings/003.html
+	URL encoding, dedicated worker
+workers/semantics/encodings/004.html
+	URL encoding, shared worker
 workers/semantics/encodings/004.worker.html
 	Decoding invalid utf-8
 workers/semantics/interface-objects/001.worker.html
@@ -801,6 +901,8 @@ workers/semantics/multiple-workers/008.html
 workers/semantics/multiple-workers/exposure.any.html
 	SharedWorker exposure
 	Worker exposure
+workers/semantics/navigation/001.html
+	navigating
 workers/semantics/navigation/002.html
 	navigating 2
 workers/semantics/reporting-errors/003.html
@@ -1174,6 +1276,17 @@ workers/shared-worker-runtime-error-is-not-parse-error.html
 	JSON.parse() error fires at global scope but not at SharedWorker
 	Script parse error dispatches plain Event at SharedWorker
 	eval() with syntax error fires at global scope but not at SharedWorker
+workers/worker-performance.worker.html
+	Can use clearMarks and clearMeasures in workers
+	Can use performance.getEntriesByName in workers
+	Can use performance.getEntriesByType in workers
+	Can use performance.mark in workers
+	Can use performance.measure in workers
+	Can use performance.now in workers
+	Performance marks and measures seem to be working correctly in workers
+	performance.clearResourceTimings in workers
+	performance.setResourceTimingBufferSize in workers
+	performance.toJSON is available in workers
 workers/worker-request-animation-frame.html
 	requestAnimationTime reports frame time relative to worker load
 workers/worker-url-encoding.html

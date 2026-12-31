@@ -54,6 +54,7 @@ struct FrameResponse {
     net::Url url;
     std::vector<net::Header> headers;
     int status = 200;
+    double late_by = 0; // as net::FetchResult::late_by
 };
 
 // Fetches `url` for the document at `from`: a frame's document (kind

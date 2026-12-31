@@ -1331,6 +1331,8 @@ void Browser::Impl::render(Tab& tab)
     if (html)
         ask_ahead_for_markup(tab, entry->final_url, source, tab.policy.get());
     tab.realm = make_realm(tab, entry->final_url, shown_as == DocumentKind::Media);
+    if (!entry->refresh_header.empty())
+        tab.realm->refresh_after_load(entry->refresh_header);
     script_started = std::chrono::steady_clock::now();
     tab.realm->parse_document(source, html ? std::string_view(type) : std::string_view("text/html"),
         tab.policy->sandbox_allows_scripts());

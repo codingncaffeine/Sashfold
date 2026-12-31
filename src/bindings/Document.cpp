@@ -646,6 +646,11 @@ void open_scripted_parser(Realm::Internals& in)
     dom::Document& d = *in.document;
     ++in.document_aborts;
     in.scripted_parser.reset();
+    // The documents of its frames are left as it is emptied.
+    for (std::size_t i = 0; i < in.child_frames.size(); ++i) {
+        if (in.child_frames[i].realm)
+            in.child_frames[i].realm->internals().unload_document();
+    }
     // The listeners and handlers of the document's nodes and of its window
     // are erased: the nodes go, and a load handler that wrote the document
     // is not there to be run by the load that follows the writing.
@@ -684,7 +689,7 @@ void run_scripted_parser(Realm::Internals& in)
         if (in.ended || in.scripted_parser)
             return;
         in.realm.document_parsed();
-        Realm::Internals* const parent = in.parent_realm;
+        Realm::Internals* const parent = in.holder;
         if (parent == nullptr || in.ended)
             return;
         for (ChildFrame& frame : parent->child_frames) {
@@ -835,6 +840,12 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
                 return std::nullopt;
             return js::Value::undefined();
         });
+    // (Kept for each document's own property: Internals::wrap.)
+    if (std::optional<js::PropertyDescriptor> const location = document->get_own_property(interpreter.key("location")); location && location->get && location->set) {
+        in.same_objects["get document.location"] = *location->get;
+        in.same_objects["set document.location"] = *location->set;
+        document->delete_property(interpreter.key("location"));
+    }
     document_getter(in, *document, "defaultView", [](Realm::Internals& internals, dom::Document& d) -> Native {
         if (&d != internals.document)
             return js::Value::null();
@@ -882,7 +893,10 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             set_cookie(internals_of(interp), *text);
             return js::Value::undefined();
         });
-    document_getter(in, *document, "referrer", [](Realm::Internals& internals, dom::Document&) -> Native { return internals.string(""); });
+    document_getter(in, *document, "referrer", [](Realm::Internals& internals, dom::Document& d) -> Native {
+        Realm::Internals const& main = internals.main_world();
+        return internals.string(&d == main.document ? main.referrer : std::string());
+    });
     // document.domain (HTML §7.1.3): the effective domain of the document's
     // origin, and setting it to its own host or a suffix of it that is not a
     // public suffix, after which the document is same origin-domain only with
@@ -1430,7 +1444,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
                 internals.console("warn", "document.write on a document no window shows is not supported; the text was dropped");
                 return js::Value::undefined();
             }
-            if (internals.parser_aborted)
+            if (internals.parser_aborted || internals.ignores_opens())
                 return js::Value::undefined();
             if (internals.active_parser) {
                 internals.active_parser->insert_input(decode_utf8(text));
@@ -1458,9 +1472,20 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         if (d.xml)
             return internals.throw_dom_exception("InvalidStateError", "An XML document cannot be opened for writing.");
         Realm::Internals& page = internals.main_world();
-        if (&d == page.document && !page.active_parser && !page.parser_aborted) {
+        if (&d == page.document && !page.active_parser && !page.parser_aborted && !page.ignores_opens()) {
             js::Interpreter::RealmScope const inside(page.interpreter, page.realm_record);
+            // One of another origin may not, whatever document.domain says.
+            if (Realm::Internals* const entered = page.agent.entry_realm;
+                entered != nullptr && !same_origin(document_origin(entered->main_world()), document_origin(page)))
+                return internals.throw_dom_exception("SecurityError", "Failed to execute 'open' on 'Document': the document is of another origin.");
             top_layer_removed(d); // what was open goes with the old contents
+            // Nor does its window go on to another document.
+            if (page.holder != nullptr) {
+                page.holder->frame_navigations.erase(page.frame_element);
+                for (ChildFrame& listed : page.holder->child_frames)
+                    listed.opened_by_script = listed.opened_by_script || listed.container == page.frame_element;
+                page.holder->load_settled();
+            }
             open_scripted_parser(page);
         }
         return js::Value::object(internals.wrap(d));

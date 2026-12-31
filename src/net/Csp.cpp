@@ -549,6 +549,10 @@ void ContentSecurityPolicy::add_policy(Policy policy)
             m_upgrade_insecure = true;
         if (Directive const* sandbox = policy.find("sandbox")) {
             m_sandboxed = true;
+            std::string words;
+            for (auto const& word : sandbox->values)
+                words += (words.empty() ? "" : " ") + std::string(word);
+            m_sandbox_directives.push_back(std::move(words));
             bool scripts = false;
             bool forms = false;
             bool downloads = false;
@@ -780,6 +784,29 @@ bool origin_agent_cluster_of(std::vector<Header> const& headers)
     return value && token_of(*value) == "?1";
 }
 
+std::string referrer_policy_of(std::vector<Header> const& headers)
+{
+    static constexpr std::string_view known[] = { "no-referrer", "no-referrer-when-downgrade", "same-origin", "origin", "strict-origin",
+        "origin-when-cross-origin", "strict-origin-when-cross-origin", "unsafe-url" };
+    std::string found;
+    for (Header const& header : headers) {
+        if (!ascii_ci_equals(header.name, "referrer-policy"))
+            continue;
+        std::string token;
+        for (std::size_t i = 0; i <= header.value.size(); ++i) {
+            char const c = i < header.value.size() ? header.value[i] : ',';
+            if (c == ',') {
+                if (std::find(std::begin(known), std::end(known), token) != std::end(known))
+                    found = token;
+                token.clear();
+            } else if (c != ' ' && c != '\t') {
+                token += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
+            }
+        }
+    }
+    return found;
+}
+
 OpenerPolicy opener_policy_of(std::vector<Header> const& headers)
 {
     std::optional<std::string_view> value = single_header(headers, "cross-origin-opener-policy");
@@ -833,6 +860,8 @@ RequestGuard ContentSecurityPolicy::guard(ResourceKind kind, std::string nonce, 
 {
     RequestGuard guard;
     guard.upgrade_insecure = m_upgrade_insecure;
+    if (kind == ResourceKind::Subdocument)
+        guard.referrer = m_navigation_referrer;
     if (no_cors_kind(kind) && !m_document_url.scheme.empty()) {
         guard.response_refusal = [client = m_document_url, policy = m_embedder, navigation = kind == ResourceKind::Subdocument](
                                      Url const& url, std::vector<Header> const& headers) {

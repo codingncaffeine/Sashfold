@@ -63,6 +63,31 @@ html/browsers/origin/api/origin-from-hyperlinkelementutils.window.html
 	Origin.from(<area href="ws://ws.example">) returns a tuple origin.
 	Origin.from(<area href="wss://wss.example">) returns a tuple origin.
 	Origin.from(<area>) throws.
+	Origin.from(MathML <a href="about:blank">) returns an opaque origin.
+	Origin.from(MathML <a href="blob:https://example.com/some-guid">) returns a tuple origin.
+	Origin.from(MathML <a href="blob:weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(MathML <a href="blob:weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(MathML <a href="data:text/plain,opaque">) returns an opaque origin.
+	Origin.from(MathML <a href="ftp://example.com/">) returns a tuple origin.
+	Origin.from(MathML <a href="ftp://ftp.example">) returns a tuple origin.
+	Origin.from(MathML <a href="http://site.example">) returns a tuple origin.
+	Origin.from(MathML <a href="http://sub.site.example">) returns a tuple origin.
+	Origin.from(MathML <a href="https://127.0.0.1/">) returns a tuple origin.
+	Origin.from(MathML <a href="https://[::1]/">) returns a tuple origin.
+	Origin.from(MathML <a href="https://example.com/path?query#fragment">) returns a tuple origin.
+	Origin.from(MathML <a href="https://has.a.port:1234/and/path">) returns a tuple origin.
+	Origin.from(MathML <a href="https://site.example">) returns a tuple origin.
+	Origin.from(MathML <a href="https://site.example:123">) returns a tuple origin.
+	Origin.from(MathML <a href="https://sub.site.example">) returns a tuple origin.
+	Origin.from(MathML <a href="https://sub.site.example:123">) returns a tuple origin.
+	Origin.from(MathML <a href="https://trailing.slash/">) returns a tuple origin.
+	Origin.from(MathML <a href="https://user:pass@site.example">) returns a tuple origin.
+	Origin.from(MathML <a href="https://xn--mlauted-m2a.example">) returns a tuple origin.
+	Origin.from(MathML <a href="https://ümlauted.example">) returns a tuple origin.
+	Origin.from(MathML <a href="weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(MathML <a href="weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(MathML <a href="ws://ws.example">) returns a tuple origin.
+	Origin.from(MathML <a href="wss://wss.example">) returns a tuple origin.
 	Origin.from(MathML <a>) throws.
 	Origin.from(SVG <a href="about:blank">) returns an opaque origin.
 	Origin.from(SVG <a href="blob:https://example.com/some-guid">) returns a tuple origin.
@@ -123,8 +148,10 @@ html/browsers/origin/api/origin-from-messageevent-opaque.window.html
 	Origin.from(MessageEvent) returns the same opaque origin for each message from a sandboxed frame.
 html/browsers/origin/api/origin-from-messageevent.window.html
 	Constructed `MessageEvent` objects have no real origins.
+	Origin.from(MessageEvent) returns a tuple origin for cross-origin windows.
 	Origin.from(MessageEvent) returns a tuple origin for messages from cross-origin frames.
 	Origin.from(MessageEvent) returns a tuple origin for messages from same-origin frames.
+	Origin.from(MessageEvent) returns a tuple origin for same-origin windows.
 	Origin.from(MessageEvent) returns an opaque origin for messages from sandboxed frames.
 html/browsers/origin/api/origin-from-origin.any.html
 	Origin.from(Origin.from("about:blank")) is an opaque origin.
@@ -210,8 +237,10 @@ html/browsers/origin/api/origin-from-url.any.html
 	Origin.from("wss://wss.example") is a tuple origin.
 html/browsers/origin/api/origin-from-window.window.html
 	Origin.from(Window) returns a tuple origin for same-origin frames.
+	Origin.from(Window) returns a tuple origin for same-origin windows.
 	Origin.from(Window) returns an opaque origin for a data URL source.
 	Origin.from(Window) throws for cross-origin frames.
+	Origin.from(Window) throws for cross-origin windows.
 	Origin.from(Window) throws for sandboxed frames.
 	Origin.from(window) returns a tuple origin.
 html/browsers/origin/api/origin-from-worker.window.html
@@ -244,10 +273,110 @@ html/browsers/origin/cross-origin-objects/cross-origin-objects-function-name.htm
 	Cross-origin Location `replace` method has correct 'name'
 	Cross-origin Window accessors have correct 'name'
 	Cross-origin Window methods have correct 'name'
+html/browsers/origin/cross-origin-objects/cross-origin-objects-on-new-window.html
+	Cross-origin object identity preserved across document.domain
 html/browsers/origin/cross-origin-objects/cross-origin-objects.html
+	A and B jointly observe the same identity for cross-origin Window and Location (cross-origin)
+	A and B jointly observe the same identity for cross-origin Window and Location (cross-site)
+	A and B jointly observe the same identity for cross-origin Window and Location (same-origin + document.domain)
 	Basic sanity-checking (cross-origin)
 	Basic sanity-checking (cross-site)
 	Basic sanity-checking (same-origin + document.domain)
+	Can only enumerate safelisted enumerable properties (cross-origin)
+	Can only enumerate safelisted enumerable properties (cross-site)
+	Can only enumerate safelisted enumerable properties (same-origin + document.domain)
+	Cross-origin Window accessors get local Function.prototype (cross-origin)
+	Cross-origin Window accessors get local Function.prototype (cross-site)
+	Cross-origin Window accessors get local Function.prototype (same-origin + document.domain)
+	Cross-origin functions get local Function.prototype (cross-origin)
+	Cross-origin functions get local Function.prototype (cross-site)
+	Cross-origin functions get local Function.prototype (same-origin + document.domain)
+	LegacyLenientThis behavior (cross-origin)
+	LegacyLenientThis behavior (cross-site)
+	LegacyLenientThis behavior (same-origin + document.domain)
+	Only certain properties are accessible cross-origin (cross-origin)
+	Only certain properties are accessible cross-origin (cross-site)
+	Only certain properties are accessible cross-origin (same-origin + document.domain)
+	Resolving a promise with a cross-origin location should work (cross-origin)
+	Resolving a promise with a cross-origin location should work (cross-site)
+	Resolving a promise with a cross-origin location should work (same-origin + document.domain)
+	Resolving a promise with a cross-origin window with a 'then' subframe should work (cross-origin)
+	Resolving a promise with a cross-origin window with a 'then' subframe should work (cross-site)
+	Resolving a promise with a cross-origin window with a 'then' subframe should work (same-origin + document.domain)
+	Resolving a promise with a cross-origin window without a 'then' subframe should work (cross-origin)
+	Resolving a promise with a cross-origin window without a 'then' subframe should work (cross-site)
+	Resolving a promise with a cross-origin window without a 'then' subframe should work (same-origin + document.domain)
+	Same-origin observers get different accessors for cross-origin Location (cross-origin)
+	Same-origin observers get different accessors for cross-origin Location (cross-site)
+	Same-origin observers get different accessors for cross-origin Location (same-origin + document.domain)
+	Same-origin observers get different accessors for cross-origin Window (cross-origin)
+	Same-origin observers get different accessors for cross-origin Window (cross-site)
+	Same-origin observers get different accessors for cross-origin Window (same-origin + document.domain)
+	Same-origin observers get different functions for cross-origin objects (cross-origin)
+	Same-origin observers get different functions for cross-origin objects (cross-site)
+	Same-origin observers get different functions for cross-origin objects (same-origin + document.domain)
+	[[DefineOwnProperty]] Should throw for cross-origin objects (cross-origin)
+	[[DefineOwnProperty]] Should throw for cross-origin objects (cross-site)
+	[[DefineOwnProperty]] Should throw for cross-origin objects (same-origin + document.domain)
+	[[Delete]] Should throw on cross-origin objects (cross-origin)
+	[[Delete]] Should throw on cross-origin objects (cross-site)
+	[[Delete]] Should throw on cross-origin objects (same-origin + document.domain)
+	[[GetOwnProperty]] - Properties on cross-origin objects should be reported |own| (cross-origin)
+	[[GetOwnProperty]] - Properties on cross-origin objects should be reported |own| (cross-site)
+	[[GetOwnProperty]] - Properties on cross-origin objects should be reported |own| (same-origin + document.domain)
+	[[GetOwnProperty]] - Property descriptors for cross-origin properties should be set up correctly (cross-origin)
+	[[GetOwnProperty]] - Property descriptors for cross-origin properties should be set up correctly (cross-site)
+	[[GetOwnProperty]] - Property descriptors for cross-origin properties should be set up correctly (same-origin + document.domain)
+	[[GetOwnProperty]] - Should be able to get a property descriptor for an indexed property only if it corresponds to a child window. (cross-origin)
+	[[GetOwnProperty]] - Should be able to get a property descriptor for an indexed property only if it corresponds to a child window. (cross-site)
+	[[GetOwnProperty]] - Should be able to get a property descriptor for an indexed property only if it corresponds to a child window. (same-origin + document.domain)
+	[[GetOwnProperty]] - Subframe named 'then' should shadow the default 'then' value (cross-origin)
+	[[GetOwnProperty]] - Subframe named 'then' should shadow the default 'then' value (cross-site)
+	[[GetOwnProperty]] - Subframe named 'then' should shadow the default 'then' value (same-origin + document.domain)
+	[[GetOwnProperty]] - Subframes should be visible cross-origin only if their names don't match the names of cross-origin-exposed IDL properties (cross-origin)
+	[[GetOwnProperty]] - Subframes should be visible cross-origin only if their names don't match the names of cross-origin-exposed IDL properties (cross-site)
+	[[GetOwnProperty]] - Subframes should be visible cross-origin only if their names don't match the names of cross-origin-exposed IDL properties (same-origin + document.domain)
+	[[GetPrototypeOf]] should return null (cross-origin)
+	[[GetPrototypeOf]] should return null (cross-site)
+	[[GetPrototypeOf]] should return null (same-origin + document.domain)
+	[[IsExtensible]] should return true for cross-origin objects (cross-origin)
+	[[IsExtensible]] should return true for cross-origin objects (cross-site)
+	[[IsExtensible]] should return true for cross-origin objects (same-origin + document.domain)
+	[[OwnPropertyKeys]] should not reorder where 'then' appears if it's a named subframe, nor add another copy of 'then' (cross-origin)
+	[[OwnPropertyKeys]] should not reorder where 'then' appears if it's a named subframe, nor add another copy of 'then' (cross-site)
+	[[OwnPropertyKeys]] should not reorder where 'then' appears if it's a named subframe, nor add another copy of 'then' (same-origin + document.domain)
+	[[OwnPropertyKeys]] should place the symbols after the property names after the subframe indices (cross-origin)
+	[[OwnPropertyKeys]] should place the symbols after the property names after the subframe indices (cross-site)
+	[[OwnPropertyKeys]] should place the symbols after the property names after the subframe indices (same-origin + document.domain)
+	[[OwnPropertyKeys]] should return all properties from cross-origin objects (cross-origin)
+	[[OwnPropertyKeys]] should return all properties from cross-origin objects (cross-site)
+	[[OwnPropertyKeys]] should return all properties from cross-origin objects (same-origin + document.domain)
+	[[OwnPropertyKeys]] should return the right symbol-named properties for cross-origin objects (cross-origin)
+	[[OwnPropertyKeys]] should return the right symbol-named properties for cross-origin objects (cross-site)
+	[[OwnPropertyKeys]] should return the right symbol-named properties for cross-origin objects (same-origin + document.domain)
+	[[PreventExtensions]] should return false cross-origin objects (cross-origin)
+	[[PreventExtensions]] should return false cross-origin objects (cross-site)
+	[[PreventExtensions]] should return false cross-origin objects (same-origin + document.domain)
+	[[SetPrototypeOf]] should return false (cross-origin)
+	[[SetPrototypeOf]] should return false (cross-site)
+	[[SetPrototypeOf]] should return false (same-origin + document.domain)
+	proto setter |call| on cross-origin Location with null (function set __proto__() { [native code] }, C)
+	proto setter |call| on cross-origin Location with null (function set __proto__() { [native code] }, E)
+	proto setter |call| on cross-origin Location with null (function set __proto__() { [native code] }, G)
+	proto setter |call| on cross-origin Location with null (function(p) { Object.setPrototypeOf(this, p); }, C)
+	proto setter |call| on cross-origin Location with null (function(p) { Object.setPrototypeOf(this, p); }, E)
+	proto setter |call| on cross-origin Location with null (function(p) { Object.setPrototypeOf(this, p); }, G)
+	proto setter |call| on cross-origin Window with null (function set __proto__() { [native code] }, C)
+	proto setter |call| on cross-origin Window with null (function set __proto__() { [native code] }, E)
+	proto setter |call| on cross-origin Window with null (function set __proto__() { [native code] }, G)
+	proto setter |call| on cross-origin Window with null (function(p) { Object.setPrototypeOf(this, p); }, C)
+	proto setter |call| on cross-origin Window with null (function(p) { Object.setPrototypeOf(this, p); }, E)
+	proto setter |call| on cross-origin Window with null (function(p) { Object.setPrototypeOf(this, p); }, G)
+	{}.toString.call() does the right thing on cross-origin objects (cross-origin)
+	{}.toString.call() does the right thing on cross-origin objects (cross-site)
+	{}.toString.call() does the right thing on cross-origin objects (same-origin + document.domain)
+html/browsers/origin/cross-origin-objects/location-properties-smoke-test.window.html
+	Verifying that cross-origin access of '' is restricted
 html/browsers/origin/cross-origin-objects/window-location-and-location-href-cross-realm-set.html
 	Cross-origin location.href getter throws SecurityError in lexical realm
 	Cross-origin location.href setter throws TypeError in lexical realm on invalid |this| value
@@ -262,15 +391,448 @@ html/browsers/origin/cross-origin-objects/window-location-and-location-href-cros
 	Same-origin window.location` setter throws TypeError in holder's realm on non-coercible URL argument
 html/browsers/origin/inheritance/about-blank-iframe.html
 	about:blank in child browsing context aliases security origin
+html/browsers/origin/inheritance/about-blank-window.html
+	about:blank in auxiliary browsing context aliases security origin
 html/browsers/origin/inheritance/about-srcdoc.html
 	about:srcdoc aliases security origin
+html/browsers/origin/inheritance/document-write.https.window.html
+	document.open() do not make the callee's origin to alias the caller's one
 html/browsers/origin/inheritance/javascript-url.html
 	javascript: aliases security origin
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-no-child-bad-subdomain.sub.https.html
+	"": frame insertion
+	"": originAgentCluster must equal false
+	"": setting document.domain must give sync access
+	""?1"": frame insertion
+	""?1"": originAgentCluster must equal false
+	""?1"": setting document.domain must give sync access
+	"(?1)": frame insertion
+	"(?1)": originAgentCluster must equal false
+	"(?1)": setting document.domain must give sync access
+	"1": frame insertion
+	"1": originAgentCluster must equal false
+	"1": setting document.domain must give sync access
+	"?0": frame insertion
+	"?0": originAgentCluster must equal false
+	"?0": setting document.domain must give sync access
+	"?2": frame insertion
+	"?2": originAgentCluster must equal false
+	"?2": setting document.domain must give sync access
+	"true": frame insertion
+	"true": originAgentCluster must equal false
+	"true": setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-no-child-yes-port.sub.https.html
+	child: originAgentCluster must equal true
+	messageerror event must occur
+	parent: originAgentCluster must equal false
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-no-child-yes-same.sub.https.html
+	child: originAgentCluster must equal false
+	parent: originAgentCluster must equal false
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-no-child-yes-subdomain-with-redirect.sub.https.html
+	child: originAgentCluster must equal true
+	messageerror event must occur
+	parent: originAgentCluster must equal false
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-no-child-yes-subdomain.sub.https.html
+	child: originAgentCluster must equal true
+	messageerror event must occur
+	parent: originAgentCluster must equal false
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-no-child-yeswithparams-subdomain.sub.https.html
+	child: originAgentCluster must equal true
+	messageerror event must occur
+	parent: originAgentCluster must equal false
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-yes-child-no-port.sub.https.html
+	child: originAgentCluster must equal false
+	messageerror event must occur
+	parent: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-yes-child-no-same.sub.https.html
+	child: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-yes-child-no-subdomain.sub.https.html
+	child: originAgentCluster must equal false
+	messageerror event must occur
+	parent: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-yes-child-yes-port.sub.https.html
+	child: originAgentCluster must equal true
+	messageerror event must occur
+	parent: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-yes-child-yes-same.sub.https.html
+	child: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/1-iframe/parent-yes-child-yes-subdomain.sub.https.html
+	child: originAgentCluster must equal true
+	messageerror event must occur
+	parent: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-no-child1-no-subdomain-child2-yes-subdomain.sub.https.html
+	Parent to child1: setting document.domain must give sync access
+	Parent to child2: setting document.domain must give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal false
+	parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-no-child1-no-subdomain-child2-yes-subdomainport.sub.https.html
+	Parent to child1: setting document.domain must give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-no-child1-no-subdomain1-child2-yes-subdomain2.sub.https.html
+	Parent to child1: setting document.domain must give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-no-child1-yes-subdomain-child2-no-port.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: setting document.domain must give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal false
+	parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-no-child1-yes-subdomain-child2-no-subdomain.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-no-subdomain-child2-no-subdomain.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal false
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-no-subdomain-child2-no-subdomain2.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal false
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-no-subdomain-child2-yes-subdomain.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal false
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-no-subdomain-child2-yes-subdomain2.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-no-subdomain-child2-yes-subdomainport.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal false
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-yes-subdomain-child2-no-port.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal false
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-yes-subdomain-child2-no-subdomain.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-yes-subdomain-child2-yes-subdomain.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: setting document.domain must give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: setting document.domain must give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-yes-subdomain-child2-yes-subdomain2.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/2-iframes/parent-yes-child1-yes-subdomain-child2-yes-subdomainport.sub.https.html
+	Parent to child1: messageerror event must occur
+	Parent to child1: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	child1 to child2: messageerror event must occur
+	child1 to child2: setting document.domain must not give sync access
+	child1: originAgentCluster must equal true
+	child2 to child1: messageerror event must occur
+	child2 to child1: setting document.domain must not give sync access
+	child2: originAgentCluster must equal true
+	parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/about-blank.https.sub.html
+	about:blank to child2: messageerror event must occur
+	about:blank to child2: setting document.domain must not give sync access
+	about:blank: originAgentCluster must equal true
+	child2 to about:blank: messageerror event must occur
+	child2 to about:blank: setting document.domain must not give sync access
+	child2: originAgentCluster must equal false
+	parent to about:blank: setting document.domain must give sync access
+	parent: originAgentCluster must equal true
 html/browsers/origin/origin-keyed-agent-clusters/document-domain.sub.https.html
+	Having an origin-keyed subdomain child try to set document.domain must not change the document.domain value it sees
+	Setting document.domain must not change same-originness
 	The registrable domain suffix check must happen before the bail-out
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/cross-origin-isolated.sub.https.html
+	child: originAgentCluster must equal true
+	self: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/csp-sandbox-yes.https.html
+	originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/data-to-javascript-no.https.html
+	originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/data-to-javascript-yes.https.html
+	originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/data-url-no.https.html
+	data: URL child: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/data-url-yes.https.html
+	data: URL child: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/javascript-url-no.https.html
+	data: URL child: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/javascript-url-yes.https.html
+	data: URL child: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/removed-iframe.sub.https.html
+	Removing the iframe does not change originAgentCluster
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/sandboxed-iframe-no.https.html
+	originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/sandboxed-iframe-yes.https.html
+	originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/sandboxed-same-origin-iframe-no.https.html
+	originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/sandboxed-same-origin-iframe-yes.https.html
+	originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases/two-sandboxed-iframes.https.html
+	Sending a WebAssembly.Module between two sandboxed iframes must fire messageerror
+html/browsers/origin/origin-keyed-agent-clusters/going-back.sub.https.html
+	After back: parent to child1: messageerror event must occur
+	After back: parent to child1: setting document.domain must not give sync access
+	After back: parent to child2: messageerror event must occur
+	After back: parent to child2: setting document.domain must not give sync access
+	After navigation: parent to child2: messageerror event must occur
+	After navigation: parent to child2: setting document.domain must not give sync access
+	Before navigation: parent to child1: messageerror event must occur
+	Before navigation: parent to child1: setting document.domain must not give sync access
+	Going back in history (navigating back the first iframe)
+	Inserting a second iframe
+	Navigation
+	child1 to child2: setting document.domain must give sync access
+	child2 to child1: setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-no-1-no-same-2-yes-port.sub.https.html
+	After: parent to child: messageerror event must occur
+	After: parent to child: setting document.domain must not give sync access
+	Before: parent to child: setting document.domain must give sync access
+	Navigation
+	after child: originAgentCluster must equal true
+	after parent: originAgentCluster must equal false
+	before child: originAgentCluster must equal false
+	before parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-no-1-no-same-2-yes-subdomain.sub.https.html
+	After: parent to child: messageerror event must occur
+	After: parent to child: setting document.domain must not give sync access
+	Before: parent to child: setting document.domain must give sync access
+	Navigation
+	after child: originAgentCluster must equal true
+	after parent: originAgentCluster must equal false
+	before child: originAgentCluster must equal false
+	before parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-no-1-no-subdomain-2-yes-subdomain.sub.https.html
+	After: parent to child: setting document.domain must give sync access
+	Before: parent to child: setting document.domain must give sync access
+	Navigation
+	after child: originAgentCluster must equal false
+	after parent: originAgentCluster must equal false
+	before child: originAgentCluster must equal false
+	before parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-no-1-no-subdomain-2-yes-subdomain2.sub.https.html
+	After: parent to child: messageerror event must occur
+	After: parent to child: setting document.domain must not give sync access
+	Before: parent to child: setting document.domain must give sync access
+	Navigation
+	after child: originAgentCluster must equal true
+	after parent: originAgentCluster must equal false
+	before child: originAgentCluster must equal false
+	before parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-no-1-subdomain-yes-2-subdomain2-no.sub.https.html
+	After: parent to child: setting document.domain must give sync access
+	Before: parent to child: messageerror event must occur
+	Before: parent to child: setting document.domain must not give sync access
+	Navigation
+	after child: originAgentCluster must equal false
+	after parent: originAgentCluster must equal false
+	before child: originAgentCluster must equal true
+	before parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-no-1-yes-subdomain-2-no-subdomain.sub.https.html
+	After: parent to child: messageerror event must occur
+	After: parent to child: setting document.domain must not give sync access
+	Before: parent to child: messageerror event must occur
+	Before: parent to child: setting document.domain must not give sync access
+	Navigation
+	after child: originAgentCluster must equal true
+	after parent: originAgentCluster must equal false
+	before child: originAgentCluster must equal true
+	before parent: originAgentCluster must equal false
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-yes-1-no-same-2-no-port.sub.https.html
+	After: parent to child: messageerror event must occur
+	After: parent to child: setting document.domain must not give sync access
+	Before: parent to child: setting document.domain must give sync access
+	Navigation
+	after child: originAgentCluster must equal false
+	after parent: originAgentCluster must equal true
+	before child: originAgentCluster must equal true
+	before parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation/parent-yes-1-no-same-2-no-subdomain.sub.https.html
+	After: parent to child: messageerror event must occur
+	After: parent to child: setting document.domain must not give sync access
+	Before: parent to child: setting document.domain must give sync access
+	Navigation
+	after child: originAgentCluster must equal false
+	after parent: originAgentCluster must equal true
+	before child: originAgentCluster must equal true
+	before parent: originAgentCluster must equal true
+html/browsers/origin/origin-keyed-agent-clusters/insecure-http.sub.html
+	child: originAgentCluster must equal false
+	parent: originAgentCluster must equal false
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-no-openee-yes-port.sub.https.html
+	messageerror event must occur
+	openee: originAgentCluster must equal true
+	opener: originAgentCluster must equal false
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-no-openee-yes-same.sub.https.html
+	message event must occur
+	openee: originAgentCluster must equal false
+	opener: originAgentCluster must equal false
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-no-openee-yes-subdomain.sub.https.html
+	messageerror event must occur
+	openee: originAgentCluster must equal true
+	opener: originAgentCluster must equal false
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-yes-openee-no-port.sub.https.html
+	messageerror event must occur
+	openee: originAgentCluster must equal false
+	opener: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-yes-openee-no-same.sub.https.html
+	message event must occur
+	openee: originAgentCluster must equal true
+	opener: originAgentCluster must equal true
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-yes-openee-no-subdomain.sub.https.html
+	messageerror event must occur
+	openee: originAgentCluster must equal false
+	opener: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-yes-openee-yes-port.sub.https.html
+	messageerror event must occur
+	openee: originAgentCluster must equal true
+	opener: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-yes-openee-yes-same.sub.https.html
+	message event must occur
+	openee: originAgentCluster must equal true
+	opener: originAgentCluster must equal true
+	setting document.domain must give sync access
+html/browsers/origin/origin-keyed-agent-clusters/popups/opener-yes-openee-yes-subdomain.sub.https.html
+	messageerror event must occur
+	openee: originAgentCluster must equal true
+	opener: originAgentCluster must equal true
+	setting document.domain must not give sync access
+html/browsers/origin/origin-keyed-agent-clusters/regression-1399759.https.sub.html?pipe=header(Origin-Agent-Cluster,%3F0)
+	Check that about:srcdoc navigation does not follow about:blank rules.
+html/browsers/origin/origin-keyed-agent-clusters/regression-1399759.https.sub.html?pipe=header(Origin-Agent-Cluster,%3F1)
+	Check that about:srcdoc navigation does not follow about:blank rules.
+html/browsers/origin/origin-keyed-agent-clusters/removing-iframes.sub.https.html
+	Before: messageerror event must occur
+	Before: setting document.domain must not give sync access
+	Parent to child2: messageerror event must occur
+	Parent to child2: setting document.domain must not give sync access
+	Parent to child3: messageerror event must occur
+	Parent to child3: setting document.domain must not give sync access
+	Remove the iframe and insert new ones
+	child1: originAgentCluster must equal false
+	child2 to child3: setting document.domain must give sync access
+	child2: originAgentCluster must equal false
+	child3 to child2: setting document.domain must give sync access
+	child3: originAgentCluster must equal false
+	parent: originAgentCluster must equal true
 html/browsers/origin/origin-of-data-document.html
 	The origin of a 'data:' document in a frame is opaque.
 html/browsers/origin/relaxing-the-same-origin-restriction/document_domain.html
+	XMLHttpRequest's response document
 	basics
 	current document
 	new Document()
@@ -290,11 +852,14 @@ html/browsers/origin/relaxing-the-same-origin-restriction/document_domain_access
 html/browsers/origin/relaxing-the-same-origin-restriction/document_domain_setter.html
 	failed setting of document.domain
 	failed setting of document.domain for documents without browsing context
+	same-origin-domain iframe
 html/browsers/origin/relaxing-the-same-origin-restriction/document_domain_setter_srcdoc.html
 	srcdoc can access when parent modifies 'document.domain'.
 	srcdoc can access with no 'document.domain' modification.
 	srcdoc can access with valid 'document.domain'.
 html/browsers/origin/relaxing-the-same-origin-restriction/sandboxed-document_domain.html
+	Sandboxed document.domain
 	Sandboxed document.domain 1
 	Sandboxed document.domain 2
 	Sandboxed document.domain 3
+	Sandboxed document.domain 4

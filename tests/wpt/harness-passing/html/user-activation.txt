@@ -11,20 +11,38 @@ html/user-activation/chained-setTimeout.html
 	Call-depth=3: after-click activation states are true
 	Call-depth=3: initial activation states are false
 	Chained setTimeout test
+html/user-activation/detached-iframe.html
+	navigator.userActivation retains state even if global is removed
+html/user-activation/navigate-to-sameorigin.html
+	User activation propagation across a same-origin navigation
+html/user-activation/navigation-state-reset-crossorigin.sub.html
+	Post-navigation state reset.
+html/user-activation/navigation-state-reset-sameorigin.html
+	Post-navigation state reset.
 html/user-activation/no-activation-thru-escape-key.html
 	'Escape' key doesn't activate a page.
 html/user-activation/propagation-crossorigin.sub.html
+	Child1 frame final state
 	Child1 frame initial state
+	Child2 frame final state
 	Child2 frame initial state
+	Grand child frame final state
 	Grandchild frame initial state
+	Parent frame final state
 	Parent frame initial state
+	Propagation test
 html/user-activation/propagation-same-and-cross-origin.sub.html
 	Check Initial states of user activation are all false
 	Check that activating a same-origin navigable doesn't activate a cross origin navigable
 html/user-activation/propagation-sameorigin.html
+	Child1 frame final state
 	Child1 frame initial state
+	Child2 frame final state
 	Child2 frame initial state
+	Grand child frame final state
 	Grandchild frame initial state
+	Parent frame final state
 	Parent frame initial state
+	Propagation test
 html/user-activation/user-activation-interface.html
 	navigator.userActivation shows correct states before/after a click

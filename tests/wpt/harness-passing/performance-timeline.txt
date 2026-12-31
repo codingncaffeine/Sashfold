@@ -76,6 +76,8 @@ performance-timeline/navigation-id-detached-frame.tentative.html
 	The navigation_id getter does not crash a window of detached frame
 performance-timeline/not-clonable.html
 	Test that a postMessage of a performance entry fails
+performance-timeline/not-restored-reasons/performance-navigation-timing-navigation-failure.tentative.window.html
+	Ensure that navigation failure blocks bfcache and gets recorded.
 performance-timeline/observer-buffered-false.any.html
 	PerformanceObserver without buffered flag set to false cannot see past entries.
 performance-timeline/performanceentry-tojson.any.html
@@ -86,6 +88,8 @@ performance-timeline/po-disconnect.any.html
 	An observer disconnected after a mark must not have its callback invoked
 	disconnected callbacks must not be invoked
 	disconnecting an unconnected observer is a no-op
+performance-timeline/po-entries-sort.any.html
+	getEntries, getEntriesByType, getEntriesByName sort order
 performance-timeline/po-getentries.any.html
 	getEntries, getEntriesByType and getEntriesByName work
 performance-timeline/po-mark-measure.any.html
@@ -112,5 +116,8 @@ performance-timeline/supportedEntryTypes.any.html
 	supportedEntryTypes exists and returns entries in alphabetical order
 performance-timeline/timing-removed-iframe.html
 	Test that a removed iframe which timing is accessed does not crash the renderer.
+performance-timeline/webtiming-resolution.any.html
+	Verifies the resolution of entry.startTime is at least 5 microseconds.
+	Verifies the resolution of performance.now() is at least 5 microseconds.
 performance-timeline/worker-with-performance-observer.html
 	Worker: Test Performance Observer inside a worker.

@@ -27,16 +27,25 @@ fs/FileSystemBaseHandle-isSameEntry.https.any.html
 	isSameEntry with a file handle that was just cloned via postMessage
 	isSameEntry with a root directory handle that was just cloned via postMessage
 fs/FileSystemBaseHandle-postMessage-Error.https.window.html
+	Fail to send messages to  a sandboxed window.
 	Fail to send messages to a data URI iframe.
 fs/FileSystemBaseHandle-postMessage-MessagePort-frames.https.window.html
 	Send and receive messages using a message port in a blob iframe.
 	Send and receive messages using a message port in an iframe srcdoc.
+fs/FileSystemBaseHandle-postMessage-MessagePort-windows.https.window.html
+	Send and receive messages using a message port in a blob window.
+	Send and receive messages using a message port in a same origin window.
+	Send and receive messages using a message port in a sandboxed same origin window.
 fs/FileSystemBaseHandle-postMessage-MessagePort-workers.https.window.html
 	Send and receive messages using a message port in a dedicated worker.
 	Send and receive messages using a message port in a shared  worker.
 fs/FileSystemBaseHandle-postMessage-frames.https.window.html
 	Send and receive messages using a blob iframe.
 	Send and receive messages using an iframe srcdoc.
+fs/FileSystemBaseHandle-postMessage-windows.https.window.html
+	Send and receive messages using a blob window.
+	Send and receive messages using a same origin window.
+	Send and receive messages using a sandboxed same origin window.
 fs/FileSystemBaseHandle-postMessage-workers.https.window.html
 	Send and receive messages using a dedicated worker.
 	Send and receive messages using a shared worker.
@@ -284,5 +293,8 @@ fs/idlharness.https.any.html
 fs/opaque-origin.https.window.html
 	FileSystemDirectoryHandle must be defined for data URI iframes.
 	navigator.storage.getDirectory() must reject in a sandboxed iframe.
+	navigator.storage.getDirectory() must reject in a sandboxed opened window.
+fs/opfs-shared-worker-coep.https.window.html
+	SharedWorker served with COOP/COEP headers can use OPFS
 fs/root-name.https.any.html
 	getDirectory returns a directory whose name is the empty string

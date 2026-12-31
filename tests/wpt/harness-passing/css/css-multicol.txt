@@ -1003,6 +1003,12 @@ css/css-multicol/extremely-tall-multicol-with-extremely-tall-child-crash.html
 	No crash or assertion failure.
 css/css-multicol/filter-with-abspos.html
 	Making a container filtered, and then removing an abspos child
+css/css-multicol/getclientrects-000.html
+	horizontal-tb ltr
+	horizontal-tb rtl
+css/css-multicol/getclientrects-001.html
+	horizontal-tb ltr
+	horizontal-tb rtl
 css/css-multicol/getclientrects-002.html
 	#0 height
 	#0 left

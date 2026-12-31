@@ -109,6 +109,8 @@ html/semantics/embedded-content/the-img-element/environment-changes/viewport-cha
 html/semantics/embedded-content/the-img-element/historical-progress-event.window.html
 	<img> does not support ProgressEvent or loadstart/progress/loadend
 	onloadend is not exposed
+html/semantics/embedded-content/the-img-element/image-alternate-no-store.window.html
+	Reassigning the same src value should not trigger an extra image fetch
 html/semantics/embedded-content/the-img-element/image-loading-eager.html
 	Test that images with loading='eager' load immediately regardless of their position with respect to the viewport.
 html/semantics/embedded-content/the-img-element/image-loading-lazy-available.html
@@ -156,6 +158,8 @@ html/semantics/embedded-content/the-img-element/invalid-src.html
 	src="http://["
 html/semantics/embedded-content/the-img-element/invisible-image.html
 	Test that below-viewport invisible images that are not marked loading=lazy still load, and block the window load event
+html/semantics/embedded-content/the-img-element/list-of-available-images-does-not-coalesce-in-flight-requests.sub.tentative.html
+	list of available images does not coalesce in-flight requests
 html/semantics/embedded-content/the-img-element/move-element-and-scroll.html
 	Test that <img> below viewport is not loaded when moved to another document and then scrolled to
 html/semantics/embedded-content/the-img-element/natural-size-orientation.html

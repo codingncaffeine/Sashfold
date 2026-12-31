@@ -429,6 +429,7 @@ struct HistoryEntry {
     std::vector<std::string> csp_report_only_headers;
     // Its Cross-Origin-Embedder-Policy and -Opener-Policy headers, likewise.
     std::vector<net::Header> cross_origin_headers;
+    std::string refresh_header; // where it sends its reader on to, and when
     // The page that led here, or the extension that did: a page loaded
     // again is asked for as it was the first time. Empty: the reader.
     std::string sent_by;

@@ -45,6 +45,9 @@ struct RequestGuard {
     // both from the request's client), where the page's would say a
     // frame's request to its own origin came from across sites.
     std::optional<Url> client;
+    // The Referer a frame's navigation sends, already worked out by the
+    // referrer policy; empty for none, and unset when nothing was said.
+    std::optional<std::string> referrer;
     // Whether that document's origin is no one's (a sandboxed frame's).
     bool client_opaque = false;
     // The page's say on a response before anything uses it — Fetch's
@@ -65,6 +68,9 @@ enum class OpenerPolicy : std::uint8_t { UnsafeNone, SameOriginAllowPopups, Same
 OpenerPolicy opener_policy_of(std::vector<Header> const& headers);
 // Origin-Agent-Cluster (HTML §7.1.2): a structured boolean, true alone asking.
 bool origin_agent_cluster_of(std::vector<Header> const& headers);
+// Referrer-Policy: the last token that names a policy, in lowercase; empty
+// for none.
+std::string referrer_policy_of(std::vector<Header> const& headers);
 // Whether a top-level document with these policies, at this URL, gets a
 // cross-origin isolated agent cluster (HTML §7.1.3.1, "obtain a browsing
 // context group": COOP same-origin with an embedder policy, in a secure context).
@@ -183,7 +189,14 @@ public:
         m_embedder = embedder_policy_of(headers);
         m_opener = opener_policy_of(headers);
         m_wants_own_cluster = origin_agent_cluster_of(headers);
+        m_referrer_policy = referrer_policy_of(headers);
     }
+    // The response's Referrer-Policy, in lowercase: the last it names that
+    // is one; empty for none.
+    std::string const& referrer_policy() const { return m_referrer_policy; }
+    // What the next frame's navigation says of where it comes from, which its
+    // guard carries to the loader.
+    void set_navigation_referrer(std::optional<std::string> referrer) { m_navigation_referrer = std::move(referrer); }
     void set_embedder_policy(EmbedderPolicy policy) { m_embedder = policy; }
     EmbedderPolicy embedder_policy() const { return m_embedder; }
     OpenerPolicy opener_policy() const { return m_opener; }
@@ -194,6 +207,8 @@ public:
     // The sandbox directive, from a header only: scripts and forms are
     // off unless every sandboxing policy allows them.
     bool sandboxed() const { return m_sandboxed; }
+    // The words of each sandbox directive, as an iframe's attribute has them.
+    std::vector<std::string> const& sandbox_directives() const { return m_sandbox_directives; }
     bool sandbox_allows_scripts() const { return !m_sandboxed || m_sandbox_scripts; }
     bool sandbox_allows_forms() const { return !m_sandboxed || m_sandbox_forms; }
     bool sandbox_allows_downloads() const { return !m_sandboxed || m_sandbox_downloads; }
@@ -226,7 +241,10 @@ private:
     EmbedderPolicy m_embedder = EmbedderPolicy::UnsafeNone;
     OpenerPolicy m_opener = OpenerPolicy::UnsafeNone;
     bool m_wants_own_cluster = false;
+    std::string m_referrer_policy;
+    std::optional<std::string> m_navigation_referrer;
     bool m_sandboxed = false;
+    std::vector<std::string> m_sandbox_directives;
     bool m_sandbox_scripts = true;
     bool m_sandbox_forms = true;
     bool m_sandbox_downloads = true;

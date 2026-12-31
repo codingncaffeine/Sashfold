@@ -625,15 +625,12 @@ std::optional<bool> LocationObject::prevent_extensions(js::Interpreter&)
 }
 
 // [[GetOwnProperty]] (HTML §7.10.3.5): to its origin the object's own
-// property, reported configurable when it is one it was made with; to
+// property, those it was made with fixed, as every browser has them; to
 // another, a CrossOriginProperty or the fallback.
 std::optional<std::optional<js::PropertyDescriptor>> LocationObject::get_own_property(js::Interpreter& interpreter, js::PropertyKey const& key)
 {
     if (is_platform_object_same_origin(interpreter, *m_record)) {
-        std::optional<js::PropertyDescriptor> descriptor = target()->get_own_property(key);
-        if (descriptor && is_default_property(key))
-            descriptor->configurable = true;
-        return descriptor;
+        return target()->get_own_property(key);
     }
     if (std::optional<js::PropertyDescriptor> const shown = cross_origin_property(interpreter, key))
         return shown;
@@ -867,7 +864,9 @@ void shape_window_member(Realm::Internals& in, js::PropertyKey const& key)
         bool const replaceable = listed(replaceable_members, name);
         std::uint8_t const accessor_attributes = listed(unforgeable_members, name) ? js::Enumerable : js::Enumerable | js::Configurable;
         constexpr std::uint8_t operation_attributes = js::Writable | js::Enumerable | js::Configurable;
-        bool const shown = find_cross_origin(window_cross_origin, name) != nullptr;
+        CrossOriginProperty const* const known = find_cross_origin(window_cross_origin, name);
+        bool const shown = known != nullptr;
+        bool const set_from_elsewhere = known != nullptr && known->needs_set;
         bool const lenient = name == "onmouseenter" || name == "onmouseleave";
         // window.location's setter forwards to the Location's href.
         bool const forwards_to_href = name == "location";
@@ -877,7 +876,7 @@ void shape_window_member(Realm::Internals& in, js::PropertyKey const& key)
                 if (setter == nullptr && replaceable)
                     setter = accessor_spec(replaceable_setter, 1);
                 global.put_lazy_accessor(key, window_spec(own->lazy_get, shown, lenient, false),
-                    window_spec(setter, shown, lenient, forwards_to_href), realm, accessor_attributes);
+                    window_spec(setter, set_from_elsewhere, lenient, forwards_to_href), realm, accessor_attributes);
             } else {
                 global.put_lazy(key, *window_spec(own->lazy_get, shown, lenient, false), realm, operation_attributes);
             }
@@ -887,7 +886,7 @@ void shape_window_member(Realm::Internals& in, js::PropertyKey const& key)
             if (setter == nullptr && replaceable)
                 setter = interpreter.new_native(*accessor_spec(replaceable_setter, 1), key, js::NativeFunction::Role::Setter, &global);
             getter = getter != nullptr ? guarded(getter, shown, lenient, false) : nullptr;
-            setter = setter != nullptr ? guarded(setter, shown, lenient, forwards_to_href) : nullptr;
+            setter = setter != nullptr ? guarded(setter, set_from_elsewhere, lenient, forwards_to_href) : nullptr;
             global.put_accessor(key, getter, setter, accessor_attributes);
         } else if (js::Interpreter::is_callable(own->value)) {
             js::Value const value = own->value;
@@ -901,7 +900,7 @@ void shape_window_member(Realm::Internals& in, js::PropertyKey const& key)
             js::NativeSpec const* const setter
                 = replaceable ? accessor_spec(replaceable_setter, 1) : name == "status" ? accessor_spec(status_setter, 1) : nullptr;
             global.put_lazy_accessor(key, window_spec(accessor_spec(window_value_getter, 0), shown, lenient, false),
-                window_spec(setter, shown, lenient, forwards_to_href), realm, accessor_attributes);
+                window_spec(setter, set_from_elsewhere, lenient, forwards_to_href), realm, accessor_attributes);
         }
         if (CrossOriginProperty const* const property = find_cross_origin(window_cross_origin, name)) {
             // What the proxy shows another origin is the function itself.

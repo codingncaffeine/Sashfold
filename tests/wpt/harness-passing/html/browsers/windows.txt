@@ -1,6 +1,24 @@
 # The testharness subtests under html/browsers/windows that pass: each test's path, then its passing subtests,
 # one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
 # regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/windows/auxiliary-browsing-contexts/named-lookup-noopener.html
+	Two noopener window.open() calls create separate windows
+	Two rel=noopener <a href> clicks create separate windows
+html/browsers/windows/auxiliary-browsing-contexts/named-lookup-scoped-to-browsing-context-group.html
+	named lookup scoped to browsing context group
+html/browsers/windows/auxiliary-browsing-contexts/no-proactive-swap-when-other-contexts-in-group.html
+	no proactive browsing context group change when other contexts in group
+html/browsers/windows/auxiliary-browsing-contexts/opener-closed.html
+	An auxiliary browsing context should report `null` for `window.opener` when that browsing context is discarded
+html/browsers/windows/auxiliary-browsing-contexts/opener-multiple.html
+	An auxiliary browsing context should be able to open another auxiliary browsing context
+html/browsers/windows/auxiliary-browsing-contexts/opener-noopener.html
+	Auxiliary browsing context created via `window.open` setting `noopener` should report `window.opener` `null`
+html/browsers/windows/auxiliary-browsing-contexts/opener-noreferrer.html
+	Auxiliary browsing context created with `rel="noreferrer"` should report `window.opener` `null`
+html/browsers/windows/auxiliary-browsing-contexts/opener-setter.html
+	Auxiliary browsing context created via `window.open` and setting `window.opener` to `null` should report `window.opener` `null`
+	Auxiliary browsing context created via `window.open` and setting `window.opener` to `test` should report `test`
 html/browsers/windows/auxiliary-browsing-contexts/opener-setter.window.html
 	Setting window.opener to 
 	Setting window.opener to 42
@@ -9,21 +27,72 @@ html/browsers/windows/auxiliary-browsing-contexts/opener-setter.window.html
 	Setting window.opener to function() { return "hi" }
 	Setting window.opener to hi
 	Setting window.opener to undefined
+html/browsers/windows/auxiliary-browsing-contexts/opener.html
+	Browsing context created with `window.open` should report `window.opener`
+	Newly-created auxiliary browsing context should report `window.opener`
+html/browsers/windows/browsing-context-names/choose-_blank-001.html
+	`_blank` should be ASCII case-insensitive
+	window.open into `_blank` should create a new browsing context each time
+html/browsers/windows/browsing-context-names/choose-_blank-002.html
+	Context for opened noreferrer link targeted to "_blank" should not have opener reference
+html/browsers/windows/browsing-context-names/choose-_blank-003.html
+	Context created by link targeting "_blank" should not have opener reference
+html/browsers/windows/browsing-context-names/choose-_current-001.html
+	`_current` and its case variants should be treated as normal, case-sensitive window names
+	window.open into `_current` should create a new browsing context named `_current`
 html/browsers/windows/browsing-context-names/choose-_parent-001.html
 	The parent browsing context must be chosen if the given name is `_parent`
+html/browsers/windows/browsing-context-names/choose-_parent-002.html
+	choosing _parent context: multiple nested contexts
+html/browsers/windows/browsing-context-names/choose-_parent-004.html
+	choosing _parent context should be case-insensitive
 html/browsers/windows/browsing-context-names/choose-_self-001.html
 	The current browsing context must be chosen if the given name is "_self"
+html/browsers/windows/browsing-context-names/choose-_self-002.html
+	choosing _self context should be case-insensitive
+html/browsers/windows/browsing-context-names/choose-_top-001.html
+	Should choose current browsing context for "_top" if current is top
+html/browsers/windows/browsing-context-names/choose-_top-002.html
+	Should choose top browsing context for "_top" if current is not top
+html/browsers/windows/browsing-context-names/choose-_top-003.html
+	choosing _top context should be case-insensitive
 html/browsers/windows/browsing-context-names/choose-default-001.html
+	A browsing context which is opened by window.open() method with '_blank' parameter has empty-string default name
 	A embedded browsing context has empty-string default name
 html/browsers/windows/browsing-context-names/choose-default-002.html
 	The current browsing context must be chosen if the given name is empty string
 html/browsers/windows/browsing-context-names/choose-existing-001.html
 	An existing browsing context must be chosen if the given name is the same as its name
+html/browsers/windows/browsing-context-names/duplicate-name-order.html
+	Duplicate name lookup order
 html/browsers/windows/browsing-context-window.html
 	HTML Test: Newly-Created browsing context Window and `this`
 html/browsers/windows/browsing-context.html
 	Check that browsing context has new, ready HTML document
 	Check that new document nodes extant, empty
+	Check the document properties corresponding to the creator browsing context
+html/browsers/windows/clear-window-name.https.html
+	Window.name is not reset at the first navigation away from initial about:blank with noopener
+	Window.name is not reset at the first navigation away from initial about:blank with window.opener set to null
+	Window.name is not reset at the first navigation away from loaded initial about:blank
+	Window.name is not reset at the same-origin navigation with window.opener set to null
+	Window.name is not reset when there is an opener around
+	Window.name is not reset when there is an opener around (cross-origin)
+	Window.name is reset at the first cross-origin navigation
+	Window.name is reset at the first cross-origin navigation with noopener
+	Window.name is reset at the first first cross-origin navigation with window.opener set to null
+	Window.name is set by the window
+	window.name is not reset after navigating to an about:blank page from a non-about:blank page
+html/browsers/windows/consume-user-activation/window-open.html
+	Opening a new window should consume user activation
+	Opening an existing window should not consume user activation
+html/browsers/windows/dangling-markup-window-name.html
+	Dangling Markup in target is not reset when set by window.open
+	Dangling Markup in target is reset when set by <base> tag
+	Dangling Markup in target is reset when set by <form> tag
+	Dangling Markup with "\\n" in target is reset when set by <a> tag
+	Dangling Markup with "\\r" in target is reset when set by <a> tag
+	Dangling Markup with "\\t" in target is reset when set by <a> tag
 html/browsers/windows/document-domain-nested-navigate.window.html
 	Navigated frame to about:blank and document.domain
 html/browsers/windows/document-domain-nested-set.window.html
@@ -37,6 +106,10 @@ html/browsers/windows/document-domain-removed-iframe.html
 	Removal, no document.domain
 html/browsers/windows/embedded-opener-a-form.html
 	opener and embedded documents; using a and form
+html/browsers/windows/embedded-opener-remove-frame.html
+	opener of discarded nested browsing context
+html/browsers/windows/embedded-opener.html
+	opener and embedded documents; using window.open()
 html/browsers/windows/nested-browsing-contexts/frameElement-siblings.sub.html
 	it must give a "SecurityError" DOMException if the pages are different-origin domain
 	it must return the iframe element if the pages are same-origin domain
@@ -84,7 +157,13 @@ html/browsers/windows/nested-browsing-contexts/window-top.html
 	One nested iframe
 	Top level browsing context
 	Two nested iframes
+html/browsers/windows/noreferrer-null-opener.html
+	rel=noreferrer nullifies window.opener
 html/browsers/windows/noreferrer-window-name.html
+	Following a noreferrer link with a named target should not cause creation of a window that can be targeted by another noreferrer link with the same named target
 	Targeting a rel=noreferrer link at an existing named subframe should work
+	Targeting a rel=noreferrer link at an existing named window should work
+html/browsers/windows/opener-string.window.html
+	Setting popup.opener to a string
 html/browsers/windows/targeting-with-embedded-null-in-target.html
 	Targeting with embedded null in target

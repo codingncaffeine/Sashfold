@@ -214,6 +214,7 @@ void call_handler(Realm::Internals& in, js::Object* target, EventObject& event)
             js::Value::number(event.lineno), js::Value::number(event.colno), event.detail_value };
     }
     Realm::Internals::Entry const entry(in);
+    in.enter_callback(handler);
     js::Outcome const outcome = interpreter.call_outcome(handler, js::Value::object(target), arguments);
     if (!outcome.ok) {
         if (!interpreter.terminated())
@@ -236,9 +237,11 @@ void call_handler(Realm::Internals& in, js::Object* target, EventObject& event)
         std::optional<std::string> const text = in.to_utf8(outcome.value);
         if (text && event.members.empty())
             event.members.push_back(in.string(*text));
+        else if (text && event.members[0].is_string() && event.members[0].as_string()->length() == 0)
+            event.members[0] = in.string(*text);
         return;
     }
-    if (event.type != "error" && outcome.value.is_boolean() && !outcome.value.as_boolean() && event.cancelable)
+    if (event.type != "error" && event.type != "beforeunload" && outcome.value.is_boolean() && !outcome.value.as_boolean() && event.cancelable)
         event.default_prevented = true;
 }
 

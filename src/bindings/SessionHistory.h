@@ -70,7 +70,8 @@ public:
     std::vector<int> steps() const;
     int length() const { return static_cast<int>(steps().size()); }
     // The step `delta` away from this one, if there is one.
-    std::optional<int> step_away(int delta) const;
+    std::optional<int> step_away(int delta) const { return step_away(delta, m_step); }
+    std::optional<int> step_away(int delta, int from) const;
     // Whether the page's document at `step` is the one it shows now.
     bool same_page(int step) const;
 

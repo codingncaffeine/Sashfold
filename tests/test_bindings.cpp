@@ -3787,10 +3787,10 @@ void test_window_open()
         "https://example.test/dir/page.html", hooks_serving(documents));
     page->load();
     // _self and _top navigate this window through its host, and the window
-    // itself comes back — null when noopener is asked for.
+    // itself comes back, with noopener too: nothing is opened by it.
     CHECK(page->boolean("window.open('b.html', '_self') === window"));
     CHECK(page->navigations.size() == 1 && page->navigations.back().serialize() == "https://example.test/dir/b.html");
-    CHECK(page->boolean("window.open('b.html', '_top', 'noopener') === null"));
+    CHECK(page->boolean("window.open('b.html', '_top', 'noopener') === window"));
     CHECK_EQ(page->navigations.size(), std::size_t(2));
     // A frame by name, among this window's frames and their frames: the
     // frame navigates, in a task, and its proxy comes back at once.
@@ -8816,6 +8816,64 @@ void test_media_source_and_the_media_element()
 
 // XPath over the documents a page has: names in and out of namespaces, the
 // order of what is found, resolvers that throw, and iterators gone stale.
+// A page sends its reader on by a <meta> or by the header it came with, once
+// it has loaded and its time is up; never to a script.
+void test_declarative_refresh()
+{
+    auto page = loaded("<!DOCTYPE html><meta http-equiv=refresh content=\"2; URL='next.html'\"><meta http-equiv=refresh content='0; other.html'>");
+    page->realm->run_pending();
+    CHECK(page->navigations.empty());
+    page->clock += 2100;
+    page->realm->run_pending();
+    CHECK(page->navigations.size() == 1 && page->navigations.back().serialize() == "https://example.test/dir/next.html");
+
+    Page with_header("<!DOCTYPE html><meta http-equiv=refresh content='0; other.html'><p>x");
+    with_header.realm->refresh_after_load("0;url=first.html");
+    with_header.load();
+    with_header.realm->run_pending();
+    CHECK(with_header.navigations.size() == 1 && with_header.navigations.back().serialize() == "https://example.test/dir/first.html");
+
+    auto script = loaded("<!DOCTYPE html><meta http-equiv=refresh content='0; javascript:window.ran = 1'><meta http-equiv=refresh content='soon'>");
+    script->clock += 100;
+    script->realm->run_pending();
+    CHECK(script->navigations.empty());
+    CHECK(script->boolean("window.ran === undefined"));
+
+    // One a script adds later counts too.
+    auto later = loaded("<!DOCTYPE html><p>x");
+    later->eval("var m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0; url=late.html'; document.head.append(m);");
+    later->clock += 1;
+    later->realm->run_pending();
+    CHECK(later->navigations.size() == 1 && later->navigations.back().serialize() == "https://example.test/dir/late.html");
+}
+
+// A page that changes its history without end is not listened to for a while.
+void test_history_changes_are_limited()
+{
+    auto page = loaded("<!DOCTYPE html><p>x");
+    CHECK_EQ(page->string("for (var i = 0; i < 300; i++) history.replaceState(null, '', '?' + i); location.search"), "?199");
+    page->clock += 11000;
+    CHECK_EQ(page->string("history.replaceState(null, '', '?again'); location.search"), "?again");
+}
+
+// A window opened in the page's own engine: its opener, its name, and its end.
+void test_opened_windows_in_the_same_engine()
+{
+    bindings::HostHooks hooks;
+    hooks.hosts_windows = true;
+    hooks.site_permission = [](std::string_view) { return 1; };
+    Page page("<!DOCTYPE html><p>x", "https://example.test/dir/page.html", std::move(hooks));
+    page.load();
+    page.eval("var w = window.open('about:blank', 'second');");
+    CHECK(page.boolean("w !== null && w !== window && w.opener === window && w.top === w"));
+    CHECK(page.boolean("w.name === 'second' && window.open('', 'second') === w && w.location.href === 'about:blank'"));
+    CHECK(page.boolean("w.document.body.append('hello'); w.document.body.textContent === 'hello'"));
+    page.eval("w.close();");
+    for (int i = 0; i < 4; ++i)
+        page.realm->run_pending();
+    CHECK(page.boolean("w.closed"));
+}
+
 void test_xpath()
 {
     auto page = std::make_unique<Page>("<!DOCTYPE html><ul id=u><li class=a>1<li class=b>2<li class=a>3</ul><div><p>x</p><p>y</p></div><div><p>z</p></div>");
@@ -8918,6 +8976,9 @@ int main()
     test_ranges();
     test_a_range_outlives_its_frames_document();
     test_selectors_and_collections();
+    test_declarative_refresh();
+    test_history_changes_are_limited();
+    test_opened_windows_in_the_same_engine();
     test_xpath();
     test_xml_documents_and_namespaces();
     test_attributes_classlist_style_dataset();

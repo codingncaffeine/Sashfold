@@ -94,6 +94,7 @@ add_library(sashfold_core STATIC
   src/bindings/FormSubmission.cpp
   src/bindings/Fullscreen.cpp
   src/bindings/Geometry.cpp
+  src/bindings/Auxiliary.cpp
   src/bindings/History.cpp
   src/bindings/HtmlElements.cpp
   src/bindings/TopLayer.cpp
@@ -138,12 +139,14 @@ add_library(sashfold_core STATIC
   src/bindings/TrustedTypes.cpp
   src/bindings/Activation.cpp
   src/bindings/Realm.cpp
+  src/bindings/Refresh.cpp
   src/bindings/Streams.cpp
   src/bindings/SpecifiedValue.cpp
   src/bindings/Shorthands.cpp
   src/bindings/Style.cpp
   src/bindings/StructuredClone.cpp
   src/bindings/Tasks.cpp
+  src/bindings/Storage.cpp
   src/bindings/Window.cpp
   src/bindings/WindowProxy.cpp
   src/bindings/Workers.cpp

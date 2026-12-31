@@ -60,9 +60,9 @@ std::u16string index_text(std::uint32_t index)
 
 // ---- ModuleRecord -----------------------------------------------------------
 
-ModuleRecord::ModuleRecord(std::string key, std::unique_ptr<Program> program)
+ModuleRecord::ModuleRecord(std::string key, Program& program)
     : m_key(std::move(key))
-    , m_program(std::move(program))
+    , m_program(&program)
 {
 }
 
@@ -506,7 +506,7 @@ FunctionNode const& ModuleRecord::synthetic_body(bool is_async)
 bool ModuleRecord::execute_module(Interpreter& in, PromiseCapability const* capability)
 {
     Interpreter::Impl& impl = in.impl();
-    Context const context { m_environment, m_environment, m_program.get(), nullptr, true, nullptr };
+    Context const context { m_environment, m_environment, m_program, nullptr, true, nullptr };
     if (!has_top_level_await()) {
         Interpreter::Impl::ContextScope scope(impl, context);
         return impl.run_compiled_node(synthetic_body(false), scope.context()).has_value();

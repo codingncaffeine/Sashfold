@@ -24,131 +24,6 @@
 
 namespace sashfold::bindings {
 
-// --- StorageObject ------------------------------------------------------------------
-
-std::mutex& storage_areas_mutex()
-{
-    static std::mutex mutex;
-    return mutex;
-}
-
-std::optional<std::string> StorageObject::find(std::string_view key) const
-{
-    std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-    for (auto const& [name, value] : area().items) {
-        if (name == key)
-            return value;
-    }
-    return std::nullopt;
-}
-
-std::size_t StorageObject::length() const
-{
-    std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-    return area().items.size();
-}
-
-std::optional<std::string> StorageObject::key_at(std::size_t index) const
-{
-    std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-    std::vector<std::pair<std::string, std::string>> const& items = area().items;
-    return index < items.size() ? std::optional<std::string>(items[index].first) : std::nullopt;
-}
-
-void StorageObject::put_item(std::string key, std::string value)
-{
-    std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-    StorageArea& storage = area();
-    ++storage.changes;
-    for (auto& [name, existing] : storage.items) {
-        if (name == key) {
-            existing = std::move(value);
-            return;
-        }
-    }
-    storage.items.emplace_back(std::move(key), std::move(value));
-}
-
-bool StorageObject::remove_item(std::string_view key)
-{
-    std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-    StorageArea& storage = area();
-    auto const it = std::find_if(storage.items.begin(), storage.items.end(), [key](auto const& item) { return item.first == key; });
-    if (it == storage.items.end())
-        return false;
-    storage.items.erase(it);
-    ++storage.changes;
-    return true;
-}
-
-void StorageObject::clear_items()
-{
-    std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-    StorageArea& storage = area();
-    if (storage.items.empty())
-        return;
-    storage.items.clear();
-    ++storage.changes;
-}
-
-std::optional<js::PropertyDescriptor> StorageObject::get_own_property(js::PropertyKey const& key) const
-{
-    if (key.is_string()) {
-        js::Heap::NoCollect const guard(*heap()); // a fresh string the caller has not rooted yet
-        std::string const name = key.is_index() ? std::to_string(key.as_index()) : key.as_atom()->to_utf8();
-        if (std::optional<std::string> const value = find(name))
-            return js::PropertyDescriptor::data(js::Value::string(heap()->string(*value)), js::default_attributes);
-    }
-    return Object::get_own_property(key);
-}
-
-std::optional<js::Value> StorageObject::get(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& receiver)
-{
-    if (key.is_string() && !has_property(key)) {
-        std::string const name = key.is_index() ? std::to_string(key.as_index()) : key.as_atom()->to_utf8();
-        if (std::optional<std::string> const value = find(name))
-            return js::Value::string(interpreter.string(*value));
-    }
-    return Object::get(interpreter, key, receiver);
-}
-
-std::optional<bool> StorageObject::set(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& value, js::Value const& receiver)
-{
-    if (!key.is_string() || has_property(key))
-        return Object::set(interpreter, key, value, receiver);
-    std::optional<js::JsString*> const text = interpreter.to_string(value);
-    if (!text)
-        return std::nullopt;
-    put_item(key.is_index() ? std::to_string(key.as_index()) : key.as_atom()->to_utf8(), (*text)->to_utf8());
-    return true;
-}
-
-bool StorageObject::delete_property(js::PropertyKey const& key)
-{
-    if (key.is_string()) {
-        std::string const name = key.is_index() ? std::to_string(key.as_index()) : key.as_atom()->to_utf8();
-        if (remove_item(name))
-            return true;
-    }
-    return Object::delete_property(key);
-}
-
-std::vector<js::PropertyKey> StorageObject::own_keys() const
-{
-    std::vector<js::PropertyKey> keys;
-    std::vector<std::string> names;
-    {
-        std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-        for (auto const& [name, value] : area().items)
-            names.push_back(name);
-    }
-    for (std::string const& name : names)
-        keys.push_back(heap()->key(name));
-    for (js::PropertyKey const& key : Object::own_keys())
-        keys.push_back(key);
-    return keys;
-}
-
 namespace {
 
 // --- Timers ------------------------------------------------------------------------------
@@ -236,47 +111,6 @@ Realm::Internals& navigating_realm(js::Interpreter& interpreter)
     return internals_of(interpreter);
 }
 
-// HTML §7.2.2.1's "check if a window feature is set": the features string
-// tokenized into names and values — a name alone is set, and a value of
-// "yes", "true" or a number other than zero sets it.
-bool window_feature_set(std::string_view features, std::string_view name)
-{
-    std::size_t at = 0;
-    auto const separator = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == ',' || c == '='; };
-    while (at < features.size()) {
-        while (at < features.size() && separator(features[at]))
-            ++at;
-        std::size_t const name_start = at;
-        while (at < features.size() && !separator(features[at]))
-            ++at;
-        std::string token(features.substr(name_start, at - name_start));
-        for (char& c : token)
-            c = static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
-        while (at < features.size() && (features[at] == ' ' || features[at] == '\t' || features[at] == '\n' || features[at] == '\r' || features[at] == '\f'))
-            ++at;
-        std::string value;
-        if (at < features.size() && features[at] == '=') {
-            ++at;
-            while (at < features.size() && (features[at] == ' ' || features[at] == '\t' || features[at] == '\n' || features[at] == '\r' || features[at] == '\f' || features[at] == '='))
-                ++at;
-            std::size_t const value_start = at;
-            while (at < features.size() && !separator(features[at]))
-                ++at;
-            value = std::string(features.substr(value_start, at - value_start));
-            for (char& c : value)
-                c = static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
-        }
-        if (token == name) {
-            if (value.empty() || value == "yes" || value == "true")
-                return true;
-            char* end = nullptr;
-            long const number = std::strtol(value.c_str(), &end, 10);
-            return end != value.c_str() && number != 0;
-        }
-    }
-    return false;
-}
-
 // HTML §7.3.1's "find a navigable by target name": this window and the
 // frames under it in tree order, then each window above with the frames
 // under it; null when no window has the name.
@@ -297,6 +131,16 @@ Realm::Internals* find_navigable_by_name(Realm::Internals& from, std::string con
 {
     for (Realm::Internals* in = &from; in != nullptr; in = in->parent_realm) {
         if (Realm::Internals* const found = find_named_below(*in, name))
+            return found;
+    }
+    // Then the other windows of the agent that it may know.
+    for (Realm::Internals* const top : top_windows(from)) {
+        bool own = false;
+        for (Realm::Internals* in = &from.main_world(); in != nullptr; in = in->parent_realm)
+            own = own || in == top;
+        if (own || (top->auxiliary && (top->auxiliary->apart || top->auxiliary->closing)) || !familiar_with(from.main_world(), *top))
+            continue;
+        if (Realm::Internals* const found = find_named_below(*top, name))
             return found;
     }
     return nullptr;
@@ -373,8 +217,9 @@ Native set_url_part(js::Interpreter& interpreter, std::string_view part, js::Val
             url.fragment = "";
         else
             net::apply_url_setter(url, net::UrlPart::Hash, fragment);
-        // The fragment the URL already has navigates nowhere.
-        if (url.fragment == in.url.fragment)
+        // The fragment the URL already has navigates nowhere, and no fragment
+        // is the empty one.
+        if (url.fragment.value_or("") == in.url.fragment.value_or(""))
             return js::Value::undefined();
     } else if (part == "protocol") {
         // What cannot be a scheme is an error; and only a page of the web
@@ -682,13 +527,14 @@ void collect_named(dom::Node& node, std::string_view name, std::vector<dom::Node
             // HTML's text says "HTML elements" for the id; Chrome and Firefox
             // both answer for an element of any namespace (an <svg id>), and
             // the SVG tests reach their elements this way.
-            dom::Attr const* const id = element.find_attribute("id");
-            bool named = id && id->value == name;
+            auto const says = [&](std::string_view attribute) {
+                return std::ranges::any_of(element.attributes(), [&](dom::Attr const& one) { return one.local_name == attribute && one.namespace_uri.empty() && one.value == name; });
+            };
+            bool named = says("id");
             if (!named
                 && (element.is_html("embed") || element.is_html("form") || element.is_html("img")
                     || element.is_html("object"))) {
-                dom::Attr const* const attribute = element.find_attribute("name");
-                named = attribute && attribute->value == name;
+                named = says("name");
             }
             if (named)
                 out.push_back(child);
@@ -716,9 +562,7 @@ public:
     std::optional<js::PropertyDescriptor> get_own_property(js::PropertyKey const& key) const override
     {
         if (key.is_symbol())
-            return std::nullopt;
-        if (internals().realm_record->intrinsics.global->get_own_property(key))
-            return std::nullopt;
+            return js::Object::get_own_property(key);
         for (js::Object const* link = prototype(); link != nullptr; link = link->prototype()) {
             if (link->get_own_property(key))
                 return std::nullopt;
@@ -818,9 +662,10 @@ Realm::Internals* choose_navigable(Realm::Internals& in, std::string const& targ
     return ascii_ci_equals(target, "_blank") ? nullptr : find_navigable_by_name(in, target);
 }
 
-void open_window_for(Realm::Internals& in, net::Url const& url, bool noreferrer, std::shared_ptr<net::PostedForm const> const& post)
+void open_window_for(Realm::Internals& in, net::Url const& url, LinkManner const& manner, std::shared_ptr<net::PostedForm const> const& post)
 {
-    if ((in.sandbox_flags & sandboxing::auxiliary_navigation) != 0 || !in.hooks.open_window) {
+    bool const hosted = in.agent.page->hooks.hosts_windows;
+    if ((in.sandbox_flags & sandboxing::auxiliary_navigation) != 0 || (!in.hooks.open_window && !hosted)) {
         in.console("info", "New window blocked: " + url.serialize());
         return;
     }
@@ -837,18 +682,52 @@ void open_window_for(Realm::Internals& in, net::Url const& url, bool noreferrer,
     }
     // Such a window has no opener (HTML §4.6.6: target=_blank implies noopener).
     consume_activation(in);
-    in.hooks.open_window(url, noreferrer, nullptr, post);
+    if (hosted) {
+        OpenedWindow opened;
+        opened.url = url;
+        bool const blank = ascii_ci_equals(manner.target, "_blank");
+        opened.name = blank ? std::string() : manner.target;
+        opened.features.noreferrer = manner.noreferrer;
+        opened.features.noopener = manner.noreferrer || manner.noopener || (blank && !manner.opener);
+        opened.post = post;
+        opened.referrer_policy = manner.referrer_policy;
+        open_auxiliary_window(in, opened);
+        return;
+    }
+    in.hooks.open_window(url, manner.noreferrer, nullptr, post);
 }
 
-void follow_hyperlink(Realm::Internals& in, net::Url const& url, std::string const& target, bool noreferrer)
+LinkManner link_manner(dom::Element const& element, std::string target)
+{
+    LinkManner manner;
+    manner.target = std::move(target);
+    std::string const rel = dom::forms::attribute_lower(element, "rel");
+    std::size_t at = 0;
+    while (at < rel.size()) {
+        std::size_t const end = std::min(rel.find_first_of(" \t\n\r\f", at), rel.size());
+        std::string_view const token = std::string_view(rel).substr(at, end - at);
+        manner.noreferrer = manner.noreferrer || token == "noreferrer";
+        manner.noopener = manner.noopener || token == "noopener";
+        manner.opener = manner.opener || token == "opener";
+        at = end + 1;
+    }
+    if (dom::Attr const* const policy = element.find_attribute("referrerpolicy"))
+        manner.referrer_policy = policy->value;
+    return manner;
+}
+
+void follow_hyperlink(Realm::Internals& in, net::Url const& url, LinkManner const& how)
 {
     // HTML §7.4.2 "follow the hyperlink".
-    if (Realm::Internals* const chosen = choose_navigable(in, target)) {
-        if (!chosen->navigate_from_location(url, in))
+    if (Realm::Internals* const chosen = choose_navigable(in, how.target)) {
+        NavigationManner manner;
+        manner.no_referrer = how.noreferrer;
+        manner.referrer_policy = how.referrer_policy;
+        if (!chosen->navigate_from_location(url, in, manner))
             in.console("info", "A sandboxed document may not navigate that window: " + url.serialize());
         return;
     }
-    open_window_for(in, url, noreferrer, nullptr);
+    open_window_for(in, url, how, nullptr);
 }
 
 // --- install_window ---------------------------------------------------------------------------------
@@ -1118,7 +997,9 @@ void install_window(Realm::Internals& in)
     // Object.prototype. Window's members are the window's own, as a [Global]
     // interface's are; Window.prototype holds its constructor and its tag.
     js::Object* const window_proto = define_interface(in, "Window", nullptr);
-    window_proto->set_prototype(interpreter.heap().allocate<WindowNamedProperties>(in.prototype("EventTarget"), *in.realm_record));
+    auto* const named_properties = interpreter.heap().allocate<WindowNamedProperties>(in.prototype("EventTarget"), *in.realm_record);
+    named_properties->put(js::PropertyKey::symbol(interpreter.atoms().symbol_to_string_tag), in.string("WindowProperties"), js::Configurable);
+    window_proto->set_prototype(named_properties);
     global->set_prototype(window_proto);
 
     // window, self and frames are the window's WindowProxy; parent and top
@@ -1175,7 +1056,7 @@ void install_window(Realm::Internals& in)
     global->put(interpreter.key("status"), in.string(""), js::default_attributes);
     define_getter(in, *global, "closed", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals const& internals = internals_of(interp);
-        return js::Value::boolean(internals.ended || internals.discarded);
+        return js::Value::boolean(internals.ended || internals.discarded || (internals.auxiliary && internals.auxiliary->closing));
     });
     define_getter(
         in, *global, "length",
@@ -1190,6 +1071,8 @@ void install_window(Realm::Internals& in)
         // (HTML §7.2.2.1: null disowns; anything else replaces it).
         [](js::Interpreter& interp, js::Value const&, Args) -> Native {
             Realm::Internals& internals = internals_of(interp);
+            if (WindowProxyObject* const opener = internals.opener_window())
+                return js::Value::object(window_behind(*opener).in_world_of(internals).window_proxy());
             std::shared_ptr<OpenerLink> const& link = internals.hooks.opener;
             if (!link || link->severed.load() || internals.parent_realm != nullptr)
                 return js::Value::null();
@@ -1202,7 +1085,15 @@ void install_window(Realm::Internals& in)
                 internals.hooks.opener->severed.store(true);
                 return js::Value::undefined();
             }
-            interp.global()->put(interp.key("opener"), value, js::default_attributes);
+            if (value.is_null()) {
+                internals.set_opener_window(nullptr);
+                if (internals.holder != nullptr)
+                    return js::Value::undefined();
+            }
+            js::PropertyKey const key = interp.key("opener");
+            if (std::optional<js::PropertyDescriptor> const now = interp.global()->get_own_property(key); now && now->configurable && !*now->configurable)
+                return interp.throw_type_error("Cannot redefine property: opener");
+            interp.global()->put(key, value, js::default_attributes);
             return js::Value::undefined();
         });
     define_getter(in, *global, "frameElement", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
@@ -1252,7 +1143,12 @@ void install_window(Realm::Internals& in)
         return js::Value::number(scale > 0 ? static_cast<double>(scale) : 1.0);
     });
     for (std::string_view const name : { "screenX", "screenY", "screenLeft", "screenTop" })
-        define_getter(in, *global, name, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(0); });
+        define_getter(in, *global, name, [across = name == "screenX" || name == "screenLeft"](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            Realm::Internals const& main = internals_of(interp).main_world();
+            if (!main.auxiliary)
+                return js::Value::number(0);
+            return js::Value::number((across ? main.auxiliary->features.left : main.auxiliary->features.top).value_or(0));
+        });
     for (std::string_view const name : { "scrollX", "pageXOffset" }) {
         define_getter(in, *global, name, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
             Realm::Internals& internals = internals_of(interp);
@@ -1377,6 +1273,8 @@ void install_window(Realm::Internals& in)
     // script-closable, and its host closes its tab; any other is left open.
     define_operation(interpreter, *global, "close", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
+        if (close_auxiliary_window(internals, navigating_realm(interp)))
+            return js::Value::undefined();
         if (internals.parent_realm == nullptr && (internals.hooks.opener || internals.hooks.closes_itself) && internals.hooks.close_window)
             internals.hooks.close_window();
         else if (internals.parent_realm == nullptr)
@@ -1396,12 +1294,29 @@ void install_window(Realm::Internals& in)
     // document.open() or document.write() reopens.
     define_operation(interpreter, *global, "stop", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
-        if (internals.ready_state == "loading")
-            internals.parser_aborted = true;
+        internals.main_world().stop_loading();
         return js::Value::undefined();
     });
+    // (CSSOM View §4: only a window that a script opened, and not as a tab.)
     for (std::string_view const name : { "moveTo", "moveBy", "resizeTo", "resizeBy" })
-        define_operation(interpreter, *global, name, 2, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
+        define_operation(interpreter, *global, name, 2, [name](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            Realm::Internals& internals = internals_of(interp).main_world();
+            std::optional<double> const x = interp.to_number(js::argument(args, 0));
+            std::optional<double> const y = x ? interp.to_number(js::argument(args, 1)) : std::nullopt;
+            if (!y)
+                return std::nullopt;
+            if (!internals.auxiliary || !internals.auxiliary->features.popup || !std::isfinite(*x) || !std::isfinite(*y))
+                return js::Value::undefined();
+            AuxiliaryWindow& window = *internals.auxiliary;
+            bool const by = name.ends_with("By");
+            if (name.starts_with("move")) {
+                window.features.left = static_cast<int>((by ? window.features.left.value_or(0) : 0) + *x);
+                window.features.top = static_cast<int>((by ? window.features.top.value_or(0) : 0) + *y);
+            } else {
+                size_auxiliary_window(internals, (by ? window.width : 0.0f) + static_cast<float>(*x), (by ? window.height : 0.0f) + static_cast<float>(*y));
+            }
+            return js::Value::undefined();
+        });
     // window.open (HTML §7.2.2.1, the window open steps, as far as this host
     // goes): the URL against the document's, about:blank for none, and the
     // target — _self, _parent and _top name a window here, and so does the
@@ -1426,27 +1341,36 @@ void install_window(Realm::Internals& in)
         std::optional<std::string> const features = text(2);
         if (!features)
             return std::nullopt;
-        bool const noreferrer = window_feature_set(*features, "noreferrer");
-        bool const noopener = noreferrer || window_feature_set(*features, "noopener");
-        // Against the document's base URL: an srcdoc document's is the
-        // document's it is in.
+        WindowFeatures const asked = window_features(*features);
+        bool const noreferrer = asked.noreferrer;
+        bool const noopener = asked.noopener;
+        // Against the base URL of the document whose script was entered: an
+        // srcdoc document's is the document's it is in.
+        Realm::Internals& entered = internals.agent.entry_realm ? *internals.agent.entry_realm : navigating_realm(interp);
         std::optional<net::Url> const url
-            = url_text->empty() ? net::parse_url("about:blank") : net::parse_url(*url_text, &internals.base_url());
+            = url_text->empty() ? net::parse_url("about:blank") : net::parse_url(*url_text, &entered.base_url());
         if (!url)
             return internals.throw_dom_exception("SyntaxError", "The URL given to window.open does not parse.");
-        if (internals.page_unloading())
-            return js::Value::null(); // a document being left opens nothing
+        if (internals.page_unloading() || internals.agent.leaving > 0)
+            return js::Value::null(); // nothing opens while a document is being left
         Realm::Internals* const chosen = target->empty() ? nullptr : choose_navigable(internals, *target);
         if (chosen) {
-            if (!chosen->navigate_from_location(*url, internals, { .script = true }))
+            // (No URL leaves the window at the document it has.)
+            NavigationManner manner;
+            manner.no_referrer = noreferrer;
+            if (!url_text->empty() && !chosen->navigate_from_location(*url, internals, manner))
                 return internals.throw_dom_exception("SecurityError", "A sandboxed document may not navigate this window.");
-            return noopener ? js::Value::null() : js::Value::object(chosen->in_world_of(internals).window_proxy());
+            if (!noopener && chosen != &internals.main_world())
+                chosen->set_opener_window(static_cast<WindowProxyObject*>(internals.main_world().window_proxy()));
+            bool const keyword = ascii_ci_equals(*target, "_self") || ascii_ci_equals(*target, "_parent") || ascii_ci_equals(*target, "_top");
+            return noopener && !keyword ? js::Value::null() : js::Value::object(chosen->in_world_of(internals).window_proxy());
         }
         if ((internals.sandbox_flags & sandboxing::auxiliary_navigation) != 0) {
             internals.console("info", "window.open blocked: this document's sandbox allows no popups");
             return js::Value::null();
         }
-        if (!internals.hooks.open_window) {
+        bool const hosted = internals.agent.page->hooks.hosts_windows;
+        if (!internals.hooks.open_window && !hosted) {
             internals.console("info", "window.open blocked: " + url->serialize());
             return js::Value::null();
         }
@@ -1458,6 +1382,16 @@ void install_window(Realm::Internals& in)
         if (popups == 0 && !has_transient_activation(internals)) {
             internals.console("info", "window.open blocked: not from a gesture of the reader's (" + url->serialize() + ")");
             return js::Value::null();
+        }
+        if (hosted) {
+            consume_activation(internals);
+            consume_activation(entered);
+            OpenedWindow opened;
+            opened.url = url;
+            opened.name = ascii_ci_equals(*target, "_blank") ? std::string() : *target;
+            opened.features = asked;
+            Realm::Internals* const window = open_auxiliary_window(internals, opened);
+            return window == nullptr || noopener ? js::Value::null() : js::Value::object(window->in_world_of(internals).window_proxy());
         }
         // A new window: its tab tied to this one's unless noopener, and its
         // remote window given back (HTML §7.2.2.1 step 14).
@@ -1662,8 +1596,15 @@ void install_window(Realm::Internals& in)
         interpreter.new_native("get ancestorOrigins", 0,
             location_member([](js::Interpreter& interp, js::Value const&, Args) -> Native {
                 Realm::Internals& internals = internals_of(interp).main_world();
-                if (!shown_somewhere(internals))
-                    return string_list(internals_of(interp), {});
+                if (!shown_somewhere(internals)) {
+                    js::Object*& none = internals_of(interp).same_objects["no ancestorOrigins"];
+                    if (none == nullptr) {
+                        js::Value const made = string_list(internals_of(interp), {});
+                        internals_of(interp).same_objects["no ancestorOrigins"] = made.as_object();
+                        return made;
+                    }
+                    return js::Value::object(none);
+                }
                 js::Object*& kept = internals_of(interp).same_objects["ancestorOrigins"];
                 if (kept == nullptr) {
                     std::vector<std::u16string> origins;
@@ -1760,11 +1701,14 @@ void install_window(Realm::Internals& in)
                 std::optional<std::string> const text = internals.to_utf8(url_value);
                 if (!text)
                     return std::nullopt;
-                std::optional<net::Url> const url = net::parse_url(*text, &internals.base_url());
+                // (The empty string is the document's own URL, whatever its base.)
+                std::optional<net::Url> const url = text->empty() ? internals.url : net::parse_url(*text, &internals.base_url());
                 if (!url || !may_become(internals.url, *url))
                     return internals.throw_dom_exception("SecurityError", "A history state object with URL '" + *text + "' cannot be created in a document with origin '" + internals.url.serialize_origin() + "'.");
                 new_url = *url;
             }
+            if (internals.history_too_busy())
+                return js::Value::undefined();
             std::optional<Deserialized> const state = structured_deserialize(internals, *serialized);
             if (!state)
                 return std::nullopt;
@@ -1892,101 +1836,7 @@ void install_window(Realm::Internals& in)
     });
     global->put(interpreter.key("screen"), js::Value::object(interpreter.heap().allocate<EventTargetObject>(screen_proto)), js::builtin_attributes);
 
-    // Storage.
-    js::Object* storage_proto = define_interface(in, "Storage", nullptr);
-    auto const this_storage = [](js::Interpreter& interp, js::Value const& this_value) -> std::optional<StorageObject*> {
-        if (this_value.is_object()) {
-            if (auto* storage = dynamic_cast<StorageObject*>(this_value.as_object()))
-                return storage;
-        }
-        return interp.throw_type_error("Illegal invocation");
-    };
-    define_getter(in, *storage_proto, "length", [this_storage](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        std::optional<StorageObject*> const storage = this_storage(interp, this_value);
-        if (!storage)
-            return std::nullopt;
-        return js::Value::number(static_cast<double>((*storage)->length()));
-    });
-    define_operation(interpreter, *storage_proto, "key", 1, [this_storage](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-        std::optional<StorageObject*> const storage = this_storage(interp, this_value);
-        if (!storage)
-            return std::nullopt;
-        std::optional<double> const index = interp.to_number(js::argument(args, 0));
-        if (!index)
-            return std::nullopt;
-        std::optional<std::string> const name
-            = *index >= 0 && *index < 4294967296.0 ? (*storage)->key_at(static_cast<std::size_t>(*index)) : std::nullopt;
-        if (!name)
-            return js::Value::null();
-        return internals_of(interp).string(*name);
-    });
-    define_operation(interpreter, *storage_proto, "getItem", 1, [this_storage](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-        std::optional<StorageObject*> const storage = this_storage(interp, this_value);
-        if (!storage)
-            return std::nullopt;
-        std::optional<std::string> const key = internals_of(interp).to_utf8(js::argument(args, 0));
-        if (!key)
-            return std::nullopt;
-        std::optional<std::string> const value = (*storage)->find(*key);
-        return value ? internals_of(interp).string(*value) : js::Value::null();
-    });
-    define_operation(interpreter, *storage_proto, "setItem", 2, [this_storage](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-        std::optional<StorageObject*> const storage = this_storage(interp, this_value);
-        if (!storage)
-            return std::nullopt;
-        std::optional<std::string> key = internals_of(interp).to_utf8(js::argument(args, 0));
-        std::optional<std::string> value = internals_of(interp).to_utf8(js::argument(args, 1));
-        if (!key || !value)
-            return std::nullopt;
-        (*storage)->put_item(std::move(*key), std::move(*value));
-        return js::Value::undefined();
-    });
-    define_operation(interpreter, *storage_proto, "removeItem", 1, [this_storage](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-        std::optional<StorageObject*> const storage = this_storage(interp, this_value);
-        if (!storage)
-            return std::nullopt;
-        std::optional<std::string> const key = internals_of(interp).to_utf8(js::argument(args, 0));
-        if (!key)
-            return std::nullopt;
-        (*storage)->remove_item(*key);
-        return js::Value::undefined();
-    });
-    define_operation(interpreter, *storage_proto, "clear", 0, [this_storage](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        std::optional<StorageObject*> const storage = this_storage(interp, this_value);
-        if (!storage)
-            return std::nullopt;
-        (*storage)->clear_items();
-        return js::Value::undefined();
-    });
-    // localStorage is the host's area for the origin when it keeps one —
-    // a page at an opaque origin (data:, about:) has none to share — and
-    // sessionStorage the tab's for the origin, else the document's own.
-    StorageArea* local_area = nullptr;
-    StorageArea* session_area = nullptr;
-    {
-        // Local files share one area, as the browsers give them.
-        std::string const origin = in.url.scheme == "file" ? std::string("file://") : in.url.serialize_origin();
-        if (origin != "null" && in.hooks.local_storage)
-            local_area = in.hooks.local_storage(origin);
-        if (origin != "null" && in.hooks.session_storage)
-            session_area = in.hooks.session_storage(origin);
-    }
-    // A document sandboxed into an opaque origin has neither: reading one is a
-    // SecurityError, as there is no storage key for such an origin.
-    in.local_storage_object = interpreter.heap().allocate<StorageObject>(storage_proto, in.realm_record, local_area);
-    in.session_storage_object = interpreter.heap().allocate<StorageObject>(storage_proto, in.realm_record, session_area);
-    define_getter(in, *global, "localStorage", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        if (internals.sandbox_flags & sandboxing::origin)
-            return internals.throw_dom_exception("SecurityError", "The document is sandboxed and lacks the 'allow-same-origin' flag.");
-        return js::Value::object(internals.local_storage_object);
-    });
-    define_getter(in, *global, "sessionStorage", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        if (internals.sandbox_flags & sandboxing::origin)
-            return internals.throw_dom_exception("SecurityError", "The document is sandboxed and lacks the 'allow-same-origin' flag.");
-        return js::Value::object(internals.session_storage_object);
-    });
+    install_storage(in);
 
     // Performance.
     // Performance (High Resolution Time, Performance Timeline), an
@@ -2552,7 +2402,14 @@ void install_window(Realm::Internals& in)
     // and the rest, each visible, as a page with a browser around it sees
     // them. And window.external (HTML §16.1.3), whose methods do nothing.
     js::Object* const bar_proto = define_interface(in, "BarProp", nullptr);
-    define_getter(in, *bar_proto, "visible", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(true); });
+    define_getter(in, *bar_proto, "visible", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals const* top = &internals_of(interp).main_world();
+        if (top->ended || top->discarded)
+            return js::Value::boolean(false);
+        while (top->parent_realm != nullptr)
+            top = top->parent_realm;
+        return js::Value::boolean(!top->auxiliary || !top->auxiliary->features.popup);
+    });
     for (std::string_view const bar : { "locationbar", "menubar", "personalbar", "scrollbars", "statusbar", "toolbar" })
         global->put(interpreter.key(bar), js::Value::object(interpreter.new_object(bar_proto)), js::builtin_attributes);
     js::Object* const external_proto = define_interface(in, "External", nullptr);

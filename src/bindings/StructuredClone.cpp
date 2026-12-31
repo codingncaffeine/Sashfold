@@ -138,11 +138,8 @@ std::nullopt_t data_clone_error(Realm::Internals& in, std::string const& message
 // Every realm of the agent `in` runs in, from its page down.
 std::vector<Realm::Internals*> agent_realms(Realm::Internals& in)
 {
-    Realm::Internals* page = &in.main_world();
-    while (page->parent_realm != nullptr)
-        page = page->parent_realm;
     std::vector<Realm::Internals*> found;
-    std::vector<Realm::Internals*> pending { page };
+    std::vector<Realm::Internals*> pending = top_windows(in);
     while (!pending.empty()) {
         Realm::Internals* const at = pending.back();
         pending.pop_back();
@@ -184,8 +181,11 @@ std::u16string key_text(js::PropertyKey const& key)
 // knows it by its address and a getter may drop the last reference to it.
 class Serializer {
 public:
-    Serializer(Realm::Internals& in, SerializedMessage& message)
+    // A window's postMessage belongs to the window it is called on: the
+    // sender, whose agent cluster goes with the message, is told apart.
+    Serializer(Realm::Internals& in, Realm::Internals& sender, SerializedMessage& message)
         : m_in(in)
+        , m_sender(sender)
         , m_interp(in.interpreter)
         , m_message(message)
     {
@@ -213,6 +213,7 @@ private:
     bool serialize_properties(js::Object&, std::size_t index);
 
     Realm::Internals& m_in;
+    Realm::Internals& m_sender;
     js::Interpreter& m_interp;
     SerializedMessage& m_message;
 };
@@ -431,7 +432,7 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
             std::size_t const index = add(Kind::WasmModule);
             at(index).module = std::move(module);
             m_message.has_wasm_module = true;
-            m_message.agent_cluster = agent_cluster_of(m_in);
+            m_message.agent_cluster = agent_cluster_of(m_sender);
             memory[&object] = index;
             return index;
         }
@@ -631,7 +632,8 @@ std::nullopt_t deserialization_failed(Realm::Internals& target)
 
 } // namespace
 
-std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& in, js::Value const& value, std::span<js::Value const> transfer)
+std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& in, js::Value const& value, std::span<js::Value const> transfer,
+    Realm::Internals* sender)
 {
     // StructuredSerializeWithTransfer: the transfer list checked and put in the
     // memory first, so that the value refers to its entries rather than
@@ -640,7 +642,7 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
     js::Interpreter::Roots const roots(interp);
     interp.root(value);
     auto message = std::make_shared<SerializedMessage>();
-    Serializer serializer(in, *message);
+    Serializer serializer(in, sender != nullptr ? *sender : in, *message);
     for (std::size_t i = 0; i < transfer.size(); ++i) {
         js::Object* const entry = transfer[i].is_object() ? transfer[i].as_object() : nullptr;
         // A SharedArrayBuffer is shared, never transferred.

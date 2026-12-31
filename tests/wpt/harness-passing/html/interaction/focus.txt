@@ -275,7 +275,13 @@ html/interaction/focus/processing-model/preventScroll-nested-scroll-elements.htm
 html/interaction/focus/processing-model/preventScroll-textarea.html
 	preventScroll: true on a textarea element
 html/interaction/focus/processing-model/preventScroll.html
+	Sanity test
+	elm.focus() without arguments
+	elm.focus(null)
+	elm.focus(undefined)
+	elm.focus({preventScroll: false})
 	elm.focus({preventScroll: true})
+	elm.focus({})
 html/interaction/focus/sequential-focus-navigation-after-disabled.html
 	Tab after disabling a focused button moves focus to the next focusable element
 html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html
@@ -475,15 +481,20 @@ html/interaction/focus/tabindex-focus-flag.html
 	text with tabindex=0 should be focusable.
 	text with tabindex=invalid should not be focusable.
 	textarea should be focusable by default.
+html/interaction/focus/the-autofocus-attribute/autofocus-dialog.html
+	<dialog>-contained autofocus element gets focused when the dialog is shown
 html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html
 	Autofocus element in not-fully-active document should not be queued.
 html/interaction/focus/the-autofocus-attribute/autofocus-not-processed-when-top-document-has-focused-element.html
 	If topDocument's focused area is topDocument but has a focused element, autofocus is not processed.
 html/interaction/focus/the-autofocus-attribute/autofocus-on-stable-document.html
 	Autofocus should work if an element with autofocus is inserted into a document which was loaded some time ago.
+html/interaction/focus/the-autofocus-attribute/document-with-fragment-removed-target.html
+	Autofocus should be skipped when the target element has been removed from the document.
 html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html
 	Autofocus elements in iframed documents with URL fragments should be skipped. (id matches)
 	Autofocus elements in iframed documents with URL fragments should be skipped.(a element)
+	Autofocus elements in top-level browsing context's documents with URL fragments should be skipped.
 html/interaction/focus/the-autofocus-attribute/first-when-later.html
 	The first autofocus in the document wins, even if elements are inserted later.
 html/interaction/focus/the-autofocus-attribute/first.html
@@ -502,9 +513,13 @@ html/interaction/focus/the-autofocus-attribute/queue-non-focusable.html
 	If the first autofocus element is not focusable, but becomes focusable before a frame, it should be focused.
 html/interaction/focus/the-autofocus-attribute/same-origin-autofocus.html
 	Autofocus should not work in the same origin grand child iframe
+html/interaction/focus/the-autofocus-attribute/skip-another-top-level-browsing-context.html
+	Autofocus elements queued in another top-level browsing context's documents should be skipped.
 html/interaction/focus/the-autofocus-attribute/skip-non-focusable.html
 	Non-focusable autofocus element is skipped.
 html/interaction/focus/the-autofocus-attribute/skip-not-fully-active.html
 	Autofocus element in not-fully-active document should be skipped while flusing.
 html/interaction/focus/the-autofocus-attribute/spin-by-blocking-style-sheet.html
 	Script-blocking style sheet should pause flushing autofocus candidates.
+html/interaction/focus/the-autofocus-attribute/supported-elements.html
+	Non-HTMLElement should not support autofocus

@@ -48,7 +48,7 @@ class ModuleRecord : public Cell {
 public:
     enum class Status : std::uint8_t { Unlinked, Linking, Linked, Evaluating, EvaluatingAsync, Evaluated };
 
-    ModuleRecord(std::string key, std::unique_ptr<Program> program);
+    ModuleRecord(std::string key, Program& program);
 
     // The host's name for the module — a URL, a path — and `import.meta.url`.
     std::string const& key() const { return m_key; }
@@ -108,7 +108,10 @@ private:
     void gather_available_ancestors(std::vector<ModuleRecord*>& exec_list);
 
     std::string m_key;
-    std::unique_ptr<Program> m_program;
+    // The interpreter's, which keeps every program it parsed: what was
+    // compiled is found by the address of a tree's node, so no tree may be
+    // freed with its record and leave its addresses to another.
+    Program* m_program;
     Environment* m_environment = nullptr; // [[Environment]]; null until InitializeEnvironment
     Object* m_namespace = nullptr; // [[Namespace]]
     Object* m_import_meta = nullptr; // [[ImportMeta]]

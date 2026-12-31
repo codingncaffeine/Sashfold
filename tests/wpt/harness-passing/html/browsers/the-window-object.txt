@@ -19,18 +19,34 @@ html/browsers/the-window-object/accessing-other-browsing-contexts/iterator.html
 	window[@@iterator]
 html/browsers/the-window-object/accessing-other-browsing-contexts/window_length.html
 	Child browsing context has a child browsing context
+	Iframe in opened window
 	No child browsing contexts
 	One iframe inserted into the document
+	Opened window
 	iframe not inserted into the document
 	window.length in child frame
+html/browsers/the-window-object/close-method.window.html
+	window.close() affects name targeting immediately
+	window.close() queues a task to discard, but window.closed knows immediately
 html/browsers/the-window-object/closed-attribute.window.html
 	closed and cross-origin nested browsing context
 	closed and cross-site nested browsing context
 	closed and same-origin nested browsing context
+	closed/close() and cross-origin auxiliary browsing context
+	closed/close() and cross-site auxiliary browsing context
+	closed/close() and same-origin auxiliary browsing context
 html/browsers/the-window-object/defaultstatus.html
 	The window.defaultStatus and window.defaultstatus attributes are not supported
 html/browsers/the-window-object/focus.window.html
 	focus
+html/browsers/the-window-object/garbage-collection-and-browsing-contexts/discard_iframe_history_1.html
+	Removing iframe from document removes it from history
+html/browsers/the-window-object/garbage-collection-and-browsing-contexts/discard_iframe_history_2.html
+	Removing iframe from document via innerHTML removes it from history
+html/browsers/the-window-object/garbage-collection-and-browsing-contexts/discard_iframe_history_3.html
+	Removing iframe from document removes it from history
+html/browsers/the-window-object/garbage-collection-and-browsing-contexts/discard_iframe_history_4.html
+	Removing iframe from document removes it from history
 html/browsers/the-window-object/historical.window.html
 	showModalDialog() has been removed from the platform
 html/browsers/the-window-object/length-attribute.window.html
@@ -60,6 +76,7 @@ html/browsers/the-window-object/named-access-on-the-window-object/existing-prop.
 	A named property must not be set if the property already exists in the proxy
 	If a property is occupied by a named property but then the user sets it, the user's value shadows it
 html/browsers/the-window-object/named-access-on-the-window-object/id-non-html-elements.html
+	A name attribute in a namespace other than null on an img element is not exposed
 	A prefixed id attribute is not exposed
 	A prefixed name attribute on an img element is not exposed
 	An element in a namespace other than HTML, SVG, and MathML whose local name is embed is not exposed by its name attribute
@@ -84,6 +101,7 @@ html/browsers/the-window-object/named-access-on-the-window-object/id-non-html-el
 	An element in the null namespace whose local name is img is not exposed by its name attribute
 	An element in the null namespace whose local name is object is not exposed by its name attribute
 	An element in the null namespace with an id is exposed
+	An id attribute in a namespace other than null is not exposed
 	An xml:id attribute is not exposed
 	Named access for a non-HTML element is updated as it is inserted, changed, and removed
 	Non-HTML elements are included in the HTMLCollection returned for multiple matches
@@ -102,9 +120,17 @@ html/browsers/the-window-object/named-access-on-the-window-object/named-objects.
 	Check that window['fs'] does not return the frameset element with name='fs' (historical)
 	Check widow[''] when there are some elements with empty id or name attribute
 html/browsers/the-window-object/named-access-on-the-window-object/navigated-named-objects.window.html
+	Window's associated Document object is used for finding named objects (<div> via cross-site <iframe>)
+	Window's associated Document object is used for finding named objects (<div> via same-origin <iframe>)
 	Window's associated Document object is used for finding named objects (<div> via srcdoc <iframe>)
+	Window's associated Document object is used for finding named objects (<iframe> via cross-site <iframe>)
+	Window's associated Document object is used for finding named objects (<iframe> via same-origin <iframe>)
 	Window's associated Document object is used for finding named objects (<iframe> via srcdoc <iframe>)
+	Window's associated Document object is used for finding named objects (<object> via cross-site <iframe>)
+	Window's associated Document object is used for finding named objects (<object> via same-origin <iframe>)
 	Window's associated Document object is used for finding named objects (<object> via srcdoc <iframe>)
+	Window's associated Document object is used for finding named objects (<object> with browsing ccontext via cross-site <iframe)>
+	Window's associated Document object is used for finding named objects (<object> with browsing ccontext via same-origin <iframe)>
 	Window's associated Document object is used for finding named objects (<object> with browsing ccontext via srcdoc <iframe)>
 html/browsers/the-window-object/named-access-on-the-window-object/nested-context.html
 	A named property that matches an element that contains a nested browsing context must return the element if using id
@@ -113,6 +139,7 @@ html/browsers/the-window-object/named-access-on-the-window-object/prototype.html
 	Property on EventTarget.prototype.
 	Property on Object.prototype.
 	Property on Window.prototype.
+	Property on window.
 html/browsers/the-window-object/named-access-on-the-window-object/removing.html
 	Removing a non-element node must not cause errors
 	Removing an element must update the named properties
@@ -128,25 +155,347 @@ html/browsers/the-window-object/named-access-on-the-window-object/window-named-p
 	duplicate property names
 html/browsers/the-window-object/named-access-on-the-window-object/window-null-names.html
 	Named access with null characters
+html/browsers/the-window-object/navigate-to-about-blank-while-initial-load-pending.html
+	Navigating to about:blank while window.open initial load pending.
 html/browsers/the-window-object/noopener-noreferrer-BarProp.window.html
 	All bars visible
+	window.open() with noopener should have all bars visible
+	window.open() with noreferrer should have all bars visible
+html/browsers/the-window-object/noopener-noreferrer-sizing.window.html
+	window.open() with noopener should have equal viewport width and height
+	window.open() with noreferrer should have equal viewport width and height
+html/browsers/the-window-object/open-close/close_beforeunload.html
+	Running beforeunload handler in window.close()
+html/browsers/the-window-object/open-close/close_noopener_beforeunload.html
+	closing noopener window with 1 entry
+	closing noopener window with 2 entries
+html/browsers/the-window-object/open-close/close_pagehide.html
+	Running pagehide handler in window.close()
+html/browsers/the-window-object/open-close/close_unload.html
+	Running unload handler in window.close()
+html/browsers/the-window-object/open-close/closed-after-close.html
+	window.closed behavior after calling window.close().
+html/browsers/the-window-object/open-close/creating_browsing_context_test_01.html
+	first argument: absolute url
+	first argument: empty url
+	second argument: passing a non-empty name
+	second argument: setting name after opening
+html/browsers/the-window-object/open-close/no_window_open_when_term_nesting_level_nonzero.window.html
+	no popups from another synchronously reachable window
+	no popups from synchronously reachable window
+	no popups with frame navigation
+	no popups with frame removal
+html/browsers/the-window-object/open-close/open-features-is-popup-condition.html?combination
+	"location,menubar,resizable,scrollbars,status" should set BarProp visibility to true
+	"location,toolbar,menubar,resizable,scrollbars" should set BarProp visibility to false
+	"location,toolbar,menubar,resizable,scrollbars,status" should set BarProp visibility to true
+	"location,toolbar,menubar,resizable,status" should set BarProp visibility to false
+	"location,toolbar,menubar,resizable=no,scrollbars,status" should set BarProp visibility to false
+	"location,toolbar,menubar,scrollbars,status" should set BarProp visibility to true
+	"location,toolbar,resizable,scrollbars,status" should set BarProp visibility to false
+	"location=no,menubar=no,resizable,scrollbars,status" should set BarProp visibility to false
+	"popup=0,location,toolbar,menubar,resizable,scrollbars" should set BarProp visibility to true
+	"popup=1,location,toolbar,menubar,resizable,scrollbars,status" should set BarProp visibility to false
+	"popup=true,location,toolbar,menubar,resizable,scrollbars,status" should set BarProp visibility to false
+	"popup=yes,location,toolbar,menubar,resizable,scrollbars,status" should set BarProp visibility to false
+	"resizable,scrollbars,status" should set BarProp visibility to false
+	"toolbar,menubar,resizable,scrollbars,status" should set BarProp visibility to true
+html/browsers/the-window-object/open-close/open-features-is-popup-condition.html?position
+	"height=500" should set BarProp visibility to false
+	"innerHeight=500" should set BarProp visibility to false
+	"innerWidth=500" should set BarProp visibility to false
+	"left=500" should set BarProp visibility to false
+	"outerHeight=500" should set BarProp visibility to false
+	"outerWidth=500" should set BarProp visibility to false
+	"screenX=500" should set BarProp visibility to false
+	"screenY=500" should set BarProp visibility to false
+	"top=500" should set BarProp visibility to false
+	"width=500" should set BarProp visibility to false
+html/browsers/the-window-object/open-close/open-features-is-popup-condition.html?single-1
+	"location" should set BarProp visibility to false
+	"location=no" should set BarProp visibility to false
+	"location=true" should set BarProp visibility to false
+	"location=yes" should set BarProp visibility to false
+	"menubar" should set BarProp visibility to false
+	"menubar=no" should set BarProp visibility to false
+	"menubar=true" should set BarProp visibility to false
+	"menubar=yes" should set BarProp visibility to false
+	"popup" should set BarProp visibility to false
+	"popup=0" should set BarProp visibility to true
+	"popup=1" should set BarProp visibility to false
+	"popup=true" should set BarProp visibility to false
+	"resizable" should set BarProp visibility to false
+	"resizable=no" should set BarProp visibility to false
+	"resizable=true" should set BarProp visibility to false
+	"resizable=yes" should set BarProp visibility to false
+	"toolbar" should set BarProp visibility to false
+	"toolbar=no" should set BarProp visibility to false
+	"toolbar=true" should set BarProp visibility to false
+	"toolbar=yes" should set BarProp visibility to false
+	undefined should set BarProp visibility to true
+html/browsers/the-window-object/open-close/open-features-is-popup-condition.html?single-2
+	"close" should set BarProp visibility to false
+	"close=no" should set BarProp visibility to false
+	"close=true" should set BarProp visibility to false
+	"close=yes" should set BarProp visibility to false
+	"minimizable" should set BarProp visibility to false
+	"minimizable=no" should set BarProp visibility to false
+	"minimizable=true" should set BarProp visibility to false
+	"minimizable=yes" should set BarProp visibility to false
+	"personalbar" should set BarProp visibility to false
+	"personalbar=no" should set BarProp visibility to false
+	"personalbar=true" should set BarProp visibility to false
+	"personalbar=yes" should set BarProp visibility to false
+	"scrollbars" should set BarProp visibility to false
+	"scrollbars=no" should set BarProp visibility to false
+	"scrollbars=true" should set BarProp visibility to false
+	"scrollbars=yes" should set BarProp visibility to false
+	"status" should set BarProp visibility to false
+	"status=no" should set BarProp visibility to false
+	"status=true" should set BarProp visibility to false
+	"status=yes" should set BarProp visibility to false
+	"titlebar" should set BarProp visibility to false
+	"titlebar=no" should set BarProp visibility to false
+	"titlebar=true" should set BarProp visibility to false
+	"titlebar=yes" should set BarProp visibility to false
+html/browsers/the-window-object/open-close/open-features-negative-innerwidth-innerheight.html
+	features "innerheight=-404" should NOT set "height=404"
+	features "innerheight=-404.5" should NOT set "height=404"
+	features "innerheight=-404e1" should NOT set "height=404"
+	features "innerwidth=-404" should NOT set "width=404"
+	features "innerwidth=-404.5" should NOT set "width=404"
+	features "innerwidth=-404e1" should NOT set "width=404"
+html/browsers/the-window-object/open-close/open-features-negative-screenx-screeny.html
+	features "screenx=-0" should NOT set "left=204"
+	features "screenx=-204" should NOT set "left=204"
+	features "screenx=-204.5" should NOT set "left=204"
+	features "screeny=-0" should NOT set "top=204"
+	features "screeny=-204" should NOT set "top=204"
+	features "screeny=-204.5" should NOT set "top=204"
+html/browsers/the-window-object/open-close/open-features-negative-top-left.html
+	features "left=-0" should NOT set "left=204"
+	features "left=-204" should NOT set "left=204"
+	features "left=-204.5" should NOT set "left=204"
+	features "top=-0" should NOT set "top=204"
+	features "top=-204" should NOT set "top=204"
+	features "top=-204.5" should NOT set "top=204"
+html/browsers/the-window-object/open-close/open-features-negative-width-height.html
+	features "height=-404" should NOT set "height=404"
+	features "height=-404.5" should NOT set "height=404"
+	features "height=-404e1" should NOT set "height=404"
+	features "width=-404" should NOT set "width=404"
+	features "width=-404.5" should NOT set "width=404"
+	features "width=-404e1" should NOT set "width=404"
+html/browsers/the-window-object/open-close/open-features-non-integer-height.html
+	features "height=/404" should NOT set "height=404"
+	features "height=405  " should set "height=405"
+	features "height=405*3" should set "height=405"
+	features "height=405.32" should set "height=405"
+	features "height=405.5" should set "height=405"
+	features "height=405/5" should set "height=405"
+	features "height=405LLl" should set "height=405"
+	features "height=405^4" should set "height=405"
+	features "height=405e-1" should set "height=405"
+	features "height=405e1" should set "height=405"
+	features "height=L404" should NOT set "height=404"
+	features "height=_404" should NOT set "height=404"
+	top=0,left=0,width=401,: absence of feature "height" should be treated same as "height=0"
+	top=0,left=0: absence of feature "height" should be treated same as "height=0"
+html/browsers/the-window-object/open-close/open-features-non-integer-innerheight.html
+	features "innerheight=/404" should NOT set "height=404"
+	features "innerheight=405  " should set "height=405"
+	features "innerheight=405*3" should set "height=405"
+	features "innerheight=405.32" should set "height=405"
+	features "innerheight=405.5" should set "height=405"
+	features "innerheight=405/5" should set "height=405"
+	features "innerheight=405LLl" should set "height=405"
+	features "innerheight=405^4" should set "height=405"
+	features "innerheight=405e-1" should set "height=405"
+	features "innerheight=405e1" should set "height=405"
+	features "innerheight=L404" should NOT set "height=404"
+	features "innerheight=_404" should NOT set "height=404"
+html/browsers/the-window-object/open-close/open-features-non-integer-innerwidth.html
+	features "innerwidth=/404" should NOT set "width=404"
+	features "innerwidth=405  " should set "width=405"
+	features "innerwidth=405*3" should set "width=405"
+	features "innerwidth=405.32" should set "width=405"
+	features "innerwidth=405.5" should set "width=405"
+	features "innerwidth=405/5" should set "width=405"
+	features "innerwidth=405LLl" should set "width=405"
+	features "innerwidth=405^4" should set "width=405"
+	features "innerwidth=405e-1" should set "width=405"
+	features "innerwidth=405e1" should set "width=405"
+	features "innerwidth=L404" should NOT set "width=404"
+	features "innerwidth=_404" should NOT set "width=404"
+html/browsers/the-window-object/open-close/open-features-non-integer-left.html
+	features "left=/104" should NOT set "left=104"
+	features "left=105  " should set "left=105"
+	features "left=105*3" should set "left=105"
+	features "left=105.32" should set "left=105"
+	features "left=105.5" should set "left=105"
+	features "left=105/5" should set "left=105"
+	features "left=105LLl" should set "left=105"
+	features "left=105^4" should set "left=105"
+	features "left=105e-1" should set "left=105"
+	features "left=105e1" should set "left=105"
+	features "left=L104" should NOT set "left=104"
+	features "left=_104" should NOT set "left=104"
+html/browsers/the-window-object/open-close/open-features-non-integer-screenx.html
+	features "screenx=/104" should NOT set "screenx=104"
+	features "screenx=105  " should set "screenx=105"
+	features "screenx=105*3" should set "screenx=105"
+	features "screenx=105.32" should set "screenx=105"
+	features "screenx=105.5" should set "screenx=105"
+	features "screenx=105/5" should set "screenx=105"
+	features "screenx=105LLl" should set "screenx=105"
+	features "screenx=105^4" should set "screenx=105"
+	features "screenx=105e-1" should set "screenx=105"
+	features "screenx=105e1" should set "screenx=105"
+	features "screenx=L104" should NOT set "screenx=104"
+	features "screenx=_104" should NOT set "screenx=104"
+html/browsers/the-window-object/open-close/open-features-non-integer-screeny.html
+	features "screeny=/404" should NOT set "screeny=404"
+	features "screeny=405  " should set "screeny=405"
+	features "screeny=405*3" should set "screeny=405"
+	features "screeny=405.32" should set "screeny=405"
+	features "screeny=405.5" should set "screeny=405"
+	features "screeny=405/5" should set "screeny=405"
+	features "screeny=405LLl" should set "screeny=405"
+	features "screeny=405^4" should set "screeny=405"
+	features "screeny=405e-1" should set "screeny=405"
+	features "screeny=405e1" should set "screeny=405"
+	features "screeny=L404" should NOT set "screeny=404"
+	features "screeny=_404" should NOT set "screeny=404"
+html/browsers/the-window-object/open-close/open-features-non-integer-top.html
+	features "top=/104" should NOT set "top=104"
+	features "top=105  " should set "top=105"
+	features "top=105*3" should set "top=105"
+	features "top=105.32" should set "top=105"
+	features "top=105.5" should set "top=105"
+	features "top=105/5" should set "top=105"
+	features "top=105LLl" should set "top=105"
+	features "top=105^4" should set "top=105"
+	features "top=105e-1" should set "top=105"
+	features "top=105e1" should set "top=105"
+	features "top=L104" should NOT set "top=104"
+	features "top=_104" should NOT set "top=104"
+html/browsers/the-window-object/open-close/open-features-non-integer-width.html
+	features "width=/404" should NOT set "width=404"
+	features "width=405  " should set "width=405"
+	features "width=405*3" should set "width=405"
+	features "width=405.32" should set "width=405"
+	features "width=405.5" should set "width=405"
+	features "width=405/5" should set "width=405"
+	features "width=405LLl" should set "width=405"
+	features "width=405^4" should set "width=405"
+	features "width=405e-1" should set "width=405"
+	features "width=405e1" should set "width=405"
+	features "width=L404" should NOT set "width=404"
+	features "width=_404" should NOT set "width=404"
+	top=0,left=0,height=401,: absence of feature "width" should be treated same as "width=0"
+	top=0,left=0: absence of feature "width" should be treated same as "width=0"
+html/browsers/the-window-object/open-close/open-features-tokenization-innerheight-innerwidth.html
+	" innerheight = 402" should set height of opened window
+	" innerwidth = 401" should set width of opened window
+	",innerheight=402,," should set height of opened window
+	",innerwidth=401,," should set width of opened window
+	"INNERHEIGHT=402" should set height of opened window
+	"INNERWIDTH=401" should set width of opened window
+	"\\ninnerheight= 402" should set height of opened window
+	"\\ninnerwidth= 401" should set width of opened window
+	"innerHeight=402" should set height of opened window
+	"innerWidth=401" should set width of opened window
+	"innerheight=402" should set height of opened window
+	"innerheight==402" should set height of opened window
+	"innerwidth=401" should set width of opened window
+	"innerwidth==401" should set width of opened window
 html/browsers/the-window-object/open-close/open-features-tokenization-noopener.html
 	After "noopener", tokenization should skip window features separators that are not "=" or ","
 	Feature "noopener" should be converted to ASCII lowercase
+	Integer value of 0 should not activate "noopener"
 	Integer values other than 0 should activate the feature
+	Invalid feature names should not tokenize as "noopener"
 	Tokenization of "noopener" should skip window features separators before feature
 	Tokenizing "noopener" should ignore window feature separators except "," after initial "=" and before value
 	Tokenizing "noopener" should read characters until first window feature separator as `value`
 html/browsers/the-window-object/open-close/open-features-tokenization-noreferrer.html
 	After "noreferrer", tokenization should skip window features separators that are not "=" or ","
 	Feature "noreferrer" should be converted to ASCII lowercase
+	Integer value of 0 should not activate "noreferrer"
 	Integer values other than 0 should activate the feature
+	Invalid feature names should not tokenize as "noreferrer"
 	Tokenization of "noreferrer" should skip window features separators before feature
 	Tokenizing "noreferrer" should ignore window feature separators except "," after initial "=" and before value
 	Tokenizing "noreferrer" should read characters until first window feature separator as `value`
+html/browsers/the-window-object/open-close/open-features-tokenization-screenx-screeny.html
+	" screenx = 141" should set left position of opened window
+	" screeny = 142" should set top position of opened window
+	",screenx=141,," should set left position of opened window
+	",screeny=142,," should set top position of opened window
+	"SCREENX=141" should set left position of opened window
+	"SCREENY=142" should set top position of opened window
+	"\\nscreenx= 141" should set left position of opened window
+	"\\nscreeny= 142" should set top position of opened window
+	"screenX=141" should set left position of opened window
+	"screenY=142" should set top position of opened window
+	"screenx=141" should set left position of opened window
+	"screenx==141" should set left position of opened window
+	"screeny=142" should set top position of opened window
+	"screeny==142" should set top position of opened window
+html/browsers/the-window-object/open-close/open-features-tokenization-top-left.html
+	" left = 141" should set left position of opened window
+	" top = 142" should set top position of opened window
+	",,top= 152, left=152" should set top and left position of opened window
+	",left=141,," should set left position of opened window
+	",top=142,," should set top position of opened window
+	"LEFT=141" should set left position of opened window
+	"TOP=142" should set top position of opened window
+	"\\ttop= 142" should set top position of opened window
+	"\nleft= 141" should set left position of opened window
+	"left=141" should set left position of opened window
+	"left==141" should set left position of opened window
+	"top=142" should set top position of opened window
+	"top=152,,left=152," should set top and left position of opened window
+	"top=152,left=152" should set top and left position of opened window
+	"top=152==left=152" should set top and left position of opened window
+	"top==142" should set top position of opened window
+html/browsers/the-window-object/open-close/open-features-tokenization-width-height.html
+	" height = 402 , width = 401 ," should set height and width of opened window
+	" height = 402" should set height of opened window
+	" width = 401" should set width of opened window
+	",height=402,," should set height of opened window
+	",height=402,,width==401" should set height and width of opened window
+	",width=401,," should set width of opened window
+	"HEIGHT=402" should set height of opened window
+	"HEIGHT=402, WIDTH=401" should set height and width of opened window
+	"WIDTH=401" should set width of opened window
+	"\\nheight= 402" should set height of opened window
+	"\\nheight= 402,,width=\\n401" should set height and width of opened window
+	"\\nwidth= 401" should set width of opened window
+	"height=402" should set height of opened window
+	"height=402,width=401" should set height and width of opened window
+	"height==402 width = 401" should set height and width of opened window
+	"height==402" should set height of opened window
+	"width=401" should set width of opened window
+	"width==401" should set width of opened window
+html/browsers/the-window-object/open-close/open_fires_resize.tentative.html
+	Opening a popup fires a resize event
+	Opening a popup with specified size fires a resize event
+	Opening a window fires a resize event
+html/browsers/the-window-object/open-close/open_initial_size.html
+	Window geometry is available in opener context immediately
+html/browsers/the-window-object/open-close/script-closable.html
+	Window created by form with noopener is script-closable
+	Window created by form with opener is script-closable
+	Window created by link with noopener is script-closable
+	Window created by link with opener is script-closable
+	Window created by script with noopener is script-closable
+	Window created by script with opener is script-closable
 html/browsers/the-window-object/proxy-getOwnPropertyDescriptor.html
 	Document proxy target, custom trap, non-existent value attribute
+	Document target, forwarding trap, [LegacyUnforgeable] "location" attribute
 	Location proxy target, forwarding trap, [LegacyUnforgeable] "reload" method
+	Location target, no trap, [LegacyUnforgeable] "hash" attribute
 	Window proxy target, custom trap, "onclick" event handler attribute
 	Window target, forwarding trap, [LegacyUnforgeable] "document" attribute
 	Window target, no trap, "name" attribute
@@ -280,6 +629,10 @@ html/browsers/the-window-object/self-et-al.window.html
 	iframeWindow.globalThis before and after removal
 	iframeWindow.self before and after removal
 	iframeWindow.window before and after removal
+	popupWindow.frames before, after closing, and after discarding
+	popupWindow.globalThis before, after closing, and after discarding
+	popupWindow.self before, after closing, and after discarding
+	popupWindow.window before, after closing, and after discarding
 html/browsers/the-window-object/window-aliases.html
 	frames should be the global object
 	self should be the global object
@@ -313,10 +666,178 @@ html/browsers/the-window-object/window-indexed-properties.html
 	Indexed properties of the window object (non-strict mode) 1
 	Indexed properties of the window object (non-strict mode) 2
 	Indexed properties of the window object (non-strict mode) 3
+html/browsers/the-window-object/window-open-defaults.window.html
+	window.open()'s url parameter default
 html/browsers/the-window-object/window-open-invalid-url.html
 	Window.open should throw SyntaxError when an invalid url is passed as the first parameter
 html/browsers/the-window-object/window-open-noopener-existing-iframe.html
 	window.open() with noopener targeting an existing named iframe does not set its opener
+html/browsers/the-window-object/window-open-noopener.html?_parent
+	noopener window.open targeting _parent
+html/browsers/the-window-object/window-open-noopener.html?_self
+	noopener window.open targeting _self
+html/browsers/the-window-object/window-open-noopener.html?_top
+	noopener window.open targeting _top
+html/browsers/the-window-object/window-open-noopener.html?indexed
+	Interior noopener should work
+	Leading noopener should work
+	Trailing noopener should work
+	noopener separated only by spaces should work
+	noopener=0 means lack of noopener
+	noopener=1 means the same as noopener
+	noopener=true means the same as noopener
+	noreferrer should also suppress opener when reusing existing target
+	window.open() with 'noopener' should reuse existing target
+html/browsers/the-window-object/window-open-noreferrer.html
+	window.open() with "noreferrer" tests
+html/browsers/the-window-object/window-open-popup-behavior.html
+	 (expect tab)
+	,noopener (expect tab)
+	,noopener,noreferrer,popup (expect tab)
+	,noreferrer (expect tab)
+	,popup (expect popup)
+	location=yes,menubar=yes,scrollbars=yes (expect popup)
+	location=yes,menubar=yes,scrollbars=yes,noopener (expect tab)
+	location=yes,menubar=yes,scrollbars=yes,noopener,noreferrer,popup (expect tab)
+	location=yes,menubar=yes,scrollbars=yes,noreferrer (expect tab)
+	location=yes,menubar=yes,scrollbars=yes,popup (expect popup)
+	location=yes,scrollbars=yes,status=yes (expect popup)
+	location=yes,scrollbars=yes,status=yes,noopener (expect tab)
+	location=yes,scrollbars=yes,status=yes,noopener,noreferrer,popup (expect tab)
+	location=yes,scrollbars=yes,status=yes,noreferrer (expect tab)
+	location=yes,scrollbars=yes,status=yes,popup (expect popup)
+	location=yes,toolbar=yes,menubar=yes (expect popup)
+	location=yes,toolbar=yes,menubar=yes,noopener (expect tab)
+	location=yes,toolbar=yes,menubar=yes,noopener,noreferrer,popup (expect tab)
+	location=yes,toolbar=yes,menubar=yes,noreferrer (expect tab)
+	location=yes,toolbar=yes,menubar=yes,popup (expect popup)
+	location=yes,toolbar=yes,menubar=yes,resizable=yes,scrollbars=yes,status=yes (expect tab)
+	location=yes,toolbar=yes,menubar=yes,resizable=yes,scrollbars=yes,status=yes,noopener (expect tab)
+	location=yes,toolbar=yes,menubar=yes,resizable=yes,scrollbars=yes,status=yes,noopener,noreferrer,popup (expect tab)
+	location=yes,toolbar=yes,menubar=yes,resizable=yes,scrollbars=yes,status=yes,noreferrer (expect tab)
+	location=yes,toolbar=yes,menubar=yes,resizable=yes,scrollbars=yes,status=yes,popup (expect popup)
+	location=yes,toolbar=yes,status=yes (expect popup)
+	location=yes,toolbar=yes,status=yes,noopener (expect tab)
+	location=yes,toolbar=yes,status=yes,noopener,noreferrer,popup (expect tab)
+	location=yes,toolbar=yes,status=yes,noreferrer (expect tab)
+	location=yes,toolbar=yes,status=yes,popup (expect popup)
+	menubar=yes,resizable=yes,scrollbars=yes (expect popup)
+	menubar=yes,resizable=yes,scrollbars=yes,noopener (expect tab)
+	menubar=yes,resizable=yes,scrollbars=yes,noopener,noreferrer,popup (expect tab)
+	menubar=yes,resizable=yes,scrollbars=yes,noreferrer (expect tab)
+	menubar=yes,resizable=yes,scrollbars=yes,popup (expect popup)
+	resizable=yes,scrollbars=yes,status=yes (expect popup)
+	resizable=yes,scrollbars=yes,status=yes,noopener (expect tab)
+	resizable=yes,scrollbars=yes,status=yes,noopener,noreferrer,popup (expect tab)
+	resizable=yes,scrollbars=yes,status=yes,noreferrer (expect tab)
+	resizable=yes,scrollbars=yes,status=yes,popup (expect popup)
+	toolbar=yes,menubar=yes,resizable=yes (expect popup)
+	toolbar=yes,menubar=yes,resizable=yes,noopener (expect tab)
+	toolbar=yes,menubar=yes,resizable=yes,noopener,noreferrer,popup (expect tab)
+	toolbar=yes,menubar=yes,resizable=yes,noreferrer (expect tab)
+	toolbar=yes,menubar=yes,resizable=yes,popup (expect popup)
+	toolbar=yes,resizable=yes,status=yes (expect popup)
+	toolbar=yes,resizable=yes,status=yes,noopener (expect tab)
+	toolbar=yes,resizable=yes,status=yes,noopener,noreferrer,popup (expect tab)
+	toolbar=yes,resizable=yes,status=yes,noreferrer (expect tab)
+	toolbar=yes,resizable=yes,status=yes,popup (expect popup)
+	undefined (expect tab)
+html/browsers/the-window-object/window-open-windowfeatures-values.html
+	Test noopener, expected interpretation is true
+	Test noopener="-1", expected interpretation is false
+	Test noopener="0", expected interpretation is false
+	Test noopener="00", expected interpretation is false
+	Test noopener="0foo", expected interpretation is false
+	Test noopener="1", expected interpretation is false
+	Test noopener="1foo", expected interpretation is false
+	Test noopener="99999", expected interpretation is false
+	Test noopener="foo", expected interpretation is false
+	Test noopener="true", expected interpretation is false
+	Test noopener="yes", expected interpretation is false
+	Test noopener='-1', expected interpretation is false
+	Test noopener='0', expected interpretation is false
+	Test noopener='00', expected interpretation is false
+	Test noopener='0foo', expected interpretation is false
+	Test noopener='1', expected interpretation is false
+	Test noopener='1foo', expected interpretation is false
+	Test noopener='99999', expected interpretation is false
+	Test noopener='foo', expected interpretation is false
+	Test noopener='true', expected interpretation is false
+	Test noopener='yes', expected interpretation is false
+	Test noopener=-1, expected interpretation is true
+	Test noopener=0, expected interpretation is false
+	Test noopener=00, expected interpretation is false
+	Test noopener=0foo, expected interpretation is false
+	Test noopener=1, expected interpretation is true
+	Test noopener=1foo, expected interpretation is true
+	Test noopener=99999, expected interpretation is true
+	Test noopener=foo, expected interpretation is false
+	Test noopener=true, expected interpretation is true
+	Test noopener=yes, expected interpretation is true
+	Test noreferrer, expected interpretation is true
+	Test noreferrer="-1", expected interpretation is false
+	Test noreferrer="0", expected interpretation is false
+	Test noreferrer="00", expected interpretation is false
+	Test noreferrer="0foo", expected interpretation is false
+	Test noreferrer="1", expected interpretation is false
+	Test noreferrer="1foo", expected interpretation is false
+	Test noreferrer="99999", expected interpretation is false
+	Test noreferrer="foo", expected interpretation is false
+	Test noreferrer="true", expected interpretation is false
+	Test noreferrer="yes", expected interpretation is false
+	Test noreferrer='-1', expected interpretation is false
+	Test noreferrer='0', expected interpretation is false
+	Test noreferrer='00', expected interpretation is false
+	Test noreferrer='0foo', expected interpretation is false
+	Test noreferrer='1', expected interpretation is false
+	Test noreferrer='1foo', expected interpretation is false
+	Test noreferrer='99999', expected interpretation is false
+	Test noreferrer='foo', expected interpretation is false
+	Test noreferrer='true', expected interpretation is false
+	Test noreferrer='yes', expected interpretation is false
+	Test noreferrer=-1, expected interpretation is true
+	Test noreferrer=0, expected interpretation is false
+	Test noreferrer=00, expected interpretation is false
+	Test noreferrer=0foo, expected interpretation is false
+	Test noreferrer=1, expected interpretation is true
+	Test noreferrer=1foo, expected interpretation is true
+	Test noreferrer=99999, expected interpretation is true
+	Test noreferrer=foo, expected interpretation is false
+	Test noreferrer=true, expected interpretation is true
+	Test noreferrer=yes, expected interpretation is true
+	Test popup, expected interpretation is true
+	Test popup="-1", expected interpretation is false
+	Test popup="0", expected interpretation is false
+	Test popup="00", expected interpretation is false
+	Test popup="0foo", expected interpretation is false
+	Test popup="1", expected interpretation is false
+	Test popup="1foo", expected interpretation is false
+	Test popup="99999", expected interpretation is false
+	Test popup="foo", expected interpretation is false
+	Test popup="true", expected interpretation is false
+	Test popup="yes", expected interpretation is false
+	Test popup='-1', expected interpretation is false
+	Test popup='0', expected interpretation is false
+	Test popup='00', expected interpretation is false
+	Test popup='0foo', expected interpretation is false
+	Test popup='1', expected interpretation is false
+	Test popup='1foo', expected interpretation is false
+	Test popup='99999', expected interpretation is false
+	Test popup='foo', expected interpretation is false
+	Test popup='true', expected interpretation is false
+	Test popup='yes', expected interpretation is false
+	Test popup=-1, expected interpretation is true
+	Test popup=0, expected interpretation is false
+	Test popup=00, expected interpretation is false
+	Test popup=0foo, expected interpretation is false
+	Test popup=1, expected interpretation is true
+	Test popup=1foo, expected interpretation is true
+	Test popup=99999, expected interpretation is true
+	Test popup=foo, expected interpretation is false
+	Test popup=true, expected interpretation is true
+	Test popup=yes, expected interpretation is true
+html/browsers/the-window-object/window-opener-unconfigurable.window.html
+	Corner case: self.opener is set while it's not configurable
 html/browsers/the-window-object/window-properties.https.html
 	Constructor Properties of the Global Object
 	Constructor Property: Array
@@ -501,8 +1022,11 @@ html/browsers/the-window-object/window-properties.https.html
 	constructor
 html/browsers/the-window-object/window-prototype-chain.html
 	EventTarget.prototype
+	Global scope polluter
 	Object.prototype
 	Window.prototype
 	window object
 html/browsers/the-window-object/window-reuse-in-nested-browsing-contexts.tentative.html
 	iframe with initial src == same-origin resource.
+html/browsers/the-window-object/window-reuse.tentative.html
+	Initially navigating window to non-about:blank page should reuse synchonously available window

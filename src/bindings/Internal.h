@@ -492,17 +492,19 @@ public:
 // properties too (storage.key = "v"). The area is the host's when it
 // gave one (localStorage, per origin, outliving the document), else the
 // object's own.
+struct StorageListener;
 class StorageObject final : public js::Object {
 public:
-    StorageObject(js::Object* prototype, js::RealmRecord* realm, StorageArea* backing = nullptr)
+    StorageObject(js::Object* prototype, js::RealmRecord* realm)
         : Object(prototype, Class::Host)
         , m_realm(realm)
-        , m_backing(backing)
     {
         mark_uncacheable();
     }
     js::RealmRecord* home_realm() const override { return m_realm; }
     void trace(js::Tracer&) override;
+    void set_backing(StorageArea* area) { m_backing = area; }
+    StorageArea* backing() const { return m_backing; }
     StorageArea& area() { return m_backing ? *m_backing : m_own; }
     StorageArea const& area() const { return m_backing ? *m_backing : m_own; }
     std::optional<js::PropertyDescriptor> get_own_property(js::PropertyKey const&) const override;
@@ -518,6 +520,11 @@ public:
     void clear_items();
 
 private:
+    std::optional<std::string> shown_as_property(js::PropertyKey const&) const;
+    // Tells the other documents over this area of a change: no key is all of
+    // it cleared (Storage.cpp).
+    void announce(std::optional<std::string> key, std::optional<std::string> old_value, std::optional<std::string> new_value);
+
     js::RealmRecord* m_realm;
     StorageArea* m_backing = nullptr;
     StorageArea m_own;
@@ -999,6 +1006,7 @@ struct ChildFrame {
     std::string source;
     bool initial_blank = false;
     bool awaiting_navigation = false;
+    bool opened_by_script = false; // document.open() was called on the document there
     std::unique_ptr<net::ContentSecurityPolicy> policy;
     std::unique_ptr<dom::Document> document;
     // What the frame's scripts measure: its document laid out at the size its
@@ -1050,6 +1058,47 @@ struct FrameNavigation {
     bool initial_insertion = false;
     bool reload = false;
     bool in_place = false; // in the place of the frame's own in the history
+    bool near_view = false; // a lazy one that waited, and need not any longer
+    bool agreed = false; // the document there was asked, and may be left
+    std::optional<std::string> referrer; // nothing: the attributes' document's, by their policy
+    std::string container_policy; // the iframe's referrerpolicy as it stood when this was asked
+};
+
+// What window.open's features ask for (HTML §7.2.2.1; CSSOM View §4.1).
+struct WindowFeatures {
+    bool noopener = false;
+    bool noreferrer = false;
+    bool popup = false; // a window with no bars
+    std::optional<int> left;
+    std::optional<int> top;
+    std::optional<int> width;
+    std::optional<int> height;
+};
+WindowFeatures window_features(std::string_view features);
+
+// Whether an iframe's loading attribute asks it to wait until it is near what
+// is seen.
+bool loads_lazily(dom::Element const& container);
+
+// A window that a script opened in this agent (Auxiliary.cpp).
+struct AuxiliaryWindow {
+    WindowFeatures features;
+    float width = 0;
+    float height = 0;
+    std::shared_ptr<SessionHistory> session;
+    std::uint32_t sandbox_flags = 0; // its opener's, that it inherits
+    WindowProxyObject* only_navigator = nullptr; // a sandboxed opener: the one that may navigate it (compared alone)
+    bool apart = false; // opened with noopener: found by no name
+    bool closing = false;
+    net::Url creator_base; // the base URL of its first about:blank document
+};
+
+struct OpenedWindow {
+    std::optional<net::Url> url;
+    std::string name;
+    WindowFeatures features;
+    std::shared_ptr<net::PostedForm const> post;
+    std::string referrer_policy; // the element's that asks, if it has one
 };
 
 // How a document comes to a frame, for the frame's history: in place of the
@@ -1062,6 +1111,9 @@ struct FrameArrival {
     std::shared_ptr<FrameDocument const> made;
     std::shared_ptr<net::PostedForm const> post;
     bool initial_blank = false;
+    std::shared_ptr<FrameDocument const> came; // an answer that was late, now that it is here
+    std::optional<std::string> referrer; // what the document will say sent the reader there
+    std::optional<std::string> container_policy;
 };
 
 // The agent a page's documents run in (HTML §8.1.2, the similar-origin
@@ -1069,6 +1121,8 @@ struct FrameArrival {
 // queue — its realms share, the event loop's tasks and timers, and how deep
 // the host's entries into script go. A page's realm makes one of its own.
 struct Agent {
+    Realm::Internals* page = nullptr; // whose agent it is
+    int leaving = 0; // how deep in the events of documents being left (no window opens then)
     // The ports here that are ends of channels to other agents' ports, which
     // the loop takes the messages of. Before the interpreter, so that it is
     // still here when the heap's last ports go and take themselves off it.
@@ -1287,17 +1341,39 @@ struct Realm::Internals {
         std::uint64_t opaque_id = 0;
     };
     std::vector<AncestorOrigin> ancestor_origins;
-    void note_ancestor_origins();
+    void note_ancestor_origins(std::optional<std::string> const& container_policy = std::nullopt);
     void navigate_to_fragment(net::Url const& target, bool in_place);
     // For a frame's realm, the realm of the document its iframe is in and
     // that iframe; null for a page's.
     Internals* parent_realm = nullptr;
+    // The realm that has it among its child_frames, under `frame_element`:
+    // the same one for a frame, the desk (Auxiliary.cpp) for a window that a
+    // script opened, which has no parent; null for a page's. And what such a
+    // window is besides.
+    Internals* holder = nullptr;
+    std::shared_ptr<AuxiliaryWindow> auxiliary;
+    std::shared_ptr<AuxiliaryWindow> new_window; // the desk's: of the one being opened
+    bool is_desk = false;
+    std::unique_ptr<dom::Document> desk_document; // the page's alone has a desk
+    std::unique_ptr<Realm> desk;
+    WindowProxyObject* opener_window();
+    void set_opener_window(WindowProxyObject*);
+    std::string referrer; // document.referrer
     // Whether the page could be seen when its document was last told, and
     // whether it can now: the page's own realm knows for its frames.
     std::optional<bool> told_visible;
     // The document is being left (Realm::unload): it cannot be seen, and
     // nothing its listeners do then navigates, opens a window or asks.
     bool unloading = false;
+    bool asked_to_leave = false; // its beforeunload listeners are running
+    // Whether document.open() and its like do nothing: the document is being
+    // left, or asked whether it may be.
+    bool ignores_opens() const { return asked_to_leave || hearing_unload; }
+    bool hearing_unload = false; // its pagehide and unload listeners are running
+    // The moves through the history that wait (HTML's session history
+    // traversal queue), and the step that the first of them counts from.
+    std::vector<int> moves_waiting;
+    int moves_from = 0;
     // Fires `type` at the window as the browser's own (Realm::
     // dispatch_event), its target the document (DOM's legacy target
     // override).
@@ -1463,6 +1539,10 @@ struct Realm::Internals {
         // attributes name.
         std::shared_ptr<NavigableHistory> history = {};
         std::shared_ptr<HistoryPlace> resume = {};
+        // The window it is the opener's to say (window.opener), and what a
+        // window a script opened is besides; null for a frame.
+        WindowProxyObject* opener = nullptr;
+        std::shared_ptr<AuxiliaryWindow> auxiliary = {};
     };
     std::unordered_map<dom::Element const*, ChildNavigable> navigables;
     // The window's members another origin may reach, as they were installed
@@ -1765,6 +1845,9 @@ struct Realm::Internals {
         std::shared_ptr<net::PostedForm const> const& post = nullptr);
     // Holds the agent's host_depth for a public entry of the realm; the last
     // one out ends the frames closed meanwhile.
+    // A callback about to be called inside an Entry: the realm it is of is
+    // the one entered (HTML's "prepare to run a callback").
+    void enter_callback(js::Value const& callback);
     struct HostEntry {
         explicit HostEntry(Agent&);
         ~HostEntry();
@@ -1862,7 +1945,47 @@ struct Realm::Internals {
     // "Active parser was aborted" (§8.4.1): window.stop() ended the
     // document's parse; it is not opened again.
     bool parser_aborted = false;
+    // Where the document sends its reader on to by itself, once it has loaded
+    // (Refresh.cpp): the header it came with, and whether one was followed.
+    std::string refresh_header;
+    bool refresh_declared = false;
+    void declare_refresh(std::string_view input);
+    void meta_refresh(dom::Element const& meta);
+    void follow_refreshes();
+    // Whether a script has changed the history so often of late that it is not
+    // listened to: counted here, and said once on the console.
+    bool history_too_busy();
+    double history_changes_since = 0;
+    int history_changes = 0;
+    // The frames whose navigation took the place of the load their attributes
+    // asked for: this document's own load does not wait for them.
+    std::unordered_set<dom::Element const*> loads_let_go;
     bool load_over = false; // the window's load event has been heard: the document is completely loaded
+    // The document is parsed and its load event waits for something still on
+    // its way: a late picture, a frame that is loading, or the document a
+    // navigation is about to put in this one's place, whose load it then is.
+    bool load_owed = false;
+    bool load_check_queued = false;
+    bool load_stopped = false; // window.stop() came before the load event, which is not fired
+    int load_holds = 0; // the late answers waited for
+    std::uint64_t load_generation = 0; // whose holds count: a stopped or replaced document's do not
+    double answer_late_by = 0; // of the last fetch made on this thread's time
+    bool load_held() const;
+    // The frames whose loading attribute has them wait until they are near
+    // what is seen (HTML §2.5.7), and what each then goes to.
+    std::map<dom::Element*, FrameNavigation> lazy_frames;
+    bool wait_lazily(dom::Element& iframe, FrameNavigation& navigation);
+    bool update_lazy_frames();
+    bool near_view(dom::Element const& iframe);
+    void resume_lazy_frame(dom::Element& iframe);
+    std::uint64_t lazy_mutations = 0;
+    std::pair<int, int> lazy_scroll { 0, 0 };
+    double lazy_measured_at = -1;
+    void finish_load();
+    // Something the load waited for is over: it goes on, in a task, if that
+    // was the last.
+    void load_settled();
+    void stop_loading();
     std::string ready_state = "loading";
     // The window's load event has gone out: the document's SMIL clocks run
     // from then, and one made later starts at once.
@@ -1992,6 +2115,7 @@ struct Realm::Internals {
     Internals(Realm& realm, Agent& agent, dom::Document& document, net::Url url, HostHooks hooks);
     // Gives the document what the selectors read of its controls (Realm.cpp).
     void give_document_states();
+    std::shared_ptr<StorageListener> storage_listener; // hears of storage changes (Storage.cpp)
     // Lives as long as this; what the document holds of it watches it.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     // fetch() and XMLHttpRequest requests whose network part runs on a
@@ -2100,6 +2224,12 @@ inline Realm::Internals& internals_of(js::Interpreter& interpreter)
     return static_cast<Realm*>(interpreter.current_realm()->host_defined)->internals();
 }
 
+// The realm of the document a WindowProxy stands for now.
+inline Realm::Internals& window_behind(WindowProxyObject const& window)
+{
+    return static_cast<Realm*>(window.record().host_defined)->internals();
+}
+
 // The realm an object is from (WebIDL's "associated realm"): a function's own,
 // a platform object's, the one a proxy was made in, and for a plain object the
 // realm of the constructor it inherits. The current one when nothing says.
@@ -2142,7 +2272,8 @@ Native pending_promise(js::Interpreter&);
 // The transfer list's buffers and ports are detached once the whole value
 // has serialized. Storage and messages serialize alike while the engine has
 // no SharedArrayBuffer.
-std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals&, js::Value const& value, std::span<js::Value const> transfer);
+std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals&, js::Value const& value, std::span<js::Value const> transfer,
+    Realm::Internals* sender = nullptr);
 bool serialized_has_wasm_module(SerializedMessage const&);
 // StructuredDeserializeWithTransfer into a realm, with its intrinsics: the
 // value, and the transferred values in the transfer list's order, all rooted
@@ -2347,6 +2478,18 @@ bool go_to_step(Realm::Internals& page, int step);
 void traverse_history(Realm::Internals& source, int delta);
 // Whether the sandbox of `source`'s document lets it navigate `target`.
 bool allowed_by_sandboxing(Realm::Internals const& source, Realm::Internals const& target);
+// Windows a script opens in this agent (Auxiliary.cpp): opens one, null for
+// none; closes one at the ask of `source`'s script, false for a window that is
+// no such; and gives one another size.
+Realm::Internals* open_auxiliary_window(Realm::Internals& source, OpenedWindow const&);
+bool close_auxiliary_window(Realm::Internals&, Realm::Internals& source);
+void size_auxiliary_window(Realm::Internals&, std::optional<float> width, std::optional<float> height);
+// The agent's top-level windows, the page's first; and whether a window may be
+// found by its name from another tree of them.
+std::vector<Realm::Internals*> top_windows(Realm::Internals&);
+bool familiar_with(Realm::Internals& asking, Realm::Internals& window);
+// What a document tells `target` it was sent from: empty for nothing.
+std::string referrer_for(Realm::Internals& from, net::Url const& target, std::string_view element_policy = {});
 // A frame's part: as it is made, as it goes, and as a document comes to it.
 void begin_frame_history(Realm::Internals&, dom::Element const& container);
 void end_frame_history(Realm::Internals&, dom::Element const& container);
@@ -2668,11 +2811,21 @@ dom::Element* form_owner_of(Realm::Internals&, dom::Element&);
 bool dispatch_with_activation(Realm::Internals&, dom::Element& target, bool bubbles, std::function<bool()> const& dispatch);
 // A hyperlink followed to `url` in the navigable its target names, or a
 // new one (Window.cpp).
-void follow_hyperlink(Realm::Internals&, net::Url const& url, std::string const& target, bool noreferrer);
+// What a link or a form says of the window it goes to: its target, its rel
+// and its referrerpolicy.
+struct LinkManner {
+    std::string target;
+    bool noreferrer = false;
+    bool noopener = false;
+    bool opener = false;
+    std::string referrer_policy;
+};
+LinkManner link_manner(dom::Element const&, std::string target);
+void follow_hyperlink(Realm::Internals&, net::Url const& url, LinkManner const&);
 // The navigable a target names from here, null for a new window; and that
 // window opened, by the rules a popup is held to (Window.cpp).
 Realm::Internals* choose_navigable(Realm::Internals&, std::string const& target);
-void open_window_for(Realm::Internals&, net::Url const& url, bool noreferrer, std::shared_ptr<net::PostedForm const> const& post);
+void open_window_for(Realm::Internals&, net::Url const& url, LinkManner const&, std::shared_ptr<net::PostedForm const> const& post);
 // What a link's or a form's target is, the submitter's formtarget before it
 // and the document's base after it (FormSubmission.cpp).
 std::string target_of(dom::Element const& element, dom::Element const* submitter = nullptr);
@@ -2786,6 +2939,10 @@ void install_web_apis(Realm::Internals&); // WebApis.cpp: Scheduler and its kin,
 void install_own_page(Realm::Internals&); // Extension.cpp: sashfoldPage, on a page of the browser's own that changes in place
 void install_extension_api(Realm::Internals&); // Extension.cpp: chrome and browser, on an extension's own page
 void install_broadcast_channel(Realm::Internals&);
+void install_storage(Realm::Internals&); // Storage.cpp
+// Gives localStorage and sessionStorage the areas of the document's origin,
+// again once that origin is known for a document that takes its creator's.
+void attach_storage(Realm::Internals&);
 // Notifications.cpp: Notification, with the permission denied.
 void install_notifications(Realm::Internals&);
 void trace_notifications(Realm::Internals&, js::Tracer&);

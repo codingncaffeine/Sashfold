@@ -1,0 +1,64 @@
+# The testharness subtests under html/browsers/the-windowproxy-exotic-object that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/the-windowproxy-exotic-object/windowproxy-define-own-property-unforgeable-same-origin.html
+	[[DefineOwnProperty]] failure: "document"
+	[[DefineOwnProperty]] failure: "location"
+	[[DefineOwnProperty]] failure: "top"
+	[[DefineOwnProperty]] failure: "window"
+	[[DefineOwnProperty]] success: "document"
+	[[DefineOwnProperty]] success: "location"
+	[[DefineOwnProperty]] success: "top"
+	[[DefineOwnProperty]] success: "window"
+html/browsers/the-windowproxy-exotic-object/windowproxy-prevent-extensions.html
+	Object.preventExtensions throws a TypeError
+	Reflect.preventExtensions returns false
+html/browsers/the-windowproxy-exotic-object/windowproxy-prototype-setting-cross-origin-domain.sub.html
+	Cross-origin via document.domain: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Cross-origin via document.domain: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Cross-origin via document.domain: setting the prototype to an empty object via __proto__ should throw a "SecurityError" DOMException
+	Cross-origin via document.domain: setting the prototype to null via Object.setPrototypeOf should not throw
+	Cross-origin via document.domain: setting the prototype to null via Reflect.setPrototypeOf should return true
+	Cross-origin via document.domain: setting the prototype to null via __proto__ should throw a "SecurityError" since it ends up in CrossOriginGetOwnProperty
+	Cross-origin via document.domain: the prototype is null
+	Cross-origin via document.domain: the prototype must still be null
+html/browsers/the-windowproxy-exotic-object/windowproxy-prototype-setting-cross-origin.sub.html
+	Cross-origin: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Cross-origin: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Cross-origin: setting the prototype to an empty object via __proto__ should throw a "SecurityError" DOMException
+	Cross-origin: setting the prototype to null via Object.setPrototypeOf should not throw
+	Cross-origin: setting the prototype to null via Reflect.setPrototypeOf should return true
+	Cross-origin: setting the prototype to null via __proto__ should throw a "SecurityError" since it ends up in CrossOriginGetOwnProperty
+	Cross-origin: the prototype is null
+	Cross-origin: the prototype must still be null
+html/browsers/the-windowproxy-exotic-object/windowproxy-prototype-setting-goes-cross-origin-domain.sub.html
+	Became cross-origin via document.domain: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Became cross-origin via document.domain: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Became cross-origin via document.domain: setting the prototype to an empty object via __proto__ should throw a "SecurityError" DOMException
+	Became cross-origin via document.domain: setting the prototype to null via Object.setPrototypeOf should not throw
+	Became cross-origin via document.domain: setting the prototype to null via Reflect.setPrototypeOf should return true
+	Became cross-origin via document.domain: setting the prototype to null via __proto__ should throw a "SecurityError" since it ends up in CrossOriginGetOwnProperty
+	Became cross-origin via document.domain: setting the prototype to the original value from before going cross-origin via Object.setPrototypeOf should throw a TypeError
+	Became cross-origin via document.domain: setting the prototype to the original value from before going cross-origin via Reflect.setPrototypeOf should return false
+	Became cross-origin via document.domain: setting the prototype to the original value from before going cross-origin via __proto__ should throw a "SecurityError" DOMException
+	Became cross-origin via document.domain: the prototype is now null
+	Became cross-origin via document.domain: the prototype must still be null
+	Same-origin (for now): the prototype is accessible
+html/browsers/the-windowproxy-exotic-object/windowproxy-prototype-setting-same-origin-domain.sub.html
+	Same-origin-domain prerequisite check: the original prototype is accessible
+	Same-origin-domain: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Same-origin-domain: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Same-origin-domain: setting the prototype to an empty object via __proto__ should throw a TypeError
+	Same-origin-domain: setting the prototype to its original value via Object.setPrototypeOf should not throw
+	Same-origin-domain: setting the prototype to its original value via Reflect.setPrototypeOf should return true
+	Same-origin-domain: setting the prototype to its original value via __proto__ should not throw
+	Same-origin-domain: the prototype must still be its original value
+html/browsers/the-windowproxy-exotic-object/windowproxy-prototype-setting-same-origin.html
+	Same-origin prerequisite check: the original prototype is accessible
+	Same-origin: setting the prototype to an empty object via Object.setPrototypeOf should throw a TypeError
+	Same-origin: setting the prototype to an empty object via Reflect.setPrototypeOf should return false
+	Same-origin: setting the prototype to an empty object via __proto__ should throw a TypeError
+	Same-origin: setting the prototype to its original value via Object.setPrototypeOf should not throw
+	Same-origin: setting the prototype to its original value via Reflect.setPrototypeOf should return true
+	Same-origin: setting the prototype to its original value via __proto__ should not throw
+	Same-origin: the prototype must still be its original value

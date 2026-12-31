@@ -2848,8 +2848,9 @@ ModuleRecord* Interpreter::find_module(std::string_view key) const
 }
 
 // ParseModule (§16.2.1.6.1): the Module goal's parse, then a record in
-// the map — which roots it; the record owns the tree, and functions made
-// from the tree point into it, so the record lives as long as the realm.
+// the map — which roots it. The tree is kept with every other program's:
+// a record goes with its realm, when a frame moves on, and the interpreter
+// and what it compiled from the tree outlive it.
 ModuleRecord* Interpreter::parse_module(std::u16string_view source, std::string key)
 {
     if (ModuleRecord* existing = find_module(key))
@@ -2869,7 +2870,8 @@ ModuleRecord* Interpreter::parse_module(std::u16string_view source, std::string 
         throw_syntax_error(message);
         return nullptr;
     }
-    ModuleRecord* record = m_heap->allocate<ModuleRecord>(key, std::move(program));
+    ModuleRecord* record = m_heap->allocate<ModuleRecord>(key, *program);
+    keep(std::move(program));
     m_realm->modules.emplace(std::move(key), record);
     // The tree is how the running code finds its own record: a function
     // carries the program it was written in, so `import()` in a function

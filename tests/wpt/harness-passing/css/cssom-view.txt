@@ -698,6 +698,8 @@ css/cssom-view/resize-event-on-initial-layout-001.html
 	resize events are not fired on the initial layout
 css/cssom-view/resize-event-on-initial-layout-002.html
 	resize events are not fired on the initial layout
+css/cssom-view/resizeTo-negative.html
+	resizeTo(-1, -1) might shrink window size, but it stays positive
 css/cssom-view/screenLeftTop.html
 	screenLeft
 	screenTop
@@ -824,6 +826,7 @@ css/cssom-view/scroll-behavior-scrollintoview-nested.html
 css/cssom-view/scroll-behavior-smooth-after-hiding-iframe.html
 	Smooth scroll finishes correctly after hiding a tab with an iframe
 css/cssom-view/scroll-behavior-smooth-navigation.html
+	Instant scrolling while doing history navigation.
 	Make sure the page is ready for animation.
 css/cssom-view/scroll-behavior-smooth-positions.html
 	Make sure the page is ready for animation.
@@ -855,10 +858,72 @@ css/cssom-view/scroll-behavior-smooth.html
 	scroll-behavior: smooth on DIV element
 css/cssom-view/scroll-behavior-subframe-root.html
 	Aborting an ongoing smooth scrolling on a subframe with an instant scrolling
+	Aborting an ongoing smooth scrolling on a subframe with another smooth scrolling
 	Make sure the page is ready for animation.
+	Subframe setting scrollLeft with auto scroll-behavior
+	Subframe setting scrollLeft with smooth scroll-behavior
+	Subframe setting scrollTop with auto scroll-behavior
+	Subframe setting scrollTop with smooth scroll-behavior
+	Subframe with auto scroll-behavior ; scroll() with auto behavior
+	Subframe with auto scroll-behavior ; scroll() with default behavior
+	Subframe with auto scroll-behavior ; scroll() with instant behavior
+	Subframe with auto scroll-behavior ; scroll() with smooth behavior
+	Subframe with auto scroll-behavior ; scrollBy() with auto behavior
+	Subframe with auto scroll-behavior ; scrollBy() with default behavior
+	Subframe with auto scroll-behavior ; scrollBy() with instant behavior
+	Subframe with auto scroll-behavior ; scrollBy() with smooth behavior
+	Subframe with auto scroll-behavior ; scrollIntoView() with auto behavior
+	Subframe with auto scroll-behavior ; scrollIntoView() with default behavior
+	Subframe with auto scroll-behavior ; scrollIntoView() with instant behavior
+	Subframe with auto scroll-behavior ; scrollIntoView() with smooth behavior
+	Subframe with auto scroll-behavior ; scrollTo() with auto behavior
+	Subframe with auto scroll-behavior ; scrollTo() with default behavior
+	Subframe with auto scroll-behavior ; scrollTo() with instant behavior
+	Subframe with auto scroll-behavior ; scrollTo() with smooth behavior
+	Subframe with smooth scroll-behavior ; scroll() with auto behavior
+	Subframe with smooth scroll-behavior ; scroll() with default behavior
+	Subframe with smooth scroll-behavior ; scroll() with instant behavior
+	Subframe with smooth scroll-behavior ; scroll() with smooth behavior
+	Subframe with smooth scroll-behavior ; scrollBy() with auto behavior
+	Subframe with smooth scroll-behavior ; scrollBy() with default behavior
+	Subframe with smooth scroll-behavior ; scrollBy() with instant behavior
+	Subframe with smooth scroll-behavior ; scrollBy() with smooth behavior
+	Subframe with smooth scroll-behavior ; scrollIntoView() with auto behavior
+	Subframe with smooth scroll-behavior ; scrollIntoView() with default behavior
+	Subframe with smooth scroll-behavior ; scrollIntoView() with instant behavior
+	Subframe with smooth scroll-behavior ; scrollIntoView() with smooth behavior
+	Subframe with smooth scroll-behavior ; scrollTo() with auto behavior
+	Subframe with smooth scroll-behavior ; scrollTo() with default behavior
+	Subframe with smooth scroll-behavior ; scrollTo() with instant behavior
+	Subframe with smooth scroll-behavior ; scrollTo() with smooth behavior
 	iframe loaded
 css/cssom-view/scroll-behavior-subframe-window.html
 	Aborting an ongoing smooth scrolling on the main frame with an instant scrolling
+	Aborting an ongoing smooth scrolling on the main frame with another smooth scrolling
+	Main frame with auto scroll-behavior ; scroll() with auto behavior
+	Main frame with auto scroll-behavior ; scroll() with default behavior
+	Main frame with auto scroll-behavior ; scroll() with instant behavior
+	Main frame with auto scroll-behavior ; scroll() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollBy() with auto behavior
+	Main frame with auto scroll-behavior ; scrollBy() with default behavior
+	Main frame with auto scroll-behavior ; scrollBy() with instant behavior
+	Main frame with auto scroll-behavior ; scrollBy() with smooth behavior
+	Main frame with auto scroll-behavior ; scrollTo() with auto behavior
+	Main frame with auto scroll-behavior ; scrollTo() with default behavior
+	Main frame with auto scroll-behavior ; scrollTo() with instant behavior
+	Main frame with auto scroll-behavior ; scrollTo() with smooth behavior
+	Main frame with smooth scroll-behavior ; scroll() with auto behavior
+	Main frame with smooth scroll-behavior ; scroll() with default behavior
+	Main frame with smooth scroll-behavior ; scroll() with instant behavior
+	Main frame with smooth scroll-behavior ; scroll() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with default behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollBy() with smooth behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with auto behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with default behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with instant behavior
+	Main frame with smooth scroll-behavior ; scrollTo() with smooth behavior
 	Make sure the page is ready for animation.
 	iframe loaded
 css/cssom-view/scroll-clamp-after-transform-shrinks-overflow.html
@@ -950,6 +1015,7 @@ css/cssom-view/scrollIntoView-align-scrollport-covering-child.html
 css/cssom-view/scrollIntoView-container.html
 	scrollIntoView() defaults to scrolling ancestors
 	scrollIntoView({container: 'all'}) scrolls ancestors
+	scrollIntoView({container: 'nearest'}) doesn't propagate to outer frames
 	scrollIntoView({container: 'nearest'}) doesn't stop at itself
 	scrollIntoView({container: 'nearest'}) only scrolls nearest scroll container
 css/cssom-view/scrollIntoView-fixed-outside-of-viewport.html
@@ -980,7 +1046,9 @@ css/cssom-view/scrollIntoView-horizontal-tb-writing-mode.html
 	scrollIntoView({"block":"start","inline":"end"})
 	scrollIntoView({"block":"start","inline":"start"})
 css/cssom-view/scrollIntoView-iframes.html
+	scrollIntoView in cross-origin iframe can scroll in inner window
 	scrollIntoView in cross-origin iframe can't scroll in parent window
+	scrollIntoView in same-origin iframe can scroll in inner window
 css/cssom-view/scrollIntoView-inline-image.html
 	Scrolling an inline element with a large line height uses the bounding rect
 css/cssom-view/scrollIntoView-multiple-nested.html
@@ -2051,15 +2119,27 @@ css/cssom-view/scrolling-quirks-vs-nonquirks.html
 	clientWidth/clientHeight of the content in non-quirks mode
 	clientWidth/clientHeight of the content in quirks mode
 	clientWidth/clientHeight on the HTML body element in non-quirks mode
+	clientWidth/clientHeight on the HTML body element in quirks mode
 	clientWidth/clientHeight on the root element in non-quirks mode
 	scroll() on the HTML body element in non-quirks mode
+	scroll() on the HTML body element in quirks mode
+	scroll() on the root element in non-quirks mode
 	scroll() on the root element in quirks mode
 	scrollBy() on the HTML body element in non-quirks mode
+	scrollBy() on the HTML body element in quirks mode
+	scrollBy() on the root element in non-quirks mode
 	scrollBy() on the root element in quirks mode
 	scrollLeft/scrollRight of the content in non-quirks mode
 	scrollLeft/scrollRight of the content in quirks mode
 	scrollLeft/scrollTop on the HTML body element in non-quirks mode
+	scrollLeft/scrollTop on the HTML body element in quirks mode
+	scrollLeft/scrollTop on the root element in non-quirks mode
 	scrollLeft/scrollTop on the root element in quirks mode
+	scrollWidth/scrollHeight of the content in non-quirks mode
+	scrollWidth/scrollHeight of the content in quirks mode
+	scrollWidth/scrollHeight on the HTML body element in non-quirks mode
+	scrollWidth/scrollHeight on the HTML body element in quirks mode
+	scrollWidth/scrollHeight on the root element in non-quirks mode
 	scrollingElement in non-quirks mode
 	scrollingElement in quirks mode
 css/cssom-view/scrollingElement.html
@@ -2112,6 +2192,9 @@ css/cssom-view/scrollintoview.html
 	scrollIntoView({}) starting at right,top
 css/cssom-view/smooth-scroll-in-load-event.html
 	Smooth scroll in load event handler
+css/cssom-view/smooth-scrollIntoView-with-smooth-fragment-scroll.html
+	Smooth scroll to hash fragment (on click) alongside smooth scrollIntoView runs to completion.
+	Smooth scroll to hash fragment (on pageload) alongside smooth scrollIntoView runs to completion.
 css/cssom-view/smooth-scrollIntoView-with-unrelated-gesture-scroll.html
 	scrollIntoView is not interrupted by unrelated gesture scroll
 css/cssom-view/subpixel-sizes-and-offsets.tentative.html

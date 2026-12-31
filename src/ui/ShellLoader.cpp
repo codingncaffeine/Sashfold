@@ -1357,7 +1357,7 @@ net::FetchResult ShellLoader::fetch_subresource(net::Url const& url, net::Url co
     net::FetchOptions options;
     options.cookie_jar = &cookies(container);
     options.first_party = &first_party;
-    options.referrer = guard.client ? default_referrer(&client_of(guard, first_party), url) : referrer;
+    options.referrer = guard.referrer ? *guard.referrer : guard.client ? default_referrer(&client_of(guard, first_party), url) : referrer;
     options.cache = &cache_for(container);
     options.pool = &m_pool;
     options.transport_security = &m_transport_security;
@@ -1595,7 +1595,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
         net::FetchOptions options;
         options.cookie_jar = going.credentials ? &cookies(container) : nullptr;
         options.first_party = &first_party;
-        options.referrer = guard.client ? default_referrer(&client_of(guard, first_party), to) : referrer;
+        options.referrer = guard.referrer ? *guard.referrer : guard.client ? default_referrer(&client_of(guard, first_party), to) : referrer;
         options.cache = &cache_for(container);
         options.pool = &m_pool;
         options.transport_security = &m_transport_security;

@@ -120,10 +120,7 @@ Realm::Internals* window_realm_of(Realm::Internals& current, js::Value const& va
         window = value.as_object();
     if (window == nullptr)
         return nullptr;
-    Realm::Internals* page = &current.main_world();
-    while (page->parent_realm != nullptr)
-        page = page->parent_realm;
-    std::vector<Realm::Internals*> pending { page };
+    std::vector<Realm::Internals*> pending = top_windows(current);
     while (!pending.empty()) {
         Realm::Internals* const at = pending.back();
         pending.pop_back();

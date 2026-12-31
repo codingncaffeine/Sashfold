@@ -203,6 +203,9 @@ uievents/legacy/Event-subclasses-init.html
 	Call initKeyboardEvent without parameters
 	Call initMouseEvent without parameters
 	Call initUIEvent without parameters
+uievents/mouse/cancel-mousedown-in-subframe.html
+	Child frame receives mousedown/mouseup when mousedown is canceled
+	Child frame receives mousedown/mouseup when mousedown is not-canceled
 uievents/mouse/mouse_boundary_events_after_reappending_last_over_target.tentative.html
 	After re-appending the last over element after mouseover, mouse boundary events should not be fired
 	After re-appending the last over element at mouseenter, mouse boundary events should not be fired

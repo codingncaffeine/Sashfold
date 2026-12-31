@@ -148,6 +148,9 @@ web-locks/steal.https.any.html
 	Lock available
 	Lock not available
 	Requested lock's release promise is deferred
+web-locks/windows.https.window.html
+	Closed window with worker holding lock
+	Refreshed window with worker holding lock
 web-locks/workers.https.html
 	Terminated Worker - exclusive mode
 	Window and Worker - exclusive mode

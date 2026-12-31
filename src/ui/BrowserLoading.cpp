@@ -1341,6 +1341,8 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
             entry.csp_headers.push_back(header.value);
         else if (ascii_ci_equals(header.name, "content-security-policy-report-only"))
             entry.csp_report_only_headers.push_back(header.value);
+        else if (ascii_ci_equals(header.name, "refresh"))
+            entry.refresh_header = header.value;
         else if (ascii_ci_equals(header.name, "cross-origin-embedder-policy") || ascii_ci_equals(header.name, "cross-origin-opener-policy")
             || ascii_ci_equals(header.name, "origin-agent-cluster"))
             entry.cross_origin_headers.push_back(header);
@@ -1361,6 +1363,7 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         entry.csp_headers.clear();
         entry.csp_report_only_headers.clear();
         entry.cross_origin_headers.clear();
+        entry.refresh_header.clear();
     } else if (attachment || pdf || !is_renderable_content_type(entry.content_type)) {
         download_status = receive_download(entry, response, disposition, referrer);
     } else {

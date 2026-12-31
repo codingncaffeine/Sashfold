@@ -69,6 +69,8 @@ public:
     // called again then, it goes on. `done` says the end was reached.
     void run(Tokenizer&);
     bool done() const { return m_done; }
+    // What is left of the input is not parsed (window.stop()).
+    void abort() { m_done = true; }
 
     dom::Element* root_html_element() const { return m_html_element; }
 
