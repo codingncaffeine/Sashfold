@@ -605,9 +605,19 @@ bool Interpreter::run_next_job(Value* thrown)
 void Interpreter::run_jobs(std::function<void(Value const&)> const& report)
 {
     settle_async_waits(*this);
+    // As many as there are, however long that takes: an extension that reads
+    // its lists has millions. Jobs that never end are stopped as a script
+    // that never ends is; with no one to ask, after a million.
     std::size_t budget = 1000000;
+    bool stopped = false;
     while (budget > 0) {
         --budget;
+        if (budget == 0 && m_should_stop)
+            budget = 1000000;
+        if ((budget & 1023) == 0 && m_should_stop && m_should_stop()) {
+            stopped = true;
+            break;
+        }
         // A wait a notify woke settles between jobs too: a page spinning
         // on reactions still sees it.
         if ((budget & 255) == 0 && has_pending_async_waits())
@@ -623,10 +633,10 @@ void Interpreter::run_jobs(std::function<void(Value const&)> const& report)
         if (m_terminated)
             break;
     }
-    if (budget == 0 && !m_jobs.empty()) {
+    if ((budget == 0 || stopped) && !m_jobs.empty()) {
         m_jobs.clear();
         if (on_console)
-            on_console("error", "a million jobs in one checkpoint: the rest were dropped");
+            on_console("error", stopped ? "promise jobs that did not end were stopped" : "a million jobs in one checkpoint: the rest were dropped");
     }
     if (m_unhandled_rejections.empty())
         return;

@@ -616,6 +616,25 @@ void test_limits_and_termination()
         CHECK(!run.ok);
         CHECK(deep.terminated());
     }
+    // Promise jobs run for as long as there are any where the host can stop
+    // them, and those that never end are stopped as a loop is.
+    {
+        js::Interpreter& busy = fresh();
+        bool stop = false;
+        int errors = 0;
+        busy.set_interrupt([&stop] { return stop; });
+        busy.on_console = [&errors](std::string_view level, std::string_view) { errors += level == "error"; };
+        busy.heap().set_stress(false); // (not a collection for each of a million)
+        CHECK(test::run_js(busy, "var turns = 0; (async () => { while (turns < 1100000) { await null; ++turns; } })()").ok);
+        busy.run_jobs({});
+        test::JsRun const turns = test::run_js(busy, "turns");
+        CHECK(turns.ok && turns.value.is_number() && turns.value.as_number() == 1100000);
+        CHECK_EQ(errors, 0);
+        CHECK(test::run_js(busy, "(async () => { while (true) await null; })()").ok);
+        stop = true;
+        busy.run_jobs({});
+        CHECK_EQ(errors, 1);
+    }
     // A heap with a ceiling. A script that KEEPS what it allocates is ended
     // at the ceiling — uncatchably, as a runaway loop is, its finally never
     // run — with the heap a few times the ceiling at most, and no script
