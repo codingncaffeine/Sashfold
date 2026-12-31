@@ -914,11 +914,16 @@ add_test(NAME shell_extension_surface
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-surface.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  # The echo host, registered where this run is told its configuration is.
-  file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/test-native-config/google-chrome/NativeMessagingHosts/com.example.echo.json
-    CONTENT "{\"name\":\"com.example.echo\",\"description\":\"a test's host\",\"path\":\"$<TARGET_FILE:native_host_echo>\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/\"]}")
+  # The echo host, registered for this browser, and under another name for
+  # other browsers alone.
+  set(echo_host "{\"name\":\"com.example.echo\",\"description\":\"a test's host\",\"path\":\"$<TARGET_FILE:native_host_echo>\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/\"]}")
+  file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/test-native-home/.local/share/sashfold/native-messaging-hosts/com.example.echo.json CONTENT "${echo_host}")
+  string(REPLACE "com.example.echo" "com.example.elsewhere" elsewhere_host "${echo_host}")
+  foreach(folder .config/google-chrome/NativeMessagingHosts .config/chromium/NativeMessagingHosts .mozilla/native-messaging-hosts)
+    file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/test-native-home/${folder}/com.example.elsewhere.json CONTENT "${elsewhere_host}")
+  endforeach()
   add_test(NAME shell_extension_native
-    COMMAND ${CMAKE_COMMAND} -E env XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-native-config
+    COMMAND ${CMAKE_COMMAND} -E env --unset=XDG_CONFIG_HOME --unset=XDG_DATA_HOME HOME=${CMAKE_BINARY_DIR}/test-native-home
       $<TARGET_FILE:sashfold> --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-native.script
       --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 endif()

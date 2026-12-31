@@ -2,11 +2,10 @@
 // Native messaging: an extension talking to a program on the computer that
 // its maker installed beside it (a password manager's desktop program, a
 // download manager). The program is registered the way both browsers have
-// it: a small manifest, named after the host, in a folder each browser
-// looks in (on Windows, named by the registry), which says where the
-// program is and which extensions may start it. Sashfold reads the
-// browsers' own places, so a program installed for Chrome or for Firefox is
-// found by the same extension here.
+// it: a small manifest, named after the host, in a folder the browser looks
+// in (on Windows, named by the registry), which says where the program is
+// and which extensions may start it. The folders are Sashfold's own: a
+// program installed for another browser is not touched.
 //
 // A message either way is its length as four bytes in the machine's order
 // and then that many bytes of JSON, on the program's input and output.

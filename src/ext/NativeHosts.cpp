@@ -67,11 +67,11 @@ std::string environment(char const* name)
 #endif
 
 #if defined(_WIN32)
-// The manifest's path as the registry names it for that browser, under the
+// The manifest's path as the registry names it for this browser, under the
 // reader's own keys and then the machine's.
-std::optional<std::string> registry_manifest(bool firefox, std::string_view name)
+std::optional<std::string> registry_manifest(std::string_view name)
 {
-    std::wstring key = firefox ? L"Software\\Mozilla\\NativeMessagingHosts\\" : L"Software\\Google\\Chrome\\NativeMessagingHosts\\";
+    std::wstring key = L"Software\\Sashfold\\NativeMessagingHosts\\";
     key.append(name.begin(), name.end());
     for (HKEY const root : { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE }) {
         wchar_t path[1024];
@@ -89,44 +89,27 @@ std::optional<std::string> registry_manifest(bool firefox, std::string_view name
 }
 #endif
 
-// Where a browser of that kind keeps its hosts' manifests on this system.
-std::vector<std::string> system_folders(bool firefox)
+// Where hosts are registered for this browser. Another browser's folders are
+// not looked in: a program its reader set up for that browser is not this
+// one's to start. None of these is in the profile, which the browser can write
+// to: a page that takes it over cannot register a program of its own.
+std::vector<std::string> system_folders()
 {
     std::vector<std::string> folders;
 #if defined(_WIN32)
-    (void)firefox; // named by the registry there, one host at a time
+    // Named by the registry there, one host at a time.
 #elif defined(__APPLE__)
-    std::string const home = environment("HOME");
-    if (firefox) {
-        if (!home.empty())
-            folders.push_back(home + "/Library/Application Support/Mozilla/NativeMessagingHosts");
-        folders.push_back("/Library/Application Support/Mozilla/NativeMessagingHosts");
-    } else {
-        for (char const* const browser : { "Google/Chrome", "Chromium" }) {
-            if (!home.empty())
-                folders.push_back(home + "/Library/Application Support/" + browser + "/NativeMessagingHosts");
-            folders.push_back(std::string("/Library/") + browser + "/NativeMessagingHosts");
-        }
-    }
+    if (std::string const home = environment("HOME"); !home.empty())
+        folders.push_back(home + "/Library/Application Support/Sashfold/NativeMessagingHosts");
+    folders.emplace_back("/Library/Application Support/Sashfold/NativeMessagingHosts");
 #else
-    std::string const home = environment("HOME");
-    if (firefox) {
-        if (!home.empty())
-            folders.push_back(home + "/.mozilla/native-messaging-hosts");
-        for (char const* const shared : { "/usr/lib/mozilla/native-messaging-hosts", "/usr/lib64/mozilla/native-messaging-hosts",
-                 "/usr/share/mozilla/native-messaging-hosts" })
-            folders.emplace_back(shared);
-    } else {
-        std::string config = environment("XDG_CONFIG_HOME");
-        if (config.empty() && !home.empty())
-            config = home + "/.config";
-        if (!config.empty()) {
-            folders.push_back(config + "/google-chrome/NativeMessagingHosts");
-            folders.push_back(config + "/chromium/NativeMessagingHosts");
-        }
-        folders.emplace_back("/etc/opt/chrome/native-messaging-hosts");
-        folders.emplace_back("/etc/chromium/native-messaging-hosts");
-    }
+    std::string data = environment("XDG_DATA_HOME");
+    if (std::string const home = environment("HOME"); data.empty() && !home.empty())
+        data = home + "/.local/share";
+    if (!data.empty())
+        folders.push_back(data + "/sashfold/native-messaging-hosts");
+    folders.emplace_back("/etc/sashfold/native-messaging-hosts");
+    folders.emplace_back("/usr/lib/sashfold/native-messaging-hosts");
 #endif
     return folders;
 }
@@ -236,10 +219,10 @@ std::optional<NativeHost> registered_host(std::string_view name, bool firefox, s
     }
     if (candidates.empty()) {
 #if defined(_WIN32)
-        if (std::optional<std::string> const named = registry_manifest(firefox, name))
+        if (std::optional<std::string> const named = registry_manifest(name))
             candidates.emplace_back(*named);
 #endif
-        for (std::string const& folder : system_folders(firefox))
+        for (std::string const& folder : system_folders())
             candidates.push_back(std::filesystem::path(folder) / (std::string(name) + ".json"));
     }
     for (std::filesystem::path const& candidate : candidates) {

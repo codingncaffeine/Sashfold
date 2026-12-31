@@ -1,6 +1,6 @@
 # An extension's companion program, reached from the browser itself, which has
 # given up starting programs by the time a page runs. The program is
-# registered in this run's own configuration folder.
+# registered in this run's own home folder.
 extensions-folder
 open about:addons
 install-extension ../fixtures/extensions/toolbox
@@ -13,3 +13,7 @@ page-script window.port = chrome.runtime.connectNative("com.example.echo"); port
 wait 1000
 advance 50
 assert-console port:"over a port" (end)
+
+# One registered for other browsers only is not this browser's to start.
+page-script chrome.runtime.sendNativeMessage("com.example.elsewhere", { hello: 1 }).then(() => console.log("elsewhere: started"), e => console.log("elsewhere:" + e.message + " (end)"))
+assert-console elsewhere:Specified native messaging host not found. (end)
