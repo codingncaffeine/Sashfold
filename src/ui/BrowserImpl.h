@@ -20,6 +20,7 @@
 #include "bindings/BlobUrls.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
+#include "bindings/SessionHistory.h"
 #include "bindings/Workers.h"
 #include "core/AnimatedImage.h"
 #include "core/Base64.h"
@@ -430,6 +431,9 @@ struct Browser::Impl {
     struct Tab {
         std::vector<HistoryEntry> history;
         std::size_t index = 0;
+        // The same places as the page's scripts and its frames know them:
+        // made from the entries when there is none (session_of).
+        std::shared_ptr<bindings::SessionHistory> session;
         // The number extensions know the tab by: given the first time one is
         // asked for (tab_id), and the tab's from then on.
         std::uint64_t id = 0;
@@ -4722,6 +4726,8 @@ struct Browser::Impl {
 
     void go(int delta);
     void go_in(Tab& gone, int delta);
+    // The tab's history as its pages know it, in step with its entries.
+    std::shared_ptr<bindings::SessionHistory> const& session_of(Tab& tab);
 
     void reload();
 

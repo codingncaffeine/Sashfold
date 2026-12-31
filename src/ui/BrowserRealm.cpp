@@ -120,27 +120,49 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
                 shell.go_in(shell.tabs[at], delta);
         });
     };
-    hooks.history_changed = [this, document](net::Url const& now_at, bool push) {
+    if (Tab* const owner = tab_of(document); owner && owner->current())
+        hooks.session_history = session_of(*owner);
+    hooks.history_changed = [this, document](net::Url const& now_at, bindings::HistoryChange change, int step) {
         Tab* const owner = tab_of(document);
         HistoryEntry* const entry = owner ? owner->current() : nullptr;
         if (!entry)
             return;
+        using enum bindings::HistoryChange;
         net::Url const before = entry->final_url;
-        if (push) {
+        if (change == StepsDropped) {
+            // A frame is gone, and the entries only it had made.
+            std::vector<int> const left = owner->session ? owner->session->steps() : std::vector<int> {};
+            std::vector<HistoryEntry> kept;
+            for (HistoryEntry& one : owner->history) {
+                if (std::binary_search(left.begin(), left.end(), one.step))
+                    kept.push_back(std::move(one));
+            }
+            if (kept.empty())
+                return; // (There is always the page's own.)
+            owner->history = std::move(kept);
+            owner->index = 0;
+            for (std::size_t i = 0; i < owner->history.size(); ++i) {
+                if (owner->history[i].step <= step)
+                    owner->index = i;
+            }
+        } else if (change == Pushed || change == FramePushed) {
             entry->scroll_y = owner->scroll_y;
             HistoryEntry next = *entry;
             next.url = now_at;
             next.final_url = now_at;
-            next.pushed = true;
+            next.pushed = next.pushed || change == Pushed;
+            next.step = step;
             owner->history.resize(owner->index + 1);
             owner->history.push_back(std::move(next));
             owner->index = owner->history.size() - 1;
-            note_visit(*owner); // another address is another visit
-        } else {
+            if (change == Pushed)
+                note_visit(*owner); // another address is another visit
+        } else if (change == Replaced) {
             entry->url = now_at;
             entry->final_url = now_at;
         }
-        address_changed(*owner, before, now_at, false);
+        if (change == Pushed || change == Replaced)
+            address_changed(*owner, before, now_at, false);
         if (owner == active_tab())
             sync_address();
         dirty.mark();
@@ -305,6 +327,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         copy.url = target;
         copy.final_url = target;
         copy.scroll_y = 0;
+        if (owner->session)
+            copy.step = owner->session->step();
         if (in_place) {
             owner->history[owner->index] = std::move(copy);
         } else {
@@ -653,8 +677,10 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             return { 0, static_cast<int>(std::lround(to_css_px(*owner, static_cast<float>(view->scroll_y)))) };
         return { 0, static_cast<int>(std::lround(to_css_px(*owner, static_cast<float>(owner->scroll_y)))) };
     };
-    hooks.cookie_get = [this, page_url, container] { return loader.cookies_for(page_url, container); };
-    hooks.cookie_set = [this, page_url, container](std::string_view line) { loader.set_cookie(page_url, line, container); };
+    hooks.cookie_get = [this, container](net::Url const& asker, net::Url const* first_party) { return loader.cookies_for(asker, container, first_party); };
+    hooks.cookie_set = [this, container](net::Url const& asker, net::Url const* first_party, std::string_view line) {
+        loader.set_cookie(asker, line, container, first_party);
+    };
     hooks.control_value = [this, document](dom::Element const& element) -> std::optional<std::string> {
         Tab* const owner = tab_of(document);
         if (!owner)

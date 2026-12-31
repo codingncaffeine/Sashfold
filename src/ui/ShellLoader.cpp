@@ -48,6 +48,12 @@ std::string default_referrer(net::Url const* from, net::Url const& to)
 
 namespace {
 
+std::int64_t unix_seconds()
+{
+    using namespace std::chrono;
+    return duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
+}
+
 // The Accept a request carries when its caller set none, by what it is for
 // (Fetch §4.1 "fetch", step 12): a server that answers one address with a
 // picture or with a page to show it in decides by this. Only the image
@@ -1636,13 +1642,15 @@ std::shared_ptr<net::WebSocket> ShellLoader::open_websocket(net::WebSocket::Requ
     // becomes https), and its cookies are those of the same address over
     // http(s) (RFC 6455 §4.1).
     auto const settle = [this, jar](net::WebSocket::Request& going) {
-        using namespace std::chrono;
-        going.url = m_transport_security.upgraded(std::move(going.url),
-            duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
+        going.url = m_transport_security.upgraded(std::move(going.url), unix_seconds());
         net::Url twin = going.url;
         twin.scheme = going.url.scheme == "wss" ? "https" : "http";
-        going.cookie = cookies_for(twin, jar);
+        going.cookie = cookies(jar).cookie_header(twin, nullptr, unix_seconds());
         return twin;
+    };
+    // (A cookie the handshake's answer sets is the server's, HttpOnly or not.)
+    auto const handshake_cookie = [this, jar](net::Url const& from, std::string const& line) {
+        cookies(jar).store(from, nullptr, { net::Header { "Set-Cookie", line } }, unix_seconds());
     };
     // The reader's extensions next: one may refuse it, or send it elsewhere.
     // They are asked on the socket's own thread, so that the page that opens
@@ -1676,30 +1684,29 @@ std::shared_ptr<net::WebSocket> ShellLoader::open_websocket(net::WebSocket::Requ
             if (watch->pass)
                 requests.finished(*watch->pass, *at, error.empty() ? 101 : 0, false, error);
         };
-        events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(*twin, line, jar); };
+        events.set_cookie = [handshake_cookie, twin](std::string const& line) { handshake_cookie(*twin, line); };
     } else {
         events.sign_in = sign_in_ways(&first_party, guard, net::ResourceKind::Other, container, nullptr, false);
         net::Url const twin = settle(request);
-        events.set_cookie = [this, twin, jar](std::string const& line) { set_cookie(twin, line, jar); };
+        events.set_cookie = [handshake_cookie, twin](std::string const& line) { handshake_cookie(twin, line); };
     }
     if (net_tracing())
         std::cerr << "net: " << trace_stamp() << "websocket " << request.url.serialize().substr(0, 200) << "\n";
     return net::WebSocket::start(std::move(request), std::move(events));
 }
 
-std::string ShellLoader::cookies_for(net::Url const& url, std::string_view container)
+std::string ShellLoader::cookies_for(net::Url const& url, std::string_view container, net::Url const* first_party)
 {
-    using namespace std::chrono;
-    // The page is its own first party: what document.cookie sees is what
-    // a navigation to the page would send.
-    return cookies(container).cookie_header(url, nullptr, duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
+    // A page is its own first party: what document.cookie sees is what a
+    // navigation to the page would send, without the HttpOnly ones. A
+    // frame's document has the page's as its first party.
+    return cookies(container).cookie_header(url, first_party, unix_seconds(), true);
 }
 
-void ShellLoader::set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container)
+void ShellLoader::set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container, net::Url const* first_party)
 {
-    using namespace std::chrono;
     std::vector<net::Header> const headers { net::Header { "Set-Cookie", std::string(set_cookie_line) } };
-    cookies(container).store(url, nullptr, headers, duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
+    cookies(container).store(url, first_party, headers, unix_seconds(), true);
 }
 
 }

@@ -37,6 +37,10 @@ struct FetchResponse {
     Url final_url; // where the redirect chain landed
     bool from_cache = false; // served by the HttpCache, no network touched
     bool redirected = false; // at least one redirect was followed on the way
+    // One of the addresses on the way was of another origin than the one asked
+    // for, wherever it ended: whoever may read its own origin's answers alone
+    // may not read this one (Fetch's response tainting).
+    bool left_origin = false;
     // A redirect led from one origin that is not the asker's to another: the
     // asker's own is no longer said (Fetch, "serializing a request origin"),
     // and the server has to allow "null".

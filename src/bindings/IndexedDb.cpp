@@ -274,17 +274,6 @@ public:
     }
 };
 
-// DOMStringList (HTML section 2.7.6): a list of strings that does not change.
-class StringListObject final : public js::Object {
-public:
-    StringListObject(js::Object* prototype, std::vector<std::u16string> the_items)
-        : Object(prototype, Class::Host)
-        , items(std::move(the_items))
-    {
-    }
-    std::vector<std::u16string> items;
-};
-
 void IdbRequestObject::trace(js::Tracer& tracer)
 {
     EventTargetObject::trace(tracer);
@@ -803,17 +792,6 @@ js::Value key_path_value(Realm::Internals& in, KeyPath const& path)
     }
     }
     return js::Value::null();
-}
-
-js::Value string_list(Realm::Internals& in, std::vector<std::u16string> items)
-{
-    js::Interpreter& interp = in.interpreter;
-    js::Interpreter::Roots const roots(interp);
-    auto* list = interp.heap().allocate<StringListObject>(in.prototype("DOMStringList"), items);
-    interp.root(js::Value::object(list));
-    for (std::size_t i = 0; i < items.size(); ++i)
-        list->put(js::PropertyKey::index(static_cast<std::uint32_t>(i)), string_value(interp, items[i]), js::Enumerable);
-    return js::Value::object(list);
 }
 
 // --- The realm's state ------------------------------------------------------------------------------
@@ -2478,41 +2456,7 @@ void install_indexeddb(Realm::Internals& in)
     js::Object* const global = interpreter.global();
     js::Object* const event_target = in.prototype("EventTarget");
 
-    // DOMStringList (HTML section 2.7.6), when nothing else has made it.
-    if (in.prototype("DOMStringList") == nullptr) {
-        js::Object* list = define_interface(in, "DOMStringList", nullptr);
-        define_getter(in, *list, "length", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-            std::optional<StringListObject*> const found = this_of<StringListObject>(interp, this_value);
-            if (!found)
-                return std::nullopt;
-            return js::Value::number(static_cast<double>((*found)->items.size()));
-        });
-        define_operation(interpreter, *list, "item", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-            std::optional<StringListObject*> const found = this_of<StringListObject>(interp, this_value);
-            if (!found)
-                return std::nullopt;
-            std::optional<double> const index = interp.to_number(js::argument(args, 0));
-            if (!index)
-                return std::nullopt;
-            std::uint32_t const at = to_unsigned_long(*index);
-            if (at >= (*found)->items.size())
-                return js::Value::null();
-            return string_value(interp, (*found)->items[at]);
-        });
-        define_operation(interpreter, *list, "contains", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-            std::optional<StringListObject*> const found = this_of<StringListObject>(interp, this_value);
-            if (!found)
-                return std::nullopt;
-            std::optional<js::JsString*> const text = interp.to_string(js::argument(args, 0));
-            if (!text)
-                return std::nullopt;
-            auto const& items = (*found)->items;
-            return js::Value::boolean(std::find(items.begin(), items.end(), (*text)->data()) != items.end());
-        });
-        list->put(js::PropertyKey::symbol(interpreter.atoms().symbol_iterator),
-            *interpreter.get(js::Value::object(interpreter.intrinsics().array_prototype), js::PropertyKey::symbol(interpreter.atoms().symbol_iterator)),
-            js::builtin_attributes);
-    }
+    install_dom_string_list(in);
 
     // IDBVersionChangeEvent.
     js::Object* version_event = define_interface(in, "IDBVersionChangeEvent", in.prototype("Event"), construct_version_change_event, 1);

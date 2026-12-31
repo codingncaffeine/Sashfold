@@ -94,6 +94,7 @@ add_library(sashfold_core STATIC
   src/bindings/FormSubmission.cpp
   src/bindings/Fullscreen.cpp
   src/bindings/Geometry.cpp
+  src/bindings/History.cpp
   src/bindings/HtmlElements.cpp
   src/bindings/TopLayer.cpp
   src/bindings/ImportMaps.cpp
@@ -147,6 +148,7 @@ add_library(sashfold_core STATIC
   src/bindings/WindowProxy.cpp
   src/bindings/Workers.cpp
   src/bindings/Opener.cpp
+  src/bindings/StringList.cpp
   src/bindings/Xhr.cpp
   src/bindings/generated/HtmlElements.gen.cpp
   src/core/Base64.cpp

@@ -598,11 +598,13 @@ bool TreeBuilder::mode_initial(Token& token)
         doctype->public_identifier = token.public_identifier.value_or("");
         doctype->system_identifier = token.system_identifier.value_or("");
         m_document.append_child(*doctype);
-        m_document.quirks_mode = quirks_mode_for_doctype(token);
+        if (!m_document.mode_is_fixed)
+            m_document.quirks_mode = quirks_mode_for_doctype(token);
         m_mode = Mode::BeforeHtml;
         return false;
     }
-    m_document.quirks_mode = QuirksMode::Yes;
+    if (!m_document.mode_is_fixed)
+        m_document.quirks_mode = QuirksMode::Yes;
     m_mode = Mode::BeforeHtml;
     return true;
 }

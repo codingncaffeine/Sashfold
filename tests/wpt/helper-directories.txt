@@ -22,3 +22,12 @@ xhr/resources
 loading/resources
 resource-timing/resources
 clipboard-apis/resources
+# The suite's own server classes, which tools/wpt-handlers.py runs its .py
+# programs with.
+tools/wptserve/wptserve
+tools/third_party/h2/src
+tools/third_party/hpack/src
+tools/third_party/hyperframe/src
+# (What the form tests post to, and the module the agent cluster tests send.)
+fetch/api/resources
+wasm/serialization/module/resources

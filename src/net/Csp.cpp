@@ -774,6 +774,12 @@ EmbedderPolicy embedder_policy_of(std::vector<Header> const& headers)
     return EmbedderPolicy::UnsafeNone;
 }
 
+bool origin_agent_cluster_of(std::vector<Header> const& headers)
+{
+    std::optional<std::string_view> const value = single_header(headers, "origin-agent-cluster");
+    return value && token_of(*value) == "?1";
+}
+
 OpenerPolicy opener_policy_of(std::vector<Header> const& headers)
 {
     std::optional<std::string_view> value = single_header(headers, "cross-origin-opener-policy");

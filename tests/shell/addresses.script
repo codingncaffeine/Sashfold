@@ -20,22 +20,22 @@ click-text stay
 assert-address-ends tests/shell/base.html?own=1
 
 # --- pushState, replaceState ---
-# The address field follows; Back leaves the pushed entry for the page as it
-# was opened, and Forward fetches the address the script gave.
+# The address field follows; Back and Forward move the document between its
+# own addresses, and it stays as it is, its title too.
 open pushing.html
 assert-address-ends tests/shell/pushing.html
 click-text push
 assert-title Pushed
-assert-address-ends tests/shell/based/there.html
+assert-address-ends tests/shell/pushing.html?there
 back
-assert-title Pushing
+assert-title Pushed
 assert-address-ends tests/shell/pushing.html
 forward
-assert-title There
-assert-address-ends tests/shell/based/there.html
+assert-title Pushed
+assert-address-ends tests/shell/pushing.html?there
 back
 click-text swap
 assert-title Replaced
-assert-address-ends tests/shell/based/sent.html
+assert-address-ends tests/shell/pushing.html?swapped
 back
 assert-title Base based/ based/there.html

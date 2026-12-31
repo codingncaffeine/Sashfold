@@ -384,11 +384,32 @@ dom::Document& new_extra_document(Realm::Internals& in)
 
 namespace {
 
+// Whose cookies a document has: its own URL's, or its origin's for one with
+// no such URL (about:blank, srcdoc, blob:); and the page it is in, for one in
+// a frame. Nothing for a document of no server.
+struct CookieAsker {
+    net::Url const* url = nullptr;
+    net::Url const* first_party = nullptr;
+};
+
+CookieAsker cookie_asker(Realm::Internals& asked)
+{
+    Realm::Internals& in = asked.main_world();
+    auto const of_a_server = [](net::Url const& url) { return url.scheme != "about" && url.scheme != "blob" && url.scheme != "data"; };
+    Realm::Internals* top = &in;
+    while (top->parent_realm != nullptr)
+        top = top->parent_realm;
+    net::Url const& own = of_a_server(in.url) ? in.url : in.origin_url;
+    return { of_a_server(own) ? &own : nullptr, top == &in ? nullptr : &top->url };
+}
+
 // document.cookie through the hooks, else the realm's own jar.
 std::string cookie_string(Realm::Internals& in)
 {
-    if (in.hooks.cookie_get)
-        return in.hooks.cookie_get();
+    if (in.hooks.cookie_get) {
+        CookieAsker const asker = cookie_asker(in);
+        return asker.url != nullptr ? in.hooks.cookie_get(*asker.url, asker.first_party) : std::string();
+    }
     std::string out;
     for (auto const& [name, value] : in.cookies) {
         if (!out.empty())
@@ -401,7 +422,8 @@ std::string cookie_string(Realm::Internals& in)
 void set_cookie(Realm::Internals& in, std::string_view text)
 {
     if (in.hooks.cookie_set) {
-        in.hooks.cookie_set(text);
+        if (CookieAsker const asker = cookie_asker(in); asker.url != nullptr)
+            in.hooks.cookie_set(*asker.url, asker.first_party, text);
         return;
     }
     // name=value; attributes — the pair kept, a Max-Age of zero or an
@@ -844,7 +866,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
                 return std::nullopt;
             // A document sandboxed into an opaque origin has no cookies to read
             // or write: document.cookie is a SecurityError there.
-            if (internals_of(interp).sandbox_flags & sandboxing::origin)
+            if ((internals_of(interp).sandbox_flags & sandboxing::origin) || internals_of(interp).url.scheme == "data")
                 return internals_of(interp).throw_dom_exception("SecurityError", "The document is sandboxed and lacks the 'allow-same-origin' flag.");
             return internals_of(interp).string(cookie_string(internals_of(interp)));
         },
@@ -852,7 +874,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             std::optional<dom::Document*> const d = this_document(interp, this_value);
             if (!d)
                 return std::nullopt;
-            if (internals_of(interp).sandbox_flags & sandboxing::origin)
+            if ((internals_of(interp).sandbox_flags & sandboxing::origin) || internals_of(interp).url.scheme == "data")
                 return internals_of(interp).throw_dom_exception("SecurityError", "The document is sandboxed and lacks the 'allow-same-origin' flag.");
             std::optional<std::string> const text = internals_of(interp).to_utf8(js::argument(args, 0));
             if (!text)
@@ -908,7 +930,10 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             if (!allowed)
                 return internals.throw_dom_exception("SecurityError",
                     "Failed to set the 'domain' property on 'Document': '" + *text + "' is not a suffix of '" + original + "'.");
-            internals.domain = host;
+            // An origin with an agent cluster of its own is reached by no other.
+            agent_cluster_of(internals);
+            if (!internals.main_world().origin_keyed)
+                internals.domain = host;
             return js::Value::undefined();
         });
     document_getter(in, *document, "lastModified", [](Realm::Internals& internals, dom::Document&) -> Native { return internals.string("01/01/1970 00:00:00"); });

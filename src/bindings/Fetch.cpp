@@ -1433,7 +1433,7 @@ FetchOutcome finish_fetch(PreparedFetch const& ready, net::FetchResult result)
     }
     // A response from another origin — asked for, or reached through a
     // redirect — is subject to the CORS check, or opaque under no-cors.
-    bool const tainted = !same_origin_as(ready, response.final_url) || !ready.same_origin;
+    bool const tainted = !same_origin_as(ready, response.final_url) || !ready.same_origin || (response.left_origin && !ready.granted);
     if (tainted && ready.mode == FetchMode::SameOrigin) {
         outcome.error = "a redirect left the origin";
         return outcome;
@@ -1563,7 +1563,7 @@ void perform_fetch_later(Realm::Internals& in, PageRequest const& page_request, 
         can_wake = static_cast<bool>(in.agent.remote_tasks->wake);
     }
     bool const networked = page_request.url.scheme == "http" || page_request.url.scheme == "https";
-    if (!can_wake || !networked || !in.hooks.fetch_in_background) {
+    if (!(can_wake || in.hooks.background_on_this_thread) || !networked || !in.hooks.fetch_in_background) {
         done(perform_fetch(in, page_request));
         return;
     }

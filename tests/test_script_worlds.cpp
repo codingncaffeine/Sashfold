@@ -222,7 +222,7 @@ void test_the_address_and_history_are_the_documents()
     CHECK_EQ(page.said(), std::string("page:hash #two|ext:hash #two|"));
     page.in_world("ext", "history.pushState({ a: 1 }, '', '?pushed'); console.log(location.search, history.length, history.state.a, history.state === history.state)");
     page.in_page("console.log(location.search, history.length, history.state.a, history.state instanceof Object)");
-    CHECK_EQ(page.said(), std::string("ext:?pushed 2 1 true|page:?pushed 2 1 true|"));
+    CHECK_EQ(page.said(), std::string("ext:?pushed 4 1 true|page:?pushed 4 1 true|"));
     page.in_page("history.replaceState('words', '')");
     page.in_world("ext", "console.log(history.state)");
     CHECK_EQ(page.said(), std::string("ext:words|"));

@@ -191,12 +191,15 @@ struct FrameAncestor {
 // rather than a response to decode, its Content Security Policy, and the
 // HTTP status it came with (200 for one never fetched): an object shows its
 // fallback for an error status, where an iframe shows the error page.
+class SessionHistory;
+
 struct FrameDocument {
     std::vector<std::uint8_t> bytes;
     std::string content_type;
     net::Url url;
     net::Url origin;
     bool srcdoc = false;
+    bool made_for_media = false; // the page around a text, a picture, a film (the bindings say)
     std::optional<net::ContentSecurityPolicy> policy;
     int status = 200;
     // Which opaque origin it is, when `origin` is opaque and is one a
@@ -261,6 +264,9 @@ struct ExtensionAnswer {
 };
 
 // How a document is navigated by its page.
+// What became of the tab's history (bindings/SessionHistory.h).
+enum class HistoryChange : std::uint8_t { Pushed, Replaced, FramePushed, FrameReplaced, StepsDropped };
+
 struct NavigationManner {
     bool script = false; // by its Location, at a script's ask
     bool form = false; // a form's submission
@@ -387,9 +393,14 @@ struct HostHooks {
     std::function<void()> out_of_memory;
     // The page's own document gave itself another address without loading
     // anything — history.pushState, or replaceState when `push` is false:
-    // the host's session history and its address field follow. A frame's
-    // document does not say this; its entries are not the page's.
-    std::function<void(net::Url const& url, bool push)> history_changed;
+    // the host's session history and its address field follow. So does it
+    // when a frame goes somewhere, which is a step of the tab's too, and when
+    // a frame is gone and the steps only it had made with it. `step` is where
+    // the tab is now.
+    std::function<void(net::Url const& url, HistoryChange change, int step)> history_changed;
+    // The tab's history, kept through all of its documents; without it the
+    // page has one of its own.
+    std::shared_ptr<SessionHistory> session_history;
     // history.back(), forward() and go(): so many entries on, once the script is over.
     std::function<void(int delta)> traverse_history;
     // The border box of an element as laid out; nullopt for one that has no
@@ -438,6 +449,9 @@ struct HostHooks {
     // document asking, since a frame's document scrolls inside its frame
     // and a frame's hooks are the page's.
     std::function<void(dom::Document const& document, int x, int y)> scroll_to;
+    // The host draws nothing: each document is scrolled by its own layout
+    // here, a frame's too, and to its fragment by the realm.
+    bool scrolls_itself = false;
     std::function<std::pair<int, int>(dom::Document const& document)> scroll_position;
     // Element scrolling (scrollTop and the like): where an element's box stands
     // and how far its content reaches, nothing for an element with no box; and
@@ -454,9 +468,11 @@ struct HostHooks {
     std::function<std::optional<layout::SnapContainer>(dom::Document const& document, dom::Element const* scroller)> snap_container;
     std::function<std::vector<dom::Element const*>(dom::Document const& document)> snapping_scrollers;
     // document.cookie, read and written; without these the realm keeps its
-    // own list, so a page that sets and reads a cookie sees what it set.
-    std::function<std::string()> cookie_get;
-    std::function<void(std::string_view)> cookie_set;
+    // own list, so a page that sets and reads a cookie sees what it set. Each
+    // document has the cookies of its own URL, a frame's as a third party of
+    // the page (`first_party`, null for the page's own document).
+    std::function<std::string(net::Url const& document, net::Url const* first_party)> cookie_get;
+    std::function<void(net::Url const& document, net::Url const* first_party, std::string_view line)> cookie_set;
     // A form control's live value and checkedness (what the reader typed or
     // toggled), and setting them; without these the attributes answer.
     std::function<std::optional<std::string>(dom::Element const&)> control_value;
@@ -735,6 +751,9 @@ struct HostHooks {
     std::function<bool(net::Url const&, net::ResourceRequest const&, net::RequestGuard const&,
         std::function<void(net::FetchResult const&)> done)>
         fetch_in_background;
+    // `done` above is called on the page's own thread, by a host that runs the
+    // page's loop itself and needs no waking (the test runner's network).
+    bool background_on_this_thread = false;
 
     // Where a media element's sound goes. Unset, the machine's speakers
     // (platform::AudioDevice::open); a headless run and the tests give a
@@ -1277,6 +1296,9 @@ public:
     // one says something would be lost, asks the reader. False when they
     // stay.
     bool may_leave(bool reload);
+    // Takes the page and its frames to a step of the tab's history that the
+    // page's own document was shown at: false, and nothing done, for any other.
+    bool go_to_step(int step);
     // The page's documents are told they go: pagehide, visibilitychange,
     // unload (HTML §7.5.9). For the host, before it ends the realm. Told
     // once; nothing a listener does then opens or navigates anything.
@@ -1358,6 +1380,7 @@ public:
         WorkerRuntime* runtime = nullptr;
         std::string name;
         net::Url origin;
+        std::string agent_cluster; // its owner's, or one of its own
     };
     Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks hooks);
 

@@ -138,6 +138,20 @@ int main()
         CHECK_EQ(jar.cookie_header(page, &same, now), std::string("ok=1"));
     }
 
+    // A page's script neither sees an HttpOnly cookie, nor makes one, nor
+    // writes over one or takes it away; the server does all of it.
+    {
+        CookieJar jar;
+        Url const site = url_of("https://example.com/");
+        jar.store(site, nullptr, set_cookie({ "sid=secret; HttpOnly; Path=/", "theme=dark; Path=/" }), now);
+        CHECK_EQ(jar.cookie_header(site, nullptr, now), std::string("sid=secret; theme=dark"));
+        CHECK_EQ(jar.cookie_header(site, nullptr, now, true), std::string("theme=dark"));
+        jar.store(site, nullptr, set_cookie({ "sid=mine; Path=/", "sid=; Max-Age=0; Path=/", "own=1; HttpOnly; Path=/", "theme=light; Path=/" }), now, true);
+        CHECK_EQ(jar.cookie_header(site, nullptr, now), std::string("sid=secret; theme=light"));
+        jar.store(site, nullptr, set_cookie({ "sid=next; HttpOnly; Path=/" }), now);
+        CHECK_EQ(jar.cookie_header(site, nullptr, now), std::string("sid=next; theme=light"));
+    }
+
     // The jar as a cookies.txt file and back: an HttpOnly cookie, a
     // domain cookie with a date, a secure one and a session one each keep
     // what they are; one that expired between is left behind; the header

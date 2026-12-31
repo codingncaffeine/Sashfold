@@ -112,6 +112,8 @@ struct SerializedMessage {
     // A WebAssembly.Module is serializable but not for storage (WebAssembly
     // JS API §"Serialization"): what IndexedDB checks.
     bool has_wasm_module = false;
+    // The agent cluster it was made in, the only one such a module goes to.
+    std::string agent_cluster;
     std::size_t root = 0; // the value's record
     std::vector<TransferHolder> transfers;
 };
@@ -429,6 +431,7 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
             std::size_t const index = add(Kind::WasmModule);
             at(index).module = std::move(module);
             m_message.has_wasm_module = true;
+            m_message.agent_cluster = agent_cluster_of(m_in);
             memory[&object] = index;
             return index;
         }
@@ -934,6 +937,8 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 break;
             }
             case Kind::WasmModule:
+                if (message.agent_cluster != agent_cluster_of(target))
+                    return deserialization_failed(target);
                 made = js::webassembly_module_object(interp, record.module);
                 break;
             case Kind::WasmMemory:

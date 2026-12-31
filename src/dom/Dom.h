@@ -843,6 +843,9 @@ public:
     std::function<std::optional<bool>(std::string_view pattern, std::string_view value)> pattern_matches;
 
     QuirksMode quirks_mode = QuirksMode::No;
+    // HTML's "parser cannot change the mode": a page made for a text or a
+    // picture is in no-quirks mode, with no doctype to say so.
+    bool mode_is_fixed = false;
     // Whether the parser makes a shadow root of a `<template shadowrootmode>`
     // (HTML §13.2.6.4.4, "allow declarative shadow roots"): a document that
     // was navigated to does, and one a script had parsed from a string —

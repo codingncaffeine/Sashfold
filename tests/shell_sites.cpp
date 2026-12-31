@@ -98,13 +98,13 @@ public:
     }
     bool requires_https(std::string_view host) const override { return host == "strict.test"; }
 
-    std::string cookies_for(net::Url const& url, std::string_view container) override
+    std::string cookies_for(net::Url const& url, std::string_view container, net::Url const* first_party) override
     {
-        return jar(container).cookie_header(url, nullptr, now_seconds());
+        return jar(container).cookie_header(url, first_party, now_seconds());
     }
-    void set_cookie(net::Url const& url, std::string_view line, std::string_view container) override
+    void set_cookie(net::Url const& url, std::string_view line, std::string_view container, net::Url const* first_party) override
     {
-        jar(container).store(url, nullptr, { net::Header { "Set-Cookie", std::string(line) } }, now_seconds());
+        jar(container).store(url, first_party, { net::Header { "Set-Cookie", std::string(line) } }, now_seconds());
     }
     std::vector<SiteCookie> site_cookies(std::string_view host, std::string_view container) override
     {

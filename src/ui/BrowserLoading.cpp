@@ -991,14 +991,33 @@ void Browser::Impl::show_internal(std::string const& html, net::Url const& url, 
 
 void Browser::Impl::commit(Tab& tab, HistoryEntry entry, Mode mode)
 {
-    if (mode == Mode::Push || tab.history.empty()) {
-        if (!tab.history.empty())
-            tab.history.resize(tab.index + 1);
+    if (tab.history.empty()) {
         tab.history.push_back(std::move(entry));
-        tab.index = tab.history.size() - 1;
+        tab.index = 0;
+        tab.session.reset();
     } else {
-        entry.scroll_y = tab.history[tab.index].scroll_y;
-        tab.history[tab.index] = std::move(entry);
+        bindings::SessionHistory& session = *session_of(tab);
+        auto place = std::make_shared<bindings::HistoryPlace>();
+        place->url = entry.final_url;
+        place->document = std::make_shared<bindings::HistoryDocument>();
+        if (mode == Mode::Push) {
+            session.add(session.top, std::move(place));
+            tab.history.resize(tab.index + 1);
+            tab.history.push_back(std::move(entry));
+            tab.index = tab.history.size() - 1;
+        } else {
+            HistoryEntry const& before = tab.history[tab.index];
+            // The same place fetched again keeps what its scripts left there.
+            if (before.url.serialize() == entry.url.serialize()) {
+                session.top.current->url = entry.final_url;
+                session.top.current->document->nested.clear();
+            } else {
+                session.put(session.top, std::move(place));
+            }
+            entry.scroll_y = before.scroll_y;
+            tab.history[tab.index] = std::move(entry);
+        }
+        tab.history[tab.index].step = session.step();
     }
     render(tab);
 }
@@ -1322,7 +1341,8 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
             entry.csp_headers.push_back(header.value);
         else if (ascii_ci_equals(header.name, "content-security-policy-report-only"))
             entry.csp_report_only_headers.push_back(header.value);
-        else if (ascii_ci_equals(header.name, "cross-origin-embedder-policy") || ascii_ci_equals(header.name, "cross-origin-opener-policy"))
+        else if (ascii_ci_equals(header.name, "cross-origin-embedder-policy") || ascii_ci_equals(header.name, "cross-origin-opener-policy")
+            || ascii_ci_equals(header.name, "origin-agent-cluster"))
             entry.cross_origin_headers.push_back(header);
     }
     std::string const* const disposition = net::find_header(response.headers, "content-disposition");

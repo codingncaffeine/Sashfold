@@ -77,8 +77,8 @@ public:
         PostedForm const& form, std::string_view container = {}) override;
     std::shared_ptr<net::WebSocket> open_websocket(net::WebSocket::Request request, net::WebSocket::Events events,
         net::Url const& first_party, net::RequestGuard const& guard, std::string& refused, std::string_view container = {}) override;
-    std::string cookies_for(net::Url const& url, std::string_view container = {}) override;
-    void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {}) override;
+    std::string cookies_for(net::Url const& url, std::string_view container = {}, net::Url const* first_party = nullptr) override;
+    void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {}, net::Url const* first_party = nullptr) override;
     std::size_t blocked_requests() const override { return m_blocked.load(); }
     std::size_t blocked_requests_for(std::string_view host) const override;
     std::vector<SiteCookie> site_cookies(std::string_view host, std::string_view container = {}) override;

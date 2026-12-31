@@ -1961,10 +1961,12 @@ void install_element(Realm::Internals& in, js::Object& element)
     // the viewport's; any other box's are its padding box's, which is its
     // border box without the borders. clientTop and clientLeft are those
     // borders. The style's lengths are the engine's px; the box is CSS px.
-    auto const client_metric = [](Realm::Internals& internals, dom::Element& e, int which) -> Native {
+    static constexpr auto client_metric = [](Realm::Internals& internals, dom::Element& e, int which, bool own_box_only = false) -> Native {
         // 0 width, 1 height, 2 top, 3 left.
+        // (In quirks mode the body's are the viewport's too.)
         bool const root = e.parent() != nullptr && e.parent()->type() == dom::NodeType::Document;
-        if (root && which < 2) {
+        bool const quirks_body = !own_box_only && e.document().quirks_mode == dom::QuirksMode::Yes && &e == body_element(e.document());
+        if ((root || quirks_body) && which < 2) {
             if (internals.hooks.refresh_viewport)
                 internals.hooks.refresh_viewport();
             return js::Value::number(static_cast<double>(which == 0 ? internals.hooks.viewport_width : internals.hooks.viewport_height));
@@ -1999,10 +2001,10 @@ void install_element(Realm::Internals& in, js::Object& element)
         default: return js::Value::number(std::round(static_cast<double>(left)));
         }
     };
-    element_getter(in, element, "clientWidth", [client_metric](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 0); });
-    element_getter(in, element, "clientHeight", [client_metric](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 1); });
-    element_getter(in, element, "clientTop", [client_metric](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 2); });
-    element_getter(in, element, "clientLeft", [client_metric](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 3); });
+    element_getter(in, element, "clientWidth", [](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 0); });
+    element_getter(in, element, "clientHeight", [](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 1); });
+    element_getter(in, element, "clientTop", [](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 2); });
+    element_getter(in, element, "clientLeft", [](Realm::Internals& internals, dom::Element& e) -> Native { return client_metric(internals, e, 3); });
     // scrollWidth and scrollHeight: a box that scrolls reaches as far as its
     // padding box and the range beyond it; any other is its own box. The
     // page's own scroller reaches as far as the page does.
@@ -2029,7 +2031,7 @@ void install_element(Realm::Internals& in, js::Object& element)
                     return js::Value::number(*page);
                 if (internals.hooks.element_scroll) {
                     if (std::optional<ElementScroll> const at = internals.hooks.element_scroll(e)) {
-                        std::optional<js::Value> const client = internals.interpreter.get(js::Value::object(internals.wrap(e)), "clientHeight");
+                        std::optional<js::Value> const client = client_metric(internals, e, 1, true);
                         return js::Value::number((client && client->is_number() ? client->as_number() : 0) + std::round(static_cast<double>(at->range_y - at->least_y + at->clipped_y)));
                     }
                 }
@@ -2045,7 +2047,7 @@ void install_element(Realm::Internals& in, js::Object& element)
                                return js::Value::number(*page);
                            if (internals.hooks.element_scroll) {
                                if (std::optional<ElementScroll> const at = internals.hooks.element_scroll(e)) {
-                                   std::optional<js::Value> const client = internals.interpreter.get(js::Value::object(internals.wrap(e)), "clientWidth");
+                                   std::optional<js::Value> const client = client_metric(internals, e, 0, true);
                                    return js::Value::number((client && client->is_number() ? client->as_number() : 0) + std::round(static_cast<double>(at->range_x - at->least_x + at->clipped_x)));
                                }
                            }

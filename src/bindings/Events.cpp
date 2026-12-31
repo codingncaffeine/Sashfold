@@ -1045,6 +1045,10 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
             if (!state)
                 return std::nullopt;
             event->detail_value = *state;
+            std::optional<js::Value> const shown = init_value(interpreter, init, "hasUAVisualTransition");
+            if (!shown)
+                return std::nullopt;
+            event->members = { js::Value::boolean(interpreter.to_boolean(*shown)) };
         }
         if (!read_table_members(interpreter, interface, init, *event))
             return std::nullopt;
@@ -2707,6 +2711,7 @@ void install_events(Realm::Internals& in)
     event_getter(in, *focus_event, "relatedTarget", [](Realm::Internals&, EventObject& e) { return e.related_target.is_undefined() ? js::Value::null() : e.related_target; });
 
     js::Object* pop_state_event = define_interface(in, "PopStateEvent", event, event_constructor("PopStateEvent"), 1);
+    event_getter(in, *pop_state_event, "hasUAVisualTransition", [](Realm::Internals&, EventObject& e) { return e.members.empty() ? js::Value::boolean(false) : e.members[0]; });
     event_getter(in, *pop_state_event, "state", [](Realm::Internals&, EventObject& e) { return e.detail_value.is_undefined() ? js::Value::null() : e.detail_value; });
 
     // PromiseRejectionEvent (HTML §8.1.7.4): the promise is a required

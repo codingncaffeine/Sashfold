@@ -8,6 +8,7 @@
 #include "bindings/BlobUrls.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
+#include "bindings/SessionHistory.h"
 #include "css/Parser.h"
 #include "html/Encoding.h"
 #include "js/Object.h"
@@ -1048,6 +1049,19 @@ struct FrameNavigation {
     bool initiator_is_frame = false;
     bool initial_insertion = false;
     bool reload = false;
+    bool in_place = false; // in the place of the frame's own in the history
+};
+
+// How a document comes to a frame, for the frame's history: in place of the
+// one there or after it, back at a place it was at before, and what makes it
+// again.
+struct FrameArrival {
+    bool replace = true;
+    std::shared_ptr<HistoryPlace> place;
+    net::Url url;
+    std::shared_ptr<FrameDocument const> made;
+    std::shared_ptr<net::PostedForm const> post;
+    bool initial_blank = false;
 };
 
 // The agent a page's documents run in (HTML §8.1.2, the similar-origin
@@ -1070,6 +1084,13 @@ struct Agent {
     // they are owed is already arranged for the end of this turn
     // (Mutations.cpp). A realm that ends takes the ones it made with it.
     std::vector<js::Object*> mutation_observers;
+    // The agent cluster each origin was first given here: a later document of
+    // the origin is in the same one, whatever it asks (HTML §7.3.1.1, a
+    // browsing context group's historical agent cluster key map).
+    std::map<std::string, std::string> cluster_keys;
+    // The realm of the innermost entry into script (HTML's entry settings
+    // object), whose document the URLs given to a Location are relative to.
+    Realm::Internals* entry_realm = nullptr;
     bool mutation_delivery_pending = false;
     // The navigation each form last planned of each window, by its number: an
     // earlier one still waiting does nothing (HTML §4.10.21.3). Compared and
@@ -1253,6 +1274,21 @@ struct Realm::Internals {
     // The identity of that origin when it is opaque, given the first time it
     // is asked for (document_origin) and kept for the realm's life.
     std::uint64_t opaque_origin_id = 0;
+    // The agent cluster this document or worker is in (HTML §8.1.2), and
+    // whether its key is an origin's: agent_cluster_of settles both the first
+    // time it is asked, and a worker is told its owner's.
+    std::string agent_cluster;
+    bool origin_keyed = false;
+    // The origins of the documents above this one, the nearest first, as they
+    // stood when it was made: "null" where the frame's referrer policy hides
+    // one (HTML §7.2.4, the internal ancestor origin objects list).
+    struct AncestorOrigin {
+        std::string text;
+        std::uint64_t opaque_id = 0;
+    };
+    std::vector<AncestorOrigin> ancestor_origins;
+    void note_ancestor_origins();
+    void navigate_to_fragment(net::Url const& target, bool in_place);
     // For a frame's realm, the realm of the document its iframe is in and
     // that iframe; null for a page's.
     Internals* parent_realm = nullptr;
@@ -1353,6 +1389,9 @@ struct Realm::Internals {
     // A frame's window whose frame has closed, or has gone on to another
     // document: closed, and with no parent or top (HTML §7.2.2).
     bool discarded = false;
+    // Its own frame was taken out of its document: its Location is
+    // about:blank from now on.
+    bool unshown = false;
     // The domain document.domain gave this document's origin, which the
     // cross-origin rules compare (HTML §7.1.3); none until a script sets it.
     // An about:blank or srcdoc document has its parent's origin itself, not a
@@ -1419,6 +1458,11 @@ struct Realm::Internals {
         std::string target_name;
         // The same for each script world that has reached the frame.
         std::vector<std::pair<std::string, WindowProxyObject*>> world_proxies = {};
+        // Where it has been, and the place it was left at when its document
+        // was last shown, to be taken back to in place of what its
+        // attributes name.
+        std::shared_ptr<NavigableHistory> history = {};
+        std::shared_ptr<HistoryPlace> resume = {};
     };
     std::unordered_map<dom::Element const*, ChildNavigable> navigables;
     // The window's members another origin may reach, as they were installed
@@ -1632,7 +1676,7 @@ struct Realm::Internals {
     // answers for what its attributes name, or for `target`, its mutation
     // count starting past `mutations_from`; and the frame of an iframe, when it
     // has this origin.
-    void open_frame(dom::Element& iframe, std::uint64_t mutations_from = 0,
+    bool open_frame(dom::Element& iframe, std::uint64_t mutations_from = 0,
         std::optional<net::Url> const& target = std::nullopt, net::PostedForm const* post = nullptr);
     // Opens a frame on a document already in hand — the host's answer, an
     // about:blank document, a javascript: URL's result — under the sandboxing
@@ -1924,7 +1968,16 @@ struct Realm::Internals {
     js::Object* history_state_holder = nullptr;
     js::Value history_state;
     js::Object* history_state_copied = nullptr; // in a script world: the document's own state that history_state is a copy of
-    int history_length = 1;
+    // The tab's history, a page's alone; this document's place in it; how many
+    // frames the document has made; whether the scroll it was left at is to
+    // be put back once it has loaded; how the next frame's document comes.
+    std::shared_ptr<SessionHistory> session;
+    std::shared_ptr<HistoryPlace> history_place;
+    std::size_t frames_made = 0;
+    bool scroll_owed = false;
+    FrameArrival arriving;
+    void open_place(dom::Element& container, std::shared_ptr<HistoryPlace> const& place);
+    bool resume_frame(dom::Element& container);
     double time_origin = 0;
     // The realm's side of IndexedDB (IndexedDb.cpp): its origin's storage,
     // and the requests, transactions and connections with work outstanding.
@@ -1981,6 +2034,7 @@ struct Realm::Internals {
         ~Entry();
         HostEntry host_entry; // first, so that it is the last out
         Internals& internals;
+        Internals* outer; // the entry this one is inside
         double started;
         // The host enters this document's realm for the length of the entry.
         js::Interpreter::RealmScope realm_scope;
@@ -2280,6 +2334,30 @@ std::optional<js::Value> file_system_handle_from_copy(Realm::Internals&, FileSys
 bool in_dedicated_worker(Realm::Internals const&);
 // Whether the realm is a secure context, as isSecureContext says it (Window.cpp).
 bool secure_context(Realm::Internals const&);
+// The tab's history, and a document's navigable's part of it (History.cpp).
+SessionHistory& session_of(Realm::Internals&);
+NavigableHistory* navigable_history(Realm::Internals&);
+void begin_page_history(Realm::Internals&);
+// The document's own move to another address or state, after its place or in
+// it (HTML's URL and history update steps, and a move to a fragment).
+void change_history(Realm::Internals&, net::Url const& url, std::shared_ptr<SerializedMessage const> state, bool push, bool tell = true);
+void fire_popstate(Realm::Internals&);
+void queue_hashchange(Realm::Internals&, std::string old_url, std::string new_url);
+bool go_to_step(Realm::Internals& page, int step);
+void traverse_history(Realm::Internals& source, int delta);
+// Whether the sandbox of `source`'s document lets it navigate `target`.
+bool allowed_by_sandboxing(Realm::Internals const& source, Realm::Internals const& target);
+// A frame's part: as it is made, as it goes, and as a document comes to it.
+void begin_frame_history(Realm::Internals&, dom::Element const& container);
+void end_frame_history(Realm::Internals&, dom::Element const& container);
+void commit_frame_place(Realm::Internals&, dom::Element const& container, Realm::Internals& window, FrameArrival const& arrival);
+// The key of the agent cluster `in` is in: the site of its origin, or the
+// origin itself for an opaque one, an isolated page's, and one whose first
+// document in this browsing context group asked for it (Origin-Agent-Cluster).
+std::string const& agent_cluster_of(Realm::Internals& in);
+// DOMStringList (HTML §2.7.6): the interface, made once, and a list of it.
+void install_dom_string_list(Realm::Internals&);
+js::Value string_list(Realm::Internals&, std::vector<std::u16string> items);
 
 void install_geometry(Realm::Internals&); // Geometry.cpp: DOMPointReadOnly, DOMPoint, DOMMatrixReadOnly, DOMMatrix
 // Canvas.cpp: HTMLCanvasElement's contexts, CanvasRenderingContext2D,
@@ -2747,6 +2825,7 @@ void deliver_message_error(Realm::Internals&, js::Object* target, std::string_vi
 // one identity for as long as the realm lasts.
 Origin origin_of_url(net::Url const&);
 Origin document_origin(Realm::Internals&);
+std::uint64_t new_opaque_identity();
 
 // User activation (Activation.cpp): whether the reader acted on this window a
 // moment ago, and whether they ever have; that they are acting on it now; and

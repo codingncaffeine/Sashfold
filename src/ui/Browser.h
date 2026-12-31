@@ -318,17 +318,19 @@ public:
     }
     // document.cookie: the Cookie header the page would send, and a
     // Set-Cookie line a script wrote. A loader without a jar keeps none.
-    virtual std::string cookies_for(net::Url const& url, std::string_view container = {})
+    virtual std::string cookies_for(net::Url const& url, std::string_view container = {}, net::Url const* first_party = nullptr)
     {
         (void)url;
         (void)container;
+        (void)first_party;
         return {};
     }
-    virtual void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {})
+    virtual void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {}, net::Url const* first_party = nullptr)
     {
         (void)url;
         (void)set_cookie_line;
         (void)container;
+        (void)first_party;
     }
     // What "clear browsing data" takes away of the session's: the cookies
     // first set and the cached responses stored at or after a moment, in
@@ -452,12 +454,14 @@ struct HistoryEntry {
     // known, its page is not — it is fetched again the first time the
     // entry is shown, and this replaces it.
     bool unloaded = false;
-    // An entry the page's script pushed (history.pushState). While the
-    // reader stays it is the document it was pushed from, under the address
-    // the script gave it, and its bytes are that document's. Come back to by
-    // Back or Forward, the script's state is gone: its own address is
-    // fetched, as a restored entry's is.
+    // An entry the page's script pushed (history.pushState): the document it
+    // was pushed from, under the address the script gave it. Going between
+    // the two the document stays; come back to from another page, its own
+    // address is fetched, as a restored entry's is.
     bool pushed = false;
+    // Its step in the tab's history (bindings::SessionHistory), which has the
+    // script's states and the frames' places; -1: not in one yet.
+    int step = -1;
     // When the navigation that fetched it began, on the shell's script
     // clock: the time origin of the realm its document is first shown in.
     // Spent by that showing: Back and Forward begin anew.

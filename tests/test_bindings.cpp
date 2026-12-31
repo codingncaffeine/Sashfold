@@ -1264,7 +1264,7 @@ void test_window_location_url_storage_navigator()
     CHECK_EQ(page->navigations[1].serialize(), "https://example.test/root");
     page->eval("history.pushState({ p: 1 }, '', '/pushed?x=2');");
     CHECK_EQ(page->string("location.pathname + location.search"), "/pushed?x=2");
-    CHECK(page->boolean("history.state.p === 1 && history.length === 2"));
+    CHECK(page->boolean("history.state.p === 1 && history.length === 3"));
     CHECK(page->throws("history.pushState(null, '', 'https://other.test/')").starts_with("SecurityError"));
     // URL and URLSearchParams.
     page->eval("var u = new URL('../a/b?x=1&y=two%20words&x=3#h', 'https://h.test/p/q/');");
@@ -3462,7 +3462,7 @@ void test_the_origin_interface()
     // its href attribute holds: a <div>, a <link>, the SVG <use>, the MathML
     // <a>.
     CHECK(page->boolean("(function () { var div = document.createElement('div'), link = document.createElement('link');"
-                        " var use = document.createElementNS('http://www.w3.org/2000/svg', 'use'), math = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'a');"
+                        " var use = document.createElementNS('http://www.w3.org/2000/svg', 'use'), math = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mi');"
                         " return [div, link, use, math].every(function (element) { element.setAttribute('href', 'https://site.example/');"
                         " try { Origin.from(element); } catch (e) { return e instanceof TypeError; } return false; }); })()"));
     CHECK(page->boolean("(function () { try { new Origin().isSameOrigin({}); } catch (e) { return e instanceof TypeError; } return false; })()"));
@@ -3694,6 +3694,51 @@ bindings::HostHooks hooks_serving(std::map<std::string, std::string> const& docu
         return answer;
     };
     return hooks;
+}
+
+// The tab's history: a document going between its own places keeps its
+// scripts and hears of it; a frame's places are steps of the same history.
+void test_session_history()
+{
+    std::map<std::string, std::string> documents { { "https://example.test/one.html", "<!DOCTYPE html><p>one" },
+        { "https://example.test/two.html", "<!DOCTYPE html><p>two" } };
+    Page page("<!DOCTYPE html><iframe id=f src=/one.html></iframe>", "https://example.test/page.html", hooks_serving(documents));
+    page.load();
+    auto const settle = [&page] {
+        for (int i = 0; i < 3; ++i)
+            page.realm->run_pending();
+    };
+    page.eval("var heard = []; addEventListener('popstate', function (e) { heard.push('pop:' + JSON.stringify(e.state) + ':' + e.hasUAVisualTransition); });"
+              " addEventListener('hashchange', function (e) { heard.push('hash:' + e.newURL.split('#')[1]); });"
+              " history.replaceState(0, ''); history.pushState({ at: 1 }, '', '?first'); history.pushState({ at: 2 }, '', '?second#part');");
+    CHECK_EQ(page.number("history.length"), 3);
+    page.eval("history.back(); heard.push('asked');");
+    settle();
+    CHECK_EQ(page.string("heard.join(' ') + ' ' + location.search + ' ' + history.state.at"), "asked pop:{\"at\":1}:false hash:undefined ?first 1");
+    page.eval("heard = []; history.go(-5);");
+    settle();
+    CHECK_EQ(page.string("heard.join(' ') + location.search"), "?first");
+    page.eval("history.go(1);");
+    settle();
+    CHECK_EQ(page.string("heard.join(' ')"), "pop:{\"at\":2}:false hash:part");
+    // A new place drops what lay ahead.
+    page.eval("history.go(-2);");
+    settle();
+    page.eval("history.pushState(null, '', '?other'); heard = [];");
+    CHECK_EQ(page.number("history.length"), 2);
+    // The frame goes on, and back: the page itself hears nothing.
+    page.eval("f.contentWindow.location.href = '/two.html';");
+    settle();
+    CHECK_EQ(page.string("f.contentDocument.body.textContent + history.length"), "two3");
+    page.eval("history.back();");
+    settle();
+    CHECK_EQ(page.string("f.contentDocument.body.textContent + history.length + location.search + heard.length"), "one3?other0");
+    page.eval("history.forward();");
+    settle();
+    CHECK_EQ(page.string("f.contentDocument.body.textContent"), "two");
+    // Gone from the page, it takes the steps only it had made with it.
+    page.eval("f.remove();");
+    CHECK_EQ(page.number("history.length"), 2);
 }
 
 // The realm of the frame of the page's iframe with this id, whatever its origin.
@@ -4720,7 +4765,7 @@ void test_a_frame_reuses_the_initial_about_blank_window()
                " var aWindow = a.contentWindow, aBlankDoc = a.contentDocument, aArray = aWindow.Array;"
                " aWindow.persisted = 'kept'; aWindow.pinged = 0; aWindow.addEventListener('ping', function () { aWindow.pinged++; });"
                " aWindow.setTimeout(function () { aWindow.blankTimerRan = true; }, 5);");
-    CHECK_EQ(string_in(frame_realm_of(*page, "a"), "history.replaceState('s', ''); location.hash = 'x'; addEventListener('hashchange', function () { window.sawHashchange = true; });"
+    CHECK_EQ(string_in(frame_realm_of(*page, "a"), "location.hash = 'x'; history.replaceState('s', ''); addEventListener('hashchange', function () { window.sawHashchange = true; });"
         " var inner = document.createElement('iframe'); document.body.appendChild(inner); window.innerWindow = inner.contentWindow; String(innerWindow !== null && history.state === 's')"),
         "true");
     // Past the timer's due time: only the navigation's unload keeps it from
@@ -8890,6 +8935,7 @@ int main()
     test_noscript_is_raw_text_with_scripting_on();
     test_document_write_during_parsing();
     test_inserted_scripts_run_and_fragment_scripts_do_not();
+    test_session_history();
     test_window_location_url_storage_navigator();
     test_session_storage_outlives_the_document();
     test_uncaught_errors_are_reported_and_counted();

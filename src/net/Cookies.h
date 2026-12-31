@@ -60,11 +60,15 @@ class CookieJar {
 public:
     // Stores every Set-Cookie header of a response received for url. A
     // null first_party means the request IS the top-level navigation.
+    // `by_script`: a page's script sets it (document.cookie), which may
+    // neither make an HttpOnly cookie nor touch one (RFC 6265 §5.3).
     void store(Url const& url, Url const* first_party,
-        std::vector<Header> const& response_headers, std::int64_t now);
+        std::vector<Header> const& response_headers, std::int64_t now, bool by_script = false);
 
     // The Cookie header value for a request ("" = send no header).
-    std::string cookie_header(Url const& url, Url const* first_party, std::int64_t now) const;
+    // `for_script`: what document.cookie shows, which is every one of them
+    // but the HttpOnly ones.
+    std::string cookie_header(Url const& url, Url const* first_party, std::int64_t now, bool for_script = false) const;
 
     std::size_t size() const
     {
@@ -104,7 +108,7 @@ public:
     void watch(std::function<void(CookieChange const&)> watcher) { m_watcher = std::move(watcher); }
 
 private:
-    std::vector<CookieChange> store_held(Url const& url, std::vector<Header> const& response_headers, std::int64_t now);
+    std::vector<CookieChange> store_held(Url const& url, std::vector<Header> const& response_headers, std::int64_t now, bool by_script);
     std::size_t drop(std::function<bool(Cookie const&)> const& which);
     void tell(std::vector<CookieChange> const& changes) const;
 

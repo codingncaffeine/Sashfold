@@ -28,10 +28,14 @@ namespace {
 // once, and none is ever made twice.
 std::atomic<std::uint64_t> next_opaque_identity { 1 };
 
+}
+
 std::uint64_t new_opaque_identity()
 {
     return next_opaque_identity.fetch_add(1, std::memory_order_relaxed);
 }
+
+namespace {
 
 Origin new_opaque_origin()
 {
@@ -139,7 +143,7 @@ Realm::Internals* window_realm_of(Realm::Internals& current, js::Value const& va
 // its URL, and null when it has none — no href, or one that does not parse
 // against its document's URL. The HTML <a> and <area> are hyperlink elements,
 // and so is the SVG <a>, by its href or xlink:href, as the Web Platform Tests
-// have it; a MathML element is not one.
+// have it, and the MathML <a>, by its href.
 std::optional<Origin> hyperlink_origin(NodeWrapper& wrapper)
 {
     dom::Node& node = wrapper.node();
@@ -147,7 +151,7 @@ std::optional<Origin> hyperlink_origin(NodeWrapper& wrapper)
         return std::nullopt;
     auto const& element = static_cast<dom::Element const&>(node);
     std::string const* href = nullptr;
-    if (element.is_html("a") || element.is_html("area")) {
+    if (element.is_html("a") || element.is_html("area") || element.is_mathml("a")) {
         dom::Attr const* const attribute = element.find_attribute("href");
         href = attribute ? &attribute->value : nullptr;
     } else if (element.is_svg("a")) {

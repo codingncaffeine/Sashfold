@@ -63,6 +63,8 @@ EmbedderPolicy embedder_policy_of(std::vector<Header> const& headers);
 // Its Cross-Origin-Opener-Policy (HTML §7.1.3).
 enum class OpenerPolicy : std::uint8_t { UnsafeNone, SameOriginAllowPopups, SameOrigin, NoopenerAllowPopups };
 OpenerPolicy opener_policy_of(std::vector<Header> const& headers);
+// Origin-Agent-Cluster (HTML §7.1.2): a structured boolean, true alone asking.
+bool origin_agent_cluster_of(std::vector<Header> const& headers);
 // Whether a top-level document with these policies, at this URL, gets a
 // cross-origin isolated agent cluster (HTML §7.1.3.1, "obtain a browsing
 // context group": COOP same-origin with an embedder policy, in a secure context).
@@ -180,10 +182,14 @@ public:
     {
         m_embedder = embedder_policy_of(headers);
         m_opener = opener_policy_of(headers);
+        m_wants_own_cluster = origin_agent_cluster_of(headers);
     }
     void set_embedder_policy(EmbedderPolicy policy) { m_embedder = policy; }
     EmbedderPolicy embedder_policy() const { return m_embedder; }
     OpenerPolicy opener_policy() const { return m_opener; }
+    // Whether the document's response asked for an agent cluster of its
+    // origin's own (Origin-Agent-Cluster).
+    bool wants_own_cluster() const { return m_wants_own_cluster; }
     Url const& document_url() const { return m_document_url; }
     // The sandbox directive, from a header only: scripts and forms are
     // off unless every sandboxing policy allows them.
@@ -219,6 +225,7 @@ private:
     bool m_upgrade_insecure = false;
     EmbedderPolicy m_embedder = EmbedderPolicy::UnsafeNone;
     OpenerPolicy m_opener = OpenerPolicy::UnsafeNone;
+    bool m_wants_own_cluster = false;
     bool m_sandboxed = false;
     bool m_sandbox_scripts = true;
     bool m_sandbox_forms = true;

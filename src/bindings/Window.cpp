@@ -316,6 +316,36 @@ Native navigate_location(js::Interpreter& interpreter, net::Url const& url, Navi
     return js::Value::undefined();
 }
 
+// Whether a window's document is still shown in a page (HTML's fully active).
+bool shown_somewhere(Realm::Internals& in)
+{
+    for (Realm::Internals const* at = &in.main_world(); at != nullptr; at = at->parent_realm) {
+        if (at->ended || at->discarded)
+            return false;
+    }
+    return true;
+}
+
+// What every member of a History throws once its document is gone.
+Native no_history(js::Interpreter& interp)
+{
+    return internals_of(interp).throw_dom_exception("SecurityError", "The document of this History object is not shown anywhere.");
+}
+
+// HTML's "can have its URL rewritten": what pushState and replaceState may
+// make of a document's address without another document behind it.
+bool may_become(net::Url const& from, net::Url const& to)
+{
+    if (from.scheme != to.scheme || from.username != to.username || from.password != to.password
+        || from.host_with_port() != to.host_with_port())
+        return false;
+    if (to.scheme == "http" || to.scheme == "https")
+        return true;
+    if (from.serialize_path() != to.serialize_path())
+        return false;
+    return to.scheme == "file" || from.query == to.query;
+}
+
 // Sets one part of the URL and navigates to the result.
 Native set_url_part(js::Interpreter& interpreter, std::string_view part, js::Value const& value, NavigationManner how = {})
 {
@@ -323,59 +353,56 @@ Native set_url_part(js::Interpreter& interpreter, std::string_view part, js::Val
     std::optional<std::string> const text = in.to_utf8(value);
     if (!text)
         return std::nullopt;
+    // A window whose document is gone has nowhere to go.
+    if (!shown_somewhere(in))
+        return js::Value::undefined();
     net::Url url = in.url;
     if (part == "href") {
         // The href setter, which assign, replace and the window's location
         // setter share: the URL parsed against the base URL of the document
-        // whose script asked, one that does not parse a SyntaxError.
-        std::optional<net::Url> const parsed = net::parse_url(*text, &navigating_realm(interpreter).base_url());
+        // whose script was entered, one that does not parse a SyntaxError.
+        Realm::Internals* const entered = in.agent.entry_realm;
+        std::optional<net::Url> const parsed = net::parse_url(*text, &(entered != nullptr ? *entered : navigating_realm(interpreter)).base_url());
         if (!parsed)
             return in.throw_dom_exception("SyntaxError", "'" + *text + "' is not a valid URL.");
         return navigate_location(interpreter, *parsed, how);
     }
     if (part == "hash") {
-        std::string fragment = *text;
-        if (fragment.starts_with('#'))
-            fragment.erase(0, 1);
-        url.fragment = fragment;
+        std::string_view const fragment = std::string_view(*text).substr(text->starts_with('#') ? 1 : 0);
+        if (fragment.empty())
+            url.fragment = "";
+        else
+            net::apply_url_setter(url, net::UrlPart::Hash, fragment);
         // The fragment the URL already has navigates nowhere.
         if (url.fragment == in.url.fragment)
             return js::Value::undefined();
-    } else if (part == "search") {
-        std::string query = *text;
-        if (query.starts_with('?'))
-            query.erase(0, 1);
-        url.query = query.empty() ? std::nullopt : std::optional<std::string>(query);
-    } else if (part == "pathname") {
-        std::optional<net::Url> const parsed = net::parse_url(text->starts_with('/') ? *text : "/" + *text, &in.url);
-        if (!parsed)
-            return js::Value::undefined();
-        url.path = parsed->path;
-        url.has_opaque_path = parsed->has_opaque_path;
-    } else if (part == "protocol" || part == "host" || part == "hostname" || part == "port") {
-        std::string serialized = url.serialize();
-        std::string rebuilt;
-        if (part == "protocol") {
-            std::string scheme = *text;
-            if (scheme.ends_with(':'))
-                scheme.pop_back();
-            rebuilt = scheme + serialized.substr(url.scheme.size());
-        } else {
-            std::string const authority = url.host_with_port();
-            std::size_t const at = serialized.find(authority);
-            if (at == std::string::npos)
-                return js::Value::undefined();
-            std::string replacement = *text;
-            if (part == "hostname")
-                replacement = *text + (url.port ? ":" + url.port_string() : "");
-            else if (part == "port")
-                replacement = url.serialize_host() + (text->empty() ? "" : ":" + *text);
-            rebuilt = serialized.substr(0, at) + replacement + serialized.substr(at + authority.size());
+    } else if (part == "protocol") {
+        // What cannot be a scheme is an error; and only a page of the web
+        // is gone to.
+        std::string const scheme = text->substr(0, text->find(':'));
+        std::string plain;
+        for (char const c : scheme) {
+            if (c != '\t' && c != '\n' && c != '\r')
+                plain += c;
         }
-        std::optional<net::Url> const parsed = net::parse_url(rebuilt);
-        if (!parsed)
+        bool valid = !plain.empty() && std::isalpha(static_cast<unsigned char>(plain.front())) != 0;
+        for (char const c : plain)
+            valid = valid && (std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '+' || c == '-' || c == '.');
+        if (!valid)
+            return in.throw_dom_exception("SyntaxError", "'" + *text + "' is not a valid protocol.");
+        net::apply_url_setter(url, net::UrlPart::Protocol, plain);
+        if (url.scheme != "http" && url.scheme != "https")
             return js::Value::undefined();
-        url = *parsed;
+    } else {
+        if (url.has_opaque_path && part != "search")
+            return js::Value::undefined();
+        net::apply_url_setter(url,
+            part == "host"           ? net::UrlPart::Host
+                : part == "hostname" ? net::UrlPart::Hostname
+                : part == "port"     ? net::UrlPart::Port
+                : part == "pathname" ? net::UrlPart::Pathname
+                                     : net::UrlPart::Search,
+            *text);
     }
     return navigate_location(interpreter, url);
 }
@@ -1030,6 +1057,43 @@ void install_pdf_plugins(Realm::Internals& in, js::Object& navigator_proto)
 
 }
 
+std::string const& agent_cluster_of(Realm::Internals& in)
+{
+    if (in.world_of != nullptr)
+        return agent_cluster_of(*in.world_of);
+    if (!in.agent_cluster.empty())
+        return in.agent_cluster;
+    // The documents above this one were here first, and their origins' keys
+    // with them.
+    if (in.parent_realm != nullptr)
+        agent_cluster_of(*in.parent_realm);
+    Origin const origin = document_origin(in);
+    std::string const own = in.origin_url.serialize_origin();
+    if (own == "null") {
+        in.agent_cluster = "opaque " + std::to_string(origin.opaque_id);
+        in.origin_keyed = true;
+        return in.agent_cluster;
+    }
+    Realm::Internals const* top = &in;
+    while (top->parent_realm != nullptr)
+        top = top->parent_realm;
+    if (top->hooks.cross_origin_isolated) {
+        in.agent_cluster = own;
+        in.origin_keyed = true;
+        return in.agent_cluster;
+    }
+    auto const [entry, first] = in.agent.cluster_keys.try_emplace(own);
+    if (first) {
+        std::string const host = in.origin_url.serialize_host();
+        std::string const domain = net::registrable_domain(host);
+        bool const wanted = secure_context(in) && in.hooks.policy != nullptr && in.hooks.policy->wants_own_cluster();
+        entry->second = wanted ? own : "site " + in.origin_url.scheme + "://" + (domain.empty() ? host : domain);
+    }
+    in.agent_cluster = entry->second;
+    in.origin_keyed = in.agent_cluster == own;
+    return in.agent_cluster;
+}
+
 bool secure_context(Realm::Internals const& in)
 {
     // A worker's is its owner's (a blob: or data: worker's URL says nothing
@@ -1147,7 +1211,7 @@ void install_window(Realm::Internals& in)
         Realm::Internals& internals = internals_of(interp);
         Realm::Internals* const parent_internals = internals.parent_realm;
         if (!parent_internals || !internals.frame_element
-            || !same_origin(document_origin(internals), document_origin(*parent_internals)))
+            || !same_origin_domain(snapshot_of(internals), snapshot_of(parent_internals->in_world_of(internals))))
             return js::Value::null();
         return js::Value::object(parent_internals->in_world_of(internals).wrap(*internals.frame_element));
     });
@@ -1155,6 +1219,11 @@ void install_window(Realm::Internals& in)
         // The document's origin, which an srcdoc or about:blank document
         // inherits: not what its URL alone would say.
         return internals_of(interp).string(internals_of(interp).origin_url.serialize_origin());
+    });
+    define_getter(in, *global, "originAgentCluster", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& internals = internals_of(interp).main_world();
+        agent_cluster_of(internals);
+        return js::Value::boolean(internals.origin_keyed);
     });
     define_getter(in, *global, "crossOriginIsolated", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         return js::Value::boolean(internals_of(interp).hooks.cross_origin_isolated);
@@ -1557,7 +1626,9 @@ void install_window(Realm::Internals& in)
         js::NativeFunction* const getter = interpreter.new_native("get " + part_name, 0,
             location_member(
                 [part_name](js::Interpreter& interp, js::Value const&, Args) -> Native {
-                    return internals_of(interp).string(url_part(internals_of(interp).url, part_name));
+                    Realm::Internals& internals = internals_of(interp);
+                    static net::Url const nowhere = *net::parse_url("about:blank");
+                    return internals.string(url_part(internals.main_world().unshown ? nowhere : internals.url, part_name));
                 },
                 false));
         js::NativeFunction* const setter = part == "origin" ? nullptr
@@ -1580,14 +1651,30 @@ void install_window(Realm::Internals& in)
         return set_url_part(interp, "href", js::argument(args, 0), { .in_place = true });
     });
     location_method("reload", 0, false, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        if (!shown_somewhere(internals_of(interp)))
+            return js::Value::undefined();
         return navigate_location(interp, internals_of(interp).url, { .reload = true, .in_place = true });
     });
     location_method("toString", 0, false, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        return internals_of(interp).string(internals_of(interp).url.serialize());
+        return internals_of(interp).string(internals_of(interp).main_world().unshown ? "about:blank" : internals_of(interp).url.serialize());
     });
     location_members->put_accessor(interpreter.key("ancestorOrigins"),
         interpreter.new_native("get ancestorOrigins", 0,
-            location_member([](js::Interpreter& interp, js::Value const&, Args) -> Native { return js::Value::object(interp.new_array()); }, false)),
+            location_member([](js::Interpreter& interp, js::Value const&, Args) -> Native {
+                Realm::Internals& internals = internals_of(interp).main_world();
+                if (!shown_somewhere(internals))
+                    return string_list(internals_of(interp), {});
+                js::Object*& kept = internals_of(interp).same_objects["ancestorOrigins"];
+                if (kept == nullptr) {
+                    std::vector<std::u16string> origins;
+                    for (Realm::Internals::AncestorOrigin const& above : internals.ancestor_origins)
+                        origins.emplace_back(above.text.begin(), above.text.end());
+                    js::Value const made = string_list(internals_of(interp), std::move(origins));
+                    internals_of(interp).same_objects["ancestorOrigins"] = made.as_object();
+                    return made;
+                }
+                return js::Value::object(kept);
+            }, false)),
         nullptr, js::Enumerable);
     // valueOf and @@toPrimitive, which every Location is made with.
     std::optional<js::PropertyDescriptor> const value_of = interpreter.intrinsics().object_prototype->get_own_property(interpreter.key("valueOf"));
@@ -1600,8 +1687,14 @@ void install_window(Realm::Internals& in)
 
     // History.
     js::Object* history_proto = define_interface(in, "History", nullptr);
-    define_getter(in, *history_proto, "length", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return js::Value::number(internals_of(interp).main_world().history_length); });
+    define_getter(in, *history_proto, "length", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        if (!shown_somewhere(internals_of(interp)))
+            return no_history(interp);
+        return js::Value::number(session_of(internals_of(interp)).length());
+    });
     define_getter(in, *history_proto, "state", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        if (!shown_somewhere(internals_of(interp)))
+            return no_history(interp);
         Realm::Internals& internals = internals_of(interp);
         Realm::Internals& document_realm = internals.main_world();
         js::Value const state = document_realm.history_state;
@@ -1624,11 +1717,33 @@ void install_window(Realm::Internals& in)
         return internals.history_state;
     });
     define_getter(
-        in, *history_proto, "scrollRestoration", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return internals_of(interp).string("auto"); },
-        [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
+        in, *history_proto, "scrollRestoration",
+        [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            Realm::Internals& internals = internals_of(interp).main_world();
+            if (!shown_somewhere(internals))
+                return no_history(interp);
+            session_of(internals);
+            return internals.string(internals.history_place && internals.history_place->manual_scroll ? "manual" : "auto");
+        },
+        [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            Realm::Internals& internals = internals_of(interp).main_world();
+            std::optional<std::string> const mode = internals.to_utf8(js::argument(args, 0));
+            if (!mode)
+                return std::nullopt;
+            if (*mode != "auto" && *mode != "manual")
+                return js::Value::undefined();
+            if (!shown_somewhere(internals))
+                return no_history(interp);
+            session_of(internals);
+            if (internals.history_place)
+                internals.history_place->manual_scroll = *mode == "manual";
+            return js::Value::undefined();
+        });
     for (std::string_view const name : { "pushState", "replaceState" }) {
         bool const push = name == "pushState";
         define_operation(interpreter, *history_proto, name, 2, [push](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            if (!shown_somewhere(internals_of(interp)))
+                return no_history(interp);
             // (The history is the document's: a script world's call is its page's.)
             Realm::Internals& internals = internals_of(interp).main_world();
             // The state is serialized before anything else (HTML's shared
@@ -1646,7 +1761,7 @@ void install_window(Realm::Internals& in)
                 if (!text)
                     return std::nullopt;
                 std::optional<net::Url> const url = net::parse_url(*text, &internals.base_url());
-                if (!url || url->serialize_origin() != internals.url.serialize_origin())
+                if (!url || !may_become(internals.url, *url))
                     return internals.throw_dom_exception("SecurityError", "A history state object with URL '" + *text + "' cannot be created in a document with origin '" + internals.url.serialize_origin() + "'.");
                 new_url = *url;
             }
@@ -1654,14 +1769,7 @@ void install_window(Realm::Internals& in)
             if (!state)
                 return std::nullopt;
             internals.history_state = state->value;
-            if (new_url) {
-                internals.take_address(*new_url);
-            }
-            if (push)
-                ++internals.history_length;
-            // The page's own document: the host's history and address follow.
-            if (internals.parent_realm == nullptr && internals.hooks.history_changed && (push || new_url))
-                internals.hooks.history_changed(internals.url, push);
+            change_history(internals, new_url ? *new_url : internals.url, serialized, push);
             return js::Value::undefined();
         });
     }
@@ -1669,6 +1777,8 @@ void install_window(Realm::Internals& in)
     // nothing is a reload.)
     for (auto const& [name, step] : { std::pair<std::string_view, int> { "back", -1 }, { "forward", 1 }, { "go", 0 } }) {
         define_operation(interpreter, *history_proto, name, 0, [step](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            if (!shown_somewhere(internals_of(interp)))
+                return no_history(interp);
             Realm::Internals* top = &internals_of(interp).main_world();
             int delta = step;
             if (step == 0 && !args.empty()) {
@@ -1678,12 +1788,9 @@ void install_window(Realm::Internals& in)
                 delta = std::isfinite(*given) ? static_cast<int>(std::clamp(*given, -1000.0, 1000.0)) : 0;
             }
             Realm::Internals& own = *top;
-            while (top->parent_realm != nullptr)
-                top = top->parent_realm;
             if (delta == 0)
                 return own.navigate_from_location(own.url, own, { .script = true, .reload = true, .in_place = true }), js::Value::undefined();
-            if (top->hooks.traverse_history)
-                top->hooks.traverse_history(delta);
+            traverse_history(own, delta);
             return js::Value::undefined();
         });
     }

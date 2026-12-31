@@ -26,3 +26,33 @@ assert-console loads:first,second
 back
 wait 400
 assert-title History one
+
+# Between the places a page made for itself (history.pushState, a fragment)
+# the document stays, with its scripts and what the reader did in it, whether
+# the reader's buttons move it or its own script does; the address follows.
+page-script window.kept = "same document"; history.replaceState({ at: 0 }, ""); history.pushState({ at: 1 }, "", "?step=1"); location.hash = "part"; onpopstate = (e) => console.log("back at " + JSON.stringify(e.state) + " " + location.search + location.hash + " " + window.kept)
+back
+wait 200
+assert-console back at {"at":1} ?step=1 same document
+back
+wait 200
+assert-console back at {"at":0}  same document
+forward
+wait 200
+page-script history.go(1)
+wait 200
+assert-console back at null ?step=1#part same document
+
+# A frame's places are the tab's too: Back takes the frame back, and the page
+# around it stays. (A page of a file sees only how many frames another has.)
+open page-history.html
+page-script window.kept = "around"; var f = document.createElement("iframe"); f.src = "page-history-two.html"; f.onload = () => console.log("frame at " + f.contentWindow.length + ", " + window.kept); document.body.append(f)
+wait 400
+assert-console frame at 0, around
+page-script f.contentWindow.location.href = "page-history-frames.html"
+wait 600
+assert-console frame at 2, around
+page-script f.onload = () => console.log("frame again at " + f.contentWindow.length + ", " + window.kept)
+back
+wait 400
+assert-console frame again at 0, around

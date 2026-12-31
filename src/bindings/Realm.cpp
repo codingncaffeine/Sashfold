@@ -1348,6 +1348,7 @@ void Realm::Internals::report_uncaught(js::Value const& thrown, std::string_view
 Realm::Internals::Entry::Entry(Internals& the_internals)
     : host_entry(the_internals.agent)
     , internals(the_internals)
+    , outer(std::exchange(the_internals.agent.entry_realm, &the_internals))
     , started(the_internals.now())
     , realm_scope(the_internals.interpreter, the_internals.realm_record)
 {
@@ -1361,6 +1362,7 @@ Realm::Internals::Entry::Entry(Internals& the_internals)
 
 Realm::Internals::Entry::~Entry()
 {
+    internals.agent.entry_realm = outer;
     // The account is written at the end, by the outermost entry alone: an
     // entry nested in it — a listener the script dispatched to, a custom
     // element it made — is in its span already, and so are the microtasks
@@ -1808,7 +1810,11 @@ void Realm::Internals::prepare_script(dom::Element& script, bool from_parser, In
                 if (entry && !(guard.refusal && guard.refusal(*resolved, false)))
                     fetched = FetchedScript(std::string(entry->bytes.begin(), entry->bytes.end()), entry->type);
             } else if (resolved && hooks.fetch_script) {
-                fetched = hooks.fetch_script(*resolved, request_guard(net::ResourceKind::Script, nonce, from_parser));
+                net::RequestGuard guard = request_guard(net::ResourceKind::Script, nonce, from_parser);
+                // (A resource policy is for what is asked for without CORS.)
+                if (script.has_attribute("crossorigin"))
+                    guard.response_refusal = nullptr;
+                fetched = hooks.fetch_script(*resolved, guard);
             }
             if (!fetched) {
                 ++stats.external_failed;
@@ -2839,6 +2845,7 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     interpreter.set_stack_budget(platform::js_stack_budget_for(platform::current_thread_stack_bytes()));
     in.time_origin = in.hooks.time_origin.value_or(in.now());
     install_interfaces(in);
+    begin_page_history(in);
     // A tab opened by a page, or one that opened windows: this document is
     // now the one the other side reaches.
     attach_opener_links(in);
@@ -2871,6 +2878,7 @@ Realm::Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks
     in.worker = scope.runtime;
     in.worker_name = std::move(scope.name);
     in.origin_url = std::move(scope.origin);
+    in.agent_cluster = std::move(scope.agent_cluster);
     js::Interpreter& interpreter = in.interpreter;
     interpreter.current_realm()->host_defined = this;
     interpreter.heap().add_root_provider(this);
@@ -3505,7 +3513,7 @@ void Realm::document_parsed()
     // A frame's document is scrolled to its fragment once parsed (HTML
     // §7.4.6.3): its indicated element becomes its target. A page's own is
     // the host's to do, with the scrolling.
-    if (in.parent_realm != nullptr)
+    if (in.parent_realm != nullptr || in.hooks.scrolls_itself)
         in.indicate_fragment();
     in.navigation_timing.dom_content_loaded_start = in.now() - in.time_origin;
     dispatch_event(in.document, "DOMContentLoaded", EventInit { true, false, false });
@@ -3569,10 +3577,15 @@ void Realm::document_parsed()
                     in.run_javascript_url(*frame, *script, parsed_javascript_navigation(in));
                 continue;
             }
-            std::uint64_t const mutations_from = opened ? listed->realm->tree_mutation_count() + 1 : 0;
-            in.open_frame(*frame, mutations_from);
+            if (!opened)
+                in.open_blank_frame(*frame);
+            if (in.resume_frame(*frame) || !frame->is_connected())
+                continue;
+            Realm* const there = in.realm.frame_realm(*frame);
+            if (there != nullptr && in.navigables[frame].history && frame_source(*frame, in.base_url()).empty())
+                continue; // a blank one, loaded as it was opened
             // Not at an iframe its own document's load took out of the tree.
-            if (frame->is_connected())
+            if (in.open_frame(*frame, there != nullptr ? there->tree_mutation_count() + 1 : 0) && frame->is_connected())
                 in.fire_frame_load(*frame);
         }
     }
@@ -3612,6 +3625,8 @@ void Realm::document_parsed()
                 dispatch_event(root, "load");
         }
     }
+    if (std::exchange(in.scroll_owed, false) && in.history_place && in.history_place->scroll && in.hooks.scroll_to)
+        in.hooks.scroll_to(*in.document, in.history_place->scroll->first, in.history_place->scroll->second);
     dispatch_event(nullptr, "load");
     in.navigation_timing.load_end = in.now() - in.time_origin;
     in.load_over = true;
@@ -3639,12 +3654,12 @@ std::optional<std::vector<FrameAncestor>> frame_ancestors(Realm::Internals const
 
 } // namespace
 
-void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_from, std::optional<net::Url> const& target,
+bool Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_from, std::optional<net::Url> const& target,
     net::PostedForm const* post)
 {
     std::optional<std::vector<FrameAncestor>> const chain = frame_ancestors(*this);
     if (!chain)
-        return;
+        return false;
     std::vector<FrameAncestor> const& ancestors = *chain;
     // Nothing to show at all — no src, an empty one, about:blank, or a
     // navigation to about:blank, the initial one included — is an about:blank
@@ -3664,7 +3679,11 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
         if (dom::Attr const* const src = iframe.find_attribute("src"))
             shown = net::parse_url(src->value, &base_url());
     }
-    if (!blank && shown && shown->scheme == "blob") {
+    if (arriving.place && arriving.place->document->made) {
+        // Back at a document that was never fetched.
+        answer = *arriving.place->document->made;
+        answer->url = arriving.place->url;
+    } else if (!blank && shown && shown->scheme == "blob") {
         std::string const address = shown->serialize(true);
         auto const entry = blob_for(*this, address);
         net::RequestGuard const guard = hooks.policy ? hooks.policy->guard(net::ResourceKind::Subdocument) : net::RequestGuard {};
@@ -3688,6 +3707,19 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
         // it in this document's name — which, for an about:blank or srcdoc
         // document, is the document that made it.
         answer = hooks.frame_document(iframe, fallback_base_url(), hooks.policy, ancestors, target);
+    }
+    // An answer with nothing to show leaves the frame's document where it is.
+    if (answer && (answer->status == 204 || answer->status == 205)) {
+        arriving = {};
+        if (realm.frame_realm(iframe) == nullptr) {
+            arriving.initial_blank = true;
+            open_frame(iframe, 0, *net::parse_url("about:blank"));
+            for (ChildFrame& listed : child_frames) {
+                if (listed.container == &iframe)
+                    listed.initial_blank = true;
+            }
+        }
+        return false;
     }
     if (!answer) {
         answer = FrameDocument {};
@@ -3716,9 +3748,31 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
     }
     // An srcdoc or about:blank document's origin is this document's, the very
     // same one where it is opaque.
-    if (answer->srcdoc)
+    if (answer->srcdoc && !(arriving.place && arriving.place->document->made))
         answer->opaque_origin = document_origin(*this).opaque_id;
     open_frame_document(iframe, std::move(*answer), target ? "url:" + target->serialize() : frame_source(iframe, base_url()), mutations_from, false);
+    return true;
+}
+
+void Realm::Internals::open_place(dom::Element& container, std::shared_ptr<HistoryPlace> const& place)
+{
+    Realm* const there = realm.frame_realm(container);
+    std::uint64_t const mutations_from = there ? there->tree_mutation_count() + 1 : 0;
+    frame_navigations.erase(&container);
+    arriving = {};
+    arriving.place = place;
+    if (open_frame(container, mutations_from, place->url, place->document->post.get()) && container.is_connected())
+        fire_frame_load(container);
+}
+
+bool Realm::Internals::resume_frame(dom::Element& container)
+{
+    auto const found = navigables.find(&container);
+    if (found == navigables.end() || !found->second.resume)
+        return false;
+    std::shared_ptr<HistoryPlace> const place = std::exchange(found->second.resume, nullptr);
+    open_place(container, place);
+    return true;
 }
 
 namespace {
@@ -3832,6 +3886,25 @@ std::shared_ptr<FrameGeometry> frame_geometry(Realm::Internals& parent, dom::Ele
             inner();
     };
     frame_hooks.refresh_viewport = [geometry] { refresh_frame_viewport(*geometry); };
+    // Scrolled by its own layout, where the page's host draws nothing.
+    if (parent.hooks.scrolls_itself) {
+        HostHooks own;
+        geometry->oracle->install(own);
+        frame_hooks.scrolls_itself = true;
+        frame_hooks.scroll_position = [geometry, inner = std::move(own.scroll_position)](dom::Document const& asked) {
+            refresh_frame_viewport(*geometry);
+            return inner(asked);
+        };
+        frame_hooks.scroll_to = [geometry, inner = std::move(own.scroll_to)](dom::Document const& asked, int x, int y) {
+            refresh_frame_viewport(*geometry);
+            inner(asked, x, y);
+        };
+        frame_hooks.element_scroll = std::move(own.element_scroll);
+        frame_hooks.scroll_element = std::move(own.scroll_element);
+        frame_hooks.follows_page = std::move(own.follows_page);
+        frame_hooks.snap_container = std::move(own.snap_container);
+        frame_hooks.snapping_scrollers = std::move(own.snapping_scrollers);
+    }
     return geometry;
 }
 
@@ -3949,6 +4022,23 @@ std::string page_around(FrameDocument const& answer, std::string const& essence)
 
 void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument answer, std::string source, std::uint64_t mutations_from, bool initial_blank)
 {
+    FrameArrival arrival = std::exchange(arriving, {});
+    // The document there is told it goes, unless it is the blank one the
+    // frame began with.
+    for (std::size_t i = 0; i < child_frames.size(); ++i) {
+        if (child_frames[i].container != &iframe || child_frames[i].initial_blank || !child_frames[i].realm)
+            continue;
+        HostEntry const host(agent);
+        child_frames[i].realm->internals().unload_document();
+        if (!iframe.is_connected())
+            return; // a listener took the frame away
+        break;
+    }
+    arrival.url = answer.url;
+    arrival.initial_blank = arrival.initial_blank || initial_blank;
+    // (What a javascript: URL gave is not come back to: its address is.)
+    if (answer.srcdoc && !arrival.place && answer.url.scheme == "about")
+        arrival.made = std::make_shared<FrameDocument const>(answer);
     // A document that is not markup — a picture, text, JSON — is shown in a
     // page made for it, at its URL and of its origin.
     std::string const type = ascii_lower(answer.content_type);
@@ -3956,6 +4046,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
         std::string const page = page_around(answer, essence);
         answer.bytes.assign(page.begin(), page.end());
         answer.content_type = "text/html; charset=utf-8";
+        answer.made_for_media = true;
     }
     // The sandboxing flags the frame navigates with: its iframe's sandbox
     // attribute as it stands now, with this document's own (HTML §7.1.5,
@@ -3988,6 +4079,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
         // parts is known by its document's address.)
         if (existing->initial_blank && existing->realm->internals().worlds.empty() && !existing->realm->internals().hooks.extension
             && same_origin_domain(snapshot_of(existing->realm->internals()), next)) {
+            arriving = std::move(arrival);
             reuse_frame_window(*existing, std::move(answer), std::move(source), mutations_from, flags, type, initial_blank);
             return;
         }
@@ -4015,6 +4107,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
         };
     }
     frame_hooks.preflights = hooks.preflights;
+    frame_hooks.background_on_this_thread = hooks.background_on_this_thread;
     if (hooks.fetch_in_background) {
         frame_hooks.fetch_in_background = [inner = hooks.fetch_in_background, container](net::Url const& target, net::ResourceRequest const& request,
                                               net::RequestGuard const& guard, std::function<void(net::FetchResult const&)> done) {
@@ -4050,6 +4143,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     // Where the reader has scrolled the frame: the page's host answers for
     // any of its documents (what a frame's intersection observers measure).
     frame_hooks.scroll_position = hooks.scroll_position;
+    frame_hooks.scroll_to = hooks.scroll_to;
     // Its sound goes where the page's does, and starts by what the reader
     // has said of the site.
     frame_hooks.open_audio = hooks.open_audio;
@@ -4078,6 +4172,8 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     opened.realm->internals().origin_url = answer.origin;
     opened.realm->internals().opaque_origin_id = answer.opaque_origin;
     opened.realm->internals().sandbox_flags = flags;
+    agent_cluster_of(opened.realm->internals());
+    opened.realm->internals().note_ancestor_origins();
     opened.realm->internals().document_content_type = type.empty() ? std::string("text/html") : mime_essence(type);
     opened.document->xml = is_xml_mime_type(opened.realm->internals().document_content_type);
     // An srcdoc or about:blank document has this document's origin itself,
@@ -4098,7 +4194,9 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
         made.window_proxy = static_cast<WindowProxyObject*>(opened_internals.realm_record->global_this);
         if (dom::Attr const* const frame_name = iframe.find_attribute("name"))
             made.target_name = frame_name->value;
+        begin_frame_history(*this, iframe);
     }
+    commit_frame_place(*this, iframe, opened_internals, arrival);
     // A reopened frame counts on from its predecessor, so no picture of the
     // old document stands for the new one.
     opened.realm->internals().mutations = mutations_from;
@@ -4115,6 +4213,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     html::EncodingHints hints = html::encoding_hints_of(answer.url);
     if (answer.origin.serialize() == origin_url.serialize() && answer.opaque_origin == opaque_origin_id && document->encoding != "UTF-8")
         hints.parent = text_encoding_from_label(document->encoding);
+    opened_document.mode_is_fixed = answer.made_for_media || (answer.srcdoc && answer.url.scheme == "about" && answer.url.serialize_path() == "srcdoc");
     if (answer.srcdoc)
         html::parse_document_into(opened_document, decode_utf8(text), &opened_realm);
     else
@@ -4188,6 +4287,10 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     window.hooks.cross_origin_isolated = hooks.cross_origin_isolated
         && (inherited || answer.origin.serialize_origin() == origin_url.serialize_origin())
         && frame.policy->embedder_policy() != net::EmbedderPolicy::UnsafeNone;
+    window.agent_cluster.clear();
+    agent_cluster_of(window);
+    window.note_ancestor_origins();
+    window.same_objects.erase("ancestorOrigins");
     window.domain = OriginDomain {};
     if (answer.srcdoc && answer.origin.serialize() == origin_url.serialize())
         window.domain.share(domain);
@@ -4204,6 +4307,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     window.inserted_scripts.clear();
     window.history_state = js::Value {};
     window.fallback_focus = nullptr;
+    commit_frame_place(*this, *holder, window, std::exchange(arriving, {}));
     // A frame shown anew counts on from its predecessor, so no picture of the
     // old document stands for the new one.
     window.mutations = mutations_from;
@@ -4219,6 +4323,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     html::EncodingHints hints = html::encoding_hints_of(answer.url);
     if (answer.origin.serialize() == origin_url.serialize() && answer.opaque_origin == opaque_origin_id && document->encoding != "UTF-8")
         hints.parent = text_encoding_from_label(document->encoding);
+    new_document.mode_is_fixed = answer.made_for_media || (answer.srcdoc && answer.url.scheme == "about" && answer.url.serialize_path() == "srcdoc");
     if (answer.srcdoc)
         html::parse_document_into(new_document, decode_utf8(text), &frame_realm);
     else
@@ -4267,6 +4372,7 @@ void Realm::Internals::close_frame(dom::Element const& iframe, bool keep_window_
     // what it represented and the update it waited on, both of which it
     // decides again if it is put back.
     if (!keep_window_proxy) {
+        end_frame_history(*this, iframe);
         navigables.erase(&iframe);
         embedder_states.erase(&iframe);
         embedder_updates.erase(&iframe);
@@ -4316,6 +4422,10 @@ void Realm::Internals::close_frame(dom::Element const& iframe, bool keep_window_
         top->hooks.documents_closing(iframe, documents);
     }
     discard_windows(it->realm->internals());
+    // (The windows inside it go with its document, which they still name: only
+    // the frame's own has lost what it showed in.)
+    if (!keep_window_proxy)
+        it->realm->internals().unshown = true;
     erase_loop_work(it->realm->internals());
     agent.closing.push_back(std::move(*it));
     child_frames.erase(it);
@@ -4480,6 +4590,36 @@ void Realm::Internals::indicate_fragment()
         }
     }
     document->set_target(target);
+    // Its indicated part is scrolled to: the element, or the top for an empty
+    // fragment and for "top" (HTML §7.4.6.4).
+    if (!url.fragment || !hooks.scroll_to)
+        return;
+    if (target)
+        scroll_into_view(*this, *target, "start", "nearest", ScrollMoves::Behavior::Auto, false);
+    else if (url.fragment->empty() || ascii_ci_equals(*url.fragment, "top"))
+        hooks.scroll_to(*document, 0, 0);
+}
+
+void Realm::Internals::note_ancestor_origins()
+{
+    ancestor_origins.clear();
+    if (parent_realm == nullptr || frame_element == nullptr)
+        return;
+    std::uint64_t const parent_opaque = document_origin(*parent_realm).opaque_id;
+    AncestorOrigin const above { parent_realm->origin_url.serialize_origin(), parent_opaque };
+    auto const same = [](AncestorOrigin const& a, AncestorOrigin const& b) { return a.text == b.text && a.opaque_id == b.opaque_id; };
+    dom::Attr const* const policy = frame_element->find_attribute("referrerpolicy");
+    bool masked = false;
+    if (policy && ascii_ci_equals(policy->value, "no-referrer"))
+        masked = true;
+    else if (policy && ascii_ci_equals(policy->value, "same-origin"))
+        masked = !same(above, { origin_url.serialize_origin(), document_origin(*this).opaque_id });
+    ancestor_origins.push_back(masked ? AncestorOrigin { "null", new_opaque_identity() } : above);
+    for (AncestorOrigin const& further : parent_realm->ancestor_origins) {
+        // The documents of the hidden one's origin right above it are hidden too.
+        masked = masked && same(further, above);
+        ancestor_origins.push_back(masked ? AncestorOrigin { "null", new_opaque_identity() } : further);
+    }
 }
 
 void Realm::Internals::frames_removed(dom::Node& subtree)
@@ -4548,6 +4688,8 @@ bool Realm::Internals::open_blank_frame(dom::Element& iframe)
     bool const names_document = !script && !frame_source(iframe, base_url()).empty();
     if (script || names_document)
         frames_awaiting.insert(&iframe);
+    arriving = {};
+    arriving.initial_blank = true;
     open_frame(iframe, 0, *net::parse_url("about:blank"));
     frames_awaiting.erase(&iframe);
     // Keyed by its attributes, as a frame they opened is, not by the
@@ -4560,6 +4702,9 @@ bool Realm::Internals::open_blank_frame(dom::Element& iframe)
         }
     }
     if (script || names_document)
+        return false;
+    // (Its document stood at another place when it was last left.)
+    if (auto const made = navigables.find(&iframe); made != navigables.end() && made->second.resume)
         return false;
     if (realm.frame_realm(iframe) != nullptr)
         fire_frame_load(iframe);
@@ -4937,33 +5082,49 @@ void Realm::Internals::navigate_frame(dom::Element& iframe, std::uint64_t number
             return;
         }
     }
-    // Anything else opens a new document in the frame — though not for
-    // attributes that name what the frame shows, opened from those very
-    // attributes and not navigated elsewhere since, unless to reload it. HTML
-    // navigates again even then; but until the old document's beforeunload
-    // and unload are fired, a page that sets an iframe's src from that
-    // iframe's own load would navigate it without end, so the frame is left
-    // as it is.
+    if (navigation.initial_insertion && resume_frame(iframe))
+        return;
+    // Anything else opens a new document in the frame.
     std::string const key = navigation.target ? navigation.target->serialize() : frame_source(iframe, base_url());
-    auto const existing = std::find_if(child_frames.begin(), child_frames.end(),
-        [&iframe](ChildFrame const& listed) { return listed.container == &iframe; });
+    Realm* const there = realm.frame_realm(iframe);
     std::uint64_t mutations_from = 0;
-    if (existing != child_frames.end()) {
-        if (!navigation.target && !navigation.reload && existing->source == key && !existing->awaiting_navigation)
-            return; // already showing it
-        mutations_from = existing->realm->tree_mutation_count() + 1;
+    FrameArrival arrival;
+    if (there != nullptr) {
+        Internals& window = there->internals();
+        std::optional<net::Url> goes_to = navigation.target;
+        if (!goes_to && !container_srcdoc(iframe)) {
+            if (dom::Attr const* const src = iframe.find_attribute("src"); src && !src->value.empty())
+                goes_to = net::parse_url(src->value, &base_url());
+        }
+        // The attributes name another part of the document that is there.
+        if (!navigation.target && !navigation.initial_insertion && goes_to && goes_to->fragment
+            && goes_to->serialize(true) == window.url.serialize(true)) {
+            window.navigate_to_fragment(*goes_to, !window.load_over);
+            // (One of another origin loads as any navigation would: whether
+            // it stayed at its document is not this page's to learn.)
+            if (realm.frame_realm(iframe) == there && window.origin_url.serialize_origin() != origin_url.serialize_origin())
+                fire_frame_load(iframe);
+            return;
+        }
+        // It takes the place of the one there in the history when that is
+        // the blank one it began with, one still loading that the attributes
+        // take it from, or one at the very address (HTML §7.4.2.2).
+        bool const initial = window.history_place == nullptr || window.history_place->initial_blank;
+        net::Url const& asker = navigation.target ? navigation.initiator_origin : origin_url;
+        bool const same_address = goes_to && !navigation.post && goes_to->serialize() == window.url.serialize()
+            && asker.serialize_origin() == window.origin_url.serialize_origin();
+        arrival.replace = navigation.initial_insertion || navigation.in_place || initial || same_address || (!navigation.target && !window.load_over);
+        if (navigation.reload && !initial)
+            arrival.place = window.history_place;
+        // (Its beforeunload listeners may say otherwise, or go elsewhere.)
+        if (!there->may_leave(navigation.reload) || realm.frame_realm(iframe) != there || !iframe.is_connected() || frame_navigations.contains(&iframe))
+            return;
+        mutations_from = there->tree_mutation_count() + 1;
     }
+    arrival.post = navigation.post;
     trace("frame navigates: " + (key.empty() ? std::string("about:blank") : key));
-    // The document the frame shows is told it goes, unless it is the blank
-    // one the frame began with.
-    if (existing != child_frames.end() && existing->realm && !existing->initial_blank) {
-        HostEntry const host(agent);
-        existing->realm->internals().unload_document();
-        if (!iframe.is_connected())
-            return; // a listener took the frame away
-    }
-    open_frame(iframe, mutations_from, navigation.target, navigation.post.get());
-    if (iframe.is_connected())
+    arriving = std::move(arrival);
+    if (open_frame(iframe, mutations_from, navigation.target, navigation.post.get()) && iframe.is_connected())
         fire_frame_load(iframe);
 }
 
@@ -5052,11 +5213,10 @@ void Realm::Internals::run_javascript_url(dom::Element& iframe, net::Url const& 
         fire_frame_load(iframe);
 }
 
-namespace {
-
 // HTML's "allowed by sandboxing to navigate": script in `source`'s document
 // may navigate its own document and its descendants' whatever its sandbox;
-// another frame only without the sandboxed navigation flag; the top only
+// another frame only without the sandboxed navigation flag, and only one that
+// is of its origin or inside a document of it, as every engine has it; the top only
 // without the sandboxed top-level navigation flag (no user activation is
 // tracked, so the flag without it is the one asked).
 bool allowed_by_sandboxing(Realm::Internals const& asking, Realm::Internals const& target)
@@ -5070,10 +5230,35 @@ bool allowed_by_sandboxing(Realm::Internals const& asking, Realm::Internals cons
         if (up == &source)
             return true;
     }
-    return (source.sandbox_flags & sandboxing::navigation) == 0;
+    if (source.sandbox_flags & sandboxing::navigation)
+        return false;
+    for (Realm::Internals const* at = &target; at != nullptr; at = at->parent_realm) {
+        if (same_origin_domain(snapshot_of(source), snapshot_of(*at)))
+            return true;
+    }
+    return false;
 }
 
-} // namespace
+void Realm::Internals::navigate_to_fragment(net::Url const& target_url, bool in_place)
+{
+    trace("navigate to a fragment: " + target_url.serialize());
+    // (No fragment and an empty one are the same place to a page.)
+    bool const changed = target_url.fragment.value_or("") != url.fragment.value_or("");
+    in_place = in_place || !changed;
+    std::string old_url = url.serialize();
+    // (A page's host hears of its own below, with the scrolling to do.)
+    bool const hosts = parent_realm == nullptr && hooks.navigated_to_fragment;
+    change_history(*this, target_url, nullptr, !in_place, !hosts);
+    history_state = js::Value {};
+    if (hosts)
+        hooks.navigated_to_fragment(target_url, in_place);
+    if (changed)
+        fire_popstate(*this);
+    if (!hosts && (parent_realm != nullptr || hooks.scrolls_itself))
+        indicate_fragment();
+    if (changed)
+        queue_hashchange(*this, std::move(old_url), target_url.serialize());
+}
 
 bool Realm::Internals::navigate_from_location(net::Url const& target_url, Internals& source, NavigationManner how,
     std::shared_ptr<net::PostedForm const> const& post)
@@ -5092,29 +5277,8 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     // fragment is not the one the URL had (HTML's "update document for history
     // step application"). Nothing is loaded: a page's host only records it.
     if (!reload && !post && target_url.fragment && target_url.serialize(true) == url.serialize(true)) {
-        trace("navigate to a fragment: " + target_url.serialize());
-        bool const changed = target_url.fragment != url.fragment;
-        std::string old_url = url.serialize();
-        take_address(target_url);
-        if (parent_realm == nullptr && hooks.navigated_to_fragment)
-            hooks.navigated_to_fragment(target_url, how.in_place || !changed);
-        else if (parent_realm != nullptr)
-            indicate_fragment();
-        if (changed) {
-            post_task([this, old_url = std::move(old_url), new_url = target_url.serialize()] {
-                Entry const entry(*this);
-                js::Interpreter::Roots const roots(interpreter);
-                EventObject* const event = new_event("HashChangeEvent", "hashchange", true, false);
-                interpreter.root(js::Value::object(event));
-                event->is_trusted = true;
-                // Rooted one at a time: making the second string can
-                // collect, and the first would sit unrooted in a temporary.
-                js::Value const old_value = interpreter.root(string(old_url));
-                js::Value const new_value = interpreter.root(string(new_url));
-                event->members = { old_value, new_value };
-                dispatch(*event, window_proxy());
-            });
-        }
+        navigate_to_fragment(target_url,
+            how.in_place || (how.script && !load_over && !has_transient_activation(source)));
         return true;
     }
     // A document being left goes where it is being taken (HTML §7.4.2.2: the
@@ -5159,6 +5323,10 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
         navigation.target = target_url;
     navigation.reload = reload;
     navigation.post = post;
+    // A document still loading is replaced by what its scripts or its forms
+    // go to, unless the reader asked.
+    navigation.in_place = how.in_place || (how.script && !load_over && !has_transient_activation(source))
+        || (how.form && &source.main_world() == this && !load_over);
     navigation.initiator_origin = source.origin_url;
     navigation.initiator_opaque_origin = document_origin(source).opaque_id;
     navigation.initiator_is_frame = &source.main_world() == this;
@@ -5265,6 +5433,8 @@ bool Realm::guards_leaving() const
         return true;
     return std::ranges::any_of(in.child_frames, [](ChildFrame const& frame) { return frame.realm && frame.realm->guards_leaving(); });
 }
+
+bool Realm::go_to_step(int step) { return bindings::go_to_step(*m_internals, step); }
 
 bool Realm::may_leave(bool reload)
 {

@@ -708,6 +708,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
     if (options.sign_in && !find_header(headers, "authorization"))
         sign_in.emplace(*options.sign_in);
     bool redirected = false;
+    bool left_origin = false;
     bool origin_withheld = false;
     bool revalidation_off = false; // after a 304 for a copy that went meanwhile: ask plainly
     auto const lowered = [](std::string_view name) {
@@ -743,6 +744,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         // (Fetch, "HTTP-redirect fetch").
         if (current.serialize_origin() != next->serialize_origin())
             std::erase_if(headers, [&](Header const& header) { return lowered(header.name) == "authorization"; });
+        left_origin = left_origin || next->serialize_origin() != url.serialize_origin();
         current = *next;
         current.fragment.reset(); // fragments do not travel
         redirected = true;
@@ -782,6 +784,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             }
         }
         copy.redirected = redirected;
+        copy.left_origin = left_origin;
         copy.origin_withheld = origin_withheld;
         return FetchResult { std::move(copy), "" };
     };
@@ -1206,6 +1209,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         response.headers = std::move(raw->headers);
         response.final_url = current;
         response.redirected = redirected;
+        response.left_origin = left_origin;
         response.origin_withheld = origin_withheld;
         response.sent_headers = sent_headers;
         response.address = address;

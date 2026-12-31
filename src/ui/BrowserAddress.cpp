@@ -404,6 +404,32 @@ void Browser::Impl::go(int delta)
         go_in(*tab, delta);
 }
 
+std::shared_ptr<bindings::SessionHistory> const& Browser::Impl::session_of(Tab& tab)
+{
+    bool in_step = tab.session && tab.index < tab.history.size() && tab.history[tab.index].step == tab.session->step();
+    for (std::size_t i = 0; in_step && i < tab.history.size(); ++i)
+        in_step = tab.history[i].step >= 0 && (i == 0 || tab.history[i].step > tab.history[i - 1].step);
+    if (in_step)
+        return tab.session;
+    // Entries that came from elsewhere: a session's, a closed or a copied
+    // tab's. Each is a document of its own until it is shown.
+    tab.session = std::make_shared<bindings::SessionHistory>(tab.history.empty() ? *net::parse_url("about:blank") : tab.history.front().final_url);
+    for (std::size_t i = 0; i < tab.history.size(); ++i) {
+        if (i > 0) {
+            auto place = std::make_shared<bindings::HistoryPlace>();
+            place->url = tab.history[i].final_url;
+            place->document = std::make_shared<bindings::HistoryDocument>();
+            tab.session->add(tab.session->top, std::move(place));
+        }
+        tab.history[i].step = tab.session->step();
+    }
+    if (tab.index < tab.history.size()) {
+        tab.session->go_to(tab.history[tab.index].step);
+        tab.session->top.current = tab.session->top.at(tab.session->step());
+    }
+    return tab.session;
+}
+
 void Browser::Impl::go_in(Tab& gone, int delta)
 {
     Tab* const tab = &gone;
@@ -421,6 +447,30 @@ void Browser::Impl::go_in(Tab& gone, int delta)
     auto const target = static_cast<std::ptrdiff_t>(tab->index) + delta;
     if (target < 0 || target >= static_cast<std::ptrdiff_t>(tab->history.size()))
         return;
+    std::shared_ptr<bindings::SessionHistory> const session = session_of(*tab);
+    int const step = tab->history[static_cast<std::size_t>(target)].step;
+    if (tab->realm && !tab->navigating && session->same_page(step)) {
+        // The page's own document was shown there too: it stays, and is told
+        // (popstate, hashchange), and its frames go where they were.
+        dom::Document const* const shown = tab->document.get();
+        net::Url const before = tab->current()->final_url;
+        tab->current()->scroll_y = tab->scroll_y;
+        tab->index = static_cast<std::size_t>(target);
+        net::Url const now_at = tab->current()->final_url;
+        // (The document is the one there, its title with it.)
+        tab->current()->title = tab->history[static_cast<std::size_t>(target - delta)].title;
+        address_changed(*tab, before, now_at, before.serialize(true) == now_at.serialize(true));
+        tab->realm->go_to_step(step);
+        if (tab->document.get() == shown && session->step() != step) {
+            // (A frame's page asked the reader, who stays.)
+            tab->index = static_cast<std::size_t>(target - delta);
+            address_changed(*tab, now_at, before, before.serialize(true) == now_at.serialize(true));
+        }
+        sync_address();
+        refresh_hover();
+        dirty.mark();
+        return;
+    }
     if (!may_leave_page(*tab, false))
         return;
     if (HistoryEntry* const entry = tab->current())
@@ -428,6 +478,8 @@ void Browser::Impl::go_in(Tab& gone, int delta)
     tab->navigating.reset(); // a load on its way was for where the tab stood
     tab->coming_requests.reset();
     tab->index = static_cast<std::size_t>(target);
+    session->go_to(step);
+    session->top.current = session->top.at(step);
     navigation_dropped(*tab);
     tab->traversing = true;
     if (HistoryEntry const* const entry = tab->current(); entry && (entry->unloaded || entry->pushed)) {

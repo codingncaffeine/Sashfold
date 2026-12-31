@@ -292,6 +292,7 @@ public:
         std::optional<std::string> failure;
         std::string name;
         net::Url origin; // the origin the worker runs with: its owner's
+        std::string agent_cluster; // the cluster it is in: its owner's, a SharedWorker's own
         // A copy of the owner's policy as it stood, reporting through the
         // link: its worker-src judges the script's fetch, and a worker made
         // from a blob: or a data: URL runs under it.
@@ -404,7 +405,7 @@ void WorkerRuntime::start()
         if (response.status < 200 || response.status > 299)
             return fail("The worker script at '" + address + "' failed to load: HTTP " + std::to_string(response.status));
         // A redirect may not leave the owner's origin (the fetch is same-origin).
-        if (response.redirected && response.final_url.serialize_origin() != m_init.url.serialize_origin())
+        if (response.left_origin || (response.redirected && response.final_url.serialize_origin() != m_init.url.serialize_origin()))
             return fail("The worker script at '" + address + "' was redirected to another origin.");
         // A worker's script is only ever a JavaScript MIME type (HTML §10.2.4).
         std::string const* const type = net::find_header(response.headers, "Content-Type");
@@ -433,7 +434,7 @@ void WorkerRuntime::start()
     // A worker of an isolated owner is isolated when it has an embedder policy of its own.
     hooks.cross_origin_isolated = m_init.hooks.cross_origin_isolated && m_policy->embedder_policy() != net::EmbedderPolicy::UnsafeNone;
     hooks.console = [link = m_link](std::string_view level, std::string_view message) { link->console(level, message); };
-    m_realm = std::make_unique<Realm>(Realm::WorkerScope { this, m_init.name, m_init.origin }, *m_document, url, std::move(hooks));
+    m_realm = std::make_unique<Realm>(Realm::WorkerScope { this, m_init.name, m_init.origin, m_init.agent_cluster }, *m_document, url, std::move(hooks));
     // A worker on a thread of its own sleeps between turns: a message for
     // one of its ports, from another agent's, wakes it.
     if (m_link->wake_owner)
@@ -956,6 +957,9 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
     init.extended_lifetime = extended_lifetime;
     init.shared = shared;
     init.origin = url->scheme == "data" ? *url : internals.origin_url;
+    // (A SharedWorker's agent is in a cluster of its own, HTML §8.1.2.)
+    static std::atomic<std::uint64_t> last_shared { 0 };
+    init.agent_cluster = shared ? "shared worker " + std::to_string(++last_shared) : agent_cluster_of(internals);
     std::string const address = url->serialize();
     prepared.address = address;
     if (url->scheme == "blob") {

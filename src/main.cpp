@@ -1072,8 +1072,10 @@ int render_page(std::string const& path, std::string const& output, int viewport
         // document.cookie reads and writes the session's jar, as the window's
         // does: a challenge sets a cookie and reads it back before it passes.
         if (loaded.loader) {
-            hooks.cookie_get = [&loaded] { return loaded.loader->cookies_for(loaded.url); };
-            hooks.cookie_set = [&loaded](std::string_view line) { loaded.loader->set_cookie(loaded.url, line); };
+            hooks.cookie_get = [&loaded](net::Url const& asker, net::Url const* first_party) { return loaded.loader->cookies_for(asker, {}, first_party); };
+            hooks.cookie_set = [&loaded](net::Url const& asker, net::Url const* first_party, std::string_view line) {
+                loaded.loader->set_cookie(asker, line, {}, first_party);
+            };
         }
         hooks.should_stop = [&turn_started] { return clock::now() - turn_started > std::chrono::seconds(10); };
         // A render makes no sound: a page's media plays into a device that

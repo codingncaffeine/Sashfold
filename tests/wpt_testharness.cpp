@@ -17,6 +17,8 @@
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
+#include "WptPrograms.h"
+#include "net/Cookies.h"
 #include "silence.h"
 
 #include <algorithm>
@@ -62,11 +64,13 @@
 //
 // Everything comes from the checkout: any host under web-platform.test or
 // not-web-platform.test on any port is the same tree, so a cross-origin test
-// finds its other origin there; the server's substitutions ({{host}},
+// finds its other origin there; the server's programs (.py) are run, by
+// tools/wpt-handlers.py; the server's substitutions ({{host}},
 // {{domains[www]}}, {{ports[http][0]}}, {{location[path]}}, {{GET[name]}})
 // are applied to .sub. files, and a .headers file's headers travel with the
-// response. Nothing touches the network, and no server-side handler runs, so
-// a test that needs one ends as the harness times it out.
+// response. Nothing touches the network. What a program or a pipe of the
+// server's holds back for a time comes when that time has passed on the
+// test's own clock.
 
 using namespace sashfold;
 
@@ -895,6 +899,203 @@ private:
     std::filesystem::path m_root;
 };
 
+// --- The network a test sees ---------------------------------------------------------------
+
+// The time a trickle pipe holds a response back for, in seconds: every "d"
+// among its steps, before the headers when it begins with one.
+double trickled(net::Url const& url)
+{
+    double seconds = 0;
+    for (std::string const& pair : split(url.query.value_or(""), '&')) {
+        if (!pair.starts_with("pipe="))
+            continue;
+        std::string const pipes = percent_decode(std::string_view(pair).substr(5));
+        std::size_t const open = pipes.find("trickle(");
+        if (open == std::string::npos)
+            continue;
+        std::size_t const from = open + 8;
+        for (std::string const& step : split(pipes.substr(from, pipes.find(')', from) - from), ':')) {
+            if (step.starts_with("d"))
+                seconds += std::atof(step.c_str() + 1);
+        }
+    }
+    return seconds;
+}
+
+// One test's requests: each answered at once, with the time it takes to
+// come, by the checkout's files and programs, through every redirect, with
+// the test's own cookies.
+class Network {
+public:
+    struct Answer {
+        net::FetchResult result;
+        double delay = 0; // in milliseconds
+        bool endless = false;
+    };
+
+    Network(Server const& server, std::string partition)
+        : m_server(server)
+        , m_partition(std::move(partition))
+    {
+    }
+
+    net::CookieJar& cookies() { return m_cookies; }
+
+    Answer fetch(net::Url const& target, net::ResourceRequest const& request, net::RequestGuard const& guard)
+    {
+        Answer answer;
+        net::Url current = target;
+        std::string method = request.method;
+        std::vector<std::uint8_t> body = request.body;
+        std::vector<net::Header> headers = request.headers;
+        bool redirected = false;
+        bool origin_withheld = false;
+        bool left_origin = false;
+        for (int hop = 0; hop <= 20; ++hop) {
+            if (redirected && guard.refusal) {
+                if (std::optional<std::string> refused = guard.refusal(current, true)) {
+                    answer.result = { std::nullopt, *refused };
+                    return answer;
+                }
+            }
+            std::optional<net::FetchResponse> response = one(current, method, headers, body, request.credentials, guard, answer);
+            if (!response)
+                return answer;
+            if (guard.response_refusal) {
+                if (std::optional<std::string> refused = guard.response_refusal(current, response->headers)) {
+                    answer.result = { std::nullopt, *refused };
+                    return answer;
+                }
+            }
+            std::string const* const location
+                = response->status >= 300 && response->status < 400 && request.follow_redirects ? net::find_header(response->headers, "location") : nullptr;
+            if (!location) {
+                response->final_url = current;
+                response->redirected = redirected;
+                response->origin_withheld = origin_withheld;
+                response->left_origin = left_origin;
+                if (method == "HEAD")
+                    response->body.clear();
+                answer.result = { std::move(response), "" };
+                return answer;
+            }
+            std::optional<net::Url> next = net::parse_url(*location, &current);
+            if (!next || (next->scheme != "http" && next->scheme != "https")) {
+                answer.result = { std::nullopt, "a redirect to nowhere: " + *location };
+                return answer;
+            }
+            // (A redirect without a fragment keeps the one there was.)
+            if (!next->fragment)
+                next->fragment = current.fragment;
+            origin_withheld = net::withhold_origin(headers, current, *next) || origin_withheld;
+            if (response->status == 303 || ((response->status == 301 || response->status == 302) && method == "POST")) {
+                if (method != "GET" && method != "HEAD") {
+                    method = "GET";
+                    body.clear();
+                    std::erase_if(headers, [](net::Header const& header) { return lowercased(header.name).starts_with("content-"); });
+                }
+            }
+            left_origin = left_origin || next->serialize_origin() != target.serialize_origin();
+            current = std::move(*next);
+            redirected = true;
+        }
+        answer.result = { std::nullopt, "too many redirects" };
+        return answer;
+    }
+
+private:
+    static std::int64_t now()
+    {
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+
+    std::optional<net::FetchResponse> one(net::Url const& target, std::string const& method, std::vector<net::Header> const& headers,
+        std::vector<std::uint8_t> const& body, bool credentials, net::RequestGuard const& guard, Answer& answer)
+    {
+        net::FetchResponse response;
+        response.status = 200;
+        response.status_text = "OK";
+        // A data: URL is its own response, as a browser's loader makes it.
+        if (target.scheme == "data") {
+            std::optional<net::DataUrlPayload> payload = net::parse_data_url(target);
+            if (!payload) {
+                answer.result.error = "a data: URL that does not parse";
+                return std::nullopt;
+            }
+            response.headers.push_back({ "Content-Type", payload->mime_type });
+            response.body = std::move(payload->bytes);
+            return response;
+        }
+        std::optional<std::string> const rel = m_server.rel_path_for(target);
+        if (!rel) {
+            answer.result.error = "no such host";
+            return std::nullopt;
+        }
+        if (rel->ends_with(".py")) {
+            if (std::optional<Served> made = encoding_answer(target)) {
+                response.headers.push_back({ "Content-Type", made->content_type });
+                response.body.assign(made->body.begin(), made->body.end());
+                return response;
+            }
+            std::vector<net::Header> sent = headers;
+            if (credentials) {
+                if (std::string const held = m_cookies.cookie_header(target, nullptr, now()); !held.empty())
+                    sent.push_back({ "Cookie", held });
+            }
+            if (!net::find_header(sent, "Accept"))
+                sent.push_back({ "Accept", "*/*" });
+            sent.push_back({ "User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Sashfold/0.0 wpt" });
+            if (guard.client && !guard.client_opaque && !net::find_header(sent, "Referer")
+                && (guard.client->scheme == "http" || guard.client->scheme == "https")) {
+                // (The policy a page has when it says nothing:
+                // strict-origin-when-cross-origin.)
+                net::Url from = *guard.client;
+                from.fragment.reset();
+                bool const same = from.serialize_origin() == target.serialize_origin();
+                if (same || !(from.scheme == "https" && target.scheme == "http"))
+                    sent.push_back({ "Referer", same ? from.serialize(true) : from.serialize_origin() + "/" });
+            }
+            std::optional<test::ProgramAnswer> made
+                = test::WptPrograms::of_this_thread(m_server.root()).ask(method, target.serialize(true), sent, body, m_partition);
+            if (!made || made->status == 0) {
+                answer.endless = made && made->endless;
+                answer.result.error = "the server's program gave no answer";
+                return std::nullopt;
+            }
+            answer.delay += made->body_delay * 1000;
+            answer.endless = made->endless;
+            response.status = made->status;
+            response.status_text = std::move(made->reason);
+            response.headers = std::move(made->headers);
+            response.body = std::move(made->body);
+            if (credentials)
+                m_cookies.store(target, nullptr, response.headers, now());
+            return response;
+        }
+        // The suite's server gives its files to a GET, a HEAD and a POST.
+        std::optional<Served> served = method == "GET" || method == "HEAD" || method == "POST" ? m_server.serve(target) : std::nullopt;
+        if (!served) {
+            // A file it does not have is its 404 answer.
+            response.status = 404;
+            response.status_text = "Not Found";
+            served = Served { R"({"error": {"code": 404, "message": null}})", "application/json", {} };
+        }
+        response.headers = std::move(served->headers);
+        if (!net::find_header(response.headers, "Content-Type"))
+            response.headers.push_back(net::Header { "Content-Type", served->content_type });
+        response.body.assign(served->body.begin(), served->body.end());
+        apply_pipes(response, target);
+        answer.delay += trickled(target) * 1000;
+        if (credentials)
+            m_cookies.store(target, nullptr, response.headers, now());
+        return response;
+    }
+
+    Server const& m_server;
+    std::string m_partition;
+    net::CookieJar m_cookies;
+};
+
 // --- Which files are tests -----------------------------------------------------------------
 
 bool excluded_path(std::vector<std::string> const& parts)
@@ -1092,6 +1293,7 @@ TestResult run_test(Server const& server, std::string const& id)
     bool const deep = trace && std::atoi(trace_env) >= 2; // the event loop and every fetch too
     if (trace)
         std::cerr << "  run " << id << "\n";
+    Network network(server, id);
     css::MediaContext const media { static_cast<float>(viewport_width), static_cast<float>(viewport_height) };
     auto const fetch_sheet = [&](net::Url const& target, std::string_view) -> std::optional<css::FetchedSheet> {
         // A data: URL (a sheet's font, a script's FontFace) is its own content.
@@ -1101,96 +1303,61 @@ TestResult run_test(Server const& server, std::string const& id)
                 return std::nullopt;
             return css::FetchedSheet { std::move(payload->bytes), payload->mime_type };
         }
-        std::optional<Served> const served = server.serve(target);
-        if (!served)
+        net::FetchResult got = network.fetch(target, {}, {}).result;
+        if (!got.response || got.response->status < 200 || got.response->status > 299)
             return std::nullopt;
-        return css::FetchedSheet { std::vector<std::uint8_t>(served->body.begin(), served->body.end()), served->content_type };
+        std::string const* const type = net::find_header(got.response->headers, "Content-Type");
+        return css::FetchedSheet { std::move(got.response->body), type ? *type : std::string() };
     };
-    // The programs that answer a form with what it sent them, done here.
-    auto const answer_form = [](net::Url const& target, net::PostedForm const* form) -> std::optional<ui::FrameResponse> {
-        std::string const path = target.serialize_path();
-        std::string const name = path.substr(path.rfind('/') + 1);
-        std::string const sent = form ? std::string(form->body.begin(), form->body.end()) : std::string();
-        std::string said;
-        std::vector<net::Header> headers;
-        static constexpr char hex[] = "0123456789abcdef";
-        if (name == "form-echo.py") {
-            for (char const raw : sent) {
-                auto const c = static_cast<unsigned char>(raw);
-                said += said.empty() ? "" : " ";
-                said += hex[c >> 4];
-                said += hex[c & 15];
-            }
-        } else if (name == "echo-content-escaped.py") {
-            for (std::size_t i = 0; i < sent.size(); ++i) {
-                auto const c = static_cast<unsigned char>(sent[i]);
-                if (c == '\r' && i + 1 < sent.size() && sent[i + 1] == '\n') {
-                    said += "\r\n";
-                    ++i;
-                } else if (c < 0x20 || c >= 0x7F) {
-                    said += "\\x";
-                    said += hex[c >> 4];
-                    said += hex[c & 15];
-                } else {
-                    said += c == '\\' ? std::string("\\\\") : std::string(1, sent[i]);
-                }
-            }
-        } else if (name == "echo-content.py") {
-            said = sent;
-        } else if (name == "form-target-iframe-helper.py") {
-            said = "OK";
-        } else if (name == "form-submission.py" && form) {
-            std::string const query = target.query.value_or("");
-            bool right = false;
-            if (query == "query=1") {
-                right = form->content_type == "application/x-www-form-urlencoded" ? sent == "foo=bara"
-                    : form->content_type == "text/plain"                          ? sent == "qux=baz\r\n"
-                                                                                  : sent.find("name=\"foo\"\r\n\r\nbar\r\n") != std::string::npos;
-            } else if (std::string const key = "expected_body="; query.starts_with(key)) {
-                std::string wanted;
-                for (std::size_t i = key.size(); i < query.size(); ++i) {
-                    if (query[i] == '%' && i + 2 < query.size()) {
-                        wanted += static_cast<char>(std::stoi(query.substr(i + 1, 2), nullptr, 16));
-                        i += 2;
-                    } else {
-                        wanted += query[i] == '+' ? ' ' : query[i];
-                    }
-                }
-                right = sent == wanted;
-            }
-            said = right ? "OK" : "FAIL";
-        } else {
-            return std::nullopt;
+    // What a frame shows, a form posted into it among it.
+    auto const frame_answer = [&](net::Url const& target, net::RequestGuard const& guard, net::PostedForm const* form) -> std::optional<ui::FrameResponse> {
+        net::ResourceRequest request;
+        request.headers.push_back({ "Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" });
+        if (form) {
+            request.method = "POST";
+            request.body = form->body;
+            request.headers.push_back({ "Content-Type", form->content_type });
+            if (!form->origin.empty())
+                request.headers.push_back({ "Origin", form->origin });
         }
-        return ui::FrameResponse { std::vector<std::uint8_t>(said.begin(), said.end()), "text/plain; charset=UTF-8", target, std::move(headers), 200 };
+        net::FetchResult got = network.fetch(target, request, guard).result;
+        if (deep)
+            std::cerr << "    " << id << " ~ frame " << target.serialize() << (got.response ? " " + std::to_string(got.response->status) : " " + got.error) << "\n";
+        if (!got.response)
+            return std::nullopt;
+        net::FetchResponse& response = *got.response;
+        std::string const* const type = net::find_header(response.headers, "Content-Type");
+        // (The fragment is the asker's own.)
+        net::Url shown = response.final_url;
+        if (!shown.fragment)
+            shown.fragment = target.fragment;
+        return ui::FrameResponse { std::move(response.body), type ? *type : std::string("text/html"), std::move(shown), std::move(response.headers), response.status };
     };
     ui::FrameFetcher const frame_fetcher = [&](net::Url const& target, net::Url const&, net::ResourceKind,
-                                              net::RequestGuard const&, dom::Element const*) -> std::optional<ui::FrameResponse> {
-        // A .py file is a program the suite's server runs, which this runner
-        // cannot: a frame asking for one has no answer, as when a server
-        // cannot be reached, rather than a document of the program's text.
-        if (target.serialize_path().ends_with(".py")) {
-            if (std::optional<Served> const made = encoding_answer(target))
-                return ui::FrameResponse { std::vector<std::uint8_t>(made->body.begin(), made->body.end()), made->content_type, target, {}, 200 };
-            return answer_form(target, nullptr);
-        }
-        std::optional<Served> served = server.serve(target);
-        int status = 200;
-        if (!served) {
-            // A file the suite's server does not have is its 404 answer, a
-            // document of the URL's origin like any other, with that status;
-            // a host it does not serve has no answer at all.
-            if (!server.rel_path_for(target))
-                return std::nullopt;
-            served = Served { R"({"error": {"code": 404, "message": null}})", "application/json", {} };
-            status = 404;
-        }
-        return ui::FrameResponse { std::vector<std::uint8_t>(served->body.begin(), served->body.end()),
-            served->content_type, target, std::move(served->headers), status };
-    };
+                                              net::RequestGuard const& guard, dom::Element const*) { return frame_answer(target, guard, nullptr); };
     auto document = std::make_unique<dom::Document>();
     bindings::LayoutOracle oracle(*document, *url, fetch_sheet, media);
     double clock = 0;
+    // What is on its way over the network, and when it comes.
+    struct Arrival {
+        double due = 0;
+        std::function<void()> bring;
+    };
+    std::vector<Arrival> arrivals;
+    auto const bring_arrivals = [&] {
+        bool any = false;
+        for (std::size_t i = 0; i < arrivals.size();) {
+            if (arrivals[i].due > clock) {
+                ++i;
+                continue;
+            }
+            Arrival const come = std::move(arrivals[i]);
+            arrivals.erase(arrivals.begin() + static_cast<std::ptrdiff_t>(i));
+            come.bring();
+            any = true;
+        }
+        return any;
+    };
     std::optional<std::string> report;
     bool stopped = false;
     // The test's virtual authenticators, and the Web Authentication
@@ -1219,51 +1386,47 @@ TestResult run_test(Server const& server, std::string const& id)
     page_policy.set_cross_origin_policies(page->headers);
     hooks.cross_origin_isolated = net::cross_origin_isolated(page_policy.opener_policy(), page_policy.embedder_policy(), *url);
     hooks.policy = &page_policy;
-    hooks.fetch_script = [&](net::Url const& target, net::RequestGuard const&) -> std::optional<bindings::FetchedScript> {
-        std::optional<Served> const served = server.serve(target);
+    hooks.fetch_script = [&](net::Url const& target, net::RequestGuard const& guard) -> std::optional<bindings::FetchedScript> {
+        net::FetchResult got = network.fetch(target, {}, guard).result;
+        bool const had = got.response && got.response->status >= 200 && got.response->status <= 299;
         if (deep)
-            std::cerr << "    " << id << " ~ script " << target.serialize() << (served ? " served" : " not found") << "\n";
-        if (!served)
+            std::cerr << "    " << id << " ~ script " << target.serialize() << (had ? " served" : " not found") << "\n";
+        if (!had)
             return std::nullopt;
-        return bindings::FetchedScript(served->body, served->content_type);
+        std::string const* const type = net::find_header(got.response->headers, "Content-Type");
+        return bindings::FetchedScript(std::string(got.response->body.begin(), got.response->body.end()), type ? *type : std::string());
     };
-    hooks.fetch_resource = [&](net::Url const& target, net::ResourceRequest const& request,
-                               net::RequestGuard const&) -> net::FetchResult {
+    hooks.fetch_resource = [&](net::Url const& target, net::ResourceRequest const& request, net::RequestGuard const& guard) -> net::FetchResult {
         if (deep)
             std::cerr << "    " << id << " ~ fetch " << request.method << " " << target.serialize() << "\n";
-        if (request.method != "GET" && request.method != "HEAD")
-            return { std::nullopt, "the runner serves files only" };
-        // A data: URL is its own response, as a browser's loader makes it.
-        if (target.scheme == "data") {
-            std::optional<net::DataUrlPayload> payload = net::parse_data_url(target);
-            if (!payload)
-                return { std::nullopt, "a data: URL that does not parse" };
-            net::FetchResponse response;
-            response.status = 200;
-            response.status_text = "OK";
-            response.headers.push_back({ "Content-Type", payload->mime_type });
-            response.body = std::move(payload->bytes);
-            response.final_url = target;
-            return { std::move(response), "" };
-        }
-        std::optional<Served> served = encoding_answer(target);
-        if (!served)
-            served = server.serve(target);
-        if (!served)
-            return { std::nullopt, "not found" };
-        net::FetchResponse response;
-        response.status = 200;
-        response.status_text = "OK";
-        response.headers = std::move(served->headers);
-        if (!net::find_header(response.headers, "Content-Type"))
-            response.headers.push_back(net::Header { "Content-Type", served->content_type });
-        if (request.method == "GET")
-            response.body.assign(served->body.begin(), served->body.end());
-        response.final_url = target;
-        apply_pipes(response, target);
-        return { std::move(response), "" };
+        return network.fetch(target, request, guard).result;
     };
-    hooks.now = [&clock] { return clock; };
+    hooks.cookie_get = [&network](net::Url const& asker, net::Url const* first_party) {
+        return network.cookies().cookie_header(asker, first_party, std::time(nullptr), true);
+    };
+    hooks.cookie_set = [&network](net::Url const& asker, net::Url const* first_party, std::string_view line) {
+        network.cookies().store(asker, first_party, { net::Header { "Set-Cookie", std::string(line) } }, std::time(nullptr), true);
+    };
+    // A request a script does not stand still for is answered when what holds
+    // the answer back has passed on the test's clock; an endless one never is.
+    hooks.background_on_this_thread = true;
+    hooks.fetch_in_background = [&](net::Url const& target, net::ResourceRequest const& request, net::RequestGuard const& guard,
+                                    std::function<void(net::FetchResult const&)> done) {
+        if (deep)
+            std::cerr << "    " << id << " ~ fetch " << request.method << " " << target.serialize() << " (in the background)\n";
+        Network::Answer answer = network.fetch(target, request, guard);
+        if (!answer.endless)
+            arrivals.push_back({ clock + answer.delay, [done = std::move(done), result = std::move(answer.result)] { done(result); } });
+        return true;
+    };
+    // (A script that stands and asks the time over and over is waiting for
+    // it to pass: after so many asks in one turn of the loop, it does.)
+    int asked_the_time = 0;
+    hooks.now = [&clock, &asked_the_time] {
+        if (++asked_the_time > 20000)
+            clock += 0.05;
+        return clock;
+    };
     // A test makes no sound: a page's media plays into a device that hears
     // on the test's own clock, as a headless render's does. Without it a
     // media test with a sound track opened the machine's speakers.
@@ -1276,6 +1439,7 @@ TestResult run_test(Server const& server, std::string const& id)
         return stopped;
     };
     oracle.install(hooks);
+    hooks.scrolls_itself = true;
     if (hooks.layout_box) {
         hooks.layout_box = [inner = std::move(hooks.layout_box)](dom::Element const& element) {
             std::lock_guard<std::mutex> const lock(layout_mutex);
@@ -1317,9 +1481,8 @@ TestResult run_test(Server const& server, std::string const& id)
     hooks.posted_frame_document = [&](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
                                       std::vector<bindings::FrameAncestor> const& ancestors, net::Url const& target, net::PostedForm const& form) {
         return ui::frame_document_for(iframe, base, policy, ancestors, target,
-            [&](net::Url const& asked, net::Url const& from, net::ResourceKind kind, net::RequestGuard const& guard, dom::Element const* holder) {
-                std::optional<ui::FrameResponse> answer = answer_form(asked, &form);
-                return answer ? answer : frame_fetcher(asked, from, kind, guard, holder);
+            [&](net::Url const& asked, net::Url const&, net::ResourceKind, net::RequestGuard const& guard, dom::Element const*) {
+                return frame_answer(asked, guard, &form);
             });
     };
     auto realm = std::make_unique<bindings::Realm>(*document, *url, std::move(hooks));
@@ -1352,7 +1515,9 @@ TestResult run_test(Server const& server, std::string const& id)
     // clock moved to the next timer, until the harness reports, nothing is
     // pending, or the wall-clock deadline passes.
     for (int pump = 0; pump < max_pumps && !report && !stopped; ++pump) {
-        bool ran = realm->run_pending();
+        asked_the_time = 0;
+        bool ran = bring_arrivals();
+        ran = realm->run_pending() || ran;
         // The actions a test asked for: one tick, in a task of its own, then
         // the page's tasks again; its promise is settled after the last, as
         // a driver's round trip would.
@@ -1383,7 +1548,9 @@ TestResult run_test(Server const& server, std::string const& id)
         }
         // So are a video's pictures, decoded on threads of their own.
         realm->settle_video(2000);
-        std::optional<double> const due = realm->next_timer_due();
+        std::optional<double> due = realm->next_timer_due();
+        for (Arrival const& coming : arrivals)
+            due = std::min(due.value_or(coming.due), coming.due);
         if (!due)
             break;
         clock = std::max(clock, *due);

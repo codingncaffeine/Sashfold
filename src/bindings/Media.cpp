@@ -2237,6 +2237,12 @@ void take_media_parts(Realm::Internals& in, MediaStateObject& state)
     }
     if (finished) {
         state.fetch.reset();
+        // All of it came, and nothing in it says what it is.
+        if (!state.metadata_seen) {
+            state.file_buffer.reset();
+            fail_load(in, state, "No decoder is available for this source.");
+            return;
+        }
         state.file_complete = true;
         state.network_state = NetworkIdle;
         queue_element_event(in, state, "suspend");

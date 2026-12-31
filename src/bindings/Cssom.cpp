@@ -1221,7 +1221,11 @@ void read_link_sheet(Realm::Internals& in, SheetObject& sheet)
     if (!result.response || result.response->status != 200)
         return;
     net::Url const& from = result.response->final_url;
-    bool const own = from.serialize_origin() == in.origin_url.serialize_origin() && !(in.sandbox_flags & sandboxing::origin);
+    std::string const mine = in.origin_url.serialize_origin();
+    // (Its own from end to end: an address of another origin on the way there
+    // makes the sheet that one's.)
+    bool const own = (from.serialize_origin() == mine || url->scheme == "data") && (url->scheme == "data" || url->serialize_origin() == mine)
+        && !result.response->left_origin && !(in.sandbox_flags & sandboxing::origin);
     if (!own && !(in.hooks.extension_host_access && in.hooks.extension_host_access(from)))
         return;
     std::string const* const type = net::find_header(result.response->headers, "Content-Type");

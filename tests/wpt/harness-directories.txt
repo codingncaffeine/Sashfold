@@ -11,6 +11,11 @@ dom/traversal
 html/browsers/the-window-object
 html/browsers/windows
 html/browsers/origin
+html/browsers/browsing-the-web
+html/browsers/history
+html/browsers/offline
+html/browsers/sandboxing
+html/browsers/the-windowproxy-exotic-object
 html/semantics/embedded-content/the-iframe-element
 html/semantics/embedded-content/the-object-element
 html/semantics/embedded-content/the-embed-element

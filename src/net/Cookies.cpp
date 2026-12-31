@@ -202,10 +202,10 @@ std::optional<std::int64_t> parse_cookie_date(std::string_view text)
 }
 
 void CookieJar::store(Url const& url, Url const* first_party,
-    std::vector<Header> const& response_headers, std::int64_t now)
+    std::vector<Header> const& response_headers, std::int64_t now, bool by_script)
 {
     if (!third_party(url, first_party))
-        tell(store_held(url, response_headers, now));
+        tell(store_held(url, response_headers, now, by_script));
 }
 
 void CookieJar::tell(std::vector<CookieChange> const& changes) const
@@ -216,7 +216,7 @@ void CookieJar::tell(std::vector<CookieChange> const& changes) const
         m_watcher(change);
 }
 
-std::vector<CookieChange> CookieJar::store_held(Url const& url, std::vector<Header> const& response_headers, std::int64_t now)
+std::vector<CookieChange> CookieJar::store_held(Url const& url, std::vector<Header> const& response_headers, std::int64_t now, bool by_script)
 {
     std::vector<CookieChange> told;
     std::lock_guard<std::mutex> const lock(m_mutex);
@@ -326,12 +326,17 @@ std::vector<CookieChange> CookieJar::store_held(Url const& url, std::vector<Head
         // Secure cookies only arrive over a secure channel.
         if (cookie.secure && url.scheme != "https")
             continue;
+        // An HttpOnly cookie is the server's alone to make.
+        if (by_script && cookie.http_only)
+            continue;
 
         // Replace any equal (name, domain, path) cookie; keep creation order.
         auto const match = std::find_if(m_cookies.begin(), m_cookies.end(), [&](Cookie const& c) {
             return c.name == cookie.name && c.domain == cookie.domain && c.path == cookie.path;
         });
         if (match != m_cookies.end()) {
+            if (by_script && match->http_only)
+                continue; // and its alone to change
             cookie.created = match->created;
             cookie.stored = match->stored != 0 ? match->stored : now; // set again, it is as old as it was
             bool const over = cookie.expires && *cookie.expires <= now;
@@ -531,7 +536,7 @@ void CookieJar::load(std::string_view text, std::int64_t now)
 }
 
 std::string CookieJar::cookie_header(
-    Url const& url, Url const* first_party, std::int64_t now) const
+    Url const& url, Url const* first_party, std::int64_t now, bool for_script) const
 {
     if (third_party(url, first_party))
         return "";
@@ -552,6 +557,8 @@ std::string CookieJar::cookie_header(
         if (!path_matches(request_path, cookie.path))
             continue;
         if (cookie.secure && !secure)
+            continue;
+        if (cookie.http_only && for_script)
             continue;
         matched.push_back(&cookie);
     }
