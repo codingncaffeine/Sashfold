@@ -144,14 +144,14 @@ TextRun part_of_run(TextRun const& run, std::size_t from, std::size_t to, float 
         // A line drawn past an end of the run is drawn past it still.
         bool const first = shift <= 0.01f;
         bool const last = shift + width >= run.width - 0.01f;
-        auto const cut = std::make_shared<RunDecor>(*run.decor);
-        for (auto* const list : { &cut->skips, &cut->drawn }) {
+        RunDecor cut = *run.decor;
+        for (auto* const list : { &cut.skips, &cut.drawn }) {
             for (RunDecor::Stretch& stretch : *list) {
                 stretch.from = std::max(stretch.from - shift, first ? stretch.from : 0.0f);
                 stretch.to = std::min(stretch.to - shift, last ? stretch.to : width);
             }
         }
-        part.decor = cut;
+        part.decor = std::make_shared<RunDecor>(std::move(cut));
     }
     return part;
 }

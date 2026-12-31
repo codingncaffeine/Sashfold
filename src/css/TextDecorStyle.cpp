@@ -151,7 +151,8 @@ std::u32string emphasis_mark_text(ComputedStyle const& style)
     }
     static constexpr char32_t filled[] = { 0, 0x2022, 0x25CF, 0x25C9, 0x25B2, 0xFE45 };
     static constexpr char32_t open[] = { 0, 0x25E6, 0x25CB, 0x25CE, 0x25B3, 0xFE46 };
-    return std::u32string(1, (mark.open ? open : filled)[static_cast<std::size_t>(shape_in(mark, style.writing_mode))]);
+    auto const shape = static_cast<std::size_t>(shape_in(mark, style.writing_mode));
+    return std::u32string(1, mark.open ? open[shape] : filled[shape]);
 }
 
 bool emphasis_over(ComputedStyle const& style)
