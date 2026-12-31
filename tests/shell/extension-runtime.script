@@ -16,6 +16,10 @@ assert-title Runner popup
 page-script chrome.storage.local.get("installed").then(v => console.log("installed:" + v.installed))
 assert-console installed:install
 
+# A file of the extension's own is had whatever its policy lists.
+page-script fetch(chrome.runtime.getURL("manifest.json")).then(r => r.json()).then(m => console.log("own file:" + m.name), e => console.log("own file refused:" + e.message))
+assert-console own file:Runner
+
 # A message is answered at once, with who sent it.
 page-script chrome.runtime.sendMessage({kind: "echo", text: "hi"}).then(r => console.log("echo:" + JSON.stringify(r)))
 assert-console echo:{"echo":"hi","from":"chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.html","tab":"number","id":true}

@@ -987,6 +987,11 @@ void ContentSecurityPolicy::exempt(Url const& url)
 
 bool ContentSecurityPolicy::is_exempt(Url const& url) const
 {
+    // A policy is about what comes from elsewhere: an extension's own files are
+    // not for it to refuse, in the extension's pages or in a page of the web.
+    // (Which files a page of the web may have at all is the manifest's to say.)
+    if (url.scheme == "chrome-extension" || url.scheme == "moz-extension")
+        return true;
     return !m_exempt.empty() && m_exempt.contains(exempt_address(url));
 }
 

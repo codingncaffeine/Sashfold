@@ -9,6 +9,7 @@
 #include "ext/NativeHosts.h"
 #include "ext/Store.h"
 #include "Test.h"
+#include "platform/Confine.h"
 
 #include <chrono>
 #include <filesystem>
@@ -49,6 +50,14 @@ int main(int argc, char** argv)
 {
     if (argc < 4)
         return test::report("test_native_messaging (needs the fixtures, the echo host and a folder)");
+    // As the browser has it: a process split off to start the programs, and
+    // then the right to start any given up here.
+    set_native_host_folders({ (std::filesystem::path(argv[3]) / "hosts").string() });
+#if defined(__linux__)
+    CHECK(platform::split_off_program_starter(&program_of_native_host));
+    if (platform::forbid_new_programs())
+        CHECK(platform::ChildProcess::start(argv[2], {}) == nullptr);
+#endif
     std::string const fixtures = argv[1];
     std::filesystem::path const echo = std::filesystem::absolute(argv[2]);
     std::filesystem::path const work = argv[3];
@@ -76,7 +85,6 @@ int main(int argc, char** argv)
     // (A manifest beside its program names it by a path that is not whole.)
     std::filesystem::copy_file(echo, work / "hosts" / echo.filename(), std::filesystem::copy_options::overwrite_existing, error);
     write_manifest("com.example.beside", echo.filename().string(), origin);
-    set_native_host_folders({ (work / "hosts").string() });
 
     Bus& bus = store.bus();
     Context page;

@@ -122,6 +122,15 @@ std::unique_ptr<ChildProcess> ChildProcess::start(std::string const& program, st
     posix_spawn_file_actions_adddup2(&actions, to_child[0], STDIN_FILENO);
     posix_spawn_file_actions_adddup2(&actions, from_child[1], STDOUT_FILENO);
     posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    // A pipe nobody reads ends it as it would from a shell: the browser's own
+    // deafness to that signal is not its to inherit.
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    sigset_t usual;
+    sigemptyset(&usual);
+    sigaddset(&usual, SIGPIPE);
+    posix_spawnattr_setsigdefault(&attributes, &usual);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
     std::vector<std::string> words;
     words.push_back(program);
     words.insert(words.end(), arguments.begin(), arguments.end());
@@ -130,8 +139,9 @@ std::unique_ptr<ChildProcess> ChildProcess::start(std::string const& program, st
         argv.push_back(word.data());
     argv.push_back(nullptr);
     pid_t pid = 0;
-    int const failed = ::posix_spawn(&pid, program.c_str(), &actions, nullptr, argv.data(), environ);
+    int const failed = ::posix_spawn(&pid, program.c_str(), &actions, &attributes, argv.data(), environ);
     posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
     ::close(to_child[0]);
     ::close(from_child[1]);
     if (failed != 0) {

@@ -4,8 +4,9 @@
 // that takes the engine over cannot use it: the first piece of the sandbox
 // (the split into processes with rights of their own is the rest).
 //
-// The browser never starts another program — nothing in it calls exec or
-// spawn on any system — so the right to is given up outright, and with it
+// The browser starts no program itself, so the right to is given up outright.
+// (An extension's companion program is started by a process split off before
+// this, which is asked by name: platform/Process.h.) With it go
 // the calls a browser has no use for and an intruder does: tracing or
 // reading another process, mounting, loading kernel code, changing
 // namespaces, the kernel's key store. Every thread is covered, those made

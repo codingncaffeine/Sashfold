@@ -11,6 +11,7 @@
 // A message either way is its length as four bytes in the machine's order
 // and then that many bytes of JSON, on the program's input and output.
 #include "ext/Bus.h"
+#include "platform/Process.h"
 
 #include <cstdint>
 #include <map>
@@ -21,10 +22,6 @@
 #include <string_view>
 #include <thread>
 #include <vector>
-
-namespace sashfold::platform {
-class ChildProcess;
-}
 
 namespace sashfold::ext {
 
@@ -42,6 +39,11 @@ struct NativeHost {
 // the extension's own kind of browser, and allowing the extension. What is
 // wrong, in the words both browsers use, when it is not to be had.
 std::optional<NativeHost> find_native_host(std::string_view name, Loaded const& extension, std::string& error);
+
+// The program a request for a host stands for, looked up afresh: what the
+// process that starts programs is given (platform/Process.h). The request is
+// the kind of browser, the extension's id and the host's name, a line each.
+std::optional<platform::ProgramToStart> program_of_native_host(std::string const& asked);
 
 // The folders looked in, in place of the system's (and of the registry):
 // a test's own. Empty: the system's again.

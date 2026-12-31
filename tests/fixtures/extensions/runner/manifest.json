@@ -6,6 +6,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsAVV6NYrCiHAWxU7RM9Tasp6RyMUsaCMY1VLp7FsnNTk11j0Xpkj2u8lWfigvI1qwR8KFwcVSdbug7wRoeW9E1ZLClgmD3Hy+pQhEjNjT2+CTt7Ytnij19AsoWeZYgFaz6jENAKltZypubZA1W37FZ3nDKBvnvp3XncCJfPjM0+C9KE+G8gd4tTWeUIMUPuZPO/j49Yv+aKrGLQq4GyarSCJFBdb5cmSEp/1UJ7fq/cKl3ThiJanvQPYS1JHFf52ROlw5lSXwxqw+B39ZB1aEknpCUQ8ywdNvoOLHRTdEDSjR3/dcLl/aCKxkR02uyQbJsnqAfzB0RTtl0a5lNK/mQIDAQAB",
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Runner", "default_popup": "popup.html" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; connect-src https://example.org" },
   "options_ui": { "page": "options.html" },
   "commands": {
     "mark": { "suggested_key": { "default": "Ctrl+Shift+Y" }, "description": "Mark the page" },

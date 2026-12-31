@@ -913,6 +913,15 @@ add_test(NAME shell_user_script_worlds
 add_test(NAME shell_extension_surface
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-surface.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # The echo host, registered where this run is told its configuration is.
+  file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/test-native-config/google-chrome/NativeMessagingHosts/com.example.echo.json
+    CONTENT "{\"name\":\"com.example.echo\",\"description\":\"a test's host\",\"path\":\"$<TARGET_FILE:native_host_echo>\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/\"]}")
+  add_test(NAME shell_extension_native
+    COMMAND ${CMAKE_COMMAND} -E env XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-native-config
+      $<TARGET_FILE:sashfold> --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-native.script
+      --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+endif()
 add_test(NAME shell_extension_permissions
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-permissions.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

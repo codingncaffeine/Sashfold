@@ -1,0 +1,15 @@
+# An extension's companion program, reached from the browser itself, which has
+# given up starting programs by the time a page runs. The program is
+# registered in this run's own configuration folder.
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/toolbox
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+page-script chrome.runtime.sendNativeMessage("com.example.echo", { hello: 1 }).then(r => console.log("native:" + JSON.stringify(r.echo) + " (end)"), e => console.log("native refused:" + e.message))
+wait 1000
+advance 50
+assert-console native:{"hello":1} (end)
+page-script window.port = chrome.runtime.connectNative("com.example.echo"); port.onMessage.addListener(m => { console.log("port:" + JSON.stringify(m.echo) + " (end)"); port.disconnect(); }); port.postMessage("over a port")
+wait 1000
+advance 50
+assert-console port:"over a port" (end)

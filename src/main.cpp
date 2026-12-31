@@ -14,6 +14,7 @@
 #include "css/StyleResolver.h"
 #include "css/Stylesheets.h"
 #include "dom/Dom.h"
+#include "ext/NativeHosts.h"
 #include "html/DocumentBase.h"
 #include "html/Serializer.h"
 #include "html/TreeBuilder.h"
@@ -3603,6 +3604,9 @@ int main(int argc, char** argv)
     // recursion has is the room V8 gives it, and every realm made here
     // reads the stack it is on for its budget.
     platform::widen_main_thread_stack(platform::script_stack_bytes);
+    // An extension's companion program is started by a process split off for
+    // that alone, which is sent names and looks the programs up itself.
+    platform::split_off_program_starter(&ext::program_of_native_host);
     // Before a byte is read from anywhere: the right to start a program,
     // and the calls only an intruder has a use for, are given up for good
     // (platform/Confine.h). SASHFOLD_CONFINE=0 keeps them, for a tool that

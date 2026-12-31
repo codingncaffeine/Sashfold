@@ -173,20 +173,37 @@ std::optional<std::string> next_message(platform::ChildProcess& host)
     return text;
 }
 
+// What the browser's own kind of request for a host says, for the process
+// that starts it (platform/Process.h): the kind of browser, the extension
+// and the host, a line each.
 std::unique_ptr<platform::ChildProcess> start_host(NativeHost const& host, Loaded const& extension)
 {
-    // Each browser tells the host who is calling in its own way: Chrome the
-    // extension's origin, Firefox the manifest's path and the add-on's id.
-    std::vector<std::string> arguments;
-    if (extension.entry.flavor == Flavor::Firefox) {
-        arguments.push_back(host.manifest);
-        arguments.push_back(extension.entry.id);
-    } else {
-        arguments.push_back("chrome-extension://" + extension.entry.id + "/");
-    }
-    return platform::ChildProcess::start(host.program, arguments);
+    return platform::ChildProcess::start_named(
+        (extension.entry.flavor == Flavor::Firefox ? "firefox\n" : "chrome\n") + extension.entry.id + "\n" + host.name, &program_of_native_host);
 }
 
+// The host of that name, for the extension of that id in that kind of browser.
+std::optional<NativeHost> registered_host(std::string_view name, bool firefox, std::string const& extension_id, std::string& error);
+
+}
+
+std::optional<platform::ProgramToStart> program_of_native_host(std::string const& asked)
+{
+    std::size_t const first = asked.find('\n');
+    std::size_t const second = first == std::string::npos ? first : asked.find('\n', first + 1);
+    if (second == std::string::npos)
+        return std::nullopt;
+    bool const firefox = asked.substr(0, first) == "firefox";
+    std::string const id = asked.substr(first + 1, second - first - 1);
+    std::string error;
+    std::optional<NativeHost> const host = registered_host(asked.substr(second + 1), firefox, id, error);
+    if (!host)
+        return std::nullopt;
+    // Each browser tells the host who is calling in its own way: Chrome the
+    // extension's origin, Firefox the manifest's path and the add-on's id.
+    if (firefox)
+        return platform::ProgramToStart { host->program, { host->manifest, id } };
+    return platform::ProgramToStart { host->program, { "chrome-extension://" + id + "/" } };
 }
 
 void set_native_host_folders(std::vector<std::string> folders)
@@ -197,12 +214,18 @@ void set_native_host_folders(std::vector<std::string> folders)
 
 std::optional<NativeHost> find_native_host(std::string_view name, Loaded const& extension, std::string& error)
 {
+    return registered_host(name, extension.entry.flavor == Flavor::Firefox, extension.entry.id, error);
+}
+
+namespace {
+
+std::optional<NativeHost> registered_host(std::string_view name, bool firefox, std::string const& extension_id, std::string& error)
+{
     // (The words are the ones scripts are written against.)
     if (!host_name_ok(name)) {
         error = "Invalid native messaging host name specified.";
         return std::nullopt;
     }
-    bool const firefox = extension.entry.flavor == Flavor::Firefox;
     std::vector<std::filesystem::path> candidates;
     {
         std::lock_guard const lock(folders_mutex());
@@ -232,7 +255,7 @@ std::optional<NativeHost> find_native_host(std::string_view name, Loaded const& 
             continue;
         // Which extensions may start it: by origin for Chrome's, by id for Firefox's.
         JsonValue const* const allowed = manifest->get(firefox ? "allowed_extensions" : "allowed_origins");
-        std::string const wanted = firefox ? extension.entry.id : "chrome-extension://" + extension.entry.id + "/";
+        std::string const wanted = firefox ? extension_id : "chrome-extension://" + extension_id + "/";
         bool may = false;
         if (allowed && allowed->is_array()) {
             for (JsonValue const& one : allowed->as_array())
@@ -259,6 +282,8 @@ std::optional<NativeHost> find_native_host(std::string_view name, Loaded const& 
     }
     error = "Specified native messaging host not found.";
     return std::nullopt;
+}
+
 }
 
 struct NativePorts::Running {
