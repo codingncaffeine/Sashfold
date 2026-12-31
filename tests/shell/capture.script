@@ -80,3 +80,16 @@ click-text Camera
 advance 100 5
 assert-question
 assert-title ready, audio+video 640x480, video ended, NotAllowedError
+
+# A page that asks without a click on it: the reader's answer to the question
+# is enough for it to play sound, too.
+press-chrome site
+menu Microphone
+menu Ask
+new-tab
+open https://sashfold.test/capture.html?call
+advance 100 5
+assert-title ready, suspended
+click-question allow
+advance 100 5
+assert-title ready, suspended, audio 0x0, running

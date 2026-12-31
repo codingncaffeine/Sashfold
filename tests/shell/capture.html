@@ -26,4 +26,9 @@ names.onclick = async () => {
     const permission = (await navigator.permissions.query({ name: 'camera' })).state;
     say(permission + ' ' + list.filter(device => device.label).length + ' of ' + list.length);
 };
+// A call that asks as it opens: what it may play before and after the answer.
+if (location.search === "?call") {
+    say(new AudioContext().state);
+    record({ audio: true }).then(() => say(new AudioContext().state));
+}
 </script>

@@ -1469,20 +1469,16 @@ bool may_autoplay(Realm::Internals& in, MediaStateObject const& state)
 {
     if (state.muted || state.volume == 0 || in.hooks.media_document)
         return true;
-    // A page the reader has let listen or watch may be heard too: the other
-    // end of a call is not kept waiting for a click.
-    if (state.stream) {
-        if (std::none_of(state.stream->tracks.begin(), state.stream->tracks.end(), [](MediaStreamTrackObject const* track) { return !track->video && !track->ended; }))
-            return true;
-        if (std::any_of(in.media_tracks.begin(), in.media_tracks.end(), [](js::Object* track) { return static_cast<MediaStreamTrackObject*>(track)->device.has_value(); }))
-            return true;
-    }
+    if (state.stream && std::none_of(state.stream->tracks.begin(), state.stream->tracks.end(), [](MediaStreamTrackObject const* track) { return !track->video && !track->ended; }))
+        return true;
     if (!state.stream && !state.sound && audio_track(state) == nullptr)
         return true;
     // What the reader has said of the site's sound goes before the rule.
     if (int const said = in.hooks.site_permission ? in.hooks.site_permission("autoplay") : 0; said != 0)
         return said > 0;
-    return has_sticky_activation(in);
+    // A page the reader has let listen or watch may be heard too: the other
+    // end of a call is not kept waiting for a click.
+    return has_sticky_activation(in) || is_capturing(in);
 }
 
 constexpr unsigned stream_rate = 48000;

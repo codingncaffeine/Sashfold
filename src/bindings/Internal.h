@@ -3028,6 +3028,8 @@ std::uint64_t new_opaque_identity();
 // that what they did has been used up, for every window of the page.
 bool has_transient_activation(Realm::Internals&);
 bool has_sticky_activation(Realm::Internals&);
+// Whether the document is using a camera or a microphone now.
+bool is_capturing(Realm::Internals const&);
 void notify_activation(Realm::Internals&);
 void consume_activation(Realm::Internals&);
 void install_user_activation(Realm::Internals&, js::Object& navigator);

@@ -2727,10 +2727,10 @@ void install_contexts(Realm::Internals& in)
             js::Object* prototype = new_target ? internals.prototype("AudioContext") : internals.prototype("AudioContext");
             AudioContextObject* context = make_context(internals, prototype, rate, 2, false, 0);
             // Allowed to start (Chrome's and Firefox's autoplay rule): made
-            // after the reader acted on the page, it runs; else it waits
-            // for resume() after a click.
+            // after the reader acted on the page or let it use a camera or a
+            // microphone, it runs; else it waits for resume() after a click.
             int const said = internals.hooks.site_permission ? internals.hooks.site_permission("autoplay") : 0;
-            bool const allowed = said != 0 ? said > 0 : has_sticky_activation(internals);
+            bool const allowed = said != 0 ? said > 0 : has_sticky_activation(internals) || is_capturing(internals);
             if (allowed) {
                 start_realtime(internals, *context);
                 set_state(internals, *context, "running");

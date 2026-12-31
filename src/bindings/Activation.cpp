@@ -55,6 +55,8 @@ bool has_sticky_activation(Realm::Internals& in)
     return window.has_been_active || window.hooks.activated_before || acted_lately(window) || !page_of(window).hooks.user_activation;
 }
 
+bool is_capturing(Realm::Internals const& in) { return in.capture_use.camera || in.capture_use.microphone; }
+
 void notify_activation(Realm::Internals& in)
 {
     // The window, those it is inside, and those of its own origin inside it.
