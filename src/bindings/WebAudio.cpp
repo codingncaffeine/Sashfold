@@ -2405,12 +2405,24 @@ void install_contexts(Realm::Internals& in)
         auto pending = std::make_shared<Pending>(Pending { js::Persistent(interp.heap(), capability->resolve), js::Persistent(interp.heap(), capability->reject),
             js::Persistent(interp.heap(), js::argument(args, 1)), js::Persistent(interp.heap(), js::argument(args, 2)), js::Persistent(interp.heap(), this_value) });
         float const rate = static_cast<float>((*c)->core->graph->sample_rate());
-        std::shared_ptr<Agent::RemoteTasks> const remote = internals.agent.remote_tasks;
         std::weak_ptr<bool> const alive = internals.alive;
         Realm::Internals* in_ptr = &internals;
-        std::thread([bytes, pending, rate, remote, alive, in_ptr] {
+        // Decoded off the page's thread where there is a loop to come back to
+        // (Interpreter::run_off_thread), and in place where there is none.
+        struct Decoding {
             std::string error;
-            std::optional<media::DecodedAudio> decoded = media::decode_audio_file(*bytes, error);
+            std::optional<media::DecodedAudio> audio;
+        };
+        auto const result = std::make_shared<Decoding>();
+        std::function<void()> work = [bytes, rate, result] {
+            std::optional<media::DecodedAudio> decoded = media::decode_audio_file(*bytes, result->error);
+            // Longer than the arrays of an AudioBuffer can be (2 GiB of
+            // floats): refused before the work of making it.
+            if (decoded && !decoded->channels.empty()
+                && static_cast<double>(decoded->channels.front().size()) * static_cast<double>(rate) / decoded->sample_rate > 536870912.0) {
+                result->error = "the audio is too long at this sample rate";
+                return;
+            }
             // Brought to the context's rate, channel by channel.
             if (decoded && static_cast<float>(decoded->sample_rate) != rate) {
                 for (auto& channel : decoded->channels) {
@@ -2426,16 +2438,18 @@ void install_contexts(Realm::Internals& in)
                 }
                 decoded->sample_rate = static_cast<int>(rate);
             }
-            auto result = std::make_shared<std::optional<media::DecodedAudio>>(std::move(decoded));
-            std::function<void()> task = [pending, result, alive, in_ptr, error] {
-                if (alive.expired())
-                    return;
+            result->audio = std::move(decoded);
+        };
+        std::function<void()> done = [pending, result, alive, in_ptr] {
+            if (alive.expired())
+                return;
+            in_ptr->post_task([pending, result, in_ptr] {
                 Realm::Internals& realm = *in_ptr;
                 Realm::Internals::Entry const entry(realm);
                 js::Interpreter& i = realm.interpreter;
                 js::Interpreter::Roots const roots(i);
-                if (!*result) {
-                    js::Value const reason = dom_exception_value(realm, "EncodingError", "Unable to decode audio data: " + error);
+                if (!result->audio) {
+                    js::Value const reason = dom_exception_value(realm, "EncodingError", "Unable to decode audio data: " + result->error);
                     i.root(reason);
                     js::Value const arguments[] = { reason };
                     if (pending->failure.value().is_object())
@@ -2443,7 +2457,7 @@ void install_contexts(Realm::Internals& in)
                     realm.call_reporting(pending->reject.value(), js::Value::undefined(), arguments, "decodeAudioData");
                     return;
                 }
-                media::DecodedAudio const& audio = **result;
+                media::DecodedAudio const& audio = *result->audio;
                 std::optional<AudioBufferObject*> const made = make_buffer(realm, audio.channels.size(), audio.channels.front().size(), static_cast<float>(audio.sample_rate));
                 if (!made) {
                     i.clear_exception();
@@ -2458,16 +2472,14 @@ void install_contexts(Realm::Internals& in)
                 if (pending->success.value().is_object())
                     realm.call_reporting(pending->success.value(), js::Value::undefined(), arguments, "decodeAudioData");
                 realm.call_reporting(pending->resolve.value(), js::Value::undefined(), arguments, "decodeAudioData");
-            };
-            std::function<void()> waker;
-            {
-                std::lock_guard const lock(remote->mutex);
-                remote->tasks.push_back(std::move(task));
-                waker = remote->wake;
-            }
-            if (waker)
-                waker();
-        }).detach();
+            });
+        };
+        if (interp.run_off_thread) {
+            interp.run_off_thread(std::move(work), std::move(done));
+        } else {
+            work();
+            done();
+        }
         return capability->promise;
     });
 
