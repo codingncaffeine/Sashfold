@@ -430,9 +430,9 @@ void DownloadBarPictures::load(DownloadBarLook const& look, std::vector<std::str
         m_all[which] = One {};
         if (path.empty())
             continue;
-        auto const report = [&, word = word](std::string const& what) {
+        auto const report = [&, key = word](std::string const& what) {
             if (problems)
-                problems->push_back("pictures." + std::string(word) + ": " + what + ": " + path);
+                problems->push_back("pictures." + std::string(key) + ": " + what + ": " + path);
         };
         std::optional<std::string> const read = platform::read_file(path_of(path), most_bytes);
         if (!read) {
