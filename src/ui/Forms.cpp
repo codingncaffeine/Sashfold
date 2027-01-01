@@ -152,11 +152,11 @@ std::vector<FormField> form_data_set(dom::Element const& form, dom::Element cons
         case ControlKind::File: {
             layout::ControlState const* const state = states ? states->find(element) : nullptr;
             if (!state || state->files.empty()) {
-                fields.push_back(FormField { name->value, "", true, "", "", "application/octet-stream" });
+                fields.push_back(FormField { name->value, "", true, "", nullptr, "application/octet-stream" });
             } else {
                 for (dom::forms::ChosenFile const& file : state->files) {
                     std::string const sent_name = file.relative.empty() ? file.name : file.relative;
-                    fields.push_back(FormField { name->value, sent_name, true, sent_name, file.path,
+                    fields.push_back(FormField { name->value, sent_name, true, sent_name, file.file,
                         file.type.empty() ? "application/octet-stream" : file.type });
                 }
             }
@@ -321,9 +321,12 @@ std::optional<FormSubmission> form_submission(dom::Element const& form, dom::Ele
             if (!field.is_file)
                 continue;
             field.value.clear();
-            if (field.path.empty())
+            if (!field.file)
                 continue;
-            field.value = platform::read_file(field.path).value_or(std::string());
+            if (std::shared_ptr<platform::HeldFile> const file = field.file->open(platform::FileAtHand::As::ItIsNow).file) {
+                field.value.resize(static_cast<std::size_t>(file->size()));
+                field.value.resize(file->read(0, reinterpret_cast<std::uint8_t*>(field.value.data()), field.value.size()));
+            }
         }
         std::string const boundary = multipart_boundary_for(with_files);
         text = multipart_form(with_files, boundary);

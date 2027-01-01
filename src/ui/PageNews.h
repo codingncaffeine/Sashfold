@@ -154,12 +154,14 @@ struct PermissionsChanged : Happened { };
 struct CaptureDevicesChanged : Happened { };
 struct ClearSessionStorage : Happened { };
 
-// What came of a page's ask for files (asks::ChooseFiles): their paths, none
-// of them where the reader chose none, or nothing where nobody was asked.
+// What came of a page's ask for files (asks::ChooseFiles): none of them where
+// the reader chose none, or nothing where nobody was asked; and the names of
+// those that cannot be read.
 struct FilesChosen {
     std::uint64_t number = 0;
-    std::optional<std::vector<std::string>> paths;
-    template<typename Wire> void fields(Wire& wire) { wire(number, paths); }
+    std::optional<std::vector<chosen::File>> files;
+    std::vector<std::string> unreadable {};
+    template<typename Wire> void fields(Wire& wire) { wire(number, files, unreadable); }
     bool operator==(FilesChosen const&) const = default;
 };
 // What came of asks::AskCapture: allowed, blocked, or not answered.

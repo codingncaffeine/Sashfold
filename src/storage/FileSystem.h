@@ -10,6 +10,8 @@
 // may be called on any of them. A KeptStorage is where the files are; a page
 // may have one that asks for them instead (ui/FilesDoor.h).
 
+#include "platform/HeldFile.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -43,11 +45,11 @@ public:
     virtual std::optional<std::vector<std::pair<std::string, Kind>>> list(Path const& path) = 0;
     virtual Outcome remove(Path const& path, bool recursive) = 0;
 
-    // A file as it is now: its bytes, or where they are on the disk.
+    // A file as it is now: its bytes, or what opens it where it is on the disk.
     struct Snapshot {
         std::uint64_t size = 0;
         double modified = 0; // seconds since the epoch
-        std::string on_disk;
+        std::shared_ptr<platform::FileAtHand const> on_disk;
         std::vector<std::uint8_t> bytes;
     };
     virtual std::optional<Snapshot> snapshot(Path const& path) = 0;

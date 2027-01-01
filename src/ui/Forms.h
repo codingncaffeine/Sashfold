@@ -33,23 +33,23 @@ struct FormField {
         , value(std::move(field_value))
     {
     }
-    FormField(std::string field_name, std::string field_value, bool file, std::string file_name, std::string file_path, std::string file_type)
+    FormField(std::string field_name, std::string field_value, bool of_file, std::string file_name, std::shared_ptr<platform::FileAtHand const> opens, std::string file_type)
         : name(std::move(field_name))
         , value(std::move(field_value))
-        , is_file(file)
+        , is_file(of_file)
         , filename(std::move(file_name))
-        , path(std::move(file_path))
+        , file(std::move(opens))
         , type(std::move(file_type))
     {
     }
     std::string name;
     std::string value;
     // A file input's entry (§4.10.21.4): the file's name, its type, and
-    // where it is — read when the form is sent as multipart/form-data; none
+    // what opens it — read when the form is sent as multipart/form-data; none
     // chosen is a file of no name, as application/octet-stream.
     bool is_file = false;
     std::string filename;
-    std::string path;
+    std::shared_ptr<platform::FileAtHand const> file;
     std::string type;
 };
 

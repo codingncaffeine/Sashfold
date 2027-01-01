@@ -243,7 +243,7 @@ line2"><input id=s type=submit name=go value=Send></form>)");
             CHECK(awkward[0].value.find(other) == std::string::npos);
             CHECK_EQ(ui::multipart_form({}, "B"), std::string("--B--\r\n"));
             // A file's part names it and says its type (RFC 7578 §4.2, §4.4).
-            CHECK_EQ(ui::multipart_form({ ui::FormField { "up", "abc", true, "a \"b\".txt", "", "text/plain" } }, "B"),
+            CHECK_EQ(ui::multipart_form({ ui::FormField { "up", "abc", true, "a \"b\".txt", nullptr, "text/plain" } }, "B"),
                 std::string("--B\r\nContent-Disposition: form-data; name=\"up\"; filename=\"a %22b%22.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--B--\r\n"));
         }
         // text/plain, by the submitter's formenctype; a formmethod of post on

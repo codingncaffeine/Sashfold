@@ -8,6 +8,7 @@
 // script interfaces (validity, checkValidity, the form's submission), so
 // the two cannot disagree.
 #include "dom/Dom.h"
+#include "platform/HeldFile.h"
 
 #include <cstdint>
 #include <memory>
@@ -155,25 +156,27 @@ struct TextSelection {
     // The same selection held within a value of `length` code points.
     TextSelection clamped(std::size_t length) const;
 };
-// A file the reader chose for an <input type=file> (or dropped on one): its
-// path, the name it goes by, and what the file system said of it when it
+// A file the reader chose for an <input type=file> (or dropped on one): what
+// opens it, the name it goes by, and what the file system said of it when it
 // was chosen (File API §4: a snapshot). `relative` is its path under the
 // folder chosen, for webkitdirectory.
 struct ChosenFile {
-    std::string path;
+    std::shared_ptr<platform::FileAtHand const> file = {};
     std::string name;
     std::uint64_t size = 0;
     double modified = 0; // seconds since the epoch
     std::string type;
     std::string relative;
     // A file that is not on disk (a picture pasted from the clipboard): its
-    // bytes, and no path.
+    // bytes, and nothing to open.
     std::shared_ptr<std::vector<std::uint8_t> const> bytes = {};
 };
 
 // When a file was last changed, in seconds since the epoch (the same value
 // for the same file time all through a run), or -1 when it cannot be read.
 double file_modified_seconds(std::string const& path);
+// The file at `path`, which was this long and last changed then.
+std::shared_ptr<platform::FileAtHand const> file_on_disk(std::string path, std::uint64_t size, double modified);
 
 // Where the selection APIs apply (§4.10.5.4 table): selectionStart, End,
 // Direction, setRangeText and setSelectionRange on text, search, url, tel

@@ -74,7 +74,7 @@ int main()
         news::PermissionsChanged {},
         news::CaptureDevicesChanged {},
         news::ClearSessionStorage {},
-        news::FilesChosen { 3, { { "/home/reader/a.txt", "/home/reader/b.txt" } } },
+        news::FilesChosen { 3, { { { 1, "a.txt", 12, 1.5, "text/plain", "a/a.txt" } } }, { "b.txt" } },
         news::CaptureAnswer { 4, false },
         news::Act { news::Act::What::StartPicking },
         news::PointerMoved { -1, 70000, true },
@@ -91,7 +91,7 @@ int main()
         news::OpenMenu { 5, 6, true },
         news::Find { true, "word", true },
         news::FindStep { -1 },
-        news::DragEntered { 7, 8, { "Files" }, { { "/home/reader/a.txt", "a.txt", 12, 1.5, "text/plain", "a/a.txt" } } },
+        news::DragEntered { 7, 8, { "Files" }, { { 1, "a.txt", 12, 1.5, "text/plain", "a/a.txt" } } },
         news::DragMoved { 7, 8 },
         news::DragDropped { 7, 8, { { "text/plain", "words" } } },
         news::DragOutEnded { "move" },
@@ -154,6 +154,7 @@ int main()
         asks::ExtensionCall { 11, 12, "tabs.query", "[{}]" },
         asks::ExtensionRowChosen { "abcdef", "https://example.org" },
         asks::InjectionTaken { 3 },
+        asks::ShowDropped { 4 },
     });
     // What is asked at the profile's door, and answered.
     door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },

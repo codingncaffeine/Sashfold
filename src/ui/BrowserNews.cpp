@@ -230,7 +230,14 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
             [&](news::AreaChanged const& told) { hear_area_change(told); },
             [&](news::PageSettings const& told) { page_settings = told; },
             [&](news::SpellingIs const& told) { hear_spelling(told); },
-            [&](news::FilesChosen const& told) { files_answered(told.number, told.paths); },
+            [&](news::FilesChosen& told) { 
+                if (!told.files) {
+                    files_answered(told.number, std::nullopt);
+                    return;
+                }
+                FilesFound found { files_taken(std::move(*told.files)), std::move(told.unreadable) };
+                files_answered(told.number, std::move(found));
+            },
             [&](news::CaptureAnswer const& told) {
                 auto const asked = capture_asked.find(told.number);
                 if (asked == capture_asked.end())
@@ -307,18 +314,7 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
             },
             [&](news::FindStep const& told) { find_step(told.direction); },
             [&](news::DragEntered& told) {
-                std::vector<dom::forms::ChosenFile> files;
-                for (news::DragEntered::File& one : told.files) {
-                    dom::forms::ChosenFile file;
-                    file.path = std::move(one.path);
-                    file.name = std::move(one.name);
-                    file.size = one.size;
-                    file.modified = one.modified;
-                    file.type = std::move(one.type);
-                    file.relative = std::move(one.relative);
-                    files.push_back(std::move(file));
-                }
-                page_drag_enter(told.x, told.y, told.types, files);
+                page_drag_enter(told.x, told.y, told.types, files_taken(std::move(told.files)));
             },
             [&](news::DragMoved const& told) { page_drag_move(told.x, told.y); },
             [&](news::DragDropped& told) {
@@ -554,6 +550,11 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
             },
             [&](asks::DockExtension const& asked) { dock_at_install(asked.id); },
             [&](asks::ChooseFiles const& asked) { open_file_chooser(tab, asked); },
+            [&](asks::ShowDropped const& asked) {
+                std::string const path = engine ? engine->given->dropped(asked.number) : std::string();
+                if (std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url("file://" + percent_encode_path(path)))
+                    queue(tab, *url, Mode::Push);
+            },
             [&](asks::OpenTabBeside& asked) {
                 std::shared_ptr<bindings::OpenerLink> link;
                 if (engine && asked.link != 0) {

@@ -1419,7 +1419,7 @@ void Browser::duplicate_tab(std::size_t index) { m_impl->duplicate_tab(index); }
 
 bool Browser::has_pending_load() const
 {
-    if (page_loading())
+    if (page_loading() || *m_impl->folders_being_read > 0)
         return true;
     // An extension's page with something left for it to hear, a background
     // with a step to take, something a page asked of the shell it is, and

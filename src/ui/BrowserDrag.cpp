@@ -391,8 +391,10 @@ void Browser::Impl::os_drag_enter(int x, int y, std::vector<std::string> const& 
     if (pages_in_engines) {
         auto const [px, py] = to_page(x, y);
         news::DragEntered told { px, py, names, {} };
-        for (dom::forms::ChosenFile const& file : files)
-            told.files.push_back({ file.path, file.name, file.size, file.modified, file.type, file.relative });
+        if (Tab* const front = active_tab(); front && engine_of(*front)) {
+            for (dom::forms::ChosenFile const& file : files)
+                told.files.push_back(front->engine->given->give(file, chosen::Given::By::Drop));
+        }
         tell_front(told);
     } else {
         page_drag_enter(x, y, names, files);
@@ -519,9 +521,11 @@ bool Browser::Impl::page_drag_drop(int x, int y, std::vector<std::pair<std::stri
     if (tab && realm_alive(*tab, drag_op->realm))
         drag_op->realm->external_drag_data(std::move(data));
     finish_drag();
-    if (!dropped_file_to_open.empty()) {
-        std::string const path = std::exchange(dropped_file_to_open, std::string());
-        if (std::optional<net::Url> const url = net::parse_url("file://" + percent_encode_path(path)))
+    if (std::shared_ptr<platform::FileAtHand const> const file = std::exchange(dropped_file_to_open, nullptr)) {
+        std::string const path = file->path();
+        if (path.empty())
+            ask_shell(asks::ShowDropped { chosen::number_of(*file) });
+        else if (std::optional<net::Url> const url = net::parse_url("file://" + percent_encode_path(path)))
             open(*url);
     }
     return last_drop_operation != "none";
@@ -627,14 +631,12 @@ void Browser::Impl::finish_drag()
             operation = effect;
         } else if (op.external && !op.files.empty()) {
             if (op.drop_file_input && op.drop_file_input->is_connected()) {
-                std::vector<std::string> paths;
-                for (dom::forms::ChosenFile const& file : op.files)
-                    paths.push_back(file.path);
-                if (!op.drop_file_input->has_attribute("multiple") && paths.size() > 1)
-                    paths.resize(1);
-                files_chosen(op.drop_file_input, paths);
+                FilesFound found { op.files, {} };
+                if (!op.drop_file_input->has_attribute("multiple") && found.files.size() > 1)
+                    found.files.resize(1);
+                files_chosen(op.drop_file_input, std::move(found));
             } else {
-                dropped_file_to_open = op.files.front().path;
+                dropped_file_to_open = op.files.front().file;
             }
         } else if (op.drop_field && op.drop_field->is_connected()) {
             drop_into_field(*tab, op, data, operation == "move" && op.from_selection);

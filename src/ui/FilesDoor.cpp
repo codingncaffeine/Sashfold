@@ -22,10 +22,11 @@ std::shared_ptr<fs::Storage::Open> Connection::opened(std::uint64_t number)
     return found == m_open.end() ? nullptr : found->second;
 }
 
-std::vector<std::uint8_t> Connection::answer(std::vector<std::uint8_t> const& bytes)
+Connection::Answered Connection::answer(std::vector<std::uint8_t> const& bytes)
 {
     std::optional<Question> const question = decode_one_of<Question>(bytes.data(), bytes.size());
     Answer answer;
+    std::shared_ptr<platform::HeldFile> with;
     if (!question) {
         std::cerr << "what a page asked of its files could not be read (" << bytes.size() << " bytes)\n";
     } else if (auto const* const of = std::get_if<KindOf>(&*question)) {
@@ -45,8 +46,19 @@ std::vector<std::uint8_t> Connection::answer(std::vector<std::uint8_t> const& by
     } else if (auto const* const snapshot = std::get_if<Snapshot>(&*question)) {
         SnapshotIs is;
         if (auto file = m_storage->snapshot(snapshot->path))
-            is = { true, file->size, file->modified, std::move(file->on_disk), std::move(file->bytes) };
+            is = { true, file->size, file->modified, file->on_disk != nullptr, std::move(file->bytes) };
         answer = std::move(is);
+    } else if (auto const* const as_it_was = std::get_if<OpenAsItWas>(&*question)) {
+        OpenedAsItWas is;
+        std::optional<fs::Storage::Snapshot> const now = m_storage->snapshot(as_it_was->path);
+        if (!now) {
+            is.gone = true;
+        } else if (now->on_disk && now->size == as_it_was->size && now->modified == as_it_was->modified) {
+            platform::FileAtHand::Opening opening = now->on_disk->open(platform::FileAtHand::As::ItWas);
+            is.gone = opening.gone;
+            with = std::move(opening.file);
+        }
+        answer = is;
     } else if (std::holds_alternative<Used>(*question)) {
         answer = Count { m_storage->used() };
     } else if (auto const* const open = std::get_if<Open>(&*question)) {
@@ -94,16 +106,20 @@ std::vector<std::uint8_t> Connection::answer(std::vector<std::uint8_t> const& by
             }
         }
     }
-    return encode_one_of(answer);
+    return { encode_one_of(answer), std::move(with) };
 }
 
 // --- The page's side ---
 
 namespace {
 
-template<typename Wanted> Wanted ask(Connection& connection, Question const& question, Wanted otherwise = {})
+template<typename Wanted>
+Wanted ask(Connection& connection, Question const& question, Wanted otherwise = {}, std::shared_ptr<platform::HeldFile>* with = nullptr)
 {
-    std::vector<std::uint8_t> const bytes = connection.answer(encode_one_of(question));
+    Connection::Answered answered = connection.answer(encode_one_of(question));
+    if (with)
+        *with = std::move(answered.file);
+    std::vector<std::uint8_t> const& bytes = answered.bytes;
     std::optional<Answer> answer = decode_one_of<Answer>(bytes.data(), bytes.size());
     Wanted* const wanted = answer ? std::get_if<Wanted>(&*answer) : nullptr;
     return wanted ? std::move(*wanted) : std::move(otherwise);
@@ -180,6 +196,26 @@ private:
     std::atomic<bool> m_over = false;
 };
 
+// A file of the storage as a Snapshot found it.
+class AskingFile final : public platform::FileAtHand {
+public:
+    AskingFile(std::shared_ptr<Connection> connection, OpenAsItWas question)
+        : m_connection(std::move(connection))
+        , m_question(std::move(question))
+    {
+    }
+    Opening open(As) const override
+    {
+        Opening opening;
+        opening.gone = ask<OpenedAsItWas>(*m_connection, m_question, {}, &opening.file).gone;
+        return opening;
+    }
+
+private:
+    std::shared_ptr<Connection> const m_connection;
+    OpenAsItWas const m_question;
+};
+
 class AskingStorage final : public fs::Storage {
 public:
     explicit AskingStorage(std::shared_ptr<Connection> connection)
@@ -209,7 +245,10 @@ public:
         SnapshotIs is = ask<SnapshotIs>(*m_connection, files::Snapshot { path });
         if (!is.there)
             return std::nullopt;
-        return Snapshot { is.size, is.modified, std::move(is.on_disk), std::move(is.bytes) };
+        std::shared_ptr<platform::FileAtHand const> on_disk;
+        if (is.on_disk)
+            on_disk = std::make_shared<AskingFile>(m_connection, OpenAsItWas { path, is.size, is.modified });
+        return Snapshot { is.size, is.modified, std::move(on_disk), std::move(is.bytes) };
     }
     std::shared_ptr<fs::Storage::Open> open(fs::Path const& path, bool alone, bool keep, fs::Outcome& outcome) override
     {

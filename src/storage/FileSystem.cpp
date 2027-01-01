@@ -232,8 +232,8 @@ std::optional<Storage::Snapshot> KeptStorage::snapshot(Path const& path)
     std::error_code error;
     std::filesystem::path const at = place(path);
     out.size = std::filesystem::file_size(at, error);
-    out.on_disk = at.string();
-    out.modified = dom::forms::file_modified_seconds(out.on_disk);
+    out.modified = dom::forms::file_modified_seconds(at.string());
+    out.on_disk = dom::forms::file_on_disk(at.string(), out.size, out.modified);
     return error ? std::nullopt : std::optional<Snapshot>(std::move(out));
 }
 

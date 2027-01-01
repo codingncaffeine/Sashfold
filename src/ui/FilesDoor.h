@@ -100,7 +100,17 @@ struct OfFile {
     bool operator==(OfFile const&) const = default;
 };
 
-using Question = std::variant<KindOf, Create, List, Remove, Snapshot, Used, Open, Read, Write, Truncate, OfFile>;
+// A file a Snapshot was of, if it is still as it was then. The open file comes
+// beside the answer.
+struct OpenAsItWas {
+    fs::Path path;
+    std::uint64_t size = 0;
+    double modified = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(path, size, modified); }
+    bool operator==(OpenAsItWas const&) const = default;
+};
+
+using Question = std::variant<KindOf, Create, List, Remove, Snapshot, Used, Open, Read, Write, Truncate, OfFile, OpenAsItWas>;
 
 // The question could not be read, or is of a file that is not open.
 struct Refused {
@@ -132,7 +142,7 @@ struct SnapshotIs {
     bool there = false;
     std::uint64_t size = 0;
     double modified = 0;
-    std::string on_disk;
+    bool on_disk = false; // to be read by opening it (OpenAsItWas); or `bytes` is it all
     std::vector<std::uint8_t> bytes;
     template<typename Wire> void fields(Wire& wire) { wire(there, size, modified, on_disk, bytes); }
     bool operator==(SnapshotIs const&) const = default;
@@ -158,13 +168,24 @@ struct Bytes {
     bool operator==(Bytes const&) const = default;
 };
 
-using Answer = std::variant<Refused, KindIs, Went, Listed, SnapshotIs, Count, Opened, Bytes>;
+struct OpenedAsItWas {
+    bool gone = false;
+    template<typename Wire> void fields(Wire& wire) { wire(gone); }
+    bool operator==(OpenedAsItWas const&) const = default;
+};
+
+using Answer = std::variant<Refused, KindIs, Went, Listed, SnapshotIs, Count, Opened, Bytes, OpenedAsItWas>;
 
 // The window's side of a connection. Safe from any thread.
 class Connection {
 public:
     explicit Connection(std::shared_ptr<fs::Storage> storage);
-    std::vector<std::uint8_t> answer(std::vector<std::uint8_t> const& question);
+    // An answer may have an open file with it, which is no bytes.
+    struct Answered {
+        std::vector<std::uint8_t> bytes;
+        std::shared_ptr<platform::HeldFile> file = {};
+    };
+    Answered answer(std::vector<std::uint8_t> const& question);
 
 private:
     std::shared_ptr<fs::Storage::Open> opened(std::uint64_t number);

@@ -29,7 +29,7 @@ template<typename OneOf> void there_and_back(std::vector<OneOf> const& all)
 
 files::Answer asked(files::Connection& connection, files::Question const& question)
 {
-    std::vector<std::uint8_t> const bytes = connection.answer(encode_one_of(question));
+    std::vector<std::uint8_t> const bytes = connection.answer(encode_one_of(question)).bytes;
     std::optional<files::Answer> const answer = decode_one_of<files::Answer>(bytes.data(), bytes.size());
     CHECK(answer.has_value());
     return answer.value_or(files::Refused {});
@@ -98,6 +98,24 @@ void over(std::filesystem::path const& folder)
     CHECK_EQ(page->snapshot({ "notes", "a" })->size, 3u);
     file.reset();
 
+    // A file as it was: opened by the window, where there are files on a
+    // disk, and read through what was opened; not once it has changed.
+    std::optional<fs::Storage::Snapshot> was = page->snapshot({ "notes", "a" });
+    CHECK(was && (was->on_disk != nullptr) == !folder.empty());
+    if (was && was->on_disk) {
+        using As = platform::FileAtHand::As;
+        CHECK(was->on_disk->path().empty());
+        std::shared_ptr<platform::HeldFile> const open = was->on_disk->open(As::ItWas).file;
+        std::uint8_t got[9] {};
+        CHECK(open && open->read(0, got, sizeof got) == 3 && std::equal(std::begin(word), std::end(word), got));
+        std::shared_ptr<fs::Storage::Open> const changing = page->open({ "notes", "a" }, true, true, outcome);
+        CHECK(changing && changing->truncate(2) == fs::Outcome::Done);
+        platform::FileAtHand::Opening const changed = was->on_disk->open(As::ItWas);
+        CHECK(!changed.file && !changed.gone);
+    }
+    was.reset(); // (it would hold the connection)
+    CHECK(asked(*connection, files::OpenAsItWas { { "b" }, 1, 1 }) == files::Answer(files::OpenedAsItWas { true }));
+
     // A page that goes without a word: what it had open is free again.
     std::uint64_t number = 0;
     files::Answer const answer = asked(*connection, files::Open { { "notes", "a" }, true, true });
@@ -118,7 +136,7 @@ void over(std::filesystem::path const& folder)
     CHECK(asked(*connection, files::Create { { "../out" }, false }) == files::Answer(files::Went { fs::Outcome::Done }));
     if (!folder.empty())
         CHECK(!std::filesystem::exists(folder / "out") && !std::filesystem::exists(folder / "root" / ".." / "out"));
-    std::vector<std::uint8_t> const nonsense = connection->answer({ 200, 1, 2 });
+    std::vector<std::uint8_t> const nonsense = connection->answer({ 200, 1, 2 }).bytes;
     CHECK(decode_one_of<files::Answer>(nonsense.data(), nonsense.size()) == files::Answer(files::Refused {}));
 
     page.reset();
@@ -132,10 +150,11 @@ int main()
 {
     there_and_back<files::Question>({ files::KindOf { { "a", "b" } }, files::Create { { "a" }, true }, files::List { {} }, files::Remove { { "a" }, true },
         files::Snapshot { { "a" } }, files::Used {}, files::Open { { "a" }, true, true }, files::Read { 1, 2, 3 }, files::Write { 1, 2, { 3, 4 } },
-        files::Truncate { 1, 2 }, files::OfFile { 1, files::OfFile::What::Abandon } });
+        files::Truncate { 1, 2 }, files::OfFile { 1, files::OfFile::What::Abandon },
+        files::OpenAsItWas { { "a" }, 2, 1.5 } });
     there_and_back<files::Answer>({ files::Refused {}, files::KindIs { fs::Kind::Directory }, files::Went { fs::Outcome::Full },
-        files::Listed { { { { "a", true }, { "", false } } } }, files::SnapshotIs { true, 2, 1.5, "/a", { 1, 2 } }, files::Count { 7 },
-        files::Opened { fs::Outcome::Done, 3 }, files::Bytes { { 1, 2 } } });
+        files::Listed { { { { "a", true }, { "", false } } } }, files::SnapshotIs { true, 2, 1.5, true, { 1, 2 } }, files::Count { 7 },
+        files::Opened { fs::Outcome::Done, 3 }, files::Bytes { { 1, 2 } }, files::OpenedAsItWas { true } });
     over({});
     std::filesystem::path const folder = std::filesystem::path("test-files-door");
     std::error_code error;

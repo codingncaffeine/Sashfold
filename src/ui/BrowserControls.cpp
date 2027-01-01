@@ -354,32 +354,100 @@ bool Browser::Impl::hear_chooser()
         }
         return true;
     }
-    if (holder->engine)
-        tell_page(*holder, news::FilesChosen { number, std::move(paths) });
-    else
-        files_answered(number, paths);
+    std::shared_ptr<Engine> const engine = holder->engine;
+    if (!engine) {
+        files_answered(number, files_at(*paths));
+        return true;
+    }
+    std::error_code error;
+    bool const a_folder = std::any_of(paths->begin(), paths->end(), [&](std::string const& path) { return std::filesystem::is_directory(path, error); });
+    if (engine->threaded && a_folder) {
+        // There may be any number of files under it: looked for on a thread
+        // of their own, which tells the page.
+        ++*folders_being_read;
+        std::shared_ptr<void> const reading(nullptr, [count = folders_being_read](void*) { --*count; });
+        bool const begun = errands->submit([weak = std::weak_ptr<Engine>(engine), number, chosen = std::move(*paths), reading] {
+            FilesFound const found = files_at(chosen);
+            std::shared_ptr<Engine> const page_of = weak.lock();
+            if (!page_of)
+                return;
+            {
+                std::lock_guard<std::mutex> const lock(page_of->mutex);
+                page_of->jobs.push_back([bytes = news::encode(files_told(number, found, *page_of->given))](Browser& page) { page.m_impl->hear_news(page, bytes); });
+                page_of->last_job_is_a_move = false;
+            }
+            page_of->wake.notify_one();
+        });
+        static_cast<void>(begun);
+        return true;
+    }
+    tell_page(*holder, files_told(number, files_at(*paths), *engine->given));
     return true;
 }
 
-void Browser::Impl::files_answered(std::uint64_t number, std::optional<std::vector<std::string>> const& paths)
+Browser::Impl::FilesFound Browser::Impl::files_at(std::vector<std::string> const& paths)
+{
+    FilesFound found;
+    for (std::string const& path : paths) {
+        std::error_code error;
+        std::filesystem::path const at(path);
+        // One that cannot be read would reach the site as an empty file.
+        if (!can_be_read(path)) {
+            found.unreadable.push_back(at.filename().string());
+            continue;
+        }
+        if (!std::filesystem::is_directory(at, error)) {
+            found.files.push_back(chosen_file(path));
+            continue;
+        }
+        // A folder (webkitdirectory): its files, under it.
+        for (auto it = std::filesystem::recursive_directory_iterator(at, std::filesystem::directory_options::skip_permission_denied, error);
+             !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+            if (!it->is_regular_file(error) || !can_be_read(it->path().string()))
+                continue;
+            dom::forms::ChosenFile file = chosen_file(it->path().string());
+            file.relative = (at.filename() / std::filesystem::relative(it->path(), at, error)).generic_string();
+            found.files.push_back(std::move(file));
+        }
+    }
+    return found;
+}
+
+news::FilesChosen Browser::Impl::files_told(std::uint64_t number, FilesFound const& found, chosen::Given& given)
+{
+    news::FilesChosen told { number, std::vector<chosen::File> {}, found.unreadable };
+    for (dom::forms::ChosenFile const& file : found.files)
+        told.files->push_back(given.give(file, chosen::Given::By::Input));
+    return told;
+}
+
+std::vector<dom::forms::ChosenFile> Browser::Impl::files_taken(std::vector<chosen::File> told) const
+{
+    std::vector<dom::forms::ChosenFile> files;
+    for (chosen::File& one : told)
+        files.push_back(chosen::taken(std::move(one), engine_self->given));
+    return files;
+}
+
+void Browser::Impl::files_answered(std::uint64_t number, std::optional<FilesFound> found)
 {
     auto const asked = files_asked.find(number);
     if (asked == files_asked.end())
         return;
     FilesAsked const its = std::move(asked->second);
     files_asked.erase(asked);
-    if (!paths)
+    if (!found)
         return;
     // For the document that asked, not for one that has come after it.
     for (Tab& tab : tabs) {
         if (tab.document_id == its.document && holds_control(tab, its.control)) {
-            files_chosen(its.control, *paths);
+            files_chosen(its.control, std::move(*found));
             return;
         }
     }
 }
 
-void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::string> const& named)
+void Browser::Impl::files_chosen(dom::Element const* control, FilesFound found)
 {
     Tab* holder = nullptr;
     for (Tab& tab : tabs) {
@@ -394,42 +462,19 @@ void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::s
     dom::Element& target = const_cast<dom::Element&>(*control);
     bindings::Realm* const realm = tab.realm ? realm_for(tab, *control) : nullptr;
     script_started = std::chrono::steady_clock::now();
-    // One that cannot be read would reach the site as an empty file.
-    std::vector<std::string> paths;
-    for (std::string const& path : named) {
-        if (can_be_read(path))
-            paths.push_back(path);
-        else
-            say_status(tab, "The file cannot be read: " + std::filesystem::path(path).filename().string());
-    }
-    if (paths.empty()) {
+    for (std::string const& name : found.unreadable)
+        say_status(tab, "The file cannot be read: " + name);
+    std::vector<dom::forms::ChosenFile> files = std::move(found.files);
+    if (files.empty()) {
         if (realm)
             realm->dispatch_event(&target, "cancel", bindings::Realm::EventInit { true, false, false });
         ensure_fresh(tab);
         dirty.mark();
         return;
     }
-    std::vector<dom::forms::ChosenFile> files;
-    for (std::string const& path : paths) {
-        std::error_code error;
-        std::filesystem::path const at(path);
-        if (std::filesystem::is_directory(at, error)) {
-            // A folder (webkitdirectory): its files, under it.
-            for (auto it = std::filesystem::recursive_directory_iterator(at, std::filesystem::directory_options::skip_permission_denied, error);
-                 !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-                if (!it->is_regular_file(error) || !can_be_read(it->path().string()))
-                    continue;
-                dom::forms::ChosenFile file = chosen_file(it->path().string());
-                file.relative = (at.filename() / std::filesystem::relative(it->path(), at, error)).generic_string();
-                files.push_back(std::move(file));
-            }
-            continue;
-        }
-        files.push_back(chosen_file(path));
-    }
     layout::ControlState& state = state_of(tab, *control);
     bool const same = files.size() == state.files.size()
-        && std::equal(files.begin(), files.end(), state.files.begin(), [](auto const& a, auto const& b) { return a.path == b.path && a.modified == b.modified; });
+        && std::equal(files.begin(), files.end(), state.files.begin(), chosen::same);
     state.files = std::move(files);
     ++state.files_version;
     restyle_control(*control);
@@ -458,13 +503,14 @@ bool Browser::Impl::can_be_read(std::string const& path)
 dom::forms::ChosenFile Browser::Impl::chosen_file(std::string const& path)
 {
     dom::forms::ChosenFile file;
-    file.path = path;
     std::filesystem::path const at(path);
     file.name = at.filename().string();
     std::error_code error;
     std::uintmax_t const size = std::filesystem::file_size(at, error);
     file.size = error ? 0 : static_cast<std::uint64_t>(size);
-    file.modified = std::max(0.0, dom::forms::file_modified_seconds(path));
+    double const modified = dom::forms::file_modified_seconds(path);
+    file.modified = std::max(0.0, modified);
+    file.file = dom::forms::file_on_disk(path, file.size, modified);
     file.type = platform::type_of_file(file.name);
     return file;
 }

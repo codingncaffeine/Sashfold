@@ -129,7 +129,7 @@ BlobObject* file_object_for(Realm::Internals& in, dom::forms::ChosenFile const& 
         object->bytes() = *file.bytes;
         object->filled();
     } else
-        object->back_by_file(file.path, 0, file.size, file.modified);
+        object->back_by_file(file.file, 0, file.size);
     return object;
 }
 
@@ -142,8 +142,7 @@ dom::forms::ChosenFile chosen_file_for(BlobObject const& file)
     out.size = file.size();
     out.modified = file.last_modified / 1000.0;
     if (file.on_disk() && file.on_disk()->offset == 0) {
-        out.path = file.on_disk()->path;
-        out.modified = file.on_disk()->modified;
+        out.file = file.on_disk()->file;
     } else {
         out.bytes = std::make_shared<std::vector<std::uint8_t> const>(file.bytes());
     }

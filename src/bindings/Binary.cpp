@@ -136,25 +136,19 @@ std::vector<std::uint8_t>& BlobObject::bytes()
         m_on_disk.reset();
         // A snapshot (File API §4.1): the file as it was when chosen; one that
         // changed since reads as nothing, as the engines fail its read.
-        double const now_modified = dom::forms::file_modified_seconds(part.path);
-        if (now_modified >= 0 && now_modified == part.modified) {
-            if (std::FILE* const file = platform::open_to_read(part.path)) {
-                if (std::fseek(file, static_cast<long>(part.offset), SEEK_SET) == 0) {
-                    m_bytes.resize(part.length);
-                    std::size_t const got = part.length == 0 ? 0 : std::fread(m_bytes.data(), 1, part.length, file);
-                    m_bytes.resize(got);
-                }
-                std::fclose(file);
-            }
+        std::shared_ptr<platform::HeldFile> const file = part.file->open(platform::FileAtHand::As::ItWas).file;
+        if (file && part.offset <= file->size()) {
+            m_bytes.resize(static_cast<std::size_t>(std::min(part.length, file->size() - part.offset)));
+            m_bytes.resize(file->read(part.offset, m_bytes.data(), m_bytes.size()));
         }
     }
     return m_bytes;
 }
 
-void BlobObject::back_by_file(std::string path, std::uint64_t offset, std::uint64_t length, double modified)
+void BlobObject::back_by_file(std::shared_ptr<platform::FileAtHand const> file, std::uint64_t offset, std::uint64_t length)
 {
     m_bytes.clear();
-    m_on_disk = OnDisk { std::move(path), offset, length, modified };
+    m_on_disk = OnDisk { std::move(file), offset, length };
 }
 
 BlobObject* new_blob(Realm::Internals& in, std::vector<std::uint8_t> bytes, std::string type)
@@ -680,7 +674,7 @@ void install_blob(Realm::Internals& in)
             auto const to = static_cast<std::size_t>(*end);
             // A part of a file not read yet is a smaller part of that file.
             if (std::optional<BlobObject::OnDisk> const& disk = source.on_disk())
-                piece->back_by_file(disk->path, disk->offset + from, to - from, disk->modified);
+                piece->back_by_file(disk->file, disk->offset + from, to - from);
             else
                 piece->bytes().assign(source.bytes().begin() + static_cast<std::ptrdiff_t>(from), source.bytes().begin() + static_cast<std::ptrdiff_t>(to));
             piece->filled();

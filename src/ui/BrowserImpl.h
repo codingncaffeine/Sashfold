@@ -68,6 +68,7 @@
 #include "ui/PageBeginning.h"
 #include "ui/CaptureDoor.h"
 #include "ui/DatabasesDoor.h"
+#include "ui/ChosenFiles.h"
 #include "ui/FilesDoor.h"
 #include "ui/LoaderDoor.h"
 #include "ui/PageNews.h"
@@ -1062,6 +1063,8 @@ struct Browser::Impl {
         PictureReader reader { sender.let_go() };
         // The window's side of the page's cameras and microphones.
         std::shared_ptr<capture::Connection> capture = std::make_shared<capture::Connection>(nullptr);
+        // The files the reader has given the page (ui/ChosenFiles.h).
+        std::shared_ptr<chosen::Given> given = std::make_shared<chosen::Given>();
         std::shared_ptr<ScrollPicture const> scroll_said;
         // What is shown now, said and read; `scroll`, when the page was
         // painted whole for it, is what the window scrolls of it from now on.
@@ -6128,7 +6131,7 @@ struct Browser::Impl {
 
     void os_drag_move(int x, int y);
 
-    std::string dropped_file_to_open;
+    std::shared_ptr<platform::FileAtHand const> dropped_file_to_open;
     bool last_drop_taken = false; // the page took what was last dropped on it from outside
     std::string last_drop_operation;
 
@@ -6439,8 +6442,19 @@ struct Browser::Impl {
     // The chooser's answer at the page (§4.10.5.1.18 "update the file
     // selection"): the files chosen — input, then change, when they differ
     // from what there was — or cancel, when the reader chose none.
-    void files_chosen(dom::Element const* control, std::vector<std::string> const& paths);
-    void files_answered(std::uint64_t number, std::optional<std::vector<std::string>> const& paths);
+    // What the paths the reader chose come to: a folder is the files under
+    // it. Reads the disk: off the window's thread where there is a folder.
+    struct FilesFound {
+        std::vector<dom::forms::ChosenFile> files;
+        std::vector<std::string> unreadable; // their names
+    };
+    static FilesFound files_at(std::vector<std::string> const& paths);
+    // How many folders are being looked through for a page.
+    std::shared_ptr<std::atomic<int>> folders_being_read = std::make_shared<std::atomic<int>>(0);
+    static news::FilesChosen files_told(std::uint64_t number, FilesFound const& found, chosen::Given& given);
+    std::vector<dom::forms::ChosenFile> files_taken(std::vector<chosen::File> told) const; // in the page
+    void files_chosen(dom::Element const* control, FilesFound found);
+    void files_answered(std::uint64_t number, std::optional<FilesFound> found);
 
     // A chosen file as the file system has it now.
     static dom::forms::ChosenFile chosen_file(std::string const& path);

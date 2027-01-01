@@ -76,6 +76,38 @@ double file_modified_seconds(std::string const& path)
     return static_cast<double>(seconds.count());
 }
 
+namespace {
+class FileOnDisk final : public platform::FileAtHand {
+public:
+    FileOnDisk(std::string path, std::uint64_t size, double modified)
+        : m_path(std::move(path))
+        , m_size(size)
+        , m_modified(modified)
+    {
+    }
+    Opening open(As as) const override
+    {
+        // (Opened first: what is then looked at is at least as new.)
+        std::shared_ptr<platform::HeldFile> file = platform::HeldFile::open(m_path);
+        double const modified = file_modified_seconds(m_path);
+        if (!file || (as == As::ItWas && (file->size() != m_size || modified != m_modified)))
+            return { nullptr, modified < 0 };
+        return { std::move(file), false };
+    }
+    std::string path() const override { return m_path; }
+
+private:
+    std::string const m_path;
+    std::uint64_t const m_size;
+    double const m_modified;
+};
+}
+
+std::shared_ptr<platform::FileAtHand const> file_on_disk(std::string path, std::uint64_t size, double modified)
+{
+    return std::make_shared<FileOnDisk>(std::move(path), size, modified);
+}
+
 TextSelection TextSelection::clamped(std::size_t length) const
 {
     TextSelection out = *this;

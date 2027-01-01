@@ -570,16 +570,14 @@ public:
     std::vector<std::uint8_t>& bytes();
     std::vector<std::uint8_t> const& bytes() const { return const_cast<BlobObject*>(this)->bytes(); }
     std::uint64_t size() const { return m_on_disk ? m_on_disk->length : m_bytes.size(); }
-    // Makes this the part [offset, offset + length) of the file at `path`,
-    // as it was at `modified` (seconds since the epoch, from the file system).
-    void back_by_file(std::string path, std::uint64_t offset, std::uint64_t length, double modified);
+    // Makes this the part [offset, offset + length) of the file.
+    void back_by_file(std::shared_ptr<platform::FileAtHand const> file, std::uint64_t offset, std::uint64_t length);
     // The file and part this is, when it is one not read yet (for a slice of
     // it to be another part of the same file).
     struct OnDisk {
-        std::string path;
+        std::shared_ptr<platform::FileAtHand const> file;
         std::uint64_t offset = 0;
         std::uint64_t length = 0;
-        double modified = 0;
     };
     std::optional<OnDisk> const& on_disk() const { return m_on_disk; }
     std::string type;

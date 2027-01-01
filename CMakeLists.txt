@@ -438,7 +438,7 @@ add_library(sashfold_core STATIC
   src/ui/BrowserDoor.cpp
   src/ui/CaptureDoor.cpp
   src/ui/DatabasesDoor.cpp
-  src/ui/FilesDoor.cpp
+  src/ui/FilesDoor.cpp src/ui/ChosenFiles.cpp
   src/ui/PageAsks.cpp
   src/ui/LoaderDoor.cpp
   src/ui/PageBeginning.cpp
@@ -605,7 +605,7 @@ if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/gpu/vulkan/Swapchain.cpp src/gpu/vulkan/TakenPicture.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/VulkanPagePainter.cpp)
 endif()
 if(WIN32)
-  target_sources(sashfold_core PRIVATE src/platform/win32/ClipboardWin32.cpp src/platform/win32/RandomWin32.cpp src/platform/win32/NetWin32.cpp src/platform/win32/TlsWin32.cpp src/platform/win32/MemoryWin32.cpp src/platform/win32/ExecutableMemoryWin32.cpp
+  target_sources(sashfold_core PRIVATE src/platform/win32/ClipboardWin32.cpp src/platform/win32/RandomWin32.cpp src/platform/win32/NetWin32.cpp src/platform/win32/TlsWin32.cpp src/platform/win32/MemoryWin32.cpp src/platform/win32/HeldFileWin32.cpp src/platform/win32/ExecutableMemoryWin32.cpp
     src/platform/win32/WindowWin32.cpp src/platform/win32/FontsWin32.cpp src/platform/AudioNone.cpp src/platform/CaptureNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
     src/platform/ProgramStarterNone.cpp src/platform/win32/ConfineWin32.cpp src/platform/win32/NotifierWin32.cpp src/platform/win32/CaretBlinkWin32.cpp src/platform/win32/AppearanceWin32.cpp src/platform/win32/PresenceWin32.cpp
     src/platform/win32/FileChooserWin32.cpp src/platform/win32/PrintWin32.cpp src/platform/FidoHidNone.cpp src/platform/SharedMemoryNone.cpp
@@ -615,7 +615,7 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # The Wayland window speaks the wire protocol over the compositor's socket
   # itself, so the import table stays libc and the language runtime.
-  target_sources(sashfold_core PRIVATE src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
+  target_sources(sashfold_core PRIVATE src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/HeldFilePosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/FontsPosix.cpp src/platform/linux/Wayland.cpp src/platform/linux/Xkb.cpp
     src/platform/linux/WindowWayland.cpp src/platform/linux/ClipboardWayland.cpp src/platform/linux/AudioPulse.cpp src/platform/linux/PulseConnection.cpp
     src/platform/linux/CapturePulse.cpp src/platform/linux/CaptureV4l2.cpp src/platform/linux/CaptureWatchLinux.cpp
@@ -626,7 +626,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/OpenPortal.cpp src/platform/posix/UserFoldersPosix.cpp src/platform/posix/ProcessPosix.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp)
 else()
-  target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
+  target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/HeldFilePosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/platform/CaptureNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
     src/platform/ProgramStarterNone.cpp src/platform/ConfineNone.cpp src/platform/NotifierNone.cpp src/platform/CaretBlinkDefault.cpp src/platform/AppearanceDefault.cpp src/platform/PresenceNone.cpp
     src/platform/FileChooserNone.cpp src/platform/PrintNone.cpp src/platform/FidoHidNone.cpp src/platform/SharedMemoryNone.cpp

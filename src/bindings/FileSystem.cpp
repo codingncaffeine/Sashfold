@@ -326,11 +326,11 @@ Native get_file(js::Interpreter& interp, js::Value const& this_value, Args)
     object->name = handle->name();
     object->type = platform::type_of_file(object->name);
     object->last_modified = std::floor(file->modified * 1000.0);
-    if (file->on_disk.empty()) {
+    if (!file->on_disk) {
         object->bytes() = std::move(file->bytes);
         object->filled();
     } else
-        object->back_by_file(std::move(file->on_disk), 0, file->size, file->modified);
+        object->back_by_file(std::move(file->on_disk), 0, file->size);
     return js::Value::object(object);
 }
 
@@ -361,9 +361,9 @@ std::optional<std::vector<std::uint8_t>> data_bytes(js::Interpreter& interp, js:
         return std::vector<std::uint8_t>(bytes->begin(), bytes->end());
     if (auto* const blob = data.is_object() ? dynamic_cast<BlobObject*>(data.as_object()) : nullptr) {
         if (blob->on_disk()) {
-            double const modified = dom::forms::file_modified_seconds(blob->on_disk()->path);
-            if (modified != blob->on_disk()->modified) {
-                (void)internals_of(interp).throw_dom_exception(modified < 0 ? "NotFoundError" : "NotReadableError", "The requested file could not be read.");
+            platform::FileAtHand::Opening const opening = blob->on_disk()->file->open(platform::FileAtHand::As::ItWas);
+            if (!opening.file) {
+                (void)internals_of(interp).throw_dom_exception(opening.gone ? "NotFoundError" : "NotReadableError", "The requested file could not be read.");
                 return std::nullopt;
             }
         }

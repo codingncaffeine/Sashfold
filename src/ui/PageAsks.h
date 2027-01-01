@@ -291,10 +291,18 @@ struct InjectionTaken {
     bool operator==(InjectionTaken const&) const = default;
 };
 
+// A file dropped on the page, which the page had no use for: to be shown in
+// its place.
+struct ShowDropped {
+    std::uint64_t number = 0; // chosen::File
+    template<typename Wire> void fields(Wire& wire) { wire(number); }
+    bool operator==(ShowDropped const&) const = default;
+};
+
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
     SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
     StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
-    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken>;
+    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped>;
 
 // Whether only the browser's own pages have a reason to ask it — its settings,
 // its themes, its add-ons: the window does not do it for a page of the web.

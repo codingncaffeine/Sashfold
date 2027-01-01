@@ -7,6 +7,7 @@
 
 #include "core/Wire.h"
 #include "platform/Input.h"
+#include "ui/ChosenFiles.h"
 #include "ui/Theme.h"
 
 #include <cstdint>
@@ -181,20 +182,10 @@ struct FindStep {
 };
 // A drag from outside the window: what it has, where it is, its end here.
 struct DragEntered {
-    struct File {
-        std::string path;
-        std::string name;
-        std::uint64_t size = 0;
-        double modified = 0;
-        std::string type;
-        std::string relative;
-        template<typename Wire> void fields(Wire& wire) { wire(path, name, size, modified, type, relative); }
-        bool operator==(File const&) const = default;
-    };
     std::int32_t x = 0;
     std::int32_t y = 0;
     std::vector<std::string> types;
-    std::vector<File> files;
+    std::vector<chosen::File> files;
     template<typename Wire> void fields(Wire& wire) { wire(x, y, types, files); }
     bool operator==(DragEntered const&) const = default;
 };
