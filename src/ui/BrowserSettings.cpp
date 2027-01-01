@@ -1,5 +1,7 @@
 #include "ui/BrowserImpl.h"
 
+#include "platform/ReadFile.h"
+
 namespace sashfold::ui {
 
 void Browser::Impl::settings_changed()
@@ -1166,18 +1168,12 @@ void Browser::Impl::load_theme_pictures()
                 problem("larger than a theme's picture may be");
                 continue;
             }
-            std::vector<std::uint8_t> bytes;
-            bool opened = false;
-            {
-                std::ifstream file(named[i].path, std::ios::binary);
-                opened = static_cast<bool>(file);
-                if (opened)
-                    bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-            }
-            if (!opened) {
+            std::optional<std::string> const read = platform::read_file(named[i].path, max_theme_picture_bytes);
+            if (!read) {
                 problem("cannot read"); // there, and not ours to open
                 continue;
             }
+            std::vector<std::uint8_t> bytes(read->begin(), read->end());
             std::optional<Bitmap> decoded = decode_image_bytes(bytes);
             if (!decoded || decoded->width() <= 0 || decoded->height() <= 0) {
                 problem("not a picture in a format read here");

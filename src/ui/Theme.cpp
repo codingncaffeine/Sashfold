@@ -2,12 +2,11 @@
 
 #include "core/Ascii.h"
 #include "core/Json.h"
+#include "platform/ReadFile.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace sashfold::ui {
 
@@ -666,15 +665,13 @@ Theme Theme::from_json(std::string_view text, std::vector<std::string>* problems
 
 std::optional<Theme> Theme::load(std::string const& path, std::vector<std::string>* problems)
 {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    std::optional<std::string> read = platform::read_file(path);
+    if (!read) {
         if (problems)
             problems->push_back("theme: cannot read " + path);
         return std::nullopt;
     }
-    std::ostringstream stream;
-    stream << file.rdbuf();
-    Theme theme = from_json(std::move(stream).str(), problems);
+    Theme theme = from_json(std::move(*read), problems);
     // What the file names — the new-tab page's folder, the chrome's
     // pictures — it names relative to itself.
     std::error_code error;

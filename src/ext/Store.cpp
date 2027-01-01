@@ -4,6 +4,7 @@
 #include "crypto/Sha2.h"
 #include "ext/Permissions.h"
 #include "platform/Random.h"
+#include "platform/ReadFile.h"
 
 #include <algorithm>
 #include <array>
@@ -240,12 +241,12 @@ std::optional<std::string> Store::install(std::string const& path, std::int64_t 
             return std::nullopt;
         return adopt(*package, nullptr, where.filename().string(), now, problems);
     }
-    std::ifstream file(where, std::ios::binary);
-    if (!file) {
+    std::optional<std::string> const read = platform::read_file(where);
+    if (!read) {
         say(problems, path + " could not be read");
         return std::nullopt;
     }
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::vector<std::uint8_t> bytes(read->begin(), read->end());
     return install_archive(std::move(bytes), where.filename().string(), now, problems);
 }
 
