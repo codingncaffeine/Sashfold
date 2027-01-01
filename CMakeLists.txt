@@ -499,6 +499,7 @@ add_library(sashfold_core STATIC
   src/ext/XpiSignature.cpp
   src/ext/Store.cpp
   src/gpu/FramePlan.cpp
+  src/gpu/MadePictures.cpp
   src/gpu/YuvPicture.cpp
   src/gpu/Spirv.cpp
   src/gpu/glsl/Builtins.cpp

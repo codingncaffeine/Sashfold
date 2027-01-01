@@ -1,5 +1,6 @@
 #include "gpu/raster/VulkanPagePainter.h"
 
+#include "gpu/MadePictures.h"
 #include "gpu/raster/Rasterizer.h"
 
 #include <algorithm>
@@ -55,8 +56,14 @@ std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& l
     std::string error;
     if (!m_rasterizer)
         m_rasterizer = Rasterizer::create(*m_device, error);
+    std::shared_ptr<SharedImage const> memory;
+    if (m_apart && m_rasterizer) {
+        memory = made_pictures()->image(*m_device->identity(), part.width, part.height);
+        if (!memory)
+            return nullptr; // the window has no room for it now
+    }
     Rasterizer::Picture* const picture = !m_rasterizer ? nullptr
-        : m_apart ? m_rasterizer->make_shared_picture(part.width, part.height)
+        : memory ? m_rasterizer->make_picture_in(std::move(memory))
                   : m_rasterizer->make_picture(part.width, part.height);
     if (!picture || !m_rasterizer->play(list, *picture, part)) {
         // Pages are painted in software from here on, whatever was wrong:

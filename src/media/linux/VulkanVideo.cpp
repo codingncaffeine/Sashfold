@@ -1,9 +1,12 @@
 #include "media/linux/VulkanVideo.h"
 
+#include "gpu/MadePictures.h"
+
 #include <algorithm>
 #include <cstring>
 #include <dlfcn.h>
 #include <mutex>
+#include <unistd.h>
 
 namespace sashfold::media::vulkan {
 
@@ -14,7 +17,7 @@ struct Device::SharedEntry {
     VkDeviceMemory luma_memory = 0;
     VkDeviceMemory chroma_memory = 0;
     // The planes' descriptors, and what the taker knows the pair by.
-    std::shared_ptr<gpu::SharedPlanes> planes;
+    std::shared_ptr<gpu::SharedPlanes const> planes;
     VkExtent2D extent {};
     bool lent = false; // a picture in it is still held by someone
     bool retired = false; // of a session that is gone: let go when it comes back
@@ -354,7 +357,7 @@ bool Device::create_device(Candidate const& chosen, std::string& error)
         error = chosen.name + " is missing a video entry point";
         return false;
     }
-    m_can_share = m_can_share && device_function("vkGetMemoryFdKHR", m_vk.get_memory_fd) && device_function("vkCmdCopyImage", m_vk.cmd_copy_image);
+    m_can_share = m_can_share && device_function("vkCmdCopyImage", m_vk.cmd_copy_image);
     m_vk.get_device_queue(m_device, m_decode_family, 0, &m_decode_queue);
     m_vk.get_device_queue(m_device, m_copy_family, 0, &m_copy_queue);
     m_vk.get_physical_device_memory_properties(m_physical, &m_memory);
@@ -725,43 +728,34 @@ std::optional<Nv12Picture> Device::read(int index)
 // of the same GPU can take over by descriptor. A pair is lent for as long
 // as its picture is held, then written again.
 
-// A picture a shader can read, whose memory is exported; what the taker
-// must say to make the same picture over it goes into `plane`.
-bool Device::make_plane(std::int32_t format, std::uint32_t width, std::uint32_t height, VkImage& image, VkDeviceMemory& memory,
-    gpu::SharedPlanes::Plane& plane)
+// A picture a shader can read, in the memory the window made for it.
+bool Device::make_plane(std::int32_t format, gpu::SharedPlanes::Plane const& plane, VkImage& image, VkDeviceMemory& memory)
 {
     VkExternalMemoryImageCreateInfo const external { st_external_memory_image_create_info, nullptr, external_memory_opaque_fd };
-    VkImageCreateInfo const info { st_image_create_info, &external, 0, image_type_2d, format, { width, height, 1 }, 1, 1, sample_count_1,
-        tiling_optimal, image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
+    VkImageCreateInfo const info { st_image_create_info, &external, 0, image_type_2d, format,
+        { static_cast<std::uint32_t>(plane.width), static_cast<std::uint32_t>(plane.height), 1 }, 1, 1, sample_count_1, tiling_optimal,
+        image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
     if (m_vk.create_image(m_device, &info, nullptr, &image) != vk_success) {
         image = 0;
         return false;
     }
     VkMemoryRequirements requirements {};
     m_vk.get_image_memory_requirements(m_device, image, &requirements);
-    std::optional<std::uint32_t> const type = memory_type(requirements.memoryTypeBits, 0, memory_device_local);
-    if (!type)
+    if (plane.allocation_size < requirements.size || plane.memory_type >= 32 || !(requirements.memoryTypeBits & (1u << plane.memory_type)))
         return false;
-    // Memory of the picture's own, as drivers ask of memory they export.
+    // (The allocation takes the descriptor for its own when it succeeds.)
+    int const descriptor = gpu::duplicate_descriptor(plane.descriptor);
+    if (descriptor < 0)
+        return false;
     VkMemoryDedicatedAllocateInfo const dedicated { st_memory_dedicated_allocate_info, nullptr, image, 0 };
-    VkExportMemoryAllocateInfo const exported { st_export_memory_allocate_info, &dedicated, external_memory_opaque_fd };
-    VkMemoryAllocateInfo const allocation { st_memory_allocate_info, &exported, requirements.size, *type };
+    VkImportMemoryFdInfoKHR const imported { st_import_memory_fd_info, &dedicated, external_memory_opaque_fd, descriptor };
+    VkMemoryAllocateInfo const allocation { st_memory_allocate_info, &imported, plane.allocation_size, plane.memory_type };
     if (m_vk.allocate_memory(m_device, &allocation, nullptr, &memory) != vk_success) {
         memory = 0;
+        ::close(descriptor);
         return false;
     }
-    if (m_vk.bind_image_memory(m_device, image, memory, 0) != vk_success)
-        return false;
-    VkMemoryGetFdInfoKHR const get { st_memory_get_fd_info, nullptr, memory, external_memory_opaque_fd };
-    int descriptor = -1;
-    if (m_vk.get_memory_fd(m_device, &get, &descriptor) != vk_success || descriptor < 0)
-        return false;
-    plane.descriptor = descriptor;
-    plane.allocation_size = requirements.size;
-    plane.memory_type = *type;
-    plane.width = static_cast<int>(width);
-    plane.height = static_cast<int>(height);
-    return true;
+    return m_vk.bind_image_memory(m_device, image, memory, 0) == vk_success;
 }
 
 void Device::destroy_entry(SharedEntry& entry)
@@ -791,10 +785,9 @@ Device::SharedEntry* Device::free_entry()
         return nullptr;
     auto entry = std::make_unique<SharedEntry>();
     entry->extent = m_extent;
-    entry->planes = std::make_shared<gpu::SharedPlanes>();
-    entry->planes->device = m_identity;
-    if (!make_plane(format_r8, m_extent.width, m_extent.height, entry->luma, entry->luma_memory, entry->planes->luma)
-        || !make_plane(format_r8g8, m_extent.width / 2, m_extent.height / 2, entry->chroma, entry->chroma_memory, entry->planes->chroma)) {
+    entry->planes = gpu::made_pictures()->planes(m_identity, static_cast<int>(m_extent.width), static_cast<int>(m_extent.height));
+    if (!entry->planes || !make_plane(format_r8, entry->planes->luma, entry->luma, entry->luma_memory)
+        || !make_plane(format_r8g8, entry->planes->chroma, entry->chroma, entry->chroma_memory)) {
         destroy_entry(*entry);
         m_can_share = false; // not asked of this device again
         return nullptr;

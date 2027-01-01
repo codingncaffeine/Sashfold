@@ -65,10 +65,9 @@ public:
     // A picture a list is played into; the rasterizer's until destroyed.
     struct Picture;
     Picture* make_picture(int width, int height);
-    // One in memory that another device of the same GPU can take over, and
-    // which play() leaves given over to it. Null too when this device cannot
-    // (Device::identity).
-    Picture* make_shared_picture(int width, int height);
+    // One in memory the window made (gpu/MadePictures.h), which play() leaves
+    // given over to the window's device.
+    Picture* make_picture_in(std::shared_ptr<SharedImage const> memory);
     // What the other device is told of it; null for a picture of this
     // device's only.
     static std::shared_ptr<SharedImage const> shared_of(Picture const& picture);

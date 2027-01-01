@@ -27,6 +27,8 @@
 
 namespace sashfold::gpu {
 
+class MadePictures; // gpu/MadePictures.h
+
 // A GPU as Vulkan tells one from another: the device and its driver.
 struct DeviceIdentity {
     std::array<std::uint8_t, 16> device {};
@@ -50,6 +52,10 @@ struct SharedPlanes {
     DeviceIdentity device;
     Plane luma;
     Plane chroma;
+    // Where a page had them from, and their numbers there.
+    std::shared_ptr<MadePictures> from;
+    std::uint64_t luma_number = 0;
+    std::uint64_t chroma_number = 0;
 
     SharedPlanes() = default;
     SharedPlanes(SharedPlanes const&) = delete;
@@ -62,6 +68,8 @@ struct SharedPlanes {
 struct SharedImage {
     DeviceIdentity device;
     SharedPlanes::Plane plane;
+    std::shared_ptr<MadePictures> from; // as of SharedPlanes
+    std::uint64_t number = 0;
 
     SharedImage() = default;
     SharedImage(SharedImage const&) = delete;

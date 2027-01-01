@@ -1,5 +1,7 @@
 #include "gpu/raster/Rasterizer.h"
 
+#include "gpu/vulkan/TakenPicture.h"
+
 #include "gpu/Shaders.h"
 #include "gpu/raster/Shaders.h"
 #include "text/Face.h"
@@ -196,7 +198,7 @@ struct Texture {
 
 struct Rasterizer::Picture {
     Texture texture;
-    std::shared_ptr<SharedImage> shared; // another device can take it over
+    std::shared_ptr<SharedImage const> shared; // the window's memory it is in
 };
 
 namespace {
@@ -611,15 +613,40 @@ struct Rasterizer::State {
         return true;
     }
 
-    // With `shared`, in memory of its own that is exported, and said there.
-    bool make_texture(Texture& texture, int width, int height, bool drawn_into, SharedImage* shared = nullptr)
+    // With `shared`, in the memory that names.
+    bool make_texture(Texture& texture, int width, int height, bool drawn_into, SharedImage const* shared = nullptr)
     {
         if (width <= 0 || height <= 0 || static_cast<std::uint32_t>(std::max(width, height)) > gpu.largest_picture())
             return fail("a picture of that size cannot be made");
+        if (shared) {
+            vulkan::TakenPicture taken;
+            VkResult result = success;
+            char const* const wrong = vulkan::take_over(gpu, shared->plane, vulkan::shared_image_format, vulkan::shared_image_usage, taken, result);
+            texture.image = taken.image;
+            texture.memory = taken.memory;
+            texture.view = taken.view;
+            texture.width = width;
+            texture.height = height;
+            texture_bytes += texture.bytes();
+            if (wrong)
+                return fail(wrong, result);
+        } else if (!make_own(texture, width, height, drawn_into)) {
+            return false;
+        }
+        if (drawn_into) {
+            VkFramebufferCreateInfo const framebuffer { st::framebuffer_create_info, nullptr, 0, pass_clear, 1, &texture.view,
+                static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 };
+            if (VkResult const r = f.create_framebuffer(device, &framebuffer, nullptr, &texture.framebuffer); r != success)
+                return fail("no framebuffer", r);
+        }
+        return make_set(texture);
+    }
+
+    bool make_own(Texture& texture, int width, int height, bool drawn_into)
+    {
         VkFlags const usage = image_usage_sampled | image_usage_transfer_dst
             | (drawn_into ? image_usage_color_attachment | image_usage_transfer_src : 0);
-        VkExternalMemoryImageCreateInfo const external { st::external_memory_image_create_info, nullptr, external_memory_opaque_fd };
-        VkImageCreateInfo const info { st::image_create_info, shared ? &external : nullptr, 0, image_type_2d, picture_format,
+        VkImageCreateInfo const info { st::image_create_info, nullptr, 0, image_type_2d, picture_format,
             { static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 }, 1, 1, sample_count_1, tiling_optimal, usage,
             sharing_exclusive, 0, nullptr, layout_undefined };
         if (VkResult const r = f.create_image(device, &info, nullptr, &texture.image); r != success)
@@ -634,32 +661,16 @@ struct Rasterizer::State {
             type = gpu.memory_type(needs.memoryTypeBits, 0);
         if (!type)
             return fail("no memory for a picture");
-        VkMemoryDedicatedAllocateInfo const dedicated { st::memory_dedicated_allocate_info, nullptr, texture.image, 0 };
-        VkExportMemoryAllocateInfo const exported { st::export_memory_allocate_info, &dedicated, external_memory_opaque_fd };
-        VkMemoryAllocateInfo const allocation { st::memory_allocate_info, shared ? &exported : nullptr, needs.size, *type };
+        VkMemoryAllocateInfo const allocation { st::memory_allocate_info, nullptr, needs.size, *type };
         if (VkResult const r = f.allocate_memory(device, &allocation, nullptr, &texture.memory); r != success)
             return fail("no memory for a picture", r);
-        if (shared) {
-            VkMemoryGetFdInfoKHR const get { st::memory_get_fd_info, nullptr, texture.memory, external_memory_opaque_fd };
-            int descriptor = -1;
-            if (VkResult const r = f.get_memory_fd(device, &get, &descriptor); r != success || descriptor < 0)
-                return fail("a picture's memory was not exported", r);
-            shared->device = *gpu.identity();
-            shared->plane = { descriptor, needs.size, *type, width, height };
-        }
         if (VkResult const r = f.bind_image_memory(device, texture.image, texture.memory, 0); r != success)
             return fail("a picture's memory would not bind", r);
         VkImageViewCreateInfo const viewed { st::image_view_create_info, nullptr, 0, texture.image, view_type_2d, picture_format, { 0, 0, 0, 0 },
             whole_color };
         if (VkResult const r = f.create_image_view(device, &viewed, nullptr, &texture.view); r != success)
             return fail("no view of a picture", r);
-        if (drawn_into) {
-            VkFramebufferCreateInfo const framebuffer { st::framebuffer_create_info, nullptr, 0, pass_clear, 1, &texture.view,
-                static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 };
-            if (VkResult const r = f.create_framebuffer(device, &framebuffer, nullptr, &texture.framebuffer); r != success)
-                return fail("no framebuffer", r);
-        }
-        return make_set(texture);
+        return true;
     }
 
     void move(VkCommandBuffer commands, Texture& texture, std::int32_t to)
@@ -1877,15 +1888,11 @@ Rasterizer::Picture* Rasterizer::make_picture(int width, int height)
     return m_state->made.back().get();
 }
 
-Rasterizer::Picture* Rasterizer::make_shared_picture(int width, int height)
+Rasterizer::Picture* Rasterizer::make_picture_in(std::shared_ptr<SharedImage const> memory)
 {
-    if (!m_state->gpu.identity()) {
-        fail("the GPU hands no pictures over");
-        return nullptr;
-    }
     auto picture = std::make_unique<Picture>();
-    picture->shared = std::make_shared<SharedImage>();
-    if (!m_state->make_texture(picture->texture, width, height, true, picture->shared.get())) {
+    picture->shared = std::move(memory);
+    if (!m_state->make_texture(picture->texture, picture->shared->plane.width, picture->shared->plane.height, true, picture->shared.get())) {
         m_state->release(picture->texture);
         return nullptr;
     }

@@ -151,8 +151,7 @@ constexpr VkFlags64 access_decode_write = 0x1000000000;
 constexpr VkStructureType st_physical_device_properties_2 = 1000059001;
 constexpr VkStructureType st_physical_device_id_properties = 1000071004;
 constexpr VkStructureType st_external_memory_image_create_info = 1000072001;
-constexpr VkStructureType st_export_memory_allocate_info = 1000072002;
-constexpr VkStructureType st_memory_get_fd_info = 1000074002;
+constexpr VkStructureType st_import_memory_fd_info = 1000074000;
 constexpr VkStructureType st_memory_dedicated_allocate_info = 1000127001;
 constexpr VkFlags external_memory_opaque_fd = 0x1;
 constexpr std::uint32_t queue_family_external = ~1u;
@@ -649,10 +648,11 @@ struct VkExternalMemoryImageCreateInfo {
     VkFlags handleTypes;
 };
 
-struct VkExportMemoryAllocateInfo {
+struct VkImportMemoryFdInfoKHR {
     VkStructureType sType;
     void const* pNext;
-    VkFlags handleTypes;
+    VkFlags handleType;
+    int fd;
 };
 
 struct VkMemoryDedicatedAllocateInfo {
@@ -660,13 +660,6 @@ struct VkMemoryDedicatedAllocateInfo {
     void const* pNext;
     VkImage image;
     VkBuffer buffer;
-};
-
-struct VkMemoryGetFdInfoKHR {
-    VkStructureType sType;
-    void const* pNext;
-    VkDeviceMemory memory;
-    VkFlags handleType;
 };
 
 struct VkImageCopy {
@@ -678,8 +671,8 @@ struct VkImageCopy {
 };
 
 static_assert(sizeof(VkPhysicalDeviceProperties2) == 840 && sizeof(VkPhysicalDeviceIDProperties) == 64
-        && sizeof(VkExternalMemoryImageCreateInfo) == 24 && sizeof(VkExportMemoryAllocateInfo) == 24
-        && sizeof(VkMemoryDedicatedAllocateInfo) == 32 && sizeof(VkMemoryGetFdInfoKHR) == 32 && sizeof(VkImageCopy) == 68,
+        && sizeof(VkExternalMemoryImageCreateInfo) == 24 && sizeof(VkImportMemoryFdInfoKHR) == 24
+        && sizeof(VkMemoryDedicatedAllocateInfo) == 32 && sizeof(VkImageCopy) == 68,
     "Vulkan's shared memory");
 
 using VkVoidFunction = void (*)();
@@ -735,7 +728,6 @@ struct Vk {
     // For pictures left on the GPU: none of these where the driver or the
     // loader has not got them, and pictures are then read back as ever.
     void (*get_physical_device_properties2)(VkPhysicalDevice, VkPhysicalDeviceProperties2*) = nullptr;
-    VkResult (*get_memory_fd)(VkDevice, VkMemoryGetFdInfoKHR const*, int*) = nullptr;
     void (*cmd_copy_image)(VkCommandBuffer, VkImage, std::int32_t, VkImage, std::int32_t, std::uint32_t, VkImageCopy const*) = nullptr;
     VkResult (*create_video_session)(VkDevice, VkVideoSessionCreateInfoKHR const*, void const*, VkVideoSessionKHR*) = nullptr;
     void (*destroy_video_session)(VkDevice, VkVideoSessionKHR, void const*) = nullptr;
@@ -1000,8 +992,7 @@ private:
     struct SharedEntry;
     std::optional<Nv12Picture> share(Picture const& picture);
     SharedEntry* free_entry();
-    bool make_plane(std::int32_t format, std::uint32_t width, std::uint32_t height, VkImage& image, VkDeviceMemory& memory,
-        gpu::SharedPlanes::Plane& plane);
+    bool make_plane(std::int32_t format, gpu::SharedPlanes::Plane const& plane, VkImage& image, VkDeviceMemory& memory);
     void destroy_entry(SharedEntry& entry);
     bool fetch(SharedEntry const& entry, gpu::YuvPicture const& picture, std::vector<std::uint8_t>& luma, std::vector<std::uint8_t>& chroma);
     std::shared_ptr<SharedPool> m_shared;

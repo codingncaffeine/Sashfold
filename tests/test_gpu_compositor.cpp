@@ -1,5 +1,6 @@
 #include "Test.h"
 
+#include "gpu/MadePictures.h"
 #include "gpu/FramePlan.h"
 #include "gpu/Shaders.h"
 
@@ -621,8 +622,7 @@ void test_pictures_drawn_on_another_device()
             ui::PictureSender sender;
             ui::PictureReader reader(sender.let_go());
             ui::SaidDrawn const said = sender.say({ nullptr, std::move(scroll), nullptr });
-            CHECK_EQ(said.along.size(), 1u);
-            CHECK(std::holds_alternative<std::shared_ptr<gpu::SharedImage const>>(said.along.front()));
+            CHECK_EQ(said.along.size(), 0u); // its number says it all
             window = reader.read(said);
         }
         CHECK(window && window->scroll && window->scroll->bands.size() == 1 && window->scroll->bands.front().second.drawn);
@@ -646,6 +646,10 @@ void test_pictures_drawn_on_another_device()
         CHECK(shown(came->on_gpu(), drawn));
         CHECK_EQ(greatest_difference(drawn, expected), 0);
     }
+
+    // The window holds what is painted in, and no more than that.
+    CHECK_EQ(gpu::made_pictures()->counts().pictures, 1u);
+    CHECK(gpu::made_pictures()->counts().bytes >= static_cast<std::uint64_t>(part.width) * static_cast<std::uint64_t>(part.height) * 4u);
 
     // What is said wrongly of a picture is not taken over: another GPU's,
     // another size, memory too small for it. It comes by the processor.

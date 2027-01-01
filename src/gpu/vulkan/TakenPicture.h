@@ -26,6 +26,11 @@ struct TakenPicture {
     vk::VkImageView view = 0;
 };
 
+// A picture's memory, made on this device for another of the same GPU to take
+// over: what that one has to know goes into `into`, and the descriptor there
+// is all that holds the memory. False when it cannot be made.
+bool make_memory(Device const& device, int width, int height, vk::VkFormat format, vk::VkFlags usage, SharedPlanes::Plane& into);
+
 // Null when it was taken over, else why not. What was made before it failed
 // is in `into` all the same, and the caller's to destroy.
 char const* take_over(Device const& device, SharedPlanes::Plane const& plane, vk::VkFormat format, vk::VkFlags usage, TakenPicture& into,

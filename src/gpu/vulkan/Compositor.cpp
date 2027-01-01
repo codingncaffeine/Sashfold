@@ -4,6 +4,8 @@
 #include "gpu/raster/DrawnPicture.h"
 #include "gpu/vulkan/TakenPicture.h"
 
+#include "gpu/MadePictures.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -84,6 +86,12 @@ std::unique_ptr<Compositor> Compositor::create(std::unique_ptr<Device> device, s
         if (error.empty())
             error = compositor->m_error;
         return nullptr;
+    }
+    if (std::optional<DeviceIdentity> const& identity = compositor->m_device->identity()) {
+        made_pictures()->set_maker(compositor.get(), *identity, [on = compositor->m_device](MadePictures::Kind kind, int width, int height, SharedPlanes::Plane& into) {
+            return kind == MadePictures::Kind::Colors ? make_memory(*on, width, height, shared_image_format, shared_image_usage, into)
+                                                      : make_memory(*on, width, height, kind == MadePictures::Kind::Luma ? format_r8_unorm : format_r8g8_unorm, shared_plane_usage, into);
+        });
     }
     return compositor;
 }
@@ -232,6 +240,7 @@ bool Compositor::take_shared_pictures()
 
 Compositor::~Compositor()
 {
+    made_pictures()->withdraw_maker(this);
     if (m_takes_shared && shared_picture_taker() == m_device->identity())
         set_shared_picture_taker(std::nullopt);
     VkDevice const device = m_device->device();

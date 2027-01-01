@@ -160,6 +160,42 @@ private:
 
 }
 
+bool make_memory(Device const& on, int width, int height, VkFormat format, VkFlags usage, SharedPlanes::Plane& into)
+{
+    Functions const& f = on.vk();
+    VkDevice const device = on.device();
+    if (width <= 0 || height <= 0 || static_cast<std::uint32_t>(std::max(width, height)) > on.largest_picture())
+        return false;
+    VkExternalMemoryImageCreateInfo const external { st::external_memory_image_create_info, nullptr, external_memory_opaque_fd };
+    VkImageCreateInfo const info { st::image_create_info, &external, 0, image_type_2d, format,
+        { static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 }, 1, 1, sample_count_1, tiling_optimal, usage,
+        sharing_exclusive, 0, nullptr, layout_undefined };
+    VkImage image = 0;
+    if (f.create_image(device, &info, nullptr, &image) != success)
+        return false;
+    VkMemoryRequirements needs {};
+    f.get_image_memory_requirements(device, image, &needs);
+    std::optional<std::uint32_t> type = on.memory_type(needs.memoryTypeBits, memory_device_local);
+    if (!type)
+        type = on.memory_type(needs.memoryTypeBits, 0);
+    // Memory of the picture's own, as drivers ask of memory they export.
+    VkMemoryDedicatedAllocateInfo const dedicated { st::memory_dedicated_allocate_info, nullptr, image, 0 };
+    VkExportMemoryAllocateInfo const exported { st::export_memory_allocate_info, &dedicated, external_memory_opaque_fd };
+    VkMemoryAllocateInfo const allocation { st::memory_allocate_info, &exported, needs.size, type.value_or(0) };
+    VkDeviceMemory memory = 0;
+    int descriptor = -1;
+    bool made = type && f.allocate_memory(device, &allocation, nullptr, &memory) == success;
+    if (made) {
+        VkMemoryGetFdInfoKHR const get { st::memory_get_fd_info, nullptr, memory, external_memory_opaque_fd };
+        made = f.get_memory_fd(device, &get, &descriptor) == success && descriptor >= 0;
+        f.free_memory(device, memory, nullptr); // (the descriptor holds it)
+    }
+    f.destroy_image(device, image, nullptr);
+    if (made)
+        into = { descriptor, needs.size, *type, width, height };
+    return made;
+}
+
 char const* take_over(Device const& on, SharedPlanes::Plane const& plane, VkFormat format, VkFlags usage, TakenPicture& into, VkResult& result)
 {
     Functions const& f = on.vk();

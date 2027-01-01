@@ -1,5 +1,6 @@
 #include "Test.h"
 
+#include "gpu/MadePictures.h"
 #include "gpu/YuvPicture.h"
 #include "media/Yuv.h"
 #include "platform/SharedMemory.h"
@@ -21,6 +22,13 @@ using namespace sashfold;
 using namespace sashfold::ui;
 
 namespace {
+
+// Makes pictures of no GPU: what is said of them is all there is.
+bool pretend(gpu::MadePictures::Kind, int width, int height, gpu::SharedPlanes::Plane& into)
+{
+    into = { -1, static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u, 3, width, height };
+    return true;
+}
 
 std::shared_ptr<Bitmap> painted(PicturePool& pool, int width, int height, std::uint8_t shade)
 {
@@ -215,10 +223,12 @@ void video_frames_go_as_they_were_decoded()
 
     // One left on the GPU: the planes are said once, and the frame is the
     // decoder's again when the window has let it go.
-    auto planes = std::make_shared<gpu::SharedPlanes>();
-    planes->luma = { -1, 1 << 20, 3, 640, 368 };
-    planes->chroma = { -1, 1 << 19, 3, 320, 184 };
-    planes->device.device[5] = 9;
+    std::shared_ptr<gpu::MadePictures> const& made_there = gpu::made_pictures();
+    gpu::DeviceIdentity device;
+    device.device[5] = 9;
+    made_there->set_maker(&device, device, pretend);
+    std::shared_ptr<gpu::SharedPlanes const> planes = made_there->planes(device, 640, 368);
+    CHECK(planes != nullptr);
     auto const left_there = [&](int crop_y) {
         auto frame = std::make_shared<gpu::YuvPicture>();
         frame->width = 640;
@@ -234,10 +244,10 @@ void video_frames_go_as_they_were_decoded()
     std::weak_ptr<void> const lease = there->lease;
     SaidDrawn said = showing(there);
     there = nullptr;
-    CHECK_EQ(said.along.size(), 1u);
+    CHECK_EQ(said.along.size(), 0u);
     std::shared_ptr<gpu::YuvPicture const> came = shown_of(reader.read(said));
     CHECK(came && came->on_gpu && came->on_gpu != planes && came->on_gpu->device == planes->device && came->on_gpu->luma.width == 640
-        && came->on_gpu->chroma.allocation_size == 1u << 19 && came->crop_y == 8);
+        && came->on_gpu->chroma.allocation_size == 320u * 184 * 4 && came->crop_y == 8);
     said = showing(left_there(0));
     CHECK_EQ(said.along.size(), 0u);
     std::shared_ptr<gpu::YuvPicture const> again = shown_of(reader.read(said));
@@ -251,24 +261,97 @@ void video_frames_go_as_they_were_decoded()
     std::weak_ptr<gpu::SharedPlanes const> const known = again ? again->on_gpu : nullptr;
     again = nullptr;
     CHECK(!known.expired()); // (the decoder may use them again)
-    std::shared_ptr<gpu::SharedPlanes> const others = std::make_shared<gpu::SharedPlanes>();
-    others->device = planes->device;
-    others->luma = planes->luma;
-    others->chroma = planes->chroma;
+    std::shared_ptr<gpu::SharedPlanes const> const others = made_there->planes(device, 640, 368);
     planes = nullptr;
     static_cast<void>(reader.read(sender.say({})));
     CHECK(known.expired());
-    // A frame is refused when its planes are said to be larger than any: the
-    // window would make room for all of it to read it back.
-    auto const vast = std::make_shared<gpu::SharedPlanes>();
-    vast->luma = { -1, std::uint64_t { 1 } << 40, 3, 65536, 65536 };
-    vast->chroma = { -1, std::uint64_t { 1 } << 40, 3, 32768, 32768 };
-    planes = vast;
+    // There are none as large as a page likes, and a frame in planes the
+    // window did not make is refused.
+    CHECK(!made_there->planes(device, 65536, 65536));
+    auto const own = std::make_shared<gpu::SharedPlanes>();
+    own->luma = { -1, std::uint64_t { 1 } << 40, 3, 65536, 65536 };
+    own->chroma = { -1, std::uint64_t { 1 } << 40, 3, 32768, 32768 };
+    planes = own;
+    CHECK(!reader.read(showing(left_there(0))));
+    auto const swapped = std::make_shared<gpu::SharedPlanes>();
+    swapped->luma_number = others->chroma_number;
+    swapped->chroma_number = others->luma_number;
+    planes = swapped;
     CHECK(!reader.read(showing(left_there(0))));
     // So is one that runs over its planes.
     planes = others;
     CHECK(shown_of(reader.read(showing(left_there(8)))) != nullptr);
     CHECK(!reader.read(showing(left_there(9))));
+    made_there->withdraw_maker(&device);
+}
+
+void pictures_in_memory_the_window_made()
+{
+    gpu::MadePictures& there = *gpu::made_pictures();
+    gpu::DeviceIdentity device;
+    device.device[2] = 7;
+    gpu::DeviceIdentity other = device;
+    other.driver[0] = 1;
+    std::size_t const before = there.counts().pictures;
+    CHECK(!there.image(device, 64, 128)); // nobody makes them
+    there.set_maker(&device, device, pretend);
+    CHECK(!there.image(other, 64, 128));
+    CHECK(!there.image(device, 0, 128));
+    CHECK(!there.image(device, 8193, 8192));
+    there.withdraw_maker(&other); // not whose it is
+    std::shared_ptr<gpu::SharedImage const> image = there.image(device, 64, 128);
+    CHECK(image && image->number != 0 && image->plane.width == 64 && image->plane.height == 128);
+    if (!image)
+        return;
+    CHECK_EQ(there.counts().pictures, before + 1);
+    CHECK_EQ(there.counts().bytes, std::uint64_t { 64 * 128 * 4 });
+
+    PictureSender sender;
+    PictureReader reader(sender.let_go());
+    auto const showing = [&](std::shared_ptr<gpu::SharedImage const> shared, int width, int height) {
+        auto on = std::make_shared<gpu::raster::OnGpu>();
+        on->shared = std::move(shared);
+        auto scroll = std::make_shared<ScrollPicture>();
+        scroll->bands.emplace_back(0, BandPicture { nullptr, std::make_shared<gpu::raster::DrawnPicture const>(width, height, std::move(on)) });
+        return sender.say({ nullptr, std::move(scroll), nullptr });
+    };
+    // One whose page has let it go before the window reads of it is still there.
+    std::uint64_t const number = image->number;
+    SaidDrawn const said = showing(std::move(image), 64, 128);
+    CHECK_EQ(said.along.size(), 0u);
+    SaidDrawn const after = sender.say({});
+    static_cast<void>(sender.say({}));
+    std::optional<PageDrawn> window = reader.read(said);
+    CHECK(window && window->scroll && window->scroll->bands.size() == 1 && window->scroll->bands.front().second.drawn);
+    if (!window || !window->scroll || window->scroll->bands.empty() || !window->scroll->bands.front().second.drawn)
+        return;
+    std::shared_ptr<gpu::raster::OnGpu const> on = window->scroll->bands.front().second.drawn->on_gpu();
+    CHECK(on && on->shared && on->shared == there.image_said(number) && on->shared->from == nullptr);
+    // The page has its memory back when the window has done with it, and not before.
+    CHECK(reader.read(after).has_value());
+    window.reset();
+    CHECK_EQ(there.counts().pictures, before + 1);
+    on.reset();
+    CHECK_EQ(there.counts().pictures, before);
+    CHECK_EQ(there.counts().bytes, std::uint64_t { 0 });
+
+    // What a page says wrongly of one is refused: its size, a number the
+    // window never gave, another kind's.
+    std::shared_ptr<gpu::SharedImage const> const small = there.image(device, 32, 32);
+    std::shared_ptr<gpu::SharedPlanes const> const planes = there.planes(device, 64, 128);
+    CHECK(small && planes);
+    if (!small || !planes)
+        return;
+    CHECK(reader.read(showing(small, 32, 32)).has_value());
+    CHECK(!reader.read(showing(small, 64, 128)).has_value());
+    for (std::uint64_t const wrong : { std::uint64_t { 0 }, planes->chroma_number + 1, planes->luma_number }) {
+        auto claimed = std::make_shared<gpu::SharedImage>();
+        claimed->number = wrong;
+        claimed->plane = { -1, 1u << 20, 1, 64, 128 };
+        CHECK(!reader.read(showing(std::move(claimed), 64, 128)).has_value());
+    }
+    there.withdraw_maker(&device);
+    CHECK(!there.image(device, 64, 128));
 }
 
 void memory_is_painted_in_again_only_when_let_go()
@@ -479,6 +562,7 @@ int main()
     what_is_said_is_what_is_read();
     a_picture_is_sent_once();
     video_frames_go_as_they_were_decoded();
+    pictures_in_memory_the_window_made();
     memory_is_painted_in_again_only_when_let_go();
     painted_elsewhere_is_copied();
     an_odd_page_is_still_shown();

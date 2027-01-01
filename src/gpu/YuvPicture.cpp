@@ -1,5 +1,7 @@
 #include "gpu/YuvPicture.h"
 
+#include "gpu/MadePictures.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -12,6 +14,10 @@ namespace sashfold::gpu {
 
 SharedPlanes::~SharedPlanes()
 {
+    if (from) {
+        from->done(luma_number);
+        from->done(chroma_number);
+    }
 #if !defined(_WIN32)
     for (Plane const* plane : { &luma, &chroma }) {
         if (plane->descriptor >= 0)
@@ -32,6 +38,8 @@ int duplicate_descriptor(int descriptor)
 
 SharedImage::~SharedImage()
 {
+    if (from)
+        from->done(number);
 #if !defined(_WIN32)
     if (plane.descriptor >= 0)
         ::close(plane.descriptor);
