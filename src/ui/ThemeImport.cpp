@@ -5,6 +5,7 @@
 #include "core/Png.h"
 #include "core/Zip.h"
 #include "css/StyleResolver.h"
+#include "platform/ReadFile.h"
 #include "ui/PageImages.h"
 #include "ui/Theme.h"
 
@@ -711,10 +712,10 @@ std::optional<std::vector<std::uint8_t>> read_whole(std::filesystem::path const&
     std::uintmax_t const size = std::filesystem::file_size(path, error);
     if (error || size > most)
         return std::nullopt;
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
+    std::optional<std::string> const text = platform::read_file(path, most);
+    if (!text)
         return std::nullopt;
-    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    return std::vector<std::uint8_t>(text->begin(), text->end());
 }
 
 std::string lowered_extension(std::filesystem::path const& path)

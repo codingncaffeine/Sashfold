@@ -14,6 +14,9 @@
 //   only the calls this browser makes (bus_call_allowed). Every message is
 //   read and written anew, so the bus never sees a byte that was not
 //   understood here;
+//   a file, opened for reading, unless it is in a place where secrets are
+//   kept (platform/linux/SecretPlaces.h) and the reader did not pick it in
+//   the desktop's own dialog;
 //   a host's addresses, which the system's resolver finds over local sockets
 //   of its own.
 
@@ -32,6 +35,7 @@ enum class Door : char {
     SessionBus = 'B',
     AccessibilityBus = 'A',
     Names = 'N',
+    File = 'F',
 };
 
 // Splits the process off. Called with one thread running, once what the
@@ -42,6 +46,10 @@ bool there();
 
 // A connected socket, the caller's to close; -1 when there is none to be had.
 int open(Door door);
+
+// A file of the home folder, by its whole path, opened for reading: one made
+// since the browser gave up opening those itself. -1 when it may not be had.
+int open_file(std::string const& path);
 
 struct Address {
     int family = 0;

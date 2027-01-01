@@ -38,6 +38,7 @@
 #include "platform/Window.h"
 #if defined(__linux__)
 #include "platform/linux/Doorkeeper.h"
+#include "platform/linux/SecretPlaces.h"
 #include "platform/linux/FidoHidLinux.h"
 #endif
 #include "text/Face.h"
@@ -3939,6 +3940,11 @@ int main(int argc, char** argv)
 #if defined(__linux__)
         if (security_keys)
             devices = platform::security_key_nodes();
+        // The reader's keys, saved passwords and other browsers' profiles are
+        // not this process's to read (platform/linux/SecretPlaces.h).
+        if (!platform::keep_from_reading(platform::secret_places(), writable, &why_not) && std::getenv("SASHFOLD_CONFINE") != nullptr)
+            std::cerr << "confine: the places that hold secrets can be read: " << why_not << "\n";
+        why_not.clear();
 #endif
         if (!platform::keep_writes_to(writable, devices, &why_not) && std::getenv("SASHFOLD_CONFINE") != nullptr)
             std::cerr << "confine: writes are not kept to the run's folders: " << why_not << "\n";

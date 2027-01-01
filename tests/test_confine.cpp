@@ -70,6 +70,47 @@ bool can_make(std::string const& path)
     return wrote;
 }
 
+// Everything beside the places is read, and nothing in them, however it is
+// come by. The exit code says which expectation failed; 0 is none.
+int secrets_are_kept(std::string const& home)
+{
+    auto const reads = [](std::string const& path) {
+        int const fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd >= 0)
+            close(fd);
+        return fd >= 0;
+    };
+    if (!reads(home + "/keys/id") || !reads(home + "/settings/other/token"))
+        return 20; // the control
+    std::string why;
+    if (!platform::keep_from_reading({ home + "/keys", home + "/settings/other", home + "/not/there" }, { home + "/settings/other/mine" }, &why))
+        return 21;
+    if (reads(home + "/keys/id") || reads(home + "/keys/deep/er/id") || reads(home + "/settings/other/token"))
+        return 22;
+    if (reads(home + "/link-to-keys/id") || reads(home + "/link-to-a-key") || reads("/proc/self/root" + home + "/keys/id"))
+        return 23;
+    if (!reads(home + "/note") || !reads(home + "/documents/note") || !reads(home + "/settings/one/file") || !reads(home + "/settings/other/mine/file"))
+        return 24;
+    if (!reads("/proc/self/status") || !reads("/dev/null"))
+        return 25;
+    // A later thread, a later file in a folder that was there, a rename from
+    // one folder to another.
+    bool later = true;
+    std::thread([&] { later = reads(home + "/keys/id"); }).join();
+    if (later)
+        return 26;
+    int const made = open((home + "/documents/new").c_str(), O_WRONLY | O_CREAT, 0600);
+    if (made < 0 || !reads(home + "/documents/new"))
+        return 27;
+    close(made);
+    if (rename((home + "/documents/new").c_str(), (home + "/settings/one/new").c_str()) != 0)
+        return 28;
+    // A secret is not brought out by moving it.
+    if (rename((home + "/keys/id").c_str(), (home + "/documents/id").c_str()) == 0 && reads(home + "/documents/id"))
+        return 29;
+    return 0;
+}
+
 bool refused(bool call_failed)
 {
     return call_failed && errno == EACCES;
@@ -255,6 +296,20 @@ void write_tests(std::string& why)
             fs::remove_all(root, error);
             return;
         }
+    }
+    {
+        fs::path const home = fs::path(outside) / "home";
+        for (char const* const file : { "keys/id", "keys/deep/er/id", "settings/other/token", "settings/other/mine/file", "settings/one/file", "documents/note", "note" }) {
+            fs::create_directories((home / file).parent_path(), error);
+            CHECK(can_make((home / file).string()));
+        }
+        fs::create_symlink(home / "keys", home / "link-to-keys", error);
+        fs::create_symlink(home / "keys/id", home / "link-to-a-key", error);
+        pid_t const child = fork();
+        if (child == 0)
+            _exit(secrets_are_kept(fs::canonical(home).string()));
+        CHECK_EQ(exit_code_of(child), 0);
+        fs::remove_all(home, error);
     }
     // Control: with no rule a file is made outside.
     {

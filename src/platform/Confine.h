@@ -21,7 +21,10 @@
 // start-up files, another program's settings — can be read as before and
 // no longer changed, made, renamed or removed.
 //
-// What none of them does: the process can still read every file the user can,
+// Another gives up reading the places where keys, passwords and other
+// browsers' profiles are kept.
+//
+// What none of them does: the process can still read the user's other files,
 // and reach the network. Those need the split into processes.
 
 #include <string>
@@ -40,6 +43,14 @@ bool forbid_new_programs(std::string* why_not = nullptr);
 // this machine are no longer the process's to speak to. What it needs of
 // them is asked of platform/linux/Doorkeeper.h. False as above.
 bool keep_to_the_network(std::string* why_not = nullptr);
+
+// Gives up, for good and on every thread, reading the files and folders
+// named (whole paths, every link in them followed; they need not be there)
+// and keeps `kept`, which may be inside one. Names can still be listed. What
+// is made later in a folder that leads to a place cannot be read either,
+// since the kernel's rules only allow: platform/ReadFile.h has it opened.
+// False, with the reason, as below. Linux only.
+bool keep_from_reading(std::vector<std::string> const& places, std::vector<std::string> const& kept, std::string* why_not = nullptr);
 
 // Keeps the process's writes, on every thread and for good, to the folders
 // named (a file may be named too) and to the few devices a browser writes

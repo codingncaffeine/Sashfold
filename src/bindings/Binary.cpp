@@ -11,6 +11,7 @@
 #include "core/Unicode.h"
 #include "html/Encoding.h"
 #include "js/Object.h"
+#include "platform/ReadFile.h"
 
 #include <algorithm>
 #include <chrono>
@@ -137,7 +138,7 @@ std::vector<std::uint8_t>& BlobObject::bytes()
         // changed since reads as nothing, as the engines fail its read.
         double const now_modified = dom::forms::file_modified_seconds(part.path);
         if (now_modified >= 0 && now_modified == part.modified) {
-            if (std::FILE* const file = std::fopen(part.path.c_str(), "rb")) {
+            if (std::FILE* const file = platform::open_to_read(part.path)) {
                 if (std::fseek(file, static_cast<long>(part.offset), SEEK_SET) == 0) {
                     m_bytes.resize(part.length);
                     std::size_t const got = part.length == 0 ? 0 : std::fread(m_bytes.data(), 1, part.length, file);

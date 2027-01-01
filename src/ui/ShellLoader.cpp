@@ -16,6 +16,7 @@
 #include "net/HttpAuth.h"
 #include "net/RequestOwner.h"
 #include "platform/Net.h"
+#include "platform/ReadFile.h"
 
 #include <algorithm>
 #include <atomic>
@@ -314,18 +315,15 @@ net::FetchResult load_file(net::Url const& url)
     if (path.size() >= 3 && path[0] == '/' && is_ascii_alpha(static_cast<unsigned char>(path[1]))
         && path[2] == ':')
         path.erase(0, 1);
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
+    std::optional<std::string> const text = platform::read_file(path);
+    if (!text)
         return { std::nullopt, "cannot read " + path };
-    std::ostringstream stream;
-    stream << file.rdbuf();
-    std::string const text = std::move(stream).str();
 
     net::FetchResponse response;
     response.status = 200;
     response.status_text = "OK";
     response.headers.push_back({ "Content-Type", content_type_for(path) });
-    response.body.assign(text.begin(), text.end());
+    response.body.assign(text->begin(), text->end());
     response.final_url = url;
     return { std::move(response), "" };
 }

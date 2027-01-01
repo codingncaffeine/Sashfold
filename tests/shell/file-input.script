@@ -27,3 +27,10 @@ assert-golden goldens/file-input.png
 open data:text/html,<title>Auto</title><input type=file id=h><script>h.click()</script>
 assert-title Auto
 assert-chooser closed 3
+# A file that cannot be read is not handed over as an empty one: the reader
+# is told, and the page hears that nothing was chosen.
+open data:text/html,<title>N</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}</style><input type=file id=f hidden><button onclick="f.click()">Upload</button><script>f.addEventListener('change',function(){document.title='change'});f.addEventListener('cancel',function(){document.title='cancel'})</script>
+click-text Upload
+choose-files files/not-there.txt
+assert-status cannot be read: not-there.txt
+assert-title cancel

@@ -1,6 +1,7 @@
 #include "ui/BookmarkSources.h"
 
 #include "core/Json.h"
+#include "platform/ReadFile.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -24,10 +25,7 @@ std::optional<std::string> read_file(fs::path const& path)
     std::uintmax_t const size = fs::file_size(path, error);
     if (error || size > max_file_bytes)
         return std::nullopt;
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
-        return std::nullopt;
-    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return platform::read_file(path, max_file_bytes);
 }
 
 bool looks_like_netscape_file(std::string_view text)
@@ -368,10 +366,13 @@ std::vector<BookmarkSource> find_bookmark_sources(std::string const& home, std::
                 continue;
             seen.push_back(key);
             if (html) {
-                std::ifstream file(entry, std::ios::binary);
                 char head[2048] = {};
-                file.read(head, sizeof head);
-                if (!looks_like_netscape_file(std::string_view(head, static_cast<std::size_t>(file.gcount()))))
+                std::size_t got = 0;
+                if (std::FILE* const file = platform::open_to_read(entry)) {
+                    got = std::fread(head, 1, sizeof head, file);
+                    std::fclose(file);
+                }
+                if (!looks_like_netscape_file(std::string_view(head, got)))
                     continue;
             }
             std::optional<std::size_t> const count = count_in(entry);

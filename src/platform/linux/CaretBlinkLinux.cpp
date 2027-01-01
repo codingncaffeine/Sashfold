@@ -4,12 +4,13 @@
 // order). The files are read at once; the portal is asked on a thread of
 // its own, so a desktop with no portal never holds the window up.
 
+#include "platform/ReadFile.h"
 #include "platform/linux/DBus.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
-#include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -44,9 +45,10 @@ std::string_view trimmed(std::string_view text)
 // One key of one section of an INI file (kdeglobals, settings.ini).
 std::optional<std::string> ini_value(std::string const& path, std::string_view section, std::string_view key)
 {
-    std::ifstream file(path);
-    if (!file)
+    std::optional<std::string> text_of_file = read_file(path);
+    if (!text_of_file)
         return std::nullopt;
+    std::istringstream file(std::move(*text_of_file));
     std::string line;
     bool in_section = false;
     while (std::getline(file, line)) {

@@ -1,13 +1,16 @@
 #include "platform/linux/Doorkeeper.h"
 
 #include "platform/Confine.h"
+#include "platform/linux/FileChooserPortal.h"
 #include "platform/linux/PulseConnection.h"
+#include "platform/linux/SecretPlaces.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -22,6 +25,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -31,7 +35,7 @@ namespace {
 
 int g_keeper = -1;
 
-constexpr std::size_t longest_request = 1024; // a kind and a host's name
+constexpr std::size_t longest_request = 4097; // a kind and a path
 
 // One message with at most one descriptor beside it.
 bool send_one(int socket, std::span<std::uint8_t const> bytes, int file)
@@ -109,6 +113,67 @@ std::string display_path()
         return path;
     char const* const runtime = std::getenv("XDG_RUNTIME_DIR");
     return runtime != nullptr && *runtime ? std::string(runtime) + "/" + path : std::string();
+}
+
+// --- Files -----------------------------------------------------------------------
+
+// What the reader picked in the desktop's dialog, as the desktop said it.
+std::mutex g_picked_lock;
+std::vector<std::string> g_picked;
+
+void note_picked(dbus::Message const& message)
+{
+    if (message.type != dbus::MessageType::Signal || message.interface != "org.freedesktop.portal.Request" || message.member != "Response")
+        return;
+    for (std::string const& path : paths_chosen(message)) {
+        std::error_code error;
+        std::filesystem::path const whole = std::filesystem::canonical(path, error);
+        std::lock_guard const lock(g_picked_lock);
+        if (!error && g_picked.size() < 65536)
+            g_picked.push_back(whole.string());
+    }
+}
+
+// Judged by where the opened file really is, not by what it was asked for as.
+bool may_be_read(std::string const& path)
+{
+    std::vector<std::string> const places = secret_places();
+    bool const of_a_home = [&] {
+        for (char const* const name : { "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME" }) {
+            char const* const folder = std::getenv(name);
+            std::error_code error;
+            if (folder != nullptr && *folder == '/' && is_under(path, std::filesystem::weakly_canonical(folder, error).string()))
+                return true;
+        }
+        return false;
+    }();
+    if (!of_a_home)
+        return false; // the browser opens what it may of the rest itself
+    auto const secret = [&](std::string const& one) {
+        return std::any_of(places.begin(), places.end(), [&](std::string const& place) { return is_under(one, place); });
+    };
+    if (!secret(path) || is_bookmarks_of_a_browser(path))
+        return true;
+    // A folder picked gives what is under it only when it is itself in such a
+    // place: whoever picks their whole home folder did not mean their keys.
+    std::lock_guard const lock(g_picked_lock);
+    return std::any_of(g_picked.begin(), g_picked.end(), [&](std::string const& picked) { return secret(picked) && is_under(path, picked); });
+}
+
+void fetch_file(std::string const& path, int socket)
+{
+    int file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+    struct stat what {};
+    char real[4097];
+    ssize_t length = -1;
+    if (file >= 0 && ::fstat(file, &what) == 0 && S_ISREG(what.st_mode))
+        length = ::readlink(("/proc/self/fd/" + std::to_string(file)).c_str(), real, sizeof real);
+    bool const given = length > 0 && static_cast<std::size_t>(length) < sizeof real && may_be_read(std::string(real, static_cast<std::size_t>(length)));
+    std::uint8_t const word = given ? 'y' : 'n';
+    send_one(socket, { &word, 1 }, given ? file : -1);
+    if (file >= 0)
+        ::close(file);
+    ::close(socket);
 }
 
 // --- The buses -------------------------------------------------------------------
@@ -206,6 +271,8 @@ void carry(Door kind, int socket)
     std::thread hearing([&] {
         for (;;) {
             std::optional<dbus::Message> const message = bus->receive(-1, over[0]);
+            if (message && kind == Door::SessionBus)
+                note_picked(*message); // before the browser hears of it
             if (message ? !tell(*message) : true)
                 break;
         }
@@ -343,6 +410,11 @@ void look_up(std::string const& host, bool canonical_name, int socket)
                 std::thread(look_up, std::move(host), request[1] == 'c', socket).detach();
                 continue;
             }
+            if (door == Door::File && length > 1) {
+                std::string path(reinterpret_cast<char const*>(request) + 1, static_cast<std::size_t>(length) - 1);
+                std::thread(fetch_file, std::move(path), socket).detach();
+                continue;
+            }
         } catch (std::exception const&) { // no thread to be had
             ::close(socket);
             continue;
@@ -443,16 +515,30 @@ bool split_off()
 
 bool there() { return g_keeper >= 0; }
 
-int open(Door door)
+namespace {
+
+// The one descriptor an answer brings.
+int handed_over(int socket)
 {
-    int const socket = ask(door, {});
-    if (socket < 0 || door == Door::SessionBus || door == Door::AccessibilityBus)
-        return socket;
     std::uint8_t word = 0;
     std::vector<int> files;
     receive_with_files(socket, { &word, 1 }, files, 1);
     ::close(socket);
     return files.empty() ? -1 : files[0];
+}
+
+}
+
+int open(Door door)
+{
+    int const socket = ask(door, {});
+    return socket < 0 || door == Door::SessionBus || door == Door::AccessibilityBus ? socket : handed_over(socket);
+}
+
+int open_file(std::string const& path)
+{
+    int const socket = path.find('\0') == std::string::npos ? ask(Door::File, path) : -1;
+    return socket < 0 ? -1 : handed_over(socket);
 }
 
 std::optional<Found> addresses_of(std::string const& host, bool canonical_name)

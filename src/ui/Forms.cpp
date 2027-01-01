@@ -7,6 +7,7 @@
 #include "dom/Dom.h"
 #include "dom/Forms.h"
 #include "html/DocumentBase.h"
+#include "platform/ReadFile.h"
 
 namespace sashfold::ui {
 
@@ -322,8 +323,7 @@ std::optional<FormSubmission> form_submission(dom::Element const& form, dom::Ele
             field.value.clear();
             if (field.path.empty())
                 continue;
-            std::ifstream file(field.path, std::ios::binary);
-            field.value.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+            field.value = platform::read_file(field.path).value_or(std::string());
         }
         std::string const boundary = multipart_boundary_for(with_files);
         text = multipart_form(with_files, boundary);

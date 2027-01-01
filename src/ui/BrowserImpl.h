@@ -6360,6 +6360,7 @@ struct Browser::Impl {
 
     // A chosen file as the file system has it now.
     static dom::forms::ChosenFile chosen_file(std::string const& path);
+    static bool can_be_read(std::string const& path); // a folder, or a file that opens
 
     // --- Text fields: the selection, typing, the clipboard ----------------------------
 

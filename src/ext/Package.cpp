@@ -1,6 +1,7 @@
 #include "ext/Package.h"
 
 #include "ext/XpiSignature.h"
+#include "platform/ReadFile.h"
 
 #include "core/Base64.h"
 #include "crypto/Rsa.h"
@@ -28,10 +29,10 @@ std::optional<std::vector<std::uint8_t>> file_bytes(std::filesystem::path const&
     std::uintmax_t const size = std::filesystem::file_size(path, error);
     if (error || size > max_size)
         return std::nullopt;
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
+    std::optional<std::string> const text = platform::read_file(path, max_size);
+    if (!text)
         return std::nullopt;
-    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    return std::vector<std::uint8_t>(text->begin(), text->end());
 }
 
 std::string letters_of(std::span<std::uint8_t const> sixteen)

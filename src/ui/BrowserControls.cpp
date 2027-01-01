@@ -1,5 +1,7 @@
 #include "ui/BrowserImpl.h"
 
+#include "platform/ReadFile.h"
+
 namespace sashfold::ui {
 
 void Browser::Impl::restyle_control(dom::Element const& control)
@@ -296,7 +298,7 @@ bool Browser::Impl::hear_chooser()
     return true;
 }
 
-void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::string> const& paths)
+void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::string> const& named)
 {
     Tab* holder = nullptr;
     for (Tab& tab : tabs) {
@@ -311,6 +313,14 @@ void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::s
     dom::Element& target = const_cast<dom::Element&>(*control);
     bindings::Realm* const realm = tab.realm ? realm_for(tab, *control) : nullptr;
     script_started = std::chrono::steady_clock::now();
+    // One that cannot be read would reach the site as an empty file.
+    std::vector<std::string> paths;
+    for (std::string const& path : named) {
+        if (can_be_read(path))
+            paths.push_back(path);
+        else
+            say_status(tab, "The file cannot be read: " + std::filesystem::path(path).filename().string());
+    }
     if (paths.empty()) {
         if (realm)
             realm->dispatch_event(&target, "cancel", bindings::Realm::EventInit { true, false, false });
@@ -326,7 +336,7 @@ void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::s
             // A folder (webkitdirectory): its files, under it.
             for (auto it = std::filesystem::recursive_directory_iterator(at, std::filesystem::directory_options::skip_permission_denied, error);
                  !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-                if (!it->is_regular_file(error))
+                if (!it->is_regular_file(error) || !can_be_read(it->path().string()))
                     continue;
                 dom::forms::ChosenFile file = chosen_file(it->path().string());
                 file.relative = (at.filename() / std::filesystem::relative(it->path(), at, error)).generic_string();
@@ -349,6 +359,19 @@ void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::s
         realm->dispatch_event(&target, "change", bindings::Realm::EventInit { true, false, false });
     }
     ensure_fresh(tab);
+}
+
+bool Browser::Impl::can_be_read(std::string const& path)
+{
+    std::error_code error;
+    std::filesystem::file_status const what = std::filesystem::status(path, error);
+    if (std::filesystem::is_directory(what))
+        return true;
+    std::FILE* const file = std::filesystem::is_regular_file(what) ? platform::open_to_read(path) : nullptr;
+    if (file == nullptr)
+        return false;
+    std::fclose(file);
+    return true;
 }
 
 dom::forms::ChosenFile Browser::Impl::chosen_file(std::string const& path)

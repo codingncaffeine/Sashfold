@@ -334,7 +334,7 @@ std::vector<dom::forms::ChosenFile> Browser::Impl::files_of_uri_list(std::string
             continue;
         if (std::optional<std::string> const path = platform::path_of_file_uri(line)) {
             std::error_code error;
-            if (std::filesystem::is_regular_file(*path, error))
+            if (std::filesystem::is_regular_file(*path, error) && can_be_read(*path))
                 files.push_back(chosen_file(*path));
         }
     }

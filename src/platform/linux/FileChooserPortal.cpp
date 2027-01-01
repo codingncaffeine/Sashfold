@@ -4,6 +4,7 @@
 // with their own dialogs.
 #include "platform/FileChooser.h"
 #include "platform/linux/DBus.h"
+#include "platform/linux/FileChooserPortal.h"
 
 #include <atomic>
 #include <chrono>
@@ -289,35 +290,7 @@ private:
             }
             if (message->type != dbus::MessageType::Signal || message->member != "Response" || message->path != request_path)
                 continue;
-            dbus::Reader reader(message->body);
-            std::optional<std::uint32_t> const response = reader.uint32();
-            std::vector<std::string> paths;
-            if (response && *response == 0) {
-                std::optional<std::uint32_t> const length = reader.uint32();
-                if (length && reader.align(8)) {
-                    std::size_t const end = reader.position() + *length;
-                    while (reader.position() < end && !reader.failed()) {
-                        reader.align(8);
-                        std::optional<std::string> const key = reader.string();
-                        std::optional<std::string> const type = reader.signature();
-                        if (!key || !type)
-                            break;
-                        if (*key == "uris" && *type == "as") {
-                            if (std::optional<std::vector<std::string>> const uris = reader.string_array()) {
-                                for (std::string const& uri : *uris) {
-                                    if (std::optional<std::string> path = path_of_file_uri(uri))
-                                        paths.push_back(std::move(*path));
-                                }
-                            }
-                        } else {
-                            std::size_t at = 0;
-                            if (!skip_value(reader, *type, at))
-                                break;
-                        }
-                    }
-                }
-            }
-            finish(std::move(paths));
+            finish(paths_chosen(*message));
             return;
         }
     }
@@ -331,6 +304,39 @@ private:
     bool m_taken = false;
 };
 
+}
+
+std::vector<std::string> paths_chosen(dbus::Message const& response_message)
+{
+    dbus::Reader reader(response_message.body);
+    std::optional<std::uint32_t> const response = reader.uint32();
+    std::vector<std::string> paths;
+    if (response && *response == 0) {
+        std::optional<std::uint32_t> const length = reader.uint32();
+        if (length && reader.align(8)) {
+            std::size_t const end = reader.position() + *length;
+            while (reader.position() < end && !reader.failed()) {
+                reader.align(8);
+                std::optional<std::string> const key = reader.string();
+                std::optional<std::string> const type = reader.signature();
+                if (!key || !type)
+                    break;
+                if (*key == "uris" && *type == "as") {
+                    if (std::optional<std::vector<std::string>> const uris = reader.string_array()) {
+                        for (std::string const& uri : *uris) {
+                            if (std::optional<std::string> path = path_of_file_uri(uri))
+                                paths.push_back(std::move(*path));
+                        }
+                    }
+                } else {
+                    std::size_t at = 0;
+                    if (!skip_value(reader, *type, at))
+                        break;
+                }
+            }
+        }
+    }
+    return paths;
 }
 
 std::unique_ptr<FileChooser> open_file_chooser(FileChoice choice, std::function<void()> wake)

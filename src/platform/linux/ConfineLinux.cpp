@@ -7,6 +7,7 @@
 // through another machine's table — 32-bit calls on x86-64, the x32 table —
 // is refused whatever it is, since the filter could not tell what it was.
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <set>
 #include <string>
 #include <unistd.h>
 #include <utility>
@@ -248,10 +250,9 @@ bool keep_to_the_network(std::string* why_not)
 
 // Landlock: a set of rules the process takes on for itself, which name the
 // kinds of access it gives up everywhere and the folders under which it
-// keeps them. Only the kinds that change the file system are named, so
-// reading stays what it was. The numbers and layouts below are the
-// kernel's own (linux/landlock.h), spelled here so that a machine whose
-// headers are older than its kernel builds the same browser.
+// keeps them. The writes are one set and the reads another. The numbers and
+// layouts below are the kernel's own (linux/landlock.h), spelled here so that
+// a machine whose headers are older than its kernel builds the same browser.
 namespace {
 
 constexpr long call_create_ruleset = 444;
@@ -263,6 +264,7 @@ constexpr std::uint32_t rule_path_beneath = 1;
 constexpr std::uint32_t every_thread = 1u << 3; // Linux 7.0 on
 
 constexpr std::uint64_t write_file = 1ull << 1;
+constexpr std::uint64_t read_file = 1ull << 2;
 constexpr std::uint64_t remove_dir = 1ull << 4;
 constexpr std::uint64_t remove_file = 1ull << 5;
 constexpr std::uint64_t make_char = 1ull << 6;
@@ -302,6 +304,95 @@ std::size_t threads_running()
     return count;
 }
 
+}
+
+namespace {
+
+bool take_on(int ruleset, std::string* why_not)
+{
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+        return said(why_not, std::string("the kernel refused no-new-privileges: ") + std::strerror(errno));
+    // Every thread at once where the kernel can. Where it cannot, the rules
+    // go on the asking thread and on those it makes afterwards — which is
+    // all of them only when it is the one thread there is.
+    if (syscall(call_restrict_self, ruleset, every_thread) == 0)
+        return true;
+    if (errno != EINVAL)
+        return said(why_not, std::string("the kernel refused to take the rules on: ") + std::strerror(errno));
+    if (threads_running() != 1)
+        return said(why_not, "this kernel gives the rules to one thread at a time, and others are already running");
+    if (syscall(call_restrict_self, ruleset, 0) != 0)
+        return said(why_not, std::string("the kernel refused to take the rules on: ") + std::strerror(errno));
+    return true;
+}
+
+}
+
+bool keep_from_reading(std::vector<std::string> const& places, std::vector<std::string> const& kept, std::string* why_not)
+{
+    long const version = syscall(call_create_ruleset, nullptr, 0, ask_version);
+    if (version < 1)
+        return said(why_not, std::string("this kernel has no rule for it (Landlock): ") + std::strerror(errno));
+    // Once any rules are taken on, a file is renamed into another folder only
+    // where they all say so: this set says so everywhere.
+    std::uint64_t const moving = version >= 2 ? refer : 0;
+    RulesetAttributes const attributes { read_file | moving };
+    int const ruleset = static_cast<int>(syscall(call_create_ruleset, &attributes, sizeof attributes, 0));
+    if (ruleset < 0)
+        return said(why_not, std::string("the kernel refused the rules: ") + std::strerror(errno));
+    struct Closed {
+        int fd;
+        ~Closed() { close(fd); }
+    } const closed { ruleset };
+    // (A link is not followed: what it leads to is judged where it is.)
+    auto const allow = [&](std::string const& path, std::uint64_t access, int follow) {
+        int const fd = open(path.c_str(), O_PATH | O_CLOEXEC | follow);
+        if (fd < 0)
+            return false;
+        struct stat what {};
+        bool added = fstat(fd, &what) == 0 && !S_ISLNK(what.st_mode);
+        if (added) {
+            PathBeneath const rule { S_ISDIR(what.st_mode) ? access : access & read_file, fd };
+            added = syscall(call_add_rule, ruleset, rule_path_beneath, &rule, 0) == 0;
+        }
+        close(fd);
+        return added;
+    };
+    if (moving != 0 && !allow("/", moving, 0))
+        return said(why_not, std::string("the kernel refused a rule: ") + std::strerror(errno));
+    // The rules can only allow. So everything beside a place is allowed, in
+    // each of the folders on the way down to it.
+    auto const open_up = [&](auto const& self, std::string const& folder) -> void {
+        std::set<std::string> names;
+        if (DIR* const entries = opendir(folder.empty() ? "/" : folder.c_str())) {
+            while (dirent const* const entry = readdir(entries))
+                names.insert(entry->d_name);
+            closedir(entries);
+        }
+        for (std::string const& place : places) { // a folder that cannot be listed
+            if (place.size() > folder.size() + 1 && place.starts_with(folder + "/"))
+                names.insert(place.substr(folder.size() + 1, place.find('/', folder.size() + 1) - folder.size() - 1));
+        }
+        for (std::string const& name : names) {
+            if (name == "." || name == "..")
+                continue;
+            std::string const path = folder + "/" + name;
+            bool const is_one = std::find(places.begin(), places.end(), path) != places.end();
+            bool const leads_to_one = std::any_of(places.begin(), places.end(), [&](std::string const& place) { return place.starts_with(path + "/"); });
+            if (is_one)
+                continue;
+            if (leads_to_one)
+                self(self, path);
+            else
+                allow(path, read_file | moving, O_NOFOLLOW);
+        }
+    };
+    open_up(open_up, "");
+    for (std::string const& path : kept) {
+        if (!allow(path, read_file | moving, 0))
+            return said(why_not, path + " cannot be kept readable: " + std::strerror(errno));
+    }
+    return take_on(ruleset, why_not);
 }
 
 bool keep_writes_to(std::vector<std::string> const& folders, std::string* why_not) { return keep_writes_to(folders, {}, why_not); }
@@ -362,20 +453,7 @@ bool keep_writes_to(std::vector<std::string> const& folders, std::vector<std::st
         closedir(devices);
     }
 
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
-        return said(why_not, std::string("the kernel refused no-new-privileges: ") + std::strerror(errno));
-    // Every thread at once where the kernel can. Where it cannot, the rules
-    // go on the asking thread and on those it makes afterwards — which is
-    // all of them only when it is the one thread there is.
-    if (syscall(call_restrict_self, ruleset, every_thread) == 0)
-        return true;
-    if (errno != EINVAL)
-        return said(why_not, std::string("the kernel refused to take the rules on: ") + std::strerror(errno));
-    if (threads_running() != 1)
-        return said(why_not, "this kernel gives the rules to one thread at a time, and others are already running");
-    if (syscall(call_restrict_self, ruleset, 0) != 0)
-        return said(why_not, std::string("the kernel refused to take the rules on: ") + std::strerror(errno));
-    return true;
+    return take_on(ruleset, why_not);
 }
 
 }

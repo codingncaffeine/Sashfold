@@ -5,6 +5,8 @@
 
 #include "platform/Confine.h"
 #include "platform/linux/Doorkeeper.h"
+#include "platform/ReadFile.h"
+#include "platform/linux/SecretPlaces.h"
 
 #include <cerrno>
 #include <chrono>
@@ -151,6 +153,38 @@ int confined()
         return 15;
     if (doorkeeper::open(Door::Display) != -1) // none is running there
         return 16;
+    // Files: HOME is a folder of the test's own.
+    std::string const home = std::getenv("HOME");
+    if (!keep_from_reading(secret_places(), {}))
+        return 17;
+    std::ofstream(home + "/made-later") << "later";
+    if (std::ifstream(home + "/made-later") || read_file(home + "/made-later") != "later")
+        return 18;
+    if (read_file(home + "/made-later", 3)) // more than was asked for
+        return 19;
+    if (read_file(home + "/.ssh/id") || read_file(home + "/.ssh/picked") || read_file(home + "/link") || read_file(home + "/.ssh/../.ssh/id"))
+        return 30;
+    if (doorkeeper::open_file("/etc/passwd") != -1 || doorkeeper::open_file("/proc/self/environ") != -1 || doorkeeper::open_file(home) != -1)
+        return 31;
+    // Another browser's bookmarks are for bringing in; its cookies are not.
+    if (read_file(home + "/.config/chromium/Default/Bookmarks") != "bookmarks" || read_file(home + "/.config/chromium/Default/Cookies"))
+        return 32;
+    if (read_file(home + "/.mozilla/firefox/one.default/bookmarkbackups/b.jsonlz4") != "backup" || read_file(home + "/.mozilla/firefox/one.default/key4.db"))
+        return 33;
+    // What the desktop's dialog says was picked, and nothing beside it.
+    std::unique_ptr<dbus::Connection> const bus = dbus::Connection::open(*dbus::session_bus_address());
+    if (!bus)
+        return 34;
+    bus->send(match_of("type='signal',interface='org.freedesktop.portal.Request'"));
+    bool heard_pick = false;
+    for (int tries = 0; tries < 100 && !heard_pick; ++tries) {
+        std::optional<dbus::Message> const message = bus->receive(100);
+        heard_pick = message && message->member == "Response";
+    }
+    if (!heard_pick)
+        return 35;
+    if (read_file(home + "/.ssh/picked") != "picked" || read_file(home + "/.ssh/id"))
+        return 36;
     return 0;
 }
 
@@ -203,6 +237,48 @@ void test_confined()
         CHECK(::bind(listener, reinterpret_cast<sockaddr const*>(&name_of_server), sizeof name_of_server) == 0 && ::listen(listener, 1) == 0);
         ::setenv("PULSE_SERVER", ("unix:" + server).c_str(), 1);
         ::setenv("WAYLAND_DISPLAY", (folder / "no-display").c_str(), 1);
+        std::filesystem::path const home = std::filesystem::canonical(folder) / "home";
+        auto const put = [&](char const* file, char const* text) {
+            std::filesystem::create_directories((home / file).parent_path(), error);
+            std::ofstream(home / file) << text;
+        };
+        put(".ssh/id", "key");
+        put(".ssh/picked", "picked");
+        put(".config/chromium/Default/Bookmarks", "bookmarks");
+        put(".config/chromium/Default/Cookies", "cookies");
+        put(".mozilla/firefox/one.default/bookmarkbackups/b.jsonlz4", "backup");
+        put(".mozilla/firefox/one.default/key4.db", "keys");
+        std::filesystem::create_symlink(home / ".ssh/id", home / "link", error);
+        ::setenv("HOME", home.c_str(), 1);
+        ::unsetenv("XDG_CONFIG_HOME");
+        ::unsetenv("XDG_DATA_HOME");
+        // The desktop, which says over and over that one file was picked (and
+        // the home folder, which gives nothing in the secret places).
+        pid_t const desktop = ::fork();
+        if (desktop == 0) {
+            std::unique_ptr<dbus::Connection> const bus = dbus::Connection::open(*dbus::session_bus_address());
+            dbus::Message said;
+            said.type = dbus::MessageType::Signal;
+            said.path = "/org/freedesktop/portal/desktop/request/1/x";
+            said.interface = "org.freedesktop.portal.Request";
+            said.member = "Response";
+            said.signature = "ua{sv}";
+            dbus::Writer body;
+            body.uint32(0);
+            body.array(8, [&] {
+                body.align(8);
+                body.string("uris");
+                body.signature("as");
+                body.array(4, [&] {
+                    body.string("file://" + home.string() + "/.ssh/picked");
+                    body.string("file://" + home.string());
+                });
+            });
+            said.body = body.take();
+            while (bus && bus->send(dbus::Message(said)) != 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            ::_exit(0);
+        }
         pid_t const child = ::fork();
         if (child == 0)
             ::_exit(confined());
@@ -212,6 +288,8 @@ void test_confined()
             ::_exit(::write(come, "s", 1) == 1 ? 0 : 1);
         }
         CHECK_EQ(exit_code_of(child), 0);
+        ::kill(desktop, SIGKILL);
+        ::waitpid(desktop, nullptr, 0);
         ::kill(speaker, SIGKILL);
         ::waitpid(speaker, nullptr, 0);
         ::close(listener);
