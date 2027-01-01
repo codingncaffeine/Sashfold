@@ -1055,6 +1055,60 @@ int main(int argc, char** argv)
                 CHECK_EQ(store.bus().take(caller).size(), std::size_t { 5 });
                 CHECK(store.bus().take(caller).empty()); // taken once
             }
+            // --- What its scripts in pages of the web may ask -------------------
+            {
+                Bus& bus = store.bus();
+                Context scripted;
+                scripted.extension = sample_id;
+                scripted.kind = ContextKind::Content;
+                scripted.tab = 5;
+                scripted.url = "https://example.org/";
+                std::uint64_t const in_page = bus.join(scripted, nullptr);
+                scripted.user_script = true;
+                std::uint64_t const users = bus.join(scripted, nullptr);
+                std::string const no_storage = "Access to storage is not allowed from this context.";
+                // The session's area is the extension's own parts' alone until
+                // one of them says otherwise, and its changes are told so too.
+                CHECK(answer_call(store, caller, "storage.set", R"({"area":"session","items":[["key","\"kept\""]]})").error.empty());
+                for (char const* const verb : { "get", "set", "remove", "clear", "bytes" })
+                    CHECK_EQ(answer_call(store, in_page, "storage." + std::string(verb), R"({"area":"session","keys":null,"items":[]})").error, no_storage);
+                CHECK(bus.take(in_page).empty());
+                CHECK_EQ(answer_call(store, in_page, "storage.access", R"({"area":"session","level":"TRUSTED_AND_UNTRUSTED_CONTEXTS"})").error,
+                    std::string("Context cannot set the storage access level"));
+                CHECK(!answer_call(store, caller, "storage.access", R"({"area":"session","level":"EVERYONE"})").error.empty());
+                CHECK_EQ(answer_call(store, in_page, "storage.get", R"({"area":"session","keys":null})").error, no_storage);
+                CHECK(answer_call(store, caller, "storage.access", R"({"area":"session","level":"TRUSTED_AND_UNTRUSTED_CONTEXTS"})").error.empty());
+                CHECK(answer_call(store, in_page, "storage.get", R"({"area":"session","keys":["key"]})").json.find("kept") != std::string::npos);
+                CHECK(answer_call(store, caller, "storage.set", R"({"area":"session","items":[["key","\"again\""]]})").error.empty());
+                CHECK_EQ(bus.take(in_page).size(), std::size_t { 1 });
+                // What was said is still so at the next start.
+                CHECK(Storage(kept_in).open_to_pages("session"));
+                CHECK(Storage(kept_in).open_to_pages("local"));
+                CHECK(answer_call(store, caller, "storage.access", R"({"area":"session","level":"TRUSTED_CONTEXTS"})").error.empty());
+                // The other areas are open until they are closed.
+                CHECK(answer_call(store, in_page, "storage.get", R"({"area":"local","keys":null})").error.empty());
+                CHECK(answer_call(store, caller, "storage.access", R"({"area":"local","level":"TRUSTED_CONTEXTS"})").error.empty());
+                CHECK_EQ(answer_call(store, in_page, "storage.get", R"({"area":"local","keys":null})").error, no_storage);
+                CHECK(!Storage(kept_in).open_to_pages("local"));
+                CHECK(answer_call(store, caller, "storage.access", R"({"area":"local","level":"TRUSTED_AND_UNTRUSTED_CONTEXTS"})").error.empty());
+                // A user script has no storage at all, and hears of none.
+                CHECK_EQ(answer_call(store, users, "storage.get", R"({"area":"local","keys":null})").error, no_storage);
+                CHECK(bus.take(users).empty());
+                // The rest of the API is the extension's own parts', whatever
+                // the script in the page was given to call.
+                for (char const* const method : { "cookies.getAll", "webRequest.listen", "declarativeNetRequest.getDynamicRules", "management.getSelf",
+                         "management.uninstallSelf", "contextMenus.create", "scripting.registerContentScripts", "userScripts.register", "dns.resolve",
+                         "permissions.getAll", "runtime.getContexts", "tabs.sendMessage", "tabs.connect", "worker.listen", "runtime.connectNative" }) {
+                    std::string const refused = std::string(method) + " is not for a script in a page.";
+                    CHECK_EQ(answer_call(store, in_page, method, "{}").error, refused);
+                    CHECK_EQ(answer_call(store, users, method, "{}").error, refused);
+                }
+                CHECK(store.find(sample_id).has_value());
+                bus.leave(in_page);
+                bus.leave(users);
+                bus.take(caller);
+                bus.take(listener);
+            }
             // What is no area, no method, no arguments, no extension.
             CHECK(!answer_call(store, caller, "storage.get", R"({"area":"elsewhere"})").error.empty());
             CHECK_EQ(answer_call(store, caller, "tabs.query", "{}").error, std::string("tabs.query is not supported yet."));

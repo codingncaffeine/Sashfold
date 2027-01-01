@@ -77,6 +77,12 @@ Storage::Storage(std::string file)
                 (*into)[member.first] = member.second.as_string();
         }
     }
+    if (JsonValue const* const said = parsed->get("open_to_pages"); said && said->is_object()) {
+        for (JsonValue::Member const& member : said->as_object()) {
+            if (known_area(member.first) && member.second.is_bool())
+                m_open_to_pages[member.first] = member.second.as_bool();
+        }
+    }
 }
 
 bool Storage::known_area(std::string_view area)
@@ -111,6 +117,15 @@ void Storage::write() const
             out += json_string(key) + ": " + json_string(value);
         }
         out += first ? "}" : "\n  }";
+    }
+    if (!m_open_to_pages.empty()) {
+        out += ",\n  \"open_to_pages\": {";
+        bool first = true;
+        for (auto const& [name, open] : m_open_to_pages) {
+            out += std::string(first ? "" : ", ") + json_string(name) + ": " + (open ? "true" : "false");
+            first = false;
+        }
+        out += "}";
     }
     out += "\n}\n";
     // Written whole beside its place and moved into it: a file half
@@ -147,6 +162,22 @@ std::map<std::string, std::string> Storage::get(std::string_view area, std::vect
             out.insert(*found);
     }
     return out;
+}
+
+bool Storage::open_to_pages(std::string_view area) const
+{
+    std::lock_guard lock(m_mutex);
+    auto const said = m_open_to_pages.find(area);
+    return said != m_open_to_pages.end() ? said->second : area != "session";
+}
+
+void Storage::set_open_to_pages(std::string_view area, bool open)
+{
+    std::lock_guard lock(m_mutex);
+    if (auto const said = m_open_to_pages.find(area); said != m_open_to_pages.end() && said->second == open)
+        return; // said at every start of the extension, as a rule
+    m_open_to_pages.insert_or_assign(std::string(area), open);
+    write();
 }
 
 bool Storage::unlimited_known() const

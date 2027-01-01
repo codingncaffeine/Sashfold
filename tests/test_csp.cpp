@@ -376,6 +376,14 @@ void test_report_only_and_messages()
     // An extension's own files are not for a policy to refuse.
     CHECK(!enforced.request_refusal(ResourceKind::Xhr, url_of("moz-extension://6dc7fce7-726b-4ab6-8d4a-79c14b54a1e8/core.wasm"), false).has_value());
     CHECK(!enforced.request_refusal(ResourceKind::Script, url_of("chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/a.js"), false).has_value());
+    // An extension's own page is held to its policy for what is another extension's.
+    {
+        ContentSecurityPolicy own(url_of("chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/page.html"));
+        own.add_header("script-src 'self'; connect-src 'none'", false);
+        CHECK(!own.request_refusal(ResourceKind::Script, url_of("chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/a.js"), false).has_value());
+        CHECK(!own.request_refusal(ResourceKind::Xhr, url_of("chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/a.json"), false).has_value());
+        CHECK(own.request_refusal(ResourceKind::Script, url_of("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a.js"), false).has_value());
+    }
     CHECK(enforced_reports.has("Refused to connect to 'https://api.test/x'"));
     CHECK(enforced.inline_refusal(InlineKind::Script, {}, "alert(1)").has_value());
     CHECK(enforced_reports.has("Refused to execute inline script because it violates the following Content Security Policy "

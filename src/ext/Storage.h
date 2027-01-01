@@ -12,6 +12,7 @@
 // threads of their own and share one of these.
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -43,6 +44,13 @@ public:
     // the whole area's for no keys.
     std::size_t bytes_in_use(std::string_view area, std::vector<std::string> const* keys) const;
 
+    // Whether the extension's scripts in pages of the web may use the area.
+    // Until the extension says (storage.<area>.setAccessLevel) they may not use
+    // `session`, where what is kept unlocked is kept, and may the others. What
+    // it says is written down with the values.
+    bool open_to_pages(std::string_view area) const;
+    void set_open_to_pages(std::string_view area, bool open);
+
     // An extension whose manifest asks for "unlimitedStorage" keeps as
     // much in its local area as it likes, as both stores have it. Whether
     // that has been said yet, and the saying.
@@ -68,6 +76,7 @@ private:
     Area m_local;
     Area m_sync;
     Area m_session;
+    std::map<std::string, bool, std::less<>> m_open_to_pages; // by area, where it was said
 };
 
 }

@@ -105,9 +105,15 @@ int main(int argc, char** argv)
     CHECK(events.find("{\"type\":\"port.message\",\"port\":" + std::to_string(port) + ",\"message\":{\"echo\":{\"hello\":[1,\"two\"]},\"arguments\":[\""
             + origin + "\"]}}")
         != std::string::npos);
+    // Another part of the extension, or of another one, has no say over it.
+    std::uint64_t const stranger = bus.join(page, nullptr);
+    answer_call(store, stranger, "port.post", "{\"port\":" + std::to_string(port) + R"(,"message":"\"stranger\""})");
+    answer_call(store, stranger, "port.disconnect", "{\"port\":" + std::to_string(port) + "}");
+    CHECK(store.native_ports().owns(port));
     // A second message on the same port, to the same program.
     CHECK(call("port.post", "{\"port\":" + std::to_string(port) + R"(,"message":"\"again\""})").error.empty());
     events = heard(bus, caller, "again");
+    CHECK(events.find("stranger") == std::string::npos);
     CHECK(events.find("\"message\":{\"echo\":\"again\"") != std::string::npos);
     // What is no JSON ends the port, as a host that went away does.
     CHECK(call("port.post", "{\"port\":" + std::to_string(port) + R"(,"message":"{\"garbage\":true}"})").error.empty());

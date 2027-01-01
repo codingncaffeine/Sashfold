@@ -66,6 +66,8 @@ public:
     ApiAnswer send_once(Context const& caller, Loaded const& extension, std::string_view name, std::string_view message_json);
 
     bool owns(std::uint64_t port);
+    // Whether it is a port that context opened: no other may use it.
+    bool opened_by(std::uint64_t port, std::uint64_t context);
     // What the extension posts to a port goes to the host.
     void post(std::uint64_t port, std::string_view message_json);
     // The extension closed the port, or the context that held it went.

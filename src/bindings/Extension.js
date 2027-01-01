@@ -1290,7 +1290,12 @@ function makeArea(area)
         getKeys: method(function () {
             return ask("storage.get", { area, keys: null }).then(function (found) { return ObjectKeys(found); });
         }),
-        setAccessLevel: method(function () {}),
+        setAccessLevel: method(function (options) {
+            const level = options !== null && typeof options === "object" ? options.accessLevel : undefined;
+            if (level !== "TRUSTED_CONTEXTS" && level !== "TRUSTED_AND_UNTRUSTED_CONTEXTS")
+                throw new TypeError_("storage." + area + ".setAccessLevel: accessLevel must be TRUSTED_CONTEXTS or TRUSTED_AND_UNTRUSTED_CONTEXTS");
+            return ask("storage.access", { area, level }).then(function () {});
+        }),
         onChanged: changed.event,
     };
 }

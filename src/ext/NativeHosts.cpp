@@ -399,6 +399,13 @@ bool NativePorts::owns(std::uint64_t port)
     return m_ports.contains(port);
 }
 
+bool NativePorts::opened_by(std::uint64_t port, std::uint64_t context)
+{
+    std::lock_guard const lock(m_mutex);
+    auto const found = m_ports.find(port);
+    return found != m_ports.end() && found->second->context == context;
+}
+
 void NativePorts::post(std::uint64_t port, std::string_view message_json)
 {
     std::shared_ptr<Running> running;

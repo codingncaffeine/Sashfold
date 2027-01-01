@@ -54,9 +54,14 @@ std::string replaced_json(Storage::Replaced const& replaced)
     return out + "}";
 }
 
-// The changes to an area, told to every part of the extension: each key
+// A script of the extension's in a page of the web, or a user script: it runs
+// in a process with the page, and is believed no further than it must be.
+bool in_a_page(Context const& context) { return context.kind == ContextKind::Content || context.user_script; }
+
+// The changes to an area, told to every part of the extension that
+// may read it: each key
 // with the JSON its value had and has, null for none.
-void tell_of_changes(Bus& bus, std::string_view extension, std::string_view area, Storage::Replaced const& replaced,
+void tell_of_changes(Bus& bus, std::string_view extension, std::string_view area, bool open_to_pages, Storage::Replaced const& replaced,
     std::vector<std::pair<std::string, std::string>> const* stored)
 {
     std::string changes;
@@ -77,15 +82,30 @@ void tell_of_changes(Bus& bus, std::string_view extension, std::string_view area
     }
     if (changes.empty())
         return;
-    bus.post_all(extension, "{\"type\":\"storage\",\"area\":" + json_string(area) + ",\"changes\":{" + changes + "}}");
+    bus.post_all(extension, "{\"type\":\"storage\",\"area\":" + json_string(area) + ",\"changes\":{" + changes + "}}",
+        [open_to_pages](Context const& one) { return !in_a_page(one) || (open_to_pages && !one.user_script); });
 }
 
-ApiAnswer storage_call(Storage& storage, Bus& bus, std::string_view extension, std::string_view verb, JsonValue const& args)
+ApiAnswer storage_call(Storage& storage, Bus& bus, Context const& caller, std::string_view verb, JsonValue const& args)
 {
     JsonValue const* const named = args.get("area");
     std::string const area = named && named->is_string() ? named->as_string() : std::string();
     if (!Storage::known_area(area))
         return failed("There is no such storage area.");
+    std::string const& extension = caller.extension;
+    if (verb == "access") {
+        if (in_a_page(caller))
+            return failed("Context cannot set the storage access level");
+        JsonValue const* const level = args.get("level");
+        bool const open = level && level->is_string() && level->as_string() == "TRUSTED_AND_UNTRUSTED_CONTEXTS";
+        if (!open && !(level && level->is_string() && level->as_string() == "TRUSTED_CONTEXTS"))
+            return failed("The access level is TRUSTED_CONTEXTS or TRUSTED_AND_UNTRUSTED_CONTEXTS.");
+        storage.set_open_to_pages(area, open);
+        return ApiAnswer {};
+    }
+    bool const open_to_pages = storage.open_to_pages(area);
+    if (caller.user_script || (in_a_page(caller) && !open_to_pages))
+        return failed("Access to storage is not allowed from this context.");
     std::optional<std::vector<std::string>> const keys = keys_of(args);
     ApiAnswer answer;
     if (verb == "get") {
@@ -109,15 +129,15 @@ ApiAnswer storage_call(Storage& storage, Bus& bus, std::string_view extension, s
         if (!storage.set(area, items, replaced, error))
             return failed(std::move(error));
         answer.json = replaced_json(replaced);
-        tell_of_changes(bus, extension, area, replaced, &items);
+        tell_of_changes(bus, extension, area, open_to_pages, replaced, &items);
     } else if (verb == "remove") {
         Storage::Replaced const replaced = storage.remove(area, keys ? *keys : std::vector<std::string> {});
         answer.json = replaced_json(replaced);
-        tell_of_changes(bus, extension, area, replaced, nullptr);
+        tell_of_changes(bus, extension, area, open_to_pages, replaced, nullptr);
     } else if (verb == "clear") {
         Storage::Replaced const replaced = storage.clear(area);
         answer.json = replaced_json(replaced);
-        tell_of_changes(bus, extension, area, replaced, nullptr);
+        tell_of_changes(bus, extension, area, open_to_pages, replaced, nullptr);
     } else if (verb == "bytes") {
         answer.json = std::to_string(storage.bytes_in_use(area, keys ? &*keys : nullptr));
     } else {
@@ -820,6 +840,18 @@ std::string sender_json(Context const& context, std::string const& tab, bool chr
     return out + "}";
 }
 
+namespace {
+
+// All that a script in a page of the web may ask, whatever it was given to
+// call: a page that got hold of the script's world has this and no more.
+bool for_scripts_in_pages(std::string_view method)
+{
+    return method.starts_with("storage.") || method.starts_with("port.") || method == "runtime.sendMessage" || method == "runtime.respond"
+        || method == "runtime.decline" || method == "runtime.connect";
+}
+
+}
+
 ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view method, std::string_view args_json)
 {
     Bus& bus = store.bus();
@@ -836,6 +868,8 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         store.test_said(caller->extension, std::string(args_json));
         return ApiAnswer {};
     }
+    if (in_a_page(*caller) && !for_scripts_in_pages(method))
+        return failed(std::string(method) + " is not for a script in a page.");
     if (method.starts_with("storage.")) {
         std::shared_ptr<Storage> const storage = store.storage(caller->extension);
         if (!storage)
@@ -844,7 +878,7 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
             storage->set_unlimited(loaded && loaded->manifest.has_permission("unlimitedStorage"));
         }
-        return storage_call(*storage, bus, caller->extension, method.substr(8), *args);
+        return storage_call(*storage, bus, *caller, method.substr(8), *args);
     }
     // A port whose far end is a program on the computer, and the calls
     // that start one.
@@ -853,8 +887,6 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
         JsonValue const* const name = args->get("name");
         if (!loaded || !name || !name->is_string())
             return failed("Invalid native messaging host name specified.");
-        if (caller->kind == ContextKind::Content)
-            return failed(std::string(method) + " is not for a script in a page.");
         if (method == "runtime.connectNative")
             return store.native_ports().connect(*caller, *loaded, name->as_string());
         JsonValue const* const message = args->get("message");
@@ -863,7 +895,7 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
     if (method == "port.post" || method == "port.disconnect") {
         JsonValue const* const port = args->get("port");
         std::uint64_t const number = port && port->is_number() && port->as_number() >= 0 ? static_cast<std::uint64_t>(port->as_number()) : 0;
-        if (number != 0 && store.native_ports().owns(number)) {
+        if (number != 0 && store.native_ports().opened_by(number, caller_id)) {
             if (method == "port.post") {
                 JsonValue const* const message = args->get("message");
                 store.native_ports().post(number, message && message->is_string() ? message->as_string() : "null");
