@@ -63,6 +63,7 @@
 #include "text/SashfoldMono.h"
 #include "ui/PageCompositor.h"
 #include "ui/PageImages.h"
+#include "ui/PageNews.h"
 #include "ui/PdfViewer.h"
 #include "ui/Cosmetic.h"
 #include "ui/BookmarkSources.h"
@@ -1330,6 +1331,12 @@ struct Browser::Impl {
         std::vector<std::string> refused; // what to say of each
     };
 
+    // What the settings page says of the proxies.
+    struct ProxyWords {
+        bool overridden = false;
+        std::string system; // the system's servers, each by what it is for; empty: none
+    };
+
     // What an engine with a thread of its own is made from, on that thread.
     struct EngineSetup {
         Loader* loader = nullptr;
@@ -1394,8 +1401,7 @@ struct Browser::Impl {
         std::string shipped_theme_file;
         std::string theme_file_now;
         std::vector<std::string> system_languages;
-        net::ProxyConfig system_proxy;
-        std::optional<net::ProxyConfig> proxy_override;
+        ProxyWords proxy_words;
     };
 
     // The pages' engines each have a thread of their own: this shell's
@@ -1997,6 +2003,8 @@ struct Browser::Impl {
     // Settings that stand in place of the reader's while they are set: the
     // ones the browser was started with (--proxy).
     std::optional<net::ProxyConfig> proxy_override;
+    // What a page's own shell has of both: words for the settings page.
+    ProxyWords proxy_words;
     // Which extension's proxy settings were in force when last looked, and
     // what they were: what the extensions that listen are told a change of.
     std::string proxy_control_seen;
@@ -3500,7 +3508,14 @@ struct Browser::Impl {
     void say_status(Tab& tab, std::string words);
 
     // Every tab's page is told: a theme, a setting the pages keep a copy of.
+    // By message, where it is made of plain values; the jobs that are left
+    // hand over something of the window's own, and are to go.
+    void tell_pages(news::PageNews const& news);
     void tell_pages(std::function<void(Browser&)> const& job);
+    void tell_theme_presets();
+    void tell_containers();
+    void tell_proxy_words();
+    void hear_news(Browser& page, std::vector<std::uint8_t> const& bytes); // in the page
 
     // A tab's history with its pages' bytes, which only the engine holds:
     // what a closed tab keeps and a copied tab starts with.

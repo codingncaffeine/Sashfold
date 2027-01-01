@@ -645,12 +645,7 @@ void Browser::Impl::capture_rules_changed()
         if (!tab.engine && tab.realm)
             tab.realm->permissions_changed();
     }
-    tell_pages([](Browser& page) {
-        for (Tab const& tab : page.m_impl->tabs) {
-            if (tab.realm)
-                tab.realm->permissions_changed();
-        }
-    });
+    tell_pages(news::PermissionsChanged {});
     dirty.mark();
 }
 
@@ -662,12 +657,7 @@ void Browser::Impl::hear_capture()
         if (!tab.engine && tab.realm)
             tab.realm->capture_devices_changed();
     }
-    tell_pages([](Browser& page) {
-        for (Tab const& tab : page.m_impl->tabs) {
-            if (tab.realm)
-                tab.realm->capture_devices_changed();
-        }
-    });
+    tell_pages(news::CaptureDevicesChanged {});
 }
 
 void Browser::Impl::stop_recording(Tab& tab)
@@ -767,10 +757,7 @@ void Browser::Impl::set_notification_site(std::string const& site, std::optional
 
 void Browser::Impl::tell_notification_sites()
 {
-    tell_pages([sites = notification_sites, available = notifications_available](Browser& page) {
-        page.m_impl->notification_sites = sites;
-        page.m_impl->notifications_available = available;
-    });
+    tell_pages(news::Notifications { notification_sites, notifications_available });
 }
 
 void Browser::Impl::answer_page(Tab& tab, std::string const& site, std::string const& state)

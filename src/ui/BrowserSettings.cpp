@@ -203,10 +203,7 @@ void Browser::Impl::use_downloads_directory()
     downloads_directory = wanted;
     if (!engine_self)
         download_manager->set_directory(downloads_directory);
-    tell_pages([told = downloads_directory](Browser& page) {
-        page.m_impl->downloads_default = told;
-        page.m_impl->use_downloads_directory();
-    });
+    tell_pages(news::Place { news::Place::What::Downloads, downloads_directory });
 }
 
 std::string Browser::Impl::search_document(net::Url const& url, HistoryEntry& entry, std::size_t tab_index, bool own_page)
@@ -312,7 +309,7 @@ std::string Browser::Impl::remove_theme(std::string const& name)
     if (engine_self) {
         ask_shell([presets = theme_presets](Impl& shell, std::size_t) {
             shell.theme_presets = presets;
-            shell.tell_pages([presets](Browser& page) { page.set_theme_presets(presets); });
+            shell.tell_theme_presets();
         });
     }
     return "Removed the theme " + preset.name + ".";
@@ -343,7 +340,7 @@ void Browser::Impl::containers_set(std::vector<Browser::Container> now, std::str
     }
     tell_store_of_containers();
     tell_extensions_of_containers(before);
-    tell_pages([now = containers](Browser& page) { page.set_containers(now); });
+    tell_containers();
     refresh_hover();
     dirty.mark();
 }
@@ -671,19 +668,10 @@ std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& 
     }
     for (std::string const& tag : system_languages)
         content.system_languages += (content.system_languages.empty() ? "" : ", ") + tag;
-    content.proxy_overridden = proxy_override.has_value();
+    content.proxy_overridden = proxy_words.overridden;
     if (std::optional<ProxyControl> const control = proxy_control())
         content.proxy_extension = control->entry.name;
-    // What the system's proxy settings come to: each server by what it is for.
-    if (system_proxy.mode == net::ProxyConfig::Mode::Manual) {
-        auto const say = [&content](std::optional<net::ProxyServer> const& server, std::string_view what) {
-            if (server)
-                content.system_proxy += (content.system_proxy.empty() ? "" : ", ") + server->key() + " for " + std::string(what);
-        };
-        say(system_proxy.http, "http");
-        say(system_proxy.https, "https");
-        say(system_proxy.fallback, "the rest");
-    }
+    content.system_proxy = proxy_words.system;
     content.version = std::string(version_string);
     content.newer_version = newer_version;
     content.updates_available = updates_available;

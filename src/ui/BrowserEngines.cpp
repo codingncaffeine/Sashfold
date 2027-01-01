@@ -501,8 +501,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         page.shipped_theme_file = setup->shipped_theme_file;
         page.theme_file_now = setup->theme_file_now;
         page.system_languages = setup->system_languages;
-        page.system_proxy = setup->system_proxy;
-        page.proxy_override = setup->proxy_override;
+        page.proxy_words = setup->proxy_words;
         page.bookmarks_known = page.bookmarks.changes();
     }
     // No more pictures a second than a display shows.

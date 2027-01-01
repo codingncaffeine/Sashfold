@@ -897,7 +897,7 @@ std::optional<std::string> Browser::Impl::adopt_theme(std::string const& name, s
         if (engine_self) {
             ask_shell([preset = theme_presets.back()](Impl& shell, std::size_t) {
                 shell.theme_presets.push_back(preset);
-                shell.tell_pages([presets = shell.theme_presets](Browser& page) { page.set_theme_presets(presets); });
+                shell.tell_theme_presets();
             });
         }
     }

@@ -349,7 +349,7 @@ void Browser::Impl::set_devtools(bool open)
         devtools.resizing = false;
     }
     if (pages_in_engines) {
-        tell_pages([open](Browser& shell) { shell.m_impl->set_devtools(open); });
+        tell_pages(news::Devtools { open });
         dirty.mark();
         return;
     }
@@ -373,12 +373,7 @@ void Browser::Impl::share_devtools()
         if (shell.devtools.height == height)
             return;
         shell.devtools.height = height;
-        shell.tell_pages([height](Browser& page) {
-            if (page.m_impl->devtools.height == height)
-                return;
-            page.m_impl->devtools.height = height;
-            page.m_impl->dirty.mark();
-        });
+        shell.tell_pages(news::DevtoolsHeight { height });
     });
 }
 

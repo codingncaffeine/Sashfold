@@ -596,7 +596,7 @@ std::vector<std::string> Browser::Impl::storing_origins()
 void Browser::Impl::clear_session_storage()
 {
     if (pages_in_engines) {
-        tell_pages([](Browser& page) { page.m_impl->clear_session_storage(); });
+        tell_pages(news::ClearSessionStorage {});
         return;
     }
     std::lock_guard<std::mutex> const lock(bindings::storage_areas_mutex());

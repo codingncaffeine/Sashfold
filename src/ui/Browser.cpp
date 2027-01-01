@@ -207,8 +207,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->shipped_theme_file = shipped_theme_file;
         setup->theme_file_now = theme_file_now;
         setup->system_languages = system_languages;
-        setup->system_proxy = system_proxy;
-        setup->proxy_override = proxy_override;
+        setup->proxy_words = proxy_words;
         engine->threaded = true;
         engine->told_rect = rect;
         engine->told_scale = scale;
@@ -280,8 +279,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.shipped_theme_file = shipped_theme_file;
     page.theme_file_now = theme_file_now;
     page.system_languages = system_languages;
-    page.system_proxy = system_proxy;
-    page.proxy_override = proxy_override;
+    page.proxy_words = proxy_words;
     return engine;
 }
 
@@ -405,7 +403,7 @@ std::string Browser::palette_selection() const { return m_impl->palette_selectio
 void Browser::set_theme_presets(std::vector<ThemePreset> presets)
 {
     m_impl->theme_presets = std::move(presets);
-    m_impl->tell_pages([told = m_impl->theme_presets](Browser& page) { page.set_theme_presets(told); });
+    m_impl->tell_theme_presets();
 }
 std::optional<std::string> Browser::take_theme_request()
 {
@@ -428,18 +426,21 @@ void Browser::set_theme_files(std::string shipped, std::string now)
 void Browser::set_profile_folder(std::string folder)
 {
     m_impl->profile_folder = std::move(folder);
-    m_impl->tell_pages([told = m_impl->profile_folder](Browser& page) { page.set_profile_folder(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::Profile, m_impl->profile_folder });
 }
 void Browser::set_filter_lists(std::vector<std::pair<std::string, std::size_t>> lists, std::string folder)
 {
     m_impl->filter_lists = std::move(lists);
     m_impl->filter_folder = std::move(folder);
-    m_impl->tell_pages([lists = m_impl->filter_lists, told = m_impl->filter_folder](Browser& page) { page.set_filter_lists(lists, told); });
+    news::FilterLists told { {}, m_impl->filter_folder };
+    for (auto const& [name, rules] : m_impl->filter_lists)
+        told.lists.push_back({ name, rules });
+    m_impl->tell_pages(told);
 }
 void Browser::set_updates_available(bool available)
 {
     m_impl->updates_available = available;
-    m_impl->tell_pages([available](Browser& page) { page.set_updates_available(available); });
+    m_impl->tell_pages(news::UpdatesAvailable { available });
 }
 void Browser::set_system_languages(std::vector<std::string> languages)
 {
@@ -447,20 +448,19 @@ void Browser::set_system_languages(std::vector<std::string> languages)
         return;
     m_impl->system_languages = std::move(languages);
     m_impl->use_languages();
-    m_impl->tell_pages([told = m_impl->system_languages](Browser& page) { page.m_impl->system_languages = told; });
+    m_impl->tell_pages(news::SystemLanguages { m_impl->system_languages });
 }
 void Browser::set_system_proxy(net::ProxyConfig config)
 {
     m_impl->system_proxy = std::move(config);
     m_impl->use_proxy();
-    // (A page's own shell draws the settings page, which says what the system's are.)
-    m_impl->tell_pages([told = m_impl->system_proxy](Browser& page) { page.m_impl->system_proxy = told; });
+    m_impl->tell_proxy_words();
 }
 void Browser::set_proxy_override(std::optional<net::ProxyConfig> config)
 {
     m_impl->proxy_override = std::move(config);
     m_impl->use_proxy();
-    m_impl->tell_pages([told = m_impl->proxy_override](Browser& page) { page.m_impl->proxy_override = told; });
+    m_impl->tell_proxy_words();
 }
 std::uint64_t Browser::containers_changes() const { return m_impl->containers_changes; }
 std::vector<std::string> Browser::take_removed_containers() { return std::exchange(m_impl->containers_removed, {}); }
@@ -474,7 +474,7 @@ void Browser::set_scale(float scale)
     if (!(scale > 0) || clamped == m_impl->scale)
         return;
     m_impl->close_menus(); // hung from a point of the old geometry
-    m_impl->tell_pages([](Browser& page) { page.m_impl->close_menus(); });
+    m_impl->tell_pages(news::CloseMenus {});
     m_impl->scale = clamped;
     m_impl->theme = m_impl->base_theme.scaled(clamped);
     // Nothing is laid out here: see resize().
@@ -515,7 +515,7 @@ void Browser::set_downloads_directory(std::string directory)
 void Browser::set_js_heap_limit(std::size_t bytes)
 {
     m_impl->js_heap_limit = bytes;
-    m_impl->tell_pages([bytes](Browser& page) { page.set_js_heap_limit(bytes); });
+    m_impl->tell_pages(news::ScriptHeapLimit { bytes });
 }
 
 void Browser::set_update_notice(std::string newer_version, bool checks, bool waits, bool installs)
@@ -524,7 +524,7 @@ void Browser::set_update_notice(std::string newer_version, bool checks, bool wai
     m_impl->update_checks = checks;
     m_impl->update_waits = waits && !newer_version.empty();
     m_impl->update_installs = installs;
-    m_impl->tell_pages([newer_version, checks, waits, installs](Browser& page) { page.set_update_notice(newer_version, checks, waits, installs); });
+    m_impl->tell_pages(news::UpdateNotice { newer_version, checks, waits, installs });
 }
 
 void Browser::set_file_chooser(FileChooserFactory factory)
@@ -764,13 +764,13 @@ std::string Browser::extension_panel() const
 void Browser::set_wallpapers_directory(std::string directory)
 {
     m_impl->wallpapers_directory = std::move(directory);
-    m_impl->tell_pages([told = m_impl->wallpapers_directory](Browser& page) { page.set_wallpapers_directory(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::Wallpapers, m_impl->wallpapers_directory });
 }
 
 void Browser::set_weather_directory(std::string directory)
 {
     m_impl->weather_directory = std::move(directory);
-    m_impl->tell_pages([told = m_impl->weather_directory](Browser& page) { page.set_weather_directory(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::Weather, m_impl->weather_directory });
 }
 
 std::optional<std::string> Browser::take_weather_question() { return m_impl->weather_desk->take_question(); }
@@ -779,13 +779,13 @@ void Browser::answer_weather(std::optional<std::string> body) { m_impl->weather_
 void Browser::set_user_themes_directory(std::string directory)
 {
     m_impl->user_themes_directory = std::move(directory);
-    m_impl->tell_pages([told = m_impl->user_themes_directory](Browser& page) { page.set_user_themes_directory(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::UserThemes, m_impl->user_themes_directory });
 }
 
 void Browser::set_theme_gallery_source(std::string address)
 {
     m_impl->theme_gallery_api = std::move(address);
-    m_impl->tell_pages([told = m_impl->theme_gallery_api](Browser& page) { page.set_theme_gallery_source(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::ThemeGallery, m_impl->theme_gallery_api });
 }
 
 void Browser::resize(int width, int height)
@@ -1027,7 +1027,10 @@ void Browser::set_caret_blinks(bool blinks, std::optional<platform::CaretBlink> 
 {
     m_impl->caret_blinks = blinks;
     m_impl->caret_blink_fixed = fixed;
-    m_impl->tell_pages([blinks, fixed](Browser& page) { page.set_caret_blinks(blinks, fixed); });
+    news::CaretBlinks told { blinks, std::nullopt };
+    if (fixed)
+        told.fixed = { fixed->half_ms, fixed->timeout_ms };
+    m_impl->tell_pages(told);
     m_impl->dirty.mark();
 }
 
@@ -1036,7 +1039,7 @@ void Browser::set_window_active(bool active)
     if (m_impl->window_active == active)
         return;
     m_impl->window_active = active;
-    m_impl->tell_pages([active](Browser& page) { page.set_window_active(active); });
+    m_impl->tell_pages(news::WindowActive { active });
     m_impl->dirty.mark();
 }
 
@@ -1052,7 +1055,7 @@ void Browser::set_window_visible(bool visible)
         if (tab.engine)
             tab.engine->seen->store(visible && tab.engine->shown_told);
     }
-    m_impl->tell_pages([visible](Browser& page) { page.set_window_visible(visible); });
+    m_impl->tell_pages(news::WindowVisible { visible });
     if (!visible)
         return;
     // Shown again: a picture that moves goes on from the frame it stopped
@@ -1095,13 +1098,13 @@ std::size_t Browser::import_bookmarks_html(std::string_view html)
 void Browser::set_bookmark_backups_directory(std::string directory)
 {
     m_impl->bookmark_backups_directory = std::move(directory);
-    m_impl->tell_pages([told = m_impl->bookmark_backups_directory](Browser& page) { page.set_bookmark_backups_directory(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::BookmarkBackups, m_impl->bookmark_backups_directory });
 }
 
 void Browser::set_bookmark_sources_home(std::string home)
 {
     m_impl->bookmark_sources_home = std::move(home);
-    m_impl->tell_pages([told = m_impl->bookmark_sources_home](Browser& page) { page.set_bookmark_sources_home(told); });
+    m_impl->tell_pages(news::Place { news::Place::What::BookmarkSources, m_impl->bookmark_sources_home });
 }
 
 std::vector<std::string> Browser::bookmarks_bar_titles() const
@@ -1587,7 +1590,7 @@ void Browser::set_containers(std::vector<Container> containers, std::uint32_t ne
     m_impl->containers = std::move(containers);
     if (!m_impl->engine_self)
         m_impl->tell_store_of_containers();
-    m_impl->tell_pages([told = m_impl->containers](Browser& page) { page.set_containers(told); });
+    m_impl->tell_containers();
     m_impl->dirty.mark();
 }
 std::uint32_t Browser::containers_next_id() const { return m_impl->containers_next; }
@@ -1804,7 +1807,7 @@ void Browser::clock_moved()
     // (Being asked anything wakes a page's thread, which then looks at its
     // timers; and its compositor looks at its layers' clocks.)
     if (m_impl->page_threads)
-        m_impl->tell_pages([](Browser& page) { page.m_impl->clock_jumped = true; });
+        m_impl->tell_pages(news::ClockMoved {});
 }
 
 void Browser::set_wall_clock(std::function<WallTime()> now)

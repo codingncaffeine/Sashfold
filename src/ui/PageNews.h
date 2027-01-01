@@ -1,0 +1,163 @@
+#pragma once
+
+// What the window tells every page: a setting the pages keep a copy of, or
+// that something has happened. Each is a message of plain values that can
+// cross to another process as bytes (core/Wire.h), and none carries anything
+// of the window's own: no pointer, no function.
+//
+// The order of PageNews is the wire's: a new message goes at its end.
+
+#include "core/Wire.h"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace sashfold::ui::news {
+
+struct FilterList {
+    std::string name;
+    std::uint64_t rules = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(name, rules); }
+    bool operator==(FilterList const&) const = default;
+};
+
+// Where something of the browser's own is: a folder, or the address of a list.
+struct Place {
+    enum class What : std::uint8_t { Profile, Downloads, Wallpapers, Weather, UserThemes, ThemeGallery, BookmarkBackups, BookmarkSources };
+    What what = What::Profile;
+    std::string where;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(what, What::BookmarkSources);
+        wire(where);
+    }
+    bool operator==(Place const&) const = default;
+};
+struct ThemePresets {
+    struct One {
+        std::string name;
+        std::string path;
+        template<typename Wire> void fields(Wire& wire) { wire(name, path); }
+        bool operator==(One const&) const = default;
+    };
+    std::vector<One> presets;
+    template<typename Wire> void fields(Wire& wire) { wire(presets); }
+    bool operator==(ThemePresets const&) const = default;
+};
+struct Containers {
+    struct One {
+        std::string name;
+        std::uint8_t red = 0;
+        std::uint8_t green = 0;
+        std::uint8_t blue = 0;
+        std::uint8_t alpha = 255;
+        std::uint32_t id = 0;
+        std::string title;
+        std::string icon;
+        template<typename Wire> void fields(Wire& wire) { wire(name, red, green, blue, alpha, id, title, icon); }
+        bool operator==(One const&) const = default;
+    };
+    std::vector<One> containers;
+    template<typename Wire> void fields(Wire& wire) { wire(containers); }
+    bool operator==(Containers const&) const = default;
+};
+struct FilterLists {
+    std::vector<FilterList> lists;
+    std::string folder;
+    template<typename Wire> void fields(Wire& wire) { wire(lists, folder); }
+    bool operator==(FilterLists const&) const = default;
+};
+struct UpdatesAvailable {
+    bool available = false;
+    template<typename Wire> void fields(Wire& wire) { wire(available); }
+    bool operator==(UpdatesAvailable const&) const = default;
+};
+struct UpdateNotice {
+    std::string newer_version;
+    bool checks = false;
+    bool waits = false;
+    bool installs = false;
+    template<typename Wire> void fields(Wire& wire) { wire(newer_version, checks, waits, installs); }
+    bool operator==(UpdateNotice const&) const = default;
+};
+struct SystemLanguages {
+    std::vector<std::string> languages;
+    template<typename Wire> void fields(Wire& wire) { wire(languages); }
+    bool operator==(SystemLanguages const&) const = default;
+};
+// What the settings page says of the proxies, in words: who signs in to them,
+// and with what, is the window's alone.
+struct ProxyWords {
+    bool overridden = false;
+    std::string system;
+    template<typename Wire> void fields(Wire& wire) { wire(overridden, system); }
+    bool operator==(ProxyWords const&) const = default;
+};
+struct ScriptHeapLimit {
+    std::uint64_t bytes = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(bytes); }
+    bool operator==(ScriptHeapLimit const&) const = default;
+};
+struct CaretBlinks {
+    bool blinks = true;
+    struct Fixed {
+        std::int32_t half_ms = 0;
+        std::int32_t timeout_ms = 0;
+        template<typename Wire> void fields(Wire& wire) { wire(half_ms, timeout_ms); }
+        bool operator==(Fixed const&) const = default;
+    };
+    std::optional<Fixed> fixed;
+    template<typename Wire> void fields(Wire& wire) { wire(blinks, fixed); }
+    bool operator==(CaretBlinks const&) const = default;
+};
+struct WindowActive {
+    bool active = false;
+    template<typename Wire> void fields(Wire& wire) { wire(active); }
+    bool operator==(WindowActive const&) const = default;
+};
+struct WindowVisible {
+    bool visible = false;
+    template<typename Wire> void fields(Wire& wire) { wire(visible); }
+    bool operator==(WindowVisible const&) const = default;
+};
+struct Notifications {
+    std::map<std::string, bool> sites;
+    bool available = false;
+    template<typename Wire> void fields(Wire& wire) { wire(sites, available); }
+    bool operator==(Notifications const&) const = default;
+};
+struct Devtools {
+    bool open = false;
+    template<typename Wire> void fields(Wire& wire) { wire(open); }
+    bool operator==(Devtools const&) const = default;
+};
+struct DevtoolsHeight {
+    std::int32_t height = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(height); }
+    bool operator==(DevtoolsHeight const&) const = default;
+};
+
+// Those that say only that it happened.
+struct Happened {
+    template<typename Wire> void fields(Wire&) { }
+    bool operator==(Happened const&) const = default;
+};
+struct CloseMenus : Happened { };
+struct ClockMoved : Happened { };
+struct PermissionsChanged : Happened { };
+struct CaptureDevicesChanged : Happened { };
+struct ClearSessionStorage : Happened { };
+
+using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
+    WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
+    ClearSessionStorage>;
+
+std::vector<std::uint8_t> encode(PageNews const& news);
+// Nothing for bytes that are no message, cut short, or run on past its end.
+std::optional<PageNews> decode(std::uint8_t const* bytes, std::size_t size);
+
+}

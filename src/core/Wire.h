@@ -1,0 +1,191 @@
+#pragma once
+
+// Values as bytes and back, for what one part of the browser tells another
+// across a line that only bytes cross. A message is a struct whose
+// `fields(wire)` names its members in order; the same list writes and reads.
+//
+// What is read may come from a process nobody vouches for: every length is
+// held against what is there before anything is made of it, a byte that stands
+// for no value is refused, and one that failed gives nothing more.
+
+#include <concepts>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace sashfold {
+
+class WireWriter {
+public:
+    static constexpr bool reads = false;
+
+    template<typename... Values> void operator()(Values const&... values) { (put(values), ...); }
+    // An enum whose last value is `last`.
+    template<typename Word> void word(Word const& value, Word) { put(static_cast<std::underlying_type_t<Word>>(value)); }
+
+    std::vector<std::uint8_t> take() { return std::move(m_bytes); }
+
+private:
+    template<typename Value> void put(Value const& value)
+    {
+        if constexpr (std::same_as<Value, bool>) {
+            m_bytes.push_back(value ? 1 : 0);
+        } else if constexpr (std::integral<Value>) {
+            auto rest = static_cast<std::make_unsigned_t<Value>>(value);
+            for (std::size_t i = 0; i < sizeof rest; ++i)
+                m_bytes.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(rest) >> (8 * i)));
+        } else if constexpr (std::floating_point<Value>) {
+            static_assert(sizeof(Value) == 4 || sizeof(Value) == 8);
+            std::conditional_t<sizeof(Value) == 4, std::uint32_t, std::uint64_t> bits = 0;
+            std::memcpy(&bits, &value, sizeof bits);
+            put(bits);
+        } else {
+            // (The one list of a struct's members serves both ways, so it
+            // takes them as something that may change; writing changes none.)
+            const_cast<Value&>(value).fields(*this);
+        }
+    }
+    void put(std::string const& text)
+    {
+        put(static_cast<std::uint32_t>(text.size()));
+        m_bytes.insert(m_bytes.end(), text.begin(), text.end());
+    }
+    template<typename Value> void put(std::optional<Value> const& value)
+    {
+        put(value.has_value());
+        if (value)
+            put(*value);
+    }
+    template<typename Value> void put(std::vector<Value> const& values)
+    {
+        put(static_cast<std::uint32_t>(values.size()));
+        for (Value const& one : values)
+            put(one);
+    }
+    template<typename Key, typename Value> void put(std::map<Key, Value> const& values)
+    {
+        put(static_cast<std::uint32_t>(values.size()));
+        for (auto const& [key, value] : values) {
+            put(key);
+            put(value);
+        }
+    }
+
+    std::vector<std::uint8_t> m_bytes;
+};
+
+class WireReader {
+public:
+    static constexpr bool reads = true;
+
+    WireReader(std::uint8_t const* bytes, std::size_t size)
+        : m_next(bytes)
+        , m_left(size)
+    {
+    }
+
+    template<typename... Values> void operator()(Values&... values) { (get(values), ...); }
+    template<typename Word> void word(Word& value, Word last)
+    {
+        std::underlying_type_t<Word> read {};
+        get(read);
+        if (read < 0 || read > static_cast<std::underlying_type_t<Word>>(last))
+            m_good = false;
+        else if (m_good)
+            value = static_cast<Word>(read);
+    }
+
+    bool good() const { return m_good; }
+    // Read to the last byte, and every one of them made sense.
+    bool whole() const { return m_good && m_left == 0; }
+
+private:
+    bool has(std::size_t size)
+    {
+        m_good = m_good && size <= m_left;
+        return m_good;
+    }
+    template<typename Value> void get(Value& value)
+    {
+        if constexpr (std::same_as<Value, bool>) {
+            std::uint8_t byte = 0;
+            get(byte);
+            m_good = m_good && byte <= 1;
+            value = m_good && byte == 1;
+        } else if constexpr (std::integral<Value>) {
+            value = 0;
+            if (!has(sizeof value))
+                return;
+            std::uint64_t made = 0;
+            for (std::size_t i = 0; i < sizeof value; ++i)
+                made |= static_cast<std::uint64_t>(m_next[i]) << (8 * i);
+            m_next += sizeof value;
+            m_left -= sizeof value;
+            value = static_cast<Value>(static_cast<std::make_unsigned_t<Value>>(made));
+        } else if constexpr (std::floating_point<Value>) {
+            std::conditional_t<sizeof(Value) == 4, std::uint32_t, std::uint64_t> bits = 0;
+            get(bits);
+            std::memcpy(&value, &bits, sizeof bits);
+        } else {
+            value.fields(*this);
+        }
+    }
+    void get(std::string& text)
+    {
+        std::uint32_t size = 0;
+        get(size);
+        text.clear();
+        if (!has(size))
+            return;
+        text.assign(reinterpret_cast<char const*>(m_next), size);
+        m_next += size;
+        m_left -= size;
+    }
+    template<typename Value> void get(std::optional<Value>& value)
+    {
+        bool there = false;
+        get(there);
+        value.reset();
+        if (there && m_good)
+            get(value.emplace());
+    }
+    // (Nothing is set aside for a count that is only claimed: a list grows as
+    // its members are read, and ends with the bytes.)
+    template<typename Value> void get(std::vector<Value>& values)
+    {
+        std::uint32_t count = 0;
+        get(count);
+        values.clear();
+        for (std::uint32_t i = 0; i < count && has(1); ++i) {
+            Value one {};
+            get(one);
+            if (m_good)
+                values.push_back(std::move(one));
+        }
+    }
+    template<typename Key, typename Value> void get(std::map<Key, Value>& values)
+    {
+        std::uint32_t count = 0;
+        get(count);
+        values.clear();
+        for (std::uint32_t i = 0; i < count && has(1); ++i) {
+            Key key {};
+            Value value {};
+            get(key);
+            get(value);
+            if (m_good)
+                m_good = values.emplace(std::move(key), std::move(value)).second; // a key said twice
+        }
+    }
+
+    std::uint8_t const* m_next;
+    std::size_t m_left;
+    bool m_good = true;
+};
+
+}
