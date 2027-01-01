@@ -420,6 +420,39 @@ bool Browser::Impl::question_showing() const
     return front && (!access_asks.empty() || capture_question(*front) || notification_question(*front));
 }
 
+std::string Browser::Impl::question_identity() const
+{
+    if (!access_asks.empty())
+        return "access " + access_asks.front().extension + " " + std::to_string(access_asks.front().asked.time_since_epoch().count());
+    if (active >= tabs.size())
+        return {};
+    if (CaptureQuestion const* const asked = capture_question(tabs[active]))
+        return "page " + std::to_string(asked->number);
+    return notification_question(tabs[active]) ? "page " + std::to_string(tabs[active].permission_ask_number) : std::string();
+}
+
+void Browser::Impl::note_question()
+{
+    std::string now = question_identity();
+    if (now == question_up)
+        return;
+    question_up = std::move(now);
+    question_up_since = std::chrono::steady_clock::now();
+}
+
+std::chrono::milliseconds Browser::Impl::question_wait()
+{
+    note_question(); // (one that was never drawn has only come up now)
+    auto const up = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - question_up_since);
+    return std::max(std::chrono::milliseconds(0), question_too_soon - up);
+}
+
+bool Browser::Impl::asked_too_often(std::string const& site, std::string const& what) const
+{
+    auto const found = questions_closed.find({ site, what });
+    return found != questions_closed.end() && found->second >= most_closed;
+}
+
 void Browser::Impl::answer_question(std::optional<bool> answer)
 {
     if (!access_asks.empty())
@@ -559,6 +592,10 @@ void Browser::Impl::show_capture_question(std::size_t tab, CaptureQuestion quest
     // Answered since the page read it, in another tab of the site's.
     if (std::optional<bool> const known = capture_answer_known(question))
         return question.done(known);
+    if ((question.ask.camera && asked_too_often(question.site, "camera")) || (question.ask.microphone && asked_too_often(question.site, "microphone"))
+        || (question.ask.display && asked_too_often(question.site, "screen")))
+        return question.done(std::nullopt);
+    question.number = ++questions_put;
     std::vector<CaptureQuestion>& questions = tabs[tab].capture_questions;
     std::erase_if(questions, [](CaptureQuestion const& one) { return one.ask.asker.expired(); });
     questions.push_back(std::move(question));
@@ -575,6 +612,12 @@ void Browser::Impl::answer_capture_question(std::size_t tab, std::optional<bool>
     CaptureQuestion const question = std::move(*at);
     questions.erase(at);
     dirty.mark();
+    for (auto const& [asked, name] : { std::pair { question.ask.camera, "camera" }, std::pair { question.ask.microphone, "microphone" }, std::pair { question.ask.display, "screen" } }) {
+        if (asked && !allowed)
+            ++questions_closed[{ question.site, name }];
+        else if (asked)
+            questions_closed.erase({ question.site, name });
+    }
     if (allowed && question.kept && !question.ask.display) {
         SiteRules::Answer const answer = *allowed ? SiteRules::Answer::Allow : SiteRules::Answer::Block;
         if (question.ask.camera)
@@ -669,7 +712,12 @@ void Browser::Impl::show_notification_question(std::size_t tab, std::string cons
         answer_page(tabs[tab], site, notification_state(site));
         return;
     }
+    if (asked_too_often(site, "notifications")) {
+        answer_page(tabs[tab], site, "default");
+        return;
+    }
     tabs[tab].permission_ask = site;
+    tabs[tab].permission_ask_number = ++questions_put;
     dirty.mark();
 }
 
@@ -680,6 +728,7 @@ void Browser::Impl::answer_notification_question(std::size_t tab, std::optional<
     std::string const site = std::exchange(tabs[tab].permission_ask, {});
     dirty.mark();
     if (!allowed) {
+        ++questions_closed[{ site, "notifications" }];
         answer_page(tabs[tab], site, "default");
         return;
     }
@@ -699,6 +748,7 @@ void Browser::Impl::answer_notification_question(std::size_t tab, std::optional<
 
 void Browser::Impl::set_notification_site(std::string const& site, std::optional<bool> allowed)
 {
+    questions_closed.erase({ site, "notifications" });
     if (allowed)
         notification_sites[site] = *allowed;
     else

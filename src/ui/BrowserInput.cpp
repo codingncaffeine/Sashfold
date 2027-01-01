@@ -683,7 +683,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
             focus_find(true);
             break;
         case Hover::PermissionAllow:
-            if (access_asks.empty() || std::chrono::steady_clock::now() - access_asks.front().asked >= access_too_soon)
+            if (question_wait().count() == 0)
                 answer_question(true);
             break;
         case Hover::PermissionBlock: answer_question(false); break;

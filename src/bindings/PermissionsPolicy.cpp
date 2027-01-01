@@ -37,15 +37,16 @@ std::string_view trimmed(std::string_view text)
 }
 
 // Whether an allowlist's token names the origin (§9.5). In a header a
-// keyword is bare; in the allow attribute it is in single quotes.
-bool names_origin(std::string_view token, std::string const& origin, std::string const& self)
+// keyword is bare; in the allow attribute it is in single quotes. `src` is
+// the origin a frame's own address names (see declared_origin).
+bool names_origin(std::string_view token, std::string const& origin, std::string const& self, std::string const& src)
 {
     if (token == "*")
         return true;
     if (token == "'self'")
         return origin != "null" && origin == self;
     if (token == "'src'")
-        return origin != "null";
+        return origin != "null" && origin == src;
     if (token == "'none'")
         return false;
     std::optional<net::Url> const url = net::parse_url(token);
@@ -140,9 +141,24 @@ std::optional<std::vector<std::string>> declared_by_container(dom::Element const
     return std::nullopt;
 }
 
-bool any_names(std::vector<std::string> const& tokens, std::string const& origin, std::string const& self)
+// The origin a frame was given by the document around it (§9.8, "get the
+// declared origin"): its src's, or that document's own where the frame has
+// none or a blank one. Not where the frame has gone since: what was let to one
+// site is not its to hand to another by a redirect or a link.
+std::string declared_origin(Realm::Internals& parent, dom::Element const& container)
 {
-    return std::any_of(tokens.begin(), tokens.end(), [&](std::string const& token) { return names_origin(token, origin, self); });
+    dom::Attr const* const src = container.find_attribute("src");
+    if (src == nullptr || container.find_attribute("srcdoc") != nullptr)
+        return origin_of(parent);
+    std::optional<net::Url> const url = net::parse_url(src->value, &parent.base_url());
+    if (!url || url->scheme == "about" || url->scheme == "javascript")
+        return origin_of(parent);
+    return url->serialize_origin();
+}
+
+bool any_names(std::vector<std::string> const& tokens, std::string const& origin, std::string const& self, std::string const& src = {})
+{
+    return std::any_of(tokens.begin(), tokens.end(), [&](std::string const& token) { return names_origin(token, origin, self, src); });
 }
 
 // What the document has from outside (§9.7): everything, for a page.
@@ -160,7 +176,7 @@ bool inherited(Realm::Internals& in, std::string_view feature)
         return false;
     if (in.frame_element != nullptr) {
         if (std::optional<std::vector<std::string>> const allowed = declared_by_container(*in.frame_element, feature))
-            return any_names(*allowed, mine, theirs);
+            return any_names(*allowed, mine, theirs, declared_origin(parent, *in.frame_element));
     }
     return mine != "null" && mine == theirs;
 }

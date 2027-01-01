@@ -836,8 +836,15 @@ bool Browser::Impl::set_permission(std::string const& permission, std::string co
     if (!site_rules->set_answer(permission, origin,
             to == "allow" ? SiteRules::Answer::Allow : to == "block" ? SiteRules::Answer::Block : SiteRules::Answer::Unsaid))
         return false;
-    if (permission == "camera" || permission == "microphone")
+    if (permission == "camera" || permission == "microphone") {
+        // (Said on purpose, whatever was waved away before.)
+        auto const may_ask_again = [what = std::pair { origin, std::string(permission) }](Impl& shell) { shell.questions_closed.erase(what); };
+        if (engine_self)
+            ask_shell([may_ask_again](Impl& shell, std::size_t) { may_ask_again(shell); });
+        else
+            may_ask_again(*this);
         capture_rules_changed();
+    }
     return true;
 }
 

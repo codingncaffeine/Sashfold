@@ -1,0 +1,6 @@
+# A frame that is given the camera (its allow attribute) has it at the address
+# the page gave it, and does not take it along to another site.
+resize 900 700
+open http://plain.test/capture-frames.html
+advance 100 10
+assert-title given: true; not given: false; gone elsewhere: false; gone elsewhere, given to all: true; gone elsewhere, which is named: true; blank: true.

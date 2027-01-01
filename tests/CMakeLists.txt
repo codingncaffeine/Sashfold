@@ -447,6 +447,9 @@ add_test(NAME shell_sites
 add_test(NAME shell_capture
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/capture.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+add_test(NAME shell_capture_frames
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/capture-frames.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 # What a site's pages share, and that another container's do not.
 add_test(NAME shell_partitions
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/partitions.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json

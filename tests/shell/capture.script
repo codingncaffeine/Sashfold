@@ -93,3 +93,46 @@ assert-title ready, suspended
 click-question allow
 advance 100 5
 assert-title ready, suspended, audio 0x0, running
+
+# A press that falls where "Allow" has just come up is not an answer: a page
+# could ask at the second click of two.
+select-tab 0
+press-chrome site
+menu Camera
+menu Ask
+press-chrome site
+menu Microphone
+menu Ask
+open https://sashfold.test/capture.html
+click-text Camera
+advance 100 5
+click-question allow at-once
+advance 100 5
+assert-question sashfold.test wants to use your camera
+assert-title ready
+# A site whose question is closed three times does not get to ask again.
+click-question close
+advance 100 5
+click-text Camera
+advance 100 5
+click-question close
+advance 100 5
+click-text Camera
+advance 100 5
+assert-question sashfold.test wants to use your camera
+click-question close
+advance 100 5
+click-text Camera
+advance 100 5
+assert-question
+assert-title ready, NotAllowedError, NotAllowedError, NotAllowedError, NotAllowedError
+# What it has not asked for too often, it may; and the reader can let it ask.
+click-text Both
+advance 100 5
+assert-question
+press-chrome site
+menu Camera
+menu Ask
+click-text Camera
+advance 100 5
+assert-question sashfold.test wants to use your camera

@@ -755,6 +755,9 @@ public:
     // Which answer of the question bar the keyboard is on: "allow",
     // "block", "close", or "none" (for scripts).
     std::string question_focus() const;
+    // How much longer a press on the question's "Allow" is taken for one that
+    // was meant for what was there before.
+    std::chrono::milliseconds question_wait();
     // The words marked misspelled in the rich editor with the focus, in
     // order, joined by spaces (for scripts).
     std::string editor_misspellings();

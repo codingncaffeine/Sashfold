@@ -31,7 +31,7 @@ in-panel assert-console has:{"permissions":["storage"],"origins":[]}:false heard
 
 # Allowed too soon after it came up, the press is not taken for an answer.
 in-panel click-text more
-click-question allow
+click-question allow at-once
 advance 50
 assert-asks Asker asks for permission to: Read and change your data on www.example.org; Read and change your bookmarks
 

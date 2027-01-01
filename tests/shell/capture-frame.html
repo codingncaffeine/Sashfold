@@ -1,0 +1,8 @@
+<!doctype html>
+<script>
+// Goes where its address says, or tells the page around it what it may use.
+if (location.search)
+    location.replace(location.search.slice(1));
+else
+    parent.postMessage(document.permissionsPolicy.allowsFeature('camera'), '*');
+</script>

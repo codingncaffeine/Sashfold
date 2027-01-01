@@ -2251,11 +2251,16 @@ struct Runner {
             // the question's bar the keyboard is on.
             expect_equal("assert-question-focus", browser.question_focus(), argument);
         } else if (command == "click-question") {
-            // `click-question allow|block|close`: a click on that button
-            // of the question's bar, where it is drawn.
+            // `click-question allow|block|close [at-once]`: a click on that
+            // button of the question's bar, where it is drawn; once the
+            // question has been up for long enough to be answered, or at once.
+            bool const at_once = argument.ends_with(" at-once");
+            std::string const button_name = argument.substr(0, argument.size() - (at_once ? 8 : 0));
+            if (!at_once)
+                std::this_thread::sleep_for(browser.question_wait());
             ChromeLayout const chrome = browser.chrome_layout();
-            Rect const button = argument == "allow" ? chrome.permission_allow : argument == "block" ? chrome.permission_block : chrome.permission_close;
-            if (button.is_empty() || (argument != "allow" && argument != "block" && argument != "close"))
+            Rect const button = button_name == "allow" ? chrome.permission_allow : button_name == "block" ? chrome.permission_block : chrome.permission_close;
+            if (button.is_empty() || (button_name != "allow" && button_name != "block" && button_name != "close"))
                 return fail("click-question: needs allow, block or close, and a question showing");
             click(button.x + button.width / 2, button.y + button.height / 2, 1);
         } else if (command == "assert-notification-sites") {

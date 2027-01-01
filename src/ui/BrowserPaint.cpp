@@ -750,6 +750,7 @@ void Browser::Impl::paint_header(ChromeLayout const& c, Tab const* const tab, ne
     }
 
     // A page's question: the site and what it asks, and the answers.
+    note_question();
     if (!c.permission_bar.is_empty() && tab) {
         frame.fill_rect(c.permission_bar, t.chrome_background);
         frame.fill_rect(Rect { 0, c.permission_bar.bottom() - t.border_width, width, t.border_width }, t.chrome_border);

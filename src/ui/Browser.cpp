@@ -664,6 +664,8 @@ std::string Browser::question_focus() const
     return !at ? "none" : *at == 0 ? "allow" : *at == 1 ? "block" : "close";
 }
 
+std::chrono::milliseconds Browser::question_wait() { return m_impl->question_wait(); }
+
 std::string Browser::question() const
 {
     if (!m_impl->access_asks.empty()) {

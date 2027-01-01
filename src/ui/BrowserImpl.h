@@ -436,6 +436,7 @@ struct Browser::Impl {
         bindings::CaptureAsk ask;
         std::function<void(std::optional<bool>)> done;
         bool kept = true; // the answer holds for the site from then on
+        std::uint64_t number = 0; // which question of the window's it is
     };
 
     struct Tab {
@@ -573,6 +574,7 @@ struct Browser::Impl {
         // The site whose page here has asked to show notifications, while
         // the reader has not answered: the question's bar is this tab's.
         std::string permission_ask;
+        std::uint64_t permission_ask_number = 0; // which question of the window's it is
         // Its page's questions for a camera, a microphone or a screen, in
         // the order asked, and what it is recording with now.
         std::vector<CaptureQuestion> capture_questions;
@@ -2874,9 +2876,24 @@ struct Browser::Impl {
     std::deque<AccessAsk> access_asks;
     std::optional<bool> planned_access; // Browser::plan_access_answers
     bool pending_access = false; // the last of them is new, and its reply's number comes next
-    // A press this soon after the question came up was meant for what was
-    // there before it.
-    static constexpr std::chrono::milliseconds access_too_soon { 500 };
+    // A press this soon after a question came up was meant for what was there
+    // before it: a page may choose the moment it asks.
+    static constexpr std::chrono::milliseconds question_too_soon { 500 };
+    std::uint64_t questions_put = 0;
+    std::string question_up; // the question on the bar, and since when
+    std::chrono::steady_clock::time_point question_up_since;
+    // Which question the bar has now, told from every other; empty for none.
+    std::string question_identity() const;
+    void note_question();
+    // How much longer the question's "Allow" is not to be taken.
+    std::chrono::milliseconds question_wait();
+
+    // How often the reader closed a site's question with no answer, by site and
+    // what it asked for. At the third the site is not let ask again while the
+    // browser runs, or until the reader says something of it.
+    static constexpr int most_closed = 3;
+    std::map<std::pair<std::string, std::string>, int> questions_closed;
+    bool asked_too_often(std::string const& site, std::string const& what) const;
 
     ext::ApiAnswer access_call(ext::Installed const& installed, ext::Loaded const& loaded, std::uint64_t caller, std::string const& method, JsonValue const& args);
 

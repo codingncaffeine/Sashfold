@@ -1,0 +1,31 @@
+<!doctype html>
+<title>frames</title>
+<body>
+<script>
+// Who may use the camera: each frame says so itself, wherever it has gone.
+const frames = [
+    ['given', 'http://localhost/capture-frame.html', 'camera'],
+    ['not given', 'http://localhost/capture-frame.html', null],
+    ['gone elsewhere', 'http://localhost/capture-frame.html?https://sashfold.test/capture-frame.html', 'camera'],
+    ['gone elsewhere, given to all', 'http://localhost/capture-frame.html?https://sashfold.test/capture-frame.html', 'camera *'],
+    ['gone elsewhere, which is named', 'http://localhost/capture-frame.html?https://sashfold.test/capture-frame.html', 'camera https://sashfold.test'],
+    ['blank', null, 'camera'],
+];
+const answers = new Map();
+onmessage = event => {
+    answers.set(event.source, event.data);
+    if (answers.size === frames.length)
+        document.title = made.map(([name, frame]) => name + ': ' + answers.get(frame.contentWindow)).join('; ') + '.';
+};
+const made = frames.map(([name, src, allow]) => {
+    const frame = document.createElement('iframe');
+    if (src)
+        frame.src = src;
+    if (allow !== null)
+        frame.allow = allow;
+    document.body.append(frame);
+    return [name, frame];
+});
+const blank = made.at(-1)[1].contentWindow;
+answers.set(blank, blank.document.permissionsPolicy.allowsFeature('camera'));
+</script>
