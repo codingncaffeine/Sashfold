@@ -89,6 +89,14 @@ std::shared_ptr<canvas::ClipMask const> multiply(std::shared_ptr<canvas::ClipMas
     return out;
 }
 
+// A length in whole pixels, 1 at the least and `most` at the most, whatever
+// number the file made of it.
+int whole_pixels(double length, int most)
+{
+    double const up = std::ceil(length);
+    return up >= 1 ? static_cast<int>(std::min(up, static_cast<double>(most))) : 1;
+}
+
 } // namespace
 
 PixelSize page_pixel_size(Page const& page, double scale, int extra_rotation)
@@ -96,8 +104,8 @@ PixelSize page_pixel_size(Page const& page, double scale, int extra_rotation)
     int const rotation = (page.rotate + extra_rotation) % 360;
     double const w = page.crop_box.width() * page.user_unit * scale;
     double const h = page.crop_box.height() * page.user_unit * scale;
-    int const pw = std::max(1, static_cast<int>(std::ceil(w - 1e-6)));
-    int const ph = std::max(1, static_cast<int>(std::ceil(h - 1e-6)));
+    int const pw = whole_pixels(w - 1e-6, std::numeric_limits<int>::max());
+    int const ph = whole_pixels(h - 1e-6, std::numeric_limits<int>::max());
     return rotation % 180 == 0 ? PixelSize { pw, ph } : PixelSize { ph, pw };
 }
 
@@ -713,8 +721,8 @@ void Renderer::paint_pattern(svg::Mask const& coverage, PaintColor const& color,
         // One tile of xstep by ystep in pattern space, at device resolution.
         double const sx_dev = std::hypot(placement.a, placement.b);
         double const sy_dev = std::hypot(placement.c, placement.d);
-        int tile_w = std::clamp(static_cast<int>(std::ceil(xstep * sx_dev)), 1, 4096);
-        int tile_h = std::clamp(static_cast<int>(std::ceil(ystep * sy_dev)), 1, 4096);
+        int tile_w = whole_pixels(xstep * sx_dev, 4096);
+        int tile_h = whole_pixels(ystep * sy_dev, 4096);
         double const sx = tile_w / xstep;
         double const sy = tile_h / ystep;
         canvas::Surface tile(tile_w, tile_h);

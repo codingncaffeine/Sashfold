@@ -505,6 +505,11 @@ void test_render()
     CHECK(near(picture, 5, 95, 255, 0, 0)); // page (5, 5)
     CHECK(near(picture, 15, 95, 255, 255, 255)); // page (15, 5)
     CHECK(near(picture, 25, 75, 255, 0, 0)); // page (25, 25)
+    // Steps no page could hold are harmless: what else is on the page shows.
+    picture = render(page_pdf("/Pattern cs /T scn 0 0 50 100 re f 0 0 1 rg 50 0 50 100 re f", "<< /Pattern << /T 5 0 R >> >>",
+        { { 5, "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 1" + std::string(124, '0') + " /YStep 1" + std::string(124, '0')
+                + " /Resources << >> /Length 23 >>\nstream\n1 0 0 rg 0 0 10 10 re f\nendstream" } }));
+    CHECK(near(picture, 75, 50, 0, 0, 255));
     // A 2 x 2 RGB image placed over the page: its first row is the top.
     picture = render(page_pdf("q 100 0 0 100 0 0 cm /I Do Q", "<< /XObject << /I 5 0 R >> >>",
         { { 5, std::string("<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\n"
