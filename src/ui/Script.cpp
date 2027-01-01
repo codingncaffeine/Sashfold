@@ -2296,8 +2296,9 @@ struct Runner {
             // question has been up for long enough to be answered, or at once.
             bool const at_once = argument.ends_with(" at-once");
             std::string const button_name = argument.substr(0, argument.size() - (at_once ? 8 : 0));
-            if (!at_once)
-                std::this_thread::sleep_for(browser.question_wait());
+            // (A sleep may end a little early, and the click would not count.)
+            for (auto wait = browser.question_wait(); !at_once && wait.count() > 0; wait = browser.question_wait())
+                std::this_thread::sleep_for(wait);
             ChromeLayout const chrome = browser.chrome_layout();
             Rect const button = button_name == "allow" ? chrome.permission_allow : button_name == "block" ? chrome.permission_block : chrome.permission_close;
             if (button.is_empty() || (button_name != "allow" && button_name != "block" && button_name != "close"))
