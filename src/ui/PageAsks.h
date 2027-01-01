@@ -25,6 +25,7 @@ struct Plain {
         CaptureRulesChanged,
         DownloadsSeen,
         SecurityKeySettings,
+        OpenPagesAsHomes, // the settings page is told which there are
         Wake, // the host looks at what it has to do
     };
     What what = What::Wake;
@@ -202,10 +203,97 @@ struct DockExtension {
     template<typename Wire> void fields(Wire& wire) { wire(id); }
     bool operator==(DockExtension const&) const = default;
 };
+// Files chosen by the reader. A file input's ask has a number, which comes
+// back with the answer (news::FilesChosen), and what its attributes say; the
+// browser's own pages say only what for, and the window knows the rest.
+struct ChooseFiles {
+    enum class For : std::uint8_t { Input, BookmarksFile, DownloadsFolder, Extension, ExtensionFolder, Wallpaper, WallpaperFolder };
+    struct Filter {
+        std::string name;
+        std::vector<std::string> patterns;
+        std::vector<std::string> mime_types;
+        template<typename Wire> void fields(Wire& wire) { wire(name, patterns, mime_types); }
+        bool operator==(Filter const&) const = default;
+    };
+    For what = For::Input;
+    std::uint64_t number = 0;
+    bool multiple = false;
+    bool directory = false;
+    std::vector<Filter> filters {};
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(what, For::WallpaperFolder);
+        wire(number, multiple, directory, filters);
+    }
+    bool operator==(ChooseFiles const&) const = default;
+};
+// A tab beside the page's own. What ties it to the page that opened it
+// (window.open) is left with the page's engine, and named here by its number
+// there: no page can name another's.
+struct OpenTabBeside {
+    struct Form {
+        std::string content_type;
+        std::vector<std::uint8_t> body;
+        std::string origin;
+        template<typename Wire> void fields(Wire& wire) { wire(content_type, body, origin); }
+        bool operator==(Form const&) const = default;
+    };
+    std::string container;
+    std::string address;
+    bool to_front = false;
+    std::uint64_t link = 0; // 0: none
+    std::optional<Form> form;
+    std::string by; // who sends it there (SentBy)
+    bool by_opaque = false;
+    template<typename Wire> void fields(Wire& wire) { wire(container, address, to_front, link, form, by, by_opaque); }
+    bool operator==(OpenTabBeside const&) const = default;
+};
+// A camera, a microphone or a screen for the page's site; the reader's answer
+// comes back under the number (news::CaptureAnswer).
+struct AskCapture {
+    std::uint64_t number = 0;
+    std::string site;
+    bool camera = false;
+    bool microphone = false;
+    bool display = false;
+    template<typename Wire> void fields(Wire& wire) { wire(number, site, camera, microphone, display); }
+    bool operator==(AskCapture const&) const = default;
+};
+// The document that asked is gone, and its question with it.
+struct CaptureGone {
+    std::uint64_t number = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(number); }
+    bool operator==(CaptureGone const&) const = default;
+};
+// A drag that began in the page has left the window.
+struct StartDragOut {
+    DragData data;
+    bool copy = false;
+    bool move = false;
+    template<typename Wire> void fields(Wire& wire) { wire(data, copy, move); }
+    bool operator==(StartDragOut const&) const = default;
+};
+// A call of the extension API that is the window's to answer, over the bus.
+struct ExtensionCall {
+    std::uint64_t caller = 0;
+    std::uint64_t reply = 0;
+    std::string method;
+    std::string arguments;
+    template<typename Wire> void fields(Wire& wire) { wire(caller, reply, method, arguments); }
+    bool operator==(ExtensionCall const&) const = default;
+};
+// An extension's row in the page's menu was chosen, on this page.
+struct ExtensionRowChosen {
+    std::string extension;
+    std::string page;
+    template<typename Wire> void fields(Wire& wire) { wire(extension, page); }
+    bool operator==(ExtensionRowChosen const&) const = default;
+};
 
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
     AddThemePreset, SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
-    StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension>;
+    StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
+    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen>;
 
 std::vector<std::uint8_t> encode(PageAsk const& ask);
 // Nothing, unless the bytes are one whole message and no more.

@@ -439,6 +439,10 @@ struct Browser::Impl {
         bindings::CaptureAsk ask;
         std::function<void(std::optional<bool>)> done;
         bool kept = true; // the answer holds for the site from then on
+        // Asked by a page in an engine: its number there, and what
+        // `ask.asker` watches, until the page says its document is gone.
+        std::uint64_t page_number = 0;
+        std::shared_ptr<bool const> waits = nullptr;
         std::uint64_t number = 0; // which question of the window's it is
     };
 
@@ -985,7 +989,8 @@ struct Browser::Impl {
     // What an engine's page asks of the shell it is a tab of, done the next
     // time the shell takes a step of loading: with the shell, and where the
     // asking tab stands in it by then.
-    using ShellRequest = std::function<void(Impl& shell, std::size_t tab)>;
+    // A message (ui/PageAsks.h), as its bytes.
+    using ShellRequest = std::vector<std::uint8_t>;
 
     // What an engine says of its page, for the shell's mirror of the tab.
     // Which page is there, and what is on its way.
@@ -1268,6 +1273,11 @@ struct Browser::Impl {
         std::uint64_t whole_pictures_taken = 0;
         std::uint64_t bookmarks_told = ~std::uint64_t { 0 };
         std::uint64_t zoom_told = ~std::uint64_t { 0 };
+        // The ties of windows the page has asked to have opened, by the
+        // numbers its asks name them by (under the mutex): each is the
+        // shell's to take, once.
+        std::map<std::uint64_t, std::shared_ptr<bindings::OpenerLink>> links_offered;
+        std::uint64_t last_link = 0;
         // What the page has asked of the shell, not yet done.
         std::vector<ShellRequest> requests;
         // The engine drew the blank page its tab began as, when it was made:
@@ -1746,17 +1756,25 @@ struct Browser::Impl {
     // still there when the answer comes.
     Browser::FileChooserFactory file_chooser;
     struct OpenChooser {
-        std::size_t tab = 0;
-        dom::Element const* control = nullptr;
+        std::uint64_t tab = 0; // by its number (tab_id): others may close meanwhile
+        asks::ChooseFiles::For what = asks::ChooseFiles::For::Input;
+        std::uint64_t number = 0; // the page's, of its ask (files_asked)
         std::unique_ptr<platform::FileChooser> chooser;
         platform::FileChoice choice;
         std::uint64_t download = 0; // the download whose place is being asked for; 0: none is
-        // An internal page asked: the address its answer is sent to, with the
-        // path chosen written onto its end. Empty for the pages known by the
-        // kind of thing they ask for.
-        std::string answer_to;
     };
     std::optional<OpenChooser> open_chooser;
+    // A page's: the inputs it has asked files for, by the number of the ask,
+    // with the document its tab showed then.
+    struct FilesAsked {
+        dom::Element const* control = nullptr;
+        std::string document;
+    };
+    std::map<std::uint64_t, FilesAsked> files_asked;
+    std::uint64_t last_files_asked = 0;
+    // And its questions for a camera, a microphone or a screen that are out.
+    std::map<std::uint64_t, CaptureQuestion> capture_asked;
+    std::uint64_t last_capture_asked = 0;
     // The downloads whose place the reader is still to be asked for, where
     // their settings have each file's place asked: one chooser at a time.
     std::deque<std::uint64_t> saves_to_ask;
@@ -3487,16 +3505,14 @@ struct Browser::Impl {
     // An engine's page asks its shell for something only the shell can do —
     // a tab opened, a theme put on — which is done when the shell next takes
     // a step of loading, as a window a page asks for always was.
-    void ask_shell(ShellRequest request) { shell_requests.push_back(std::move(request)); }
+    void ask_shell(asks::PageAsk const& ask);
     // The same from a page that may itself be the shell's (where the tabs'
     // pages are not in engines): asked either way, and done in a turn of
     // the shell's own, never inside the script that asked.
-    void ask_of_shell(ShellRequest request) { shell_requests.push_back(std::move(request)); }
-    // Both by message, where what is asked is made of plain values; the
-    // requests that are left hold something of the page's own, and are to go.
-    void ask_shell(asks::PageAsk const& ask);
     void ask_of_shell(asks::PageAsk const& ask) { ask_shell(ask); }
-    void hear_ask(std::size_t tab, std::vector<std::uint8_t> const& bytes); // in the shell
+    // In the shell: `engine` is the asking page's, null for a page of the
+    // shell's own.
+    void hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes);
     news::ThemePresets theme_presets_told() const;
     news::Containers containers_told() const;
     bool do_own_requests();
@@ -3519,6 +3535,7 @@ struct Browser::Impl {
     // By message, where it is made of plain values; the jobs that are left
     // hand over something of the window's own, and are to go.
     void tell_pages(news::PageNews const& news);
+    void tell_page(Tab& tab, news::PageNews const& news); // the one page
     void tell_pages(std::function<void(Browser&)> const& job);
     void tell_theme_presets();
     void tell_containers();
@@ -3811,6 +3828,7 @@ struct Browser::Impl {
     CaptureQuestion const* capture_question(Tab const& tab) const;
     void ask_about_capture(dom::Document const* document, CaptureQuestion question);
     void show_capture_question(std::size_t tab, CaptureQuestion question);
+    void tell_gone_capture_questions(); // in a page: those whose document is gone
     // Allowed or blocked, which is kept for the site (not for a screen, nor
     // from a private tab), or neither: the bar closed.
     void answer_capture_question(std::size_t tab, std::optional<bool> allowed);
@@ -6470,7 +6488,13 @@ struct Browser::Impl {
     // time, as in every engine.
     void choose_files(Tab& tab, dom::Element const& control);
 
-    void open_file_chooser(std::size_t tab, dom::Element const* control, platform::FileChoice choice, std::string answer_to = {});
+    // Asked of the shell, or done where this is it.
+    void offer_open_pages(std::size_t tab); // to the settings page there, as home pages
+    void ask_for_files(std::size_t tab, asks::ChooseFiles const& asked);
+    void open_file_chooser(std::size_t tab, asks::ChooseFiles const& asked);
+    static platform::FileChoice choice_of(asks::ChooseFiles const& asked);
+    // Where a path chosen for one of the browser's own pages is sent.
+    static std::string chosen_address(asks::ChooseFiles::For what, std::string const& path);
 
     // Where the reader's settings have each file's place asked for, a
     // download that has begun has the desktop's save chooser opened for it,
@@ -6492,6 +6516,7 @@ struct Browser::Impl {
     // selection"): the files chosen — input, then change, when they differ
     // from what there was — or cancel, when the reader chose none.
     void files_chosen(dom::Element const* control, std::vector<std::string> const& paths);
+    void files_answered(std::uint64_t number, std::optional<std::vector<std::string>> const& paths);
 
     // A chosen file as the file system has it now.
     static dom::forms::ChosenFile chosen_file(std::string const& path);

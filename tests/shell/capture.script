@@ -136,3 +136,9 @@ menu Ask
 click-text Camera
 advance 100 5
 assert-question sashfold.test wants to use your camera
+# A question goes with the document that asked it: the same page, loaded anew,
+# has asked nothing.
+reload
+advance 100 5
+assert-title ready
+assert-question

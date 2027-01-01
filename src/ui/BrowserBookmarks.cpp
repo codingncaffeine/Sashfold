@@ -916,13 +916,7 @@ std::string Browser::Impl::bookmarks_document(net::Url const& url, HistoryEntry&
     if (request.choose_file) {
         // The system's file chooser, the shell's to open; its answer
         // comes back as the address that names the file (hear_chooser).
-        platform::FileChoice choice;
-        choice.title = "Choose a bookmarks file";
-        choice.filters.push_back(platform::FileFilter { "Bookmarks files", { "*.html", "*.htm", "*.json", "*.jsonlz4" }, { "text/html", "application/json" } });
-        if (engine_self)
-            ask_shell([choice](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice); });
-        else
-            open_file_chooser(tab_index, nullptr, std::move(choice));
+        ask_for_files(tab_index, { .what = asks::ChooseFiles::For::BookmarksFile });
     }
     if (request.export_file || request.export_json) {
         // Into the downloads folder, and onto the list of downloads:

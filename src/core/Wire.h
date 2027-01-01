@@ -168,8 +168,12 @@ private:
         bool there = false;
         get(there);
         value.reset();
-        if (there && m_good)
-            get(value.emplace());
+        if (!there || !m_good)
+            return;
+        Value one {};
+        get(one);
+        if (m_good)
+            value = std::move(one);
     }
     // (Nothing is set aside for a count that is only claimed: a list grows as
     // its members are read, and ends with the bytes.)

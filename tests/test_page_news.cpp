@@ -66,6 +66,8 @@ int main()
         news::PermissionsChanged {},
         news::CaptureDevicesChanged {},
         news::ClearSessionStorage {},
+        news::FilesChosen { 3, { { "/home/reader/a.txt", "/home/reader/b.txt" } } },
+        news::CaptureAnswer { 4, false },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -96,6 +98,14 @@ int main()
         asks::Search { "a word" },
         asks::GoInHistory { -2 },
         asks::DockExtension { "abcdef" },
+        asks::ChooseFiles { asks::ChooseFiles::For::Input, 3, true, false, { { "Images", { "*.png" }, { "image/png" } } } },
+        asks::OpenTabBeside { "Work", "https://example.org/", true, 5, asks::OpenTabBeside::Form { "text/plain", { 'a', '=', 'b' }, "https://example.org" },
+            "https://example.org/from", false },
+        asks::AskCapture { 4, "https://example.org", true, true, false },
+        asks::CaptureGone { 4 },
+        asks::StartDragOut { { { { "text/plain", "words" } } }, true, false },
+        asks::ExtensionCall { 11, 12, "tabs.query", "[{}]" },
+        asks::ExtensionRowChosen { "abcdef", "https://example.org" },
     });
     std::uint8_t const nowhere[] { 0, 200, 0, 0, 0, 0 }; // a Place of no kind there is
     CHECK(!news::decode(nowhere, sizeof nowhere));

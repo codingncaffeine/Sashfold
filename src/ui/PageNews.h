@@ -152,9 +152,25 @@ struct PermissionsChanged : Happened { };
 struct CaptureDevicesChanged : Happened { };
 struct ClearSessionStorage : Happened { };
 
+// What came of a page's ask for files (asks::ChooseFiles): their paths, none
+// of them where the reader chose none, or nothing where nobody was asked.
+struct FilesChosen {
+    std::uint64_t number = 0;
+    std::optional<std::vector<std::string>> paths;
+    template<typename Wire> void fields(Wire& wire) { wire(number, paths); }
+    bool operator==(FilesChosen const&) const = default;
+};
+// What came of asks::AskCapture: allowed, blocked, or not answered.
+struct CaptureAnswer {
+    std::uint64_t number = 0;
+    std::optional<bool> allowed;
+    template<typename Wire> void fields(Wire& wire) { wire(number, allowed); }
+    bool operator==(CaptureAnswer const&) const = default;
+};
+
 using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
     WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
-    ClearSessionStorage>;
+    ClearSessionStorage, FilesChosen, CaptureAnswer>;
 
 std::vector<std::uint8_t> encode(PageNews const& news);
 // Nothing for bytes that are no message, cut short, or run on past its end.

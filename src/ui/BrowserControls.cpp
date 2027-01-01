@@ -151,23 +151,104 @@ void Browser::Impl::choose_files(Tab& tab, dom::Element const& control)
 {
     if (dom::forms::actually_disabled(control))
         return;
-    platform::FileChoice choice = file_choice_for(control);
-    if (engine_self) {
-        ask_shell([control_ptr = &control, choice](Impl& shell, std::size_t at) { shell.open_file_chooser(at, control_ptr, choice); });
-        return;
-    }
-    open_file_chooser(index_of(tab), &control, std::move(choice));
+    platform::FileChoice const choice = file_choice_for(control);
+    asks::ChooseFiles asked;
+    asked.number = ++last_files_asked;
+    asked.multiple = choice.multiple;
+    asked.directory = choice.directory;
+    for (platform::FileFilter const& one : choice.filters)
+        asked.filters.push_back({ one.name, one.patterns, one.mime_types });
+    files_asked[asked.number] = { &control, tab.document_id };
+    ask_for_files(index_of(tab), asked);
 }
 
-void Browser::Impl::open_file_chooser(std::size_t tab, dom::Element const* control, platform::FileChoice choice, std::string answer_to)
+void Browser::Impl::ask_for_files(std::size_t tab, asks::ChooseFiles const& asked)
 {
-    if (open_chooser || tab >= tabs.size())
+    if (engine_self)
+        ask_shell(asked);
+    else
+        open_file_chooser(tab, asked);
+}
+
+platform::FileChoice Browser::Impl::choice_of(asks::ChooseFiles const& asked)
+{
+    using For = asks::ChooseFiles::For;
+    platform::FileChoice choice;
+    switch (asked.what) {
+    case For::Input:
+        choice.multiple = asked.multiple;
+        choice.directory = asked.directory;
+        choice.title = choice.directory ? "Select a folder to upload" : choice.multiple ? "Open files" : "Open";
+        for (asks::ChooseFiles::Filter const& one : asked.filters)
+            choice.filters.push_back({ one.name, one.patterns, one.mime_types });
+        break;
+    case For::BookmarksFile:
+        choice.title = "Choose a bookmarks file";
+        choice.filters.push_back(platform::FileFilter { "Bookmarks files", { "*.html", "*.htm", "*.json", "*.jsonlz4" }, { "text/html", "application/json" } });
+        break;
+    case For::DownloadsFolder:
+        choice.title = "Choose where downloads are saved";
+        choice.directory = true;
+        break;
+    case For::Extension:
+        choice.title = "Choose an extension";
+        choice.filters.push_back(platform::FileFilter { "Extensions", { "*.xpi", "*.crx", "*.zip" },
+            { "application/x-xpinstall", "application/x-chrome-extension", "application/zip" } });
+        break;
+    case For::ExtensionFolder:
+        choice.title = "Choose an extension's folder";
+        choice.directory = true;
+        break;
+    case For::Wallpaper:
+        choice.title = "Choose a wallpaper";
+        choice.filters.push_back(platform::FileFilter { "Pictures and videos",
+            { "*.png", "*.apng", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg", "*.mp4", "*.m4v", "*.webm" },
+            { "image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml", "video/mp4", "video/x-m4v",
+                "video/webm" } });
+        break;
+    case For::WallpaperFolder:
+        choice.title = "Choose a folder of wallpapers";
+        choice.directory = true;
+        break;
+    }
+    return choice;
+}
+
+std::string Browser::Impl::chosen_address(asks::ChooseFiles::For what, std::string const& path)
+{
+    using For = asks::ChooseFiles::For;
+    switch (what) {
+    case For::Input: break;
+    case For::BookmarksFile: return bookmarks_import_address(path);
+    case For::DownloadsFolder: return "about:settings?set=downloads-folder&to=" + encode_query_value(path);
+    case For::Extension:
+    case For::ExtensionFolder: return addons_install_address(path);
+    case For::Wallpaper: return "about:newtab?customize=1&set=new-tab-wallpaper-picture&to=" + encode_query_value(path);
+    case For::WallpaperFolder: return "about:newtab?customize=1&set=new-tab-wallpaper-folder&to=" + encode_query_value(path);
+    }
+    return {};
+}
+
+void Browser::Impl::open_file_chooser(std::size_t tab, asks::ChooseFiles const& asked)
+{
+    if (tab >= tabs.size())
         return;
+    if (open_chooser) {
+        // One at a time: the page is told that nobody was asked.
+        if (asked.what == asks::ChooseFiles::For::Input) {
+            if (tabs[tab].engine)
+                tell_page(tabs[tab], news::FilesChosen { asked.number, std::nullopt });
+            else
+                files_answered(asked.number, std::nullopt);
+        }
+        return;
+    }
+    platform::FileChoice choice = choice_of(asked);
     // The desktop's chooser; where there is none written, the window's own.
     std::unique_ptr<platform::FileChooser> chooser = file_chooser ? file_chooser(choice) : nullptr;
     if (!chooser)
         chooser = make_builtin_chooser(choice);
-    open_chooser = OpenChooser { tab, control, std::move(chooser), std::move(choice), 0, std::move(answer_to) };
+    open_chooser = OpenChooser { tab_id(tabs[tab]), asked.what, asked.number, std::move(chooser), std::move(choice), 0 };
 }
 
 void Browser::Impl::ask_where_to_save(std::uint64_t id)
@@ -198,7 +279,7 @@ void Browser::Impl::open_next_save_chooser()
         std::unique_ptr<platform::FileChooser> chooser = file_chooser(choice);
         if (!chooser)
             continue;
-        open_chooser = OpenChooser { active, nullptr, std::move(chooser), std::move(choice), id, {} };
+        open_chooser = OpenChooser { 0, asks::ChooseFiles::For::Input, 0, std::move(chooser), std::move(choice), id };
     }
 }
 
@@ -250,52 +331,50 @@ bool Browser::Impl::hear_chooser()
     }
     if (!paths)
         return heard;
-    std::size_t const tab = open_chooser->tab;
-    dom::Element const* const control = open_chooser->control;
-    bool const open_choice_was_folder = open_chooser->choice.directory;
-    std::string const answer_to = std::move(open_chooser->answer_to);
+    std::uint64_t const asker = open_chooser->tab;
+    asks::ChooseFiles::For const what = open_chooser->what;
+    std::uint64_t const number = open_chooser->number;
     if (builtin_chooser) {
         builtin_chooser_folder = builtin_chooser->folder();
         builtin_chooser = nullptr;
         dirty.mark();
     }
     open_chooser.reset();
-    if (tab >= tabs.size())
+    auto const holder = std::find_if(tabs.begin(), tabs.end(), [asker](Tab const& tab) { return tab.id == asker; });
+    if (holder == tabs.end())
         return true;
-    if (!control && !answer_to.empty()) {
-        // Asked for by an internal page that named where its answer
-        // goes: what was chosen is named to the page, which acts on it.
+    if (what != asks::ChooseFiles::For::Input) {
+        // Asked for by a page of the browser's own: what was chosen is
+        // named to the page, which acts on it.
         if (!paths->empty()) {
-            if (std::optional<net::Url> const answer = net::parse_url(answer_to + encode_query_value(paths->front())))
-                queue(tab, *answer, Mode::Replace);
+            if (std::optional<net::Url> const answer = net::parse_url(chosen_address(what, paths->front())))
+                queue(static_cast<std::size_t>(holder - tabs.begin()), *answer, Mode::Replace);
         }
         return true;
     }
-    if (!control && open_choice_was_folder) {
-        // Asked for by the settings page, for where downloads go: the
-        // folder chosen is named to the page, which sets it.
-        if (!paths->empty()) {
-            if (std::optional<net::Url> const set
-                = net::parse_url("about:settings?set=downloads-folder&to=" + encode_query_value(paths->front())))
-                queue(tab, *set, Mode::Replace);
-        }
-        return true;
-    }
-    if (!control) {
-        // Asked for by the bookmarks page, for a bookmarks file to bring
-        // in: the file chosen is named to the page, which reads it.
-        if (!paths->empty()) {
-            if (std::optional<net::Url> const import = net::parse_url(bookmarks_import_address(paths->front())))
-                queue(tab, *import, Mode::Replace);
-        }
-        return true;
-    }
-    if (Engine* const engine = tabs[tab].engine.get(); engine) {
-        ask(tabs[tab], [control, chosen = std::move(*paths)](Browser& page) { page.m_impl->files_chosen(control, chosen); });
-    } else {
-        files_chosen(control, *paths);
-    }
+    if (holder->engine)
+        tell_page(*holder, news::FilesChosen { number, std::move(paths) });
+    else
+        files_answered(number, paths);
     return true;
+}
+
+void Browser::Impl::files_answered(std::uint64_t number, std::optional<std::vector<std::string>> const& paths)
+{
+    auto const asked = files_asked.find(number);
+    if (asked == files_asked.end())
+        return;
+    FilesAsked const its = std::move(asked->second);
+    files_asked.erase(asked);
+    if (!paths)
+        return;
+    // For the document that asked, not for one that has come after it.
+    for (Tab& tab : tabs) {
+        if (tab.document_id == its.document && holds_control(tab, its.control)) {
+            files_chosen(its.control, *paths);
+            return;
+        }
+    }
 }
 
 void Browser::Impl::files_chosen(dom::Element const* control, std::vector<std::string> const& named)

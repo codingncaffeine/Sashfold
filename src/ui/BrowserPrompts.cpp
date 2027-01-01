@@ -578,11 +578,23 @@ std::optional<bool> Browser::Impl::capture_answer_known(CaptureQuestion const& q
 void Browser::Impl::ask_about_capture(dom::Document const* document, CaptureQuestion question)
 {
     if (engine_self) {
-        ask_shell([question = std::move(question)](Impl& shell, std::size_t tab) { shell.show_capture_question(tab, question); });
+        std::uint64_t const number = ++last_capture_asked;
+        ask_shell(asks::AskCapture { number, question.site, question.ask.camera, question.ask.microphone, question.ask.display });
+        capture_asked[number] = std::move(question);
         return;
     }
     if (Tab const* const owner = tab_of(document))
         show_capture_question(index_of(*owner), std::move(question));
+}
+
+void Browser::Impl::tell_gone_capture_questions()
+{
+    std::erase_if(capture_asked, [this](auto const& asked) {
+        bool const gone = asked.second.ask.asker.expired();
+        if (gone)
+            ask_shell(asks::CaptureGone { asked.first });
+        return gone;
+    });
 }
 
 void Browser::Impl::show_capture_question(std::size_t tab, CaptureQuestion question)

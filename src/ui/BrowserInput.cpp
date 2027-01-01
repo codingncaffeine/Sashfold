@@ -874,9 +874,15 @@ void Browser::Impl::open_tab_beside(std::string const& container, net::Url const
 {
     if (engine_self) {
         // A tab is the shell's to open, beside the tab whose page asked.
-        ask_shell([container, url, to_front, link, post, by](Impl& shell, std::size_t tab) {
-            shell.open_tab_beside(container, url, tab, to_front, link, post, by);
-        });
+        asks::OpenTabBeside asked { container, url.serialize(), to_front, 0, std::nullopt, by.address, by.opaque };
+        if (link) {
+            std::lock_guard<std::mutex> const lock(engine_self->mutex);
+            asked.link = ++engine_self->last_link;
+            engine_self->links_offered[asked.link] = std::move(link);
+        }
+        if (post)
+            asked.form = asks::OpenTabBeside::Form { std::move(post->content_type), std::move(post->body), std::move(post->origin) };
+        ask_shell(asked);
         return;
     }
     if (to_front)

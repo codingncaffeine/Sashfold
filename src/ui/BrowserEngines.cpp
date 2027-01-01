@@ -263,6 +263,7 @@ Browser::Impl::Said Browser::Impl::say()
         said.bookmarks = bookmarks;
         bookmarks_known = bookmarks.changes();
     }
+    tell_gone_capture_questions();
     said.requests = std::move(shell_requests);
     shell_requests.clear();
     if (tab.panel && tab.document) {
@@ -940,24 +941,24 @@ bool Browser::Impl::do_own_requests()
         return false;
     ShellRequest const request = std::move(shell_requests.front());
     shell_requests.erase(shell_requests.begin());
-    request(*this, active);
+    hear_ask(active, nullptr, request);
     return true;
 }
 
 bool Browser::Impl::do_page_request()
 {
     for (std::size_t i = 0; i < tabs.size(); ++i) {
-        Engine* const engine = tabs[i].engine.get();
+        std::shared_ptr<Engine> const engine = tabs[i].engine; // the request may close its tab
         if (!engine || engine->requests.empty())
             continue;
         ShellRequest const request = std::move(engine->requests.front());
         engine->requests.erase(engine->requests.begin());
-        request(*this, i);
+        hear_ask(i, engine, request);
         return true;
     }
     // A background's: it is no tab, and is named by a place past the last.
     for (SidePage& side : side_pages) {
-        Engine* const engine = side.tab->engine.get();
+        std::shared_ptr<Engine> const engine = side.tab->engine;
         if (!engine || engine->requests.empty())
             continue;
         ShellRequest const request = std::move(engine->requests.front());
@@ -965,7 +966,7 @@ bool Browser::Impl::do_page_request()
         // (A popup is named by the place after that, and a side panel
         // by the one after the popup's: what each asks to have closed
         // is itself.)
-        request(*this, side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size());
+        hear_ask(side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size(), engine, request);
         return true;
     }
     return false;

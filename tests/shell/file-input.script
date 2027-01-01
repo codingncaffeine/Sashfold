@@ -34,3 +34,26 @@ click-text Upload
 choose-files files/not-there.txt
 assert-status cannot be read: not-there.txt
 assert-title cancel
+# The chooser is the tab's that opened it, wherever the tab stands by the time
+# there is an answer: one before it in the strip has closed meanwhile, and the
+# tab that has come into its place has an input of its own.
+open data:text/html,<title>First</title><p>first</p>
+new-tab
+open data:text/html,<title>Second</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}</style><input type=file id=f hidden><button onclick="f.click()">Upload</button><script>f.addEventListener('change',function(){document.title='second has '+f.files[0].name})</script>
+new-tab
+open data:text/html,<title>Third</title><input type=file id=f><script>f.addEventListener('change',function(){document.title='third has '+f.files[0].name})</script>
+select-tab 1
+click-text Upload
+close-tab 0
+choose-files files/hello.txt
+assert-tab-titles [second has hello.txt] | Third
+close-tab 1
+# A page that has come after the one that asked is not given its files.
+click-text Upload
+open data:text/html,<title>Next</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}</style><input type=file id=f hidden><button onclick="f.click()">Upload</button><script>f.addEventListener('change',function(){document.title='next has '+f.files[0].name})</script>
+choose-files files/hello.txt
+assert-title Next
+# And its own chooser opens as ever.
+click-text Upload
+choose-files files/hello.txt
+assert-title next has hello.txt

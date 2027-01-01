@@ -23,17 +23,7 @@ std::string Browser::Impl::addons_document(net::Url const& url, HistoryEntry& en
         if (request.choose_file || request.choose_folder) {
             // The system's file chooser, the shell's to open; its answer
             // comes back as the address that names what was chosen.
-            platform::FileChoice choice;
-            choice.title = request.choose_folder ? "Choose an extension's folder" : "Choose an extension";
-            choice.directory = request.choose_folder;
-            if (!request.choose_folder)
-                choice.filters.push_back(platform::FileFilter { "Extensions", { "*.xpi", "*.crx", "*.zip" },
-                    { "application/x-xpinstall", "application/x-chrome-extension", "application/zip" } });
-            std::string const answer_to = addons_install_address({});
-            if (engine_self)
-                ask_shell([choice, answer_to](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice, answer_to); });
-            else
-                open_file_chooser(tab_index, nullptr, std::move(choice), answer_to);
+            ask_for_files(tab_index, { .what = request.choose_folder ? asks::ChooseFiles::For::ExtensionFolder : asks::ChooseFiles::For::Extension });
         } else if (request.install && !request.sure) {
             // Looked at first: the reader is shown what it is and what
             // it asks for, and adds it from there.

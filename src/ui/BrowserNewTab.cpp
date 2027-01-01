@@ -425,19 +425,7 @@ NewTabPage Browser::Impl::asked_new_tab(Tab* tab, std::string_view query, Histor
         if (own_page && (choose == "picture" || choose == "folder")) {
             // The system's file chooser, the shell's to open; its answer
             // comes back as the address that sets what was chosen.
-            platform::FileChoice choice;
-            choice.directory = choose == "folder";
-            choice.title = choice.directory ? "Choose a folder of wallpapers" : "Choose a wallpaper";
-            if (!choice.directory)
-                choice.filters.push_back(platform::FileFilter { "Pictures and videos",
-                    { "*.png", "*.apng", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg", "*.mp4", "*.m4v", "*.webm" },
-                    { "image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml", "video/mp4", "video/x-m4v",
-                        "video/webm" } });
-            std::string const answer_to = std::string("about:newtab?customize=1&set=new-tab-wallpaper-") + choose + "&to=";
-            if (engine_self)
-                ask_shell([choice, answer_to](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice, answer_to); });
-            else
-                open_file_chooser(tab_index, nullptr, std::move(choice), answer_to);
+            ask_for_files(tab_index, { .what = choose == "folder" ? asks::ChooseFiles::For::WallpaperFolder : asks::ChooseFiles::For::Wallpaper });
         }
         if (preview && own_page && is_new_tab_setting(key)) {
             std::string unused;

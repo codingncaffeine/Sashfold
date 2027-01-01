@@ -678,10 +678,16 @@ void Browser::Impl::drag_left_window()
     out_drag = OutDrag { realm, op.init, op.field, op.field_range, op.dragged, op.from_selection };
     ensure_fresh(*tab);
     dirty.mark();
-    if (engine_self)
-        ask_shell([out](Impl& shell, std::size_t) { shell.start_drag_out(out); });
-    else
+    if (engine_self) {
+        asks::StartDragOut told;
+        for (auto const& [type, data] : out.data)
+            told.data.items.push_back({ type, data });
+        told.copy = out.copy;
+        told.move = out.move;
+        ask_shell(told);
+    } else {
         start_drag_out(out);
+    }
 }
 
 void Browser::Impl::start_drag_out(platform::Window::DragOut const& out)

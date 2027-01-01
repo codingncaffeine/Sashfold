@@ -358,6 +358,25 @@ std::string Browser::Impl::show_folder(std::string const& path, std::string cons
     return "Asked your desktop to show the " + called + ".";
 }
 
+void Browser::Impl::offer_open_pages(std::size_t at)
+{
+    std::string homes;
+    std::vector<std::string> seen;
+    for (Tab const& tab : tabs) {
+        HistoryEntry const* const open = tab.current();
+        if (!open || open->internal || !is_web_scheme(open->url.scheme))
+            continue;
+        std::string const where = open->url.serialize();
+        if (where.find('|') != std::string::npos || std::find(seen.begin(), seen.end(), where) != seen.end())
+            continue;
+        seen.push_back(where);
+        homes += (homes.empty() ? "" : "|") + where;
+    }
+    std::string const told = seen.empty() ? std::string("about:settings?home=none") : "about:settings?home=take&to=" + encode_query_value(homes);
+    if (std::optional<net::Url> const page = net::parse_url(told))
+        queue(at, *page, Mode::Replace);
+}
+
 std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& entry, std::size_t tab_index, bool own_page)
 {
     SettingsRequest request = settings_request_of(url.query);
@@ -436,27 +455,10 @@ std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& 
             // each once: the shell knows them, and says them to this
             // page in an address of its own — the ones to take, or that
             // there is none.
-            auto const tell = [](Impl& shell, std::size_t at) {
-                std::string homes;
-                std::vector<std::string> seen;
-                for (Tab const& tab : shell.tabs) {
-                    HistoryEntry const* const open = tab.current();
-                    if (!open || open->internal || !is_web_scheme(open->url.scheme))
-                        continue;
-                    std::string const where = open->url.serialize();
-                    if (where.find('|') != std::string::npos || std::find(seen.begin(), seen.end(), where) != seen.end())
-                        continue;
-                    seen.push_back(where);
-                    homes += (homes.empty() ? "" : "|") + where;
-                }
-                std::string const told = seen.empty() ? std::string("about:settings?home=none") : "about:settings?home=take&to=" + encode_query_value(homes);
-                if (std::optional<net::Url> const page = net::parse_url(told))
-                    shell.queue(at, *page, Mode::Replace);
-            };
             if (engine_self)
-                ask_shell(tell);
+                ask_shell(asks::Plain { asks::Plain::What::OpenPagesAsHomes });
             else
-                tell(*this, tab_index);
+                offer_open_pages(tab_index);
         } else if (request.home == "none") {
             said("No page of the web is open to be a home page.", true);
         } else if (request.home == "take") {
@@ -609,15 +611,8 @@ std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& 
                 said("Removed the container " + was + ", its tabs, its cookies and its stored data.");
             }
         }
-        if (request.choose_downloads) {
-            platform::FileChoice choice;
-            choice.title = "Choose where downloads are saved";
-            choice.directory = true;
-            if (engine_self)
-                ask_shell([choice](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice); });
-            else
-                open_file_chooser(tab_index, nullptr, choice);
-        }
+        if (request.choose_downloads)
+            ask_for_files(tab_index, { .what = asks::ChooseFiles::For::DownloadsFolder });
         if (request.open) {
             if (*request.open == "profile")
                 said(show_folder(profile_folder, "profile folder"));

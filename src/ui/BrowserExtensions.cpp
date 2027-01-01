@@ -2838,9 +2838,7 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
             // own turn; the answer comes back as a reply.
             std::uint64_t const reply = member->store->bus().new_id();
             note_call(*member->store, member->id, method, arguments, { "null", {}, reply });
-            ask_of_shell([caller = member->id, reply, method = std::string(method), arguments = std::string(arguments)](Impl& shell, std::size_t) {
-                shell.answer_extension_call(caller, reply, method, arguments);
-            });
+            ask_of_shell(asks::ExtensionCall { member->id, reply, std::string(method), std::string(arguments) });
             return bindings::ExtensionAnswer { "null", {}, reply };
         }
         ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
@@ -3459,10 +3457,7 @@ void Browser::Impl::extension_row_chosen(std::string const& extension, std::stri
     Tab* const tab = active_tab();
     if (!chosen || !loaded || !tab)
         return;
-    ask_of_shell([extension, identity = page_identity(place.page)](Impl& shell, std::size_t index) {
-        if (index < shell.tabs.size())
-            shell.button_presses[{ extension, shell.tabs[index].id }] = identity;
-    });
+    ask_of_shell(asks::ExtensionRowChosen { extension, page_identity(place.page) });
     extensions->bus().post_all(extension,
         "{\"type\":\"event\",\"name\":\"contextMenus.onClicked\",\"args\":[" + ext::Menus::info_json(*chosen, place, 0) + ","
             + tab_json(*tab, *loaded, number) + "]}",

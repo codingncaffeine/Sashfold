@@ -39,6 +39,12 @@ void Browser::Impl::tell_pages(news::PageNews const& news)
     tell_pages([bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
 }
 
+void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news)
+{
+    std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
+    ask(tab, [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
+}
+
 void Browser::Impl::tell_proxy_words()
 {
     std::string system;
@@ -151,17 +157,25 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                 }
             },
             [&](news::ClearSessionStorage const&) { clear_session_storage(); },
+            [&](news::FilesChosen const& told) { files_answered(told.number, told.paths); },
+            [&](news::CaptureAnswer const& told) {
+                auto const asked = capture_asked.find(told.number);
+                if (asked == capture_asked.end())
+                    return;
+                CaptureQuestion const question = std::move(asked->second);
+                capture_asked.erase(asked);
+                question.done(told.allowed);
+            },
         },
         *news);
 }
 
 void Browser::Impl::ask_shell(asks::PageAsk const& ask)
 {
-    std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(asks::encode(ask));
-    shell_requests.push_back([bytes](Impl& shell, std::size_t tab) { shell.hear_ask(tab, *bytes); });
+    shell_requests.push_back(asks::encode(ask));
 }
 
-void Browser::Impl::hear_ask(std::size_t tab, std::vector<std::uint8_t> const& bytes)
+void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes)
 {
     std::optional<asks::PageAsk> ask = asks::decode(bytes.data(), bytes.size());
     if (!ask) {
@@ -190,6 +204,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::vector<std::uint8_t> const& b
                     if (security_keys->active() == 0)
                         key_settings.open();
                     return;
+                case What::OpenPagesAsHomes: offer_open_pages(tab); return;
                 case What::Wake: return;
                 }
             },
@@ -303,6 +318,55 @@ void Browser::Impl::hear_ask(std::size_t tab, std::vector<std::uint8_t> const& b
                     go_in(tabs[tab], asked.steps);
             },
             [&](asks::DockExtension const& asked) { dock_at_install(asked.id); },
+            [&](asks::ChooseFiles const& asked) { open_file_chooser(tab, asked); },
+            [&](asks::OpenTabBeside& asked) {
+                std::shared_ptr<bindings::OpenerLink> link;
+                if (engine && asked.link != 0) {
+                    std::lock_guard<std::mutex> const lock(engine->mutex);
+                    if (auto offered = engine->links_offered.extract(asked.link))
+                        link = std::move(offered.mapped());
+                }
+                std::optional<net::Url> const url = net::parse_url(asked.address);
+                if (!url)
+                    return;
+                std::optional<PostedForm> post;
+                if (asked.form)
+                    post = PostedForm { std::move(asked.form->content_type), std::move(asked.form->body), std::move(asked.form->origin) };
+                open_tab_beside(asked.container, *url, tab, asked.to_front, std::move(link), std::move(post), SentBy { std::move(asked.by), asked.by_opaque });
+            },
+            [&](asks::AskCapture& asked) {
+                if (tab >= tabs.size())
+                    return;
+                CaptureQuestion question;
+                question.site = std::move(asked.site);
+                question.waits = std::make_shared<bool const>(true);
+                question.ask = { asked.camera, asked.microphone, asked.display, question.waits };
+                question.kept = !is_private(tabs[tab].container);
+                question.page_number = asked.number;
+                question.done = [this, asker = tab_id(tabs[tab]), number = asked.number](std::optional<bool> allowed) {
+                    auto const its = std::find_if(tabs.begin(), tabs.end(), [asker](Tab const& one) { return one.id == asker; });
+                    if (its != tabs.end())
+                        tell_page(*its, news::CaptureAnswer { number, allowed });
+                };
+                show_capture_question(tab, std::move(question));
+            },
+            [&](asks::CaptureGone const& asked) {
+                if (tab < tabs.size() && std::erase_if(tabs[tab].capture_questions, [&](CaptureQuestion const& one) { return one.page_number == asked.number; }) > 0)
+                    dirty.mark();
+            },
+            [&](asks::StartDragOut& asked) {
+                platform::Window::DragOut out;
+                for (asks::DragData::Item& item : asked.data.items)
+                    out.data.emplace_back(std::move(item.type), std::move(item.data));
+                out.copy = asked.copy;
+                out.move = asked.move;
+                start_drag_out(out);
+            },
+            [&](asks::ExtensionCall const& asked) { answer_extension_call(asked.caller, asked.reply, asked.method, asked.arguments); },
+            [&](asks::ExtensionRowChosen& asked) {
+                if (tab < tabs.size())
+                    button_presses[{ std::move(asked.extension), tabs[tab].id }] = std::move(asked.page);
+            },
         },
         *ask);
 }
