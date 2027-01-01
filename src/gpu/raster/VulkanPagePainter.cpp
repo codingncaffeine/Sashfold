@@ -13,8 +13,9 @@ namespace {
 
 class VulkanPagePainter final : public PagePainter, public std::enable_shared_from_this<VulkanPagePainter> {
 public:
-    explicit VulkanPagePainter(std::shared_ptr<vulkan::Device const> device)
+    VulkanPagePainter(std::shared_ptr<vulkan::Device const> device, bool apart)
         : m_device(std::move(device))
+        , m_apart(apart)
     {
     }
 
@@ -30,6 +31,7 @@ public:
 
 private:
     std::shared_ptr<vulkan::Device const> m_device;
+    bool const m_apart; // the compositor is on another device
     std::mutex m_mutex;
     std::unique_ptr<Rasterizer> m_rasterizer; // made at the first page drawn, on that page's thread
     bool m_failed = false;
@@ -53,7 +55,9 @@ std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& l
     std::string error;
     if (!m_rasterizer)
         m_rasterizer = Rasterizer::create(*m_device, error);
-    Rasterizer::Picture* const picture = m_rasterizer ? m_rasterizer->make_picture(part.width, part.height) : nullptr;
+    Rasterizer::Picture* const picture = !m_rasterizer ? nullptr
+        : m_apart ? m_rasterizer->make_shared_picture(part.width, part.height)
+                  : m_rasterizer->make_picture(part.width, part.height);
     if (!picture || !m_rasterizer->play(list, *picture, part)) {
         // Pages are painted in software from here on, whatever was wrong:
         // a picture that could not be drawn once would fail every frame.
@@ -66,6 +70,7 @@ std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& l
     auto drawn = std::make_shared<Drawn>();
     drawn->device = m_device.get();
     drawn->view = static_cast<std::uint64_t>(Rasterizer::view_of(*picture));
+    drawn->shared = Rasterizer::shared_of(*picture);
     drawn->painter = shared_from_this();
     drawn->picture = picture;
     return drawn;
@@ -84,7 +89,16 @@ bool VulkanPagePainter::read_back(OnGpu const& picture, Bitmap& into)
 
 std::shared_ptr<PagePainter> make_vulkan_page_painter(std::shared_ptr<vulkan::Device const> device)
 {
-    return std::make_shared<VulkanPagePainter>(std::move(device));
+    return std::make_shared<VulkanPagePainter>(std::move(device), false);
+}
+
+std::shared_ptr<PagePainter> make_page_painter_apart(std::shared_ptr<vulkan::Device const> device, std::string& error)
+{
+    if (!device->identity()) {
+        error = device->name() + " hands no pictures over";
+        return nullptr;
+    }
+    return std::make_shared<VulkanPagePainter>(std::move(device), true);
 }
 
 }

@@ -2,40 +2,17 @@
 
 #include "gpu/Shaders.h"
 #include "gpu/raster/DrawnPicture.h"
+#include "gpu/vulkan/TakenPicture.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#ifdef __linux__
-#include <unistd.h>
-#endif
 
 namespace sashfold::gpu::vulkan {
 
 using namespace vk;
 
 namespace {
-
-// Memory handed over by file descriptor is Linux's: elsewhere there is none
-// to take.
-int duplicate_descriptor(int descriptor)
-{
-#ifdef __linux__
-    return ::dup(descriptor);
-#else
-    static_cast<void>(descriptor);
-    return -1;
-#endif
-}
-
-void close_descriptor(int descriptor)
-{
-#ifdef __linux__
-    ::close(descriptor);
-#else
-    static_cast<void>(descriptor);
-#endif
-}
 
 // Every target and what is drawn into it: blue, green, red, alpha in
 // memory, as the display server's XRGB8888 has them. Textures are the
@@ -410,46 +387,24 @@ bool Compositor::make_yuv_texture(Texture& texture, YuvPicture const& picture)
     return make_set(texture, m_smooth_sampler, texture.pool, texture.set);
 }
 
-// A picture another device of this GPU made and exported, made again here
-// over the same memory: the same format, size and uses, as sharing memory
-// this way requires.
-bool Compositor::take_over(SharedPlanes::Plane const& plane, VkFormat format, VkImage& image, VkDeviceMemory& memory, VkImageView& view)
+bool Compositor::take_over(SharedPlanes::Plane const& plane, VkFormat format, VkFlags usage, VkImage& image, VkDeviceMemory& memory, VkImageView& view)
 {
-    VkDevice const device = m_device->device();
-    if (plane.descriptor < 0 || plane.width <= 0 || plane.height <= 0)
-        return fail("a shared picture has no memory");
-    VkExternalMemoryImageCreateInfo const external { st::external_memory_image_create_info, nullptr, external_memory_opaque_fd };
-    VkImageCreateInfo const info { st::image_create_info, &external, 0, image_type_2d, format,
-        { static_cast<std::uint32_t>(plane.width), static_cast<std::uint32_t>(plane.height), 1 }, 1, 1, sample_count_1, tiling_optimal,
-        image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
-    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &image); r != success)
-        return fail("no picture over shared memory", r);
-    // The allocation takes the descriptor for its own when it succeeds:
-    // a copy of the one the planes keep.
-    int const descriptor = duplicate_descriptor(plane.descriptor);
-    if (descriptor < 0)
-        return fail("a shared picture's descriptor could not be copied");
-    VkMemoryDedicatedAllocateInfo const dedicated { st::memory_dedicated_allocate_info, nullptr, image, 0 };
-    VkImportMemoryFdInfoKHR const imported { st::import_memory_fd_info, &dedicated, external_memory_opaque_fd, descriptor };
-    VkMemoryAllocateInfo const allocation { st::memory_allocate_info, &imported, plane.allocation_size, plane.memory_type };
-    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &memory); r != success) {
-        close_descriptor(descriptor);
-        return fail("shared memory was not taken over", r);
-    }
-    if (VkResult const r = m_vk.bind_image_memory(device, image, memory, 0); r != success)
-        return fail("shared memory would not bind", r);
-    VkImageViewCreateInfo const viewed { st::image_view_create_info, nullptr, 0, image, view_type_2d, format, { 0, 0, 0, 0 }, whole_color };
-    if (VkResult const r = m_vk.create_image_view(device, &viewed, nullptr, &view); r != success)
-        return fail("no view of a shared picture", r);
-    return true;
+    TakenPicture taken;
+    VkResult result = success;
+    char const* const wrong = vulkan::take_over(*m_device, plane, format, usage, taken, result);
+    image = taken.image;
+    memory = taken.memory;
+    view = taken.view;
+    return wrong ? fail(wrong, result) : true;
 }
 
 bool Compositor::make_shared_texture(Texture& texture, SharedPlanes const& planes)
 {
     texture.yuv = true;
     texture.shared = true;
-    if (!take_over(planes.luma, format_r8_unorm, texture.image, texture.memory, texture.view)
-        || !take_over(planes.chroma, format_r8g8_unorm, texture.chroma_image, texture.chroma_memory, texture.chroma_view))
+    VkFlags const usage = image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst;
+    if (!take_over(planes.luma, format_r8_unorm, usage, texture.image, texture.memory, texture.view)
+        || !take_over(planes.chroma, format_r8g8_unorm, usage, texture.chroma_image, texture.chroma_memory, texture.chroma_view))
         return false;
     texture.width = planes.luma.width;
     texture.height = planes.luma.height;
@@ -573,14 +528,25 @@ Compositor::Texture* Compositor::texture_for(Layer const& layer, bool& send_all)
         return &texture;
     }
     // A picture the page's thread drew on this very device: read where it is.
+    // One drawn on another device of this GPU is taken over from it.
     if (layer.drawn) {
         std::shared_ptr<raster::OnGpu const> const& there = layer.drawn->on_gpu();
         Texture& texture = m_textures[there.get()];
-        bool const same = texture.view && texture.lent && !texture.owner.owner_before(there) && !there.owner_before(texture.owner);
+        bool const ours = there->device == m_device.get();
+        bool const same = texture.view && (ours ? texture.lent : texture.shared) && !texture.owner.owner_before(there) && !there.owner_before(texture.owner);
         if (!same) {
             release_texture(texture);
-            texture.lent = true;
-            texture.view = there->view;
+            if (ours) {
+                texture.lent = true;
+                texture.view = there->view;
+            } else {
+                texture.shared = true;
+                if (!take_over(there->shared->plane, shared_image_format, shared_image_usage, texture.image, texture.memory, texture.view)) {
+                    release_texture(texture);
+                    m_textures.erase(there.get());
+                    return nullptr;
+                }
+            }
             texture.width = layer.drawn->width();
             texture.height = layer.drawn->height();
             ++m_counts.textures;
@@ -869,10 +835,16 @@ bool Compositor::submit_and_wait()
 
 bool Compositor::render(FramePlan const& whole_plan, Target& target)
 {
-    // A page's picture drawn on another device than this is taken as the
+    // A page's picture drawn on another GPU than this is taken as the
     // processor has it.
     auto const elsewhere = [this](Layer const& layer) {
-        return layer.drawn && (!layer.drawn->on_gpu() || layer.drawn->on_gpu()->device != m_device.get() || layer.transform || !layer.dest.is_empty());
+        if (!layer.drawn)
+            return false;
+        raster::OnGpu const* const there = layer.drawn->on_gpu().get();
+        return !there || layer.transform || !layer.dest.is_empty()
+            || (there->device != m_device.get()
+                && (m_refuses_drawn || !there->shared || !m_device->identity() || !(there->shared->device == *m_device->identity())
+                    || there->shared->plane.width != layer.drawn->width() || there->shared->plane.height != layer.drawn->height()));
     };
     std::optional<FramePlan> fetched;
     if (std::any_of(whole_plan.layers.begin(), whole_plan.layers.end(), elsewhere)) {
@@ -979,10 +951,20 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
         } else if (layer.drawn) {
             bool send_all = false;
             texture = texture_for(layer, send_all);
-            if (!texture)
-                return false;
-            if (texture->used != m_counts.frames)
+            if (!texture) {
+                if (layer.drawn->on_gpu()->device == m_device.get())
+                    return false;
+                // It could not be taken over: pages' pictures come by way of
+                // the processor from here on, in this frame too.
+                m_refuses_drawn = true;
+                m_error.clear();
+                return render(whole_plan, target);
+            }
+            if (texture->used != m_counts.frames) {
                 ++m_counts.drawn_there;
+                if (texture->shared)
+                    shared.push_back(texture);
+            }
             texture->used = m_counts.frames;
         } else if (layer.picture) {
             if (static_cast<std::uint32_t>(std::max(layer.picture->width(), layer.picture->height())) > m_device->largest_picture())
@@ -1041,7 +1023,8 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
     // for the frame, as they are, and given back after.
     for (Texture* const one : shared) {
         for (VkImage const image : { one->image, one->chroma_image })
-            barrier(m_vk, m_commands, image, layout_shader_read_only, layout_shader_read_only, queue_family_external, m_device->queue_family());
+            if (image)
+                barrier(m_vk, m_commands, image, layout_shader_read_only, layout_shader_read_only, queue_family_external, m_device->queue_family());
     }
 
     // The whole target is drawn again: what it held is not kept.
@@ -1163,7 +1146,8 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
     m_vk.cmd_end_render_pass(m_commands);
     for (Texture* const one : shared) {
         for (VkImage const image : { one->image, one->chroma_image })
-            barrier(m_vk, m_commands, image, layout_shader_read_only, layout_shader_read_only, m_device->queue_family(), queue_family_external);
+            if (image)
+                barrier(m_vk, m_commands, image, layout_shader_read_only, layout_shader_read_only, m_device->queue_family(), queue_family_external);
     }
     // An exported target goes to who shows it; another stays to be read.
     if (target.exported)

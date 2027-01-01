@@ -14,6 +14,7 @@
 
 #include "gpu/raster/VulkanPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
+#include "gpu/vulkan/TakenPicture.h"
 #include "platform/linux/Wayland.h"
 #include "platform/linux/WindowWayland.h"
 #include "platform/linux/Xkb.h"
@@ -2721,10 +2722,20 @@ void WaylandWindow::setup_layers()
     debug("frames are drawn by %s", compositor->device().name().c_str());
     m_gpu = std::move(compositor);
     // Pages are painted there too, by their own threads (SASHFOLD_GPU_PAINT=0:
-    // by the processor, and sent).
+    // by the processor, and sent; =apart: on a device of the pages' own, as a
+    // page in a process of its own does).
     char const* const painted = std::getenv("SASHFOLD_GPU_PAINT");
     if (!(painted && painted[0] == '0')) {
-        m_page_painter = gpu::raster::make_vulkan_page_painter(m_gpu->shared_device());
+        if (painted && std::string_view(painted) == "apart") {
+            std::shared_ptr<gpu::vulkan::Device const> const apart = gpu::vulkan::Device::open(wish, error);
+            if (apart && m_gpu->device().identity() && apart->identity() == m_gpu->device().identity()) {
+                m_page_painter = gpu::raster::make_page_painter_apart(apart, error);
+                gpu::raster::set_pixel_fetcher(gpu::vulkan::make_pixel_fetcher(m_gpu->shared_device()));
+            }
+            debug("pages are painted on a device of their own: %s", m_page_painter ? "yes" : "no");
+        }
+        if (!m_page_painter)
+            m_page_painter = gpu::raster::make_vulkan_page_painter(m_gpu->shared_device());
         gpu::raster::set_page_painter(m_page_painter);
     }
     // A video decoded by the same GPU stays on it: its frames are taken
@@ -2737,8 +2748,10 @@ void WaylandWindow::setup_layers()
 
 void WaylandWindow::withdraw_page_painter()
 {
-    if (m_page_painter && gpu::raster::page_painter() == m_page_painter)
+    if (m_page_painter && gpu::raster::page_painter() == m_page_painter) {
         gpu::raster::set_page_painter(nullptr);
+        gpu::raster::set_pixel_fetcher(nullptr);
+    }
     m_page_painter.reset();
 }
 

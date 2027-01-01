@@ -4,7 +4,10 @@
 #include "gpu/Shaders.h"
 
 #ifdef SASHFOLD_VULKAN
+#include "gpu/raster/VulkanPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
+#include "gpu/vulkan/TakenPicture.h"
+#include "ui/PageDrawn.h"
 #include <unistd.h>
 #endif
 
@@ -522,6 +525,152 @@ void test_gpu()
 // hardware and read back, drawn by the same compositor: the two frames may
 // differ by a rounding, no more. Run where the machine has a GPU that both
 // decodes VP9 through Vulkan and draws; said and passed over elsewhere.
+// A page's process has a device of its own: what it draws is taken over by
+// the window's compositor, on a second device of the same GPU.
+void test_pictures_drawn_on_another_device()
+{
+    std::string error;
+    gpu::vulkan::DeviceWish wish;
+    wish.exports = true;
+    wish.software_too = true;
+    std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+    std::shared_ptr<gpu::vulkan::Device const> const apart = device ? gpu::vulkan::Device::open(wish, error) : nullptr;
+    if (!device || !apart || !device->identity() || !(device->identity() == apart->identity())) {
+        std::cout << "no GPU that hands pictures over (" << error << "): pictures drawn on another device are not run\n";
+        return;
+    }
+    std::cout << "pictures drawn on another device of " << device->name() << "\n";
+    std::shared_ptr<gpu::raster::PagePainter> const painter = gpu::raster::make_page_painter_apart(apart, error);
+    CHECK(painter != nullptr);
+    std::unique_ptr<gpu::vulkan::Compositor> const compositor = gpu::vulkan::Compositor::create(std::move(device), error);
+    CHECK(compositor != nullptr);
+    if (!painter || !compositor)
+        return;
+    int const width = 200;
+    int const height = 120;
+    gpu::vulkan::Compositor::Target* const target = compositor->make_target(width, height);
+    CHECK(target != nullptr);
+    if (!target)
+        return;
+
+    paint::DisplayList list;
+    list.width = width;
+    list.height = height;
+    list.clips.push_back({ Rect { 0, 0, width, height }, 0 });
+    auto const fill = [&](Rect rect, Color color) {
+        paint::DisplayList::Item item;
+        item.kind = paint::DisplayList::Kind::FillRect;
+        item.bounds = rect;
+        item.color = color;
+        list.items.push_back(item);
+    };
+    fill({ 0, 0, width, height }, Color::rgb(250, 240, 230));
+    fill({ 10, 10, 90, 50 }, Color::rgb(20, 120, 200));
+    fill({ 60, 40, 100, 70 }, Color::rgb(200, 30, 60));
+    auto const recording = std::make_shared<gpu::raster::Recording const>(list, Color::rgb(0, 0, 0));
+    Rect const part { 20, 0, 150, 100 };
+    auto const shown = [&](std::shared_ptr<gpu::raster::OnGpu const> there, Bitmap& into) {
+        gpu::FramePlan plan;
+        plan.width = width;
+        plan.height = height;
+        plan.background = Color::rgb(1, 2, 3);
+        gpu::Layer layer;
+        layer.drawn = std::make_shared<gpu::raster::DrawnPicture const>(recording, part, std::move(there));
+        layer.x = 5;
+        layer.y = 6;
+        layer.clip = { 0, 0, width, height };
+        plan.layers.push_back(layer);
+        return compositor->render(plan, *target) && compositor->read_back(*target, into);
+    };
+    Bitmap expected(width, height, Color::rgb(1, 2, 3));
+    {
+        Bitmap cut(part.width, part.height);
+        cut.blit(*recording->software(), -part.x, -part.y);
+        expected.blit(cut, 5, 6);
+    }
+
+    std::shared_ptr<gpu::raster::OnGpu const> there = painter->draw(list, part);
+    CHECK(there && there->shared && there->shared->plane.descriptor >= 0);
+    if (!there || !there->shared)
+        return;
+    Bitmap drawn(1, 1);
+    CHECK(shown(there, drawn));
+    CHECK_EQ(greatest_difference(drawn, expected), 0);
+    CHECK_EQ(compositor->counts().drawn_there, 1u);
+    CHECK_EQ(compositor->counts().uploads, 0u);
+    // Again from where it is, and its painter can still read it.
+    CHECK(shown(there, drawn));
+    CHECK_EQ(greatest_difference(drawn, expected), 0);
+    Bitmap read(1, 1);
+    CHECK(painter->read_back(*there, read));
+    CHECK(read.width() == part.width && read.pixel(0, 20) == recording->software()->pixel(part.x, part.y + 20));
+    CHECK(shown(there, drawn));
+    CHECK_EQ(greatest_difference(drawn, expected), 0);
+    CHECK_EQ(compositor->counts().uploads, 0u);
+
+    // The same, said in a message's bytes with a descriptor beside them, by a
+    // page that is gone by the time the window shows it.
+    {
+        std::shared_ptr<ui::ScrollPicture> scroll = std::make_shared<ui::ScrollPicture>();
+        ui::BandPicture band;
+        band.drawn = std::make_shared<gpu::raster::DrawnPicture const>(recording, part, painter->draw(list, part));
+        scroll->bands.emplace_back(0, band);
+        band.drawn = nullptr;
+        std::optional<ui::PageDrawn> window;
+        {
+            ui::PictureSender sender;
+            ui::PictureReader reader(sender.let_go());
+            ui::SaidDrawn const said = sender.say({ nullptr, std::move(scroll), nullptr });
+            CHECK_EQ(said.along.size(), 1u);
+            CHECK(std::holds_alternative<std::shared_ptr<gpu::SharedImage const>>(said.along.front()));
+            window = reader.read(said);
+        }
+        CHECK(window && window->scroll && window->scroll->bands.size() == 1 && window->scroll->bands.front().second.drawn);
+        if (!window || !window->scroll || window->scroll->bands.empty() || !window->scroll->bands.front().second.drawn)
+            return;
+        std::shared_ptr<gpu::raster::DrawnPicture const> const came = window->scroll->bands.front().second.drawn;
+        CHECK(came->on_gpu() && came->on_gpu()->device == nullptr);
+        std::uint64_t const before = compositor->counts().drawn_there;
+        CHECK(shown(came->on_gpu(), drawn));
+        CHECK_EQ(greatest_difference(drawn, expected), 0);
+        CHECK_EQ(compositor->counts().drawn_there, before + 1);
+        // Its pixels, for who needs them on the processor.
+        gpu::raster::set_pixel_fetcher(gpu::vulkan::make_pixel_fetcher(compositor->shared_device()));
+        std::shared_ptr<Bitmap const> const pixels = came->software();
+        gpu::raster::set_pixel_fetcher(nullptr);
+        CHECK(pixels && pixels->width() == part.width && pixels->height() == part.height);
+        Bitmap cut(part.width, part.height);
+        cut.blit(*recording->software(), -part.x, -part.y);
+        CHECK(pixels && pixels->pixels() == cut.pixels());
+        // Drawn again after it was read.
+        CHECK(shown(came->on_gpu(), drawn));
+        CHECK_EQ(greatest_difference(drawn, expected), 0);
+    }
+
+    // What is said wrongly of a picture is not taken over: another GPU's,
+    // another size, memory too small for it. It comes by the processor.
+    auto const said_wrongly = [&](auto const& change) {
+        auto shared = std::make_shared<gpu::SharedImage>();
+        shared->device = there->shared->device;
+        shared->plane = there->shared->plane;
+        shared->plane.descriptor = -1;
+        change(*shared);
+        auto wrong = std::make_shared<gpu::raster::OnGpu>();
+        wrong->shared = std::move(shared);
+        std::uint64_t const before = compositor->counts().drawn_there;
+        Bitmap into(1, 1);
+        CHECK(shown(wrong, into));
+        CHECK_EQ(greatest_difference(into, expected), 0);
+        CHECK_EQ(compositor->counts().drawn_there, before);
+    };
+    said_wrongly([](gpu::SharedImage& image) { image.device.device[3] ^= 1; });
+    said_wrongly([](gpu::SharedImage& image) { image.plane.width += 1; });
+    said_wrongly([&](gpu::SharedImage& image) {
+        image.plane.descriptor = ::dup(there->shared->plane.descriptor);
+        image.plane.allocation_size = 4096;
+    });
+}
+
 void test_shared_video_frames()
 {
     std::string error;
@@ -649,6 +798,7 @@ int main()
 #ifdef SASHFOLD_VULKAN
     test_gpu();
     test_shared_video_frames();
+    test_pictures_drawn_on_another_device();
 #endif
     return test::report("gpu_compositor");
 }

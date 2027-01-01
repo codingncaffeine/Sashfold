@@ -226,10 +226,11 @@ struct PageDrawn {
 };
 
 // What goes beside a message's bytes, in the order its pictures ask for it. A
-// block is a descriptor between processes. (The other two are still handed
-// over as they are: a page in another process cannot say them yet.)
+// block is a descriptor between processes, and so is what a page's own device
+// left on the GPU: nothing but the descriptor of a SharedImage is read from
+// here. (The other two are handed over as they are, within a process.)
 using SentAlong = std::variant<std::shared_ptr<platform::SharedBlock>, std::shared_ptr<gpu::raster::DrawnPicture const>,
-    std::shared_ptr<gpu::YuvPicture const>>;
+    std::shared_ptr<gpu::YuvPicture const>, std::shared_ptr<gpu::SharedImage const>>;
 
 struct SaidDrawn {
     std::vector<std::uint8_t> bytes;

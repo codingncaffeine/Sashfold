@@ -597,7 +597,7 @@ add_library(sashfold_core STATIC
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_definitions(sashfold_core PUBLIC SASHFOLD_VULKAN=1)
   target_sources(sashfold_core PRIVATE src/gpu/vulkan/Library.cpp src/gpu/vulkan/Device.cpp src/gpu/vulkan/Compositor.cpp
-    src/gpu/vulkan/Swapchain.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/VulkanPagePainter.cpp)
+    src/gpu/vulkan/Swapchain.cpp src/gpu/vulkan/TakenPicture.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/VulkanPagePainter.cpp)
 endif()
 if(WIN32)
   target_sources(sashfold_core PRIVATE src/platform/win32/ClipboardWin32.cpp src/platform/win32/RandomWin32.cpp src/platform/win32/NetWin32.cpp src/platform/win32/TlsWin32.cpp src/platform/win32/MemoryWin32.cpp src/platform/win32/ExecutableMemoryWin32.cpp

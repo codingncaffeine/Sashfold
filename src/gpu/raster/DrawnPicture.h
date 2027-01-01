@@ -12,6 +12,7 @@
 // So the window's thread never waits for a page to be painted.
 
 #include "core/Bitmap.h"
+#include "gpu/YuvPicture.h"
 #include "paint/DisplayList.h"
 
 #include <cstdint>
@@ -48,6 +49,9 @@ struct OnGpu {
     virtual ~OnGpu() = default;
     void const* device = nullptr; // gpu::vulkan::Device
     std::uint64_t view = 0; // VkImageView, ready to be read by a shader
+    // How another device of the same GPU takes it over; null when it was
+    // drawn for its own device only.
+    std::shared_ptr<SharedImage const> shared;
 };
 
 class DrawnPicture {
@@ -55,6 +59,13 @@ public:
     DrawnPicture(std::shared_ptr<Recording const> recording, Rect part, std::shared_ptr<OnGpu const> on_gpu)
         : m_recording(std::move(recording))
         , m_part(part)
+        , m_on_gpu(std::move(on_gpu))
+    {
+    }
+    // One that came from another process: how it was painted is not known
+    // here, and its pixels are read back from the GPU when asked for.
+    DrawnPicture(int width, int height, std::shared_ptr<OnGpu const> on_gpu)
+        : m_part { 0, 0, width, height }
         , m_on_gpu(std::move(on_gpu))
     {
     }
@@ -84,6 +95,21 @@ public:
     // of it against the software player; false when it cannot say.
     virtual bool read_back(OnGpu const& /*picture*/, Bitmap& /*into*/) { return false; }
 };
+
+// Reads pictures another device drew (OnGpu::shared), for any thread.
+class PixelFetcher {
+public:
+    PixelFetcher() = default;
+    PixelFetcher(PixelFetcher const&) = delete;
+    PixelFetcher& operator=(PixelFetcher const&) = delete;
+    virtual ~PixelFetcher() = default;
+    // Null when it cannot.
+    virtual std::shared_ptr<Bitmap const> fetch(SharedImage const& image) = 0;
+};
+
+// The window's, none when it draws no layers on a GPU.
+void set_pixel_fetcher(std::shared_ptr<PixelFetcher> fetcher);
+std::shared_ptr<PixelFetcher> pixel_fetcher();
 
 // The painter the window offers, none when it draws no layers on a GPU.
 void set_page_painter(std::shared_ptr<PagePainter> painter);

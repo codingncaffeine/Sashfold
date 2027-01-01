@@ -43,6 +43,7 @@
 // clips' coverage — live across calls and are held to a budget: what has
 // gone longest undrawn goes first.
 
+#include "gpu/YuvPicture.h"
 #include "gpu/vulkan/Device.h"
 #include "paint/DisplayList.h"
 
@@ -64,6 +65,13 @@ public:
     // A picture a list is played into; the rasterizer's until destroyed.
     struct Picture;
     Picture* make_picture(int width, int height);
+    // One in memory that another device of the same GPU can take over, and
+    // which play() leaves given over to it. Null too when this device cannot
+    // (Device::identity).
+    Picture* make_shared_picture(int width, int height);
+    // What the other device is told of it; null for a picture of this
+    // device's only.
+    static std::shared_ptr<SharedImage const> shared_of(Picture const& picture);
     // No work that reads it may be under way (play() and the window's
     // compositor both wait for their own).
     void destroy_picture(Picture* picture);

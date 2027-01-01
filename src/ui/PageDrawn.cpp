@@ -111,6 +111,15 @@ enum class Comes : std::uint8_t {
     InBlock, // the next of what is sent along, a block
     OnGpu, // the same, drawn on the window's own GPU
     Decoded, // the same, a video's frame as it was decoded
+    HandedOver, // the same, drawn on a device of the page's own (NewPicture::memory)
+};
+
+// The memory on the GPU that a picture handed over is in.
+struct SaidMemory {
+    gpu::DeviceIdentity device;
+    std::uint64_t size = 0;
+    std::uint32_t type = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(device.device, device.driver, size, type); }
 };
 
 struct NewPicture {
@@ -119,11 +128,12 @@ struct NewPicture {
     int width = 0;
     int height = 0;
     std::vector<std::uint8_t> bytes;
+    std::optional<SaidMemory> memory;
     template<typename Wire> void fields(Wire& wire)
     {
         wire(number);
-        wire.word(comes, Comes::Decoded);
-        wire(width, height, bytes);
+        wire.word(comes, Comes::HandedOver);
+        wire(width, height, bytes, memory);
     }
 };
 
@@ -382,14 +392,20 @@ SaidDrawn PictureSender::say(PageDrawn const& now)
     };
     auto const on_gpu = [&](std::shared_ptr<gpu::raster::DrawnPicture const> const& drawn) {
         return number_of(drawn, [&](std::uint64_t number) {
-            message.pictures.push_back({ number, Comes::OnGpu, drawn->width(), drawn->height(), {} });
-            out.along.emplace_back(drawn);
+            if (std::shared_ptr<gpu::SharedImage const> const shared = drawn->on_gpu() ? drawn->on_gpu()->shared : nullptr) {
+                message.pictures.push_back({ number, Comes::HandedOver, drawn->width(), drawn->height(), {},
+                    SaidMemory { shared->device, shared->plane.allocation_size, shared->plane.memory_type } });
+                out.along.emplace_back(shared);
+            } else {
+                message.pictures.push_back({ number, Comes::OnGpu, drawn->width(), drawn->height(), {}, {} });
+                out.along.emplace_back(drawn);
+            }
             ++m_counts.sent;
         });
     };
     auto const decoded = [&](std::shared_ptr<gpu::YuvPicture const> const& frame) {
         return number_of(frame, [&](std::uint64_t number) {
-            message.pictures.push_back({ number, Comes::Decoded, frame->width, frame->height, {} });
+            message.pictures.push_back({ number, Comes::Decoded, frame->width, frame->height, {}, {} });
             out.along.emplace_back(frame);
             ++m_counts.sent;
         });
@@ -581,6 +597,8 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
             || one.height > largest_side)
             return std::nullopt;
         std::size_t const size = static_cast<std::size_t>(one.width) * static_cast<std::size_t>(one.height) * 4u;
+        if (one.memory.has_value() != (one.comes == Comes::HandedOver))
+            return std::nullopt;
         if (one.comes == Comes::InBytes) {
             if (one.bytes.size() != size)
                 return std::nullopt;
@@ -601,6 +619,18 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
             if (!drawn || !*drawn || (*drawn)->width() != one.width || (*drawn)->height() != one.height)
                 return std::nullopt;
             fresh.drawn.emplace(one.number, *drawn);
+        } else if (one.comes == Comes::HandedOver) {
+            auto const* const memory = std::get_if<std::shared_ptr<gpu::SharedImage const>>(&along);
+            if (!memory || !*memory || size == 0 || one.memory->size < size)
+                return std::nullopt;
+            // Made of what was said, and the descriptor: whether the two fit
+            // is for the GPU's compositor to see (vulkan::take_over).
+            auto shared = std::make_shared<gpu::SharedImage>();
+            shared->device = one.memory->device;
+            shared->plane = { gpu::duplicate_descriptor((*memory)->plane.descriptor), one.memory->size, one.memory->type, one.width, one.height };
+            auto there = std::make_shared<gpu::raster::OnGpu>();
+            there->shared = std::move(shared);
+            fresh.drawn.emplace(one.number, std::make_shared<gpu::raster::DrawnPicture const>(one.width, one.height, std::move(there)));
         } else {
             auto const* const frame = std::get_if<std::shared_ptr<gpu::YuvPicture const>>(&along);
             if (!frame || !*frame || (*frame)->width != one.width || (*frame)->height != one.height)

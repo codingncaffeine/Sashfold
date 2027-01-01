@@ -57,6 +57,21 @@ struct SharedPlanes {
     ~SharedPlanes();
 };
 
+// One picture handed over the same way, its colors in it: red, green, blue
+// and alpha, a byte each, premultiplied.
+struct SharedImage {
+    DeviceIdentity device;
+    SharedPlanes::Plane plane;
+
+    SharedImage() = default;
+    SharedImage(SharedImage const&) = delete;
+    SharedImage& operator=(SharedImage const&) = delete;
+    ~SharedImage();
+};
+
+// Another descriptor of the same memory, the caller's to close; -1 for none.
+int duplicate_descriptor(int descriptor);
+
 // The GPU whose compositor takes pictures over, when the window is drawn by
 // one: a decoder on the same GPU then leaves its pictures there. Said by
 // the window's compositor, asked by decoders, from any thread.

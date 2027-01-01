@@ -4,6 +4,7 @@
 #include <cmath>
 
 #if !defined(_WIN32)
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -16,6 +17,24 @@ SharedPlanes::~SharedPlanes()
         if (plane->descriptor >= 0)
             ::close(plane->descriptor);
     }
+#endif
+}
+
+int duplicate_descriptor(int descriptor)
+{
+#if !defined(_WIN32)
+    return descriptor < 0 ? -1 : ::fcntl(descriptor, F_DUPFD_CLOEXEC, 0);
+#else
+    static_cast<void>(descriptor);
+    return -1;
+#endif
+}
+
+SharedImage::~SharedImage()
+{
+#if !defined(_WIN32)
+    if (plane.descriptor >= 0)
+        ::close(plane.descriptor);
 #endif
 }
 

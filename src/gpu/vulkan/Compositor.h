@@ -148,7 +148,7 @@ private:
     bool make_texture(Texture& texture, int width, int height);
     bool make_yuv_texture(Texture& texture, YuvPicture const& picture);
     bool take_spare(Texture& into, bool yuv, int width, int height, int chroma_width, int chroma_height);
-    bool take_over(SharedPlanes::Plane const& plane, vk::VkFormat format, vk::VkImage& image, vk::VkDeviceMemory& memory, vk::VkImageView& view);
+    bool take_over(SharedPlanes::Plane const& plane, vk::VkFormat format, vk::VkFlags usage, vk::VkImage& image, vk::VkDeviceMemory& memory, vk::VkImageView& view);
     bool make_shared_texture(Texture& texture, SharedPlanes const& planes);
     bool make_set(Texture const& texture, vk::VkSampler sampler, vk::VkDescriptorPool& pool, vk::VkDescriptorSet& set);
     void release_texture(Texture& texture);
@@ -196,6 +196,7 @@ private:
     bool m_lost = false;
     bool m_takes_shared = false;
     bool m_refuses_shared = false; // taking planes over failed once: not tried again
+    bool m_refuses_drawn = false; // the same of pictures drawn on another device
     Counts m_counts;
 };
 
