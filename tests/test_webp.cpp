@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,7 @@ std::vector<std::uint8_t> read_file(std::string const& path)
     return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
-std::uint64_t fnv64(std::vector<std::uint8_t> const& bytes)
+std::uint64_t fnv64(std::span<std::uint8_t const> bytes)
 {
     std::uint64_t h = 1469598103934665603ull;
     for (std::uint8_t b : bytes) {

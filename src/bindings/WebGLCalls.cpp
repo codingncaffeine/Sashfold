@@ -52,7 +52,7 @@ namespace {
 // sRGB colors as the same colors in Display P3: through linear light and the
 // matrix between the two sets of primaries, which share a white point and a
 // transfer curve (CSS Color 4 §10.2, §10.4).
-std::vector<std::uint8_t> in_display_p3(std::vector<std::uint8_t> const& pixels, bool premultiplied)
+std::vector<std::uint8_t> in_display_p3(PixelView pixels, bool premultiplied)
 {
     static std::array<float, 256> const linear = [] {
         std::array<float, 256> table {};
@@ -106,12 +106,15 @@ bool source_picture_of(Call& c, js::Value const& source, TexturePicture& out)
         c.in.throw_dom_exception("SecurityError", "The picture is of another origin, and a texture may not be made of it.");
         return false;
     }
-    if (!out.usable || out.width <= 0 || out.height <= 0 || !out.pixels) {
+    if (!out.usable || out.width <= 0 || out.height <= 0 || out.pixels.empty()) {
         c.error(GL_INVALID_VALUE, "the source has no picture");
         return false;
     }
-    if (c.self.unpack_display_p3 && !out.as_is)
-        out.pixels = std::make_shared<std::vector<std::uint8_t> const>(in_display_p3(*out.pixels, out.premultiplied));
+    if (c.self.unpack_display_p3 && !out.as_is) {
+        auto const wide = std::make_shared<std::vector<std::uint8_t> const>(in_display_p3(out.pixels, out.premultiplied));
+        out.pixels = PixelView(wide->data(), wide->size());
+        out.kept = wide;
+    }
     return true;
 }
 
@@ -334,7 +337,7 @@ Native tex_image_2d(Call& c, bool sub)
         TexturePicture picture;
         if (!source_picture_of(c, c.arg(sub ? 6 : 5), picture))
             return c.failed ? Native(std::nullopt) : ok();
-        Picture const pixels { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
+        Picture const pixels { picture.width, picture.height, picture.pixels.data(), picture.premultiplied, picture.as_is };
         if (sub)
             c.gl.tex_sub_image_2d(target, level, x, y, format, type, pixels);
         else
@@ -385,7 +388,7 @@ Native tex_image_2d(Call& c, bool sub)
             c.error(GL_INVALID_VALUE, "a border");
             return ok();
         }
-        Picture const whole { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
+        Picture const whole { picture.width, picture.height, picture.pixels.data(), picture.premultiplied, picture.as_is };
         gl::PictureCut const cut { width, height, 1 };
         if (sub)
             c.gl.tex_sub_image_2d(target, level, x, y, format, type, whole, &cut);

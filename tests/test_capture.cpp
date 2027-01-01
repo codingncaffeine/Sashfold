@@ -582,7 +582,7 @@ void test_kernel_camera()
         CHECK(frame.picture && frame.picture->width() == 640 && frame.picture->height() == 480);
         CHECK_EQ(fake.format.pixelformat, V4L2_PIX_FMT_YUYV);
         if (frame.picture) {
-            std::vector<std::uint8_t> const& pixels = frame.picture->pixels();
+            PixelView const pixels = frame.picture->pixels();
             for (std::size_t const at : { std::size_t { 0 }, pixels.size() - 4 }) {
                 CHECK(pixels[at] > 245 && pixels[at + 1] < 10 && pixels[at + 2] < 10 && pixels[at + 3] == 255);
             }

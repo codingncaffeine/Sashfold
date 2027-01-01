@@ -1891,7 +1891,7 @@ platform::Camera::Frame track_picture(MediaStreamTrackObject& track)
     if (!track.enabled) {
         if (!track.made.picture || track.made.picture->width() != width || track.made.picture->height() != height || track.made.picture == latest.picture)
             track.made.picture = std::make_shared<Bitmap>(width, height, Color::rgb(0, 0, 0));
-        else if (std::vector<std::uint8_t> const& pixels = track.made.picture->pixels(); pixels.size() >= 3 && (pixels[0] | pixels[1] | pixels[2]) != 0)
+        else if (PixelView const pixels = track.made.picture->pixels(); pixels.size() >= 3 && (pixels[0] | pixels[1] | pixels[2]) != 0)
             track.made.picture = std::make_shared<Bitmap>(width, height, Color::rgb(0, 0, 0));
     } else if (width == latest.picture->width() && height == latest.picture->height()) {
         track.made.picture = latest.picture;

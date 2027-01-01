@@ -2657,7 +2657,8 @@ void webgl_canvas_resized(Realm::Internals&, js::Object& context, int width, int
 struct TexturePicture {
     int width = 0;
     int height = 0;
-    std::shared_ptr<std::vector<std::uint8_t> const> pixels;
+    PixelView pixels; // held by `kept`
+    std::shared_ptr<void const> kept;
     bool premultiplied = false;
     // The pixels go in as they are (an ImageBitmap's): the pixel store's
     // flip and its say on alpha do not apply.

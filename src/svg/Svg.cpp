@@ -2842,7 +2842,7 @@ std::optional<paint::FilterGraph> graph_of(css::FilterList const& filters, Color
 paint::PlacedLayer ink_of(Bitmap const& plane)
 {
     paint::PlacedLayer out;
-    std::vector<std::uint8_t> const& pixels = plane.pixels();
+    PixelView const pixels = plane.pixels();
     int const width = plane.width();
     int const height = plane.height();
     int left = width;

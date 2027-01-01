@@ -1121,7 +1121,7 @@ void Surface::hold(paint::PixelRect const& wanted)
 Surface Surface::from_bitmap(Bitmap const& bitmap)
 {
     Surface out(bitmap.width(), bitmap.height());
-    std::vector<std::uint8_t> const& in = bitmap.pixels();
+    PixelView const in = bitmap.pixels();
     for (std::size_t i = 0; i + 3 < in.size(); i += 4) {
         unsigned const a = in[i + 3];
         out.pixels[i] = static_cast<std::uint8_t>((in[i] * a + 127) / 255);
@@ -1148,7 +1148,7 @@ Bitmap Surface::to_srgb_bitmap() const
 Bitmap Surface::to_bitmap() const
 {
     Bitmap out(std::max(1, width), std::max(1, height), Color { 0, 0, 0, 0 });
-    std::vector<std::uint8_t>& store = out.writable_pixels();
+    std::span<std::uint8_t> const store = out.writable_pixels();
     for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
         unsigned const a = pixels[i + 3];
         if (a == 0) {

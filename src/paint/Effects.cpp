@@ -183,8 +183,8 @@ void add_rounded_rect(svg::Path& path, float x, float y, float width, float heig
 EffectLayer layer_from(Bitmap const& over_black, Bitmap const& over_white)
 {
     EffectLayer layer = empty_layer(over_black.width(), over_black.height());
-    std::vector<std::uint8_t> const& black = over_black.pixels();
-    std::vector<std::uint8_t> const& white = over_white.pixels();
+    PixelView const black = over_black.pixels();
+    PixelView const white = over_white.pixels();
     std::size_t const area = area_of(layer);
     if (white.size() < area * 4 || black.size() < area * 4)
         return layer;
@@ -208,7 +208,7 @@ EffectLayer layer_from(Bitmap const& over_black, Bitmap const& over_white)
 EffectLayer layer_of(Bitmap const& picture)
 {
     EffectLayer layer = empty_layer(picture.width(), picture.height());
-    std::vector<std::uint8_t> const& pixels = picture.pixels();
+    PixelView const pixels = picture.pixels();
     std::size_t const area = area_of(layer);
     if (pixels.size() < area * 4)
         return layer;

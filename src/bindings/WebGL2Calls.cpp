@@ -114,7 +114,7 @@ Native tex_image_3d(Call& c, bool sub)
         }
         // The call's size names the part of the picture that goes in, and
         // how many images of it, one under another.
-        Picture const whole { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
+        Picture const whole { picture.width, picture.height, picture.pixels.data(), picture.premultiplied, picture.as_is };
         gl::PictureCut const cut { width, height, depth };
         if (sub)
             c.gl.tex_sub_image_3d(target, level, x, y, z, format, type, whole, cut);

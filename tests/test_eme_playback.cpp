@@ -125,7 +125,8 @@ struct Page {
         std::vector<bindings::VideoFrame> const frames = realm->video_frames();
         if (frames.size() != 1 || !frames[0].bitmap || frames[0].frames == 0)
             return std::nullopt;
-        return frames[0].bitmap->pixels();
+        PixelView const pixels = frames[0].bitmap->pixels();
+        return Bytes(pixels.begin(), pixels.end());
     }
 };
 

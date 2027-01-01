@@ -89,6 +89,8 @@ Harnesses:
 - `encodings.cpp` — the bytes of a page before they are text: the legacy
   encodings decoded whole and in two pieces, the encoding guessed, and the
   text written back; smoke run in CI.
+- `page_drawn.cpp` — what a page says it shows: the message the window reads
+  to draw it, and the pictures put together from it; smoke run in CI.
 - `wasm.cpp` — WebAssembly modules: decoded, validated, and every function
   body compiled for the interpreter; smoke run in CI.
 - `script.cpp` — the JavaScript lexer and parser, with the input read as a

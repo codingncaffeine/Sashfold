@@ -3983,8 +3983,8 @@ std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args
             // The same rectangle of the colors as they were, turned over
             // the same way; what lies outside the source is transparent.
             auto straight = std::make_shared<Bitmap>(sw, sh, Color { 0, 0, 0, 0 });
-            std::vector<std::uint8_t> const& from = straight_source->pixels();
-            std::vector<std::uint8_t>& to = straight->writable_pixels();
+            PixelView const from = straight_source->pixels();
+            std::span<std::uint8_t> const to = straight->writable_pixels();
             for (int y = 0; y < sh; ++y) {
                 int const source_y = sy + y;
                 int const dest_y = flip ? sh - 1 - y : y;
@@ -4701,7 +4701,9 @@ Native texture_picture(Realm::Internals& in, js::Value const& source, TexturePic
             return in.throw_dom_exception("InvalidStateError", "The ImageData's buffer has been detached.");
         out.width = image->width;
         out.height = image->height;
-        out.pixels = std::make_shared<std::vector<std::uint8_t> const>(data, data + length);
+        auto const copied = std::make_shared<std::vector<std::uint8_t> const>(data, data + length);
+        out.pixels = PixelView(copied->data(), copied->size());
+        out.kept = copied;
         out.usable = length == static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height) * 4;
         return js::Value::undefined();
     }
@@ -4728,12 +4730,14 @@ Native texture_picture(Realm::Internals& in, js::Value const& source, TexturePic
     if (found.straight) {
         out.width = found.straight->width();
         out.height = found.straight->height();
-        out.pixels = std::shared_ptr<std::vector<std::uint8_t> const>(found.straight, &found.straight->pixels());
+        out.pixels = found.straight->pixels();
+        out.kept = found.straight;
         return js::Value::undefined();
     }
     out.width = found.surface->width;
     out.height = found.surface->height;
-    out.pixels = std::shared_ptr<std::vector<std::uint8_t> const>(found.surface, &found.surface->pixels);
+    out.pixels = PixelView(found.surface->pixels.data(), found.surface->pixels.size());
+    out.kept = found.surface;
     out.premultiplied = true;
     return js::Value::undefined();
 }
@@ -4788,7 +4792,7 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
             if (surface.width == 0 || surface.height == 0) {
                 state.presented.reset();
             } else if (state.presented && state.presented->width() == surface.width && state.presented->height() == surface.height) {
-                state.presented->writable_pixels() = surface.to_srgb_bitmap().pixels();
+                *state.presented = surface.to_srgb_bitmap();
                 ++state.frames;
             } else {
                 state.presented = std::make_shared<Bitmap>(surface.to_srgb_bitmap());

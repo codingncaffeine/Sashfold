@@ -1060,7 +1060,7 @@ int Browser::Impl::inner_scrolled_to(ShownScroller const& scroller) const
     return at;
 }
 
-Browser::Impl::ShownScroller const* Browser::Impl::inner_scroller_at(int px, int py, int delta, bool& pages_own) const
+ShownScroller const* Browser::Impl::inner_scroller_at(int px, int py, int delta, bool& pages_own) const
 {
     pages_own = false;
     if (!shown_scroll || delta == 0)

@@ -104,7 +104,7 @@ bool AnimatedImage::settle_opaque() const
     // (An animated WebP says in its header whether any frame has alpha.)
     if (m_webp && (m_bytes.size() <= 20 || (m_bytes[20] & 0x10) != 0))
         return false;
-    std::vector<std::uint8_t> const& pixels = m_canvas.pixels();
+    PixelView const pixels = m_canvas.pixels();
     for (std::size_t at = 3; at < pixels.size(); at += 4) {
         if (pixels[at] != 255)
             return false;

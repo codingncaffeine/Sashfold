@@ -13,72 +13,6 @@ void Browser::Impl::note_picture_origin(PictureOrigins& origins, net::Url const&
     origins[requested.serialize(true)] = std::move(origin);
 }
 
-bool Browser::Impl::plane_at(PlaneMotion const& motion, double now_ms, std::array<double, 9>& to_page, float& opacity)
-{
-    std::size_t const count = motion.to_page.size();
-    if (count == 0 || count != motion.opacity.size() || !(motion.step_ms > 0))
-        return false;
-    double at = (now_ms - motion.first_ms) / motion.step_ms;
-    if (!std::isfinite(at))
-        return false;
-    auto const whole = static_cast<double>(count);
-    if (motion.repeats) {
-        at = std::fmod(at, whole);
-        if (at < 0)
-            at += whole;
-    } else {
-        at = std::clamp(at, 0.0, whole - 1);
-    }
-    std::size_t const first = std::min(count - 1, static_cast<std::size_t>(std::floor(at)));
-    std::size_t const second = motion.repeats ? (first + 1) % count : std::min(count - 1, first + 1);
-    double const weight = std::clamp(at - std::floor(at), 0.0, 1.0);
-    for (std::size_t i = 0; i < 9; ++i)
-        to_page[i] = motion.to_page[first][i] + (motion.to_page[second][i] - motion.to_page[first][i]) * weight;
-    opacity = motion.opacity[first] + (motion.opacity[second] - motion.opacity[first]) * static_cast<float>(weight);
-    return true;
-}
-
-std::array<double, 9> Browser::Impl::planes_joined(std::array<double, 9> const& outer, std::array<double, 9> const& inner)
-{
-    std::array<double, 9> out {};
-    for (std::size_t row = 0; row < 3; ++row)
-        for (std::size_t column = 0; column < 3; ++column)
-            out[row * 3 + column] = outer[row * 3] * inner[column] + outer[row * 3 + 1] * inner[3 + column] + outer[row * 3 + 2] * inner[6 + column];
-    return out;
-}
-
-void Browser::Impl::put_together(Bitmap& whole, ScrollPicture const& parts)
-{
-    for (auto const& [top, band] : parts.bands) {
-        int const y = top - parts.scroll_y;
-        if (y < whole.height() && y + band.height() > 0)
-            whole.blit(*band.pixels(), 0, y);
-    }
-    for (ShownScroller const& shown : parts.scrollers) {
-        Rect const through = shown.clip.value_or(shown.port);
-        whole.set_clip(Rect { through.x, through.y - parts.scroll_y, through.width, through.height });
-        for (auto const& [top, band] : shown.bands)
-            whole.draw(*band, shown.content_x, shown.port.y - shown.offset_y + top - parts.scroll_y);
-        draw_bar(whole, shown, 0, -parts.scroll_y, shown.offset_y);
-    }
-    for (ShownPlane const& shown : parts.planes) {
-        std::array<double, 9> to_page {};
-        float opacity = 1;
-        if (!shown.picture || !shown.motion || !plane_at(*shown.motion, parts.frame_ms, to_page, opacity))
-            continue;
-        whole.set_clip(shown.clip ? std::optional<Rect>(Rect { shown.clip->x, shown.clip->y - parts.scroll_y, shown.clip->width, shown.clip->height }) : std::nullopt);
-        whole.draw_transformed(*shown.picture,
-            planes_joined(plane_moved(0, -static_cast<double>(parts.scroll_y)), planes_joined(to_page, plane_moved(shown.offset_x, shown.offset_y))), opacity);
-    }
-    whole.set_clip(std::nullopt);
-    if (parts.over)
-        whole.draw(*parts.over, parts.over_rect.x, parts.over_rect.y);
-    if (parts.fixed)
-        whole.draw(*parts.fixed, 0, 0);
-    if (parts.thumb)
-        whole.draw(*parts.thumb, parts.thumb_rect.x, parts.thumb_rect.y);
-}
-
 void Browser::Impl::say_bar(ShownScroller& shown, KeptScroller& kept, layout::Fragment const& box)
 {
     auto const across = static_cast<float>(shown.offset_x);
@@ -103,19 +37,6 @@ void Browser::Impl::say_bar(ShownScroller& shown, KeptScroller& kept, layout::Fr
     shown.thumb_now = bar->thumb;
     shown.thumb_first_y = first->thumb.y;
     shown.thumb_last_y = last->thumb.y;
-}
-
-void Browser::Impl::draw_bar(Bitmap& onto, ShownScroller const& shown, int x, int y, int at)
-{
-    if (!shown.track.is_empty() && shown.thumb) {
-        onto.fill_rect(Rect { shown.track.x + x, shown.track.y + y, shown.track.width, shown.track.height }, paint::bar_track_color());
-        onto.draw(*shown.thumb, shown.thumb_now.x + x, shown.thumb_y(at) + y);
-    }
-    if (!shown.track_across.is_empty() && shown.thumb_across) {
-        onto.fill_rect(Rect { shown.track_across.x + x, shown.track_across.y + y, shown.track_across.width, shown.track_across.height },
-            paint::bar_track_color());
-        onto.draw(*shown.thumb_across, shown.thumb_across_at.x + x, shown.thumb_across_at.y + y);
-    }
 }
 
 std::unique_ptr<BuiltinChooser> Browser::Impl::make_builtin_chooser(platform::FileChoice choice)

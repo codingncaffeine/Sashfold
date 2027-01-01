@@ -167,7 +167,7 @@ std::vector<std::uint8_t> encode_bmp(Bitmap const& bitmap)
     u32(0);
     u32(0);
     u32(0); // gamma
-    std::vector<std::uint8_t> const& pixels = bitmap.pixels(); // RGBA
+    PixelView const pixels = bitmap.pixels(); // RGBA
     for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
         out.push_back(pixels[i + 2]);
         out.push_back(pixels[i + 1]);

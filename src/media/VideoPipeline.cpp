@@ -232,7 +232,7 @@ std::shared_ptr<ShownPicture const> VideoPipeline::show()
             // The picture shown until now gives its buffer back, unless
             // someone is still showing it.
             if (m_shown && !m_shown->decoded && m_shown.use_count() == 1 && m_spare.size() <= ready_limit)
-                m_spare.push_back(std::move(m_shown->bitmap.writable_pixels()));
+                m_spare.push_back(m_shown->bitmap.take_pixels());
             m_shown = std::make_shared<ShownPicture>();
             m_shown->time_ns = chosen->time_ns;
             m_shown->serial = ++m_counts.shown;

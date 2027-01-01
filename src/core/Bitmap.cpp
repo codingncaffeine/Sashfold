@@ -12,7 +12,7 @@ Bitmap::Bitmap(int width, int height, Color fill)
     , m_height(std::max(height, 0))
 {
     std::size_t const count = static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height);
-    m_pixels.resize(count * 4u);
+    m_pixels = PixelStore(std::vector<std::uint8_t>(count * 4u));
     for (std::size_t i = 0; i < count; ++i) {
         m_pixels[i * 4u + 0u] = fill.r;
         m_pixels[i * 4u + 1u] = fill.g;
@@ -24,9 +24,25 @@ Bitmap::Bitmap(int width, int height, Color fill)
 Bitmap::Bitmap(int width, int height, std::vector<std::uint8_t> pixels)
     : m_width(std::max(width, 0))
     , m_height(std::max(height, 0))
-    , m_pixels(std::move(pixels))
 {
-    m_pixels.resize(static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * 4u);
+    pixels.resize(static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * 4u);
+    m_pixels = PixelStore(std::move(pixels));
+}
+
+Bitmap::Bitmap(int width, int height, std::shared_ptr<PixelBlock> block)
+    : m_width(std::max(width, 0))
+    , m_height(std::max(height, 0))
+{
+    std::size_t const size = static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * 4u;
+    m_pixels = block && block->bytes().size() >= size ? PixelStore(std::move(block), size) : PixelStore(std::vector<std::uint8_t>(size));
+}
+
+void Bitmap::swap_pixels(std::vector<std::uint8_t>& pixels)
+{
+    pixels.resize(m_pixels.size());
+    PixelStore other(std::move(pixels));
+    m_pixels.swap(other);
+    pixels = other.take();
 }
 
 Color Bitmap::pixel(int x, int y) const
@@ -516,8 +532,7 @@ void Bitmap::blit(Bitmap const& source, int x, int y)
     for (int row = y0; row < y1; ++row) {
         std::size_t const from = source.offset_of(x0 - x, row - y);
         std::size_t const to = offset_of(x0, row);
-        std::copy_n(source.m_pixels.begin() + static_cast<std::ptrdiff_t>(from), row_bytes,
-            m_pixels.begin() + static_cast<std::ptrdiff_t>(to));
+        std::copy_n(source.m_pixels.data() + from, row_bytes, m_pixels.data() + to);
     }
 }
 

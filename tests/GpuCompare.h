@@ -85,8 +85,8 @@ public:
             found.past = static_cast<long>(straight.width()) * straight.height();
             return found;
         }
-        std::vector<std::uint8_t> const& p = straight.pixels();
-        std::vector<std::uint8_t> const& q = premultiplied.pixels();
+        PixelView const p = straight.pixels();
+        PixelView const q = premultiplied.pixels();
         for (std::size_t i = 0; i < p.size(); i += 4) {
             unsigned const a = p[i + 3];
             int worst = std::abs(static_cast<int>(a) - static_cast<int>(q[i + 3]));

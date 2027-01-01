@@ -1872,7 +1872,7 @@ void present_video(Realm::Internals& in, MediaStateObject& state)
                 state.picture = std::make_shared<Bitmap>(frame->width, frame->height);
                 state.picture_shape++;
             }
-            std::swap(state.picture->writable_pixels(), frame->rgba);
+            state.picture->swap_pixels(frame->rgba);
             state.video->recycle(std::move(frame->rgba));
             state.picture_frames++;
             state.video_awaiting = false;
@@ -2087,7 +2087,7 @@ bool take_stream_picture(Realm::Internals& in, MediaStateObject& state)
         state.picture = std::make_shared<Bitmap>(*frame.picture);
         state.picture_shape++;
     } else {
-        state.picture->writable_pixels() = frame.picture->pixels();
+        std::ranges::copy(frame.picture->pixels(), state.picture->writable_pixels().begin());
     }
     state.picture_frames++;
     list_presenting(in, state);
@@ -4629,7 +4629,7 @@ std::shared_ptr<Bitmap const> media_current_picture(Realm::Internals& in, dom::E
     if (state.picture_stale && state.video) {
         std::shared_ptr<media::ShownPicture const> const shown = state.video->shown();
         if (shown && shown->width == state.picture->width() && shown->height == state.picture->height()) {
-            state.picture->writable_pixels() = shown->rgba().pixels();
+            std::ranges::copy(shown->rgba().pixels(), state.picture->writable_pixels().begin());
             state.picture_stale = false;
         }
     }

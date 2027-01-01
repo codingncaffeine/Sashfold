@@ -465,7 +465,7 @@ std::vector<std::uint8_t> scaled_icon(Bitmap const& icon, int size)
         return out;
     int const offset_x = (side - icon.width()) / 2;
     int const offset_y = (side - icon.height()) / 2;
-    std::vector<std::uint8_t> const& src = icon.pixels();
+    PixelView const src = icon.pixels();
     for (int y = 0; y < size; ++y) {
         int const sy0 = y * side / size;
         int const sy1 = std::max(sy0 + 1, (y + 1) * side / size);
@@ -2539,7 +2539,7 @@ void WaylandWindow::present_changed(Bitmap const& frame, Rect changed)
         chosen = &m_frames[0]; // a compositor that stopped releasing: draw anyway
     if (!ensure_frame_buffer(*chosen, frame.width(), frame.height()))
         return;
-    std::vector<std::uint8_t> const& rgba = frame.pixels();
+    PixelView const rgba = frame.pixels();
     std::uint8_t* const out = chosen->memory.map;
     Rect const part = std::exchange(chosen->stale, Rect {});
     for (int y = part.y; y < part.bottom(); ++y) {

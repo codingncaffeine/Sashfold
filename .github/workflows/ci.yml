@@ -313,7 +313,7 @@ jobs:
           -DCMAKE_CXX_COMPILER=clang++ -DSASHFOLD_FUZZ=ON
       # Only what it runs: the rest of the tree is built and tested by the
       # other lanes, and here every file is built instrumented.
-      - run: cmake --build build --target fuzz_html_tokenizer fuzz_html_tree fuzz_truetype fuzz_png fuzz_pdf fuzz_x509 fuzz_gif fuzz_webp fuzz_animated fuzz_jpeg fuzz_bmp fuzz_zip fuzz_webm fuzz_flac fuzz_mp3 fuzz_mp4 fuzz_ogg fuzz_h264 fuzz_vp9 fuzz_vp8 fuzz_http2 fuzz_websocket fuzz_tls fuzz_encodings fuzz_xkb fuzz_wasm fuzz_script fuzz_regex fuzz_extension fuzz_headers fuzz_dbus
+      - run: cmake --build build --target fuzz_html_tokenizer fuzz_html_tree fuzz_truetype fuzz_png fuzz_pdf fuzz_x509 fuzz_gif fuzz_webp fuzz_animated fuzz_jpeg fuzz_bmp fuzz_zip fuzz_webm fuzz_flac fuzz_mp3 fuzz_mp4 fuzz_ogg fuzz_h264 fuzz_vp9 fuzz_vp8 fuzz_http2 fuzz_websocket fuzz_tls fuzz_encodings fuzz_xkb fuzz_wasm fuzz_script fuzz_regex fuzz_extension fuzz_headers fuzz_dbus fuzz_page_drawn
       - run: ccache --show-stats
       - run: ./build/fuzz_html_tokenizer -max_total_time=40 -timeout=5 fuzz/corpus/html_tokenizer
       - run: ./build/fuzz_html_tree -max_total_time=40 -timeout=5 fuzz/corpus/html_tokenizer
@@ -339,6 +339,7 @@ jobs:
       - run: ./build/fuzz_websocket -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/websocket
       - run: ./build/fuzz_tls -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/tls
       - run: ./build/fuzz_encodings -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/encodings
+      - run: ./build/fuzz_page_drawn -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/page_drawn
       - run: ./build/fuzz_xkb -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/xkb
       - run: ./build/fuzz_wasm -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/wasm
       - run: ./build/fuzz_script -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/script

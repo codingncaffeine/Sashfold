@@ -62,6 +62,7 @@
 #include "net/tls/X509.h"
 #include "text/SashfoldMono.h"
 #include "ui/PageCompositor.h"
+#include "ui/PageDrawn.h"
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
 #include "ui/DatabasesDoor.h"
@@ -1059,177 +1060,6 @@ struct Browser::Impl {
         std::vector<std::weak_ptr<Engine>> engines;
     };
 
-    // Where a box that an animation moves is, over time: at `first_ms` on
-    // the host's clock and every `step_ms` after, where a point measured
-    // from the box's own corner lands on the page (three rows of three),
-    // and how much of the box shows. `repeats`: the samples are one round
-    // of an animation that never ends, played again and again. A time
-    // between two samples is read between them; past the last, the last
-    // holds until the page says more.
-    struct PlaneMotion {
-        double first_ms = 0;
-        double step_ms = 0;
-        bool repeats = false;
-        std::vector<std::array<double, 9>> to_page;
-        std::vector<float> opacity;
-    };
-    static bool plane_at(PlaneMotion const& motion, double now_ms, std::array<double, 9>& to_page, float& opacity);
-    // Two of those in a row: `inner` first.
-    static std::array<double, 9> planes_joined(std::array<double, 9> const& outer, std::array<double, 9> const& inner);
-    static std::array<double, 9> plane_moved(double x, double y) { return { 1, 0, x, 0, 1, y, 0, 0, 1 }; }
-    // A box shown apart from the page's bands, as the page says it: its
-    // picture, where the picture's corner lies from the box's own, where
-    // the box is over time, and what clips it (page px; none: nothing).
-    struct ShownPlane {
-        std::shared_ptr<Bitmap const> picture;
-        double offset_x = 0;
-        double offset_y = 0;
-        std::shared_ptr<PlaneMotion const> motion;
-        std::optional<Rect> clip;
-    };
-
-    // A box of the page that scrolls, with what is inside it shown apart so
-    // that the window can move it under a wheel before the page has heard:
-    // its scrollport and what else clips its contents (page px), where the
-    // contents' left edge lies, how far it is scrolled and can be, and the
-    // contents in bands, each by the row of them it starts at. `key` is the
-    // page's name for the box, which the window only compares.
-    struct ShownScroller {
-        void const* key = nullptr;
-        Rect port;
-        std::optional<Rect> clip;
-        int content_x = 0;
-        int offset_y = 0;
-        int max_y = 0;
-        // Sideways, which the window does not do itself: how far the page
-        // has it, and how far it goes.
-        int offset_x = 0;
-        int max_x = 0;
-        bool holds_push = false; // its overscroll-behavior keeps a wheel it has no room for
-        std::vector<std::pair<int, std::shared_ptr<Bitmap const>>> bands;
-        // Its bar, drawn over the contents: the track (empty: it shows
-        // none), and the thumb as a picture, where it stands now, with the
-        // box not scrolled at all, and with it scrolled all the way.
-        Rect track;
-        std::shared_ptr<Bitmap const> thumb;
-        Rect thumb_now;
-        int thumb_first_y = 0;
-        int thumb_last_y = 0;
-        // And the bar across its foot, where the page has it.
-        Rect track_across;
-        std::shared_ptr<Bitmap const> thumb_across;
-        Rect thumb_across_at;
-        // Where the thumb is with the box scrolled to `at`.
-        int thumb_y(int at) const
-        {
-            if (at == offset_y || max_y <= 0)
-                return thumb_now.y;
-            return thumb_first_y + static_cast<int>(std::lround(static_cast<double>(thumb_last_y - thumb_first_y) * at / max_y));
-        }
-    };
-
-    // What the window scrolls on its own while the page's thread is busy
-    // (async scrolling, as every engine does it): the page painted taller
-    // than its part of the window, without its fixed boxes, and those boxes
-    // on a layer of their own that stays where it is. `origin_y` is the
-    // page's y at the tall picture's top row, `scroll_y` where the page
-    // stood when it was painted, `wheels_applied` how many of the window's
-    // wheel steps it had taken by then. Device px throughout.
-    // A band of a page as it was painted: by the processor, or on the GPU
-    // the window's frames are put together on.
-    struct BandPicture {
-        std::shared_ptr<Bitmap const> bitmap;
-        std::shared_ptr<gpu::raster::DrawnPicture const> drawn;
-        int height() const { return bitmap ? bitmap->height() : drawn->height(); }
-        std::shared_ptr<Bitmap const> pixels() const { return bitmap ? bitmap : drawn->software(); }
-    };
-
-    struct ScrollPicture {
-        // The page around the view without its fixed boxes, in bands of
-        // tall_band_rows rows, each by the page row it starts at: a band is
-        // never changed once said, so the window may draw it while the
-        // page paints the next one.
-        std::vector<std::pair<int, BandPicture>> bands;
-        std::shared_ptr<Bitmap const> fixed;
-        // Where the shell draws the page's pictures as layers (in_layers):
-        // what was painted over the page at `scroll_y` and moves with it —
-        // the selection, the carets, the find bar's matches — or none; and
-        // the scroll bar's thumb, which is then not in `fixed`, with its
-        // place in the view.
-        std::shared_ptr<Bitmap const> over;
-        Rect over_rect; // the part of the view `over` is a picture of
-        std::shared_ptr<Bitmap const> thumb;
-        Rect thumb_rect;
-        // The boxes an animation moves, left out of the bands and shown
-        // over them in this order, each where its motion has it at the
-        // time: the window goes on moving them while the page is busy.
-        // `frame_ms` is the host's time of the page's frame this was
-        // painted at.
-        std::vector<ShownPlane> planes;
-        double frame_ms = 0;
-        // The boxes that scroll whose contents are left out of the bands
-        // too, shown over them (and under the planes) where each is
-        // scrolled to.
-        std::vector<ShownScroller> scrollers;
-        // Painted so: the bands, the planes, `over`, `fixed` and `thumb`
-        // together are all of the page's picture.
-        bool in_parts = false;
-        // The one band is the view as it stood, its fixed boxes in it (they
-        // are tangled with the page): not the window's to scroll.
-        bool view_alone = false;
-        int origin_y = 0;
-        int scroll_y = 0;
-        int max_scroll = 0;
-        std::uint64_t wheels_applied = 0;
-        // Where a wheel is the page's to decide (wheel_regions), page px;
-        // or everywhere.
-        std::vector<Rect> wheel_regions;
-        bool wheel_everywhere = false;
-        // The view px at which the page ends and the developer tools begin,
-        // which scroll by their own.
-        int page_foot = std::numeric_limits<int>::max();
-    };
-
-    // The parts laid over one another, as the window lays them, where the page
-    // stood when it was painted.
-    static void put_together(Bitmap& whole, ScrollPicture const& parts);
-
-    // The page's part of the window as one picture: painted so; or, where
-    // the page was drawn on the GPU in parts, put together of them when
-    // somebody asks for it (the window draws the parts themselves).
-    class PagePicture {
-    public:
-        explicit PagePicture(std::shared_ptr<Bitmap const> painted)
-            : m_painted(std::move(painted))
-        {
-        }
-        PagePicture(std::shared_ptr<ScrollPicture const> parts, int width, int height, Color background)
-            : m_parts(std::move(parts))
-            , m_width(width)
-            , m_height(height)
-            , m_background(background)
-        {
-        }
-        std::shared_ptr<Bitmap const> get() const
-        {
-            std::lock_guard<std::mutex> const lock(m_mutex);
-            if (!m_painted) {
-                auto whole = std::make_shared<Bitmap>(m_width, m_height, m_background);
-                put_together(*whole, *m_parts);
-                m_painted = std::move(whole);
-            }
-            return m_painted;
-        }
-
-    private:
-        mutable std::mutex m_mutex;
-        mutable std::shared_ptr<Bitmap const> m_painted;
-        std::shared_ptr<ScrollPicture const> m_parts;
-        int m_width = 0;
-        int m_height = 0;
-        Color m_background;
-    };
-
     struct Engine {
         // The shell it is a tab of, which keeps what every tab shares: the
         // storage areas and the databases.
@@ -1254,6 +1084,23 @@ struct Browser::Impl {
         std::optional<std::pair<std::shared_ptr<Bitmap const>, std::shared_ptr<ScrollPicture const>>> scroll_submitted;
         std::uint64_t pictures = 0;
         std::uint64_t whole_pictures = 0;
+        // With a thread of its own, how the page's pictures get from there
+        // to the three above: said as a message, and read from it
+        // (ui/PageDrawn.h). `scroll_said` is the page's own of what
+        // `scroll_picture` was read from. All of it under `drawn_mutex`,
+        // which is taken before `mutex`: the page's thread says pictures,
+        // and its compositor's does.
+        std::mutex drawn_mutex;
+        PictureSender sender;
+        PictureReader reader { sender.let_go() };
+        std::shared_ptr<ScrollPicture const> scroll_said;
+        // What is shown now, said and read; `scroll`, when the page was
+        // painted whole for it, is what the window scrolls of it from now on.
+        // Under `drawn_mutex`, which is held until take_drawn has it.
+        std::optional<PageDrawn> carried(std::shared_ptr<PagePicture const> shown, std::shared_ptr<PicturePatches const> on_it,
+            std::optional<std::shared_ptr<ScrollPicture const>> scroll);
+        // For the window to find at its next look; under `mutex`.
+        void take_drawn(PageDrawn drawn, bool whole);
         // What ends the requests of the page's documents (net/Stopper.h).
         // The page's thread may itself be waiting for one of them, so the
         // shell ends them from its own.
@@ -1519,6 +1366,7 @@ struct Browser::Impl {
     // `probe_key` moves, and its contents' bands as painted.
     struct KeptScroller {
         dom::Element const* element = nullptr;
+        std::uint64_t number = 0; // what the window knows the box by (ShownScroller::key)
         bool apart = false;
         // What the answer was asked for: the box's shape, the page's state,
         // and what the page painted around the box (its bands there, as
@@ -1537,18 +1385,20 @@ struct Browser::Impl {
     // A scrolling box's bar, for the window to draw: what ShownScroller
     // holds of it, from where the painter would draw it.
     static void say_bar(ShownScroller& shown, KeptScroller& kept, layout::Fragment const& box);
-    // And drawn into a picture of the page, the page's corner at (x, y) of
-    // it, with the box scrolled to `at`: down the side as the painter draws
-    // the two, then across the foot.
-    static void draw_bar(Bitmap& onto, ShownScroller const& shown, int x, int y, int at);
+    // A picture for the window to draw: an engine's page paints it in the
+    // memory the two share. `fill` none: whatever that memory holds, for who
+    // paints every pixel. And one painted elsewhere, brought there.
+    std::shared_ptr<Bitmap> bitmap_to_show(int columns, int rows, std::optional<Color> fill);
+    std::shared_ptr<Bitmap const> to_show(std::shared_ptr<Bitmap const> painted);
     std::vector<KeptScroller> kept_scrollers;
+    std::uint64_t scrollers_numbered = 0;
     std::uint64_t scrollers_fold = 0; // which boxes' contents are apart, folded into tall_epoch
     std::vector<ShownScroller> painted_scrollers; // as the last painting had them
     // The window: the wheel steps it sent that it took for a box of the
     // page in front, by number, with the box and how far each moves it.
     struct InnerWheel {
         std::uint64_t step = 0;
-        void const* key = nullptr;
+        std::uint64_t key = 0;
         int delta = 0;
     };
     std::deque<InnerWheel> inner_wheels_sent;

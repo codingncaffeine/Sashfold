@@ -843,8 +843,8 @@ struct Difference {
 Difference compare(Bitmap const& a, Bitmap const& b)
 {
     Difference difference;
-    std::vector<std::uint8_t> const& pa = a.pixels();
-    std::vector<std::uint8_t> const& pb = b.pixels();
+    PixelView const pa = a.pixels();
+    PixelView const pb = b.pixels();
     std::size_t const count = std::min(pa.size(), pb.size()) / 4;
     for (std::size_t i = 0; i < count; ++i) {
         long worst = 0;

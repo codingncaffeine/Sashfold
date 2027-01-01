@@ -63,6 +63,46 @@ void Browser::Impl::paint_for_shell(Browser& shell)
         ++engine.whole_pictures;
 }
 
+std::optional<PageDrawn> Browser::Impl::Engine::carried(std::shared_ptr<PagePicture const> shown, std::shared_ptr<PicturePatches const> on_it,
+    std::optional<std::shared_ptr<ScrollPicture const>> scroll)
+{
+    if (scroll)
+        scroll_said = std::move(*scroll);
+    std::optional<PageDrawn> read = reader.read(sender.say({ std::move(shown), scroll_said, std::move(on_it) }));
+    if (!read) {
+        // (The page's own code made it: once the page is another process,
+        // this is that process's end.)
+        std::cerr << "engine: a page's picture could not be read\n";
+    }
+    return read;
+}
+
+void Browser::Impl::Engine::take_drawn(PageDrawn drawn, bool whole)
+{
+    picture = std::move(drawn.picture);
+    patches = std::move(drawn.patches);
+    scroll_picture = std::move(drawn.scroll);
+    ++pictures;
+    if (whole)
+        ++whole_pictures;
+}
+
+std::shared_ptr<Bitmap> Browser::Impl::bitmap_to_show(int columns, int rows, std::optional<Color> fill)
+{
+    if (engine_self && engine_self->threaded)
+        return fill ? engine_self->sender.pool().picture(columns, rows, *fill) : engine_self->sender.pool().unpainted(columns, rows);
+    return std::make_shared<Bitmap>(columns, rows, fill.value_or(Color::rgba(0, 0, 0, 0)));
+}
+
+std::shared_ptr<Bitmap const> Browser::Impl::to_show(std::shared_ptr<Bitmap const> painted)
+{
+    if (!painted || painted->block() || painted->pixels().size() <= small_picture_bytes || !engine_self || !engine_self->threaded)
+        return painted;
+    std::shared_ptr<Bitmap> const in_block = bitmap_to_show(painted->width(), painted->height(), std::nullopt);
+    std::ranges::copy(painted->pixels(), in_block->writable_pixels().begin());
+    return in_block;
+}
+
 void Browser::Impl::take_picture()
 {
     Tab* const tab = active_tab();
@@ -515,6 +555,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
     // the picture last handed to it had one.
     std::unique_ptr<PageCompositor> compositor;
     bool composing = false;
+    bool hidden_before = false;
     for (;;) {
         std::deque<std::function<void(Browser&)>> batch;
         Rect rect;
@@ -601,8 +642,11 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                 if (whole || page.profile.video_paints != video_paints) {
                     if (page.painted_in_parts && page.painted_scroll)
                         parts = std::make_shared<PagePicture const>(page.painted_scroll, painted.width(), painted.height(), page.theme.content_background);
-                    else
-                        picture = std::make_shared<Bitmap const>(painted);
+                    else {
+                        std::shared_ptr<Bitmap> const copy = page.bitmap_to_show(painted.width(), painted.height(), std::nullopt);
+                        std::ranges::copy(painted.pixels(), copy->writable_pixels().begin());
+                        picture = copy;
+                    }
                     if (whole)
                         scroll = page.painted_scroll;
                     // Where the painting left a video's place open, and
@@ -623,7 +667,10 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                 }
                 painted_at = steady::now();
             }
-            hidden = !page.page_shown;
+            // (A page nobody sees keeps no memory ready to paint in.)
+            if (!page.page_shown && !hidden_before)
+                self->sender.pool().let_go();
+            hidden = hidden_before = !page.page_shown;
             said = page.say();
             said.cursor = self->browser->cursor();
             said.text_input_area = page.page_shown ? self->browser->text_input_area() : std::nullopt;
@@ -666,18 +713,19 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                 compositor = std::make_unique<PageCompositor>(
                     [engine = self.get()](std::shared_ptr<Bitmap const> page, std::shared_ptr<PicturePatches const> patches,
                         bool page_is_new, bool painted_whole) {
+                        std::lock_guard<std::mutex> const saying(engine->drawn_mutex);
+                        std::optional<std::shared_ptr<ScrollPicture const>> its_scroll;
                         {
                             std::lock_guard<std::mutex> const lock(engine->mutex);
-                            std::shared_ptr<Bitmap const> const published = page;
-                            engine->picture = page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr;
-                            engine->patches = std::move(patches);
-                            if (engine->scroll_submitted && engine->scroll_submitted->first == published) {
-                                engine->scroll_picture = std::move(engine->scroll_submitted->second);
+                            if (engine->scroll_submitted && engine->scroll_submitted->first == page) {
+                                its_scroll = std::move(engine->scroll_submitted->second);
                                 engine->scroll_submitted.reset();
                             }
-                            ++engine->pictures;
-                            if (page_is_new && painted_whole)
-                                ++engine->whole_pictures;
+                        }
+                        if (std::optional<PageDrawn> drawn = engine->carried(
+                                page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr, std::move(patches), std::move(its_scroll))) {
+                            std::lock_guard<std::mutex> const lock(engine->mutex);
+                            engine->take_drawn(std::move(*drawn), page_is_new && painted_whole);
                         }
                         if (engine->wake_shell)
                             engine->wake_shell();
@@ -707,6 +755,13 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
             continue;
         said_before = std::move(said_now);
         {
+            std::unique_lock<std::mutex> saying(self->drawn_mutex, std::defer_lock);
+            std::optional<PageDrawn> drawn;
+            if (parts) {
+                saying.lock();
+                drawn = self->carried(std::move(parts), nullptr,
+                    whole ? std::optional<std::shared_ptr<ScrollPicture const>>(std::move(scroll)) : std::nullopt);
+            }
             std::lock_guard<std::mutex> const lock(self->mutex);
             // What the shell has not heard yet is kept: the requests in
             // order, the last the window was asked for, the bookmarks.
@@ -719,15 +774,8 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
             self->said = std::move(said);
             self->said_new = true;
             self->where.reset();
-            if (parts) {
-                self->picture = std::move(parts);
-                self->patches = nullptr;
-                ++self->pictures;
-                if (whole) {
-                    self->scroll_picture = std::move(scroll);
-                    ++self->whole_pictures;
-                }
-            }
+            if (drawn)
+                self->take_drawn(std::move(*drawn), whole);
         }
         if (self->wake_shell)
             self->wake_shell();

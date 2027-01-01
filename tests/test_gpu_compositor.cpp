@@ -44,7 +44,7 @@ namespace {
 std::shared_ptr<Bitmap> pattern(int width, int height, unsigned seed, bool translucent)
 {
     auto picture = std::make_shared<Bitmap>(width, height, Color::rgba(0, 0, 0, 0));
-    std::vector<std::uint8_t>& pixels = picture->writable_pixels();
+    std::span<std::uint8_t> const pixels = picture->writable_pixels();
     unsigned state = seed * 2654435761u + 12345u;
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
@@ -196,8 +196,8 @@ int greatest_difference(Bitmap const& a, Bitmap const& b)
     if (a.width() != b.width() || a.height() != b.height())
         return 256;
     int greatest = 0;
-    std::vector<std::uint8_t> const& p = a.pixels();
-    std::vector<std::uint8_t> const& q = b.pixels();
+    PixelView const p = a.pixels();
+    PixelView const q = b.pixels();
     for (std::size_t i = 0; i < p.size(); i += 4) {
         for (std::size_t c = 0; c < 3; ++c)
             greatest = std::max(greatest, std::abs(static_cast<int>(p[i + c]) - static_cast<int>(q[i + c])));
@@ -438,7 +438,7 @@ void test_gpu()
     // A picture painted on again in place says which part changed: that
     // part alone is sent, and the frame shows it.
     {
-        std::vector<std::uint8_t>& pixels = chrome->writable_pixels();
+        std::span<std::uint8_t> const pixels = chrome->writable_pixels();
         Rect const changed { 40, 10, 100, 20 };
         for (int y = changed.y; y < changed.bottom(); ++y) {
             for (int x = changed.x; x < changed.right(); ++x) {

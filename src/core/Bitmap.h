@@ -3,10 +3,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace sashfold {
@@ -46,6 +48,8 @@ struct Rect {
     {
         return px >= x && py >= y && px < right() && py < bottom();
     }
+    // (core/Wire.h)
+    template<typename Wire> constexpr void fields(Wire& wire) { wire(x, y, width, height); }
     friend constexpr bool operator==(Rect const&, Rect const&) = default;
 };
 
@@ -99,6 +103,106 @@ struct RoundedRect {
 
 class VectorSource;
 
+// A picture's bytes as they lie, whoever keeps them.
+class PixelView : public std::span<std::uint8_t const> {
+public:
+    using std::span<std::uint8_t const>::span;
+    friend bool operator==(PixelView a, PixelView b)
+    {
+        return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
+    }
+};
+
+// Memory a picture's pixels may lie in that is not the picture's own: a
+// block two processes share (platform/SharedMemory.h). The picture holds it
+// for as long as it lives.
+class PixelBlock {
+public:
+    PixelBlock() = default;
+    PixelBlock(PixelBlock const&) = delete;
+    PixelBlock& operator=(PixelBlock const&) = delete;
+    virtual ~PixelBlock() = default;
+    virtual std::span<std::uint8_t> bytes() = 0;
+};
+
+// Where a Bitmap keeps its pixels: in memory of its own, or in a block. A
+// copy is always in memory of its own, so that what is drawn on it is seen
+// by nobody else.
+class PixelStore {
+public:
+    PixelStore() = default;
+    explicit PixelStore(std::vector<std::uint8_t> own)
+        : m_own(std::move(own))
+        , m_at(m_own.data())
+        , m_size(m_own.size())
+    {
+    }
+    // The first `size` bytes of the block, which has them.
+    PixelStore(std::shared_ptr<PixelBlock> block, std::size_t size)
+        : m_block(std::move(block))
+        , m_at(m_block->bytes().data())
+        , m_size(size)
+    {
+    }
+    PixelStore(PixelStore const& other)
+        : PixelStore(other.m_size ? std::vector<std::uint8_t>(other.m_at, other.m_at + other.m_size) : std::vector<std::uint8_t>())
+    {
+    }
+    PixelStore(PixelStore&& other) noexcept { swap(other); }
+    PixelStore& operator=(PixelStore const& other)
+    {
+        if (this == &other)
+            return *this;
+        if (!m_block && !other.m_block) {
+            m_own = other.m_own; // (in the room it has, when that will do)
+            m_at = m_own.data();
+            m_size = m_own.size();
+            return *this;
+        }
+        PixelStore copy(other);
+        swap(copy);
+        return *this;
+    }
+    PixelStore& operator=(PixelStore&& other) noexcept
+    {
+        PixelStore taken(std::move(other));
+        swap(taken);
+        return *this;
+    }
+    ~PixelStore() = default;
+
+    void swap(PixelStore& other) noexcept
+    {
+        m_own.swap(other.m_own);
+        m_block.swap(other.m_block);
+        std::swap(m_at, other.m_at);
+        std::swap(m_size, other.m_size);
+    }
+
+    std::uint8_t* data() { return m_at; }
+    std::uint8_t const* data() const { return m_at; }
+    std::size_t size() const { return m_size; }
+    std::uint8_t& operator[](std::size_t at) { return m_at[at]; }
+    std::uint8_t operator[](std::size_t at) const { return m_at[at]; }
+    std::shared_ptr<PixelBlock> const& block() const { return m_block; }
+    // The bytes as a vector: its own given away, or a copy of a block's.
+    // The store is then empty.
+    std::vector<std::uint8_t> take()
+    {
+        PixelStore taken;
+        swap(taken);
+        if (taken.m_block)
+            return std::vector<std::uint8_t>(taken.m_at, taken.m_at + taken.m_size);
+        return std::move(taken.m_own);
+    }
+
+private:
+    std::vector<std::uint8_t> m_own;
+    std::shared_ptr<PixelBlock> m_block;
+    std::uint8_t* m_at = nullptr;
+    std::size_t m_size = 0;
+};
+
 // An RGBA8 image, row-major, no padding between rows.
 class Bitmap {
 public:
@@ -106,6 +210,10 @@ public:
     // A picture made elsewhere, taken as it is: `pixels` is width * height
     // * 4 bytes (made so when it is not), and nothing is copied.
     Bitmap(int width, int height, std::vector<std::uint8_t> pixels);
+    // A picture that lies in `block`, which has width * height * 4 bytes or
+    // more, as they stand: what is drawn on it is drawn there. In memory of
+    // its own, and transparent, when the block is none or too small.
+    Bitmap(int width, int height, std::shared_ptr<PixelBlock> block);
 
     // What the picture says of its own size (css-images-3 §5.1), for the
     // CSS sizing of a background or a mask: a vector picture may have no
@@ -143,10 +251,17 @@ public:
 
     int width() const { return m_width; }
     int height() const { return m_height; }
-    std::vector<std::uint8_t> const& pixels() const { return m_pixels; }
+    PixelView pixels() const { return PixelView(m_pixels.data(), m_pixels.size()); }
     // For a writer that fills the whole picture at once (a video frame
-    // converted into it, or swapped in): the size must stay width * height * 4.
-    std::vector<std::uint8_t>& writable_pixels() { return m_pixels; }
+    // converted into it).
+    std::span<std::uint8_t> writable_pixels() { return { m_pixels.data(), m_pixels.size() }; }
+    // Another picture's pixels, of this size, in place of these; what these
+    // were comes back in `pixels`.
+    void swap_pixels(std::vector<std::uint8_t>& pixels);
+    // Its pixels given away, when nobody will look at the picture again.
+    std::vector<std::uint8_t> take_pixels() { return m_pixels.take(); }
+    // The block the pixels lie in; null when they are the picture's own.
+    std::shared_ptr<PixelBlock> const& block() const { return m_pixels.block(); }
 
     bool contains(int x, int y) const
     {
@@ -323,7 +438,7 @@ private:
     int m_height;
     int m_origin_x = 0;
     int m_origin_y = 0;
-    std::vector<std::uint8_t> m_pixels;
+    PixelStore m_pixels;
 };
 
 // What a vector picture is drawn from: the picture again at a size in

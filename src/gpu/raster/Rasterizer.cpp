@@ -320,7 +320,7 @@ void trace_drawn(char const* how, DisplayList const& list, std::size_t at, Rect 
 
 std::uint64_t glance_at(Bitmap const& bitmap)
 {
-    std::vector<std::uint8_t> const& pixels = bitmap.pixels();
+    PixelView const pixels = bitmap.pixels();
     std::uint64_t hash = 14695981039346656037ull;
     std::size_t const count = pixels.size() / 4;
     std::size_t const step = std::max<std::size_t>(1, count / 509);

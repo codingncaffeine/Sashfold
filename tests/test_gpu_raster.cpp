@@ -88,7 +88,7 @@ div { box-sizing: border-box }
 std::shared_ptr<Bitmap> pattern(int width, int height, unsigned seed)
 {
     auto picture = std::make_shared<Bitmap>(width, height, Color::rgba(0, 0, 0, 0));
-    std::vector<std::uint8_t>& pixels = picture->writable_pixels();
+    std::span<std::uint8_t> const pixels = picture->writable_pixels();
     unsigned state = seed * 2654435761u + 12345u;
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
@@ -453,7 +453,7 @@ void test_gpu()
             return made;
         };
         CHECK_EQ(play_both(*rasterizer, record(), Rect { 0, 0, 80, 80 }).difference.past, 0);
-        std::vector<std::uint8_t>& pixels = changing->writable_pixels();
+        std::span<std::uint8_t> const pixels = changing->writable_pixels();
         for (std::size_t i = 0; i < pixels.size(); i += 4)
             pixels[i] = static_cast<std::uint8_t>(255 - pixels[i]);
         CHECK_EQ(play_both(*rasterizer, record(), Rect { 0, 0, 80, 80 }).difference.past, 0);

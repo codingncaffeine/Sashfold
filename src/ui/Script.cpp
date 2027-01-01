@@ -1824,8 +1824,8 @@ struct Runner {
                 std::optional<Bitmap> const got = decode_png(actual);
                 if (wanted && got && wanted->width() == got->width() && wanted->height() == got->height()) {
                     int apart = 0;
-                    std::vector<std::uint8_t> const& a = wanted->pixels();
-                    std::vector<std::uint8_t> const& b = got->pixels();
+                    PixelView const a = wanted->pixels();
+                    PixelView const b = got->pixels();
                     for (std::size_t i = 0; i < a.size(); ++i)
                         apart = std::max(apart, std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
                     matches = apart <= 3;

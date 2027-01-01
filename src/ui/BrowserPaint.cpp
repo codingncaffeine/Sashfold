@@ -1290,6 +1290,8 @@ std::vector<Browser::Impl::ActiveScroller> Browser::Impl::refresh_scrollers(Tab 
             was != kept_scrollers.end())
             kept = std::move(*was);
         kept.element = found.box->element;
+        if (kept.number == 0)
+            kept.number = ++scrollers_numbered;
         Rect const port = found.port;
         std::uint64_t const shape = fold(fold(fold(0x5A9Eu, Rect { port.x, 0, port.width, port.height }), kept.element),
             static_cast<std::uint64_t>(found.rows) << 32 | static_cast<std::uint32_t>(found.columns));
@@ -1352,8 +1354,8 @@ std::vector<Browser::Impl::ActiveScroller> Browser::Impl::refresh_scrollers(Tab 
         }
         parts.set_clip(std::nullopt);
         int furthest = 0;
-        std::vector<std::uint8_t> const& a = whole.pixels();
-        std::vector<std::uint8_t> const& b = parts.pixels();
+        PixelView const a = whole.pixels();
+        PixelView const b = parts.pixels();
         for (std::size_t i = 0; i < a.size() && furthest <= 2; ++i)
             furthest = std::max(furthest, std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
         if (traced) {
@@ -1512,7 +1514,7 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
             }
         }
         for (int index = from; index <= to; ++index) {
-            auto band = std::make_shared<Bitmap>(band_width, tall_band_rows, theme.content_background);
+            std::shared_ptr<Bitmap> band = bitmap_to_show(band_width, tall_band_rows, std::nullopt); // (the blit covers it)
             band->blit(region, 0, -(index - from) * tall_band_rows);
             tall_bands[index] = TallBand { BandPicture { std::move(band), nullptr }, epoch, signature_of(index), now_ms };
         }
@@ -1612,8 +1614,8 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
                           << "x" << fresh.height() << "\n";
                 continue;
             }
-            std::vector<std::uint8_t> const& p = fresh.pixels();
-            std::vector<std::uint8_t> const& q = held.pixels();
+            PixelView const p = fresh.pixels();
+            PixelView const q = held.pixels();
             std::size_t apart = 0;
             std::size_t first_apart = 0;
             for (std::size_t i = 0; i < p.size(); i += 4) {
@@ -1728,7 +1730,7 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
             if (away(index) > 0 && ++beyond_sight > 12)
                 break;
             Rect const area { one.origin_x, one.origin_y + index * tall_band_rows, one.columns, tall_band_rows };
-            if (std::shared_ptr<Bitmap> picture = paint::paint_scroller_contents(tab.layout, *one.box, area, &tab.backgrounds, &tab.scrolls)) {
+            if (std::shared_ptr<Bitmap const> picture = to_show(paint::paint_scroller_contents(tab.layout, *one.box, area, &tab.backgrounds, &tab.scrolls))) {
                 kept.bands[index] = TallBand { BandPicture { std::move(picture), nullptr }, epoch, signs->second[static_cast<std::size_t>(index)], now_ms };
                 ++profile.plane_paints;
             }
@@ -1737,7 +1739,7 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
         std::optional<Rect> const held = content.clip();
         content.set_clip(Rect { through.x, through.y - tab.scroll_y, through.width, through.height });
         ShownScroller shown;
-        shown.key = kept.element;
+        shown.key = kept.number;
         shown.port = one.port;
         shown.clip = kept.clip;
         shown.content_x = one.origin_x;
@@ -1769,7 +1771,7 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
         if (!kept.picture || kept.signature != now_signed || kept.epoch != epoch) {
             kept.picture.reset();
             if (std::optional<paint::PaintedPlane> const plane = paint::paint_plane(tab.layout, *one.box, &tab.backgrounds, &tab.scrolls)) {
-                kept.picture = plane->picture;
+                kept.picture = to_show(plane->picture);
                 kept.offset_x = static_cast<double>(plane->x) - static_cast<double>(one.box->x);
                 kept.offset_y = static_cast<double>(plane->y) - static_cast<double>(one.box->y);
                 ++profile.plane_paints;
@@ -2321,7 +2323,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                         : fixed_boxes_generation != tall_epoch(*tab)                                       ? "the epoch moved"
                                                                                                             : "their signature moved";
                     auto const began = std::chrono::steady_clock::now();
-                    auto painted = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
+                    std::shared_ptr<Bitmap> painted = bitmap_to_show(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
                     paint::paint_page(*painted, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds,
                         &tab->scrolls, nullptr, &tab->shown_apart, paint::FixedBoxes::Only);
                     // Painted the same as before, the picture there is
@@ -2397,7 +2399,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                 scrolled->bands.emplace_back(tab->scroll_y, view_drawn);
                 scrolled->view_alone = true;
             }
-            scrolled->fixed = std::move(fixed);
+            scrolled->fixed = to_show(std::move(fixed));
             scrolled->in_parts = in_layers;
             scrolled->planes = painted_planes;
             scrolled->frame_ms = planes_frame_ms;
@@ -2405,7 +2407,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             if (over) {
                 // Cut to what was painted: a caret in a field is a few
                 // pixels of the view, and they are all that is kept.
-                std::vector<std::uint8_t> const& pixels = over->pixels();
+                PixelView const pixels = over->pixels();
                 int const w = over->width();
                 int const h = over->height();
                 int x_first = w, x_last = -1, y_first = h, y_last = -1;
@@ -2429,7 +2431,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                 if (x_last >= x_first) {
                     Rect const painted { x_first, y_first, x_last - x_first + 1, y_last - y_first + 1 };
                     if (painted.width == w && painted.height == h) {
-                        scrolled->over = std::make_shared<Bitmap const>(std::move(*over));
+                        scrolled->over = to_show(std::make_shared<Bitmap const>(std::move(*over)));
                     } else {
                         std::vector<std::uint8_t> cut(static_cast<std::size_t>(painted.width) * static_cast<std::size_t>(painted.height) * 4u);
                         for (int y = 0; y < painted.height; ++y) {
@@ -2437,7 +2439,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                             std::memcpy(cut.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(painted.width) * 4u, pixels.data() + from,
                                 static_cast<std::size_t>(painted.width) * 4u);
                         }
-                        scrolled->over = std::make_shared<Bitmap const>(painted.width, painted.height, std::move(cut));
+                        scrolled->over = to_show(std::make_shared<Bitmap const>(painted.width, painted.height, std::move(cut)));
                     }
                     scrolled->over_rect = painted;
                 }

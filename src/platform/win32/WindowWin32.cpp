@@ -494,7 +494,7 @@ public:
     {
         m_frame_width = frame.width();
         m_frame_height = frame.height();
-        std::vector<std::uint8_t> const& rgba = frame.pixels();
+        PixelView const rgba = frame.pixels();
         m_bgra.resize(rgba.size());
         for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
             m_bgra[i + 0] = rgba[i + 2];

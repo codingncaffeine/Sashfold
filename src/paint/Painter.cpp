@@ -1982,7 +1982,7 @@ std::vector<std::pair<float, float>> ink_gaps(DisplayList::GlyphRun::Style const
             Color::rgb(0, 0, 0), style.drawn_bold(designed), style.drawn_slant(designed));
         x += glyph.advance + glyph.word_space;
     }
-    std::vector<std::uint8_t> const& pixels = ink.pixels();
+    PixelView const pixels = ink.pixels();
     std::vector<std::pair<float, float>> gaps;
     for (int column = 0; column < columns; ++column) {
         bool inked = false;
@@ -2398,7 +2398,7 @@ void play_text_shadow(Bitmap& target, DisplayList const& list, DisplayList::Text
     else
         draw_run(&apart, run, lines_of(list, run), text.left, text.line, opaque, opaque);
     std::vector<float> mask(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.height));
-    std::vector<std::uint8_t> const& pixels = apart.pixels();
+    PixelView const pixels = apart.pixels();
     if (shadow.blur <= 0) {
         // Laid down with the shades text of that color has.
         for (int y = 0; y < area.height; ++y) {
@@ -5571,8 +5571,8 @@ void play_apart(Bitmap& target, DisplayList const& list, std::size_t opened_by, 
     auto const cut = [&](Bitmap& layer) {
         if (!ink)
             return;
-        std::vector<std::uint8_t>& pixels = layer.writable_pixels();
-        std::vector<std::uint8_t> const& held = ink->pixels();
+        std::span<std::uint8_t> const pixels = layer.writable_pixels();
+        PixelView const held = ink->pixels();
         for (std::size_t i = 3; i < pixels.size(); i += 4)
             pixels[i] = static_cast<std::uint8_t>((static_cast<unsigned>(pixels[i]) * held[i] + 127u) / 255u);
     };
@@ -6252,7 +6252,7 @@ std::shared_ptr<Bitmap> bar_thumb_picture(int width, int height)
     int const radius = std::min(4, std::min(width, height) / 2);
     over_white.fill_round_rect(Rect { 0, 0, width, height }, radius, bar_thumb);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
-    std::vector<std::uint8_t> const& drawn = over_white.pixels();
+    PixelView const drawn = over_white.pixels();
     for (std::size_t i = 0; i < pixels.size(); i += 4) {
         pixels[i] = bar_thumb.r;
         pixels[i + 1] = bar_thumb.g;
@@ -6402,7 +6402,7 @@ bool every_pixel_opaque(std::shared_ptr<Bitmap const> const& picture)
         std::erase_if(known, [](auto const& entry) { return entry.second.picture.expired(); });
     if (known.size() >= 1024)
         known.clear();
-    std::vector<std::uint8_t> const& pixels = picture->pixels();
+    PixelView const pixels = picture->pixels();
     bool opaque = true;
     for (std::size_t at = 3; at < pixels.size(); at += 4) {
         if (pixels[at] != 255) {

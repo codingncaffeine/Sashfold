@@ -52,7 +52,7 @@ PatchOver patch_over(Bitmap const& page, Rect const& rect)
     std::size_t const bytes = static_cast<std::size_t>(over.width) * static_cast<std::size_t>(over.height) * 4u;
     over.weighted.assign(bytes, 0);
     over.through.assign(bytes, 0);
-    std::vector<std::uint8_t> const& pixels = page.pixels();
+    PixelView const pixels = page.pixels();
     for (int y = 0; y < over.height; ++y) {
         int const py = rect.y + y;
         std::size_t const at = static_cast<std::size_t>(y) * static_cast<std::size_t>(over.width) * 4u;
