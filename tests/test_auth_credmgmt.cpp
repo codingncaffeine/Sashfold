@@ -641,6 +641,11 @@ void session_errors()
         second->set_touch(test::TouchPlan::never());
         Session session(transport);
         session.until([](auto const& s) { return s.phase == Phase::TouchKey && s.keys_present == 2; });
+        // (Both are to be waiting for a touch: one that has been asked for
+        // nothing yet has nothing to let go of.)
+        auto const asked = Clock::now() + std::chrono::seconds(30);
+        while (first->stats().presence_requests.load() == 0 && Clock::now() < asked)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
         second->set_touch(test::TouchPlan::immediately());
         auto const state = session.until(ready);
         CHECK(state.key && state.key->pin_set);
