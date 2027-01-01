@@ -65,8 +65,8 @@ constexpr int video_busy_ms = 600;
 // A page by its path: /busy spins for busy_ms in a timer and then says
 // done; /click says clicked when it is clicked; /green is a green page;
 // /video plays the stream it is given through a MediaSource, says playing
-// when it does, and a moment later spins for video_busy_ms before it says
-// done.
+// when it does, and a moment after it is pressed spins for video_busy_ms
+// before it says done.
 struct Pages final : ui::Loader {
     std::string video_stream; // base64, for /video
 
@@ -88,23 +88,23 @@ struct Pages final : ui::Loader {
                   "v.src = URL.createObjectURL(ms);"
                   "v.addEventListener('playing', function () {"
                   "  document.title = 'playing';"
-                  "  setTimeout(function () { var until = Date.now() + "
-                + std::to_string(video_busy_ms)
-                + "; while (Date.now() < until) { } document.title = 'done'; }, 120);"
                   "}, { once: true });"
+                  "document.addEventListener('mousedown', function () { setTimeout(function () { var until = Date.now() + "
+                + std::to_string(video_busy_ms)
+                + "; while (Date.now() < until) { } document.title = 'done'; }, 120); }, { once: true });"
                   "v.play();</script>";
         } else if (path.find("slide") != std::string::npos) {
             // A box an animation slides to and fro, on a page that says so
-            // once the animation runs and a moment later spins.
+            // once the animation runs, and a moment after it is pressed spins.
             html = "<title>slide</title><style>@keyframes slide { from { transform: translateX(0) } to { transform: translateX(400px) } }"
                    "#box { width: 60px; height: 60px; background: rgb(250,200,0); animation: slide 1.5s linear infinite alternate }</style>"
                    "<body style='margin:0;background:rgb(0,0,160)'><div id=box></div><p style='margin:0;height:40px;background:rgb(0,90,0)'>under</p><script>"
                    "document.getElementById('box').addEventListener('animationstart', function () {"
-                   "  setTimeout(function () { document.title = 'moving';"
-                   "    setTimeout(function () { var until = Date.now() + "
+                   "  setTimeout(function () { document.title = 'moving'; }, 100);"
+                   "}, { once: true });"
+                   "document.addEventListener('mousedown', function () { setTimeout(function () { var until = Date.now() + "
                 + std::to_string(video_busy_ms)
-                + "; while (Date.now() < until) { } document.title = 'done'; }, 120); }, 100);"
-                  "}, { once: true });</script>";
+                + "; while (Date.now() < until) { } document.title = 'done'; }, 120); }, { once: true });</script>";
         } else if (path.find("lines") != std::string::npos) {
             // The same box with its rows as lines of its own: each a block
             // set in a line, one line to a row.
@@ -410,6 +410,14 @@ struct Shown {
     bool decoded_layer = false; // and held it as it was decoded, its colors left to the compositor
 };
 
+// Has the page spin, now that whoever asks is watching: a machine that was
+// slow to come to that has missed nothing.
+void press_to_begin(ui::Browser& browser, Rect const& page)
+{
+    browser.mouse_down(page.x + 600, page.y + 300, 1);
+    browser.mouse_up(page.x + 600, page.y + 300, 1);
+}
+
 Shown watch_a_video(bool layers, bool frame_as_layers = false)
 {
     Pages pages;
@@ -438,6 +446,7 @@ Shown watch_a_video(bool layers, bool frame_as_layers = false)
     steady::time_point const from = steady::now();
     steady::time_point last_at = from;
     std::optional<Color> last;
+    press_to_begin(browser, page);
     while (ms_since(from) < 10000) {
         if (browser.load_ready())
             browser.tick();
@@ -549,6 +558,7 @@ Slid watch_a_box_slide(bool frame_as_layers)
     steady::time_point const from = steady::now();
     steady::time_point last_at = from;
     std::optional<int> last;
+    press_to_begin(browser, page);
     while (ms_since(from) < 10000) {
         steady::time_point const turn = steady::now();
         if (browser.load_ready())
