@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 // The device a headless run plays through (Audio.h): no speakers, a clock
 // the host gives, and the same bookkeeping as the real stream — what was
@@ -25,23 +26,28 @@ public:
 
     std::size_t write(std::span<float const> interleaved) override
     {
-        advance();
-        double const frames = static_cast<double>(interleaved.size() / std::max(1u, m_format.channels));
-        double const taken = std::min(frames, room());
+        double taken = 0;
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            advance();
+            taken = std::min(static_cast<double>(interleaved.size() / std::max(1u, m_format.channels)), room());
+            m_written += taken;
+        }
         if (m_tap)
             m_tap(interleaved.first(static_cast<std::size_t>(taken) * m_format.channels));
-        m_written += taken;
         return static_cast<std::size_t>(taken);
     }
 
     std::size_t writable_frames() const override
     {
+        std::lock_guard<std::mutex> const lock(m_mutex);
         advance();
         return static_cast<std::size_t>(room());
     }
 
     AudioClock clock() const override
     {
+        std::lock_guard<std::mutex> const lock(m_mutex);
         advance();
         AudioClock clock;
         double const rate = static_cast<double>(m_format.rate);
@@ -54,6 +60,7 @@ public:
 
     void set_paused(bool paused) override
     {
+        std::lock_guard<std::mutex> const lock(m_mutex);
         advance();
         m_paused = paused;
     }
@@ -62,6 +69,7 @@ public:
 
     void flush() override
     {
+        std::lock_guard<std::mutex> const lock(m_mutex);
         advance();
         m_written = 0;
         m_played = 0;
@@ -70,6 +78,8 @@ public:
     bool ok() const override { return true; }
 
 private:
+    // (Both with the lock held: a thread of the sound's writes while the page
+    // pauses, flushes and asks for the time.)
     // Whole frames only: what write() takes is a count of frames.
     double room() const { return std::max(0.0, std::floor(m_capacity - (m_written - m_played))); }
 
@@ -84,6 +94,7 @@ private:
 
     std::function<double()> m_now;
     std::function<void(std::span<float const>)> m_tap;
+    mutable std::mutex m_mutex;
     mutable double m_last_ms;
     double m_capacity; // frames
     double m_written = 0; // frames
