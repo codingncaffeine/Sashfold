@@ -20,6 +20,7 @@
 #include "ui/ThemeImport.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
@@ -1038,11 +1039,16 @@ struct Runner {
                 return fail("assert-download: " + name + " does not end with \"" + ending + "\"");
         } else if (command == "storage-folder") {
             // `storage-folder`: the pages' IndexedDB databases are written
-            // under a folder of the system's temporary ones, named for this
-            // script and emptied first, as the window writes them under the
-            // profile's storage folder. A script that passes leaves nothing
-            // of it behind.
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-storage");
+            // under a folder of the system's temporary ones, as the window
+            // writes them under the profile's storage folder. It is this
+            // run's own, since the same script may be running twice at once.
+            // A script that passes leaves nothing of it behind.
+            std::array<std::uint8_t, 8> random {};
+            platform::fill_random(random);
+            std::string run;
+            for (std::uint8_t const byte : random)
+                run += "0123456789abcdef"[byte % 16];
+            std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-storage-" + run);
             std::error_code error;
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
