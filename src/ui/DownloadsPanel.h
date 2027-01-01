@@ -42,7 +42,7 @@ std::string download_status_words(DownloadsPanelRow const& row);
 
 class DownloadsPanel final : public ControlPicker {
 public:
-    enum class Act : std::uint8_t { Open, Later, Folder, Pause, Resume, Now, Cancel, Again, Remove, PauseAll, ResumeAll, ShowAll };
+    enum class Act : std::uint8_t { Open, Later, Folder, Pause, Resume, Now, Cancel, Again, Remove, PauseAll, ResumeAll, ShowAll, ClearAll };
     struct Asked {
         Act act = Act::Open;
         std::uint64_t id = 0; // of the download, for what is asked of one

@@ -113,6 +113,25 @@ assert-downloads downloads-ledger.bin [waiting] | downloads-ledger.bin [waiting]
 downloads-release
 assert-downloads downloads-ledger (4).bin | downloads-ledger (3).bin | downloads-ledger (2).bin
 
+# Everything that is over is cleared at once, and what is not stays, paused
+# or on its way. The files are left where they are.
+key escape
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+press-told button: Pause downloads-ledger (5).bin
+assert-downloads downloads-ledger (5).bin [paused] | downloads-ledger (4).bin | downloads-ledger (3).bin | downloads-ledger (2).bin
+press-told button: Clear all
+assert-downloads downloads-ledger (5).bin [paused]
+assert-downloads-panel open
+assert-not-told button: Clear all
+press-told button: Resume downloads-ledger (5).bin
+downloads-release
+assert-downloads downloads-ledger (5).bin
+press-told button: Clear all
+assert-downloads-button none
+assert-downloads-panel shut
+
 # Turned off, it opens only when the button is pressed.
 key escape
 navigate about:settings
@@ -121,7 +140,7 @@ assert-profile-file settings.json "downloads-panel": false
 open downloads-links.html
 right-click-text ledgerlink
 menu Download link
-assert-downloads downloads-ledger (5).bin | downloads-ledger (4).bin | downloads-ledger (3).bin | downloads-ledger (2).bin
+assert-downloads downloads-ledger (6).bin
 assert-downloads-panel shut
 press-downloads
 assert-downloads-panel open

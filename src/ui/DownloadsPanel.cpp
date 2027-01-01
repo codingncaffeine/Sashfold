@@ -222,6 +222,10 @@ void DownloadsPanel::make_stops()
         m_stops.push_back(Stop { { Act::PauseAll, 0 }, m_rows.size(), false, Icon::Pause, "Pause all", {} });
     else if (coming == 0 && held >= 2)
         m_stops.push_back(Stop { { Act::ResumeAll, 0 }, m_rows.size(), false, Icon::Play, "Resume all", {} });
+    // Every one that is over goes off the list at once, shown here or not;
+    // the files stay, and so does what is still to come.
+    if (coming + held < m_rows.size())
+        m_stops.push_back(Stop { { Act::ClearAll, 0 }, m_rows.size(), false, Icon::Close, "Clear all", {} });
 }
 
 std::pair<int, int> DownloadsPanel::size() const
@@ -239,6 +243,17 @@ void DownloadsPanel::lay_out()
         m_row_boxes.push_back(Rect { m_box.x + px(6), top + static_cast<int>(i) * px(row_height), m_box.width - 2 * px(6), px(row_height) });
     int const foot = m_box.bottom() - px(foot_height);
     int const side = px(button_side);
+    // At the foot, the way to the whole list is on the left and what is done
+    // to all of them on the right, in the order the Tab key has them.
+    int foot_end = m_box.right() - px(8);
+    for (std::size_t i = m_stops.size(); i-- > 0 && m_stops[i].row >= m_rows.size();) {
+        Stop& stop = m_stops[i];
+        int const wide = static_cast<int>(std::ceil(chrome_text_width(decode_utf8(stop.name), text_size()))) + 2 * px(10);
+        bool const whole_list = stop.asked.act == Act::ShowAll;
+        stop.box = Rect { whole_list ? m_box.x + px(8) : foot_end - wide, foot + px(7), wide, px(foot_height - 14) };
+        if (!whole_list)
+            foot_end -= wide + px(4);
+    }
     for (std::size_t i = 0; i < m_stops.size(); ++i) {
         Stop& stop = m_stops[i];
         if (stop.row < m_rows.size()) {
@@ -252,9 +267,6 @@ void DownloadsPanel::lay_out()
             for (std::size_t j = i + 1; j < m_stops.size() && m_stops[j].row == stop.row; ++j)
                 ++after;
             stop.box = Rect { row.right() - px(6) - (after + 1) * side - after * px(2), row.y + (row.height - side) / 2, side, side };
-        } else {
-            int const wide = static_cast<int>(std::ceil(chrome_text_width(decode_utf8(stop.name), text_size()))) + 2 * px(10);
-            stop.box = Rect { stop.asked.act == Act::ShowAll ? m_box.x + px(8) : m_box.right() - px(8) - wide, foot + px(7), wide, px(foot_height - 14) };
         }
     }
 }

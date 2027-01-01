@@ -883,6 +883,7 @@ void Browser::Impl::downloads_panel_acted()
             return;
         case Act::PauseAll: download_manager->pause_all(); break;
         case Act::ResumeAll: download_manager->resume_all(); break;
+        case Act::ClearAll: download_list->clear(0, std::numeric_limits<std::int64_t>::max()); break;
         case Act::Open:
         case Act::Folder:
             close_downloads_panel();
