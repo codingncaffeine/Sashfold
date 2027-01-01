@@ -1,0 +1,1 @@
+class A extends B{#x=1;static async*m({a,...b}=c){for await(const d of e)yield`t${a?.[b]??c}`}get y(){return super.y}}

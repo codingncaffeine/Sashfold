@@ -1,0 +1,2 @@
+€[\p{L}--[a-z]&&[A-Z]\q{abc|d}]+
+ABCabc

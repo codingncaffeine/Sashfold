@@ -77,5 +77,22 @@ Harnesses:
   direct, slices, a scaling matrix, intra only, weights, MBAFF frames with
   CABAC and with CAVLC — and of three more for the pictures that are not
   8 bits 4:2:0: 10 bits, 4:2:2 and 4:4:4); smoke run in CI.
+- `http2.cpp` — what an HTTP/2 server sends: frames fed in pieces whose
+  length the input chooses, each checked and read by its type, and the header
+  blocks taken through one HPACK decoder; smoke run in CI.
+- `wasm.cpp` — WebAssembly modules: decoded, validated, and every function
+  body compiled for the interpreter; smoke run in CI.
+- `script.cpp` — the JavaScript lexer and parser, with the input read as a
+  script and as a module. Nothing is run; smoke run in CI.
+- `regex.cpp` — regular expressions: the input gives the flags, the pattern
+  and the text to match, under a small step budget; smoke run in CI.
+- `extension.cpp` — what an extension's author writes: the package header, the
+  manifest, match patterns, and request rules matched against a request;
+  smoke run in CI.
+- `headers.cpp` — content security policies, cookie dates, and the compressed
+  bookmarks file imported from another browser; smoke run in CI.
+- `dbus.cpp` — messages from the desktop's message bus (Linux): each one is
+  decoded, encoded again, and checked to still mean what was allowed; smoke
+  run in CI.
 
-Still to come, one per parser as each lands: xkb, tls_records, js_lexer.
+Still to come, one per parser as each lands: xkb, tls_records.

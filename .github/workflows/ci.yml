@@ -313,7 +313,7 @@ jobs:
           -DCMAKE_CXX_COMPILER=clang++ -DSASHFOLD_FUZZ=ON
       # Only what it runs: the rest of the tree is built and tested by the
       # other lanes, and here every file is built instrumented.
-      - run: cmake --build build --target fuzz_html_tokenizer fuzz_html_tree fuzz_truetype fuzz_png fuzz_pdf fuzz_x509 fuzz_gif fuzz_webp fuzz_animated fuzz_jpeg fuzz_bmp fuzz_zip fuzz_webm fuzz_flac fuzz_mp3 fuzz_mp4 fuzz_ogg fuzz_h264 fuzz_vp9 fuzz_vp8
+      - run: cmake --build build --target fuzz_html_tokenizer fuzz_html_tree fuzz_truetype fuzz_png fuzz_pdf fuzz_x509 fuzz_gif fuzz_webp fuzz_animated fuzz_jpeg fuzz_bmp fuzz_zip fuzz_webm fuzz_flac fuzz_mp3 fuzz_mp4 fuzz_ogg fuzz_h264 fuzz_vp9 fuzz_vp8 fuzz_http2 fuzz_wasm fuzz_script fuzz_regex fuzz_extension fuzz_headers fuzz_dbus
       - run: ccache --show-stats
       - run: ./build/fuzz_html_tokenizer -max_total_time=40 -timeout=5 fuzz/corpus/html_tokenizer
       - run: ./build/fuzz_html_tree -max_total_time=40 -timeout=5 fuzz/corpus/html_tokenizer
@@ -335,6 +335,13 @@ jobs:
       - run: ./build/fuzz_h264 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/h264
       - run: ./build/fuzz_vp9 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/vp9
       - run: ./build/fuzz_vp8 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/vp8
+      - run: ./build/fuzz_http2 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/http2
+      - run: ./build/fuzz_wasm -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/wasm
+      - run: ./build/fuzz_script -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/script
+      - run: ./build/fuzz_regex -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/regex
+      - run: ./build/fuzz_extension -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/extension
+      - run: ./build/fuzz_headers -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/headers
+      - run: ./build/fuzz_dbus -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/dbus
       # The input a harness stopped on, kept: its bytes are what runs the
       # fault again anywhere else.
       - if: failure()

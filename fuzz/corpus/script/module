@@ -1,0 +1,1 @@
+import a,{b as c}from"d";export default function*(){try{throw/x[/]/g}catch{}finally{}}label:for(let i=0n;;)break label

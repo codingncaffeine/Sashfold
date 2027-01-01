@@ -1,0 +1,1 @@
+default-src 'self' https://*.example.net:* data:; script-src 'nonce-abc' 'strict-dynamic' 'sha256-AAAA'; sandbox allow-scripts; frame-ancestors 'none', img-src *
