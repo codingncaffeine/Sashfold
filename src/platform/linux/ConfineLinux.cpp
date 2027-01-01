@@ -17,6 +17,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <string>
@@ -37,7 +38,8 @@ constexpr unsigned this_machine = 0;
 #endif
 
 // What a browser never calls. Each is named only where this machine's
-// kernel has it.
+// kernel has it; those newer than some headers this is built with are given
+// by number, which from 424 on is the same on every machine.
 constexpr long refused_calls[] = {
     // Starting a program.
     SYS_execve,
@@ -55,6 +57,14 @@ constexpr long refused_calls[] = {
 #ifdef SYS_kcmp
     SYS_kcmp,
 #endif
+    424, // pidfd_send_signal
+    438, // pidfd_getfd: another process's open files
+    440, // process_madvise
+    // A ring of requests the kernel carries out without this filter
+    // seeing them.
+    425, // io_uring_setup
+    426, // io_uring_enter
+    427, // io_uring_register
     // Changing what the file system or the process's view of the machine is.
     SYS_mount,
     SYS_umount2,
@@ -67,6 +77,18 @@ constexpr long refused_calls[] = {
 #ifdef SYS_open_by_handle_at
     SYS_open_by_handle_at,
 #endif
+    428, // open_tree
+    429, // move_mount
+    430, // fsopen
+    431, // fsconfig
+    432, // fsmount
+    433, // fspick
+    442, // mount_setattr
+    467, // open_tree_attr
+#ifdef SYS_fanotify_init
+    SYS_fanotify_init,
+#endif
+    SYS_quotactl,
     // The kernel itself.
     SYS_init_module,
     SYS_delete_module,
@@ -81,6 +103,17 @@ constexpr long refused_calls[] = {
     SYS_swapon,
     SYS_swapoff,
     SYS_acct,
+    SYS_syslog,
+    SYS_sethostname,
+    SYS_setdomainname,
+    SYS_settimeofday,
+    SYS_clock_settime,
+#ifdef SYS_iopl
+    SYS_iopl,
+#endif
+#ifdef SYS_ioperm
+    SYS_ioperm,
+#endif
 #ifdef SYS_bpf
     SYS_bpf,
 #endif
@@ -95,6 +128,11 @@ constexpr long refused_calls[] = {
     SYS_request_key,
     SYS_keyctl,
 };
+
+// A thread and a child are made by the same call as a namespace, which these
+// flags of it ask for (linux/sched.h): mount, cgroup, uts, ipc, user, pid, net.
+constexpr std::uint32_t namespace_flags = 0x00020000u | 0x02000000u | 0x04000000u | 0x08000000u | 0x10000000u | 0x20000000u | 0x40000000u;
+constexpr std::uint32_t call_clone3 = 435;
 
 // A sanitizer's leak check stops the world by tracing the process as it
 // ends: such a build keeps its calls.
@@ -146,6 +184,15 @@ bool forbid_new_programs(std::string* why_not)
         jump(BPF_JMP | BPF_JEQ | BPF_K, static_cast<std::uint32_t>(call), 0, 1);
         statement(BPF_RET | BPF_K, refuse);
     }
+    // clone3 has its flags in memory, where a filter cannot read them. It is
+    // answered as by a kernel that lacks it, and the C library uses clone.
+    jump(BPF_JMP | BPF_JEQ | BPF_K, call_clone3, 0, 1);
+    statement(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (ENOSYS & SECCOMP_RET_DATA));
+    // (Both machines are little-endian: the low half of the flags is first.)
+    jump(BPF_JMP | BPF_JEQ | BPF_K, SYS_clone, 0, 3);
+    statement(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, args));
+    jump(BPF_JMP | BPF_JSET | BPF_K, namespace_flags, 0, 1);
+    statement(BPF_RET | BPF_K, refuse);
     statement(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
 
     // Without this the kernel takes a filter only from root; with it no
@@ -155,6 +202,43 @@ bool forbid_new_programs(std::string* why_not)
     sock_fprog const filter { static_cast<unsigned short>(program.size()), program.data() };
     // Every thread there is, at once: one left out could do what the rest
     // may not.
+    long const outcome = syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &filter);
+    if (outcome != 0)
+        return said(why_not, outcome > 0 ? std::string("a thread could not be given the filter")
+                                         : std::string("the kernel refused the filter: ") + std::strerror(errno));
+    return true;
+}
+
+// A second filter over the two calls that make sockets. Both may be had of the
+// network's families; a pair of the process's own only of the kinds that stay
+// joined to each other (a datagram one may be sent from to any other socket).
+bool keep_to_the_network(std::string* why_not)
+{
+    if (this_machine == 0)
+        return said(why_not, "no filter is written for this machine's system calls");
+    constexpr std::uint32_t refuse = SECCOMP_RET_ERRNO | (EACCES & SECCOMP_RET_DATA);
+    constexpr std::uint32_t first = offsetof(seccomp_data, args);
+    constexpr std::uint32_t second = first + sizeof(std::uint64_t);
+    constexpr std::uint32_t kind_of_socket = 0xf; // without SOCK_CLOEXEC and SOCK_NONBLOCK
+    sock_filter program[] = {
+        // (Another machine's call table is refused by the first filter.)
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socketpair, 5, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socket, 0, 9),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, first),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET, 7, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET6, 6, 0),
+        BPF_STMT(BPF_RET | BPF_K, refuse),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, second),
+        BPF_STMT(BPF_ALU | BPF_AND | BPF_K, kind_of_socket),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SOCK_STREAM, 2, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SOCK_SEQPACKET, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, refuse),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+        return said(why_not, std::string("the kernel refused no-new-privileges: ") + std::strerror(errno));
+    sock_fprog const filter { static_cast<unsigned short>(sizeof program / sizeof program[0]), program };
     long const outcome = syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &filter);
     if (outcome != 0)
         return said(why_not, outcome > 0 ? std::string("a thread could not be given the filter")

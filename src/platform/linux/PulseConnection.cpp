@@ -1,5 +1,7 @@
 #include "platform/linux/PulseConnection.h"
 
+#include "platform/linux/Doorkeeper.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
@@ -83,10 +85,11 @@ bool Connection::open()
     if (path.size() + 1 > sizeof address.sun_path)
         return fail("the sound server's socket path is too long");
     std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
-    m_socket = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    bool const by_keeper = doorkeeper::there();
+    m_socket = by_keeper ? doorkeeper::open(doorkeeper::Door::Sound) : ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (m_socket < 0)
-        return fail("no socket for the sound server: " + std::string(std::strerror(errno)));
-    if (::connect(m_socket, reinterpret_cast<sockaddr const*>(&address), sizeof address) != 0)
+        return fail(by_keeper ? "the sound server did not answer at " + path : "no socket for the sound server: " + std::string(std::strerror(errno)));
+    if (!by_keeper && ::connect(m_socket, reinterpret_cast<sockaddr const*>(&address), sizeof address) != 0)
         return fail("the sound server did not answer at " + path + ": " + std::string(std::strerror(errno)));
     int const flags = ::fcntl(m_socket, F_GETFL, 0);
     ::fcntl(m_socket, F_SETFL, flags | O_NONBLOCK);

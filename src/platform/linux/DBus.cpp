@@ -1,5 +1,7 @@
 #include "platform/linux/DBus.h"
 
+#include "platform/linux/Doorkeeper.h"
+
 #include <bit>
 #include <cerrno>
 #include <chrono>
@@ -960,6 +962,8 @@ std::optional<Message> decode(std::span<std::uint8_t const> bytes, std::size_t& 
                 return std::nullopt;
             if (*field == ReplySerial)
                 message.reply_serial = *value;
+            else if (*field == UnixFds)
+                message.fd_count = *value;
         } else if (!single_complete_type(*kind) || !fields.value(*kind)) {
             // A field of another kind (one a later version may add) is
             // passed over; one that does not parse ends the header.
@@ -1114,7 +1118,13 @@ std::unique_ptr<Connection> Connection::open(SocketAddress const& address, std::
     // An abstract name starts with a NUL and has no NUL after it.
     std::memcpy(name.sun_path + (address.abstract ? 1 : 0), address.path.data(), address.path.size());
     socklen_t const name_length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + address.path.size() + (address.abstract ? 1 : 0));
-    int const fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    // In the window the connection is made for it (platform/linux/Doorkeeper.h),
+    // to one of the two buses there are.
+    bool const by_keeper = doorkeeper::there();
+    std::optional<SocketAddress> const session = by_keeper ? session_bus_address() : std::nullopt;
+    bool const to_session = session && session->path == address.path && session->abstract == address.abstract;
+    int const fd = by_keeper ? doorkeeper::open(to_session ? doorkeeper::Door::SessionBus : doorkeeper::Door::AccessibilityBus)
+                             : socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         said(why_not, std::string("no socket: ") + std::strerror(errno));
         return nullptr;
@@ -1122,7 +1132,7 @@ std::unique_ptr<Connection> Connection::open(SocketAddress const& address, std::
     std::unique_ptr<Connection> connection(new Connection);
     connection->m_fd = fd;
     connection->m_send_lock = std::make_unique<Lock>();
-    if (connect(fd, reinterpret_cast<sockaddr const*>(&name), name_length) != 0) {
+    if (!by_keeper && connect(fd, reinterpret_cast<sockaddr const*>(&name), name_length) != 0) {
         said(why_not, "the bus at " + address.path + " cannot be reached: " + std::strerror(errno));
         return nullptr;
     }
@@ -1197,23 +1207,35 @@ std::uint32_t Connection::send(Message message)
     message.serial = m_next_serial++;
     if (m_next_serial == 0)
         m_next_serial = 1;
+    return write(message) ? message.serial : 0;
+}
+
+bool Connection::forward(Message const& message)
+{
+    std::lock_guard const lock(m_send_lock->mutex);
+    return !m_closed && write(message);
+}
+
+// (Under the lock.)
+bool Connection::write(Message const& message)
+{
     std::vector<std::uint8_t> const bytes = encode(message);
     std::size_t sent = 0;
     if (!message.fds.empty()) {
         if (!m_passes_fds)
-            return 0; // the bus will not carry them: not sent
+            return false; // the bus will not carry them: not sent
         ssize_t const first = send_with_fds(m_fd, bytes.data(), bytes.size(), message.fds);
         if (first < 0) {
             m_closed = true;
-            return 0;
+            return false;
         }
         sent = static_cast<std::size_t>(first);
     }
     if (!write_all(m_fd, bytes.data() + sent, bytes.size() - sent)) {
         m_closed = true;
-        return 0;
+        return false;
     }
-    return message.serial;
+    return true;
 }
 
 std::optional<Message> Connection::receive(int timeout_ms, int also_fd)

@@ -1,6 +1,9 @@
 #include "platform/Net.h"
 
 #include "platform/HostCache.h"
+#ifdef __linux__
+#include "platform/linux/Doorkeeper.h"
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -82,12 +85,25 @@ std::optional<std::vector<ResolvedAddress>> resolve(std::string const& host)
     auto const now = HostCache::Clock::now();
     if (std::optional<std::vector<ResolvedAddress>> kept = host_cache().find(host, now))
         return kept;
+    host_cache().count_lookup();
+#ifdef __linux__
+    // In the window the resolver runs beside it (platform/linux/Doorkeeper.h).
+    if (doorkeeper::there()) {
+        std::optional<doorkeeper::Found> const found = doorkeeper::addresses_of(host);
+        if (!found)
+            return std::nullopt;
+        std::vector<ResolvedAddress> given;
+        for (doorkeeper::Address const& one : found->addresses)
+            given.push_back({ one.family, one.socktype, one.protocol, one.bytes });
+        host_cache().keep(host, given, now);
+        return given;
+    }
+#endif
     addrinfo hints {};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
     addrinfo* results = nullptr;
-    host_cache().count_lookup();
     if (getaddrinfo(host.c_str(), nullptr, &hints, &results) != 0)
         return std::nullopt;
     std::vector<ResolvedAddress> addresses;

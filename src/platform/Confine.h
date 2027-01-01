@@ -12,13 +12,16 @@
 // namespaces, the kernel's key store. Every thread is covered, those made
 // later included, and nothing can give the rights back.
 //
-// The second piece keeps what it writes to its own folders: the profile, the
+// Another gives up speaking to the machine's other programs, but through a
+// process that knows what the browser has to say to them.
+//
+// Another keeps what it writes to its own folders: the profile, the
 // downloads folder and whatever a run was told to write on its command
 // line. Everything else the user owns — their documents, their shell's
 // start-up files, another program's settings — can be read as before and
 // no longer changed, made, renamed or removed.
 //
-// What neither does: the process can still read every file the user can,
+// What none of them does: the process can still read every file the user can,
 // and reach the network. Those need the split into processes.
 
 #include <string>
@@ -31,6 +34,12 @@ namespace sashfold::platform {
 // or the build is one whose own tools need those calls (a sanitizer's leak
 // check traces the process as it ends).
 bool forbid_new_programs(std::string* why_not = nullptr);
+
+// Gives up, for good and on every thread, opening sockets to anything but the
+// network: the service manager, the key agents and whatever else listens on
+// this machine are no longer the process's to speak to. What it needs of
+// them is asked of platform/linux/Doorkeeper.h. False as above.
+bool keep_to_the_network(std::string* why_not = nullptr);
 
 // Keeps the process's writes, on every thread and for good, to the folders
 // named (a file may be named too) and to the few devices a browser writes

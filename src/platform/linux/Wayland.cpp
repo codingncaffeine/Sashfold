@@ -1,5 +1,7 @@
 #include "platform/linux/Wayland.h"
 
+#include "platform/linux/Doorkeeper.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
@@ -216,6 +218,14 @@ std::unique_ptr<Connection> Connection::connect(std::string& error)
             return nullptr;
         }
         path = std::string(runtime) + "/" + path;
+    }
+    if (doorkeeper::there()) {
+        int const fd = doorkeeper::open(doorkeeper::Door::Display);
+        if (fd < 0) {
+            error = "cannot connect to " + path;
+            return nullptr;
+        }
+        return adopt(fd);
     }
     sockaddr_un address {};
     address.sun_family = AF_UNIX;

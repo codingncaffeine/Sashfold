@@ -4,6 +4,9 @@
 // includes this has included its sockets' headers first.
 
 #include "platform/Net.h"
+#ifdef __linux__
+#include "platform/linux/Doorkeeper.h"
+#endif
 
 #include <algorithm>
 
@@ -11,6 +14,22 @@ namespace sashfold::platform {
 
 inline std::optional<HostAddresses> resolve_name(std::string const& host)
 {
+#ifdef __linux__
+    if (doorkeeper::there()) {
+        std::optional<doorkeeper::Found> const found = doorkeeper::addresses_of(host, true);
+        if (!found)
+            return std::nullopt;
+        HostAddresses given;
+        given.canonical_name = found->canonical_name;
+        for (doorkeeper::Address const& one : found->addresses) {
+            char text[128] = {};
+            if (getnameinfo(reinterpret_cast<sockaddr const*>(one.bytes.data()), static_cast<socklen_t>(one.bytes.size()), text, sizeof text, nullptr, 0, NI_NUMERICHOST) == 0
+                && std::find(given.addresses.begin(), given.addresses.end(), text) == given.addresses.end())
+                given.addresses.emplace_back(text);
+        }
+        return given;
+    }
+#endif
     addrinfo hints {};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;

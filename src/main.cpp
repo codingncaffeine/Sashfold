@@ -37,6 +37,7 @@
 #include "platform/Tls.h"
 #include "platform/Window.h"
 #if defined(__linux__)
+#include "platform/linux/Doorkeeper.h"
 #include "platform/linux/FidoHidLinux.h"
 #endif
 #include "text/Face.h"
@@ -1780,6 +1781,17 @@ std::string update_trial_to_end()
     return named ? std::string(named) : std::string();
 }
 
+// What a profile holds (cookies, the history, what extensions keep) is its
+// owner's alone: no other account on the computer may look into the folder.
+void keep_from_other_accounts([[maybe_unused]] std::filesystem::path const& folder)
+{
+#ifndef _WIN32
+    std::error_code error;
+    std::filesystem::permissions(folder, std::filesystem::perms::group_all | std::filesystem::perms::others_all,
+        std::filesystem::perm_options::remove, error);
+#endif
+}
+
 std::string default_profile_directory()
 {
     std::filesystem::path root;
@@ -1804,7 +1816,10 @@ std::string default_profile_directory()
 #endif
     std::error_code error;
     std::filesystem::create_directories(directory, error);
-    return std::filesystem::is_directory(directory, error) ? directory.string() : std::string();
+    if (!std::filesystem::is_directory(directory, error))
+        return std::string();
+    keep_from_other_accounts(directory);
+    return directory.string();
 }
 
 std::optional<std::string> read_text_file(std::filesystem::path const& path)
@@ -3965,7 +3980,15 @@ int main(int argc, char** argv)
         std::filesystem::path const program = std::filesystem::canonical(std::filesystem::absolute(argv[0], error), error);
         replaces_itself = !error && ui::can_replace_itself(program.parent_path().string());
     }
-    keep_folder(window_profile);
+    // (A folder that was there before and is named on the command line keeps
+    // the rights its owner gave it.)
+    {
+        std::error_code error;
+        bool const made_now = !window_profile.empty() && !std::filesystem::exists(window_profile, error);
+        keep_folder(window_profile);
+        if (made_now)
+            keep_from_other_accounts(window_profile);
+    }
     keep_folder(window_downloads);
     keep_folder(frames_dir);
     keep_folder_of(timings_path);
@@ -3973,6 +3996,16 @@ int main(int argc, char** argv)
         if (step.command == "dump-dom" || step.command == "dump-layout")
             keep_folder_of(step.argument);
     }
+#if defined(__linux__)
+    // The display, the sound server and the buses are reached through a process
+    // that is asked for them by name, and the window's own may reach nothing
+    // else on this machine (platform/linux/Doorkeeper.h).
+    if (char const* const confine = std::getenv("SASHFOLD_CONFINE"); confine == nullptr || confine[0] != '0') {
+        std::string why_not;
+        if ((!platform::doorkeeper::split_off() || !platform::keep_to_the_network(&why_not)) && confine != nullptr)
+            std::cerr << "confine: other programs' sockets are not kept from the window: " << why_not << "\n";
+    }
+#endif
     keep_writes(true);
     platform::MemoryWatch::start(memory_ceiling_mb >= 0
             ? static_cast<std::size_t>(memory_ceiling_mb) * 1024u * 1024u

@@ -6,12 +6,16 @@
 
 #if defined(__linux__)
 #include <cerrno>
+#include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/ptrace.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -420,6 +424,39 @@ int main()
             errno = 0;
             if (ptrace(PTRACE_TRACEME, 0, nullptr, nullptr) != -1 || errno != EPERM)
                 _exit(12);
+            // So is a namespace of its own, by each of the calls that make
+            // one; a ring, whose requests pass no filter; another process's
+            // open files; and a part of the file tree picked up to be
+            // mounted elsewhere.
+            errno = 0;
+            if (long const made = syscall(SYS_clone, static_cast<long>(CLONE_NEWUSER | SIGCHLD), 0L, 0L, 0L, 0L); made != -1 || errno != EPERM) {
+                if (made == 0)
+                    _exit(0);
+                _exit(20);
+            }
+            {
+                // (Answered as by a kernel without it: the C library then
+                // makes its threads by clone, whose flags can be read.)
+                std::uint64_t arguments_of_clone3[8] = { CLONE_NEWUSER, 0, 0, 0, SIGCHLD, 0, 0, 0 };
+                errno = 0;
+                if (long const made = syscall(435, arguments_of_clone3, sizeof arguments_of_clone3); made != -1 || errno != ENOSYS) {
+                    if (made == 0)
+                        _exit(0);
+                    _exit(21);
+                }
+            }
+            {
+                alignas(8) unsigned char ring[256] = {};
+                errno = 0;
+                if (syscall(425, 4, ring) != -1 || errno != EPERM)
+                    _exit(22);
+            }
+            errno = 0;
+            if (syscall(438, -1, 0, 0) != -1 || errno != EPERM)
+                _exit(23);
+            errno = 0;
+            if (syscall(428, AT_FDCWD, "/", 0) != -1 || errno != EPERM)
+                _exit(24);
             // The thread that was already running is refused too.
             if (write(started[1], "g", 1) != 1)
                 _exit(13);

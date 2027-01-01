@@ -205,6 +205,8 @@ struct Message {
     // of type 'h' is a uint32 index into these. The caller keeps them open
     // until the message is sent.
     std::vector<int> fds;
+    // How many a message that was read says came with it.
+    std::uint32_t fd_count = 0;
 };
 
 // The message as it goes on the wire, little-endian.
@@ -245,6 +247,8 @@ public:
     // Sends the message under a serial of its own, which is answered: the
     // reply's reply_serial. 0 when the socket is gone.
     std::uint32_t send(Message message);
+    // Sends a message that has its serial already, another's passed on.
+    bool forward(Message const& message);
     // The next message, waiting up to `timeout_ms` for one (negative: for
     // as long as it takes; `also_fd` readable ends the wait too, with
     // nothing). Nothing also when the bus has gone — closed() says which.
@@ -257,6 +261,7 @@ public:
 
 private:
     Connection() = default;
+    bool write(Message const& message);
     int m_fd = -1;
     bool m_passes_fds = false;
     std::atomic<bool> m_closed { false };
