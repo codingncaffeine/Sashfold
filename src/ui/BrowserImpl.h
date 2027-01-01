@@ -3698,7 +3698,14 @@ struct Browser::Impl {
     void area_emptied(std::string const& key, std::uint64_t number);
     // The pages over an area hear what others did to it; false for no news.
     bool tell_area_news();
-    // The page's side: a question asked there; what document.cookie reads and
+    // The page's side, each of which a page of the shell's own does to the
+    // store itself: a visit and its title, for the reader's history; what the
+    // reader has said a site may do; the secret its cameras are named by.
+    void visited(std::string const& url, std::string const& title, bool typed);
+    void visit_named(std::string const& url, std::string const& title);
+    std::optional<bool> site_may(std::string_view permission, std::string const& origin) const;
+    std::string capture_secret_of(std::string_view origin);
+    // And a question asked there; what document.cookie reads and
     // writes; and its copy of an origin's localStorage.
     door::Answer ask_door(door::Question const& question) const;
     std::string document_cookies(std::string const& container, net::Url const& asker, net::Url const* first_party);

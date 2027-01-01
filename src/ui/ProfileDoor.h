@@ -54,7 +54,36 @@ struct SetCookie {
     bool operator==(SetCookie const&) const = default;
 };
 
-using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie>;
+// The reader came to an address, which goes into their history; and what the
+// page there turned out to be called. Neither is kept of a private tab.
+struct NoteVisit {
+    std::string url;
+    std::string title;
+    bool typed = false; // the reader wrote the address out
+    template<typename Wire> void fields(Wire& wire) { wire(url, title, typed); }
+    bool operator==(NoteVisit const&) const = default;
+};
+struct NameVisit {
+    std::string url;
+    std::string title;
+    template<typename Wire> void fields(Wire& wire) { wire(url, title); }
+    bool operator==(NameVisit const&) const = default;
+};
+// What the reader has said a site may do (SiteRules::answer).
+struct SitePermission {
+    std::string permission;
+    std::string origin;
+    template<typename Wire> void fields(Wire& wire) { wire(permission, origin); }
+    bool operator==(SitePermission const&) const = default;
+};
+// The secret a site's names for cameras and microphones are made from.
+struct CaptureSecret {
+    std::string origin;
+    template<typename Wire> void fields(Wire& wire) { wire(origin); }
+    bool operator==(CaptureSecret const&) const = default;
+};
+
+using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret>;
 
 // The question could not be read, or is not the page's to ask.
 struct Refused {
@@ -93,7 +122,18 @@ struct Done {
     bool operator==(Done const&) const = default;
 };
 
-using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done>;
+struct PermissionIs {
+    std::optional<bool> allowed; // nothing: the reader has not said
+    template<typename Wire> void fields(Wire& wire) { wire(allowed); }
+    bool operator==(PermissionIs const&) const = default;
+};
+struct SecretIs {
+    std::string secret;
+    template<typename Wire> void fields(Wire& wire) { wire(secret); }
+    bool operator==(SecretIs const&) const = default;
+};
+
+using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs>;
 
 std::vector<std::uint8_t> encode(Question const& question);
 std::vector<std::uint8_t> encode(Answer const& answer);

@@ -66,6 +66,22 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
             loader.set_cookie(*url, set->line, engine.container, party ? &*party : nullptr);
             answer = door::Done {};
         }
+    } else if (auto const* const visit = std::get_if<door::NoteVisit>(&*question)) {
+        if (!is_private(engine.container)) {
+            history_store->visit(visit->url, visit->title, unix_now(), visit->typed);
+            answer = door::Done {};
+        }
+    } else if (auto const* const named = std::get_if<door::NameVisit>(&*question)) {
+        if (!is_private(engine.container)) {
+            history_store->set_title(named->url, named->title);
+            answer = door::Done {};
+        }
+    } else if (auto const* const may = std::get_if<door::SitePermission>(&*question)) {
+        SiteRules::Answer const said = site_rules->answer(may->permission, may->origin);
+        answer = door::PermissionIs { said == SiteRules::Answer::Unsaid ? std::nullopt : std::optional(said == SiteRules::Answer::Allow) };
+    } else if (auto const* const secret = std::get_if<door::CaptureSecret>(&*question)) {
+        if (!is_private(engine.container))
+            answer = door::SecretIs { site_rules->capture_secret(secret->origin, unix_now()) };
     }
     if (news && engine.wake_shell)
         engine.wake_shell(); // which tells the other pages over the area
@@ -110,6 +126,42 @@ door::Answer Browser::Impl::ask_door(door::Question const& question) const
 {
     std::vector<std::uint8_t> const bytes = engine_self->shell->answer_at_door(*engine_self, door::encode(question));
     return door::decode_answer(bytes.data(), bytes.size()).value_or(door::Refused {});
+}
+
+void Browser::Impl::visited(std::string const& url, std::string const& title, bool typed)
+{
+    if (engine_self)
+        ask_door(door::NoteVisit { url, title, typed });
+    else
+        history_store->visit(url, title, unix_now(), typed);
+}
+
+void Browser::Impl::visit_named(std::string const& url, std::string const& title)
+{
+    if (engine_self)
+        ask_door(door::NameVisit { url, title });
+    else
+        history_store->set_title(url, title);
+}
+
+std::optional<bool> Browser::Impl::site_may(std::string_view permission, std::string const& origin) const
+{
+    if (engine_self) {
+        door::Answer const answer = ask_door(door::SitePermission { std::string(permission), origin });
+        auto const* const is = std::get_if<door::PermissionIs>(&answer);
+        return is ? is->allowed : std::nullopt;
+    }
+    SiteRules::Answer const said = site_rules->answer(permission, origin);
+    return said == SiteRules::Answer::Unsaid ? std::nullopt : std::optional(said == SiteRules::Answer::Allow);
+}
+
+std::string Browser::Impl::capture_secret_of(std::string_view origin)
+{
+    if (!engine_self)
+        return site_rules->capture_secret(origin, unix_now());
+    door::Answer answer = ask_door(door::CaptureSecret { std::string(origin) });
+    auto* const is = std::get_if<door::SecretIs>(&answer);
+    return is ? std::move(is->secret) : std::string();
 }
 
 std::string Browser::Impl::document_cookies(std::string const& container, net::Url const& asker, net::Url const* first_party)

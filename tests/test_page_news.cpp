@@ -156,7 +156,9 @@ int main()
     });
     // What is asked at the profile's door, and answered.
     door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },
-        door::CookiesOf { "https://example.org/a", "https://example.com/" }, door::SetCookie { "https://example.org/a", std::nullopt, "a=b" } };
+        door::CookiesOf { "https://example.org/a", "https://example.com/" }, door::SetCookie { "https://example.org/a", std::nullopt, "a=b" },
+        door::NoteVisit { "https://example.org/", "Title", true }, door::NameVisit { "https://example.org/", "Title" },
+        door::SitePermission { "camera", "https://example.org" }, door::CaptureSecret { "https://example.org" } };
     for (door::Question const& one : asked) {
         std::vector<std::uint8_t> bytes = door::encode(one);
         CHECK(door::decode_question(bytes.data(), bytes.size()) == one);
@@ -164,7 +166,8 @@ int main()
         bytes.push_back(0);
         CHECK(!door::decode_question(bytes.data(), bytes.size()));
     }
-    door::Answer const answered[] { door::Refused {}, door::AreaIs { { { "key", "value" }, { "", "" } }, 7 }, door::AreaTook { true, 8 }, door::CookiesAre { "a=b" }, door::Done {} };
+    door::Answer const answered[] { door::Refused {}, door::AreaIs { { { "key", "value" }, { "", "" } }, 7 }, door::AreaTook { true, 8 }, door::CookiesAre { "a=b" }, door::Done {},
+        door::PermissionIs { false }, door::SecretIs { "secret" } };
     for (door::Answer const& one : answered) {
         std::vector<std::uint8_t> const bytes = door::encode(one);
         CHECK(door::decode_answer(bytes.data(), bytes.size()) == one);

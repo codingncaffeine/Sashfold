@@ -1431,7 +1431,7 @@ void Browser::Impl::note_visit(Tab const& tab, bool typed)
     // (Nothing a private tab goes to is kept.)
     if (!history_store || !entry || entry->internal || entry->unloaded || is_private(tab.container))
         return;
-    history_store->visit(entry->final_url.serialize(), entry->title, unix_now(), typed);
+    visited(entry->final_url.serialize(), entry->title, typed);
 }
 
 void Browser::Impl::take_title(Tab& tab)
@@ -1450,7 +1450,7 @@ void Browser::Impl::note_title(Tab const& tab)
 {
     HistoryEntry const* const entry = tab.current();
     if (history_store && entry && !entry->internal && !entry->title.empty() && !is_private(tab.container))
-        history_store->set_title(entry->final_url.serialize(), entry->title);
+        visit_named(entry->final_url.serialize(), entry->title);
 }
 
 void Browser::Impl::commit_loaded(Tab& tab, Pending const& load, HistoryEntry entry, std::string const& download_status,

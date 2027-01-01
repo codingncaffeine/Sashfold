@@ -389,11 +389,11 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     hooks.activated_before = is_web_scheme(url.scheme) && tab.activated_origin == url.serialize_origin();
     // What the reader has said the page's site may do (ui/SiteRules.h),
     // asked as it is needed: an answer given while the page is open holds.
-    hooks.site_permission = [rules = site_rules, origin = is_web_scheme(url.scheme) ? url.serialize_origin() : std::string()](std::string_view permission) {
+    hooks.site_permission = [this, origin = is_web_scheme(url.scheme) ? url.serialize_origin() : std::string()](std::string_view permission) {
         if (origin.empty())
             return 0;
-        SiteRules::Answer const answer = rules->answer(permission, origin);
-        return answer == SiteRules::Answer::Allow ? 1 : answer == SiteRules::Answer::Block ? -1 : 0;
+        std::optional<bool> const may = site_may(permission, origin);
+        return !may ? 0 : *may ? 1 : -1;
     };
     // The cameras and microphones: who may use them is asked of the reader,
     // and a sign on the tab says while they are in use. A private tab's
@@ -405,7 +405,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             ask_about_capture(document, { site, ask, std::move(done), kept });
         };
         if (kept) {
-            hooks.capture_salt = [this, rules = site_rules](std::string_view origin) { return rules->capture_secret(origin, unix_now()); };
+            hooks.capture_salt = [this](std::string_view origin) { return capture_secret_of(origin); };
         }
     }
     tab.recording = {};
