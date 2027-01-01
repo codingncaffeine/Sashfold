@@ -621,7 +621,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/CapturePulse.cpp src/platform/linux/CaptureV4l2.cpp src/platform/linux/CaptureWatchLinux.cpp
     src/media/linux/Vp9Accelerators.cpp src/media/linux/VulkanVideo.cpp src/media/linux/Vp9Vulkan.cpp src/media/linux/Vp9Vaapi.cpp
     src/media/linux/H264Accelerators.cpp src/media/linux/H264Vulkan.cpp src/media/linux/H264Vaapi.cpp
-    src/platform/linux/ProgramStarterLinux.cpp src/platform/linux/Doorkeeper.cpp src/platform/linux/SharedMemoryLinux.cpp src/platform/linux/SecretPlaces.cpp src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp src/platform/linux/AppearanceLinux.cpp src/platform/linux/PresenceLinux.cpp
+    src/platform/linux/ProgramStarterLinux.cpp src/platform/linux/PageProcessLinux.cpp src/platform/linux/Doorkeeper.cpp src/platform/linux/SharedMemoryLinux.cpp src/platform/linux/SecretPlaces.cpp src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp src/platform/linux/AppearanceLinux.cpp src/platform/linux/PresenceLinux.cpp
     src/platform/linux/FileChooserPortal.cpp src/platform/linux/PrintPortal.cpp src/platform/linux/FidoHidLinux.cpp
     src/platform/linux/OpenPortal.cpp src/platform/posix/UserFoldersPosix.cpp src/platform/posix/ProcessPosix.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp)

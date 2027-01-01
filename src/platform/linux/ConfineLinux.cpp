@@ -1,5 +1,7 @@
 #include "platform/Confine.h"
 
+#include "platform/linux/PageProcess.h"
+
 // seccomp(2) with a filter of our own: classic BPF over the system call's
 // number, refused calls answered EPERM as if the user had no right to them
 // (a caller that checks its errors goes on; nothing is killed). The numbers
@@ -454,6 +456,108 @@ bool keep_writes_to(std::vector<std::string> const& folders, std::vector<std::st
     }
 
     return take_on(ruleset, why_not);
+}
+
+// --- A page's process (platform/linux/PageProcess.h) ---
+
+namespace {
+
+constexpr std::uint64_t execute = 1ull << 0;
+constexpr std::uint64_t read_dir = 1ull << 3;
+constexpr std::uint64_t ioctl_device = 1ull << 15; // the fifth on
+
+// What the C library, the graphics driver and the loader of both read. None
+// of it is the reader's.
+constexpr char const* system_files[] = { "/usr", "/lib", "/lib64", "/bin", "/opt/nvidia", "/nix/store", "/run/opengl-driver", "/etc/ld.so.cache",
+    "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld-musl-x86_64.path", "/etc/localtime", "/etc/vulkan", "/etc/glvnd", "/etc/egl", "/etc/drirc",
+    "/etc/nvidia", "/sys/dev/char", "/sys/devices", "/sys/class/drm", "/sys/bus/pci", "/proc/cpuinfo", "/proc/meminfo", "/proc/driver/nvidia",
+    "/proc/sys/vm", "/dev/urandom", "/dev/random" };
+
+}
+
+bool page_processes_possible(std::string* why_not)
+{
+    if (this_machine == 0)
+        return said(why_not, "no filter is written for this machine's system calls");
+    if (syscall(call_create_ruleset, nullptr, 0, ask_version) < 1)
+        return said(why_not, std::string("this kernel has no rule for its files (Landlock): ") + std::strerror(errno));
+    return true;
+}
+
+bool confine_page(std::vector<std::string> const& readable, std::string* why_not)
+{
+    if (!page_processes_possible(why_not))
+        return false;
+    long const version = syscall(call_create_ruleset, nullptr, 0, ask_version);
+    std::uint64_t const reads = execute | read_file | read_dir;
+    std::uint64_t kinds = reads | write_file | remove_dir | remove_file | make_char | make_dir | make_reg | make_sock | make_fifo | make_block | make_sym;
+    if (version >= 2)
+        kinds |= refer;
+    if (version >= 3)
+        kinds |= truncate;
+    if (version >= 5)
+        kinds |= ioctl_device;
+    RulesetAttributes const attributes { kinds };
+    int const ruleset = static_cast<int>(syscall(call_create_ruleset, &attributes, sizeof attributes, 0));
+    if (ruleset < 0)
+        return said(why_not, std::string("the kernel refused the rules: ") + std::strerror(errno));
+    Descriptor const closed { ruleset };
+    // (What this machine lacks is no loss.)
+    auto const allow = [&](std::string const& path, std::uint64_t access) {
+        Descriptor const at { open(path.c_str(), O_PATH | O_CLOEXEC) };
+        struct stat what {};
+        if (at.get() < 0 || fstat(at.get(), &what) != 0)
+            return;
+        std::uint64_t const of_a_file = execute | read_file | write_file | truncate | ioctl_device;
+        PathBeneath const rule { (S_ISDIR(what.st_mode) ? access : access & of_a_file) & kinds, at.get() };
+        syscall(call_add_rule, ruleset, rule_path_beneath, &rule, 0);
+    };
+    for (char const* const path : system_files)
+        allow(path, reads);
+    for (std::string const& path : readable)
+        allow(path, read_file | read_dir);
+    allow("/proc/" + std::to_string(getpid()), read_file | read_dir);
+    for (char const* const device : written_devices)
+        allow(device, read_file | read_dir | write_file | ioctl_device);
+    if (DIR* const devices = opendir("/dev")) {
+        while (dirent const* const entry = readdir(devices)) {
+            for (char const* const family : written_device_families) {
+                if (std::strncmp(entry->d_name, family, std::strlen(family)) == 0)
+                    allow(std::string("/dev/") + entry->d_name, read_file | read_dir | write_file | ioctl_device);
+            }
+        }
+        closedir(devices);
+    }
+    if (!take_on(ruleset, why_not))
+        return false;
+
+    // No sockets of any kind, and no signal but to itself. A pipe that is open
+    // already is spoken through with other calls.
+    constexpr std::uint32_t refuse = SECCOMP_RET_ERRNO | (EACCES & SECCOMP_RET_DATA);
+    std::uint32_t const itself = static_cast<std::uint32_t>(getpid());
+    sock_filter program[] = {
+        // (Another machine's call table is refused by the other filter.)
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
+        // (Of a pair's kinds one could be sent from to any other socket.)
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socketpair, 10, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socket, 9, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_connect, 8, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_bind, 7, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_tkill, 6, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_rt_sigqueueinfo, 5, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_kill, 2, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_tgkill, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, args)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, itself, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, refuse),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    sock_fprog const filter { static_cast<unsigned short>(sizeof program / sizeof program[0]), program };
+    if (syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &filter) != 0)
+        return said(why_not, std::string("the kernel refused the filter: ") + std::strerror(errno));
+    // (A sanitizer's build keeps the calls its own checks make.)
+    return forbid_new_programs(why_not) || sanitizer_build;
 }
 
 }
