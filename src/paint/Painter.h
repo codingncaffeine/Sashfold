@@ -278,6 +278,11 @@ std::optional<PointHit> hit_test(layout::Fragment const& root, float px, float p
 std::optional<PointHit> hit_test(layout::Fragment const& root, float px, float py,
     std::function<css::ComputedStyle const*(dom::Element const&)> const& styles);
 
+// The same walk, where `takes` says of each thing drawn at the point, from
+// the top down, whether it is the answer, whatever its pointer-events say.
+using TakesPoint = std::function<bool(dom::Element const&, css::ComputedStyle const&, PointHit::Part)>;
+std::optional<PointHit> hit_test_by(layout::Fragment const& root, float px, float py, TakesPoint const& takes);
+
 // Whether a box that clips leaves a page point in reach of what it holds:
 // its padding box, on the axes it clips. The rule the painter clips by.
 bool within_clip(layout::Fragment const& box, float px, float py);

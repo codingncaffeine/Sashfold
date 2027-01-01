@@ -5864,6 +5864,16 @@ bool hears_pointer(ComputedStyle const* style)
     return style && !style->hidden() && style->pointer_events && !style->inert;
 }
 
+// The question hit_test_by asks instead, while it walks.
+thread_local TakesPoint const* g_takes = nullptr;
+
+bool takes_point(dom::Element const* element, ComputedStyle const* style, PointHit::Part part)
+{
+    if (g_takes == nullptr)
+        return hears_pointer(style);
+    return element && style && !style->hidden() && (*g_takes)(*element, *style, part);
+}
+
 // What a box that clips holds is out of reach outside its padding box, on
 // the axes it clips: `clip_within`, asked of one point.
 bool clip_lets_through(Fragment const& box, Probe at)
@@ -5889,7 +5899,7 @@ bool clip_lets_through(Fragment const& box, Probe at)
 std::optional<PointHit> hit_words(Fragment const& box, Probe at)
 {
     for (auto run = box.runs.rbegin(); run != box.runs.rend(); ++run) {
-        if (!run->element || !hears_pointer(run->style))
+        if (!run->element || (g_takes == nullptr && !hears_pointer(run->style)))
             continue;
         float const size = run->style->font_size;
         text::FaceMetrics const face = run->fonts
@@ -5902,7 +5912,7 @@ std::optional<PointHit> hit_words(Fragment const& box, Probe at)
             ? holds(run->baseline_y - std::max(face.ascent, face.descent), run->x,
                   2 * std::max(face.ascent, face.descent), run->width, at)
             : holds(run->x, run->baseline_y - face.ascent, run->width, face.ascent + face.descent, at);
-        if (held)
+        if (held && takes_point(run->element, run->style, PointHit::Part::Words))
             return PointHit { run->element, &box, PointHit::Part::Words };
     }
     return std::nullopt;
@@ -5911,12 +5921,13 @@ std::optional<PointHit> hit_words(Fragment const& box, Probe at)
 // What `paint_box_replaced` draws: a control's face, a picture.
 std::optional<PointHit> hit_replaced(Fragment const& box, Probe at)
 {
-    if (!box.element || !hears_pointer(box.style))
+    if (!box.element)
         return std::nullopt;
     if (box.control
-        && holds(box.control->x, box.control->y, box.control->width, box.control->height, at))
+        && holds(box.control->x, box.control->y, box.control->width, box.control->height, at)
+        && takes_point(box.element, box.style, PointHit::Part::Control))
         return PointHit { box.element, &box, PointHit::Part::Control };
-    if (box.image && holds(box.x, box.y, box.width, box.height, at))
+    if (box.image && holds(box.x, box.y, box.width, box.height, at) && takes_point(box.element, box.style, PointHit::Part::Picture))
         return PointHit { box.element, &box, PointHit::Part::Picture };
     return std::nullopt;
 }
@@ -5927,7 +5938,7 @@ std::optional<PointHit> hit_box(Fragment const& box, Probe at)
 {
     if (std::optional<PointHit> const hit = hit_replaced(box, at))
         return hit;
-    if (!box.element || !hears_pointer(box.style) || !area_holds(box, at))
+    if (!box.element || !area_holds(box, at) || !takes_point(box.element, box.style, PointHit::Part::Box))
         return std::nullopt;
     return PointHit { box.element, &box, PointHit::Part::Box };
 }
@@ -5986,8 +5997,8 @@ std::optional<PointHit> hit_blocks(Fragment const& box, Probe at)
         std::optional<PointHit> hit;
         if (clip_lets_through(*child, at))
             hit = hit_blocks(*child, at);
-        if (!hit && block_level(*child) && child->element && hears_pointer(child->style)
-            && area_holds(*child, at))
+        if (!hit && block_level(*child) && child->element && area_holds(*child, at)
+            && takes_point(child->element, child->style, PointHit::Part::Box))
             hit = PointHit { child->element, &*child, PointHit::Part::Box };
         if (hit)
             return hit;
@@ -6107,6 +6118,15 @@ std::optional<PointHit> hit_test(layout::Fragment const& root, float px, float p
     if (root.element && hears_pointer(root.style))
         return PointHit { root.element, &root, PointHit::Part::Box };
     return std::nullopt;
+}
+
+std::optional<PointHit> hit_test_by(layout::Fragment const& root, float px, float py, TakesPoint const& takes)
+{
+    struct Asked {
+        explicit Asked(TakesPoint const& takes) { g_takes = &takes; }
+        ~Asked() { g_takes = nullptr; }
+    } const asked(takes);
+    return hit_context(root, Probe { px, py });
 }
 
 std::optional<PointHit> hit_test(layout::Fragment const& root, float px, float py,

@@ -121,6 +121,7 @@ Native attach_shadow(Realm::Internals& in, dom::Element& element, Args args)
         return in.throw_dom_exception("NotSupportedError", "Failed to execute 'attachShadow' on 'Element': This element does not support attachShadow");
     if (custom_element_disables_shadow(in, element))
         return in.throw_dom_exception("NotSupportedError", "Failed to execute 'attachShadow' on 'Element': attachShadow() is disabled by disabledFeatures static field.");
+    element.of_extension = element.of_extension || in.world_of != nullptr;
     dom::ShadowRoot::Mode const wanted = *mode == "open" ? dom::ShadowRoot::Mode::Open : dom::ShadowRoot::Mode::Closed;
     if (dom::ShadowRoot* const current = element.shadow_root()) {
         // A root the parser made from a template stands in for the one the

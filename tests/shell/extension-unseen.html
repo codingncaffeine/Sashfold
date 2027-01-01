@@ -1,0 +1,16 @@
+<!doctype html>
+<title>Sign in</title>
+<body style="margin: 0; height: 400px">
+<p style="margin: 250px 0 0 20px">A page</p>
+<script>
+// What the reader pressed of the extension's, menu and frame.
+let framed = 0;
+onmessage = event => { framed = event.data; };
+const told = () => (document.documentElement.dataset.menu || 0) + " " + framed;
+const over = document.createElement("div");
+function cover(style)
+{
+    over.style.cssText = "position: fixed; inset: 0; z-index: 99; pointer-events: none;" + style;
+    document.body.append(over);
+}
+</script>

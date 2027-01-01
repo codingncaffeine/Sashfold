@@ -12,6 +12,133 @@ dom::Element const* Browser::Impl::target_at(layout::Fragment const& root, float
     return hit ? hit->element : nullptr;
 }
 
+namespace {
+
+// How much of an element its own style lets be seen, from 0 to 1.
+float seen_through_style(css::ComputedStyle const& style)
+{
+    float seen = style.opacity;
+    if (style.masked() || style.mix_blend != css::BlendMode::Normal)
+        return 0;
+    if (style.filter) {
+        using Kind = css::FilterFunction::Kind;
+        for (css::FilterFunction const& function : *style.filter) {
+            if (function.kind == Kind::Opacity)
+                seen *= function.amount;
+            else if (function.kind == Kind::Reference || (function.kind == Kind::Blur && function.amount > 3)
+                || (function.kind == Kind::Contrast && function.amount < 0.3f)
+                || (function.kind == Kind::Brightness && (function.amount < 0.3f || function.amount > 3)))
+                return 0;
+        }
+    }
+    return seen;
+}
+
+// The product of what `each` says of the elements around this one.
+float through_ancestors(dom::Element const& element, css::StyleMap const& styles, float (*each)(css::ComputedStyle const&))
+{
+    float seen = 1;
+    for (dom::Node const* node = dom::flat_parent(element); node; node = dom::flat_parent(*node)) {
+        if (!node->is_element())
+            continue;
+        if (auto const it = styles.find(static_cast<dom::Element const*>(node)); it != styles.end())
+            seen *= each(it->second);
+    }
+    return seen;
+}
+
+bool within(dom::Node const* node, dom::Element const& outer)
+{
+    for (; node; node = dom::flat_parent(*node)) {
+        if (node == &outer)
+            return true;
+    }
+    return false;
+}
+
+// The outermost of the elements around this one, itself included, that an
+// extension's script put in the page.
+dom::Element const* extension_part_around(dom::Element const* element)
+{
+    dom::Element const* part = nullptr;
+    for (dom::Node const* node = element; node; node = dom::flat_parent(*node)) {
+        if (node->is_element() && static_cast<dom::Element const*>(node)->of_extension)
+            part = static_cast<dom::Element const*>(node);
+    }
+    return part;
+}
+
+// Whether the reader sees `part` at a point of the document it is in. What
+// is inside it is its own business: a control may well be drawn by one
+// element and pressed on a see-through one over it.
+bool seen_at(dom::Element const& part, layout::Fragment const& root, float px, float py, css::StyleMap const& styles)
+{
+    constexpr float enough = 0.5f;
+    auto const style = styles.find(&part);
+    if (style == styles.end() || seen_through_style(style->second) * through_ancestors(part, styles, seen_through_style) < enough)
+        return false;
+    float let_through = 1; // by what lies over it
+    bool covered = false;
+    (void)paint::hit_test_by(root, px, py, [&](dom::Element const& element, css::ComputedStyle const& own, paint::PointHit::Part kind) {
+        if (within(&element, part))
+            return own.pointer_events && !own.inert;
+        if (extension_part_around(&element))
+            return false;
+        float ink = 1;
+        if (kind == paint::PointHit::Part::Box) {
+            bool const pictured = own.background_images && !own.background_images->empty() && !own.background_clips_text();
+            bool const filled = pictured || own.backdrop_filter
+                || (own.box_shadow && std::any_of(own.box_shadow->begin(), own.box_shadow->end(), [](auto const& shadow) { return shadow.inset; }));
+            ink = filled ? 1 : static_cast<float>(own.background_color.a) / 255;
+        } else if (kind == paint::PointHit::Part::Words) {
+            ink = static_cast<float>(own.color.a) / 255;
+        }
+        // (By its opacity alone: any other effect may leave it as solid as it was.)
+        auto const opacity = [](css::ComputedStyle const& around) { return around.opacity; };
+        let_through *= 1 - ink * own.opacity * through_ancestors(element, styles, opacity);
+        covered = let_through < enough;
+        return covered;
+    });
+    return !covered;
+}
+
+}
+
+bool Browser::Impl::on_unseen_extension_part(Tab const& tab, float px, float py, std::vector<FrameStep> const& chain)
+{
+    // From the page inwards: once in an extension's part, every frame around
+    // it has been looked at too.
+    std::vector<dom::Element const*> parts; // by the document: what is looked at there
+    bool any = false;
+    HistoryEntry const* const entry = tab.current();
+    bool in_extension = entry && ext::is_extension_scheme(entry->final_url.scheme);
+    for (std::size_t i = 0; i <= chain.size(); ++i) {
+        layout::Fragment const& root = i == 0 ? tab.layout.root : chain[i - 1].view->layout.root;
+        css::StyleMap const& styles = i == 0 ? tab.styles : chain[i - 1].view->styles;
+        float const x = i == 0 ? px : chain[i - 1].x;
+        float const y = i == 0 ? py : chain[i - 1].y;
+        dom::Element const* const container = i < chain.size() ? chain[i].container : nullptr;
+        dom::Element const* part = extension_part_around(container ? container : target_at(root, x, y, styles));
+        bool const inner_is_extension = container && chain[i].view->realm
+            && ext::is_extension_scheme(chain[i].view->realm->base_url().scheme);
+        if (!in_extension && (part || inner_is_extension))
+            any = true;
+        parts.push_back(part ? part : container);
+        in_extension = in_extension || inner_is_extension;
+    }
+    if (!any)
+        return false;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (!parts[i])
+            continue;
+        layout::Fragment const& root = i == 0 ? tab.layout.root : chain[i - 1].view->layout.root;
+        css::StyleMap const& styles = i == 0 ? tab.styles : chain[i - 1].view->styles;
+        if (!seen_at(*parts[i], root, i == 0 ? px : chain[i - 1].x, i == 0 ? py : chain[i - 1].y, styles))
+            return true;
+    }
+    return false;
+}
+
 std::optional<std::pair<float, float>> Browser::Impl::page_point(int x, int y) const
 {
     ChromeLayout const c = layout_chrome();

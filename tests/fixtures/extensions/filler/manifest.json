@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Filler",
+  "version": "1.0",
+  "description": "A fixture that draws a menu in the page, as a password manager does.",
+  "content_scripts": [{ "matches": ["file:///*extension-unseen*"], "js": ["menu.js"] }],
+  "web_accessible_resources": [{ "resources": ["frame.html"], "matches": ["<all_urls>"] }]
+}

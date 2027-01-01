@@ -743,6 +743,13 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
                     layout::Fragment const& root = view ? view->layout.root : tab->layout.root;
                     float const px = view ? chain.back().x : point->first;
                     float const py = view ? chain.back().y : point->second;
+                    if (on_unseen_extension_part(*tab, point->first, point->second, chain)) {
+                        pressed_realm = nullptr;
+                        tab->status = "The page hides part of an extension here, so your click was ignored";
+                        tab->log("error: a press on part of an extension that the page hides was ignored");
+                        dirty.mark();
+                        break;
+                    }
                     if (dom::Element const* const target = target_at(root, px, py, view ? view->styles : tab->styles)) {
                         ChromeLayout const chrome = layout_chrome();
                         bindings::MouseInit init;

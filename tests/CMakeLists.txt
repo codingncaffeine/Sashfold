@@ -938,6 +938,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       $<TARGET_FILE:sashfold> --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-native.script
       --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 endif()
+add_test(NAME shell_extension_unseen
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-unseen.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_extension_idle
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-idle.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

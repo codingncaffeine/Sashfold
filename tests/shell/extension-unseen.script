@@ -1,0 +1,123 @@
+# A menu an extension draws in the page, and a frame of its own pages there,
+# take the reader's press only while the page lets the reader see them. The
+# fixture is tests/fixtures/extensions/filler: a menu at 20,20 and a frame at
+# 20,120, each of 200 by 60 (the page begins 76 down the window). The menu's
+# button is itself see-through, over a face of its own: that is its business.
+resize 800 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/filler
+assert-text Installed Filler 1.0.
+open extension-unseen.html
+advance 100 5
+
+# As they are, both are heard; so are they under what does not hide them.
+click 100 126
+click 100 226
+advance 50
+page-script console.log("plain:" + told() + ".")
+assert-console plain:1 1.
+page-script cover("background: rgba(0, 0, 0, .1)")
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("tint:" + told() + ".")
+assert-console tint:2 2.
+page-script cover("background: white; z-index: -1")
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("behind:" + told() + ".")
+assert-console behind:3 3.
+
+# Covered by something a press falls through.
+page-script cover("background: white")
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("covered:" + told() + ".")
+assert-console covered:3 3.
+page-script cover("background: linear-gradient(white, white)")
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("pictured:" + told() + ".")
+assert-console pictured:3 3.
+page-script cover("box-shadow: inset 0 0 0 1000px white")
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("shadowed:" + told() + ".")
+assert-console shadowed:3 3.
+page-script cover("background: rgba(255, 255, 255, .4)"); for (let i = 0; i < 3; ++i) document.body.append(over.cloneNode())
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("layers:" + told() + ".")
+assert-console layers:3 3.
+assert-status The page hides part of an extension here, so your click was ignored
+
+# Uncovered again, they are heard again.
+page-script document.querySelectorAll("body > div").forEach(e => e.remove())
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("uncovered:" + told() + ".")
+assert-console uncovered:4 4.
+
+# Made see-through, by themselves or with all that is around them.
+page-script document.querySelectorAll("filler-menu, iframe").forEach(e => e.style.opacity = .01)
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("part:" + told() + ".")
+assert-console part:4 4.
+page-script document.querySelectorAll("filler-menu, iframe").forEach(e => e.style.opacity = ""); document.body.style.opacity = .1
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("body:" + told() + ".")
+assert-console body:4 4.
+page-script document.body.style.opacity = ""; document.documentElement.style.opacity = 0
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("root:" + told() + ".")
+assert-console root:4 4.
+page-script document.documentElement.style.opacity = ""; document.body.style.filter = "opacity(5%)"
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("filter:" + told() + ".")
+assert-console filter:4 4.
+page-script document.body.style.filter = ""; document.body.style.mask = "linear-gradient(transparent, transparent)"
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("mask:" + told() + ".")
+assert-console mask:4 4.
+page-script document.body.style.mask = ""
+advance 20
+click 100 126
+click 100 226
+advance 50
+page-script console.log("seen:" + told() + ".")
+assert-console seen:5 5.
+
+# What the page itself makes see-through is pressed as ever.
+page-script const own = document.createElement("button"); own.style.cssText = "position: absolute; left: 20px; top: 320px; width: 200px; height: 60px; opacity: 0"; own.onclick = () => console.log("own pressed"); document.body.append(own)
+advance 20
+click 100 426
+assert-console own pressed

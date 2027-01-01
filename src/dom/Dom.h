@@ -272,6 +272,10 @@ public:
             note_svg_element_made();
     }
 
+    // Put in the page by an extension's script, whose world made it or gave
+    // it its shadow tree: what the reader takes for the extension's.
+    bool of_extension = false;
+
     std::string const& namespace_uri() const { return m_namespace_uri; }
     std::string const& local_name() const { return m_local_name; }
     // The namespace prefix the element was written or made with (DOM §4.9):

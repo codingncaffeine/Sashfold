@@ -1172,6 +1172,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         if (custom_element_definition(internals, local) != nullptr)
             return construct_custom_element(internals, local);
         dom::Element* element = d.create<dom::Element>(std::string(dom::ns::html), local);
+        element->of_extension = internals.world_of != nullptr;
         return js::Value::object(internals.wrap(*element));
     });
     document_method(in, *document, "createElementNS", 2, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
@@ -1185,6 +1186,7 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             return internals.throw_dom_exception(name.error, "The qualified name provided ('" + *qualified + "') is not valid in this namespace.");
         dom::Element* element = d.create<dom::Element>(name.namespace_uri, name.local_name);
         element->set_prefix(name.prefix);
+        element->of_extension = internals.world_of != nullptr;
         return js::Value::object(internals.wrap(*element));
     });
     document_method(in, *document, "createTextNode", 1, [](Realm::Internals& internals, dom::Document& d, Args args) -> Native {

@@ -5257,6 +5257,11 @@ struct Browser::Impl {
     // its controls and the inspector: they cannot disagree about what is
     // under the pointer.
     static dom::Element const* target_at(layout::Fragment const& root, float px, float py, css::StyleMap const& styles);
+    // Whether what the point is on belongs to an extension — drawn in the
+    // page by its script, or a frame of its own pages — and the page around
+    // it keeps the reader from seeing it: made see-through, or covered by
+    // something a press falls through. Such a press is no one's choice.
+    bool on_unseen_extension_part(Tab const& tab, float px, float py, std::vector<FrameStep> const& chain);
 
     // The page coordinates of a window point inside the content area.
     std::optional<std::pair<float, float>> page_point(int x, int y) const;
