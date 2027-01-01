@@ -392,9 +392,24 @@ struct Runner {
     // The rest of the script needs what this machine has not (require-*):
     // it stops, passing, having said why.
     bool skipping = false;
-    // The folder `storage-folder` made, taken away again once the script
-    // has passed; kept after a failure for what it holds to be read.
-    std::filesystem::path storage_folder {};
+    // The folders made for the script among the system's temporary ones, by
+    // what they are for. They are this run's own, since the same script may
+    // be running twice at once; taken away again once the script has passed,
+    // and kept after a failure for what they hold to be read.
+    std::map<std::string, std::filesystem::path> own_folders {};
+    std::filesystem::path folder_of_its_own(std::string const& purpose)
+    {
+        std::filesystem::path& folder = own_folders[purpose];
+        if (folder.empty()) {
+            std::array<std::uint8_t, 8> random {};
+            platform::fill_random(random);
+            std::string run;
+            for (std::uint8_t const byte : random)
+                run += "0123456789abcdef"[byte % 16];
+            folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-" + purpose + "-" + run);
+        }
+        return folder;
+    }
     std::map<std::string, std::string> held_profile_files {}; // profile-save's, by name
     // What the browser last asked the desktop to open or show: "open" or
     // "show", a space, and the file's path. A script's desktop opens nothing.
@@ -1000,10 +1015,9 @@ struct Runner {
             browser.import_bookmarks_html(html);
         } else if (command == "downloads-folder") {
             // `downloads-folder`: what the shell saves goes into a folder of
-            // the system's temporary ones, named for this script and emptied
-            // first — a script that writes a file finds the folder the same
-            // every time it runs.
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-downloads");
+            // the system's temporary ones, emptied first — a script that
+            // writes a file finds the folder the same every time it runs.
+            std::filesystem::path const folder = folder_of_its_own("downloads");
             std::error_code error;
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
@@ -1025,7 +1039,7 @@ struct Runner {
             }
             words >> min_bytes;
             std::getline(words >> std::ws, ending);
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-downloads");
+            std::filesystem::path const folder = folder_of_its_own("downloads");
             std::ifstream file(folder / name, std::ios::binary);
             if (!file)
                 return fail("assert-download: no " + name + " in the downloads folder");
@@ -1040,20 +1054,12 @@ struct Runner {
         } else if (command == "storage-folder") {
             // `storage-folder`: the pages' IndexedDB databases are written
             // under a folder of the system's temporary ones, as the window
-            // writes them under the profile's storage folder. It is this
-            // run's own, since the same script may be running twice at once.
-            // A script that passes leaves nothing of it behind.
-            std::array<std::uint8_t, 8> random {};
-            platform::fill_random(random);
-            std::string run;
-            for (std::uint8_t const byte : random)
-                run += "0123456789abcdef"[byte % 16];
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-storage-" + run);
+            // writes them under the profile's storage folder.
+            std::filesystem::path const folder = folder_of_its_own("storage");
             std::error_code error;
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
             browser.set_storage_directory(folder.string());
-            storage_folder = folder;
         } else if (command == "storage-restart") {
             // `storage-restart`: the databases held in memory are let go, so
             // that the next page to open one reads it back from its file, as
@@ -1067,10 +1073,9 @@ struct Runner {
         } else if (command == "bookmark-backups") {
             // `bookmark-backups [<folder>]`: the shell is given a folder for
             // the dated copies of the bookmarks, as the window gives it the
-            // profile's — one of the system's temporary ones, named for this
-            // script and emptied first, then filled with the files of the
-            // folder named, if one is.
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-bookmark-backups");
+            // profile's — one of the system's temporary ones, emptied first,
+            // then filled with the files of the folder named, if one is.
+            std::filesystem::path const folder = folder_of_its_own("bookmark-backups");
             std::error_code error;
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
@@ -1114,10 +1119,10 @@ struct Runner {
             // its .xpi, its .crx, named relative to the script — converted
             // and put on, as one dropped into the profile's themes folder
             // is. The conversion goes into a folder of the system's
-            // temporary ones, named for this script.
+            // temporary ones.
             std::vector<std::string> problems;
             std::optional<ImportedTheme> const imported = import_browser_theme_from(resolve(argument).string(), &problems);
-            std::filesystem::path const into = std::filesystem::temp_directory_path() / "sashfold-script-themes";
+            std::filesystem::path const into = folder_of_its_own("imported-themes");
             std::optional<std::string> const written
                 = imported ? write_imported_theme(*imported, into.string(), &problems) : std::nullopt;
             std::optional<Theme> const theme = written ? Theme::load(*written, &problems) : std::nullopt;
@@ -1133,7 +1138,7 @@ struct Runner {
             // reader's own, as the window gives it the profile's — a folder
             // of the system's temporary ones, emptied first — so that a
             // theme a script downloads is converted and put on.
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / "sashfold-script-themes-folder";
+            std::filesystem::path const folder = folder_of_its_own("themes");
             std::error_code error;
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
@@ -1142,7 +1147,7 @@ struct Runner {
             // `download-bars-folder [<file>...]`: the shell is given a profile
             // folder — one of the system's temporary ones, emptied first —
             // whose download-bars folder holds these files of the test's.
-            std::filesystem::path const folder = std::filesystem::temp_directory_path() / "sashfold-script-download-bars";
+            std::filesystem::path const folder = folder_of_its_own("download-bars");
             std::error_code error;
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder / "download-bars", error);
@@ -2195,7 +2200,7 @@ struct Runner {
             for (std::string word; words >> word;) {
                 if (word.starts_with("downloads:")) {
                     std::filesystem::path const place
-                        = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-downloads") / word.substr(10);
+                        = folder_of_its_own("downloads") / word.substr(10);
                     std::error_code error;
                     std::filesystem::create_directories(place.parent_path(), error);
                     paths.push_back(place.string());
@@ -2733,9 +2738,11 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
         ++runner.line_number;
         runner.run_line(line);
     }
-    if (runner.result.failures == 0 && !runner.storage_folder.empty()) {
-        std::error_code error;
-        std::filesystem::remove_all(runner.storage_folder, error);
+    if (runner.result.failures == 0) {
+        for (auto const& [purpose, folder] : runner.own_folders) {
+            std::error_code error;
+            std::filesystem::remove_all(folder, error);
+        }
     }
     if (runner.result.failures == 0)
         out << "PASS " << std::filesystem::path(path).filename().string() << " (" << runner.result.commands
