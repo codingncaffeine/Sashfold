@@ -287,7 +287,10 @@ Browser::Impl::Said Browser::Impl::say()
     static_cast<Where&>(said) = where_now();
     where_said = said;
     said.status = tab.status;
-    said.favicon = tab.favicon;
+    if (icon_said != tab.favicon) {
+        said.icon = said_icon(tab.favicon.get());
+        icon_said = tab.favicon;
+    }
     said.favicon_key = tab.favicon_key;
     said.fullscreen = page_fullscreen();
     said.recording = tab.recording;
@@ -324,10 +327,20 @@ void Browser::Impl::hear(Tab& tab, Said said)
 {
     Engine& engine = *tab.engine;
     bool const front = &tab == active_tab();
-    bool changed = tab.status != said.status || tab.favicon != said.favicon;
+    bool changed = tab.status != said.status;
     changed = hear_where(tab, std::move(static_cast<Where&>(said))) || changed;
     tab.status = std::move(said.status);
-    tab.favicon = std::move(said.favicon);
+    if (said.icon) {
+        if (std::optional<std::shared_ptr<Bitmap const>> icon = read_icon(*said.icon)) {
+            bool const same = tab.favicon && *icon ? tab.favicon->width() == (*icon)->width() && tab.favicon->pixels() == (*icon)->pixels() : tab.favicon == *icon;
+            if (!same) {
+                tab.favicon = std::move(*icon);
+                changed = true;
+            }
+        } else {
+            std::cerr << "what a page said of its icon could not be read (" << said.icon->size() << " bytes)\n";
+        }
+    }
     tab.favicon_key = std::move(said.favicon_key);
     if (tab.page_fullscreen != said.fullscreen || tab.page_find_status != said.find_status
         || tab.page_menu_open != said.menu_open || tab.page_field_message != said.field_message) {
@@ -512,7 +525,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         page.local_clock = setup->local_clock;
         page.history_store = setup->history_store;
         page.site_rules = setup->site_rules;
-        page.capture_devices = setup->capture_devices;
+        page.capture_asking = std::make_unique<capture::Asking>(self->capture);
         page.extensions = setup->extensions;
         page.download_list = setup->download_list;
         page.download_manager = setup->download_manager;
@@ -749,7 +762,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         // shell, or words that differ from the last said.
         if (picture)
             parts = std::make_shared<PagePicture const>(std::move(picture));
-        bool const news = parts || !said.requests.empty() || said.bookmarks
+        bool const news = parts || !said.requests.empty() || said.bookmarks || said.icon
             || said.window_request != Browser::WindowRequest::None || said_now != said_before;
         if (!news)
             continue;
@@ -764,13 +777,15 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
             }
             std::lock_guard<std::mutex> const lock(self->mutex);
             // What the shell has not heard yet is kept: the requests in
-            // order, the last the window was asked for, the bookmarks.
+            // order, the last the window was asked for, the bookmarks, the icon.
             for (ShellRequest& request : self->said.requests)
                 said.requests.insert(said.requests.begin() + (&request - self->said.requests.data()), std::move(request));
             if (said.window_request == Browser::WindowRequest::None)
                 said.window_request = self->said.window_request;
             if (!said.bookmarks && self->said.bookmarks)
                 said.bookmarks = std::move(self->said.bookmarks);
+            if (!said.icon && self->said.icon)
+                said.icon = std::move(self->said.icon);
             self->said = std::move(said);
             self->said_new = true;
             self->where.reset();

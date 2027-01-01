@@ -578,10 +578,13 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 question.ask = { asked.camera, asked.microphone, asked.display, question.waits };
                 question.kept = !is_private(tabs[tab].container);
                 question.page_number = asked.number;
-                question.done = [this, asker = tab_id(tabs[tab]), number = asked.number](std::optional<bool> allowed) {
+                question.done = [this, asker = tab_id(tabs[tab]), number = asked.number, camera = asked.camera, microphone = asked.microphone, display = asked.display](std::optional<bool> allowed) {
                     auto const its = std::find_if(tabs.begin(), tabs.end(), [asker](Tab const& one) { return one.id == asker; });
-                    if (its != tabs.end())
-                        tell_page(*its, news::CaptureAnswer { number, allowed });
+                    if (its == tabs.end())
+                        return;
+                    if (allowed.value_or(false) && its->engine)
+                        its->engine->capture->allow(camera, microphone, display);
+                    tell_page(*its, news::CaptureAnswer { number, allowed });
                 };
                 show_capture_question(tab, std::move(question));
             },

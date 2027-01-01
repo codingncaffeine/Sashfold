@@ -119,6 +119,10 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->shell = this;
     engine->number = ++engines_made;
     engine->container = tab.container;
+    engine->capture->set_devices(capture_devices);
+    engine->capture->set_allowed([rules = site_rules](std::string const& site, std::string_view permission) {
+        return rules->answer(permission, site) == SiteRules::Answer::Allow;
+    });
     // The tab as the page's shell holds it: the container, and the history
     // the tab came with. A tab that is the one blank entry every new tab
     // begins as is drawn by the engine as it is made.
@@ -180,7 +184,6 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->local_clock = local_clock;
         setup->history_store = history_store;
         setup->site_rules = site_rules;
-        setup->capture_devices = capture_devices;
         setup->extensions = extensions;
         setup->download_list = download_list;
         setup->download_manager = download_manager;
@@ -251,7 +254,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.local_clock = local_clock;
     page.history_store = history_store;
     page.site_rules = site_rules;
-    page.capture_devices = capture_devices;
+    page.capture_asking = std::make_unique<capture::Asking>(engine->capture);
     page.extensions = extensions;
     page.download_list = download_list;
     page.download_manager = download_manager;
@@ -623,7 +626,14 @@ void Browser::set_capture_devices(std::shared_ptr<platform::CaptureDevices> devi
                 waker();
         });
     }
-    m_impl->tell_pages([devices = m_impl->capture_devices](Browser& page) { page.m_impl->capture_devices = devices; });
+    auto const give = [this](Impl::Tab const& tab) {
+        if (tab.engine)
+            tab.engine->capture->set_devices(m_impl->capture_devices);
+    };
+    for (Impl::Tab const& tab : m_impl->tabs)
+        give(tab);
+    for (Impl::SidePage const& side : m_impl->side_pages)
+        give(*side.tab);
 }
 
 std::string Browser::tab_recording(std::size_t index) const

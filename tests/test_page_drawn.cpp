@@ -448,6 +448,28 @@ void a_bitmap_on_a_block()
     CHECK(!too_small.block() && too_small.pixels().size() == 400u * 300u * 4u);
 }
 
+
+// A page's icon: as it is, smaller when it is very large, none, and nothing
+// for bytes that are no icon.
+void icons()
+{
+    Bitmap small(3, 2, Color::rgba(10, 20, 30, 40));
+    std::vector<std::uint8_t> const said = said_icon(&small);
+    std::optional<std::shared_ptr<Bitmap const>> const read = read_icon(said);
+    CHECK(read && *read && (*read)->width() == 3 && (*read)->height() == 2 && (*read)->pixels() == small.pixels());
+    for (std::size_t size = 0; size < said.size(); ++size)
+        CHECK(!read_icon({ said.begin(), said.begin() + static_cast<std::ptrdiff_t>(size) }));
+    std::vector<std::uint8_t> wrong = said;
+    wrong[1] = 4; // wider than its pixels
+    CHECK(!read_icon(wrong));
+    wrong[4] = 0xff; // a width below none
+    CHECK(!read_icon(wrong));
+    std::optional<std::shared_ptr<Bitmap const>> const none = read_icon(said_icon(nullptr));
+    CHECK(none && !*none);
+    Bitmap const large(most_icon * 2, 1, Color::rgb(1, 2, 3));
+    std::optional<std::shared_ptr<Bitmap const>> const smaller = read_icon(said_icon(&large));
+    CHECK(smaller && *smaller && (*smaller)->width() == most_icon && (*smaller)->height() == 1);
+}
 }
 
 int main()
@@ -461,5 +483,6 @@ int main()
     painted_elsewhere_is_copied();
     an_odd_page_is_still_shown();
     what_is_not_right_is_refused();
+    icons();
     return sashfold::test::report("test_page_drawn");
 }

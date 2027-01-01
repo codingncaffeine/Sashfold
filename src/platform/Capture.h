@@ -26,6 +26,8 @@ struct CameraMode {
     int width = 0;
     int height = 0;
     double rate = 30; // pictures a second, at most
+    // (core/Wire.h)
+    template<typename Wire> void fields(Wire& wire) { wire(width, height, rate); }
     friend bool operator==(CameraMode const&, CameraMode const&) = default;
 };
 
@@ -51,6 +53,13 @@ struct CaptureDevice {
     bool echo = false; // and what is played can be taken out of it
     // A display: the microphone's id that gives the sound it plays, when one does.
     std::string sound;
+    // (core/Wire.h)
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(kind, Kind::Display);
+        wire(id, label, group, preferred, modes, facing, rate, channels, latency, voice, echo, sound);
+    }
+    friend bool operator==(CaptureDevice const&, CaptureDevice const&) = default;
 };
 
 class Camera {

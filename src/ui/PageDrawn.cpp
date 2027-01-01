@@ -994,4 +994,49 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
     return now;
 }
 
+namespace {
+
+struct SaidIcon {
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    std::vector<std::uint8_t> pixels;
+    template<typename Wire> void fields(Wire& wire) { wire(width, height, pixels); }
+};
+
+}
+
+std::vector<std::uint8_t> said_icon(Bitmap const* icon)
+{
+    WireWriter writer;
+    std::optional<SaidIcon> said;
+    if (icon && icon->width() > 0 && icon->height() > 0) {
+        std::optional<Bitmap> smaller;
+        if (int const longest = std::max(icon->width(), icon->height()); longest > most_icon) {
+            auto const scaled = [&](int side) { return std::max(1, static_cast<int>(std::int64_t { side } * most_icon / longest)); };
+            smaller.emplace(scaled(icon->width()), scaled(icon->height()), Color::rgba(0, 0, 0, 0));
+            smaller->draw_scaled(*icon, Rect { 0, 0, smaller->width(), smaller->height() });
+            icon = &*smaller;
+        }
+        PixelView const pixels = icon->pixels();
+        said = SaidIcon { icon->width(), icon->height(), { pixels.begin(), pixels.end() } };
+    }
+    writer(said);
+    return writer.take();
+}
+
+std::optional<std::shared_ptr<Bitmap const>> read_icon(std::vector<std::uint8_t> const& bytes)
+{
+    WireReader reader(bytes.data(), bytes.size());
+    std::optional<SaidIcon> said;
+    reader(said);
+    if (!reader.whole())
+        return std::nullopt;
+    if (!said)
+        return std::shared_ptr<Bitmap const>();
+    if (said->width <= 0 || said->height <= 0 || said->width > most_icon || said->height > most_icon
+        || said->pixels.size() != std::size_t { 4 } * static_cast<std::size_t>(said->width) * static_cast<std::size_t>(said->height))
+        return std::nullopt;
+    return std::make_shared<Bitmap const>(said->width, said->height, std::move(said->pixels));
+}
+
 }

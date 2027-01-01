@@ -65,6 +65,7 @@
 #include "ui/PageDrawn.h"
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
+#include "ui/CaptureDoor.h"
 #include "ui/DatabasesDoor.h"
 #include "ui/FilesDoor.h"
 #include "ui/PageNews.h"
@@ -1013,7 +1014,8 @@ struct Browser::Impl {
     };
     struct Said : Where {
         std::string status;
-        std::shared_ptr<Bitmap const> favicon;
+        // The page's icon, when it is another than the last said (said_icon).
+        std::optional<std::vector<std::uint8_t>> icon;
         std::string favicon_key;
         bool fullscreen = false; // an element of the page is shown full screen
         bindings::CaptureUse recording;
@@ -1093,6 +1095,8 @@ struct Browser::Impl {
         std::mutex drawn_mutex;
         PictureSender sender;
         PictureReader reader { sender.let_go() };
+        // The window's side of the page's cameras and microphones.
+        std::shared_ptr<capture::Connection> capture = std::make_shared<capture::Connection>(nullptr);
         std::shared_ptr<ScrollPicture const> scroll_said;
         // What is shown now, said and read; `scroll`, when the page was
         // painted whole for it, is what the window scrolls of it from now on.
@@ -1243,7 +1247,6 @@ struct Browser::Impl {
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
         std::shared_ptr<SiteRules> site_rules;
-        std::shared_ptr<platform::CaptureDevices> capture_devices;
         std::shared_ptr<ext::Store> extensions;
         std::shared_ptr<DownloadList> download_list;
         std::shared_ptr<DownloadManager> download_manager;
@@ -1295,6 +1298,8 @@ struct Browser::Impl {
     // An engine's page: the count of the bookmarks as they stood when the
     // shell and the page last agreed on them.
     std::uint64_t bookmarks_known = ~std::uint64_t { 0 };
+    // And the icon it said last; none before the first.
+    std::optional<std::shared_ptr<Bitmap const>> icon_said;
 
     // This shell keeps the chrome, and each tab's page is in an engine.
     bool pages_in_engines = false;
@@ -2331,8 +2336,11 @@ struct Browser::Impl {
     // What the reader has said of single sites (ui/SiteRules.h): one store,
     // the shell's and every page's.
     std::shared_ptr<SiteRules> site_rules = std::make_shared<SiteRules>();
-    // The cameras and microphones, and whether some have come or gone.
+    // The cameras and microphones, and whether some have come or gone. A
+    // page's are the ones it asks for through its connection
+    // (Engine::capture).
     std::shared_ptr<platform::CaptureDevices> capture_devices;
+    std::unique_ptr<capture::Asking> capture_asking; // in an engine's page
     std::shared_ptr<std::atomic<bool>> capture_moved = std::make_shared<std::atomic<bool>>(false);
     std::unique_ptr<platform::CaptureWatch> capture_watch;
     // The reader's extensions (ext/Store.h): one list for the window and

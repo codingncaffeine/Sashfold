@@ -436,6 +436,7 @@ add_library(sashfold_core STATIC
   src/ui/Cosmetic.cpp
   src/ui/BrowserNews.cpp
   src/ui/BrowserDoor.cpp
+  src/ui/CaptureDoor.cpp
   src/ui/DatabasesDoor.cpp
   src/ui/FilesDoor.cpp
   src/ui/PageAsks.cpp

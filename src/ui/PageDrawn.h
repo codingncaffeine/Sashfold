@@ -239,6 +239,13 @@ struct SaidDrawn {
     std::vector<SentAlong> along;
 };
 
+// A page's icon as it says it: its size and its pixels, one larger than
+// most_icon made smaller; or that it has none. Read, null for none, and
+// nothing for bytes that are not an icon.
+inline constexpr int most_icon = 512;
+std::vector<std::uint8_t> said_icon(Bitmap const* icon);
+std::optional<std::shared_ptr<Bitmap const>> read_icon(std::vector<std::uint8_t> const& bytes);
+
 // The page's end. One thread at a time says; the pool and let_go() are for
 // any.
 class PictureSender {

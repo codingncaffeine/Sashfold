@@ -398,7 +398,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // The cameras and microphones: who may use them is asked of the reader,
     // and a sign on the tab says while they are in use. A private tab's
     // site has names for them that end with the page.
-    hooks.capture = capture_devices;
+    hooks.capture = capture_asking ? capture_asking->devices_for(is_web_scheme(url.scheme) ? url.serialize_origin() : std::string()) : capture_devices;
     if (is_web_scheme(url.scheme)) {
         bool const kept = !is_private(container);
         hooks.ask_capture = [this, document, site = url.serialize_origin(), kept](bindings::CaptureAsk const& ask, std::function<void(std::optional<bool>)> done) {

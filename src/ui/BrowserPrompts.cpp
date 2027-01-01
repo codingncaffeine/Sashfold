@@ -595,8 +595,9 @@ void Browser::Impl::hear_capture()
 
 void Browser::Impl::stop_recording(Tab& tab)
 {
-    if (engine_of(tab)) {
+    if (Engine* const engine = engine_of(tab)) {
         tell_page(tab, news::Act { news::Act::What::StopRecording });
+        engine->capture->close_all(); // whatever the page does about it
     } else if (tab.realm) {
         tab.realm->stop_capture();
     }
