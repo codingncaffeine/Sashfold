@@ -104,8 +104,38 @@ struct StartDownload {
     bool operator==(StartDownload const&) const = default;
 };
 
-using Question
-    = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret, SaveFile, StartDownload>;
+// The misspelled words of a text, the spellings there are for one, and a word
+// the reader adds to theirs.
+struct Misspelled {
+    std::u32string text;
+    template<typename Wire> void fields(Wire& wire) { wire(text); }
+    bool operator==(Misspelled const&) const = default;
+};
+struct Spellings {
+    std::u32string word;
+    template<typename Wire> void fields(Wire& wire) { wire(word); }
+    bool operator==(Spellings const&) const = default;
+};
+struct AddWord {
+    std::u32string word;
+    template<typename Wire> void fields(Wire& wire) { wire(word); }
+    bool operator==(AddWord const&) const = default;
+};
+// The language words are checked in and those there are; and what the reader
+// chose in a page's menu. (Whether they are checked is news::SpellingIs.)
+struct SpellingLanguages {
+    template<typename Wire> void fields(Wire&) { }
+    bool operator==(SpellingLanguages const&) const = default;
+};
+struct ChooseSpelling {
+    std::optional<bool> on;
+    std::optional<std::string> language;
+    template<typename Wire> void fields(Wire& wire) { wire(on, language); }
+    bool operator==(ChooseSpelling const&) const = default;
+};
+
+using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret, SaveFile, StartDownload, Misspelled,
+    Spellings, AddWord, SpellingLanguages, ChooseSpelling>;
 
 // The question could not be read, or is not the page's to ask.
 struct Refused {
@@ -165,7 +195,31 @@ struct DownloadIs {
     bool operator==(DownloadIs const&) const = default;
 };
 
-using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs>;
+// Each misspelled word, [start, end) in code points.
+struct MisspelledAre {
+    struct Word {
+        std::uint64_t start = 0;
+        std::uint64_t end = 0;
+        template<typename Wire> void fields(Wire& wire) { wire(start, end); }
+        bool operator==(Word const&) const = default;
+    };
+    std::vector<Word> words;
+    template<typename Wire> void fields(Wire& wire) { wire(words); }
+    bool operator==(MisspelledAre const&) const = default;
+};
+struct SpellingsAre {
+    std::vector<std::u32string> spellings;
+    template<typename Wire> void fields(Wire& wire) { wire(spellings); }
+    bool operator==(SpellingsAre const&) const = default;
+};
+struct LanguagesAre {
+    std::string chosen;
+    std::vector<std::string> all;
+    template<typename Wire> void fields(Wire& wire) { wire(chosen, all); }
+    bool operator==(LanguagesAre const&) const = default;
+};
+
+using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs, MisspelledAre, SpellingsAre, LanguagesAre>;
 
 std::vector<std::uint8_t> encode(Question const& question);
 std::vector<std::uint8_t> encode(Answer const& answer);

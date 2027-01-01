@@ -1406,7 +1406,7 @@ struct Browser::Impl {
         bool window_visible = true;
         bool caret_blinks = false;
         std::optional<platform::CaretBlink> caret_blink_fixed;
-        std::shared_ptr<SpellService> spell;
+        news::SpellingIs spelling;
         bool devtools_open = false;
         int devtools_height = 0;
         bool find_open = false;
@@ -1699,8 +1699,15 @@ struct Browser::Impl {
     bool caret_blinks = false;
     std::optional<double> caret_rest_from; // on script_now()'s clock
     std::optional<platform::CaretBlink> caret_blink_fixed;
-    std::shared_ptr<SpellService> spell;
-    std::uint64_t spell_seen = 0; // the dictionary (SpellService::version) the texts were last checked with
+    // The window's is the SpellService, which pages reach through the door:
+    // it is changed under stores_mutex. A page's own asks that one.
+    std::shared_ptr<Spelling> spell;
+    std::uint64_t spell_seen = 0; // the dictionary (Spelling::version) the texts were last checked with
+    std::uint64_t spell_services = 0; // the window's: how many it has been given
+    news::SpellingIs spelling_told; // the window's: what the pages know
+    news::SpellingIs spelling_now() const;
+    void tell_spelling();
+    void hear_spelling(news::SpellingIs const& told);
     std::optional<platform::CaretBlink> caret_blink_now() const
     {
         return caret_blink_fixed ? caret_blink_fixed : platform::caret_blink();

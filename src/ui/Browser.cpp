@@ -190,7 +190,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->window_visible = window_visible;
         setup->caret_blinks = caret_blinks;
         setup->caret_blink_fixed = caret_blink_fixed;
-        setup->spell = spell;
+        setup->spelling = spelling_now();
         setup->devtools_open = devtools_open;
         setup->devtools_height = devtools.height;
         setup->find_open = find_open;
@@ -261,7 +261,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.window_visible = window_visible;
     page.caret_blinks = caret_blinks;
     page.caret_blink_fixed = caret_blink_fixed;
-    page.spell = spell;
+    page.hear_spelling(spelling_now());
     page.devtools_open = devtools_open;
     page.devtools.height = devtools.height;
     page.find_open = find_open;
@@ -1014,9 +1014,13 @@ Browser::WindowRequest Browser::take_window_request()
 
 void Browser::set_spell_service(std::shared_ptr<SpellService> spell)
 {
-    m_impl->spell = spell;
+    {
+        std::lock_guard<std::mutex> const lock(m_impl->stores_mutex);
+        m_impl->spell = std::move(spell);
+    }
     m_impl->spell_seen = 0;
-    m_impl->tell_pages([spell](Browser& page) { page.set_spell_service(spell); });
+    ++m_impl->spell_services;
+    m_impl->tell_spelling();
     m_impl->dirty.mark();
 }
 

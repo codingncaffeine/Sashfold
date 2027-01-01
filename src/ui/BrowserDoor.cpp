@@ -96,9 +96,34 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
             std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
             answer = door::DownloadIs { listed ? id : 0, listed ? listed->file_name : std::string(), {} };
         }
+    } else if (std::shared_ptr<Spelling> const spelling = [&] {
+                   std::lock_guard<std::mutex> const lock(stores_mutex);
+                   return spell;
+               }()) {
+        if (auto const* const check = std::get_if<door::Misspelled>(&*question)) {
+            door::MisspelledAre are;
+            for (auto const& [from, to] : spelling->misspelled(check->text))
+                are.words.push_back({ from, to });
+            answer = std::move(are);
+        } else if (auto const* const wrong = std::get_if<door::Spellings>(&*question)) {
+            answer = door::SpellingsAre { spelling->suggest(wrong->word) };
+        } else if (auto const* const word = std::get_if<door::AddWord>(&*question)) {
+            spelling->add_word(word->word);
+            answer = door::Done {};
+        } else if (std::holds_alternative<door::SpellingLanguages>(*question)) {
+            answer = door::LanguagesAre { spelling->language(), spelling->languages() };
+        } else if (auto const* const choice = std::get_if<door::ChooseSpelling>(&*question)) {
+            std::vector<std::string> const known = spelling->languages();
+            if (choice->on)
+                spelling->set_enabled(*choice->on);
+            if (choice->language && std::find(known.begin(), known.end(), *choice->language) != known.end())
+                spelling->set_language(*choice->language);
+            answer = door::Done {};
+            news = true;
+        }
     }
     if (news && engine.wake_shell)
-        engine.wake_shell(); // which tells the other pages over the area
+        engine.wake_shell(); // which tells the other pages of it
     return door::encode(answer);
 }
 
@@ -134,7 +159,93 @@ bool Browser::Impl::tell_area_news()
     return !told.empty();
 }
 
+news::SpellingIs Browser::Impl::spelling_now() const
+{
+    if (!spell)
+        return {};
+    return { true, spell->ready(), spell->enabled(), (spell_services << 32) + spell->version() };
+}
+
+void Browser::Impl::tell_spelling()
+{
+    news::SpellingIs const now = spelling_now();
+    if (std::exchange(spelling_told, now) == now)
+        return;
+    tell_pages(now);
+    for (SidePage& side : side_pages) {
+        if (side.tab->engine)
+            tell_page(*side.tab, now);
+    }
+}
+
 // --- The page's side ---
+
+namespace {
+
+// Spelling as a page has it: what it was told, and the rest asked for.
+class AskingSpelling final : public Spelling {
+public:
+    explicit AskingSpelling(std::function<door::Answer(door::Question const&)> ask)
+        : m_ask(std::move(ask))
+    {
+    }
+    news::SpellingIs told;
+
+    bool ready() const override { return told.ready; }
+    std::uint64_t version() const override { return told.version; }
+    bool enabled() const override { return told.enabled; }
+    std::string language() const override { return answer<door::LanguagesAre>(door::SpellingLanguages {}).chosen; }
+    std::vector<std::string> languages() const override { return answer<door::LanguagesAre>(door::SpellingLanguages {}).all; }
+    void set_language(std::string language) override { m_ask(door::ChooseSpelling { std::nullopt, std::move(language) }); }
+    void set_enabled(bool enabled) override
+    {
+        told.enabled = enabled;
+        m_ask(door::ChooseSpelling { enabled, std::nullopt });
+    }
+    std::vector<std::pair<std::size_t, std::size_t>> misspelled(std::u32string_view text) override
+    {
+        std::vector<std::pair<std::size_t, std::size_t>> found;
+        if (!told.ready || !told.enabled || text.empty())
+            return found;
+        for (door::MisspelledAre::Word const& word : answer<door::MisspelledAre>(door::Misspelled { std::u32string(text) }).words) {
+            if (word.start < word.end && word.end <= text.size())
+                found.emplace_back(static_cast<std::size_t>(word.start), static_cast<std::size_t>(word.end));
+        }
+        return found;
+    }
+    std::vector<std::u32string> suggest(std::u32string_view word) override
+    {
+        return answer<door::SpellingsAre>(door::Spellings { std::u32string(word) }).spellings;
+    }
+    void add_word(std::u32string const& word) override { m_ask(door::AddWord { word }); }
+
+private:
+    template<typename Wanted> Wanted answer(door::Question const& question) const
+    {
+        door::Answer said = m_ask(question);
+        auto* const wanted = std::get_if<Wanted>(&said);
+        return wanted ? std::move(*wanted) : Wanted {};
+    }
+    std::function<door::Answer(door::Question const&)> m_ask;
+};
+
+}
+
+void Browser::Impl::hear_spelling(news::SpellingIs const& told)
+{
+    if (!told.there) {
+        spell = nullptr;
+        spell_seen = 0;
+        return;
+    }
+    if (!spell)
+        spell = std::make_shared<AskingSpelling>([this](door::Question const& question) { return ask_door(question); });
+    auto& asking = static_cast<AskingSpelling&>(*spell);
+    bool const turned = asking.told.enabled != told.enabled;
+    asking.told = told;
+    if (turned && spell_seen != 0) // (else every text is checked at the next step)
+        spelling_changed();
+}
 
 door::Answer Browser::Impl::ask_door(door::Question const& question) const
 {

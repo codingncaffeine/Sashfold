@@ -1,9 +1,6 @@
 #pragma once
-// Spelling for the window: the dictionary of the reader's language, read
-// on a thread of its own at start (the system's Hunspell dictionaries, else
-// the one the browser ships), the words the reader added (kept in the
-// profile), and which words of a text are misspelled. Shared by every
-// page's engine; safe to ask from any thread.
+// Spelling: which words of a text are misspelled, by the dictionary of the
+// reader's language, and the words the reader added.
 #include "text/Spell.h"
 
 #include <atomic>
@@ -21,7 +18,39 @@
 
 namespace sashfold::ui {
 
-class SpellService {
+// What a text field or an editor asks. The window's answer is SpellService; a
+// page has one that asks the window (BrowserDoor.cpp).
+class Spelling {
+public:
+    virtual ~Spelling() = default;
+    // Whether a dictionary has been read (until then, and without one,
+    // nothing is marked).
+    virtual bool ready() const = 0;
+    // Counts the dictionaries put to use: a new one (a language chosen)
+    // means every text is to be checked again.
+    virtual std::uint64_t version() const = 0;
+    virtual std::string language() const = 0;
+    // The languages there are dictionaries for in the folders, by the names
+    // their files give ("de_DE", "en_US"), sorted; found in the background
+    // at the start (empty until then).
+    virtual std::vector<std::string> languages() const = 0;
+    // The reader's choices, kept in the settings file: another language
+    // (read in the background; until it has come, the one before stays), and
+    // whether words are checked at all.
+    virtual void set_language(std::string language) = 0;
+    virtual bool enabled() const = 0;
+    virtual void set_enabled(bool enabled) = 0;
+    // The words of `text` that are misspelled, [start, end) in code points:
+    // the runs the Unicode word boundaries cut that hold a letter.
+    virtual std::vector<std::pair<std::size_t, std::size_t>> misspelled(std::u32string_view text) = 0;
+    virtual std::vector<std::u32string> suggest(std::u32string_view word) = 0;
+    virtual void add_word(std::u32string const& word) = 0;
+};
+
+// The dictionary itself, read on a thread of its own at start (the system's
+// Hunspell dictionaries, else the one the browser ships), with the reader's
+// words kept in the profile. Safe to ask from any thread.
+class SpellService final : public Spelling {
 public:
     // `language` as the system names it ("en_US", "de-DE"); `folders` where
     // dictionaries are looked for, in order; `own_words` the profile's file
@@ -30,33 +59,21 @@ public:
     // and whether to check at all — which overrides `language` (none: the
     // choice is the session's).
     SpellService(std::string language, std::vector<std::string> folders, std::string own_words, std::string settings = {});
-    ~SpellService();
+    ~SpellService() override;
     SpellService(SpellService const&) = delete;
     SpellService& operator=(SpellService const&) = delete;
 
-    // Whether a dictionary has been read (until then, and without one,
-    // nothing is marked).
-    bool ready() const { return m_dictionary.load() != nullptr; }
-    // Counts the dictionaries put to use: a new one (a language chosen)
-    // means every text is to be checked again.
-    std::uint64_t version() const { return m_version.load(); }
-    std::string language() const;
-    // The languages there are dictionaries for in the folders, by the names
-    // their files give ("de_DE", "en_US"), sorted; found in the background
-    // at the start (empty until then).
-    std::vector<std::string> languages() const;
-    // The reader's choices, kept in the settings file: another language
-    // (read in the background; until it has come, the one before stays), and
-    // whether words are checked at all.
-    void set_language(std::string language);
-    bool enabled() const { return m_enabled.load(); }
-    void set_enabled(bool enabled);
-    // The words of `text` that are misspelled, [start, end) in code points:
-    // the runs the Unicode word boundaries cut that hold a letter.
-    std::vector<std::pair<std::size_t, std::size_t>> misspelled(std::u32string_view text);
+    bool ready() const override { return m_dictionary.load() != nullptr; }
+    std::uint64_t version() const override { return m_version.load(); }
+    std::string language() const override;
+    std::vector<std::string> languages() const override;
+    void set_language(std::string language) override;
+    bool enabled() const override { return m_enabled.load(); }
+    void set_enabled(bool enabled) override;
+    std::vector<std::pair<std::size_t, std::size_t>> misspelled(std::u32string_view text) override;
     bool check(std::u32string_view word);
-    std::vector<std::u32string> suggest(std::u32string_view word);
-    void add_word(std::u32string const& word);
+    std::vector<std::u32string> suggest(std::u32string_view word) override;
+    void add_word(std::u32string const& word) override;
     // For a test: a dictionary given whole, read at once.
     void use_dictionary(std::unique_ptr<text::SpellDictionary> dictionary);
 

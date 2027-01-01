@@ -196,12 +196,23 @@ struct PageSettings {
     bool operator==(PageSettings const&) const = default;
 };
 
+// Whether there is a dictionary and words are checked. `version` is another
+// whenever the dictionary is: every text is to be checked again.
+struct SpellingIs {
+    bool there = false;
+    bool ready = false;
+    bool enabled = false;
+    std::uint64_t version = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(there, ready, enabled, version); }
+    bool operator==(SpellingIs const&) const = default;
+};
+
 using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
     WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
     ClearSessionStorage, FilesChosen, CaptureAnswer,
     Act, PointerMoved, PointerPressed, PointerReleased, Wheel, ScrollPixels, ZoomAt, KeyPressed, Paste, Typed, Composed, FocusEntered, OpenMenu, Find, FindStep,
     DragEntered, DragMoved, DragDropped, DragOutEnded, Load, Open, GoBy, Reload, BecomeNewTab, ShowInternal, Shown, Status, MayClose, NotificationAnswered,
-    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings>;
+    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings, SpellingIs>;
 
 std::vector<std::uint8_t> encode(PageNews const& news);
 // Nothing for bytes that are no message, cut short, or run on past its end.

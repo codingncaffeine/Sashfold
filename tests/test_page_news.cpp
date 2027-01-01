@@ -115,6 +115,7 @@ int main()
             { 0, -1 }, { "document" }, 1, "https://example.org", 2, 3 },
         news::AreaChanged { "https://example.org", "key", std::nullopt, "value", "https://example.org/a", 9, true },
         news::PageSettings { false, true, true },
+        news::SpellingIs { true, true, false, 7 },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -160,7 +161,9 @@ int main()
         door::CookiesOf { "https://example.org/a", "https://example.com/" }, door::SetCookie { "https://example.org/a", std::nullopt, "a=b" },
         door::NoteVisit { "https://example.org/", "Title", true }, door::NameVisit { "https://example.org/", "Title" },
         door::SitePermission { "camera", "https://example.org" }, door::CaptureSecret { "https://example.org" },
-        door::SaveFile { "a.txt", { 1, 2, 3 }, "blob:1", "https://example.org/", "text/plain" }, door::StartDownload { "https://example.org/a", "", "b" } };
+        door::SaveFile { "a.txt", { 1, 2, 3 }, "blob:1", "https://example.org/", "text/plain" }, door::StartDownload { "https://example.org/a", "", "b" },
+        door::Misspelled { U"a wrnog w\u00f6rd" }, door::Spellings { U"wrnog" }, door::AddWord { U"wrnog" }, door::SpellingLanguages {},
+        door::ChooseSpelling { false, "de_DE" } };
     for (door::Question const& one : asked) {
         std::vector<std::uint8_t> bytes = door::encode(one);
         CHECK(door::decode_question(bytes.data(), bytes.size()) == one);
@@ -169,7 +172,8 @@ int main()
         CHECK(!door::decode_question(bytes.data(), bytes.size()));
     }
     door::Answer const answered[] { door::Refused {}, door::AreaIs { { { "key", "value" }, { "", "" } }, 7 }, door::AreaTook { true, 8 }, door::CookiesAre { "a=b" }, door::Done {},
-        door::PermissionIs { false }, door::SecretIs { "secret" }, door::DownloadIs { 9, "a (1).txt", "" } };
+        door::PermissionIs { false }, door::SecretIs { "secret" }, door::DownloadIs { 9, "a (1).txt", "" },
+        door::MisspelledAre { { { 2, 7 } } }, door::SpellingsAre { { U"wrong", U"wring" } }, door::LanguagesAre { "en_US", { "de_DE", "en_US" } } };
     for (door::Answer const& one : answered) {
         std::vector<std::uint8_t> const bytes = door::encode(one);
         CHECK(door::decode_answer(bytes.data(), bytes.size()) == one);

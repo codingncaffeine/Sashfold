@@ -525,6 +525,11 @@ add_test(NAME shell_spelling
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/spelling.script)
 add_test(NAME shell_spelling_editor
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/spelling-editor.script)
+add_test(NAME shell_spelling_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/spelling.script)
+add_test(NAME shell_spelling_editor_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/spelling-editor.script)
+set_tests_properties(shell_spelling_threads shell_spelling_editor_threads PROPERTIES ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 # A PDF in a tab: the viewer's pages drawn, title and count, find through
 # its text layer, the page field, a link inside the document, zoom keys.
 add_test(NAME shell_pdf_viewer

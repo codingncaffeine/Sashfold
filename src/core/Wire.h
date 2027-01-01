@@ -63,6 +63,12 @@ private:
         put(static_cast<std::uint32_t>(text.size()));
         m_bytes.insert(m_bytes.end(), text.begin(), text.end());
     }
+    void put(std::u32string const& text)
+    {
+        put(static_cast<std::uint32_t>(text.size()));
+        for (char32_t const unit : text)
+            put(static_cast<std::uint32_t>(unit));
+    }
     void put(std::u16string const& text)
     {
         put(static_cast<std::uint32_t>(text.size()));
@@ -187,6 +193,20 @@ private:
         text.assign(reinterpret_cast<char const*>(m_next), size);
         m_next += size;
         m_left -= size;
+    }
+    void get(std::u32string& text)
+    {
+        std::uint32_t size = 0;
+        get(size);
+        text.clear();
+        if (!has(std::size_t { size } * 4))
+            return;
+        text.reserve(size);
+        for (std::uint32_t i = 0; i < size; ++i) {
+            std::uint32_t unit = 0;
+            get(unit);
+            text.push_back(static_cast<char32_t>(unit));
+        }
     }
     void get(std::u16string& text)
     {

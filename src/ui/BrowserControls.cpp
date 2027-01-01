@@ -732,6 +732,8 @@ void Browser::Impl::paint_waves(Bitmap& content, std::vector<layout::TextRun con
 
 void Browser::Impl::hear_spell()
 {
+    if (!engine_self)
+        tell_spelling();
     if (!spell || !spell->ready() || spell->version() == spell_seen)
         return;
     spell_seen = spell->version();
