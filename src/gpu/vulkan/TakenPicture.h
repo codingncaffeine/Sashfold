@@ -17,6 +17,8 @@ namespace sashfold::gpu::vulkan {
 constexpr vk::VkFormat shared_image_format = vk::format_r8g8b8a8_unorm;
 constexpr vk::VkFlags shared_image_usage
     = vk::image_usage_sampled | vk::image_usage_transfer_dst | vk::image_usage_transfer_src | vk::image_usage_color_attachment;
+// And a video frame's planes (SharedPlanes).
+constexpr vk::VkFlags shared_plane_usage = vk::image_usage_sampled | vk::image_usage_transfer_src | vk::image_usage_transfer_dst;
 
 struct TakenPicture {
     vk::VkImage image = 0;

@@ -14,7 +14,7 @@ using namespace sashfold;
 extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size)
 {
     // The first byte says how many blocks came beside the message, and how
-    // many pictures a page's own GPU device drew.
+    // many pictures a page's own GPU device drew and a decoder left there.
     if (size == 0)
         return 0;
     static std::shared_ptr<platform::SharedBlock> const block = platform::SharedBlock::make(64 * 1024);
@@ -22,6 +22,8 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     said.along.assign(data[0] % 4, block);
     static std::shared_ptr<gpu::SharedImage const> const on_gpu = std::make_shared<gpu::SharedImage>();
     said.along.insert(said.along.end(), (data[0] / 4) % 4, on_gpu);
+    static std::shared_ptr<gpu::SharedPlanes const> const planes = std::make_shared<gpu::SharedPlanes>();
+    said.along.insert(said.along.begin(), (data[0] / 16) % 4, planes);
     // Said in two messages, so that the second can name what the first brought.
     std::size_t const first = (size - 1) / 2;
     ui::PictureReader reader([](std::uint64_t) { });
@@ -32,6 +34,12 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
             continue;
         if (read->picture && read->picture->width() <= 512 && read->picture->height() <= 512)
             (void)read->picture->get();
+        if (read->scroll) {
+            for (auto const& [top, band] : read->scroll->bands) {
+                if (band.drawn && band.height() <= 512 && band.drawn->width() <= 512)
+                    (void)band.pixels();
+            }
+        }
         if (read->patches && read->patches->size() <= 16) {
             Bitmap window(64, 64);
             window.set_clip(Rect { 0, 0, 64, 64 });

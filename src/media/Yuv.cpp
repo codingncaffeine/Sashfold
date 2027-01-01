@@ -327,7 +327,14 @@ std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, Yu
     kept->crop_x = picture.crop_x;
     kept->crop_y = picture.crop_y;
     kept->fetch = std::move(picture.fetch);
+    set_colors(*kept, colour);
+    return kept;
+}
 
+void set_colors(gpu::YuvPicture& picture, YuvColour colour)
+{
+    picture.matrix = static_cast<std::uint8_t>(colour.matrix);
+    picture.full_range = colour.full_range;
     // The same numbers as the fixed-point conversion's, for samples and
     // colors counted from 0 to 1.
     Coefficients const k = coefficients(colour);
@@ -341,12 +348,11 @@ std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, Yu
         { luma, -cb_g, -cr_g, luma_from + (cb_g + cr_g) * half },
         { luma, cb_b, 0, luma_from - cb_b * half },
     };
-    std::memcpy(kept->to_rgb, rows, sizeof rows);
-    kept->convert = [k](gpu::YuvPicture const& from, std::span<std::uint8_t> rgba) {
+    std::memcpy(picture.to_rgb, rows, sizeof rows);
+    picture.convert = [k](gpu::YuvPicture const& from, std::span<std::uint8_t> rgba) {
         if (rgba.size() >= static_cast<std::size_t>(from.width) * static_cast<std::size_t>(from.height) * 4u)
-            convert_planes(Planes { from.luma.data(), from.chroma.data(), from.width, from.chroma_width }, k, rgba.data(), 0, from.height);
+            convert_planes(Planes { from.luma_bytes().data(), from.chroma_bytes().data(), from.width, from.chroma_width }, k, rgba.data(), 0, from.height);
     };
-    return kept;
 }
 
 // What the caller and the helpers share: the picture of the moment, cut

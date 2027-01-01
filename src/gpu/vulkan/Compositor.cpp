@@ -402,9 +402,8 @@ bool Compositor::make_shared_texture(Texture& texture, SharedPlanes const& plane
 {
     texture.yuv = true;
     texture.shared = true;
-    VkFlags const usage = image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst;
-    if (!take_over(planes.luma, format_r8_unorm, usage, texture.image, texture.memory, texture.view)
-        || !take_over(planes.chroma, format_r8g8_unorm, usage, texture.chroma_image, texture.chroma_memory, texture.chroma_view))
+    if (!take_over(planes.luma, format_r8_unorm, shared_plane_usage, texture.image, texture.memory, texture.view)
+        || !take_over(planes.chroma, format_r8g8_unorm, shared_plane_usage, texture.chroma_image, texture.chroma_memory, texture.chroma_view))
         return false;
     texture.width = planes.luma.width;
     texture.height = planes.luma.height;
@@ -943,8 +942,8 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
             bool const seen = texture->used == m_counts.frames;
             texture->used = m_counts.frames;
             if (!seen && send_all) {
-                stage(texture->image, true, picture.luma.data(), static_cast<std::size_t>(picture.width), 1, Rect { 0, 0, picture.width, picture.height });
-                stage(texture->chroma_image, true, picture.chroma.data(), static_cast<std::size_t>(picture.chroma_width) * 2u, 2,
+                stage(texture->image, true, picture.luma_bytes().data(), static_cast<std::size_t>(picture.width), 1, Rect { 0, 0, picture.width, picture.height });
+                stage(texture->chroma_image, true, picture.chroma_bytes().data(), static_cast<std::size_t>(picture.chroma_width) * 2u, 2,
                     Rect { 0, 0, picture.chroma_width, picture.chroma_height });
                 texture->empty = false;
             }

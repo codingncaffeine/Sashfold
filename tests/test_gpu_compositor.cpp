@@ -725,6 +725,18 @@ void test_shared_video_frames()
     std::size_t left_on_gpu = 0;
     int apart = 0;
     bool planes_same = true;
+    // Each frame is said in a message first, as a page says it.
+    ui::PictureSender sender;
+    ui::PictureReader reader(sender.let_go());
+    gpu::raster::set_pixel_fetcher(gpu::vulkan::make_pixel_fetcher(compositor->shared_device()));
+    auto const said_and_read = [&](std::shared_ptr<gpu::YuvPicture const> frame) -> std::shared_ptr<gpu::YuvPicture const> {
+        auto patches = std::make_shared<ui::PicturePatches>();
+        ui::PicturePatch patch;
+        patch.decoded = std::move(frame);
+        patches->push_back(std::move(patch));
+        std::optional<ui::PageDrawn> const window = reader.read(sender.say({ nullptr, nullptr, std::move(patches) }));
+        return window && window->patches ? window->patches->front().decoded : nullptr;
+    };
     std::shared_ptr<gpu::YuvPicture const> kept;
     Bitmap kept_frame(1, 1);
     std::uint64_t const sent_before = compositor->counts().uploaded_bytes;
@@ -735,7 +747,7 @@ void test_shared_video_frames()
         CHECK(shared.ok && read.ok);
         if (!shared.shown || !read.shown)
             continue;
-        std::shared_ptr<gpu::YuvPicture const> const a = media::decoded_picture(std::move(*shared.shown), shared.colour);
+        std::shared_ptr<gpu::YuvPicture const> const a = said_and_read(media::decoded_picture(std::move(*shared.shown), shared.colour));
         std::shared_ptr<gpu::YuvPicture const> const b = media::decoded_picture(std::move(*read.shown), read.colour);
         CHECK(a && b);
         if (!a || !b)
@@ -767,6 +779,7 @@ void test_shared_video_frames()
             kept_frame = from_shared;
         }
     }
+    gpu::raster::set_pixel_fetcher(nullptr);
     std::cout << "shared video frames on " << compositor->device().name() << ": " << compared << " frames, " << left_on_gpu
               << " left on the GPU, at most " << apart << " from the same frames read back; " << sent_for_read_back
               << " bytes sent for those, " << (compositor->counts().uploaded_bytes - sent_before - sent_for_read_back) << " for the shared\n";

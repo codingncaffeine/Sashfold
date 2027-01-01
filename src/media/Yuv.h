@@ -60,6 +60,10 @@ void nv12_to_rgba(Nv12Picture const& picture, YuvColour colour, std::span<std::u
 // for a picture that is not 8 bits 4:2:0, which is converted here as ever.
 std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, YuvColour colour);
 
+// Gives a picture whose planes are there already its colors: which conversion
+// it is, and both ways of doing it.
+void set_colors(gpu::YuvPicture& picture, YuvColour colour);
+
 // The same, a large picture's rows split among threads kept for it: a 4K
 // picture is about 4 ms on one core, a quarter of a 60 Hz frame. The
 // output is the same as nv12_to_rgba's.

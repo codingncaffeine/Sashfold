@@ -1,6 +1,7 @@
 #include "Test.h"
 
 #include "gpu/YuvPicture.h"
+#include "media/Yuv.h"
 #include "platform/SharedMemory.h"
 #include "ui/PageDrawn.h"
 
@@ -29,6 +30,29 @@ std::shared_ptr<Bitmap> painted(PicturePool& pool, int width, int height, std::u
 bool same(std::shared_ptr<Bitmap const> const& a, std::shared_ptr<Bitmap const> const& b)
 {
     return a && b && a->width() == b->width() && a->height() == b->height() && a->pixels() == b->pixels();
+}
+
+// A video's frame as a decoder makes it, no two rows or columns alike.
+std::shared_ptr<gpu::YuvPicture const> decoded_frame(int width, int height, int shade, media::YuvColour colors = {})
+{
+    media::Nv12Picture picture;
+    picture.width = width;
+    picture.height = height;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            picture.luma.push_back(static_cast<std::uint8_t>(20 + (x * 3 + y * 5 + shade * 31) % 200));
+    for (int y = 0; y < picture.chroma_height(); ++y)
+        for (int x = 0; x < picture.chroma_width() * 2; ++x)
+            picture.chroma.push_back(static_cast<std::uint8_t>(60 + (x * 7 + y * 11 + shade) % 130));
+    return media::decoded_picture(std::move(picture), colors);
+}
+
+// The same bytes, and the same colors made of them, by either way.
+bool same(std::shared_ptr<gpu::YuvPicture const> const& a, std::shared_ptr<gpu::YuvPicture const> const& b)
+{
+    return a && b && a->width == b->width && a->height == b->height && a->chroma_width == b->chroma_width && a->chroma_height == b->chroma_height
+        && a->luma_bytes() == b->luma_bytes() && a->chroma_bytes() == b->chroma_bytes() && std::memcmp(a->to_rgb, b->to_rgb, sizeof a->to_rgb) == 0
+        && a->rgba().pixels() == b->rgba().pixels();
 }
 
 // One of everything a page may show apart.
@@ -134,9 +158,7 @@ void a_picture_is_sent_once()
     CHECK(next && next->scroll && next->scroll->bands[0].second.bitmap == shown->scroll->bands[0].second.bitmap);
     CHECK(next && next->scroll && same(next->scroll->bands[1].second.bitmap, second->bands[1].second.bitmap));
     // A video's new frame: the scroll picture is the very one it was.
-    auto frame = std::make_shared<gpu::YuvPicture>();
-    frame->width = 64;
-    frame->height = 32;
+    std::shared_ptr<gpu::YuvPicture const> const frame = decoded_frame(64, 32, 7);
     auto patches = std::make_shared<PicturePatches>();
     PicturePatch patch;
     patch.rect = { 5, 5, 64, 32 };
@@ -145,10 +167,108 @@ void a_picture_is_sent_once()
     patches->push_back(patch);
     std::optional<PageDrawn> const with_video = reader.read(sender.say({ std::make_shared<PagePicture const>(painted(sender.pool(), 400, 300, 1)), second, patches }));
     CHECK(with_video && with_video->scroll == next->scroll);
-    CHECK(with_video && with_video->patches && with_video->patches->size() == 1 && with_video->patches->front().decoded == frame);
+    CHECK(with_video && with_video->patches && with_video->patches->size() == 1 && same(with_video->patches->front().decoded, frame));
     // And back to nothing.
     std::optional<PageDrawn> const none = reader.read(sender.say({}));
     CHECK(none && !none->picture && !none->scroll && !none->patches);
+}
+
+void video_frames_go_as_they_were_decoded()
+{
+    PictureSender sender;
+    PictureReader reader(sender.let_go());
+    auto const showing = [&](std::shared_ptr<gpu::YuvPicture const> frame) {
+        auto patches = std::make_shared<PicturePatches>();
+        PicturePatch patch;
+        patch.rect = patch.drawn = { 0, 0, 64, 32 };
+        patch.decoded = std::move(frame);
+        patches->push_back(std::move(patch));
+        return sender.say({ nullptr, nullptr, std::move(patches) });
+    };
+    auto const shown_of = [](std::optional<PageDrawn> const& drawn) {
+        return drawn && drawn->patches && drawn->patches->size() == 1 ? drawn->patches->front().decoded : nullptr;
+    };
+    // A large one in a block, sides of an odd size, and every conversion.
+    for (media::YuvColour const colors : { media::YuvColour { media::YuvMatrix::Bt709, false }, media::YuvColour { media::YuvMatrix::Bt601, true },
+             media::YuvColour { media::YuvMatrix::Bt2020, false } }) {
+        std::shared_ptr<gpu::YuvPicture const> const frame = decoded_frame(321, 181, 3, colors);
+        SaidDrawn const said = showing(frame);
+        CHECK_EQ(said.along.size(), 1u);
+        CHECK(said.bytes.size() < 1000);
+        std::shared_ptr<gpu::YuvPicture const> const came = shown_of(reader.read(said));
+        CHECK(came && came->block);
+        CHECK(same(came, frame));
+    }
+    // The block is written in again once the window has let its frame go, and
+    // not before.
+    static_cast<void>(reader.read(sender.say({})));
+    CHECK_EQ(sender.held(), 0u);
+    std::uint64_t const made = sender.pool().counts().made;
+    std::shared_ptr<gpu::YuvPicture const> const first = decoded_frame(320, 180, 1);
+    std::shared_ptr<gpu::YuvPicture const> const second = decoded_frame(320, 180, 2);
+    std::shared_ptr<gpu::YuvPicture const> held = shown_of(reader.read(showing(first)));
+    std::shared_ptr<gpu::YuvPicture const> const next = shown_of(reader.read(showing(second)));
+    CHECK(same(held, first) && same(next, second));
+    held = nullptr;
+    CHECK(same(shown_of(reader.read(showing(first))), first));
+    CHECK(sender.pool().counts().made <= made + 2);
+
+    // One left on the GPU: the planes are said once, and the frame is the
+    // decoder's again when the window has let it go.
+    auto planes = std::make_shared<gpu::SharedPlanes>();
+    planes->luma = { -1, 1 << 20, 3, 640, 368 };
+    planes->chroma = { -1, 1 << 19, 3, 320, 184 };
+    planes->device.device[5] = 9;
+    auto const left_there = [&](int crop_y) {
+        auto frame = std::make_shared<gpu::YuvPicture>();
+        frame->width = 640;
+        frame->height = 360;
+        frame->chroma_width = 320;
+        frame->chroma_height = 180;
+        frame->crop_y = crop_y;
+        frame->on_gpu = planes;
+        frame->lease = std::make_shared<int>(1);
+        return frame;
+    };
+    std::shared_ptr<gpu::YuvPicture> there = left_there(8);
+    std::weak_ptr<void> const lease = there->lease;
+    SaidDrawn said = showing(there);
+    there = nullptr;
+    CHECK_EQ(said.along.size(), 1u);
+    std::shared_ptr<gpu::YuvPicture const> came = shown_of(reader.read(said));
+    CHECK(came && came->on_gpu && came->on_gpu != planes && came->on_gpu->device == planes->device && came->on_gpu->luma.width == 640
+        && came->on_gpu->chroma.allocation_size == 1u << 19 && came->crop_y == 8);
+    said = showing(left_there(0));
+    CHECK_EQ(said.along.size(), 0u);
+    std::shared_ptr<gpu::YuvPicture const> again = shown_of(reader.read(said));
+    CHECK(again && came && again->on_gpu == came->on_gpu);
+    static_cast<void>(reader.read(sender.say({})));
+    CHECK(!lease.expired());
+    came = nullptr;
+    CHECK(lease.expired());
+    // The window lets planes go when the decoder has.
+    static_cast<void>(reader.read(sender.say({})));
+    std::weak_ptr<gpu::SharedPlanes const> const known = again ? again->on_gpu : nullptr;
+    again = nullptr;
+    CHECK(!known.expired()); // (the decoder may use them again)
+    std::shared_ptr<gpu::SharedPlanes> const others = std::make_shared<gpu::SharedPlanes>();
+    others->device = planes->device;
+    others->luma = planes->luma;
+    others->chroma = planes->chroma;
+    planes = nullptr;
+    static_cast<void>(reader.read(sender.say({})));
+    CHECK(known.expired());
+    // A frame is refused when its planes are said to be larger than any: the
+    // window would make room for all of it to read it back.
+    auto const vast = std::make_shared<gpu::SharedPlanes>();
+    vast->luma = { -1, std::uint64_t { 1 } << 40, 3, 65536, 65536 };
+    vast->chroma = { -1, std::uint64_t { 1 } << 40, 3, 32768, 32768 };
+    planes = vast;
+    CHECK(!reader.read(showing(left_there(0))));
+    // So is one that runs over its planes.
+    planes = others;
+    CHECK(shown_of(reader.read(showing(left_there(8)))) != nullptr);
+    CHECK(!reader.read(showing(left_there(9))));
 }
 
 void memory_is_painted_in_again_only_when_let_go()
@@ -336,6 +456,7 @@ int main()
     a_block_from_elsewhere();
     what_is_said_is_what_is_read();
     a_picture_is_sent_once();
+    video_frames_go_as_they_were_decoded();
     memory_is_painted_in_again_only_when_let_go();
     painted_elsewhere_is_copied();
     an_odd_page_is_still_shown();

@@ -4,6 +4,7 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 #ifdef __linux__
 #include <unistd.h>
@@ -36,8 +37,40 @@ public:
 
     std::shared_ptr<Bitmap const> fetch(SharedImage const& image) override
     {
-        if (!m_device->identity() || !(image.device == *m_device->identity()))
+        std::vector<std::uint8_t> bytes;
+        if (!read(image.device, image.plane, shared_image_format, shared_image_usage, 4, bytes))
             return nullptr;
+        return std::make_shared<Bitmap const>(image.plane.width, image.plane.height, std::move(bytes));
+    }
+
+    bool fetch(SharedPlanes const& planes, YuvPicture const& frame, std::vector<std::uint8_t>& luma, std::vector<std::uint8_t>& chroma) override
+    {
+        std::vector<std::uint8_t> all;
+        return read(planes.device, planes.luma, format_r8_unorm, shared_plane_usage, 1, all)
+            && cut(all, planes.luma, 1, Rect { frame.crop_x, frame.crop_y, frame.width, frame.height }, luma)
+            && read(planes.device, planes.chroma, format_r8g8_unorm, shared_plane_usage, 2, all)
+            && cut(all, planes.chroma, 2, Rect { frame.crop_x / 2, frame.crop_y / 2, frame.chroma_width, frame.chroma_height }, chroma);
+    }
+
+private:
+    static bool cut(std::vector<std::uint8_t> const& from, SharedPlanes::Plane const& plane, std::size_t pixel_bytes, Rect part, std::vector<std::uint8_t>& into)
+    {
+        if (part.is_empty() || part.x < 0 || part.y < 0 || part.right() > plane.width || part.bottom() > plane.height)
+            return false;
+        std::size_t const row = static_cast<std::size_t>(part.width) * pixel_bytes;
+        std::size_t const pitch = static_cast<std::size_t>(plane.width) * pixel_bytes;
+        into.resize(row * static_cast<std::size_t>(part.height));
+        for (std::size_t y = 0; y < static_cast<std::size_t>(part.height); ++y)
+            std::memcpy(into.data() + y * row, from.data() + (static_cast<std::size_t>(part.y) + y) * pitch + static_cast<std::size_t>(part.x) * pixel_bytes, row);
+        return true;
+    }
+
+    // All of a picture another device of this GPU exported.
+    bool read(DeviceIdentity const& made_on, SharedPlanes::Plane const& plane, VkFormat format, VkFlags usage, std::uint64_t pixel_bytes,
+        std::vector<std::uint8_t>& into)
+    {
+        if (!m_device->identity() || !(made_on == *m_device->identity()))
+            return false;
         // One at a time: a page's pixels are asked for now and then.
         std::lock_guard const lock(m_mutex);
         Functions const& f = m_device->vk();
@@ -48,11 +81,10 @@ public:
         VkDeviceMemory memory = 0;
         VkCommandPool pool = 0;
         VkFence fence = 0;
-        std::shared_ptr<Bitmap const> read;
-        if (!m_stuck && !take_over(*m_device, image.plane, shared_image_format, shared_image_usage, taken, result))
-            read = copy(image.plane, taken, buffer, memory, pool, fence);
+        bool const done = !m_stuck && !take_over(*m_device, plane, format, usage, taken, result)
+            && copy(plane, pixel_bytes, taken, buffer, memory, pool, fence, into);
         if (m_stuck)
-            return nullptr; // (the GPU may still be using what was made)
+            return false; // (the GPU may still be using what was made)
         if (fence)
             f.destroy_fence(device, fence, nullptr);
         if (pool)
@@ -67,39 +99,38 @@ public:
             f.destroy_image(device, taken.image, nullptr);
         if (taken.memory)
             f.free_memory(device, taken.memory, nullptr);
-        return read;
+        return done;
     }
 
-private:
-    std::shared_ptr<Bitmap const> copy(SharedPlanes::Plane const& plane, TakenPicture const& taken, VkBuffer& buffer, VkDeviceMemory& memory,
-        VkCommandPool& pool, VkFence& fence)
+    bool copy(SharedPlanes::Plane const& plane, std::uint64_t pixel_bytes, TakenPicture const& taken, VkBuffer& buffer, VkDeviceMemory& memory,
+        VkCommandPool& pool, VkFence& fence, std::vector<std::uint8_t>& into)
     {
         Functions const& f = m_device->vk();
         VkDevice const device = m_device->device();
-        std::uint64_t const bytes = static_cast<std::uint64_t>(plane.width) * static_cast<std::uint64_t>(plane.height) * 4u;
+        std::uint64_t const bytes = static_cast<std::uint64_t>(plane.width) * static_cast<std::uint64_t>(plane.height) * pixel_bytes;
         VkBufferCreateInfo const sized { st::buffer_create_info, nullptr, 0, bytes, buffer_usage_transfer_dst, sharing_exclusive, 0, nullptr };
         if (f.create_buffer(device, &sized, nullptr, &buffer) != success)
-            return nullptr;
+            return false;
         VkMemoryRequirements needs {};
         f.get_buffer_memory_requirements(device, buffer, &needs);
         std::optional<std::uint32_t> const type = m_device->memory_type(needs.memoryTypeBits, memory_host_visible | memory_host_coherent);
         if (!type)
-            return nullptr;
+            return false;
         VkMemoryAllocateInfo const allocation { st::memory_allocate_info, nullptr, needs.size, *type };
         void* mapped = nullptr;
         if (f.allocate_memory(device, &allocation, nullptr, &memory) != success || f.bind_buffer_memory(device, buffer, memory, 0) != success
             || f.map_memory(device, memory, 0, bytes, 0, &mapped) != success)
-            return nullptr;
+            return false;
         VkCommandPoolCreateInfo const pooled { st::command_pool_create_info, nullptr, command_pool_reset_command_buffer, m_device->queue_family() };
         if (f.create_command_pool(device, &pooled, nullptr, &pool) != success)
-            return nullptr;
+            return false;
         VkCommandBufferAllocateInfo const one { st::command_buffer_allocate_info, nullptr, pool, command_buffer_level_primary, 1 };
         VkCommandBuffer commands = nullptr;
         VkFenceCreateInfo const fenced { st::fence_create_info, nullptr, 0 };
         VkCommandBufferBeginInfo const begin { st::command_buffer_begin_info, nullptr, command_buffer_one_time_submit, nullptr };
         if (f.allocate_command_buffers(device, &one, &commands) != success || f.create_fence(device, &fenced, nullptr, &fence) != success
             || f.begin_command_buffer(commands, &begin) != success)
-            return nullptr;
+            return false;
         // Taken from the other device for the copy, and given back.
         VkImageMemoryBarrier const taken_from { st::image_memory_barrier, nullptr, 0, access_transfer_read, layout_shader_read_only,
             layout_transfer_src, queue_family_external, m_device->queue_family(), taken.image, whole_color };
@@ -112,14 +143,14 @@ private:
         f.cmd_pipeline_barrier(commands, stage_transfer, stage_bottom_of_pipe, 0, 0, nullptr, 0, nullptr, 1, &given_back);
         VkSubmitInfo const work { st::submit_info, nullptr, 0, nullptr, nullptr, 1, &commands, 0, nullptr };
         if (f.end_command_buffer(commands) != success || m_device->submit(work, fence) != success)
-            return nullptr;
+            return false;
         if (f.wait_for_fences(device, 1, &fence, 1, patience_ns) != success) {
             m_stuck = true;
-            return nullptr;
+            return false;
         }
-        auto read = std::make_shared<Bitmap>(plane.width, plane.height);
-        std::memcpy(read->writable_pixels().data(), mapped, bytes);
-        return read;
+        auto const* const from = static_cast<std::uint8_t const*>(mapped);
+        into.assign(from, from + bytes);
+        return true;
     }
 
     std::shared_ptr<Device const> m_device;

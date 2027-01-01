@@ -27,6 +27,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -227,10 +228,11 @@ struct PageDrawn {
 
 // What goes beside a message's bytes, in the order its pictures ask for it. A
 // block is a descriptor between processes, and so is what a page's own device
-// left on the GPU: nothing but the descriptor of a SharedImage is read from
-// here. (The other two are handed over as they are, within a process.)
+// left on the GPU, or a video's decoder: nothing but the descriptors of a
+// SharedImage and of SharedPlanes is read from here. (A DrawnPicture is the
+// window's own device's, and handed over as it is within a process.)
 using SentAlong = std::variant<std::shared_ptr<platform::SharedBlock>, std::shared_ptr<gpu::raster::DrawnPicture const>,
-    std::shared_ptr<gpu::YuvPicture const>, std::shared_ptr<gpu::SharedImage const>>;
+    std::shared_ptr<gpu::SharedImage const>, std::shared_ptr<gpu::SharedPlanes const>>;
 
 struct SaidDrawn {
     std::vector<std::uint8_t> bytes;
@@ -251,7 +253,8 @@ public:
     // What hears that the window has let a picture go, by its number: to be
     // called from any thread, and after the sender is gone.
     std::function<void(std::uint64_t)> let_go() const;
-    // The pictures in blocks that the window may still draw.
+    // The pictures in blocks, and the video frames left on the GPU, that the
+    // window may still draw.
     std::size_t held() const;
 
     struct Counts {
@@ -271,14 +274,23 @@ private:
     std::unique_ptr<Named> m_page_named; // and the rest of the last message
     std::shared_ptr<ScrollPicture const> m_scroll;
     std::uint64_t m_last_number = 0;
+    // The planes the window has been told of. A decoder lends the same few
+    // again and again, and the window takes each over once.
+    struct Planes {
+        std::weak_ptr<gpu::SharedPlanes const> planes;
+        std::uint64_t number = 0;
+    };
+    std::vector<Planes> m_planes;
+    std::uint64_t m_last_planes = 0;
     Counts m_counts;
 };
 
 // The window's end.
 class PictureReader {
 public:
-    // `let_go` hears the number of each picture in a block when the last who
-    // drew from it is done, on whichever thread that is.
+    // `let_go` hears the number of each picture in a block, and of each video
+    // frame left on the GPU, when the last who drew from it is done, on
+    // whichever thread that is.
     explicit PictureReader(std::function<void(std::uint64_t)> let_go);
     ~PictureReader();
     PictureReader(PictureReader const&) = delete;
@@ -294,6 +306,8 @@ private:
     std::unique_ptr<Known> m_page_known;
     std::shared_ptr<ScrollPicture const> m_scroll;
     std::uint64_t m_last_number = 0;
+    std::unordered_map<std::uint64_t, std::shared_ptr<gpu::SharedPlanes const>> m_planes;
+    std::uint64_t m_last_planes = 0;
 };
 
 }

@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 namespace sashfold::gpu::raster {
 
@@ -105,6 +106,9 @@ public:
     virtual ~PixelFetcher() = default;
     // Null when it cannot.
     virtual std::shared_ptr<Bitmap const> fetch(SharedImage const& image) = 0;
+    // The planes of a video's frame that a decoder left on the GPU, cut to
+    // the frame; false when it cannot.
+    virtual bool fetch(SharedPlanes const& planes, YuvPicture const& frame, std::vector<std::uint8_t>& luma, std::vector<std::uint8_t>& chroma) = 0;
 };
 
 // The window's, none when it draws no layers on a GPU.

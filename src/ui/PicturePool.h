@@ -55,6 +55,10 @@ public:
     // The same with whatever is in its memory: for a painter that writes
     // every pixel.
     std::shared_ptr<Bitmap> unpainted(int width, int height);
+    // A block alone, for what is no Bitmap (a video's frame as it was
+    // decoded); null for so few bytes that they are said themselves, and
+    // when there is none to be had.
+    std::shared_ptr<LentBlock> block(std::size_t bytes);
     // The blocks nobody paints in now are given back to the system, and those
     // that come back before the next picture is painted: a page that is no
     // longer shown.

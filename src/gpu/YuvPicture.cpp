@@ -57,10 +57,29 @@ std::optional<DeviceIdentity> shared_picture_taker()
     return g_taker;
 }
 
+PixelView YuvPicture::luma_bytes() const
+{
+    if (!block)
+        return { luma.data(), luma.size() };
+    std::span<std::uint8_t const> const all = block->bytes();
+    std::size_t const size = static_cast<std::size_t>(std::max(width, 0)) * static_cast<std::size_t>(std::max(height, 0));
+    return { all.data(), std::min(size, all.size()) };
+}
+
+PixelView YuvPicture::chroma_bytes() const
+{
+    if (!block)
+        return { chroma.data(), chroma.size() };
+    std::span<std::uint8_t const> const all = block->bytes();
+    std::size_t const from = luma_bytes().size();
+    std::size_t const size = static_cast<std::size_t>(std::max(chroma_width, 0)) * static_cast<std::size_t>(std::max(chroma_height, 0)) * 2u;
+    return { all.data() + from, std::min(size, all.size() - from) };
+}
+
 bool YuvPicture::have_planes() const
 {
     std::call_once(m_fetch_once, [this] {
-        if (!luma.empty() || !fetch)
+        if (block || !luma.empty() || !fetch)
             return;
         // The planes are this picture's own, filled in late: nobody reads
         // them before this returns.
@@ -73,8 +92,8 @@ bool YuvPicture::have_planes() const
         }
     });
     return width > 0 && height > 0 && chroma_width > 0 && chroma_height > 0
-        && luma.size() >= static_cast<std::size_t>(width) * static_cast<std::size_t>(height)
-        && chroma.size() >= static_cast<std::size_t>(chroma_width) * static_cast<std::size_t>(chroma_height) * 2u;
+        && luma_bytes().size() >= static_cast<std::size_t>(width) * static_cast<std::size_t>(height)
+        && chroma_bytes().size() >= static_cast<std::size_t>(chroma_width) * static_cast<std::size_t>(chroma_height) * 2u;
 }
 
 Bitmap const& YuvPicture::rgba() const
@@ -90,14 +109,16 @@ Bitmap const& YuvPicture::rgba() const
         } else {
             // No converter of the maker's: the matrix, each pixel with the
             // color differences of the place that covers it.
+            PixelView const lumas = luma_bytes();
+            PixelView const chromas = chroma_bytes();
             for (int y = 0; y < height; ++y) {
                 for (int x = 0; x < width; ++x) {
                     std::size_t const at = static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
                     std::size_t const chroma_at = (static_cast<std::size_t>(std::min(y / 2, chroma_height - 1)) * static_cast<std::size_t>(chroma_width)
                                                       + static_cast<std::size_t>(std::min(x / 2, chroma_width - 1)))
                         * 2u;
-                    float const sample[4] = { static_cast<float>(luma[at]) / 255.0f, static_cast<float>(chroma[chroma_at]) / 255.0f,
-                        static_cast<float>(chroma[chroma_at + 1]) / 255.0f, 1.0f };
+                    float const sample[4] = { static_cast<float>(lumas[at]) / 255.0f, static_cast<float>(chromas[chroma_at]) / 255.0f,
+                        static_cast<float>(chromas[chroma_at + 1]) / 255.0f, 1.0f };
                     for (std::size_t c = 0; c < 3; ++c) {
                         float value = 0;
                         for (std::size_t i = 0; i < 4; ++i)

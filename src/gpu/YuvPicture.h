@@ -85,6 +85,15 @@ struct YuvPicture {
     int chroma_height = 0;
     std::vector<std::uint8_t> luma; // width * height
     std::vector<std::uint8_t> chroma; // chroma_width * 2 * chroma_height: Cb then Cr for each place
+    // Both in a block another process shares, in place of the two: all of
+    // luma, and chroma after it.
+    std::shared_ptr<PixelBlock> block;
+    PixelView luma_bytes() const;
+    PixelView chroma_bytes() const;
+    // Which conversion it is, for who says the picture on to another process
+    // (media::YuvColour).
+    std::uint8_t matrix = 1;
+    bool full_range = false;
     // Red, green and blue each from (Y, Cb, Cr, 1), samples and colors both
     // counted from 0 to 1.
     float to_rgb[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } };

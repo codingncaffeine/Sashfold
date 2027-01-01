@@ -3,6 +3,7 @@
 #include "core/Wire.h"
 #include "gpu/YuvPicture.h"
 #include "gpu/raster/DrawnPicture.h"
+#include "media/Yuv.h"
 #include "paint/Painter.h"
 #include "platform/SharedMemory.h"
 
@@ -103,6 +104,12 @@ constexpr int largest_side = 1 << 16;
 constexpr std::size_t most_pictures = 16384;
 constexpr std::size_t most_listed = 65536;
 constexpr std::size_t most_tiles = 4096;
+constexpr std::size_t most_planes = 256;
+// How large a picture on the GPU may be said to be, in pixels: the window has
+// only the page's word for it, and makes room for that many when it reads one
+// back. (An 8192 x 8192 picture.)
+constexpr std::int64_t most_pixels_on_gpu = std::int64_t { 1 } << 26;
+bool too_large_on_gpu(int width, int height) { return static_cast<std::int64_t>(width) * height > most_pixels_on_gpu; }
 constexpr double farthest_moved = 1e9;
 
 // How a picture that the window has not seen comes.
@@ -110,7 +117,7 @@ enum class Comes : std::uint8_t {
     InBytes, // in the message itself
     InBlock, // the next of what is sent along, a block
     OnGpu, // the same, drawn on the window's own GPU
-    Decoded, // the same, a video's frame as it was decoded
+    Decoded, // a video's frame as it was decoded: any of these ways, or on the GPU (NewPicture::frame)
     HandedOver, // the same, drawn on a device of the page's own (NewPicture::memory)
 };
 
@@ -122,6 +129,33 @@ struct SaidMemory {
     template<typename Wire> void fields(Wire& wire) { wire(device.device, device.driver, size, type); }
 };
 
+// A video's frame: luma, and after it the color differences at half the size.
+struct SaidFrame {
+    std::uint64_t planes = 0; // the number of the planes on the GPU it is in; 0: its bytes are in a block, or said
+    int crop_x = 0;
+    int crop_y = 0;
+    media::YuvMatrix matrix = media::YuvMatrix::Bt709;
+    bool full_range = false;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(planes, crop_x, crop_y);
+        wire.word(matrix, media::YuvMatrix::Identity);
+        wire(full_range);
+    }
+};
+
+// Planes a decoder leaves its frames in, and will again.
+struct NewPlanes {
+    std::uint64_t number = 0;
+    SaidMemory luma;
+    int width = 0;
+    int height = 0;
+    SaidMemory chroma;
+    int chroma_width = 0;
+    int chroma_height = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(number, luma, width, height, chroma, chroma_width, chroma_height); }
+};
+
 struct NewPicture {
     std::uint64_t number = 0;
     Comes comes = Comes::InBytes;
@@ -129,11 +163,12 @@ struct NewPicture {
     int height = 0;
     std::vector<std::uint8_t> bytes;
     std::optional<SaidMemory> memory;
+    std::optional<SaidFrame> frame;
     template<typename Wire> void fields(Wire& wire)
     {
         wire(number);
         wire.word(comes, Comes::HandedOver);
-        wire(width, height, bytes, memory);
+        wire(width, height, bytes, memory, frame);
     }
 };
 
@@ -249,6 +284,8 @@ enum class Whole : std::uint8_t {
 enum class Scroll : std::uint8_t { None, AsBefore, New };
 
 struct Message {
+    std::vector<NewPlanes> planes;
+    std::vector<std::uint64_t> planes_gone; // the decoder has let them go: no frame is in them again
     std::vector<NewPicture> pictures;
     std::vector<NewMotion> motions;
     Scroll scroll_is = Scroll::None;
@@ -261,13 +298,19 @@ struct Message {
     std::optional<std::vector<SaidPatch>> patches;
     template<typename Wire> void fields(Wire& wire)
     {
-        wire(pictures, motions);
+        wire(planes, planes_gone, pictures, motions);
         wire.word(scroll_is, Scroll::New);
         wire(scroll);
         wire.word(whole, Whole::InParts);
         wire(painted, width, height, background, patches);
     }
 };
+
+std::size_t frame_luma_bytes(int width, int height) { return static_cast<std::size_t>(width) * static_cast<std::size_t>(height); }
+std::size_t frame_bytes(int width, int height)
+{
+    return frame_luma_bytes(width, height) + static_cast<std::size_t>((width + 1) / 2) * static_cast<std::size_t>((height + 1) / 2) * 2u;
+}
 
 // What the page's own numbers are made before they are said, so that no page,
 // however odd, says what the reader refuses.
@@ -292,8 +335,9 @@ bool sane(std::array<double, 9> const& matrix) { return std::ranges::all_of(matr
 
 struct PictureSender::Held {
     std::mutex mutex;
-    // The pictures in blocks the window may still draw, by number.
-    std::unordered_map<std::uint64_t, std::shared_ptr<Bitmap const>> blocks;
+    // What lies in blocks, or is lent by a decoder, and the window may still
+    // draw, by number.
+    std::unordered_map<std::uint64_t, std::shared_ptr<void const>> blocks;
 };
 
 // What one message names, kept until the next has been made: for as long as a
@@ -317,7 +361,7 @@ std::function<void(std::uint64_t)> PictureSender::let_go() const
         std::shared_ptr<Held> const held = weak.lock();
         if (!held)
             return;
-        std::shared_ptr<Bitmap const> gone; // let go past the lock
+        std::shared_ptr<void const> gone; // let go past the lock
         std::lock_guard const lock(held->mutex);
         if (auto const found = held->blocks.find(number); found != held->blocks.end()) {
             gone = std::move(found->second);
@@ -390,24 +434,73 @@ SaidDrawn PictureSender::say(PageDrawn const& now)
             message.pictures.push_back(std::move(one));
         });
     };
-    auto const on_gpu = [&](std::shared_ptr<gpu::raster::DrawnPicture const> const& drawn) {
+    auto const on_gpu = [&](std::shared_ptr<gpu::raster::DrawnPicture const> const& drawn) -> std::uint64_t {
+        if (drawn && too_large_on_gpu(drawn->width(), drawn->height()))
+            return picture(drawn->software());
         return number_of(drawn, [&](std::uint64_t number) {
             if (std::shared_ptr<gpu::SharedImage const> const shared = drawn->on_gpu() ? drawn->on_gpu()->shared : nullptr) {
                 message.pictures.push_back({ number, Comes::HandedOver, drawn->width(), drawn->height(), {},
-                    SaidMemory { shared->device, shared->plane.allocation_size, shared->plane.memory_type } });
+                    SaidMemory { shared->device, shared->plane.allocation_size, shared->plane.memory_type }, {} });
                 out.along.emplace_back(shared);
             } else {
-                message.pictures.push_back({ number, Comes::OnGpu, drawn->width(), drawn->height(), {}, {} });
+                message.pictures.push_back({ number, Comes::OnGpu, drawn->width(), drawn->height(), {}, {}, {} });
                 out.along.emplace_back(drawn);
             }
             ++m_counts.sent;
         });
     };
-    auto const decoded = [&](std::shared_ptr<gpu::YuvPicture const> const& frame) {
+    // (Found again, or new: said before the pictures.)
+    std::vector<SentAlong> planes_along;
+    auto const planes_of = [&](std::shared_ptr<gpu::SharedPlanes const> const& planes) {
+        for (Planes const& known : m_planes) {
+            if (known.planes.lock() == planes)
+                return known.number;
+        }
+        m_planes.push_back({ planes, ++m_last_planes });
+        auto const memory = [&](gpu::SharedPlanes::Plane const& plane) { return SaidMemory { planes->device, plane.allocation_size, plane.memory_type }; };
+        message.planes.push_back({ m_last_planes, memory(planes->luma), planes->luma.width, planes->luma.height, memory(planes->chroma),
+            planes->chroma.width, planes->chroma.height });
+        planes_along.emplace_back(planes);
+        return m_last_planes;
+    };
+    auto const decoded = [&](std::shared_ptr<gpu::YuvPicture const> const& frame) -> std::uint64_t {
+        // (A decoder makes no other.)
+        if (!frame || frame->width <= 0 || frame->height <= 0 || frame->width > largest_side || frame->height > largest_side
+            || frame->chroma_width != (frame->width + 1) / 2 || frame->chroma_height != (frame->height + 1) / 2
+            || frame->matrix > static_cast<std::uint8_t>(media::YuvMatrix::Identity) || (frame->on_gpu ? too_large_on_gpu(frame->width, frame->height) : !frame->have_planes()))
+            return 0;
         return number_of(frame, [&](std::uint64_t number) {
-            message.pictures.push_back({ number, Comes::Decoded, frame->width, frame->height, {}, {} });
-            out.along.emplace_back(frame);
+            NewPicture one;
+            one.number = number;
+            one.comes = Comes::Decoded;
+            one.width = frame->width;
+            one.height = frame->height;
+            SaidFrame& said = one.frame.emplace();
+            said.matrix = static_cast<media::YuvMatrix>(frame->matrix);
+            said.full_range = frame->full_range;
+            if (frame->on_gpu) {
+                said.planes = planes_of(frame->on_gpu);
+                said.crop_x = frame->crop_x;
+                said.crop_y = frame->crop_y;
+                std::lock_guard const lock(m_held->mutex);
+                m_held->blocks.emplace(number, frame);
+            } else {
+                std::span<std::uint8_t const> const luma = frame->luma_bytes().first(frame_luma_bytes(one.width, one.height));
+                std::span<std::uint8_t const> const chroma = frame->chroma_bytes().first(frame_bytes(one.width, one.height) - luma.size());
+                if (std::shared_ptr<LentBlock> const block = m_pool.block(luma.size() + chroma.size())) {
+                    std::ranges::copy(luma, block->bytes().begin());
+                    std::ranges::copy(chroma, block->bytes().begin() + static_cast<std::ptrdiff_t>(luma.size()));
+                    out.along.emplace_back(block->shared());
+                    ++m_counts.copied;
+                    std::lock_guard const lock(m_held->mutex);
+                    m_held->blocks.emplace(number, block);
+                } else {
+                    one.bytes.assign(luma.begin(), luma.end());
+                    one.bytes.insert(one.bytes.end(), chroma.begin(), chroma.end());
+                }
+            }
             ++m_counts.sent;
+            message.pictures.push_back(std::move(one));
         });
     };
     auto const motion = [&](std::shared_ptr<PlaneMotion const> const& moves) -> std::uint64_t {
@@ -517,6 +610,13 @@ SaidDrawn PictureSender::say(PageDrawn const& now)
         m_scroll = now.scroll;
     }
     m_page_named = std::move(page_named);
+    std::erase_if(m_planes, [&](Planes const& known) {
+        if (!known.planes.expired())
+            return false;
+        message.planes_gone.push_back(known.number);
+        return true;
+    });
+    out.along.insert(out.along.begin(), planes_along.begin(), planes_along.end());
     WireWriter writer;
     writer(message);
     out.bytes = writer.take();
@@ -528,6 +628,28 @@ SaidDrawn PictureSender::say(PageDrawn const& now)
 // -------------------------------------------------------------- the window's
 
 namespace {
+
+// Held with a video's frame left on the GPU: the page hears when it goes, and
+// its decoder may write into the planes again.
+class Lease {
+public:
+    Lease(std::uint64_t number, std::function<void(std::uint64_t)> let_go)
+        : m_number(number)
+        , m_let_go(std::move(let_go))
+    {
+    }
+    Lease(Lease const&) = delete;
+    Lease& operator=(Lease const&) = delete;
+    ~Lease()
+    {
+        if (m_let_go)
+            m_let_go(m_number);
+    }
+
+private:
+    std::uint64_t m_number;
+    std::function<void(std::uint64_t)> m_let_go;
+};
 
 // A block as the window draws from it: the page hears when it no longer does.
 class TakenBlock final : public PixelBlock {
@@ -589,6 +711,28 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
     // What the message brings.
     Known fresh;
     std::size_t next = 0;
+    std::unordered_map<std::uint64_t, std::shared_ptr<gpu::SharedPlanes const>> planes = m_planes;
+    std::uint64_t last_planes = m_last_planes;
+    if (message.planes.size() > most_planes || message.planes_gone.size() > most_planes)
+        return std::nullopt;
+    for (NewPlanes const& one : message.planes) {
+        auto const* const along = next < said.along.size() ? std::get_if<std::shared_ptr<gpu::SharedPlanes const>>(&said.along[next++]) : nullptr;
+        auto const fits = [](int width, int height, std::uint64_t pixel, SaidMemory const& memory) {
+            return width > 0 && height > 0 && width <= largest_side && height <= largest_side
+                && memory.size >= static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * pixel;
+        };
+        if (!along || !*along || one.number <= last_planes || !(one.luma.device == one.chroma.device) || !fits(one.width, one.height, 1, one.luma)
+            || !fits(one.chroma_width, one.chroma_height, 2, one.chroma))
+            return std::nullopt;
+        last_planes = one.number;
+        auto taken = std::make_shared<gpu::SharedPlanes>();
+        taken->device = one.luma.device;
+        taken->luma = { gpu::duplicate_descriptor((*along)->luma.descriptor), one.luma.size, one.luma.type, one.width, one.height };
+        taken->chroma = { gpu::duplicate_descriptor((*along)->chroma.descriptor), one.chroma.size, one.chroma.type, one.chroma_width, one.chroma_height };
+        planes.emplace(one.number, std::move(taken));
+    }
+    if (planes.size() > most_planes)
+        return std::nullopt;
     std::unordered_set<std::uint64_t> numbers;
     for (NewPicture& one : message.pictures) {
         // (A number is given once, and they only go up: one that is let go
@@ -597,8 +741,49 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
             || one.height > largest_side)
             return std::nullopt;
         std::size_t const size = static_cast<std::size_t>(one.width) * static_cast<std::size_t>(one.height) * 4u;
-        if (one.memory.has_value() != (one.comes == Comes::HandedOver))
+        if (one.memory.has_value() != (one.comes == Comes::HandedOver) || one.frame.has_value() != (one.comes == Comes::Decoded))
             return std::nullopt;
+        if (one.comes == Comes::Decoded) {
+            SaidFrame const& is = *one.frame;
+            if (one.width == 0 || one.height == 0)
+                return std::nullopt;
+            auto frame = std::make_shared<gpu::YuvPicture>();
+            frame->width = one.width;
+            frame->height = one.height;
+            frame->chroma_width = (one.width + 1) / 2;
+            frame->chroma_height = (one.height + 1) / 2;
+            media::set_colors(*frame, { is.matrix, is.full_range });
+            if (is.planes != 0) {
+                auto const in = planes.find(is.planes);
+                if (!one.bytes.empty() || in == planes.end() || too_large_on_gpu(one.width, one.height) || too_large_on_gpu(in->second->luma.width, in->second->luma.height) || is.crop_x < 0 || is.crop_y < 0 || is.crop_x > in->second->luma.width - one.width
+                    || is.crop_y > in->second->luma.height - one.height || is.crop_x / 2 > in->second->chroma.width - frame->chroma_width
+                    || is.crop_y / 2 > in->second->chroma.height - frame->chroma_height)
+                    return std::nullopt;
+                frame->on_gpu = in->second;
+                frame->crop_x = is.crop_x;
+                frame->crop_y = is.crop_y;
+                frame->fetch = [](gpu::YuvPicture const& wanted, std::vector<std::uint8_t>& luma, std::vector<std::uint8_t>& chroma) {
+                    std::shared_ptr<gpu::raster::PixelFetcher> const fetcher = gpu::raster::pixel_fetcher();
+                    return fetcher && wanted.on_gpu && fetcher->fetch(*wanted.on_gpu, wanted, luma, chroma);
+                };
+                frame->lease = std::make_shared<Lease>(one.number, m_let_go);
+            } else if (is.crop_x != 0 || is.crop_y != 0) {
+                return std::nullopt;
+            } else if (std::size_t const all = frame_bytes(one.width, one.height); !one.bytes.empty()) {
+                if (one.bytes.size() != all)
+                    return std::nullopt;
+                auto const luma_end = one.bytes.begin() + static_cast<std::ptrdiff_t>(frame_luma_bytes(one.width, one.height));
+                frame->luma.assign(one.bytes.begin(), luma_end);
+                frame->chroma.assign(luma_end, one.bytes.end());
+            } else {
+                auto const* const block = next < said.along.size() ? std::get_if<std::shared_ptr<platform::SharedBlock>>(&said.along[next++]) : nullptr;
+                if (!block || !*block || (*block)->bytes().size() < all)
+                    return std::nullopt;
+                frame->block = std::make_shared<TakenBlock>(*block, one.number, m_let_go);
+            }
+            fresh.decoded.emplace(one.number, std::move(frame));
+            continue;
+        }
         if (one.comes == Comes::InBytes) {
             if (one.bytes.size() != size)
                 return std::nullopt;
@@ -619,9 +804,9 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
             if (!drawn || !*drawn || (*drawn)->width() != one.width || (*drawn)->height() != one.height)
                 return std::nullopt;
             fresh.drawn.emplace(one.number, *drawn);
-        } else if (one.comes == Comes::HandedOver) {
+        } else {
             auto const* const memory = std::get_if<std::shared_ptr<gpu::SharedImage const>>(&along);
-            if (!memory || !*memory || size == 0 || one.memory->size < size)
+            if (!memory || !*memory || size == 0 || too_large_on_gpu(one.width, one.height) || one.memory->size < size)
                 return std::nullopt;
             // Made of what was said, and the descriptor: whether the two fit
             // is for the GPU's compositor to see (vulkan::take_over).
@@ -631,11 +816,6 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
             auto there = std::make_shared<gpu::raster::OnGpu>();
             there->shared = std::move(shared);
             fresh.drawn.emplace(one.number, std::make_shared<gpu::raster::DrawnPicture const>(one.width, one.height, std::move(there)));
-        } else {
-            auto const* const frame = std::get_if<std::shared_ptr<gpu::YuvPicture const>>(&along);
-            if (!frame || !*frame || (*frame)->width != one.width || (*frame)->height != one.height)
-                return std::nullopt;
-            fresh.decoded.emplace(one.number, *frame);
         }
     }
     if (next != said.along.size())
@@ -802,6 +982,10 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
 
     for (std::uint64_t const number : numbers)
         m_last_number = std::max(m_last_number, number);
+    for (std::uint64_t const number : message.planes_gone)
+        planes.erase(number);
+    m_planes = std::move(planes);
+    m_last_planes = last_planes;
     if (message.scroll_is != Scroll::AsBefore) {
         m_scroll_known = std::move(scroll_known);
         m_scroll = now.scroll;

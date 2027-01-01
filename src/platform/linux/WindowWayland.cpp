@@ -705,6 +705,7 @@ private:
     std::vector<std::uint64_t> m_dmabuf_modifiers;
     std::unique_ptr<gpu::vulkan::Compositor> m_gpu;
     std::shared_ptr<gpu::raster::PagePainter> m_page_painter; // offered to the pages while m_gpu is there
+    std::shared_ptr<gpu::raster::PixelFetcher> m_pixel_fetcher; // reads back what the pages leave on the GPU, likewise
     void withdraw_page_painter();
     LayersFrame m_layers_frames[3];
     LayersFrame* m_layers_shown = nullptr;
@@ -2721,6 +2722,8 @@ void WaylandWindow::setup_layers()
     }
     debug("frames are drawn by %s", compositor->device().name().c_str());
     m_gpu = std::move(compositor);
+    m_pixel_fetcher = gpu::vulkan::make_pixel_fetcher(m_gpu->shared_device());
+    gpu::raster::set_pixel_fetcher(m_pixel_fetcher);
     // Pages are painted there too, by their own threads (SASHFOLD_GPU_PAINT=0:
     // by the processor, and sent; =apart: on a device of the pages' own, as a
     // page in a process of its own does).
@@ -2730,7 +2733,6 @@ void WaylandWindow::setup_layers()
             std::shared_ptr<gpu::vulkan::Device const> const apart = gpu::vulkan::Device::open(wish, error);
             if (apart && m_gpu->device().identity() && apart->identity() == m_gpu->device().identity()) {
                 m_page_painter = gpu::raster::make_page_painter_apart(apart, error);
-                gpu::raster::set_pixel_fetcher(gpu::vulkan::make_pixel_fetcher(m_gpu->shared_device()));
             }
             debug("pages are painted on a device of their own: %s", m_page_painter ? "yes" : "no");
         }
@@ -2748,10 +2750,11 @@ void WaylandWindow::setup_layers()
 
 void WaylandWindow::withdraw_page_painter()
 {
-    if (m_page_painter && gpu::raster::page_painter() == m_page_painter) {
+    if (m_page_painter && gpu::raster::page_painter() == m_page_painter)
         gpu::raster::set_page_painter(nullptr);
+    if (m_pixel_fetcher && gpu::raster::pixel_fetcher() == m_pixel_fetcher)
         gpu::raster::set_pixel_fetcher(nullptr);
-    }
+    m_pixel_fetcher.reset();
     m_page_painter.reset();
 }
 

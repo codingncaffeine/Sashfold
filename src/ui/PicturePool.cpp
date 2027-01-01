@@ -90,12 +90,16 @@ PicturePool::~PicturePool()
 std::shared_ptr<Bitmap> PicturePool::unpainted(int width, int height)
 {
     std::size_t const bytes = static_cast<std::size_t>(std::max(width, 0)) * static_cast<std::size_t>(std::max(height, 0)) * 4u;
+    return std::make_shared<Bitmap>(width, height, std::shared_ptr<PixelBlock>(block(bytes)));
+}
+
+std::shared_ptr<LentBlock> PicturePool::block(std::size_t bytes)
+{
     // (A picture this small is said with its bytes: ui/PageDrawn.h.)
-    if (bytes > small_picture_bytes) {
-        if (std::shared_ptr<platform::SharedBlock> block = m_shelf->block(bytes))
-            return std::make_shared<Bitmap>(width, height, std::make_shared<Lent>(m_shelf, std::move(block)));
-    }
-    return std::make_shared<Bitmap>(width, height, std::shared_ptr<PixelBlock>());
+    if (bytes <= small_picture_bytes)
+        return nullptr;
+    std::shared_ptr<platform::SharedBlock> block = m_shelf->block(bytes);
+    return block ? std::make_shared<Lent>(m_shelf, std::move(block)) : nullptr;
 }
 
 std::shared_ptr<Bitmap> PicturePool::picture(int width, int height, Color fill)
