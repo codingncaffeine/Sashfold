@@ -134,8 +134,18 @@ struct ChooseSpelling {
     bool operator==(ChooseSpelling const&) const = default;
 };
 
+// A file the page's site sent that may be a theme of another browser's: it is
+// made into one of the reader's, and the window puts it on.
+struct TakeTheme {
+    std::string name;
+    std::string type;
+    std::vector<std::uint8_t> bytes;
+    template<typename Wire> void fields(Wire& wire) { wire(name, type, bytes); }
+    bool operator==(TakeTheme const&) const = default;
+};
+
 using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret, SaveFile, StartDownload, Misspelled,
-    Spellings, AddWord, SpellingLanguages, ChooseSpelling>;
+    Spellings, AddWord, SpellingLanguages, ChooseSpelling, TakeTheme>;
 
 // The question could not be read, or is not the page's to ask.
 struct Refused {
@@ -219,7 +229,14 @@ struct LanguagesAre {
     bool operator==(LanguagesAre const&) const = default;
 };
 
-using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs, MisspelledAre, SpellingsAre, LanguagesAre>;
+// What the theme is called; refused where the file is none.
+struct ThemeTaken {
+    std::string name;
+    template<typename Wire> void fields(Wire& wire) { wire(name); }
+    bool operator==(ThemeTaken const&) const = default;
+};
+
+using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs, MisspelledAre, SpellingsAre, LanguagesAre, ThemeTaken>;
 
 std::vector<std::uint8_t> encode(Question const& question);
 std::vector<std::uint8_t> encode(Answer const& answer);

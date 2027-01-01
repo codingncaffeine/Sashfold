@@ -882,15 +882,13 @@ std::string Browser::Impl::download_words(DownloadResult const& saved, std::size
     return "Downloaded " + saved.file_name + " (" + std::to_string(bytes) + " bytes)";
 }
 
-std::optional<std::string> Browser::Impl::adopt_theme(std::string const& name, std::string const& type,
-    std::vector<std::uint8_t> const& bytes)
+std::optional<Browser::ThemePreset> Browser::Impl::converted_theme(std::string const& name, std::string const& type,
+    std::vector<std::uint8_t> const& bytes, std::string const& folder)
 {
-    if (user_themes_directory.empty())
+    if (folder.empty() || !may_be_theme(name, type))
         return std::nullopt;
     bool const firefox = ascii_ci_equals(type, "application/x-xpinstall") || name.ends_with(".xpi");
     bool const chrome = ascii_ci_equals(type, "application/x-chrome-extension") || name.ends_with(".crx");
-    if (!firefox && !chrome && !name.ends_with(".zip"))
-        return std::nullopt;
     std::vector<std::string> problems;
     std::optional<ImportedTheme> const imported = import_browser_theme_archive(bytes,
         firefox  ? std::optional<BrowserThemeKind>(BrowserThemeKind::Firefox)
@@ -899,21 +897,45 @@ std::optional<std::string> Browser::Impl::adopt_theme(std::string const& name, s
         name, &problems);
     if (!imported)
         return std::nullopt;
-    std::optional<std::string> const written = write_imported_theme(*imported,
-        (std::filesystem::path(user_themes_directory) / "converted").string(), &problems);
+    std::optional<std::string> const written = write_imported_theme(*imported, (std::filesystem::path(folder) / "converted").string(), &problems);
     std::optional<Theme> const converted = written ? Theme::load(*written, &problems) : std::nullopt;
     if (!converted)
         return std::nullopt;
+    return Browser::ThemePreset { converted->name, *written };
+}
+
+bool Browser::Impl::may_be_theme(std::string const& name, std::string const& type)
+{
+    return ascii_ci_equals(type, "application/x-xpinstall") || ascii_ci_equals(type, "application/x-chrome-extension") || name.ends_with(".xpi")
+        || name.ends_with(".crx") || name.ends_with(".zip");
+}
+
+void Browser::Impl::offer_theme(Browser::ThemePreset const& made)
+{
     bool const offered = std::any_of(theme_presets.begin(), theme_presets.end(),
-        [&](Browser::ThemePreset const& preset) { return preset.path == *written; });
+        [&](Browser::ThemePreset const& preset) { return preset.path == made.path; });
     if (!offered) {
-        theme_presets.push_back({ converted->name, *written });
-        if (engine_self) {
-            ask_shell(asks::AddThemePreset { { theme_presets.back().name, theme_presets.back().path } });
-        }
+        theme_presets.push_back(made);
+        tell_theme_presets();
     }
-    put_on_theme(*written);
-    return converted->name;
+    put_on_theme(made.path);
+}
+
+std::optional<std::string> Browser::Impl::adopt_theme(std::string const& name, std::string const& type,
+    std::vector<std::uint8_t> const& bytes)
+{
+    if (!may_be_theme(name, type))
+        return std::nullopt;
+    if (engine_self) {
+        door::Answer answer = ask_door(door::TakeTheme { name, type, bytes });
+        auto* const taken = std::get_if<door::ThemeTaken>(&answer);
+        return taken ? std::optional(std::move(taken->name)) : std::nullopt;
+    }
+    std::optional<Browser::ThemePreset> const made = converted_theme(name, type, bytes, user_themes_directory);
+    if (!made)
+        return std::nullopt;
+    offer_theme(*made);
+    return made->name;
 }
 
 std::string Browser::Impl::themes_document(net::Url const& url, std::size_t tab_index, bool reload, bool own_page)

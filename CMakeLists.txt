@@ -440,6 +440,7 @@ add_library(sashfold_core STATIC
   src/ui/DatabasesDoor.cpp
   src/ui/FilesDoor.cpp
   src/ui/PageAsks.cpp
+  src/ui/PageBeginning.cpp
   src/ui/PageDrawn.cpp
   src/ui/PageNews.cpp
   src/ui/PageSaid.cpp

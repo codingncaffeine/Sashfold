@@ -129,7 +129,6 @@ int main()
         asks::PasteKey { U'V', U'v', true, false, false },
         asks::OpenTab { "https://example.org/", "Work", false },
         asks::PutOnTheme { "/themes/nord.json" },
-        asks::AddThemePreset { { "Nord", "/themes/nord.json" } },
         asks::SetThemePresets { { { { "Nord", "/themes/nord.json" } } } },
         asks::SetContainers { { { { "Work", 1, 2, 3, 4, 77, "At work", "briefcase" } } }, "Play" },
         asks::MayNotify { "https://example.org" },

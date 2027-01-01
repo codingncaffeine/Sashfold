@@ -13,7 +13,12 @@ template<typename... Cases> struct Cases_of : Cases... {
     using Cases::operator()...;
 };
 
-std::vector<Browser::ThemePreset> presets_of(news::ThemePresets told)
+platform::Modifiers modifiers_of(news::HeldKeys const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
+SentBy sent_by(news::Sender& told) { return { std::move(told.address), told.opaque }; }
+
+}
+
+std::vector<Browser::ThemePreset> Browser::Impl::presets_of(news::ThemePresets told)
 {
     std::vector<Browser::ThemePreset> presets;
     for (news::ThemePresets::One& one : told.presets)
@@ -21,17 +26,12 @@ std::vector<Browser::ThemePreset> presets_of(news::ThemePresets told)
     return presets;
 }
 
-std::vector<Browser::Container> containers_of(news::Containers told)
+std::vector<Browser::Container> Browser::Impl::containers_of(news::Containers told)
 {
     std::vector<Browser::Container> containers;
     for (news::Containers::One& one : told.containers)
         containers.push_back({ std::move(one.name), Color { one.red, one.green, one.blue, one.alpha }, one.id, std::move(one.title), std::move(one.icon) });
     return containers;
-}
-
-platform::Modifiers modifiers_of(news::HeldKeys const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
-SentBy sent_by(news::Sender& told) { return { std::move(told.address), told.opaque }; }
-
 }
 
 void Browser::Impl::tell_pages(news::PageNews const& news)
@@ -410,11 +410,15 @@ void Browser::Impl::ask_shell(asks::PageAsk const& ask)
     shell_requests.push_back(asks::encode(ask));
 }
 
-void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes)
+void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes, bool of_own_page)
 {
     std::optional<asks::PageAsk> ask = asks::decode(bytes.data(), bytes.size());
     if (!ask) {
         std::cerr << "what a page asked could not be read (" << bytes.size() << " bytes)\n";
+        return;
+    }
+    if (!of_own_page && asks::is_for_own_pages(*ask)) {
+        std::cerr << "a page asked what only the browser's own pages may (" << ask->index() << ")\n";
         return;
     }
     std::visit(
@@ -482,10 +486,6 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                     open_tab_in(asked.container, *url);
             },
             [&](asks::PutOnTheme const& asked) { put_on_theme_from(asked.path, tab); },
-            [&](asks::AddThemePreset& asked) {
-                theme_presets.push_back({ std::move(asked.preset.name), std::move(asked.preset.path) });
-                tell_theme_presets();
-            },
             [&](asks::SetThemePresets& asked) {
                 theme_presets = presets_of(std::move(asked.now));
                 tell_theme_presets();

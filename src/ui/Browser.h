@@ -1185,6 +1185,9 @@ public:
     // `next_id` is the least number a new container may be given (0: one
     // past the greatest in use).
     void set_containers(std::vector<Container> containers, std::uint32_t next_id = 0);
+    // For a test: a question (ui/PageAsks.h) put by the page in front, as a
+    // page that was taken over might put it.
+    void have_page_ask(std::vector<std::uint8_t> ask);
     std::vector<Container> const& containers() const;
     std::uint32_t containers_next_id() const;
     // The icons a container may have, by Firefox's names, the default first.

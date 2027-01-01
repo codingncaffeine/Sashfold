@@ -11,6 +11,7 @@
 #include "media/VideoPipeline.h"
 #include "net/Url.h"
 #include "ui/Browser.h"
+#include "ui/PageAsks.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
@@ -268,6 +269,36 @@ void test_the_shell_is_not_held_by_a_busy_page()
     CHECK(longest < busy_ms / 2.0); // and no turn of it waited for the page
     CHECK(took < 10000);
     CHECK(browser.address_focused());
+}
+
+// What only the browser's own pages have a reason to ask is done for them and
+// not for a page of the web. A tab opened after it says that the window has
+// come to both.
+void test_a_page_of_the_web_may_not_ask_everything()
+{
+    Pages pages;
+    Loop loop;
+    ui::Browser browser(pages, ui::Theme {}, 800, 600);
+    browser.set_page_threads(loop.waker());
+    browser.set_pages_in_engines(true);
+    auto const asks_for = [&](std::string const& container) {
+        std::size_t const tabs = browser.tab_count();
+        browser.have_page_ask(ui::asks::encode(ui::asks::SetContainers { { { { container, 1, 2, 3, 255, 0, {}, {} } } }, {} }));
+        browser.have_page_ask(ui::asks::encode(ui::asks::OpenTab { "about:blank", {}, false }));
+        CHECK(loop.until(browser, [&] { return browser.tab_count() > tabs; }));
+    };
+    browser.open(url_of("https://green.test/green"));
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "green"; }));
+    asks_for("Web");
+    CHECK(browser.containers().empty());
+    browser.open(url_of("about:settings"));
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "Settings"; }));
+    asks_for("Own");
+    CHECK(browser.containers().size() == 1 && browser.containers().front().name == "Own");
+    // Gone from there, it is a page of the web's again. (The tab that was
+    // opened is in front: a blank page is not one of the browser's own.)
+    asks_for("Blank");
+    CHECK(browser.containers().size() == 1 && browser.containers().front().name == "Own");
 }
 
 // A page whose script never ends does not keep its tab: the reader goes to
@@ -939,6 +970,7 @@ int main()
 {
     test_a_whole_shell_is_held_by_a_busy_page();
     test_the_shell_is_not_held_by_a_busy_page();
+    test_a_page_of_the_web_may_not_ask_everything();
     test_a_page_that_never_ends_is_left_at_once();
     test_two_pages_run_at_the_same_time();
     test_what_the_reader_does_reaches_the_page();

@@ -11,6 +11,7 @@ sashfold_test(test_bitmap)
 sashfold_test(test_wire)
 sashfold_test(test_page_news)
 sashfold_test(test_page_drawn)
+sashfold_test(test_page_beginning)
 sashfold_test(test_page_said)
 sashfold_test(test_files_door)
 sashfold_test(test_databases_door)
@@ -775,6 +776,13 @@ add_test(NAME shell_themes_page
 add_test(NAME shell_theme_download
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/theme-download.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# And with the page on a thread of its own: the window makes the theme and
+# puts it on, and the page only hands the file over.
+add_test(NAME shell_theme_download_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/theme-download.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_theme_download_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_status
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/status.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

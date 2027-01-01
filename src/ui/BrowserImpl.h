@@ -65,6 +65,7 @@
 #include "ui/PageDrawn.h"
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
+#include "ui/PageBeginning.h"
 #include "ui/CaptureDoor.h"
 #include "ui/DatabasesDoor.h"
 #include "ui/FilesDoor.h"
@@ -1100,7 +1101,15 @@ struct Browser::Impl {
         std::map<std::uint64_t, std::shared_ptr<bindings::OpenerLink>> links_offered;
         std::uint64_t last_link = 0;
         // What the page has asked of the shell, not yet done.
-        std::vector<ShellRequest> requests;
+        // And whether it was the browser's own page that asked.
+        struct Heard {
+            ShellRequest ask;
+            bool of_own_page = false;
+        };
+        std::vector<Heard> requests;
+        // The tab has shown one of the browser's own pages since the shell
+        // last heard the page: what it asks may be that page's.
+        bool own_page_shown = false;
         // The engine drew the blank page its tab began as, when it was made:
         // the shell's first drawing of that tab is already done.
         bool began_blank = false;
@@ -1175,35 +1184,15 @@ struct Browser::Impl {
         std::string system; // the system's servers, each by what it is for; empty: none
     };
 
-    // What an engine with a thread of its own is made from, on that thread.
-    struct EngineSetup {
+    // What an engine's page is made from: two messages (ui/PageBeginning.h),
+    // and what is still the window's own and reached in place.
+    struct Reached {
         Loader* loader = nullptr;
-        Theme theme;
-        Rect rect;
-        float scale = 1;
-        Tab tab;
-        bool blank = false;
-        bool shown = false;
-        std::string downloads_directory;
-        std::string user_themes_directory;
-        std::string wallpapers_directory;
+        std::shared_ptr<bindings::OpenerLink> opener_link;
+        std::vector<std::shared_ptr<bindings::OpenerLink>> opened_links;
         std::shared_ptr<std::atomic<std::uint64_t>> moving_frames;
-        std::string theme_gallery_api;
-        std::size_t js_heap_limit = 0;
-        std::string newer_version;
-        bool update_checks = false;
-        bool update_waits = false;
-        bool update_installs = false;
-        std::map<std::string, bool> notification_sites;
-        bool notifications_available = false;
         bindings::WorkerThreads* worker_threads = nullptr;
-        bool video_layers = true;
-        bool in_layers = false;
         std::function<std::shared_ptr<media::VideoPipeline>(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)> video_opener;
-        std::vector<Browser::Container> containers;
-        std::vector<Browser::ThemePreset> theme_presets;
-        std::string bookmark_backups_directory;
-        std::string bookmark_sources_home;
         std::function<double()> clock;
         std::function<WallTime()> wall_clock;
         std::function<std::int64_t()> unix_clock;
@@ -1215,31 +1204,16 @@ struct Browser::Impl {
         std::shared_ptr<DownloadManager> download_manager;
         std::shared_ptr<DesktopAnswers> desktop_answers;
         std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> file_opener;
-        bool window_active = true;
-        bool window_visible = true;
-        bool caret_blinks = false;
-        std::optional<platform::CaretBlink> caret_blink_fixed;
-        news::SpellingIs spelling;
-        bool devtools_open = false;
-        int devtools_height = 0;
-        bool find_open = false;
-        std::string find_query;
-        Bookmarks bookmarks;
-        std::map<std::string, int> zoom_levels;
-        int default_zoom = 100;
         std::shared_ptr<SettingsStore> settings_store;
-        news::PageSettings page_settings;
         std::shared_ptr<NewTabStore> new_tab_store;
         std::shared_ptr<WeatherDesk> weather_desk;
-        std::string weather_directory;
-        std::string profile_folder;
-        std::vector<std::pair<std::string, std::size_t>> filter_lists;
-        std::string filter_folder;
-        bool updates_available = true;
-        std::string shipped_theme_file;
-        std::string theme_file_now;
-        std::vector<std::string> system_languages;
-        ProxyWords proxy_words;
+        // The reader's, which the browser's own pages show.
+        Bookmarks bookmarks;
+    };
+    struct EngineSetup {
+        std::vector<std::uint8_t> page; // begin::Page
+        std::vector<std::uint8_t> own_pages; // begin::OwnPages
+        Reached reached;
     };
 
     // The pages' engines each have a thread of their own: this shell's
@@ -1735,6 +1709,9 @@ struct Browser::Impl {
         news::AreaChanged change;
     };
     std::vector<AreaNews> area_news;
+    // Themes made of what sites sent their pages, to be offered and put on
+    // (under stores_mutex too).
+    std::vector<Browser::ThemePreset> themes_come;
     std::uint64_t engines_made = 0;
     // In a page's engine: its copies of the areas of the origins it has
     // shown, and the numbers of the changes it made itself, by key. What
@@ -3269,7 +3246,12 @@ struct Browser::Impl {
     std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect);
     // The shell that is an engine's page, made from what the engine was set
     // up with: on the engine's own thread.
-    static std::unique_ptr<Browser> make_page(EngineSetup& setup, Engine& engine);
+    static std::unique_ptr<Browser> make_page(EngineSetup setup, Engine& engine);
+    // What the window gives a tab's page to begin with, and the page taking
+    // it, which its shell does before anything else.
+    begin::Page page_beginning(Tab const& tab, Rect const& rect, bool blank, bool shown) const;
+    begin::OwnPages own_pages_beginning() const;
+    void begin_as(begin::Page& page, begin::OwnPages& own, Reached& reached);
 
     // The shell that is the page of the tab in front, to be read in place;
     // none where the shell is whole. A page with a thread of its own is
@@ -3335,7 +3317,7 @@ struct Browser::Impl {
     // when it did everything — the jobs handed over, a step of loading, the
     // timers due, the page painted — and what the page says published for
     // the shell that keeps the chrome, which is woken to hear it.
-    static void run_engine(std::shared_ptr<Engine> const self, std::shared_ptr<EngineSetup> const setup);
+    static void run_engine(std::shared_ptr<Engine> const self, EngineSetup setup);
 
     // What a page said, in short: what decides whether it is worth waking
     // the shell to hear it again.
@@ -3374,8 +3356,13 @@ struct Browser::Impl {
     void ask_of_shell(asks::PageAsk const& ask) { ask_shell(ask); }
     // In the shell: `engine` is the asking page's, null for a page of the
     // shell's own.
-    void hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes);
+    void hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes, bool of_own_page);
+    // The tab shows one of the browser's own pages: about:settings and its
+    // like, and not about:blank, which is any page's to write in.
+    static bool shows_own_page(Tab const& tab);
     news::ThemePresets theme_presets_told() const;
+    static std::vector<Browser::ThemePreset> presets_of(news::ThemePresets told);
+    static std::vector<Browser::Container> containers_of(news::Containers told);
     news::Containers containers_told() const;
     bool do_own_requests();
 
@@ -3530,6 +3517,8 @@ struct Browser::Impl {
     void area_emptied(std::string const& key, std::uint64_t number);
     // The pages over an area hear what others did to it; false for no news.
     bool tell_area_news();
+    // The themes that came are offered and put on; false for none.
+    bool take_themes_come();
     // The page's side, each of which a page of the shell's own does to the
     // store itself: a visit and its title, for the reader's history; what the
     // reader has said a site may do; the secret its cameras are named by.
@@ -4479,6 +4468,11 @@ struct Browser::Impl {
     // themes, offered from now on, and put on. Its name; nothing for what is
     // anything else (an extension that is no theme, a zip of something else),
     // which is then the download it would have been.
+    // For a page it is the window's side that does it (door::TakeTheme).
+    static bool may_be_theme(std::string const& name, std::string const& type);
+    static std::optional<Browser::ThemePreset> converted_theme(std::string const& name, std::string const& type,
+        std::vector<std::uint8_t> const& bytes, std::string const& folder);
+    void offer_theme(Browser::ThemePreset const& made);
     std::optional<std::string> adopt_theme(std::string const& name, std::string const& type,
         std::vector<std::uint8_t> const& bytes);
 

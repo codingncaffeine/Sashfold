@@ -107,10 +107,173 @@ Browser::Browser(PageOnly const& page)
 
 Browser::~Browser() = default;
 
-std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup& setup, Engine& engine)
+begin::Page Browser::Impl::page_beginning(Tab const& tab, Rect const& rect, bool blank, bool shown) const
 {
-    return std::unique_ptr<Browser>(
-        new Browser(PageOnly { *setup.loader, setup.theme, setup.rect, setup.scale, engine, setup.tab, setup.blank }));
+    begin::Page is;
+    is.theme = base_theme;
+    is.rect = rect;
+    is.scale = scale;
+    is.container = tab.container;
+    is.history = tab.history;
+    is.index = tab.index;
+    is.scroll_y = tab.scroll_y;
+    is.icon = said_icon(tab.favicon.get());
+    is.favicon_key = tab.favicon_key;
+    is.id = tab.id;
+    is.side = tab.side;
+    is.panel = tab.panel;
+    is.offscreen = tab.offscreen;
+    is.flow = tab.flow;
+    is.panel_room = tab.panel_room;
+    is.blank = blank;
+    is.shown = shown;
+    is.window_active = window_active;
+    is.window_visible = window_visible;
+    is.video_layers = video_layers;
+    is.in_layers = layered && page_threads;
+    is.script_heap_limit = js_heap_limit;
+    is.downloads_directory = downloads_directory;
+    is.notifications_available = notifications_available;
+    is.containers = containers_told();
+    is.caret.blinks = caret_blinks;
+    if (caret_blink_fixed)
+        is.caret.fixed = news::CaretBlinks::Fixed { caret_blink_fixed->half_ms, caret_blink_fixed->timeout_ms };
+    is.spelling = spelling_now();
+    is.settings = page_settings_of(settings());
+    is.devtools_open = devtools_open;
+    is.devtools_height = devtools.height;
+    is.find_open = find_open;
+    is.find_query = find_query;
+    is.zoom_levels = zoom_levels;
+    is.default_zoom = default_zoom;
+    return is;
+}
+
+begin::OwnPages Browser::Impl::own_pages_beginning() const
+{
+    begin::OwnPages is;
+    is.profile_folder = profile_folder;
+    is.user_themes_directory = user_themes_directory;
+    is.wallpapers_directory = wallpapers_directory;
+    is.weather_directory = weather_directory;
+    is.theme_gallery = theme_gallery_api;
+    is.bookmark_backups_directory = bookmark_backups_directory;
+    is.bookmark_sources_home = bookmark_sources_home;
+    is.shipped_theme_file = shipped_theme_file;
+    is.theme_file_now = theme_file_now;
+    is.theme_presets = theme_presets_told();
+    is.update = { newer_version, update_checks, update_waits, update_installs };
+    is.updates_available = updates_available;
+    is.notification_sites = notification_sites;
+    for (auto const& [name, rules] : filter_lists)
+        is.filters.lists.push_back({ name, rules });
+    is.filters.folder = filter_folder;
+    is.languages.languages = system_languages;
+    is.proxies = { proxy_words.overridden, proxy_words.system };
+    return is;
+}
+
+void Browser::Impl::begin_as(begin::Page& page, begin::OwnPages& own, Reached& reached)
+{
+    page_shown = page.shown;
+    window_active = page.window_active;
+    window_visible = page.window_visible;
+    video_layers = page.video_layers;
+    in_layers = page.in_layers;
+    js_heap_limit = static_cast<std::size_t>(page.script_heap_limit);
+    downloads_directory = page.downloads_directory;
+    downloads_default = std::move(page.downloads_directory);
+    notifications_available = page.notifications_available;
+    containers = containers_of(std::move(page.containers));
+    caret_blinks = page.caret.blinks;
+    if (page.caret.fixed)
+        caret_blink_fixed = platform::CaretBlink { page.caret.fixed->half_ms, page.caret.fixed->timeout_ms };
+    hear_spelling(page.spelling);
+    page_settings = page.settings;
+    devtools_open = page.devtools_open;
+    devtools.height = page.devtools_height;
+    find_open = page.find_open;
+    find_query = std::move(page.find_query);
+    zoom_levels = std::move(page.zoom_levels);
+    default_zoom = page.default_zoom;
+
+    profile_folder = std::move(own.profile_folder);
+    user_themes_directory = std::move(own.user_themes_directory);
+    wallpapers_directory = std::move(own.wallpapers_directory);
+    weather_directory = std::move(own.weather_directory);
+    theme_gallery_api = std::move(own.theme_gallery);
+    bookmark_backups_directory = std::move(own.bookmark_backups_directory);
+    bookmark_sources_home = std::move(own.bookmark_sources_home);
+    shipped_theme_file = std::move(own.shipped_theme_file);
+    theme_file_now = std::move(own.theme_file_now);
+    theme_presets = presets_of(std::move(own.theme_presets));
+    newer_version = std::move(own.update.newer_version);
+    update_checks = own.update.checks;
+    update_waits = own.update.waits;
+    update_installs = own.update.installs;
+    updates_available = own.updates_available;
+    notification_sites = std::move(own.notification_sites);
+    filter_lists.clear();
+    for (news::FilterList& one : own.filters.lists)
+        filter_lists.emplace_back(std::move(one.name), static_cast<std::size_t>(one.rules));
+    filter_folder = std::move(own.filters.folder);
+    system_languages = std::move(own.languages.languages);
+    proxy_words = { own.proxies.overridden, std::move(own.proxies.system) };
+
+    capture_asking = std::make_unique<capture::Asking>(engine_self->capture);
+    moving_frames = std::move(reached.moving_frames);
+    worker_threads = reached.worker_threads;
+    video_opener = std::move(reached.video_opener);
+    clock = std::move(reached.clock);
+    wall_clock = std::move(reached.wall_clock);
+    unix_clock = std::move(reached.unix_clock);
+    local_clock = std::move(reached.local_clock);
+    history_store = std::move(reached.history_store);
+    site_rules = std::move(reached.site_rules);
+    extensions = std::move(reached.extensions);
+    download_list = std::move(reached.download_list);
+    download_manager = std::move(reached.download_manager);
+    desktop_answers = std::move(reached.desktop_answers);
+    file_opener = std::move(reached.file_opener);
+    settings_store = std::move(reached.settings_store);
+    new_tab_store = std::move(reached.new_tab_store);
+    weather_desk = std::move(reached.weather_desk);
+    bookmarks = std::move(reached.bookmarks);
+    bookmarks_known = bookmarks.changes();
+}
+
+std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& engine)
+{
+    std::optional<begin::Page> page = begin::decode_page(setup.page.data(), setup.page.size());
+    std::optional<begin::OwnPages> own = begin::decode_own_pages(setup.own_pages.data(), setup.own_pages.size());
+    if (!page || !own) {
+        // (The window's own code wrote it: a page that begins as nothing
+        // says so, and is a blank one.)
+        std::cerr << "engine: what a page is to begin as could not be read\n";
+        page.emplace();
+        page->history.push_back(blank_entry());
+        page->blank = true;
+        own.emplace();
+    }
+    Tab tab;
+    tab.container = std::move(page->container);
+    tab.history = std::move(page->history);
+    tab.index = page->index;
+    tab.scroll_y = page->scroll_y;
+    tab.favicon = read_icon(page->icon).value_or(nullptr);
+    tab.favicon_key = std::move(page->favicon_key);
+    tab.id = page->id;
+    tab.side = page->side;
+    tab.panel = page->panel;
+    tab.offscreen = page->offscreen;
+    tab.flow = page->flow;
+    tab.panel_room = page->panel_room;
+    tab.opener_link = std::move(setup.reached.opener_link);
+    tab.opened_links = std::move(setup.reached.opened_links);
+    auto made = std::unique_ptr<Browser>(
+        new Browser(PageOnly { *setup.reached.loader, page->theme, page->rect, page->scale, engine, tab, page->blank }));
+    made->m_impl->begin_as(*page, *own, setup.reached);
+    return made;
 }
 
 std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab, Rect const& rect)
@@ -123,24 +286,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->capture->set_allowed([rules = site_rules](std::string const& site, std::string_view permission) {
         return rules->answer(permission, site) == SiteRules::Answer::Allow;
     });
-    // The tab as the page's shell holds it: the container, and the history
-    // the tab came with. A tab that is the one blank entry every new tab
-    // begins as is drawn by the engine as it is made.
-    Tab first;
-    first.container = tab.container;
-    first.history = tab.history;
-    first.index = tab.index;
-    first.scroll_y = tab.scroll_y;
-    first.favicon = tab.favicon;
-    first.favicon_key = tab.favicon_key;
-    first.opener_link = tab.opener_link;
-    first.opened_links = tab.opened_links;
-    first.id = tab.id;
-    first.side = tab.side;
-    first.panel = tab.panel;
-    first.offscreen = tab.offscreen;
-    first.flow = tab.flow;
-    first.panel_room = tab.panel_room;
+    // A tab that is the one blank entry every new tab begins as is drawn by
+    // the engine as it is made.
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
@@ -148,144 +295,26 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->seen->store(engine->shown_told && window_visible);
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
-    if (page_threads) {
-        // The page's shell is made on the thread that is its own.
-        std::shared_ptr<EngineSetup> const setup = std::make_shared<EngineSetup>();
-        setup->loader = &loader;
-        setup->theme = base_theme;
-        setup->rect = rect;
-        setup->scale = scale;
-        setup->tab = std::move(first);
-        setup->blank = blank;
-        setup->shown = engine->shown_told;
-        setup->downloads_directory = downloads_directory;
-        setup->user_themes_directory = user_themes_directory;
-        setup->wallpapers_directory = wallpapers_directory;
-        setup->moving_frames = moving_frames;
-        setup->theme_gallery_api = theme_gallery_api;
-        setup->js_heap_limit = js_heap_limit;
-        setup->newer_version = newer_version;
-        setup->update_checks = update_checks;
-        setup->update_waits = update_waits;
-        setup->update_installs = update_installs;
-        setup->notification_sites = notification_sites;
-        setup->notifications_available = notifications_available;
-        setup->worker_threads = worker_threads;
-        setup->video_layers = video_layers;
-        setup->in_layers = layered;
-        setup->video_opener = video_opener;
-        setup->containers = containers;
-        setup->theme_presets = theme_presets;
-        setup->bookmark_backups_directory = bookmark_backups_directory;
-        setup->bookmark_sources_home = bookmark_sources_home;
-        setup->clock = clock;
-        setup->wall_clock = wall_clock;
-        setup->unix_clock = unix_clock;
-        setup->local_clock = local_clock;
-        setup->history_store = history_store;
-        setup->site_rules = site_rules;
-        setup->extensions = extensions;
-        setup->download_list = download_list;
-        setup->download_manager = download_manager;
-        setup->desktop_answers = desktop_answers;
-        setup->file_opener = file_opener;
-        setup->window_active = window_active;
-        setup->window_visible = window_visible;
-        setup->caret_blinks = caret_blinks;
-        setup->caret_blink_fixed = caret_blink_fixed;
-        setup->spelling = spelling_now();
-        setup->devtools_open = devtools_open;
-        setup->devtools_height = devtools.height;
-        setup->find_open = find_open;
-        setup->find_query = find_query;
-        setup->bookmarks = bookmarks;
-        setup->zoom_levels = zoom_levels;
-        setup->default_zoom = default_zoom;
-        setup->settings_store = settings_store;
-        setup->page_settings = page_settings_of(settings());
-        setup->new_tab_store = new_tab_store;
-        setup->weather_desk = weather_desk;
-        setup->weather_directory = weather_directory;
-        setup->profile_folder = profile_folder;
-        setup->filter_lists = filter_lists;
-        setup->filter_folder = filter_folder;
-        setup->updates_available = updates_available;
-        setup->shipped_theme_file = shipped_theme_file;
-        setup->theme_file_now = theme_file_now;
-        setup->system_languages = system_languages;
-        setup->proxy_words = proxy_words;
-        engine->threaded = true;
-        engine->told_rect = rect;
-        engine->told_scale = scale;
-        engine->wake_shell = wake_window;
-        {
-            std::lock_guard<std::mutex> const lock(page_wakes->mutex);
-            page_wakes->engines.push_back(engine);
-        }
-        engine->thread.emplace([engine, setup] { run_engine(engine, setup); });
+    EngineSetup setup;
+    setup.page = begin::encode(page_beginning(tab, rect, blank, engine->shown_told));
+    setup.own_pages = begin::encode(own_pages_beginning());
+    setup.reached = Reached { &loader, tab.opener_link, tab.opened_links, moving_frames, worker_threads, video_opener, clock, wall_clock, unix_clock,
+        local_clock, history_store, site_rules, extensions, download_list, download_manager, desktop_answers, file_opener, settings_store,
+        new_tab_store, weather_desk, bookmarks };
+    if (!page_threads) {
+        engine->browser = make_page(std::move(setup), *engine);
         return engine;
     }
-    engine->browser.reset(new Browser(PageOnly { loader, base_theme, rect, scale, *engine, first, blank }));
-    // What the shell was told and its pages keep a copy of.
-    Impl& page = engine->page();
-    page.page_shown = engine->shown_told;
-    page.downloads_directory = downloads_directory;
-    page.user_themes_directory = user_themes_directory;
-    page.wallpapers_directory = wallpapers_directory;
-    page.moving_frames = moving_frames;
-    page.theme_gallery_api = theme_gallery_api;
-    page.js_heap_limit = js_heap_limit;
-    page.newer_version = newer_version;
-    page.update_checks = update_checks;
-    page.update_waits = update_waits;
-    page.update_installs = update_installs;
-    page.notification_sites = notification_sites;
-    page.notifications_available = notifications_available;
-    page.worker_threads = worker_threads;
-    page.video_layers = video_layers;
-    page.video_opener = video_opener;
-    page.containers = containers;
-    page.theme_presets = theme_presets;
-    page.bookmark_backups_directory = bookmark_backups_directory;
-    page.bookmark_sources_home = bookmark_sources_home;
-    page.clock = clock;
-    page.wall_clock = wall_clock;
-    page.unix_clock = unix_clock;
-    page.local_clock = local_clock;
-    page.history_store = history_store;
-    page.site_rules = site_rules;
-    page.capture_asking = std::make_unique<capture::Asking>(engine->capture);
-    page.extensions = extensions;
-    page.download_list = download_list;
-    page.download_manager = download_manager;
-    page.desktop_answers = desktop_answers;
-    page.file_opener = file_opener;
-    page.window_active = window_active;
-    page.window_visible = window_visible;
-    page.caret_blinks = caret_blinks;
-    page.caret_blink_fixed = caret_blink_fixed;
-    page.hear_spelling(spelling_now());
-    page.devtools_open = devtools_open;
-    page.devtools.height = devtools.height;
-    page.find_open = find_open;
-    page.find_query = find_query;
-    page.bookmarks = bookmarks;
-    page.bookmarks_known = page.bookmarks.changes();
-    page.zoom_levels = zoom_levels;
-    page.default_zoom = default_zoom;
-    page.settings_store = settings_store;
-    page.new_tab_store = new_tab_store;
-    page.weather_desk = weather_desk;
-    page.weather_directory = weather_directory;
-    page.downloads_default = downloads_directory;
-    page.profile_folder = profile_folder;
-    page.filter_lists = filter_lists;
-    page.filter_folder = filter_folder;
-    page.updates_available = updates_available;
-    page.shipped_theme_file = shipped_theme_file;
-    page.theme_file_now = theme_file_now;
-    page.system_languages = system_languages;
-    page.proxy_words = proxy_words;
+    // The page's shell is made on the thread that is its own.
+    engine->threaded = true;
+    engine->told_rect = rect;
+    engine->told_scale = scale;
+    engine->wake_shell = wake_window;
+    {
+        std::lock_guard<std::mutex> const lock(page_wakes->mutex);
+        page_wakes->engines.push_back(engine);
+    }
+    engine->thread.emplace([engine, setup = std::make_shared<EngineSetup>(std::move(setup))] { run_engine(engine, std::move(*setup)); });
     return engine;
 }
 
@@ -791,7 +820,11 @@ void Browser::answer_weather(std::optional<std::string> body) { m_impl->weather_
 
 void Browser::set_user_themes_directory(std::string directory)
 {
-    m_impl->user_themes_directory = std::move(directory);
+    {
+        // (A page's thread reads it as a theme comes: answer_at_door.)
+        std::lock_guard<std::mutex> const lock(m_impl->stores_mutex);
+        m_impl->user_themes_directory = std::move(directory);
+    }
     m_impl->tell_pages(news::Place { news::Place::What::UserThemes, m_impl->user_themes_directory });
 }
 
@@ -1590,6 +1623,11 @@ bool Browser::tick()
 
 std::string Browser::session_json() const { return m_impl->session_json(); }
 bool Browser::restore_session(std::string_view json) { return m_impl->restore_session(json); }
+
+void Browser::have_page_ask(std::vector<std::uint8_t> ask)
+{
+    m_impl->ask_front([ask = std::move(ask)](Browser& page) { page.m_impl->shell_requests.push_back(ask); });
+}
 
 void Browser::set_containers(std::vector<Container> containers, std::uint32_t next_id)
 {

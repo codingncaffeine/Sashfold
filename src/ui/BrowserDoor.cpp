@@ -96,6 +96,17 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
             std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
             answer = door::DownloadIs { listed ? id : 0, listed ? listed->file_name : std::string(), {} };
         }
+    } else if (auto const* const file = std::get_if<door::TakeTheme>(&*question)) {
+        std::string const folder = [&] {
+            std::lock_guard<std::mutex> const lock(stores_mutex);
+            return user_themes_directory;
+        }();
+        if (std::optional<Browser::ThemePreset> made = converted_theme(file->name, file->type, file->bytes, folder)) {
+            answer = door::ThemeTaken { made->name };
+            std::lock_guard<std::mutex> const lock(stores_mutex);
+            themes_come.push_back(std::move(*made));
+            news = true;
+        }
     } else if (std::shared_ptr<Spelling> const spelling = [&] {
                    std::lock_guard<std::mutex> const lock(stores_mutex);
                    return spell;
@@ -131,6 +142,18 @@ void Browser::Impl::area_emptied(std::string const& key, std::uint64_t number)
 {
     std::size_t const newline = key.find('\n');
     area_news.push_back({ 0, key, { key.substr(newline + 1), std::nullopt, std::nullopt, std::nullopt, {}, number, false } });
+}
+
+bool Browser::Impl::take_themes_come()
+{
+    std::vector<Browser::ThemePreset> come;
+    {
+        std::lock_guard<std::mutex> const lock(stores_mutex);
+        come.swap(themes_come);
+    }
+    for (Browser::ThemePreset const& one : come)
+        offer_theme(one);
+    return !come.empty();
 }
 
 bool Browser::Impl::tell_area_news()

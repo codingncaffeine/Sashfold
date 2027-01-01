@@ -95,11 +95,6 @@ struct PutOnTheme {
     template<typename Wire> void fields(Wire& wire) { wire(path); }
     bool operator==(PutOnTheme const&) const = default;
 };
-struct AddThemePreset {
-    news::ThemePresets::One preset;
-    template<typename Wire> void fields(Wire& wire) { wire(preset); }
-    bool operator==(AddThemePreset const&) const = default;
-};
 struct SetThemePresets {
     news::ThemePresets now;
     template<typename Wire> void fields(Wire& wire) { wire(now); }
@@ -297,9 +292,13 @@ struct InjectionTaken {
 };
 
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
-    AddThemePreset, SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
+    SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
     StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
     CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken>;
+
+// Whether only the browser's own pages have a reason to ask it — its settings,
+// its themes, its add-ons: the window does not do it for a page of the web.
+bool is_for_own_pages(PageAsk const& ask);
 
 std::vector<std::uint8_t> encode(PageAsk const& ask);
 // Nothing, unless the bytes are one whole message and no more.

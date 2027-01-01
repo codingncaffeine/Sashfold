@@ -1,6 +1,7 @@
 #include "ui/PageSaid.h"
 
 #include "core/Wire.h"
+#include "ui/HistoryWire.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,44 +23,11 @@ bool sane(Rect const& rect)
     return near(rect.x) && near(rect.y) && rect.width >= 0 && rect.width <= farthest && rect.height >= 0 && rect.height <= farthest;
 }
 
-// An address crosses as its text and is parsed again: what is read is never
-// parts that no parser would have put together.
-struct Address {
-    net::Url& url;
-    template<typename Wire> void fields(Wire& wire)
-    {
-        if constexpr (Wire::reads) {
-            std::string text;
-            wire(text);
-            if (text.empty()) {
-                url = {};
-            } else if (std::optional<net::Url> parsed = net::parse_url(text)) {
-                url = std::move(*parsed);
-            } else {
-                wire.refuse();
-            }
-        } else {
-            wire(url.scheme.empty() ? std::string() : url.serialize());
-        }
-    }
-};
-
-// (As bare() leaves it.)
-struct Entry {
-    HistoryEntry is;
-    template<typename Wire> void fields(Wire& wire)
-    {
-        Address url { is.url };
-        Address final_url { is.final_url };
-        wire(url, final_url, is.title, is.content_type, is.status, is.from_cache, is.internal, is.error, is.scroll_y, is.unloaded, is.pushed);
-    }
-};
-
 struct WhereFields {
     Where& is;
     template<typename Wire> void fields(Wire& wire)
     {
-        std::vector<Entry> history;
+        std::vector<wire::BareEntry> history;
         std::uint64_t index = is.index;
         if constexpr (!Wire::reads) {
             history.reserve(is.history.size());
@@ -76,7 +44,7 @@ struct WhereFields {
             is.index = static_cast<std::size_t>(index);
             is.history.clear();
             is.history.reserve(history.size());
-            for (Entry& entry : history)
+            for (wire::BareEntry& entry : history)
                 is.history.push_back(std::move(entry.is));
         }
     }

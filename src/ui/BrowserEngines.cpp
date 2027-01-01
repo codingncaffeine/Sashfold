@@ -225,8 +225,12 @@ bool Browser::Impl::hear_where(Tab& tab, Where where)
             || was.unloaded != is.unloaded || was.url.serialize() != is.url.serialize()
             || was.final_url.serialize() != is.final_url.serialize();
     }
+    if (tab.engine)
+        tab.engine->own_page_shown |= shows_own_page(tab);
     tab.history = std::move(where.history);
     tab.index = where.index;
+    if (tab.engine)
+        tab.engine->own_page_shown |= shows_own_page(tab);
     tab.loads_heard = where.loads_heard;
     tab.loads_begun = where.loads_begun;
     if (tab.loads_heard >= tab.loads_sent)
@@ -238,6 +242,12 @@ bool Browser::Impl::hear_where(Tab& tab, Where where)
         tab.navigating.reset();
     }
     return changed;
+}
+
+bool Browser::Impl::shows_own_page(Tab const& tab)
+{
+    HistoryEntry const* const entry = tab.current();
+    return entry && entry->internal && entry->url.scheme == "about" && !is_about_blank(entry->url);
 }
 
 void Browser::Impl::hear_wheres()
@@ -351,7 +361,8 @@ void Browser::Impl::hear(Tab& tab, Said said)
         tab.page_account = said.account;
         tab.page_loading = said.loading;
     }
-    if (said.window_request != Browser::WindowRequest::None && front)
+    // (A page has the window fill the screen, or leave it, and no more.)
+    if ((said.window_request == Browser::WindowRequest::EnterFullscreen || said.window_request == Browser::WindowRequest::ExitFullscreen) && front)
         window_request = said.window_request;
     if (said.bookmarks) {
         bookmarks = std::move(*said.bookmarks);
@@ -359,7 +370,8 @@ void Browser::Impl::hear(Tab& tab, Said said)
         changed = true;
     }
     for (ShellRequest& request : said.requests)
-        engine.requests.push_back(std::move(request));
+        engine.requests.push_back({ std::move(request), engine.own_page_shown });
+    engine.own_page_shown = shows_own_page(tab);
     if (changed) {
         if (front)
             sync_address();
@@ -454,7 +466,7 @@ void Browser::Impl::take_room(Rect const& rect, float to_scale)
     dirty.mark();
 }
 
-void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_ptr<EngineSetup> const setup)
+void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup setup)
 {
     using steady = std::chrono::steady_clock;
     platform::MemoryWatch::add_page_thread(); // should memory run away, this thread says where it stood
@@ -475,69 +487,8 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         });
     {
         std::lock_guard<std::mutex> const turn(self->turn);
-        self->browser = make_page(*setup, *self);
-        Impl& page = self->page();
-        page.engine_weak = self;
-        page.page_shown = setup->shown;
-        page.downloads_directory = setup->downloads_directory;
-        page.user_themes_directory = setup->user_themes_directory;
-        page.wallpapers_directory = setup->wallpapers_directory;
-        page.moving_frames = setup->moving_frames;
-        page.theme_gallery_api = setup->theme_gallery_api;
-        page.js_heap_limit = setup->js_heap_limit;
-        page.newer_version = setup->newer_version;
-        page.update_checks = setup->update_checks;
-        page.update_waits = setup->update_waits;
-        page.update_installs = setup->update_installs;
-        page.notification_sites = setup->notification_sites;
-        page.notifications_available = setup->notifications_available;
-        page.worker_threads = setup->worker_threads;
-        page.video_layers = setup->video_layers;
-        page.in_layers = setup->in_layers;
-        page.video_opener = setup->video_opener;
-        page.containers = setup->containers;
-        page.theme_presets = setup->theme_presets;
-        page.bookmark_backups_directory = setup->bookmark_backups_directory;
-        page.bookmark_sources_home = setup->bookmark_sources_home;
-        page.clock = setup->clock;
-        page.wall_clock = setup->wall_clock;
-        page.unix_clock = setup->unix_clock;
-        page.local_clock = setup->local_clock;
-        page.history_store = setup->history_store;
-        page.site_rules = setup->site_rules;
-        page.capture_asking = std::make_unique<capture::Asking>(self->capture);
-        page.extensions = setup->extensions;
-        page.download_list = setup->download_list;
-        page.download_manager = setup->download_manager;
-        page.desktop_answers = setup->desktop_answers;
-        page.file_opener = setup->file_opener;
-        page.window_active = setup->window_active;
-        page.window_visible = setup->window_visible;
-        page.caret_blinks = setup->caret_blinks;
-        page.caret_blink_fixed = setup->caret_blink_fixed;
-        page.hear_spelling(setup->spelling);
-        page.devtools_open = setup->devtools_open;
-        page.devtools.height = setup->devtools_height;
-        page.find_open = setup->find_open;
-        page.find_query = setup->find_query;
-        page.bookmarks = std::move(setup->bookmarks);
-        page.zoom_levels = std::move(setup->zoom_levels);
-        page.default_zoom = setup->default_zoom;
-        page.settings_store = setup->settings_store;
-        page.page_settings = setup->page_settings;
-        page.new_tab_store = setup->new_tab_store;
-        page.weather_desk = setup->weather_desk;
-        page.weather_directory = setup->weather_directory;
-        page.downloads_default = setup->downloads_directory;
-        page.profile_folder = setup->profile_folder;
-        page.filter_lists = setup->filter_lists;
-        page.filter_folder = setup->filter_folder;
-        page.updates_available = setup->updates_available;
-        page.shipped_theme_file = setup->shipped_theme_file;
-        page.theme_file_now = setup->theme_file_now;
-        page.system_languages = setup->system_languages;
-        page.proxy_words = setup->proxy_words;
-        page.bookmarks_known = page.bookmarks.changes();
+        self->browser = make_page(std::move(setup), *self);
+        self->page().engine_weak = self;
     }
     // No more pictures a second than a display shows.
     constexpr auto frame_interval = std::chrono::milliseconds(7);
@@ -999,21 +950,21 @@ bool Browser::Impl::do_own_requests()
         return false;
     ShellRequest const request = std::move(shell_requests.front());
     shell_requests.erase(shell_requests.begin());
-    hear_ask(active, nullptr, request);
+    hear_ask(active, nullptr, request, true); // the shell is whole: nothing crossed
     return true;
 }
 
 bool Browser::Impl::do_page_request()
 {
-    if (tell_area_news())
+    if (take_themes_come() || tell_area_news())
         return true;
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         std::shared_ptr<Engine> const engine = tabs[i].engine; // the request may close its tab
         if (!engine || engine->requests.empty())
             continue;
-        ShellRequest const request = std::move(engine->requests.front());
+        Engine::Heard const request = std::move(engine->requests.front());
         engine->requests.erase(engine->requests.begin());
-        hear_ask(i, engine, request);
+        hear_ask(i, engine, request.ask, request.of_own_page);
         return true;
     }
     // A background's: it is no tab, and is named by a place past the last.
@@ -1021,12 +972,12 @@ bool Browser::Impl::do_page_request()
         std::shared_ptr<Engine> const engine = side.tab->engine;
         if (!engine || engine->requests.empty())
             continue;
-        ShellRequest const request = std::move(engine->requests.front());
+        Engine::Heard const request = std::move(engine->requests.front());
         engine->requests.erase(engine->requests.begin());
         // (A popup is named by the place after that, and a side panel
         // by the one after the popup's: what each asks to have closed
         // is itself.)
-        hear_ask(side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size(), engine, request);
+        hear_ask(side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size(), engine, request.ask, request.of_own_page);
         return true;
     }
     return false;
@@ -1036,7 +987,7 @@ bool Browser::Impl::page_requests_waiting() const
 {
     {
         std::lock_guard<std::mutex> const lock(stores_mutex);
-        if (!area_news.empty())
+        if (!area_news.empty() || !themes_come.empty())
             return true;
     }
     return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.engine && !tab.engine->requests.empty(); })
